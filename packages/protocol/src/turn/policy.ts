@@ -142,13 +142,17 @@ const utf8Text = (bytes: Uint8Array): string | undefined => {
   }
 };
 
-/** A drawing: an optional XML declaration, comments or doctype, then the `<svg` element. */
+/**
+ * A drawing: an optional XML declaration, comments or doctype, then the `<svg`
+ * element. A comment body never spans `-->`, so each character has one match
+ * and the cost stays linear in the text.
+ */
 const SVG_START =
-  /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!doctype\s+svg[^>]*>\s*)*<svg[\s/>]/iu;
+  /^(?:<\?xml[^>]*>\s*)?(?:<!--(?:[^-]|-(?!->))*-->\s*|<!doctype\s+svg[^>]*>\s*)*<svg[\s/>]/iu;
 
-/** A page: the HTML openings of the WHATWG MIME sniffing rules, after leading white space. */
+/** A page: the HTML openings of the WHATWG MIME sniffing rules. */
 const HTML_START =
-  /^\s*<(?:!doctype\s+html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|!--)[\s>]/iu;
+  /^<(?:!doctype\s+html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|!--)[\s>]/iu;
 
 /** The text type UTF-8 bytes show by how they start, or `undefined`. */
 const detectTextMediaType = (
@@ -156,8 +160,9 @@ const detectTextMediaType = (
 ): TurnAttachmentTextMediaType | undefined => {
   const text = utf8Text(bytes);
   if (text === undefined) return undefined;
-  if (SVG_START.test(text)) return "image/svg+xml";
-  return HTML_START.test(text) ? "text/html" : undefined;
+  const start = text.trimStart();
+  if (SVG_START.test(start)) return "image/svg+xml";
+  return HTML_START.test(start) ? "text/html" : undefined;
 };
 
 /**

@@ -124,6 +124,18 @@ describe("turn attachment content", () => {
     expect(isTextTurnAttachment("image/png")).toBe(false);
   });
 
+  it("reads a long run of comments in linear time", () => {
+    const comments = `<!--${"--><!--".repeat(50_000)}-->`;
+    const started = performance.now();
+    expect(detectTurnAttachmentMediaType(text(` ${comments}x`))).toBe(
+      undefined,
+    );
+    expect(detectTurnAttachmentMediaType(text(`${comments}<svg/>`))).toBe(
+      "image/svg+xml",
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("sizes base64 text both ways", () => {
     expect(base64Length(1)).toBe(4);
     expect(base64Length(3)).toBe(4);
