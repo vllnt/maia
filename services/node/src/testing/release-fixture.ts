@@ -83,8 +83,10 @@ const projectAsset = (
  */
 export const fakeAssets = (
   version: string,
-  pnpm: string = FAKE_PNPM_VERSION,
-  pinned = true,
+  {
+    pinned = true,
+    pnpm = FAKE_PNPM_VERSION,
+  }: { readonly pinned?: boolean; readonly pnpm?: string } = {},
 ): Map<string, Uint8Array> => {
   const files = new Map<string, Uint8Array>(
     PACKAGES.map((name) => [
@@ -173,17 +175,23 @@ export type PnpmBehavior =
   | "link-outside"
   | "no-main-bundle"
   | "ok"
-  | "pnpm-12";
+  | "pnpm-12"
+  | "pnpm-12-offline";
 
 /**
  * What `pnpm --version` prints. pnpm 12, as installed or through Corepack,
  * runs the exact pnpm the project's `packageManager` names and its own
- * version without one; the other behaviors are the release's pnpm.
+ * version without one; offline, it cannot fetch the pinned pnpm and fails
+ * as real pnpm 12 does. The other behaviors are the release's pnpm.
  */
-const versionScript = (behavior: PnpmBehavior): string =>
-  behavior === "pnpm-12"
-    ? `[ "$*" = "--version" ] && { pinned=$(sed -n 's/.*"packageManager":"pnpm@\\([0-9.]*\\)".*/\\1/p' package.json); echo "\${pinned:-12.26.0}"; exit 0; }`
-    : `[ "$*" = "--version" ] && { echo '${FAKE_PNPM_VERSION}'; exit 0; }`;
+const versionScript = (behavior: PnpmBehavior): string => {
+  const pinned = `pinned=$(sed -n 's/.*"packageManager":"pnpm@\\([0-9.]*\\)".*/\\1/p' package.json)`;
+  if (behavior === "pnpm-12")
+    return `[ "$*" = "--version" ] && { ${pinned}; echo "\${pinned:-12.26.0}"; exit 0; }`;
+  if (behavior === "pnpm-12-offline")
+    return `[ "$*" = "--version" ] && { ${pinned}; [ -n "$pinned" ] && { echo "Failed to resolve pnpm@$pinned in package mirror" >&2; exit 1; }; echo 12.26.0; exit 0; }`;
+  return `[ "$*" = "--version" ] && { echo '${FAKE_PNPM_VERSION}'; exit 0; }`;
+};
 
 const fakePnpmScript = (input: {
   readonly behavior: PnpmBehavior;

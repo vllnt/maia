@@ -196,17 +196,36 @@ layer(platformLayer)("maia-node release install", (it) => {
   );
 
   it.effect(
+    "names pnpm's own error when pnpm 12 cannot fetch the release's pnpm, before it installs anything",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* releaseWorld("pnpm-12-offline");
+
+        const error = yield* refusalOf(install(world, NIGHTLY_1));
+
+        expect(error).toMatchObject({ code: "release_refused" });
+        expect(error.message).toContain("could not run it (exit 1)");
+        expect(error.message).toContain(
+          `Failed to resolve pnpm@${FAKE_PNPM_VERSION} in package mirror`,
+        );
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([]);
+        expect(yield* fileSystem.readFileString(world.log)).not.toContain(
+          "args: install",
+        );
+      }),
+  );
+
+  it.effect(
     "refuses pnpm 12 for a release whose project names no pnpm, before pnpm installs anything",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const world = yield* releaseWorld("pnpm-12");
         const unpinned = catalog((version, assets) => {
-          fakeAssets(version, FAKE_PNPM_VERSION, false).forEach(
-            (bytes, name) => {
-              assets.set(name, bytes);
-            },
-          );
+          fakeAssets(version, { pinned: false }).forEach((bytes, name) => {
+            assets.set(name, bytes);
+          });
         });
 
         const error = yield* refusalOf(
@@ -310,7 +329,7 @@ layer(platformLayer)("maia-node release install", (it) => {
     [
       "a release tested with another pnpm",
       (version, assets) => {
-        fakeAssets(version, "10.0.0").forEach((bytes, name) => {
+        fakeAssets(version, { pnpm: "10.0.0" }).forEach((bytes, name) => {
           assets.set(name, bytes);
         });
       },
