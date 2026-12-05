@@ -48,12 +48,15 @@ advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
 guard, at least ten times the typical duration, never the assertion. A speed
 budget counts the CPU time of the work (`process.cpuUsage`, median of warm
 runs), which machine load does not stretch like wall time. A test that does
-real I/O (real SQLite files, the built Node and CLI) sets its own timeout as
-the hang guard, never a longer global default, and splits a loop of independent
-cases into one test per case so each gets a fresh timeout. Vitest's 5 s default
-guards only a test under 0.5 s idle, and a gate at load 25 to 40 stretches a
-1 s test to 5 s or more: size the guard from the idle duration, with
-`vi.setConfig({ testTimeout })` in a file whose tests all do such work.
+real I/O (real SQLite files, the built Node and CLI) past the default sets its
+own timeout as the hang guard, and splits a loop of independent cases into one
+test per case so each gets a fresh timeout. The Node package's default is
+15 s, ten times its p99 test: of 9,360 tests measured on 5 December 2026 the
+p99 took 1.55 s and the p90 0.5 s, and Vitest's 5 s default timed out 7 tests
+that take 90 ms to 1.5 s idle on loaded CI runners in 3 days. A gate at load
+25 to 40 stretches a 1 s test to 5 s or more, so size a longer guard from the
+idle duration, with `vi.setConfig({ testTimeout })` in a file whose tests all
+do such work. The other Vitest packages keep the 5 s default.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
   from `node:timers`) unless its handle or delay is named for a hang guard
@@ -184,36 +187,62 @@ assertions never retry.
 ## Flaky tests
 
 Status: Implemented. No test retries itself, in any stage: a failed test
-fails. A flaky test is fixed, or quarantined for a short time with an owner and
-a tracking issue. A quarantined test does not run in any stage, so a quarantine
-buys time and never a pass.
+fails. A flaky test is fixed, or quarantined by name for a short time with an
+owner and the ROADMAP.md row that fixes it. A quarantined test still runs in
+every stage and still reports its failure, as a warning; through its expiry
+day that failure does not fail the run. A quarantine buys time to fix the
+test, never a pass for anything else in the run.
 
 Add one entry to `scripts/quality/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
-| Field         | Value                                                              |
-| ------------- | ------------------------------------------------------------------ |
-| `package`     | the workspace package name, for example `@maiaos/node`             |
-| `file`        | the test file, from the repository root, under that package        |
-| `reason`      | one sentence on why the test is flaky                              |
-| `owner`       | who fixes it: a handle or a lane name                              |
-| `issue`       | the `https://github.com/vllnt/maia/issues/<number>` that tracks it |
-| `quarantined` | the first day, as `YYYY-MM-DD`                                     |
-| `expires`     | the last day, after `quarantined` and at most 14 days later        |
+| Field         | Value                                                                       |
+| ------------- | --------------------------------------------------------------------------- |
+| `package`     | the workspace package name, for example `@maiaos/node`                      |
+| `file`        | the test file, from the repository root, under that package                 |
+| `test`        | the test's full name as its runner reports it (below)                       |
+| `reason`      | one sentence on why the test is flaky, with the evidence                    |
+| `owner`       | who fixes it: a handle or a lane name                                       |
+| `fix`         | the ID of the `ROADMAP.md` row that fixes the test, for example `FLAKE-HUP` |
+| `quarantined` | the first day, as `YYYY-MM-DD`                                              |
+| `expires`     | the last day, after `quarantined` and at most 14 days later                 |
+
+A Vitest test's full name is its suites and its own name joined with `" > "`,
+without the file: the title of its failure annotation after the file. The
+check looks for each word of the test's own name in the file, so a name a
+`test.each` table builds cannot be quarantined; split that case out first. Each
+package that runs Vitest names `runner: "./vitest.runner.mjs"` in its
+`vitest.config.mjs`; that file passes Vitest's `TestRunner` to
+`withQuarantine` from `scripts/lib/test-quarantine.mjs`, and a tooling test
+fails when a package that runs Vitest does not. The runner prints an excused
+failure's errors, the first 20 lines of each, then a `::warning` with the
+test, the failure, the owner, the fix row and the expiry, and reports the
+test as passed. The Linux process host checks
+(`run-linux-host-checks.sh`) name a failed scenario `<build> <scenario>`, for
+example `maia-process-host-sanitized vendor-limits`, and read the names that
+still hold with `node scripts/quality/test-quarantine.mjs --active <file>`. A
+package that runs `node:test` has no quarantine, and the check rejects an entry
+for it; fix a flaky test there.
 
 `node scripts/quality/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
-pre-push hook runs it. It fails on a malformed entry, and on an entry that
-`expires` before today (UTC), naming the file, its owner and its issue. To clear
-it, fix the test and remove the entry, or delete the test. An expired entry
-also stops excluding its test, so the test runs again.
+pre-push hook runs it. It fails on a malformed entry, on a `fix` that names no
+open `ROADMAP.md` row (missing, or on main already), on a file whose runner has no quarantine, on a test the file
+no longer holds, and on an entry that `expires` before today (UTC), naming the
+test, its owner and its fix row. An expired entry also stops excusing its
+test, so the test fails the run again. To clear it, fix the test under its
+row and remove the entry, or delete the test.
 
-The exclusion is Vitest's `exclude`. Each package that runs Vitest has a
-`vitest.config.mjs` that excludes `quarantined(import.meta.dirname)` from
-`scripts/lib/test-quarantine.mjs`, and a tooling test fails when a package that
-runs Vitest does not. A package that runs `node:test` has no quarantine, and the
-check rejects an entry for it. The tooling tests under `scripts/` have none
-either: fix a flaky test there.
+`pnpm metrics:flakes` finds the candidates: the tests that failed and then
+passed on the same commit in the last CI runs (`--runs`, default 300, at most
+1000; `--json` for the list as data). A run that ended green on a later
+attempt failed on an earlier one with the same commit. The command reads the
+jobs that failed in that earlier attempt and their failure annotations, one
+request per 100 runs, per such run and per failed job, with the
+`GITHUB_TOKEN` it is given (`GITHUB_TOKEN=$(gh auth token) pnpm
+metrics:flakes`). A failed job without an annotation that names a test counts
+under the job's name. A merge group queued again gets a new commit, so its
+flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
 

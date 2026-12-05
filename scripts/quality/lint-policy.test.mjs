@@ -633,6 +633,7 @@ void test("allows a config file outside the TypeScript project to be ignored", (
       },
     ]);
   assert.deepEqual(config("vitest.config.mjs"), []);
+  assert.deepEqual(config("vitest.runner.mjs"), []);
   assert.deepEqual(config(".next/**"), []);
   assert.deepEqual(config(".next-dev/**"), []);
   assert.deepEqual(config("out/**"), []);

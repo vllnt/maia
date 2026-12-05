@@ -138,6 +138,18 @@ const inspectRow = ({ cells, line }, ids) => {
   ];
 };
 
+/**
+ * The state of each slice row by its ID, for a file that points at a row.
+ * @param {string} content @returns {ReadonlyMap<string, string>}
+ */
+export const sliceStates = (content) =>
+  new Map(
+    readSliceRows(content).rows.map(({ cells }) => [
+      cells[0] ?? "",
+      cell(cells, "State"),
+    ]),
+  );
+
 /** @param {string} content @returns {ReadonlyArray<string>} */
 export const checkRoadmap = (content) => {
   const { findings, rows } = readSliceRows(content);
