@@ -39,12 +39,15 @@ import { findNode, treeNodes } from "./tree.js";
  * one batch raise): on main at 42b974f0a (#697), where the page is still
  * 4,665 bytes, the queued #659 (+200) and COE-1b (+161) take it to 5,026;
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
- * (4.9375 KiB), and those pull requests carry no budget change.
- * `session browser` (BROWSER-1) takes it to 5,147 bytes; this review sets
- * 5,184 (5.0625 KiB).
+ * (4.9375 KiB), and those pull requests carry no budget change. On
+ * 2026-12-04 the `session pin` leaf takes the `session` page to 5,130
+ * bytes; the budget becomes 5,184 (5.0625 KiB). `session search`
+ * (THREAD-SEARCH) on top of it takes the page to 5,268 bytes; this review
+ * sets 5,312 (5.1875 KiB). `session browser` (BROWSER-1) takes it to 5,409
+ * bytes; this review sets 5,440 (5.3125 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5184;
+const NODE_HELP_BUDGET_BYTES = 5440;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -171,8 +174,9 @@ const NODE_HELP_BUDGET_BYTES = 5184;
  * (tree help 126,147 B).
  * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
  * issue leaves (PROJECT-GH; tree help 127,847 B).
- * 4 Dec: +3 KiB for BROWSER-1's six `session browser` leaves (tree help
- * 130,064 B).
+ * 5 Dec: +1 KiB for the `session pin` leaf (tree help 128,167 B).
+ * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help
+ * 130,731 B).
  */
 const TREE_HELP_BUDGET_BYTES = 128 * 1024;
 const ESCAPE = "\u001B";

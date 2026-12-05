@@ -306,6 +306,10 @@ const CHILD_TOOLS = [
   "session_show",
   "session_start",
   "session_stop",
+  "turn_cancel",
+  "turn_queue_edit",
+  "turn_queue_list",
+  "turn_queue_promote",
   "turn_send",
   "turn_show",
 ];
@@ -503,7 +507,7 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * longer description of one, fails here; move the tool to a group a Session
  * loads on demand before raising a budget. An executor that lists tools once
  * starts with every offered group: BROWSER-1's six browser tools take those
- * rows to 26,971 and 42,165 bytes, so they hold 27 and 42 KiB.
+ * rows to 26,986 and 45,559 bytes, so they hold 27 and 45 KiB.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -542,7 +546,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    43_008,
+    46_080,
   ],
 ];
 

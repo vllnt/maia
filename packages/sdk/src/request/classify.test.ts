@@ -255,6 +255,7 @@ void test("a request that never left is cancelled, offline or invalid, never unk
         _tag: "MaiaError",
         code: "invalid_request",
         kind: "invalid",
+        message: "Bad input.",
         retryable: false,
       },
       {

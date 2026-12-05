@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 
-import { readNode, type WriteFailure, writeNode } from "../connection";
+import {
+  type Connection,
+  readNode,
+  type WriteFailure,
+  writeNode,
+} from "../connection";
 
 /** What a command on one Session names: the Session and the revision the page read. */
 export type SessionTarget = {
@@ -42,19 +47,41 @@ export const archiveSession = ({ revision, sessionId }: SessionTarget) =>
     ),
   );
 
-/**
- * Archives a Session at the revision the Node holds now (`session.show`,
- * then `session.archive`), so a turn that ran since the page's last read
- * does not turn the archive into a revision conflict.
- */
-export const archiveCurrent = (sessionId: string) =>
+/** The Session's revision the Node holds now (`session.show`), so a turn that ran since the page's last read never turns a command into a revision conflict. */
+const atCurrent = <TValue>(
+  sessionId: string,
+  refused: string,
+  command: (
+    target: SessionTarget,
+  ) => Effect.Effect<TValue, WriteFailure, Connection>,
+) =>
   readNode((client, options) =>
     client.showSession({ sessionId }, options),
   ).pipe(
     Effect.mapError((): WriteFailure => ({
-      text: "The Node did not say where the Session stands, so it was not archived.",
+      text: `The Node did not say where the Session stands, so it was not ${refused}.`,
     })),
     Effect.flatMap(({ session }) =>
-      archiveSession({ revision: session.revision, sessionId }),
+      command({ revision: session.revision, sessionId }),
+    ),
+  );
+
+/** Archives a Session at the revision the Node holds now. */
+export const archiveCurrent = (sessionId: string) =>
+  atCurrent(sessionId, "archived", archiveSession);
+
+/** Renames a Session at the revision the Node holds now. */
+export const renameCurrent = (sessionId: string, title: string) =>
+  atCurrent(sessionId, "renamed", (target) => renameSession(target, title));
+
+/** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
+export const pinCurrent = (sessionId: string, pinned: boolean) =>
+  atCurrent(sessionId, pinned ? "pinned" : "unpinned", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.pin",
+        { commandId, expectedRevision: revision, pinned, sessionId },
+        options,
+      ),
     ),
   );

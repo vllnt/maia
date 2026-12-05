@@ -1,9 +1,8 @@
 /**
- * What a Project's Session browsers may reach (BROWSER-1): `public`
- * addresses, the default every existing guard keeps, or also `private`
- * ones. A person sets it with the guard's preview and confirmation.
+ * A pinned Session (`session.pin`): `pinned_at` is when a person pinned it,
+ * NULL for an unpinned one. The pin belongs to the Session, so every
+ * reader sees the same one; unpinning sets it back to NULL.
  */
 export const migrationOneHundredTwentyEightSql = `
-ALTER TABLE project_session_guards ADD COLUMN browser_network TEXT NOT NULL
-  DEFAULT 'public' CHECK (browser_network IN ('public', 'private'));
+ALTER TABLE sessions ADD COLUMN pinned_at TEXT;
 `;

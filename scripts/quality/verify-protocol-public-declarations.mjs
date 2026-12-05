@@ -10,15 +10,16 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,154,310 B with the harness install, Project page and code host
- * list scopes, plus 8 KiB. The Project page contract names its Page and block
- * types instead of expanding them in every result (73 KB down to 15 KB), and
- * the code host results name their access, item and freshness types the same
- * way; the three code host reads' registry descriptors account for the rest.
- * The browser scope (BROWSER-1) takes it to 2,188,524 B, plus 8 KiB.
+ * measured 2,170,544 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show` and `session.pin`, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB), and the code host
+ * results name their access, item and freshness types the same way;
+ * `session.pin`'s result expands the Session as every Session result does.
+ * The browser scope (BROWSER-1) takes it to 2,205,644 B, plus 8 KiB.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_188_524 + 8 * 1024;
+const maximumGraphBytes = 2_205_644 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -122,20 +123,21 @@ const maximumGraphBytes = 2_188_524 + 8 * 1024;
  * three more to both, measured (233 and 200). The Project page scope (entry,
  * contract and descriptor) adds three more to both (236 and 203); its contract
  * names a Page and a block in every result instead of expanding the six block
- * types again.
- * The browser scope (entry, contract, policy and descriptor) adds four more
- * to both, measured (240 and 207).
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206). The browser scope (entry,
+ * contract, policy and descriptor) adds four more to both, measured (243 and
+ * 210).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 240,
+      ["."]: 243,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 207,
+      ["./feature-registry"]: 210,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

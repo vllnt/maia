@@ -10,9 +10,9 @@ import {
  * read, answered, settled or snoozed. Each item belongs to one principal and
  * no other principal reads or changes it. An answer is `approval.respond`
  * through the item: the person reads the request with `inbox.show`, and the
- * answer binds the digest read, a command ID and one receipt. The CLI alone
- * exposes them: a coordinator never answers for a person, and Desktop and the
- * phone join in their own slices.
+ * answer binds the digest read, a command ID and one receipt. The CLI and a
+ * paired browser read, settle and snooze; a coordinator never answers for a
+ * person.
  */
 export const INBOX_FEATURE_OPERATIONS = [
   {
@@ -124,7 +124,7 @@ export const INBOX_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "settleInboxItem" },
@@ -152,7 +152,7 @@ export const INBOX_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "snoozeInboxItem" },

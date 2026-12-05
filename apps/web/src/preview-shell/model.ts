@@ -35,6 +35,8 @@ export type SessionRow = {
    * manager did. The Sessions panel's "by Agent" grouping reads it.
    */
   readonly agent?: Pick<AgentRow, "id" | "name">;
+  /** A person archived the Session: it leaves every list but the panel's ARCHIVED group, and waits on no one. */
+  readonly archived?: true;
   /** The branch of the Session's own worktree; absent for a Session without one. The panel's "by branch" grouping reads it. */
   readonly branch?: string;
   /** The Node's own words for why a failed Session stopped: a tooltip or a details view shows them, never the title or the line. */
@@ -47,6 +49,8 @@ export type SessionRow = {
   readonly machine?: Machine;
   /** The answers a `needs-you` Session offers to its question; absent asks for the person's own words. */
   readonly options?: readonly AnswerOption[];
+  /** A person pinned the Session (`session.pin`): its row lists under PINNED, after what needs you. */
+  readonly pinned?: true;
   /**
    * The full question a `needs-you` Session asks, when the data carries it;
    * the Sessions panel shows it under the title with an Answer action. Absent
@@ -110,6 +114,16 @@ export type ChildSessionRef = {
   readonly title: string;
 };
 
+/**
+ * Where a fork starts: the turn it stops at and, for a rerun, that it stops
+ * before the turn and sends the turn's prompt again (a retry) or `text` in
+ * its place (an edit).
+ */
+export type ForkPoint = {
+  readonly rerun?: { readonly text?: string };
+  readonly turnId: string;
+};
+
 export type ConversationMessage =
   | {
       /** The Agent that wrote it, by principal id; its square avatar sits beside the reply. Absent shows no face. */
@@ -119,6 +133,8 @@ export type ConversationMessage =
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it belongs to, when the Node names it: Fork and Retry start there. */
+      readonly turnId?: string;
     }
   | {
       /** Who sent it, by principal id; absent reads as the person looking. Others' messages show their avatar and name. */
@@ -141,6 +157,8 @@ export type ConversationMessage =
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it started, when the Node names it: Fork and Edit start there; a steer names none. */
+      readonly turnId?: string;
     }
   | {
       readonly id: string;
@@ -399,6 +417,8 @@ export type PreviewData = {
   readonly conversations: Readonly<
     Record<string, readonly ConversationMessage[]>
   >;
+  /** The Node's open Inbox items of the Workspace (`inbox.list`), newest first; absent when the Node gave none. */
+  readonly inbox?: readonly NodeInboxEntry[];
   /** The Inbox's unread items: the rail's Inbox badge; absent or 0 shows none. */
   readonly inboxUnread?: number;
   /**
@@ -434,8 +454,31 @@ export type PreviewData = {
   readonly workspaces?: readonly Workspace[];
 };
 
+/**
+ * One open item of the Node's Inbox (`inbox.list`): what it asks, the Session
+ * it names, and the revision `inbox.settle` and `inbox.snooze` compare against.
+ */
+export type NodeInboxEntry = {
+  /** When the item last changed (ISO). */
+  readonly at: string;
+  readonly id: string;
+  readonly kind:
+    | "approval"
+    | "confirmation"
+    | "failed_turn"
+    | "finished_session"
+    | "goal_drift"
+    | "question"
+    | "secret_request";
+  readonly revision: string;
+  /** The secret a `secret_request` item asks for, by name. */
+  readonly secretName?: string;
+  readonly sessionId?: string;
+};
+
 /** The sections of the Sessions panel, in display order. */
-export type SessionGroupId = "done" | "idle" | "needs-you" | "working";
+export type SessionGroupId =
+  "archived" | "done" | "idle" | "needs-you" | "pinned" | "working";
 
 export type SessionGroup = {
   readonly id: SessionGroupId;

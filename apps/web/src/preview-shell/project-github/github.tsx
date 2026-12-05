@@ -212,22 +212,20 @@ const ReadableRepository = ({
   );
 };
 
-export type ProjectGithubProps = {
+type SessionLinks = {
   /** Where a Session opens inside the app; none for a Session the page cannot link. */
   readonly sessionHref: (sessionId: string) => string | undefined;
-  /** The Workspace whose repository the tab reads. */
-  readonly workspaceId: string;
 };
 
 /**
- * A Project's GitHub tab: what the Node may read of its repository, then its
- * pull requests or issues, open pull requests first. When the Node cannot read
- * the repository, the reason and the fix stand in place of the lists.
+ * The tab for one Workspace: what the Node may read of its repository, then
+ * its pull requests or issues, open pull requests first. When the Node cannot
+ * read the repository, the reason and the fix stand in place of the lists.
  */
-export const ProjectGithub = ({
+const WorkspaceGithub = ({
   sessionHref,
   workspaceId,
-}: ProjectGithubProps) => {
+}: SessionLinks & { readonly workspaceId: string }) => {
   const access = useGithubReader().useAccess(workspaceId);
   const [query, setQuery] = useState<GithubQuery>(DEFAULT_QUERY);
   if (access.status === "loading") return <SkeletonRows />;
@@ -244,6 +242,39 @@ export const ProjectGithub = ({
       query={query}
       sessionHref={sessionHref}
       workspaceId={workspaceId}
+    />
+  );
+};
+
+export type ProjectGithubProps = SessionLinks & {
+  /** The Project whose repository the tab reads, through its own checkout. */
+  readonly projectId: string;
+};
+
+/**
+ * A Project's GitHub tab. The Node reads a repository through a Workspace,
+ * so the tab first finds the Project's own checkout, then reads that.
+ */
+export const ProjectGithub = ({
+  projectId,
+  sessionHref,
+}: ProjectGithubProps) => {
+  const workspace = useGithubReader().useWorkspace(projectId);
+  if (workspace.status === "loading") return <SkeletonRows />;
+  if (workspace.status === "failed")
+    return <Failure retry={workspace.retry} text={workspace.text} />;
+  if (workspace.workspaceId === undefined)
+    return (
+      <p className={cn(META_TEXT, PAD_X, "py-3")}>
+        The Project has no ready Workspace, so there is no checkout to read the
+        repository of.
+      </p>
+    );
+  return (
+    <WorkspaceGithub
+      key={workspace.workspaceId}
+      sessionHref={sessionHref}
+      workspaceId={workspace.workspaceId}
     />
   );
 };

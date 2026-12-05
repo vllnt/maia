@@ -71,6 +71,12 @@ export type GithubAccessRead =
     }
   | { readonly status: "loading" };
 
+/** The Workspace the tab reads the repository of; `workspaceId` is absent when the Project has no ready Workspace. */
+export type GithubWorkspaceRead =
+  | Failed
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly workspaceId?: string };
+
 /** A read that failed: why, and the control that reads it again now; none where no Node could answer it. */
 export type Failed = {
   readonly retry?: () => void;

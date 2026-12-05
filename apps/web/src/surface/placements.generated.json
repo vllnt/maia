@@ -51,6 +51,9 @@
       "shell-data/onboarding/reads.ts",
       "shell-data/skills/reads.ts"
     ],
+    "inbox.list": ["shell-data/read.ts"],
+    "inbox.settle": ["shell-data/commands.ts"],
+    "inbox.snooze": ["shell-data/commands.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
@@ -134,9 +137,11 @@
     "session.list": ["sessions/sessions.ts"],
     "session.pause.confirm": ["shell-data/control/programs.ts"],
     "session.pause.preview": ["shell-data/control/programs.ts"],
+    "session.pin": ["threads/session-commands.ts"],
     "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
+    "session.search": ["shell-data/search/search.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/chat/programs.ts",
@@ -165,17 +170,19 @@
     "turn.attachment.policy": ["shell-data/attachments/read.ts"],
     "turn.cancel": ["shell-data/send/outbox.ts"],
     "turn.interrupt": ["shell-data/commands.ts"],
+    "turn.queue.edit": ["shell-data/send/outbox.ts"],
     "turn.queue.list": [
       "shell-data/commands.ts",
       "shell-data/send/outbox.ts",
       "stream/read.ts"
     ],
+    "turn.queue.promote": ["shell-data/send/outbox.ts"],
     "turn.send": [
       "composer/commands.ts",
       "new-session/commands.ts",
       "shell-data/chat/programs.ts"
     ],
-    "turn.show": ["shell-data/read.ts"],
+    "turn.show": ["shell-data/read.ts", "shell-data/send/outbox.ts"],
     "turn.steer.confirm": ["composer/commands.ts"],
     "turn.steer.preview": ["composer/commands.ts"],
     "webhooks.change.confirm": ["shell-data/webhooks/commands.ts"],
@@ -196,6 +203,7 @@
     "workspace.list": [
       "new-session/commands.ts",
       "shell-data/onboarding/commands.ts",
+      "shell-data/project-github/programs.ts",
       "shell-data/read.ts"
     ]
   },

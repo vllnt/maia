@@ -100,6 +100,39 @@ export type WriteOutcome =
   | { readonly status: "done" }
   | { readonly status: "failed"; readonly text: string };
 
+/** What a person does to a message that waits in the queue: remove it, send it now, or replace its text. */
+export type QueuedChange =
+  | { readonly kind: "cancel" }
+  | { readonly kind: "edit"; readonly text: string }
+  | { readonly kind: "promote" };
+
+/** The messages waiting behind a route's running turn, each named by its turn and the revision the page read. */
+export type QueuePort = {
+  /** Removes, sends now or edits one (`turn.cancel`, `turn.queue.promote`, `turn.queue.edit`); `onOutcome` hears whether the Node did. */
+  readonly change: (
+    route: Route,
+    ask: {
+      readonly change: QueuedChange;
+      readonly queued: { readonly id: string; readonly revision: string };
+    },
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Reads one's whole text (`turn.show`) for an edit, since the queue lists its first 160 bytes. */
+  readonly text: (
+    route: Route,
+    turnId: string,
+    onText: (
+      outcome:
+        | {
+            readonly revision: string;
+            readonly status: "done";
+            readonly text: string;
+          }
+        | { readonly status: "failed"; readonly text: string },
+    ) => void,
+  ) => void;
+};
+
 /** Where a Session stands for Pause and Resume: stopped or not, and its open goal, which a pause holds. */
 export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
@@ -190,6 +223,9 @@ export type StartedSession = {
   readonly title: string;
 };
 
+/** An item of the Node's Inbox at the revision the page read. */
+export type InboxTarget = { readonly id: string; readonly revision: string };
+
 export type ShellSource = {
   /**
    * Archives a Session the Node lists (`session.archive` at the revision the
@@ -203,12 +239,6 @@ export type ShellSource = {
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
-  /** Removes a message waiting behind the running turn (`turn.cancel`); `onOutcome` hears whether the Node removed it. */
-  readonly cancelQueued?: (
-    route: Route,
-    queued: { readonly id: string; readonly revision: string },
-    onOutcome?: (outcome: WriteOutcome) => void,
-  ) => void;
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ControlPort;
   /**
@@ -217,10 +247,29 @@ export type ShellSource = {
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /**
+   * The Node's Inbox item commands, each at the revision the page read:
+   * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
+   * send at once; the caller holds them behind its Undo window. Absent
+   * where nothing can change an item.
+   */
+  readonly inbox?: {
+    readonly settle: (
+      item: InboxTarget,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly snooze: (
+      item: InboxTarget,
+      until: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
   readonly now: string;
+  /** Removes, sends now or edits a message waiting behind the running turn; absent where nothing can. */
+  readonly queue?: QueuePort;
   /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
   readonly reconnecting?: boolean;
   /** Reads the Node again now, for a Retry after a read that failed. */
@@ -232,6 +281,23 @@ export type ShellSource = {
    * each Session the message starts and whether the page stays on its draft.
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
+  /**
+   * Renames (`session.rename`) and pins or unpins (`session.pin`) a Session
+   * at the revision the Node holds now; absent where nothing can. `onFailed`
+   * hears the Node's words, so the caller can put its row back.
+   */
+  readonly sessions?: {
+    readonly pin: (
+      sessionId: string,
+      pinned: boolean,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly rename: (
+      sessionId: string,
+      title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
   /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */

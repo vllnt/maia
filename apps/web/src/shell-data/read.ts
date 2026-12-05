@@ -1,4 +1,4 @@
-import type { TurnShowResult } from "@maiaos/sdk";
+import { MAX_INBOX_PAGE_SIZE, type TurnShowResult } from "@maiaos/sdk";
 import { Clock, Effect, Option, Ref } from "effect";
 
 import {
@@ -123,6 +123,11 @@ const listRoutines = (projectIds: readonly string[]) =>
       ),
     })),
   );
+
+/** The person's open Inbox items (`inbox.list`): the newest page the Node serves. */
+const listInbox = readNode((client, options) =>
+  client.listInbox({ limit: MAX_INBOX_PAGE_SIZE, state: "open" }, options),
+).pipe(Effect.map(({ items }) => items));
 
 /** The newest page of every Routine's fires (`routine.runs`): each Routine's last run, when it ran within the page. */
 const listRuns = readNode((client, options) =>
@@ -301,6 +306,7 @@ const readParts = (ids: readonly string[]) =>
       optional(listBoards(ids)),
       optional(listRuns),
       optional(listContainers),
+      optional(listInbox),
     ],
     { concurrency: 4 },
   );
@@ -327,11 +333,21 @@ const moreOf = (
 const listedParts = (ids: readonly string[]) =>
   readParts(ids).pipe(
     Effect.map(
-      ([sessions, agents, routines, usage, boards, runs, containers]) => ({
+      ([
+        sessions,
+        agents,
+        routines,
+        usage,
+        boards,
+        runs,
+        containers,
+        inbox,
+      ]) => ({
         agents: partOf(agents, ({ items }) => items),
         boards,
         byProject: sessions.byProject,
         containers,
+        inbox,
         more: moreOf(
           sessions.more,
           answeredOf(agents),
@@ -366,6 +382,7 @@ const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
   agents: kept(lists.agents, last.agents),
   boards: kept(lists.boards, last.boards),
   containers: kept(lists.containers, last.containers),
+  inbox: kept(lists.inbox, last.inbox),
   routines: kept(lists.routines, last.routines),
   runs: kept(lists.runs, last.runs),
   usage: kept(lists.usage, last.usage),

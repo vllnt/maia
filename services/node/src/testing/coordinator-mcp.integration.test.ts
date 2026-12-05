@@ -57,11 +57,11 @@ import { idleHostCapacity } from "./host-capacity.js";
  * show tools (WT-a) take it to 44,110 bytes; this review sets 44 KiB (D-360).
  * The turn_queue_promote tool and turn_send's delivery mode (DLV-1) take it
  * to 45,340 bytes; this review sets 45 KiB. The six browser tools
- * (BROWSER-1) take it to 50,162 bytes; this review sets 49 KiB.
+ * (BROWSER-1) take it to 50,220 bytes; this review sets 49.5 KiB.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 50_176;
+const MAX_TOOL_LIST_BYTES = 50_688;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

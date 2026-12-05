@@ -535,10 +535,12 @@ import type {
   SessionListParameters,
   SessionMessageSendParameters,
   SessionObserveParameters,
+  SessionPinParameters,
   SessionPlacementShowParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
+  SessionSearchParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -1243,9 +1245,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
   | LocalNodeRequest<"session.pause.confirm", SessionPauseConfirmParameters>
   | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
+  | LocalNodeRequest<"session.pin", SessionPinParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
+  | LocalNodeRequest<"session.search", SessionSearchParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>

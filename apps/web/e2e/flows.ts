@@ -173,7 +173,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "launcher",
-    operations: ["agents.list", "project.list", "session.list"],
+    operations: [
+      "agents.list",
+      "project.list",
+      "session.list",
+      "session.search",
+    ],
     routeKinds: ["workspace", "project", "session", "agent"],
     title:
       "The Cmd+K launcher searches and jumps to a Project, Session or Agent",
@@ -254,15 +259,24 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-send",
-    operations: [
-      "turn.attachment.policy",
-      "turn.cancel",
-      "turn.queue.list",
-      "turn.send",
-    ],
+    operations: ["turn.attachment.policy", "turn.queue.list", "turn.send"],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-queue",
+    operations: [
+      "turn.cancel",
+      "turn.queue.edit",
+      "turn.queue.list",
+      "turn.queue.promote",
+      "turn.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A message queued behind the running turn is edited, sent now or removed",
     userFlow: "F4",
   }),
   shell({
@@ -453,9 +467,29 @@ export const FLOWS: readonly Flow[] = [
   // F6 Triage
   shell({
     id: "inbox",
-    operations: ["approval.show", "session.list"],
+    operations: [
+      "approval.show",
+      "inbox.list",
+      "inbox.settle",
+      "inbox.snooze",
+      "session.list",
+    ],
     routeKinds: ["inbox"],
-    title: "The Inbox lists what waits for a person, and the bell counts it",
+    title:
+      "The Inbox lists what waits for a person, the bell counts it, and Done and Snooze change an item",
+    userFlow: "F6",
+  }),
+  shell({
+    id: "session-row-actions",
+    operations: [
+      "session.archive",
+      "session.pin",
+      "session.rename",
+      "session.show",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "Rename, pin and archive a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals

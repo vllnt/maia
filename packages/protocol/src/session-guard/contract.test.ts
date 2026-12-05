@@ -324,7 +324,7 @@ describe("registration", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.confirm");
   });
 
-  it("gives Session roles only registered operations, and only an orchestrator's approval.respond, child goals and turn.send are human-only", () => {
+  it("gives Session roles only registered operations, and only an orchestrator's approval.respond, child goals, turn.send and turn.queue.edit are human-only", () => {
     const registered = new Set<string>(LOCAL_NODE_REQUEST_METHODS);
     Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
       expect(new Set(operations).size).toBe(operations.length);
@@ -345,6 +345,7 @@ describe("registration", () => {
       "goal.show",
       "goal.transition",
       "goal.update",
+      "turn.queue.edit",
       "turn.send",
     ]);
     ["approval.list", "approval.respond", "approval.show"].forEach(

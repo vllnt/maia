@@ -209,7 +209,8 @@ test.describe("a Project's GitHub tab", { tag: "@flow:project-github" }, () => {
       new RegExp(`/s/${seeded.sessions.review ?? ""}$`, "u"),
     );
     await expect(panel.getByText(/Updated (?:\d+ s|just now)/u)).toBeVisible();
-    const { workspaceId } = fake.calls()[0]?.parameters ?? {};
+    // The reads name the Project's own Workspace, the checkout that holds its remote, never the page's container.
+    const workspaceId = seeded.workspaces.web;
     expect(callsOf(fake)).toEqual([
       { method: "access.show", parameters: { workspaceId } },
       {

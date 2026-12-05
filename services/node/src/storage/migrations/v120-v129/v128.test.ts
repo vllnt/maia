@@ -4,55 +4,56 @@ import { describe, expect, it } from "vitest";
 
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
+/** This migration's number; the schema it upgrades is one below. */
 const VERSION = 128;
 const now = "2026-12-04T10:00:00.000Z";
 
-const migrated = (version: number): DatabaseSync => {
+/** A store at `version`, foreign keys off so a Session row needs no Workspace. */
+const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
+  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertGuard = (database: DatabaseSync, projectId: string) =>
+const columns = (database: DatabaseSync): readonly string[] =>
+  database
+    .prepare("SELECT name FROM pragma_table_info('sessions')")
+    .all()
+    .map((row) => String(row.name));
+
+const insertSession = (database: DatabaseSync) =>
   database
     .prepare(
-      `INSERT INTO project_session_guards(project_id, max_depth, max_live_children,
-         max_messages_per_minute, max_leases_per_session, approval_coordinator, updated_at)
-       VALUES (?, 2, 8, 60, 8, 'answer', ?)`,
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
+        runtime, profile, state, revision, created_at, updated_at)
+      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
     )
-    .run(projectId, now);
+    .run(now, now);
 
-const ROWS =
-  "SELECT project_id AS id, max_depth AS depth, approval_coordinator AS grant_, updated_at AS at FROM project_session_guards ORDER BY project_id";
-
-describe(`migration ${String(VERSION)} (Project guard browser network)`, () => {
-  it("keeps every guard and gives each the public network", () => {
-    const database = migrated(VERSION - 1);
-    database.exec("PRAGMA foreign_keys = OFF");
-    insertGuard(database, "project_a");
-    insertGuard(database, "project_b");
-    const before = database.prepare(ROWS).all();
-    applyMigrations(database, VERSION, now);
-    expect(database.prepare(ROWS).all()).toEqual(before);
-    expect(
-      database
-        .prepare(
-          "SELECT DISTINCT browser_network AS network FROM project_session_guards",
-        )
-        .all(),
-    ).toEqual([{ network: "public" }]);
+describe(`migration ${String(VERSION)} Session pins`, () => {
+  it("had no pin column before it", () => {
+    const database = openAt(VERSION - 1);
+    expect(columns(database)).not.toContain("pinned_at");
+    database.close();
   });
 
-  it("takes private and refuses any other network", () => {
-    const database = migrated(VERSION);
-    database.exec("PRAGMA foreign_keys = OFF");
-    insertGuard(database, "project_a");
-    const set = (network: string) => () =>
-      database
-        .prepare("UPDATE project_session_guards SET browser_network = ?")
-        .run(network);
-    expect(set("private")).not.toThrow();
-    expect(set("all")).toThrow(/CHECK constraint failed/u);
+  it("leaves every earlier Session unpinned and keeps a pin time once set", () => {
+    const database = openAt(VERSION - 1);
+    insertSession(database);
+    applyMigrations(database, VERSION, now);
+    const read = () =>
+      database.prepare("SELECT pinned_at AS pinnedAt FROM sessions").get()
+        ?.pinnedAt;
+    expect(read()).toBeNull();
+    database
+      .prepare("UPDATE sessions SET pinned_at = ? WHERE session_id = ?")
+      .run(now, "session_x");
+    expect(read()).toBe(now);
+    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      VERSION,
+    );
+    database.close();
   });
 });

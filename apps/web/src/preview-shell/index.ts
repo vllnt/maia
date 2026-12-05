@@ -13,6 +13,8 @@ export type {
   AttachmentUpload,
   ControlPort,
   PausePreview,
+  QueuedChange,
+  QueuePort,
   ReadFiles,
   Route,
   SessionControl,
@@ -36,7 +38,9 @@ export type {
   ChildSessionRef,
   ConversationMessage,
   ExecutorKind,
+  ForkPoint,
   Machine,
+  NodeInboxEntry,
   Picker,
   PickerExecutor,
   PickerOptions,
@@ -59,6 +63,7 @@ export type {
   Workspace,
 } from "./model";
 export {
+  nodeOnlyOf,
   type Waiting,
   waitingOf,
   waitsOnYou,
