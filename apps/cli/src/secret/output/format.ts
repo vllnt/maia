@@ -13,16 +13,19 @@ export type CliSecretResult = {
   readonly result: SecretResult;
 };
 
-/** Who may use the secret: the Sessions of one Workspace and Project, or none. */
+/**
+ * Who may use the secret: the Sessions of one Workspace and Project. A set
+ * that names no scope and answers no open card reaches no Session.
+ */
 const users = ({ projectId, workspaceId }: SecretResult): string =>
   workspaceId === undefined || projectId === undefined
-    ? "used by no Session"
+    ? "reaches no Session"
     : `used by Sessions of ${workspaceId} in ${projectId}`;
 
 /** Where the Node may send the secret and for whom: its origin, header and scope, or nowhere. */
 const destination = (result: SecretResult): string =>
   result.origin === undefined
-    ? "sent nowhere"
+    ? "sent nowhere, reaches no Session"
     : `sent to ${result.origin} in ${result.header ?? ""}, ${users(result)}`;
 
 /** One line a person reads: the preview's secret, destination and expiry, or the receipt of a set. */

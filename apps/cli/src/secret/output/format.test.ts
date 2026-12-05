@@ -36,7 +36,7 @@ void test("a preview line names where a bound secret goes and which Sessions may
   );
   assert.equal(
     formatSecretResult({ command: "secret.set.preview", result: bound }),
-    `${NAME}\tsent to https://api.example.com in authorization, used by no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+    `${NAME}\tsent to https://api.example.com in authorization, reaches no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
   );
 });
 
@@ -54,7 +54,7 @@ void test("a preview line names the secret, its revision and its expiry", () => 
         name: NAME,
       },
     }),
-    `${NAME}\tsent nowhere\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+    `${NAME}\tsent nowhere, reaches no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
   );
 });
 

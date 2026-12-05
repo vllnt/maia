@@ -312,14 +312,35 @@ export const secretSetEffectSchema = Schema.Struct({
 });
 
 /**
- * `secret.used`: the Node sent one request with a secret. The payload names
- * the Session, the secret, the origin, the method and the status, and never
- * a value, a URL path or a body.
+ * How a request the Node sent with a secret ended: the origin answered, or
+ * answered with a redirect the Node refused, or did not answer in time, or
+ * the connection or the body read failed.
+ */
+const SECRET_USE_OUTCOMES = [
+  "redirect_refused",
+  "responded",
+  "timeout",
+  "transport_failed",
+] as const;
+
+/**
+ * `secret.used`: the Node sent one request with a secret, whatever its end.
+ * The payload names the Session, the secret, the origin, the method, the
+ * outcome and the status when the origin answered, and never a value, a URL
+ * path or a body.
  */
 export const secretUsedEffectSchema = Schema.Struct({
   method: Schema.Literals(SECRET_HTTP_METHODS),
   name: secretNameEffectSchema,
   origin: secretOriginEffectSchema,
+  outcome: Schema.Literals(SECRET_USE_OUTCOMES),
   sessionId: id,
-  status: Schema.Int.check(Schema.isBetween({ maximum: 599, minimum: 100 })),
-});
+  status: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ maximum: 599, minimum: 100 })),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) => value.outcome !== "responded" || value.status !== undefined,
+    { expected: "a status for a request the origin answered" },
+  ),
+);

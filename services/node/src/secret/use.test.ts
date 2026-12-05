@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { SecretHttpParameters } from "@maiaos/protocol";
-import { Effect, Semaphore } from "effect";
+import { Effect, Fiber, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -37,7 +37,7 @@ const OTHER = { actorId: "actor_session_02", sessionId: "session_02" };
 
 type Answer = (
   request: HttpClientRequest.HttpClientRequest,
-) => "network-error" | Response;
+) => "network-error" | "no-answer" | Response;
 
 /** Answers with the headers that may carry the value, as a careless API would. */
 const echo: Answer = ({ headers }) =>
@@ -54,6 +54,7 @@ const fakeClient = (answer: Answer) => {
   const client = HttpClient.make((request) => {
     seen.push(request);
     const response = answer(request);
+    if (response === "no-answer") return Effect.never;
     return response === "network-error"
       ? Effect.fail(
           new HttpClientError.HttpClientError({
@@ -172,6 +173,16 @@ const everythingStored = (database: DatabaseSync): string =>
     )
     .join("\n");
 
+/** The `secret.used` payload of the asker's GET to the bound origin. */
+const used = (outcome: string, status?: number) => ({
+  method: "GET",
+  name: NAME,
+  origin: ORIGIN,
+  outcome,
+  sessionId: ASKER.sessionId,
+  ...(status === undefined ? {} : { status }),
+});
+
 const usedEvents = (database: DatabaseSync) =>
   database
     .prepare(
@@ -274,6 +285,7 @@ describe("a request with a secret", () => {
             method: "GET",
             name: NAME,
             origin: ORIGIN,
+            outcome: "responded",
             sessionId: ASKER.sessionId,
             status: 200,
           },
@@ -319,35 +331,102 @@ describe("a request with a secret", () => {
     }),
   );
 
-  it.effect("refuses a redirect and records no use", () =>
+  it.effect(
+    "refuses a redirect, records the use, and refuses a retry the same way without sending",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(
+          () =>
+            new Response(undefined, {
+              headers: { location: "https://evil.example.net/" },
+              status: 302,
+            }),
+        );
+        const parameters = request(yield* referenceOf(fixture));
+        const refusals = [
+          yield* failure(fixture.use.send(ASKER, parameters)),
+          yield* failure(fixture.use.send(ASKER, parameters)),
+        ];
+        expect(refusals.map(({ code }) => code)).toEqual([
+          "secret_origin_refused",
+          "secret_origin_refused",
+        ]);
+        expect(fixture.seen).toHaveLength(1);
+        expect(usedEvents(fixture.database)).toEqual([
+          used("redirect_refused", 302),
+        ]);
+      }),
+  );
+
+  it.effect(
+    "records a request that fails before a response, naming the origin and never the value",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(() => "network-error");
+        const refused = yield* failure(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        );
+        expect(refused).toEqual({
+          code: "transport_failed",
+          message: `The request to ${ORIGIN} failed before a full response; ask for a new reference to try again.`,
+        });
+        expect(usedEvents(fixture.database)).toEqual([
+          used("transport_failed"),
+        ]);
+      }),
+  );
+
+  it.effect("records a request the origin never answers", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(() => "no-answer");
+      const sending = yield* Effect.forkChild(
+        failure(fixture.use.send(ASKER, request(yield* referenceOf(fixture)))),
+      );
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* Fiber.join(sending)).toMatchObject({
+        code: "deadline_exceeded",
+      });
+      expect(fixture.seen).toHaveLength(1);
+      expect(usedEvents(fixture.database)).toEqual([used("timeout")]);
+    }),
+  );
+
+  it.effect("records a request whose body read fails, with its status", () =>
     Effect.gen(function* () {
       const fixture = yield* setup(
         () =>
-          new Response(undefined, {
-            headers: { location: "https://evil.example.net/" },
-            status: 302,
-          }),
+          new Response(
+            new ReadableStream({
+              start: (controller) => {
+                controller.error(new Error("connection reset"));
+              },
+            }),
+          ),
       );
       expect(
         yield* failure(
           fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
         ),
-      ).toMatchObject({ code: "secret_origin_refused" });
-      expect(fixture.seen).toHaveLength(1);
-      expect(usedEvents(fixture.database)).toEqual([]);
+      ).toMatchObject({ code: "transport_failed" });
+      expect(usedEvents(fixture.database)).toEqual([
+        used("transport_failed", 200),
+      ]);
     }),
   );
 
-  it.effect("names the origin and never the value when the request fails", () =>
+  it.effect("masks the value in the response's content type", () =>
     Effect.gen(function* () {
-      const fixture = yield* setup(() => "network-error");
-      const refused = yield* failure(
-        fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+      const fixture = yield* setup(
+        () =>
+          new Response("{}", {
+            headers: { "content-type": `text/plain; token=${FAKE_VALUE}` },
+          }),
       );
-      expect(refused).toEqual({
-        code: "transport_failed",
-        message: `The request to ${ORIGIN} failed before a response.`,
-      });
+      const result = yield* fixture.use.send(
+        ASKER,
+        request(yield* referenceOf(fixture)),
+      );
+      expect(result.contentType).toBe("text/plain; token=[secret]");
     }),
   );
 
@@ -491,7 +570,7 @@ const loopback = (answer: (url: string) => Response) =>
 
 describe("the Node's HTTP client", () => {
   it.effect(
-    "hands a redirect to another origin back unfollowed, so the use is refused and the second origin gets nothing",
+    "hands a redirect to another origin back unfollowed, so the use is refused and recorded and the second origin gets nothing",
     () =>
       Effect.gen(function* () {
         const elsewhere = yield* loopback(() => new Response("took it"));
@@ -518,7 +597,9 @@ describe("the Node's HTTP client", () => {
         expect(refused.code).toBe("secret_origin_refused");
         expect(bound.hits).toEqual([`Bearer ${FAKE_VALUE}`]);
         expect(elsewhere.hits).toEqual([]);
-        expect(usedEvents(fixture.database)).toEqual([]);
+        expect(usedEvents(fixture.database)).toEqual([
+          used("redirect_refused", 302),
+        ]);
       }).pipe(Effect.scoped),
   );
 });

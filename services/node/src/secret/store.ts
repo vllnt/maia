@@ -397,13 +397,22 @@ export const readSecretUser = (
   };
 };
 
+/**
+ * How a request with a secret ended, as the `secret.used` event schema names
+ * it: the origin answered, answered with a refused redirect, did not answer in
+ * time, or the connection or the body read failed.
+ */
+export type SecretUseOutcome =
+  "redirect_refused" | "responded" | "timeout" | "transport_failed";
+
 /** One request the Node sent with a secret, as its receipt records it. */
 export type SecretUseRecord = {
   readonly method: SecretHttpParameters["method"];
   readonly name: string;
   readonly origin: string;
+  readonly outcome: SecretUseOutcome;
   readonly sessionId: string;
-  readonly status: number;
+  readonly status?: number;
 };
 
 /** The command of one use: the Session, its command ID and the digest of the reference it spent. */
@@ -432,7 +441,7 @@ export const findSecretUse = (
 ): PersistedCommandResult | undefined =>
   findPersistedCommand(database, useCommand(command));
 
-/** A use to record once the response came back. */
+/** A use to record once the request went out, whatever its end. */
 export type SecretUseWrite = {
   readonly command: SecretUseCommand;
   readonly now: string;
@@ -442,7 +451,8 @@ export type SecretUseWrite = {
 /**
  * Records one request the Node sent with a secret: one receipt on the secret
  * and one `secret.used` event, each naming the Session, the secret, the
- * origin, the method and the status, never a value, a path or a body.
+ * origin, the method, the outcome and any status, never a value, a path or a
+ * body.
  */
 export const commitSecretUse = (
   database: DatabaseSync,

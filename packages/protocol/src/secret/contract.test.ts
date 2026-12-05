@@ -357,10 +357,26 @@ describe("secret events", () => {
       method: "GET",
       name: "deploy_key",
       origin: "https://api.example.com",
+      outcome: "responded",
       sessionId: "session_01",
       status: 200,
     };
     expect(payloadOf("secret.used", used)).toBe(true);
     expect(payloadOf("secret.used", { ...used, url: "https://x" })).toBe(false);
+    const { status: _status, ...unanswered } = used;
+    ["redirect_refused", "timeout", "transport_failed"].forEach((outcome) => {
+      expect(payloadOf("secret.used", { ...unanswered, outcome })).toBe(true);
+    });
+    expect(
+      payloadOf("secret.used", {
+        ...used,
+        outcome: "redirect_refused",
+        status: 302,
+      }),
+    ).toBe(true);
+    expect(payloadOf("secret.used", unanswered)).toBe(false);
+    expect(payloadOf("secret.used", { ...used, outcome: "failed" })).toBe(
+      false,
+    );
   });
 });

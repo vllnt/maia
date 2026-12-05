@@ -22,6 +22,7 @@ import {
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
@@ -36,7 +37,7 @@ import {
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
 import type { SecretAsker, SecretRecords } from "./records.js";
-import type { SecretBinding, SecretUser } from "./store.js";
+import type { SecretBinding, SecretUseOutcome, SecretUser } from "./store.js";
 
 /** How long a reference stays usable; it works once. */
 export const SECRET_REFERENCE_TTL_MILLISECONDS = 10 * 60 * 1000;
@@ -338,13 +339,6 @@ export const maskSecret = (text: string, value: string): string => {
   return cut === undefined ? masked : `${masked.slice(0, -cut.length)}${MASK}`;
 };
 
-const failedRequest = (origin: string) =>
-  makeNodeRuntimeError(
-    "transport_failed",
-    `The request to ${origin} failed before a response.`,
-    true,
-  );
-
 type Response = {
   readonly body: string;
   readonly contentType?: string;
@@ -352,77 +346,126 @@ type Response = {
   readonly truncated: boolean;
 };
 
-const redirectRefused = (origin: string) =>
-  refused(
-    "secret_origin_refused",
-    `${origin} answered with a redirect; the Node never follows one with a secret.`,
+/** How one request with the value ended, and the response when the origin answered. */
+type Attempt = {
+  readonly outcome: SecretUseOutcome;
+  readonly response?: Response;
+  readonly status?: number;
+};
+
+const ended = (outcome: SecretUseOutcome, status?: number): Attempt =>
+  status === undefined ? { outcome } : { outcome, status };
+
+/** The refusal a use that ended without a response gives, now and on every retry. */
+const unanswered = (outcome: SecretUseOutcome, origin: string) => {
+  if (outcome === "redirect_refused")
+    return refused(
+      "secret_origin_refused",
+      `${origin} answered with a redirect; the Node never follows one with a secret.`,
+    );
+  return outcome === "timeout"
+    ? refused(
+        "deadline_exceeded",
+        `${origin} did not answer within ${REQUEST_DEADLINE}.`,
+      )
+    : refused(
+        "transport_failed",
+        `The request to ${origin} failed before a full response; ask for a new reference to try again.`,
+      );
+};
+
+/** The content type, every copy of the value masked, and a cut copy when the cap cuts it. */
+const contentTypeOf = (header: string | undefined, value: string) => {
+  if (header === undefined) return {};
+  const whole = header.replaceAll(value, MASK);
+  return {
+    contentType:
+      whole.length <= 256 ? whole : maskSecret(whole.slice(0, 256), value),
+  };
+};
+
+/** Reads the body of an answer that is no redirect; a read that breaks is an outcome too. */
+const readAnswer = (
+  response: HttpClientResponse.HttpClientResponse,
+  value: string,
+): Effect.Effect<Attempt> =>
+  readCapped(response.stream).pipe(
+    Effect.map((received): Attempt => ({
+      outcome: "responded",
+      response: {
+        body: maskSecret(
+          Buffer.concat(received.chunks).toString("utf8"),
+          value,
+        ),
+        ...contentTypeOf(response.headers["content-type"], value),
+        status: response.status,
+        truncated: received.truncated,
+      },
+      status: response.status,
+    })),
+    Effect.orElseSucceed(() => ended("transport_failed", response.status)),
   );
 
-const tooSlow = (origin: string) =>
-  refused(
-    "deadline_exceeded",
-    `${origin} did not answer within ${REQUEST_DEADLINE}.`,
-  );
-
-const contentTypeOf = (value: string | undefined) =>
-  value === undefined ? {} : { contentType: value.slice(0, 256) };
-
-/** One request with the value in its header; a failure names the origin and never the value. */
-const exchange = (client: HttpClient.HttpClient, outgoing: Outgoing) => {
-  const { origin } = outgoing.bound;
-  return client.execute(buildRequest(outgoing)).pipe(
-    Effect.mapError(() => failedRequest(origin)),
-    Effect.filterOrElse(
-      (response) => response.status < 300 || response.status >= 400,
-      () => redirectRefused(origin),
-    ),
+/**
+ * One request with the value in its header. It never fails: every end, a
+ * refused redirect, a deadline or a failed connection or body read included,
+ * is an outcome the Node records, since the value may have left either way.
+ */
+const exchange = (
+  client: HttpClient.HttpClient,
+  outgoing: Outgoing,
+): Effect.Effect<Attempt> =>
+  client.execute(buildRequest(outgoing)).pipe(
     Effect.flatMap((response) =>
-      readCapped(response.stream).pipe(
-        Effect.mapError(() => failedRequest(origin)),
-        Effect.map((received): Response => ({
-          body: maskSecret(
-            Buffer.concat(received.chunks).toString("utf8"),
-            outgoing.value,
-          ),
-          ...contentTypeOf(response.headers["content-type"]),
-          status: response.status,
-          truncated: received.truncated,
-        })),
-      ),
+      response.status >= 300 && response.status < 400
+        ? Effect.succeed(ended("redirect_refused", response.status))
+        : readAnswer(response, outgoing.value),
     ),
+    Effect.orElseSucceed(() => ended("transport_failed")),
     Effect.timeoutOrElse({
       duration: REQUEST_DEADLINE,
-      orElse: () => tooSlow(origin),
+      orElse: () => Effect.succeed(ended("timeout")),
     }),
     Effect.scoped,
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   );
-};
 
 const recordSchema = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
       origin: Schema.String,
-      status: Schema.Number,
+      outcome: Schema.Literals([
+        "redirect_refused",
+        "responded",
+        "timeout",
+        "transport_failed",
+      ]),
+      status: Schema.optional(Schema.Number),
     }),
   ),
 );
 
+type UseRecord = ReturnType<typeof recordSchema>;
+
 const invalidResult = () =>
   makeNodeRuntimeError("internal_error", "The secret use result is invalid.");
 
-/** The result of a use; a replay carries the receipt and no body. */
-const useResult = (
+/** The result of a use the origin answered; a replay carries the receipt and no body. */
+const answeredResult = (
   commandId: string,
   persisted: PersistedCommandResult,
-  response?: Response,
+  {
+    name,
+    origin,
+    response,
+    status,
+  }: UseRecord & { readonly response?: Response | undefined },
 ) =>
   Effect.try({
     catch: invalidResult,
-    try: () => {
-      const { name, origin, status } = recordSchema(persisted.resultJson);
-      return secretHttpResultSchema.parse({
+    try: () =>
+      secretHttpResultSchema.parse({
         ...(response ?? { truncated: false }),
         commandId,
         delivery:
@@ -432,9 +475,25 @@ const useResult = (
         origin,
         receipt: commandReceiptFromPersisted(commandId, persisted),
         status,
-      });
-    },
+      }),
   });
+
+/** The result of a use; one that ended without a response fails the same way on every retry. */
+const useResult = (
+  commandId: string,
+  persisted: PersistedCommandResult,
+  response?: Response,
+) =>
+  Effect.try({
+    catch: invalidResult,
+    try: () => recordSchema(persisted.resultJson),
+  }).pipe(
+    Effect.flatMap((record) =>
+      record.outcome === "responded"
+        ? answeredResult(commandId, persisted, { ...record, response })
+        : unanswered(record.outcome, record.origin),
+    ),
+  );
 
 /** Spends the reference and checks every bound before the Node reads the value. */
 const prepare = Effect.fn("SecretUse.prepare")(function* (
@@ -477,13 +536,13 @@ const send = Effect.fn("SecretUse.send")(function* (
     { ...user, sessionId },
     parameters,
   );
-  const response = yield* exchange(context.client, outgoing);
+  const { response, ...ending } = yield* exchange(context.client, outgoing);
   const persisted = yield* context.records.recordUse(command, {
+    ...ending,
     method: parameters.method,
     name,
     origin: outgoing.bound.origin,
     sessionId,
-    status: response.status,
   });
   return yield* useResult(parameters.commandId, persisted, response);
 });
