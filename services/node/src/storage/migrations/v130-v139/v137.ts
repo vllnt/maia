@@ -1,7 +1,8 @@
 /**
  * A Session messages any Session of its own Project, beyond its own
- * Workspace (CHAT-FIX B4). `workspace_id` stays the sender's Workspace and
- * `recipient_workspace_id` names the recipient's; each binds its Session's
+ * Workspace (CHAT-FIX B4). `workspace_id` stays the Workspace that keeps the
+ * message, the recipient's, as the protocol's `workspaceId` reads, and
+ * `sender_workspace_id` names the sender's; each binds its Session's
  * mailbox, so a message never names a Session outside its Workspace. Every
  * row so far stayed in one Workspace and takes it for both. SQLite cannot
  * relax a foreign key, so this migration rebuilds `session_messages`; the
@@ -15,7 +16,7 @@ DROP TABLE session_deliveries;
 CREATE TABLE session_messages_v137 (
   message_id TEXT PRIMARY KEY NOT NULL,
   workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  recipient_workspace_id TEXT NOT NULL
+  sender_workspace_id TEXT NOT NULL
     REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
   sender_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
   recipient_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
@@ -33,16 +34,16 @@ CREATE TABLE session_messages_v137 (
   created_at TEXT NOT NULL,
   CHECK (sender_session_id <> recipient_session_id),
   UNIQUE (message_id, recipient_mailbox_id),
-  FOREIGN KEY (recipient_mailbox_id, recipient_workspace_id)
+  FOREIGN KEY (recipient_mailbox_id, workspace_id)
     REFERENCES session_mailboxes(mailbox_id, workspace_id) ON DELETE RESTRICT,
-  FOREIGN KEY (sender_session_id, workspace_id)
+  FOREIGN KEY (sender_session_id, sender_workspace_id)
     REFERENCES session_mailboxes(session_id, workspace_id) ON DELETE RESTRICT,
-  FOREIGN KEY (recipient_session_id, recipient_workspace_id)
+  FOREIGN KEY (recipient_session_id, workspace_id)
     REFERENCES session_mailboxes(session_id, workspace_id) ON DELETE RESTRICT
 ) STRICT;
 
 INSERT INTO session_messages_v137(message_id, workspace_id,
-  recipient_workspace_id, sender_session_id, recipient_session_id,
+  sender_workspace_id, sender_session_id, recipient_session_id,
   recipient_mailbox_id, subject, body, content_bytes, content_digest,
   created_at)
 SELECT message_id, workspace_id, workspace_id, sender_session_id,

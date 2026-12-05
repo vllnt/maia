@@ -154,6 +154,7 @@ const SORTED_CODES = [
   ["authentication_failed", "denied"],
   ["authorization_failed", "denied"],
   ["role_denied", "denied"],
+  ["session_message_cross_project", "denied"],
   ["terminal_program_not_admitted", "denied"],
   ["port_lease_conflict", "conflict"],
   ["revision_conflict", "conflict"],
