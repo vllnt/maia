@@ -574,7 +574,7 @@ describe("Claude Code Session conversation", () => {
         ),
       ).then(() => seen.at(-1));
     const reading = await options("read");
-    expect(reading?.tools).toEqual(["Glob", "Grep", "Read"]);
+    expect(reading?.tools).toEqual(["Glob", "Grep", "Read", "ToolSearch"]);
     expect(reading?.sandbox).toBeUndefined();
     const coding = await options("write");
     expect(coding?.tools).toEqual([
@@ -585,6 +585,7 @@ describe("Claude Code Session conversation", () => {
       "Edit",
       "NotebookEdit",
       "Write",
+      "ToolSearch",
     ]);
     expect(coding?.allowedTools).toEqual([
       ...(coding?.tools as string[]),
@@ -844,7 +845,13 @@ describe("Claude Code Session conversation", () => {
     const mcpTool = `mcp__${WORKER_MCP_SERVER}__context_show`;
 
     const orchestrator = await open("orchestrator", injected);
-    expect(orchestrator?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(orchestrator?.tools).toEqual([
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+    ]);
     expect(orchestrator?.allowedTools).toEqual([
       ...(orchestrator?.tools as string[]),
       ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
@@ -857,10 +864,13 @@ describe("Claude Code Session conversation", () => {
     expect(await decide(orchestrator, mcpTool)).toBe(
       JSON.stringify({ continue: true }),
     );
+    expect(await decide(orchestrator, "ToolSearch")).toBe(
+      JSON.stringify({ continue: true }),
+    );
     expect(await decide(orchestrator, "Write")).toContain('"deny"');
 
     const worker = await open("worker", injected);
-    expect(worker?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(worker?.tools).toEqual(orchestrator?.tools);
     expect(worker?.allowedTools).toEqual(orchestrator?.allowedTools);
     expect(Object.keys(worker?.mcpServers ?? {})).toEqual([WORKER_MCP_SERVER]);
     expect(worker?.skills).toEqual(["maia:maia-worker"]);
