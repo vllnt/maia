@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -492,7 +493,10 @@ it.effect(
     }),
 );
 
-it.effect(
+/** Linux's /proc, whose links lead out of the worktree; macOS has none, so a link there names nothing. */
+const procLinks = existsSync("/proc/self/cwd");
+
+it.effect.skipIf(!procLinks)(
   "refuses a link into /proc, a folder link into /proc, and a path through .. that reaches it",
   () =>
     Effect.gen(function* () {
