@@ -38,6 +38,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
@@ -1286,7 +1287,7 @@ describe("Claude Code Session on a gateway Connection", () => {
         readonly argv: readonly string[];
         readonly env: Record<string, string>;
       };
-      expect(Object.keys(launch.env).toSorted()).toEqual(
+      expect(passedVariables(Object.keys(launch.env))).toEqual(
         [
           "ANTHROPIC_AUTH_TOKEN",
           "ANTHROPIC_BASE_URL",

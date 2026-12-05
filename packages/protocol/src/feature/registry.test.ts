@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { test } from "vitest";
+import { expect, test } from "vitest";
 
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
@@ -40,6 +40,17 @@ const desktopFeatures: readonly MaiaFeatureDescriptor[] =
       id !== "voice" &&
       operations.some(({ projections }) => projections.desktop !== false),
   );
+/**
+ * Checks a list against its pin file next to this test: the entries sorted,
+ * one per line, so two changes that add different entries touch different
+ * lines and merge without a conflict. `pnpm pins:write` rewrites it.
+ */
+const expectPinned = (entries: readonly string[], file: string) =>
+  expect(
+    `${entries.toSorted().join("\n")}\n`,
+    `src/feature/${file} no longer matches: run 'pnpm pins:write' at the repository root, then review the file's diff.`,
+  ).toMatchFileSnapshot(`./${file}`);
+
 /** Their Desktop operations; coordinator reads such as `connection.show` stay off Desktop. */
 const desktopOperations: readonly MaiaFeatureOperationDescriptor[] =
   desktopFeatures
@@ -56,7 +67,7 @@ const operation = (
   return found;
 };
 
-test("registers the reviewed feature slices as static compile-time metadata", () => {
+test("registers the reviewed feature slices as static compile-time metadata", async () => {
   assert.equal(
     MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
     "maia.feature-registry/v1",
@@ -120,7 +131,10 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 370);
+  await expectPinned(
+    MAIA_FEATURE_OPERATIONS.map(({ method }) => method),
+    "operations.pin.txt",
+  );
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -333,8 +347,11 @@ test("versions every Desktop feature by its identifier", () => {
   );
 });
 
-test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 153);
+test("projects only CLI-first local-node operations to the reviewed Desktop renderer", async () => {
+  await expectPinned(
+    desktopOperations.map(({ method }) => method),
+    "desktop-operations.pin.txt",
+  );
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>

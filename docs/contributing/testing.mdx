@@ -193,6 +193,16 @@ changed. The
 [harness README](https://github.com/vllnt/maia/blob/main/services/node/src/harness/README.md)
 describes the format.
 
+A list that a test pins, such as the protocol's operations, the
+Desktop operations, the CLI's usage lines and leaves or the coordinator's
+MCP tools, lives in a `*.pin.txt` file next to its test: the entries sorted,
+one per line. Two changes that add different entries touch different lines,
+so they merge without a conflict, where a count or a digest made every
+change edit the same line. After a change to one of those lists, run
+`pnpm pins:write`: it reruns only the pinning tests, which rewrite their
+files, and the diff shows what changed. A test whose list no longer matches
+its file fails with a message that names that command.
+
 ## Flaky tests
 
 Status: Implemented. No test retries itself, in any stage: a failed test

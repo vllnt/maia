@@ -1,4 +1,4 @@
-import { Effect, Layer, PlatformError, Sink, Stream } from "effect";
+import { Effect, Layer, PlatformError, Redacted, Sink, Stream } from "effect";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 
 import {
@@ -111,25 +111,35 @@ const missingGh = () =>
     module: "ChildProcess",
   });
 
+/** A command word as the process sees it: a redacted word's own value. */
+const plainWord = (word: Redacted.Redacted | string): string =>
+  Redacted.isRedacted(word) ? Redacted.value(word) : word;
+
 /** Records the run, then answers it from the state. */
 const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
   Spawner.make((command) =>
     Effect.suspend(() => {
       if (command._tag !== "StandardCommand")
         return Effect.die("The Node runs gh as one command, never a pipeline.");
+      const arguments_ = command.args.map(plainWord);
       runs.push({
-        args: command.args,
+        args: arguments_,
         command: command.command,
-        env: command.options.env ?? {},
+        env: Object.fromEntries(
+          Object.entries(command.options.env ?? {}).map(([name, value]) => [
+            name,
+            value === undefined ? undefined : plainWord(value),
+          ]),
+        ),
         stdout: command.options.stdout,
       });
       if (state.missing) return Effect.fail(missingGh());
-      if (command.args[0] === "auth")
+      if (arguments_[0] === "auth")
         return Effect.succeed(finished(state.signedIn ? 0 : 1, "", ""));
-      if (command.args[1] !== "graphql")
-        return Effect.succeed(apiRun(state, command.args.at(-1) ?? ""));
+      if (arguments_[1] !== "graphql")
+        return Effect.succeed(apiRun(state, arguments_.at(-1) ?? ""));
       return Effect.map(state.hold ?? Effect.void, () =>
-        graphqlRun(state, command.args),
+        graphqlRun(state, arguments_),
       );
     }),
   );

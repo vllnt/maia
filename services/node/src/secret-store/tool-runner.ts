@@ -1,4 +1,5 @@
-import { Crypto, Data, Effect, Stream } from "effect";
+import { Data, Effect, Stream } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type {
@@ -68,8 +69,8 @@ const launchRequest = (
 const fail = (problem: ToolProblem): ToolFailure =>
   new ToolFailure({ problem });
 
-const newCommandId = (crypto: Crypto.Crypto) =>
-  crypto.randomUUIDv4.pipe(
+const newCommandId = (crypto: SecureRandom.SecureRandom["Service"]) =>
+  crypto.uuidV4().pipe(
     Effect.map((identity) => `secret_store_${identity}`),
     Effect.mapError(() => fail("tool_unavailable")),
   );
@@ -150,7 +151,7 @@ const settle = (
 
 const runScoped = (
   manager: ProcessResourceManagerService,
-  crypto: Crypto.Crypto,
+  crypto: SecureRandom.SecureRandom["Service"],
   launch: { readonly executable: string; readonly invocation: ToolInvocation },
 ): Effect.Effect<ToolReply, ToolFailure> =>
   Effect.scoped(
@@ -177,8 +178,8 @@ const runScoped = (
 export const makeToolRunner = (
   manager: ProcessResourceManagerService,
   executable: string,
-): Effect.Effect<ToolRun, never, Crypto.Crypto> =>
-  Crypto.Crypto.pipe(
+): Effect.Effect<ToolRun, never, SecureRandom.SecureRandom> =>
+  SecureRandom.SecureRandom.pipe(
     Effect.map(
       (crypto): ToolRun =>
         (invocation) =>

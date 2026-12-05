@@ -57,7 +57,7 @@ const homeFolderOf = (home: string) =>
     const fs = yield* FileSystem.FileSystem;
     const real = yield* fs.realPath(home);
     const info = yield* fs.stat(real);
-    return { device: info.dev, real } satisfies HomeFolder;
+    return { device: Number(info.dev), real } satisfies HomeFolder;
   }).pipe(Effect.option);
 
 /**
@@ -71,7 +71,7 @@ const walkable = (
   home: HomeFolder,
 ): boolean =>
   info.type === "Directory" &&
-  info.dev === home.device &&
+  Number(info.dev) === home.device &&
   (real === home.real || real.startsWith(`${home.real}${sep}`)) &&
   !relative(home.real, real)
     .split(sep)

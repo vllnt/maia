@@ -6,7 +6,6 @@ import type { Connection } from "@maiaos/protocol";
 import {
   Clock,
   Config,
-  Crypto,
   Effect,
   FileSystem,
   Option,
@@ -14,6 +13,7 @@ import {
   Redacted,
   Schedule,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -266,10 +266,10 @@ const linkNewKey = Effect.fn("KeyFile.link")(function* (
   key: Redacted.Redacted,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const crypto = yield* Crypto.Crypto;
-  const suffix = yield* crypto.randomUUIDv4.pipe(
-    Effect.mapError(storeFailure(name)),
-  );
+  const crypto = yield* SecureRandom.SecureRandom;
+  const suffix = yield* crypto
+    .uuidV4()
+    .pipe(Effect.mapError(storeFailure(name)));
   const temporary = join(
     root,
     `${temporaryPrefix(name)}${suffix}${TEMPORARY_SUFFIX}`,
@@ -358,9 +358,9 @@ export const makeGatewayFileSecretStore = (
 ): Effect.Effect<
   SecretStoreService,
   never,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
-  Effect.context<Crypto.Crypto | FileSystem.FileSystem>().pipe(
+  Effect.context<FileSystem.FileSystem | SecureRandom.SecureRandom>().pipe(
     Effect.map((services): SecretStoreService => ({
       get: (ref) =>
         locate(accountsDirectory, ref).pipe(

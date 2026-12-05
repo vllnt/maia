@@ -1,5 +1,5 @@
 import { MaiaClientError } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
@@ -21,7 +21,7 @@ export const UNANSWERED_BEFORE_LOST = 3;
 /** Opens one connection; what it starts, such as a remote Node's bridge, lives in `scope`. */
 export type OpenConnection = (
   scope: Scope.Scope,
-) => Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>;
+) => Effect.Effect<CliNodeConnection, unknown, SecureRandom.SecureRandom>;
 
 type Live = {
   readonly connection: CliNodeConnection;
@@ -139,7 +139,11 @@ const generation = (
  */
 export const holdConnection = (
   open: OpenConnection,
-): Effect.Effect<HeldConnection, never, Crypto.Crypto | Scope.Scope> =>
+): Effect.Effect<
+  HeldConnection,
+  never,
+  Scope.Scope | SecureRandom.SecureRandom
+> =>
   Effect.gen(function* () {
     const state = yield* Ref.make<Held>({
       failure: noConnection("node_connecting"),

@@ -8,7 +8,7 @@ import {
   REQUEST_DEADLINE_MILLISECONDS,
 } from "@maiaos/client-core/cockpit";
 import * as Clock from "effect/Clock";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -77,7 +77,7 @@ const approve = (connection: CliNodeConnection) =>
       const held = yield* holdConnection(() => Effect.succeed(connection));
       const client = makeCockpitClient(
         held,
-        yield* Effect.context<Crypto.Crypto>(),
+        yield* Effect.context<SecureRandom.SecureRandom>(),
       );
       return yield* mutate("approval.respond", (options) =>
         client.respondToApproval(APPROVAL, options),
@@ -226,7 +226,7 @@ void test("without a deadline the adapter retries as every other CLI command doe
               );
               const client = makeCockpitClient(
                 held,
-                yield* Effect.context<Crypto.Crypto>(),
+                yield* Effect.context<SecureRandom.SecureRandom>(),
               );
               return yield* Effect.flip(
                 Effect.tryPromise(() =>
@@ -274,7 +274,7 @@ void test("reads the deadline ends unanswered, three in a row, drop the connecti
         );
         const client = makeCockpitClient(
           held,
-          yield* Effect.context<Crypto.Crypto>(),
+          yield* Effect.context<SecureRandom.SecureRandom>(),
         );
         const list = Effect.exit(
           read("session.list", (options) =>
