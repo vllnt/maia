@@ -263,12 +263,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--wait [--timeout <duration>]]",
+      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]",
       1,
       "session.start",
-      "Start a Session; --wait returns once it runs.",
+      "Start a Session and wait for it.",
       {
-        example: "maia --json session start session_1 --wait",
+        example: "maia --json session start session_1",
         route: "<session-id>",
         run: [session, "runSessionStart"],
       },
@@ -286,11 +286,15 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+      "session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]",
       1,
       "session.resume",
-      "Resume a stopped Session.",
-      { route: "<session-id>", run: [session, "runSessionResume"] },
+      "Resume a stopped Session and wait for it.",
+      {
+        example: "maia --json session resume session_1 --expected-revision 4",
+        route: "<session-id>",
+        run: [session, "runSessionResume"],
+      },
     ],
     [
       "session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]",

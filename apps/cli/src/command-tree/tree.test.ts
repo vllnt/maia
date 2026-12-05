@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:c696b46baea2455b7ba125ed87c94f8a4aa6cdbe45325b725e872b7fe5f23a4c";
+  "sha256:203d25d284cf915cc1939bf6bef11f242ba48515262edf6684ed1c80c199e4b7";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",

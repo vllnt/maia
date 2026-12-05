@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, useId, useState } from "react";
 
+import type { HarnessCommands } from "../../chat-tools";
 import { optionIdOf, type Reach } from "../commands";
 import { type MentionSource, useMentionMenu } from "../multiplayer";
 
@@ -9,6 +10,8 @@ import { type MenuEffects, useCommandMenu } from "./use-menu";
 
 export type MenusInput = MenuEffects & {
   readonly draft: string;
+  /** The Session executor's commands, listed after Maia's own; absent lists Maia's alone. */
+  readonly harness?: HarnessCommands | undefined;
   readonly mentions?: MentionSource;
   readonly reach: Reach;
 };
@@ -26,7 +29,8 @@ type LinksInput = {
   readonly mention: ReturnType<typeof useMentionMenu>;
   readonly mentionable: boolean;
   readonly mentionsId: string;
-  readonly reach: Reach;
+  /** Whether a "/" can open the command menu: a command in reach, or an executor's. */
+  readonly openable: boolean;
   readonly showMention: boolean;
 };
 
@@ -37,7 +41,7 @@ const linksOf = ({
   mention,
   mentionable,
   mentionsId,
-  reach,
+  openable,
   showMention,
 }: LinksInput): Links => {
   const highlighted = commands.items[commands.active];
@@ -55,7 +59,7 @@ const linksOf = ({
       listId: commandsId,
       open: true,
     };
-  if (reach.command || reach.panel) return { listId: commandsId, open: false };
+  if (openable) return { listId: commandsId, open: false };
   return mentionable ? { listId: mentionsId, open: false } : { open: false };
 };
 
@@ -78,15 +82,10 @@ const useCaret = () => {
 };
 
 /** Both menus and the key handler over them; the mention menu waits while the command menu has rows. */
-const usePair = ({
-  draft,
-  mentions,
-  onDraftChange,
-  onSend,
-  reach,
-}: MenusInput) => {
+const usePair = (input: MenusInput) => {
+  const { draft, mentions, onDraftChange } = input;
   const cursor = useCaret();
-  const commands = useCommandMenu(draft, reach, { onDraftChange, onSend });
+  const commands = useCommandMenu(draft, input, input);
   const mention = useMentionMenu({
     caret: cursor.caret ?? draft.length,
     draft,
@@ -120,7 +119,10 @@ export const useMenus = (input: MenusInput) => {
     mention,
     mentionable: input.mentions !== undefined,
     mentionsId,
-    reach: input.reach,
+    openable:
+      input.reach.command ||
+      input.reach.panel ||
+      (input.harness?.entries.length ?? 0) > 0,
     showMention,
   });
   return {

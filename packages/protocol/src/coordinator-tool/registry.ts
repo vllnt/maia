@@ -181,6 +181,10 @@ export const sessionToolGroup = (
 /** The Node keeps these calls to the Session's own children, so the tool says it. */
 const CHILD_REACH = " Reaches your own child Sessions only.";
 
+/** The Node stores these calls as a proposal for a person, so the tool says it. */
+const PERSON_CONFIRMS =
+  " A person confirms it from their inbox; nothing runs before.";
+
 const sessionToolDefinition = (
   { method, projections }: SessionOperationDescriptor,
   parameters: ReturnType<typeof requestParametersEffectSchemas>,
@@ -195,10 +199,7 @@ const sessionToolDefinition = (
   if (description === undefined || schema === undefined)
     throw new Error(`No Session tool text or request schema for ${method}.`);
   return {
-    description:
-      session.reach === "children"
-        ? `${description}${CHILD_REACH}`
-        : description,
+    description: `${description}${session.reach === "children" ? CHILD_REACH : ""}${session.confirmedBy === "person" ? PERSON_CONFIRMS : ""}`,
     destructive:
       session.destructive ?? (coordinator !== false && coordinator.destructive),
     inputSchema: inputSchemaFor(schema),

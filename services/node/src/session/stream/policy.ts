@@ -1,4 +1,4 @@
-/** The live lane publishes coalesced deltas at most this often per wake. */
+/** The live lane publishes at once on a wake, then at most this often while records keep coming. */
 export const SESSION_STREAM_LIVE_COALESCE_MILLISECONDS = 33;
 /** The durable lane commits every pending record in one transaction per period. */
 export const SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS = 400;

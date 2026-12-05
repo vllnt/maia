@@ -104,6 +104,10 @@ const registerProject = (database: NodeDatabaseResource, ordinal = 1n) => {
 export const registerOtherWorkspace = (database: NodeDatabaseResource) =>
   Effect.map(registerProject(database, 2n), (other) => other.workspace.id);
 
+/** A second Project in its own Workspace, for what a Session of the first may not reach. */
+export const registerOtherProject = (database: NodeDatabaseResource) =>
+  Effect.map(registerProject(database, 2n), (other) => other.project.id);
+
 /** The harness version a fake runtime reports unless a test names one. */
 const TEST_HARNESS_VERSION = "0.0.0-test";
 
@@ -428,6 +432,17 @@ const optionalGithub = (services: ControlServices) => {
   return github === undefined ? {} : { github };
 };
 
+/** The Node API's fork and switch proposals, over these services. */
+const successorProposals = (
+  input: ExecutorInput,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeLocalControlRequest(input.services, request, {
+      commandId: request.parameters.commandId,
+    }).pipe(Effect.provideService(RepositoryInspector, inspector)),
+  propose: input.database.inbox.propose,
+});
+
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   ...optionalGithub(input.services),
   approvals: input.database.approvals,
@@ -444,7 +459,9 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   goals: input.database,
   mailbox: input.database,
   portLeases: input.portLeases,
+  ...successorProposals(input),
   readLineage: input.database.readSessionLineage,
+  readRoutines: input.database.executeRoutineRequest,
   readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   secretRecords: input.database.secretRecords,

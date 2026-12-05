@@ -642,6 +642,21 @@ void test("awaitSessionRunning asks again while the Node is offline, each time w
   assert.equal(new Set(sent).size, 3);
 });
 
+void test("awaitSessionRunning keeps asking while a Session recovers, and ends once the Node stops retrying", async () => {
+  const recovering: Session = { ...SHOWN, state: "recovering" };
+  const exhausted: Session = {
+    ...recovering,
+    recovery: { code: "recovery_exhausted", message: "No try is left." },
+  };
+  const { exit, sent } = await showScripted(
+    [recovering, recovering, exhausted],
+    "10 seconds",
+  );
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value.recovery, exhausted.recovery);
+  assert.equal(sent.length, 3);
+});
+
 void test("awaitSessionRunning stops at the first refusal the Node answers with", async () => {
   const missing = new MaiaClientError("remote_error", "No such Session.", {
     remoteError: {

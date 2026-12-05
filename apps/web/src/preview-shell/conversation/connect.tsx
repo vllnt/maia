@@ -70,6 +70,7 @@ type Passthrough = Omit<
   | "mentions"
   | "onAnswer"
   | "onChoose"
+  | "onCommandSent"
   | "onDraftChange"
   | "onRetry"
   | "onSend"
@@ -496,6 +497,9 @@ const useSending = (
     outgoing: items,
     props: {
       draft,
+      onCommandSent: (line: string) => {
+        settle(line, { status: "accepted" });
+      },
       onDraftChange: changeDraft,
       onRetry: retry,
       onToggleMode: toggle,

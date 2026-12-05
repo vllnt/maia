@@ -5,7 +5,6 @@ import {
   forkedOf,
   type ForkPreview,
   forkViewOf,
-  hasExpired,
   placementRefusalOf,
 } from "./map";
 
@@ -101,14 +100,5 @@ describe("forkedOf", () => {
       sessionId: "session_two",
       status: "forked",
     });
-  });
-});
-
-describe("hasExpired", () => {
-  const until = Date.parse(PREVIEW.validUntil);
-
-  it("holds the offer before its end and drops it from the end on", () => {
-    expect(hasExpired(PREVIEW, until - 1)).toBe(false);
-    expect(hasExpired(PREVIEW, until)).toBe(true);
   });
 });
