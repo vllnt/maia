@@ -27,6 +27,11 @@ export type SessionRuntimeActivation = {
   readonly access: "read" | "write";
   readonly commandId: string;
   readonly createdAt: string;
+  /**
+   * No turn has reached the runtime, so it holds no conversation to reopen:
+   * a resume opens a new one in its place.
+   */
+  readonly empty?: true;
   readonly executableVersion?: string;
   /** Present for vendor executor Sessions (runtime 'codex'). */
   readonly executor?: {
@@ -72,6 +77,7 @@ const activationRowSchema = Schema.Struct({
   coding: Schema.Literals([0, 1]),
   commandId: Schema.String,
   createdAt: Schema.String,
+  empty: Schema.Literals([0, 1]),
   executableVersion: Schema.NullOr(Schema.String),
   executorConnectionId: Schema.NullOr(Schema.String),
   executorEffort: Schema.NullOr(
@@ -235,6 +241,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     access: value.coding === 1 ? "write" : "read",
     commandId: value.commandId,
     createdAt: value.createdAt,
+    ...(value.empty === 1 ? { empty: true } : {}),
     ...(value.executableVersion === null
       ? {}
       : { executableVersion: value.executableVersion }),
@@ -288,7 +295,11 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   repositories.git_common_inode AS gitCommonInode,
   EXISTS (SELECT 1 FROM session_worktrees
     WHERE session_worktrees.session_id = activation.session_id
-      AND session_worktrees.state = 'active') AS coding
+      AND session_worktrees.state = 'active') AS coding,
+  NOT EXISTS (SELECT 1 FROM session_turns
+    WHERE session_turns.session_id = activation.session_id
+      AND (session_turns.runtime_turn_id IS NOT NULL OR
+        session_turns.state NOT IN ('queued', 'failed'))) AS empty
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
   LEFT JOIN session_executor_bindings AS binding
