@@ -459,12 +459,6 @@ export {
   MAX_INTERACTION_RESULT_BYTES,
 } from "./interaction/index.js";
 export {
-  type EveryPage,
-  type ListPage,
-  MAX_LIST_PAGES,
-  readEveryPage,
-} from "./list-pages/index.js";
-export {
   type ChangedAggregate,
   type NodeChange,
   type NodeChangesSubscribe,

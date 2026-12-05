@@ -1,9 +1,5 @@
-import {
-  type EveryPage,
-  MAX_INBOX_PAGE_SIZE,
-  readEveryPage,
-  type TurnShowResult,
-} from "@maiaos/sdk";
+import { MAX_INBOX_PAGE_SIZE, type TurnShowResult } from "@maiaos/sdk";
+import { type EveryPage, readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect, Option, Ref } from "effect";
 
 import { type Fault, readNode, retriedFault } from "../connection";
@@ -141,7 +137,7 @@ const INDEX_PAGE_ROWS = 500;
  * groups: every page. A page ends after a row, so a Workspace's Projects can
  * go on in the next page's first entry; the entries of one Workspace join.
  */
-const listContainers = readEveryPage((afterCursor) =>
+export const listContainers = readEveryPage((afterCursor) =>
   readNode((client, options) =>
     client.listContainerIndex(
       { ...after(afterCursor), limit: INDEX_PAGE_ROWS },

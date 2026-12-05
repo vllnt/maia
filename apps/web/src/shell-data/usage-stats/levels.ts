@@ -1,4 +1,5 @@
-import { type AgentRecord, MAX_LIST_PAGES, type Session } from "@maiaos/sdk";
+import type { AgentRecord, Session } from "@maiaos/sdk";
+import { MAX_LIST_PAGES } from "@maiaos/sdk/browser/effect";
 
 import type { UsageLevel } from "../../preview-shell/usage-slot";
 import { type SessionEntry, titleOf } from "../../session-state";

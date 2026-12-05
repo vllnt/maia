@@ -1,4 +1,4 @@
-import { MAX_LIST_PAGES } from "@maiaos/sdk";
+import { MAX_LIST_PAGES } from "@maiaos/sdk/browser/effect";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 

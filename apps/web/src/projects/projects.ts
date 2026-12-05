@@ -1,4 +1,4 @@
-import { readEveryPage } from "@maiaos/sdk";
+import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Effect } from "effect";
 
 import { type Fault, readNode } from "../connection";

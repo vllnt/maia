@@ -17,7 +17,7 @@ import * as Schedule from "effect/Schedule";
 
 import type { LocalNodeEffectCallClient } from "../call/index.js";
 import type { LocalNodeClient } from "../client/index.js";
-import { readEveryPage } from "../list-pages/index.js";
+import { readEveryPage } from "../list-pages/effect.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
