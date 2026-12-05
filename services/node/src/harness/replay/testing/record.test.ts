@@ -1,3 +1,5 @@
+import { homedir, hostname, userInfo } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -15,11 +17,15 @@ import { ECHO_EXECUTOR_ID } from "../../../testing/echo-executor.js";
 import {
   FIXTURES_DIRECTORY,
   hostNames,
+  readFixture,
   type RecordingHost,
   redactLine,
+  replayScenario,
 } from "./fixture.js";
-import { requireRedacted, writeFixtures } from "./record.js";
+import { launchesPath } from "./launches.js";
+import { requireRedacted, writeFixtures, writeLaunches } from "./record.js";
 import { SCENARIOS } from "./scenarios.js";
+import { VENDOR_EXECUTORS } from "./vendor.js";
 
 // Built at run time, so this file itself holds no token-shaped text.
 const token = `ghp_${"a1B2".repeat(9)}`;
@@ -110,6 +116,65 @@ it.live("refuses a vendor recording on a host without the vendor CLI", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
+/** Each file of a folder with its text, by name. */
+const folderTexts = (directory: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const names = yield* fileSystem.readDirectory(directory);
+    return Object.fromEntries(
+      yield* Effect.forEach(names.toSorted(), (name) =>
+        Effect.map(
+          fileSystem.readFileString(join(directory, name)),
+          (text) => [name, text] as const,
+        ),
+      ),
+    );
+  });
+
+it.live(
+  "takes a changed launch into the launches file alone, and a second refresh changes nothing",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "h-",
+      });
+      const executorId = EXECUTOR_IDS.claudeCode;
+      const committed = yield* folderTexts(
+        join(FIXTURES_DIRECTORY, executorId),
+      );
+      yield* fileSystem.copy(
+        join(FIXTURES_DIRECTORY, executorId),
+        join(directory, executorId),
+      );
+      /* The launches as they were before the adapter granted its last worker tool. */
+      const launches = launchesPath(directory, executorId);
+      const granted = yield* fileSystem.readFileString(launches);
+      const stale = granted.replaceAll(",mcp__maia_worker__turn_show", "");
+      expect(stale).not.toBe(granted);
+      yield* fileSystem.writeFileString(launches, stale);
+      const simple = SCENARIOS.find(({ name }) => name === "simple");
+      if (simple === undefined) return expect.unreachable();
+      const refusal = yield* Effect.flip(
+        Effect.flatMap(readFixture(directory, executorId, "simple"), (text) =>
+          replayScenario(executorId, simple, text),
+        ),
+      );
+      expect(refusal.message).toContain(
+        "The claude-code simple adapter left its recording at wire line 1",
+      );
+      yield* writeLaunches(directory, [executorId]);
+      expect(yield* folderTexts(join(directory, executorId))).toEqual(
+        committed,
+      );
+      yield* writeLaunches(directory, [executorId]);
+      expect(yield* folderTexts(join(directory, executorId))).toEqual(
+        committed,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  { timeout: 300_000 },
+);
+
 const decodeClis = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Record(
@@ -154,6 +219,29 @@ it.live(
       yield* writeFixtures(FIXTURES_DIRECTORY, ids.value.split(","), {
         host: recording,
         vendors: { clis: decodeClis(clis), environment: vendorEnvironment() },
+      });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  { timeout: 600_000 },
+);
+
+/**
+ * The launch refresh's entry, run by `pnpm --filter @maiaos/node
+ * fixtures:launches`: it replays every vendor fixture and writes each launch
+ * the adapter makes now into the executor's launches file. With no
+ * `MAIA_RELAUNCH_FIXTURES` it does nothing.
+ */
+it.live(
+  "refreshes the launches of every vendor executor when MAIA_RELAUNCH_FIXTURES is set",
+  () =>
+    Effect.gen(function* () {
+      const relaunch = yield* Config.String("MAIA_RELAUNCH_FIXTURES").pipe(
+        Config.option,
+      );
+      if (Option.isNone(relaunch)) return;
+      yield* writeLaunches(FIXTURES_DIRECTORY, VENDOR_EXECUTORS, {
+        home: homedir(),
+        hostname: hostname(),
+        user: userInfo().username,
       });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   { timeout: 600_000 },
