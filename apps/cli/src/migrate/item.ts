@@ -5,6 +5,8 @@ import type {
   AgentsListResult,
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
+  GoalShowParameters,
+  GoalShowResult,
   ProjectListResult,
   ProtocolError,
   ReceiptGetResult,
@@ -53,6 +55,9 @@ export type PlanContext = OutputContext & {
       unknown,
       SecureRandom.SecureRandom
     >;
+    readonly showGoal?: (
+      input: GoalShowParameters,
+    ) => CliNodeEffect<GoalShowResult>;
   };
   readonly node?: string;
 };
@@ -203,8 +208,11 @@ const appliedBy = (
   );
 
 /** The command ID of one item: from the file's origin, the class and the source id alone. */
-const migrationCommandId = (origin: string, kind: string, sourceId: string) =>
-  commandIdOf({ class: kind, origin, schema: MIGRATION_SCHEMA, sourceId });
+export const migrationCommandId = (
+  origin: string,
+  kind: string,
+  sourceId: string,
+) => commandIdOf({ class: kind, origin, schema: MIGRATION_SCHEMA, sourceId });
 
 /** What an earlier apply's receipt makes of an item: a match, with `drift` when its record no longer holds the item. */
 const receiptMatch = (holds: boolean, id: string): Decision => ({

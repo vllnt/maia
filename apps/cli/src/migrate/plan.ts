@@ -25,11 +25,11 @@ import {
 /** The classes of a plan, in the order an apply takes them: an item follows what it refers to. */
 export const PLAN_CLASSES = [
   "projects",
+  "sessions",
   "agents",
   "memory",
   "routines",
   "skills",
-  "sessions",
   "hosts",
 ] as const;
 
@@ -142,7 +142,11 @@ const classesOf = (
     const { agents: personas = [], projects: folders = [] } = file;
     const scope = { ...context, origin };
     const projects = yield* planProjects(scope, folders);
-    const agents = yield* planAgents(scope, personas, projects);
+    const pointers = yield* planSessions(scope, sessions, projects);
+    const agents = yield* planAgents(scope, personas, {
+      projects,
+      sessions: pointers,
+    });
     const plans = { agents, projects };
     return {
       ...unsupportedOf(file),
@@ -150,7 +154,7 @@ const classesOf = (
       hosts: classOf(yield* planHosts(scope, hosts)),
       projects: classOf(projects),
       routines: classOf(yield* planRoutines(scope, routines, plans)),
-      sessions: classOf(yield* planSessions(scope, sessions, projects)),
+      sessions: classOf(pointers),
     };
   });
 

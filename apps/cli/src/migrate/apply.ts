@@ -4,6 +4,8 @@ import {
   type AgentsChangePreviewParameters,
   type AgentsChangePreviewResult,
   agentSpecSchema,
+  type GoalSetParameters,
+  type GoalSetResult,
   type ProjectRegisterResult,
   type ProtocolError,
   type RemoteNodeRegisterConfirmParameters,
@@ -31,6 +33,7 @@ import { inputOf } from "./classes.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
+  migrationCommandId,
   pages,
   type PlanContext,
   type PlanItem,
@@ -100,6 +103,7 @@ export type ApplyContext = PlanContext & {
       },
       ProjectRegisterResult
     >;
+    readonly setGoal?: Operation<GoalSetParameters, GoalSetResult>;
   };
 };
 
@@ -214,11 +218,17 @@ const project = (
         (value) => done(value.project.id, value),
       );
 
-/** The Agent definition an item makes, with its accountable actor, as the protocol checks it. */
-const specOf = (item: Items<"agents">, accountable: string | undefined) =>
+/** The Agent definition an item makes, with its accountable actor and home Session, as the protocol checks it. */
+const specOf = (
+  item: Items<"agents">,
+  accountable: string | undefined,
+  homeSessionId?: string,
+) =>
   agentSpecSchema.safeParse({
     accountableActorId: accountable,
+    ...(item.effort === undefined ? {} : { effort: item.effort }),
     harness: item.executor,
+    ...(homeSessionId === undefined ? {} : { homeSessionId }),
     instruction: item.instructions,
     name: item.name,
     placement: "local",
@@ -227,7 +237,8 @@ const specOf = (item: Items<"agents">, accountable: string | undefined) =>
 /**
  * Refuses, before any write, an apply whose plan creates an Agent that no
  * Node takes: one with no `--accountable`, or whose definition the protocol
- * refuses, such as an executor that is no harness.
+ * refuses, such as an executor that is no harness or an effort it does not
+ * take.
  */
 export const checkAgents = (
   file: MigrationFile,
@@ -247,13 +258,53 @@ export const checkAgents = (
   });
   if (invalid !== undefined)
     throw new CliArgumentError(
-      `Agent ${invalid.sourceId} is no Agent a Node takes: check its executor (claude-code, codex-cli, maia-agent or pi), its name and instructions, and '--accountable'.`,
+      `Agent ${invalid.sourceId} is no Agent a Node takes: check its executor (claude-code, codex-cli, maia-agent or pi), its effort (one its executor takes), its name and instructions, and '--accountable'.`,
     );
 };
 
+/** The Node's id of an agent's home Session: the one named, or the session of this file the apply adopted. */
+const homeOf = (
+  run: Run,
+  { session: home }: Items<"agents">,
+): Read<string | undefined> =>
+  home === undefined || "id" in home
+    ? Effect.succeed(home?.id)
+    : idFor(run, "sessions", home.sourceId);
+
+/**
+ * Sets the agent's goal on its home Session with `goal.set`, under a command
+ * ID of its own, so an apply again settles an unknown outcome. A refusal
+ * says the Agent exists already.
+ */
+const setGoal = (
+  run: Run,
+  { goal: text, sourceId }: Items<"agents">,
+  sessionId: string | undefined,
+): Read<void> =>
+  text === undefined || sessionId === undefined
+    ? Effect.void
+    : ask(
+        run.context.dependencies.setGoal?.({
+          commandId: migrationCommandId(
+            run.file.origin,
+            "agents.goal",
+            sourceId,
+          ),
+          sessionId,
+          text,
+        }),
+      ).pipe(
+        Effect.asVoid,
+        Effect.mapError((error) => ({
+          ...error,
+          message: `The Agent was created and its goal was not set: ${error.message} Set it with 'maia goal set ${sessionId}'.`,
+        })),
+      );
+
 const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
   Effect.gen(function* () {
-    const spec = specOf(item, run.accountable);
+    const homeSessionId = yield* homeOf(run, item);
+    const spec = specOf(item, run.accountable, homeSessionId);
     if (!spec.success)
       return yield* refused("The Node takes no Agent of this definition.");
     const projectId = yield* idFor(run, "projects", item.project);
@@ -270,6 +321,7 @@ const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
         proof,
       }),
     );
+    yield* setGoal(run, item, homeSessionId);
     return done(value.agent.id, value);
   });
 

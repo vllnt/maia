@@ -101,7 +101,7 @@ A migration file is one JSON document of at most 1 MiB. This one describes a sma
 }
 ```
 
-`schema` and `origin` are required. Every list is optional and holds at most 64 items; split a larger set-up into several files with the same `origin`.
+`schema` and `origin` are required. Every list is optional and holds at most 64 items; split a larger set-up into several files with the same `origin`. A longer list is refused with exit code 64, and the refusal names the list, its length, the limit and the fix: `projects has 65 items; a list holds at most 64; split the file into several files with the same origin`. An agent's `memory` holds at most 64 entries too.
 
 ## Rules of the format
 
@@ -110,6 +110,7 @@ A migration file is one JSON document of at most 1 MiB. This one describes a sma
 - **Decoding is strict.** An unknown class or an unknown field is refused, so a typo never passes as an ignored field. A newer format gets a new `schema` value, and a file with another value is refused with the version this CLI reads: `this CLI reads maia.migration/v1`.
 - **A path says where it starts.** `path` of a project is absolute: a folder on the Node's machine. `folder` of a skill and `location` of a session's transcript are relative to the folder that holds the migration file, and `path` of a skill in a repository is relative to that repository's root. No path has a `..` segment.
 - **An item refers to another by its `sourceId`.** `project` on an agent, a routine or a session names an item of `projects`, and `agent` on a routine names an item of `agents`. A reference that names no item of the file is refused, and so is a routine whose agent works in another project.
+- **A Session is named exactly.** An agent's `session` is `{ "sourceId": "<id>" }`, a session of this file, or `{ "id": "<session-id>" }`, a Session the Node already holds. The format never guesses which one a bare string means. A session of the file must work in the agent's project.
 - **No secret value.** A credential is `{ "secret": "<name>" }`: the name of a secret, as `maia secret set` takes it, and never its value. The person who imports stores the value on the Node.
 
 The format refuses a value where a name belongs, as far as a value's shape shows it:
@@ -125,16 +126,38 @@ A refusal names the list, the item's position counted from 0 and the field, for 
 
 ## The classes
 
-| Class      | Fields                                                                                                                                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `projects` | `name`; `path` (an absolute folder on the Node's machine), `remote` (a repository address) or both; optional `defaultBranch` and `credential`.                                                                    |
-| `agents`   | `name`, `instructions`; optional `project` and `executor` (the plan skips an agent without them); optional `memory`, a list of entries with `sourceId`, `text` and an optional `createdAt`.                       |
-| `routines` | `name`, `project`, `prompt`, `schedule`; `agent` or `executor`, never both; optional `enabled` (`false` means paused).                                                                                            |
-| `skills`   | `name`, `contentHash` (`sha256:` and 64 hex digits), and `source`: a relative `folder`, or a `repository` with an optional relative `path` and a `revision`; optional `credential`.                               |
-| `sessions` | `transcript`: an `executor` with its `nativeId`, or a relative `location` (where the transcript file is); optional `title`, `project`, `startedAt` and `endedAt`. A pointer never holds the transcript's content. |
-| `hosts`    | `name` and `reach`: a `transport` (for example `ssh`), an `address` (a host name with an optional user and port) and an optional `credential`; optional `role`.                                                   |
+| Class      | Fields                                                                                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projects` | `name`; `path` (an absolute folder on the Node's machine), `remote` (a repository address) or both; optional `defaultBranch` and `credential`.                                                                                                          |
+| `agents`   | `name`, `instructions`; optional `project` and `executor` (the plan skips an agent without them); optional `effort`, `session` (its home Session) and `goal`; optional `memory`, a list of entries with `sourceId`, `text` and an optional `createdAt`. |
+| `routines` | `name`, `project`, `prompt`, `schedule`; `agent` or `executor`, never both; optional `enabled` (`false` means paused).                                                                                                                                  |
+| `skills`   | `name`, `contentHash` (`sha256:` and 64 hex digits), and `source`: a relative `folder`, or a `repository` with an optional relative `path` and a `revision`; optional `credential`.                                                                     |
+| `sessions` | `transcript`: an `executor` with its `nativeId`, or a relative `location` (where the transcript file is); optional `title`, `project`, `startedAt` and `endedAt`. A pointer never holds the transcript's content.                                       |
+| `hosts`    | `name` and `reach`: a `transport` (for example `ssh`), an `address` (a host name with an optional user and port) and an optional `credential`; optional `role`.                                                                                         |
 
 A time is an ISO 8601 date and time with a zone, such as `2026-10-01T09:00:00Z`.
+
+### An agent's home Session, goal and effort
+
+An agent that keeps working in one Session names it as its home Session, and its goal goes on that Session. A goal belongs to a Session in Maia, so an agent's `goal` needs its `session`: a file that gives a goal without one is refused with `agents 0 goal needs session: name the agent's home Session, a session sourceId of this file or an existing Session id, that holds the goal`.
+
+```json
+{
+  "sourceId": "agent-manager",
+  "name": "Manager",
+  "project": "project-orchard",
+  "executor": "claude-code",
+  "instructions": "Run the project's work and keep its checks green.",
+  "effort": "high",
+  "session": { "sourceId": "session-41" },
+  "goal": "Ship the release with every check green."
+}
+```
+
+- **`effort`** is a level a vendor executor documents, the levels `maia session set` takes: `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. Whether the agent's executor takes that level is the Agent definition's own check, made before any write at apply.
+- **`session`** becomes the Agent's home Session, the one `maia agents create --home-session` names.
+- **`goal`** is the text `maia goal set` takes, and the protocol's goal check decides it.
+- **No `model`.** An Agent takes a model only with a gateway Connection, and a migration file cannot name a Connection: a Connection is per Node and holds a credential. A `model` field is refused as unknown. Set it after the import with `maia agents revise <agent-id> --connection <connection-id> --model <id>`.
 
 A `schedule` is a routine schedule as Maia takes one, with the same field names, and the Maia protocol's own check decides what each field takes:
 
@@ -147,7 +170,7 @@ A `schedule` is a routine schedule as Maia takes one, with the same field names,
 
 `startsAt` and `at` are instants in UTC with milliseconds, such as `2026-10-01T09:00:00.000Z`.
 
-The JSON Schema of the format is `apps/cli/migration.schema.json` in the repository. It is generated from the decoder, and a test keeps the two equal. `node apps/cli/scripts/write-migration-schema.mjs` writes the file again after a change to the decoder. The JSON Schema refuses unknown fields too. Eight rules sit outside what it states, and the decoder checks them: a time is a real date and time, a `sourceId` is unique in its list, a reference names an item of the file, a project gives `path` or `remote`, a routine does not give both `agent` and `executor`, a routine's agent works in the routine's project, a secret's name is one the protocol takes, and a schedule's fields hold what the protocol takes.
+The JSON Schema of the format is `apps/cli/migration.schema.json` in the repository. It is generated from the decoder, and a test keeps the two equal. `node apps/cli/scripts/write-migration-schema.mjs` writes the file again after a change to the decoder. The JSON Schema refuses unknown fields too. Eleven rules sit outside what it states, and the decoder checks them: a time is a real date and time, a `sourceId` is unique in its list, a reference names an item of the file, a project gives `path` or `remote`, a routine does not give both `agent` and `executor`, a routine's agent works in the routine's project, an agent's goal comes with its `session`, an agent's home session of the file works in the agent's project, a secret's name is one the protocol takes, a goal is one the protocol takes, and a schedule's fields hold what the protocol takes.
 
 ## Preview the import
 
@@ -177,17 +200,17 @@ Each item is one of three things:
 | `exists` | The Node lists the record. The plan gives its `id` and what matched: `source-id`, `name` or `native-id`.            |
 | `skip`   | The plan leaves the item out and gives the `reason`. The plan skips an item whenever a read cannot tell what it is. |
 
-An item matches by `source-id` when an earlier apply of the same item, from the same origin, left a receipt on the Node, whatever the item's name is now. Such an item carries `drift: true` when its record no longer holds what the file says: an Agent whose name, instructions or executor changed, a routine whose definition changed, a Project renamed. A record the class's read no longer lists, such as a disabled Agent, is skipped instead, as above. A receipt says what an apply made, not what the Node holds today, so it counts while the Node still lists that record: a Project in the Project list, an active Agent in its Project, a live routine in its Project, a Session that still holds the native session, a host the registry lists as ready. An item whose record the Node lists no more is skipped, and so is every item that refers to a skipped item, whatever its own receipt says.
+An item matches by `source-id` when an earlier apply of the same item, from the same origin, left a receipt on the Node, whatever the item's name is now. Such an item carries `drift: true` when its record no longer holds what the file says: an Agent whose name, instructions, executor, effort or home Session changed, or whose home Session holds another goal, a routine whose definition changed, a Project renamed. A record the class's read no longer lists, such as a disabled Agent, is skipped instead, as above. A receipt says what an apply made, not what the Node holds today, so it counts while the Node still lists that record: a Project in the Project list, an active Agent in its Project, a live routine in its Project, a Session that still holds the native session, a host the registry lists as ready. An item whose record the Node lists no more is skipped, and so is every item that refers to a skipped item, whatever its own receipt says.
 
 Without a receipt, the plan compares the item with what the Node lists:
 
-| Class      | What the plan forecasts                                                                                                                                                                                                                                                                                   |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `projects` | `create` when no Project has the name. A Project of the same name skips the item: a Node keys a Project by its folder, no read lists every Project's folder, and so the plan cannot tell whether it is the same repository. Nothing binds to a Project by its name alone.                                 |
-| `agents`   | `exists` when an active Agent of the Project has the same name, instructions and executor. An Agent of that name that is disabled or differs skips the item.                                                                                                                                              |
-| `routines` | `exists` when a live routine of the Project has the same name, schedule, prompt and runner. The same name with another definition skips the item, and so does the same name while the routine's agent is still to create.                                                                                 |
-| `sessions` | `exists` when a Maia Session adopted the native session; `create` when the Node lists the native session and no Session holds it. A native session the Node does not list among those of the last 365 days is skipped, and so is any unmatched pointer when the Node could not list every native session. |
-| `hosts`    | `exists` when a ready remote Node of the same name and address is registered on this machine's Node. The same name at another address, or in a state other than ready, skips the item.                                                                                                                    |
+| Class      | What the plan forecasts                                                                                                                                                                                                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projects` | `create` when no Project has the name. A Project of the same name skips the item: a Node keys a Project by its folder, no read lists every Project's folder, and so the plan cannot tell whether it is the same repository. Nothing binds to a Project by its name alone.                                  |
+| `agents`   | `exists` when an active Agent of the Project has the same name, instructions, executor, effort and home Session, and that Session holds the agent's goal. An Agent of that name that is disabled or differs skips the item, and so does an agent whose `session` names an id the Node holds no Session of. |
+| `routines` | `exists` when a live routine of the Project has the same name, schedule, prompt and runner. The same name with another definition skips the item, and so does the same name while the routine's agent is still to create.                                                                                  |
+| `sessions` | `exists` when a Maia Session adopted the native session; `create` when the Node lists the native session and no Session holds it. A native session the Node does not list among those of the last 365 days is skipped, and so is any unmatched pointer when the Node could not list every native session.  |
+| `hosts`    | `exists` when a ready remote Node of the same name and address is registered on this machine's Node. The same name at another address, or in a state other than ready, skips the item.                                                                                                                     |
 
 The plan also skips an item that cannot import as written: a project without `path`, an agent without `project` or `executor`, a host that is not reached over `ssh`, a routine or a host the Node's own input rules refuse, and an item that refers to a skipped item. Hosts register on this machine's Node, so a plan with `--node` skips them.
 
@@ -200,7 +223,7 @@ What the plan cannot know stays the Node's decision, and a `create` may end in a
 - **A field no operation takes.** A project's `remote`, `defaultBranch` and `credential`, a session's `title`, `startedAt` and `endedAt`, and a host's `role` and `credential` describe the set-up. The plan hashes them and no import reads them yet.
 - **An event the Node does not know.** The Node checks an `event` kind against its own registry.
 - **A time zone the Node does not know.**
-- **An agent.** The plan reads the agent's name, instructions and executor. Whether the Node takes the executor, and who is accountable for the Agent, are settled at apply.
+- **An agent.** The plan reads the agent's name, instructions, executor, effort and home Session, and the goal of that Session with `goal.show`. Whether the Node takes the executor and the effort, and who is accountable for the Agent, are settled at apply.
 - **A host.** Registering a host reaches the machine over `ssh`; the plan does not.
 - **A session.** The Node checks again that no Session holds the native session.
 
@@ -217,7 +240,7 @@ maia --json migrate plan --from migration.json
 maia --json migrate apply --from migration.json --digest <digest> --accountable <actor-id>
 ```
 
-`maia migrate apply` plans again, then asks the Node to create each item the plan forecasts as `create`, in the plan's class order: projects, agents, routines, sessions, hosts. Each item goes through its own Node operations, the ones its single-item command uses: `project.register` for a project; `agents.change.preview`, then `agents.change.confirm`, for an agent; `routine.create.preview`, then `routine.create.confirm`, for a routine; `session.adopt.preview`, then `session.adopt.confirm`, for a session pointer; `node.remote.register.preview`, then `node.remote.register.confirm`, for a host. The Node validates, authorizes and records each item, and gives each its own receipt. `maia migrate` adds no Node operation.
+`maia migrate apply` plans again, then asks the Node to create each item the plan forecasts as `create`, in the plan's class order: projects, sessions, agents, routines, hosts. Sessions come before agents, so an agent's home Session is on the Node when the agent is created. Each item goes through its own Node operations, the ones its single-item command uses: `project.register` for a project; `agents.change.preview`, then `agents.change.confirm`, for an agent, then `goal.set` on its home Session when it has a goal; `routine.create.preview`, then `routine.create.confirm`, for a routine; `session.adopt.preview`, then `session.adopt.confirm`, for a session pointer; `node.remote.register.preview`, then `node.remote.register.confirm`, for a host. The Node validates, authorizes and records each item, and gives each its own receipt. `maia migrate` adds no Node operation.
 
 How an apply confirms:
 
@@ -235,7 +258,7 @@ An agent to create needs `--accountable <actor-id>`: the actor accountable for i
 Where an item goes on the Node:
 
 - **A project** registers its `path`, with its `name`.
-- **An agent** is created in its project's Project, active and placed locally, with the file's `name`, `instructions` and `executor` as its harness.
+- **An agent** is created in its project's Project, active and placed locally, with the file's `name`, `instructions` and `executor` as its harness, its `effort`, and its `session` as its home Session. Its `goal` is then set on that Session with `goal.set`, under a command ID of its own. When the Node refuses the goal, for example because the Session already has one, the item reads `refused`, its reason says the Agent was created, and `maia goal set <session-id>` sets the goal by hand; an apply again finds the Agent and does not retry the goal.
 - **A routine** is created in its project's Project, run by its agent or its executor; `enabled: false` creates it paused.
 - **A session pointer** is adopted into its Project's ready main Workspace.
 - **A host** is registered on this machine's Node under its `name`, at the address in `reach`.
@@ -271,7 +294,7 @@ maia --json migrate verify --from migration.json
 | `unmatched` | The plan skips the item for what the Node holds (its `unmatched: true`): a record it cannot tell apart from the item, or a listing that was not complete.                                      |
 | `skipped`   | The plan skips the item for what the file gives: a class no operation imports yet, an item that cannot import as written, or an item that refers to a skipped one. Verify counts it as no gap. |
 
-A record is present when its item `matches` or has `drift`. Verify compares what an apply sets: a project's name, an agent's name, instructions and executor, a routine's name, schedule, prompt and runner, a session's native session, and a host's name and address. A field no operation takes, such as a project's `remote`, is not compared.
+A record is present when its item `matches` or has `drift`. Verify compares what an apply sets: a project's name, an agent's name, instructions, executor, effort and home Session and the goal on that Session, a routine's name, schedule, prompt and runner, a session's native session, and a host's name and address. A field no operation takes, such as a project's `remote`, is not compared.
 
 With `--json` the result holds `digest`, `fileHash`, `node`, `gaps` (the count of `drift`, `missing` and `unmatched` items), the counts of each status per class in `classes`, and `items`, each with `class`, `sourceId`, `contentHash`, `status` and, when they apply, `id` and `reason`. Verify ends with exit code 0 when no item is `drift`, `missing` or `unmatched`, and 1 otherwise, with `"ok": false` and an `error` of code `migration_gap` that names the first gap's class and source id.
 
