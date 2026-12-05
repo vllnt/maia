@@ -28,13 +28,13 @@ import {
 import {
   assertWorktreeName,
   createProfileName,
+  developmentDirectories,
+  developmentNodeState,
   developmentProfilePattern,
   ensureIsolation,
   forgetProfile,
   isInside,
   isOwnedProfileDirectory,
-  nodeState,
-  profileDirectories,
   profileTemporaryDirectory,
   readIsolation,
   writeIsolation,
@@ -411,7 +411,7 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
   if (isInside(process.cwd(), path)) {
     throw new Error(`Leave ${path} before removing it.`);
   }
-  const node = nodeState(directories.runtime);
+  const node = developmentNodeState(isolation.profile, directories.runtime);
   if (node.state === "running") {
     throw new Error(
       `The dev Node for ${isolation.profile} still runs (pid ${String(node.pid)}); stop it first.`,
@@ -476,7 +476,7 @@ const assertVerified = (path, verify) => {
  */
 export const removeWorktree = ({
   force,
-  locate = (profile) => profileDirectories(profile, process.env),
+  locate = developmentDirectories,
   name,
   root,
   verify,
@@ -566,8 +566,9 @@ const printList = (root) => {
     );
   }
   entries.forEach(({ branch, isolation, path }) => {
-    const node = nodeState(
-      profileDirectories(isolation.profile, process.env).runtime,
+    const node = developmentNodeState(
+      isolation.profile,
+      developmentDirectories(isolation.profile).runtime,
     );
     const ports = portBlock(isolation.portSlot);
     console.info(

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -295,7 +296,10 @@ export const orphanProfiles = (root) => {
 export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
-    : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
+    : {
+        ...developmentRuntime(environment),
+        ["MAIA_HOME"]: isolation.maiaHome,
+      };
 
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node
@@ -318,6 +322,51 @@ const effectiveUserIdentity = () =>
   typeof process.getuid === "function"
     ? String(process.getuid())
     : userInfo().username;
+
+/**
+ * The folder the OS gives this user for runtime files, whatever the shell
+ * names: the one systemd-logind makes on Linux, the per-user temporary folder
+ * on macOS; undefined where the OS has none. Tests stand in their own.
+ */
+export const userRuntime = {
+  /** @returns {string | undefined} */
+  anchor: () => {
+    if (osAnchor.length === 0) osAnchor.push(readOsAnchor());
+    return osAnchor[0];
+  },
+};
+
+/** The OS's answer, asked once. @type {Array<string | undefined>} */
+const osAnchor = [];
+
+const readOsAnchor = () => {
+  if (process.platform === "linux") {
+    const folder = `/run/user/${effectiveUserIdentity()}`;
+    return isOwnRealDirectory(folder) ? folder : undefined;
+  }
+  const answer = spawnSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], {
+    encoding: "utf8",
+  });
+  const folder = answer.status === 0 ? answer.stdout.trim() : "";
+  return isAbsolute(folder) ? folder : undefined;
+};
+
+/**
+ * A Node keeps its instance lock under the runtime folder its environment
+ * names (XDG_RUNTIME_DIR on Linux, else TMPDIR), so two shells that differ in
+ * it would run two Nodes of one profile on one database, and a command in one
+ * would take the other's Node for stopped. Dev tooling starts and looks up a
+ * dev profile's Node under the user's own folder instead.
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export const developmentRuntime = (environment = process.env) => {
+  const anchor = userRuntime.anchor();
+  const variable = process.platform === "linux" ? "XDG_RUNTIME_DIR" : "TMPDIR";
+  return anchor === undefined
+    ? { ...environment }
+    : { ...environment, [variable]: anchor };
+};
 
 /**
  * The folder that holds the Node's runtime root: XDG_RUNTIME_DIR on Linux,
@@ -461,6 +510,32 @@ export const nodeState = (runtimeDirectory) => {
   return existsSync(join(runtimeDirectory, "instance.lock"))
     ? { state: "unknown" }
     : { state: "stopped" };
+};
+
+/**
+ * The folders of a dev profile, its runtime under the user's own folder
+ * (`developmentRuntime`).
+ * @param {string} profile @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentDirectories = (profile, environment = process.env) =>
+  profileDirectories(profile, developmentRuntime(environment));
+
+/**
+ * Whether a dev profile's Node runs: in `runtime`, the folder dev tooling
+ * looked up, else in the one this shell names, where a Node started by hand,
+ * or before dev tooling named the folder, still holds its lock.
+ * @param {string} profile @param {string} runtime
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentNodeState = (
+  profile,
+  runtime,
+  environment = process.env,
+) => {
+  const state = nodeState(runtime);
+  return state.state === "stopped"
+    ? nodeState(profileDirectories(profile, environment).runtime)
+    : state;
 };
 
 /** @param {string} path */
