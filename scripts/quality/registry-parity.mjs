@@ -506,7 +506,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
- *   agentToolGapKinds: ReadonlyArray<string>;
  *   agentToolGaps: ReadonlyArray<AgentToolGap>;
  *   contractMethods: ReadonlyArray<string>;
  *   desktopExemptions: ReadonlyArray<string> | false;
@@ -965,19 +964,6 @@ export const parseFeatureOperations = (source) => {
 export const parseSurfaceGapReasons = (source) =>
   quotedMatches(
     /\btype MaiaSurfaceGapKind =([^;]*);/u.exec(
-      stripSourceComments(source),
-    )?.[1] ?? "",
-    /"([a-z][a-z-]*)"/gu,
-  );
-
-/**
- * The fixed list of kinds a row of `MAIA_AGENT_TOOL_GAPS` may name.
- * @param {string} source
- * @returns {ReadonlyArray<string>}
- */
-export const parseAgentToolGapKinds = (source) =>
-  quotedMatches(
-    /\btype MaiaAgentToolGapKind =([^;]*);/u.exec(
       stripSourceComments(source),
     )?.[1] ?? "",
     /"([a-z][a-z-]*)"/gu,
@@ -1655,61 +1641,31 @@ const lacksAgentTool = (operation) =>
   operation.agentAccess !== "human-only";
 
 /**
- * @param {Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "method" | "sessionTool">} operation
- * @param {ReadonlyArray<AgentToolGap>} rows the rows that name the operation
- * @param {ReadonlyArray<string>} kinds
- */
-const inspectAgentToolGap = (operation, rows, kinds) => {
-  const label = `Agent tool parity: ${operation.method}`;
-  const [gap, ...repeated] = rows;
-  if (!lacksAgentTool(operation))
-    return gap === undefined
-      ? []
-      : [`${label} needs no row: remove its stale ${AGENT_TOOL_GAPS_ROW}`];
-  if (gap === undefined)
-    return [
-      `${label} is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_TOOL_GAPS_ROW} with a kind (${kinds.join(", ")})`,
-    ];
-  return [
-    ...(repeated.length === 0
-      ? []
-      : [
-          `${label} has ${String(rows.length)} rows: keep one ${AGENT_TOOL_GAPS_ROW}`,
-        ]),
-    ...(kinds.includes(gap.kind)
-      ? []
-      : [
-          `${label} names the kind "${gap.kind}", which is not in the list: use one of ${kinds.join(", ")} in its ${AGENT_TOOL_GAPS_ROW}`,
-        ]),
-  ];
-};
-
-/**
  * B4 (TOOLS-PARITY): what a person does from the CLI or Desktop, an agent
  * does through a Session tool, unless the descriptor keeps it for people
- * with its reason or `MAIA_AGENT_TOOL_GAPS` names why it has none yet. A row
- * for an operation that needs none, or that the registry does not hold, is stale.
+ * with its reason or one `MAIA_AGENT_TOOL_GAPS` row names why it has none
+ * yet. A row for an operation that needs none is stale; the compiler refuses
+ * an unknown operation or kind.
  * @param {ReadonlyArray<Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "method" | "sessionTool">>} featureOperations
  * @param {ReadonlyArray<AgentToolGap>} gaps
- * @param {ReadonlyArray<string>} kinds
  * @returns {ReadonlyArray<string>}
  */
-export const inspectAgentToolGaps = (featureOperations, gaps, kinds) => [
-  ...featureOperations.flatMap((operation) =>
-    inspectAgentToolGap(
-      operation,
-      gaps.filter((gap) => gap.method === operation.method),
-      kinds,
-    ),
-  ),
-  ...gaps.flatMap((gap) =>
-    featureOperations.some((operation) => operation.method === gap.method)
+export const inspectAgentToolGaps = (featureOperations, gaps) =>
+  featureOperations.flatMap((operation) => {
+    const label = `Agent tool parity: ${operation.method}`;
+    const rows = gaps.filter((gap) => gap.method === operation.method).length;
+    if (!lacksAgentTool(operation))
+      return rows === 0
+        ? []
+        : [`${label} needs no row: remove its stale ${AGENT_TOOL_GAPS_ROW}`];
+    if (rows === 0)
+      return [
+        `${label} is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_TOOL_GAPS_ROW} with its kind`,
+      ];
+    return rows === 1
       ? []
-      : [
-          `Agent tool parity: ${gap.method} is not a registered operation: remove its stale ${AGENT_TOOL_GAPS_ROW}`,
-        ],
-  ),
-];
+      : [`${label} has ${String(rows)} rows: keep one ${AGENT_TOOL_GAPS_ROW}`];
+  });
 
 /**
  * B1 (D-354): an operation the web calls has a real CLI usage; a named
@@ -2728,7 +2684,6 @@ const parseCliSources = (required) => {
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
-  agentToolGapKinds: parseAgentToolGapKinds(requiredText(required.surfaceGaps)),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
   contractMethods: parseContractMethods(requiredText(required.contract)),
   desktopExemptions: parseDesktopConfirmationExemptions(
@@ -2861,11 +2816,7 @@ const inspectLoadedRegistry = ({ placements, required, root, snapshot }) => {
     findings: [
       ...loaded.findings,
       ...surface.findings,
-      ...inspectAgentToolGaps(
-        parsed.featureOperations,
-        parsed.agentToolGaps,
-        parsed.agentToolGapKinds,
-      ),
+      ...inspectAgentToolGaps(parsed.featureOperations, parsed.agentToolGaps),
     ],
     helpRows: parsed.helpRows,
     notices: surface.notices,

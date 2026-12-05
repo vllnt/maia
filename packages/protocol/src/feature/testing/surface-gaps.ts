@@ -184,11 +184,6 @@ export const surfaceGapsMatchRegistry: [
  */
 type MaiaAgentToolGapKind = "access-setup" | "pending" | "person-surface";
 
-type MaiaAgentToolGapRow = readonly [
-  operation: MaiaFeatureOperationMethod,
-  kind: MaiaAgentToolGapKind,
-];
-
 /**
  * The named exception for each operation a person reaches from the CLI or
  * Desktop that no Session tool projects and whose agent exposure does not
@@ -345,4 +340,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["workspace.repository.attach", "pending"],
   ["workspace.select", "pending"],
   ["workspace.show", "pending"],
-] as const satisfies readonly MaiaAgentToolGapRow[];
+] as const satisfies readonly (readonly [
+  MaiaFeatureOperationMethod,
+  MaiaAgentToolGapKind,
+])[];

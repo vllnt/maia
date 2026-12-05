@@ -692,11 +692,11 @@ const showOwnRoutine = (
         (error) => error.code === "resource_not_found",
         () => roleDenied(principal, OWN_ROUTINES),
       ),
-      Effect.flatMap((shown) =>
-        shown.method === "routine.show" &&
-        shown.routine.template.projectId === principal.projectId
-          ? Effect.succeed(shown)
-          : roleDenied(principal, OWN_ROUTINES),
+      Effect.filterOrElse(
+        (shown) =>
+          shown.method === "routine.show" &&
+          shown.routine.template.projectId === principal.projectId,
+        () => roleDenied(principal, OWN_ROUTINES),
       ),
     );
 
@@ -706,8 +706,7 @@ const listOwnRoutines = (
   principal: SessionPrincipal,
   request: Extract<RoutineReadRequest, { readonly method: "routine.list" }>,
 ) =>
-  request.parameters.projectId === undefined ||
-  request.parameters.projectId === principal.projectId
+  (request.parameters.projectId ?? principal.projectId) === principal.projectId
     ? services.readRoutines(sessionActorId(principal), {
         ...request,
         parameters: { ...request.parameters, projectId: principal.projectId },
@@ -745,31 +744,19 @@ const readOwnRoutines = (
       );
 };
 
-type OwnProjectRead =
-  | Extract<
-      SessionControlRequest,
-      { readonly method: "project.guard.show" | "project.knowledge.search" }
-    >
-  | RoutineReadRequest;
-
-const isOwnProjectRead = (
-  request: SessionControlRequest,
-): request is OwnProjectRead =>
-  request.method === "project.guard.show" ||
-  request.method === "project.knowledge.search" ||
-  isRoutineReadRequest(request);
-
 /** A read of the Session's own Project: its guards, knowledge or routines. */
 const readOwnProject = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
-  request: OwnProjectRead,
+  request: SessionControlRequest,
 ) => {
   if (request.method === "project.guard.show")
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "project.knowledge.search")
     return searchOwnProjectKnowledge(services, principal, request);
-  return readOwnRoutines(services, principal, request);
+  return isRoutineReadRequest(request)
+    ? readOwnRoutines(services, principal, request)
+    : undefined;
 };
 
 /** A board call as the Session, under its own actor. */
@@ -809,8 +796,8 @@ export const executeSessionPrincipalRequest = (
     return executeOwnPullRequests(services, principal, request);
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
-  if (isOwnProjectRead(request))
-    return readOwnProject(services, principal, request);
+  const ownProject = readOwnProject(services, principal, request);
+  if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")
     return createChild(services, principal, request);
   if (isChildDriveRequest(request))

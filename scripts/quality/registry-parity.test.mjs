@@ -33,7 +33,6 @@ import {
   MAXIMUM_SCAN_FILE_BYTES,
   MAXIMUM_SCAN_FILES,
   MAXIMUM_SOURCE_BYTES,
-  parseAgentToolGapKinds,
   parseAgentToolGaps,
   parseCliInventory,
   parseCliStreamInventory,
@@ -902,8 +901,6 @@ void test("B3: every current operation that misses a surface names a listed reas
   );
 });
 
-const AGENT_GAP_KINDS = ["access-setup", "pending", "person-surface"];
-
 /**
  * The B4 findings for `hold.list` with these fields and these rows.
  * @param {Partial<Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "sessionTool">>} fields
@@ -922,13 +919,12 @@ const agentGapFindings = (fields, kinds = []) =>
       },
     ],
     kinds.map((kind) => ({ kind, method: "hold.list" })),
-    AGENT_GAP_KINDS,
   );
 
 const AGENT_GAPS_ROW =
   "row of MAIA_AGENT_TOOL_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)";
 
-void test("parses the agent tool gaps table and the kinds its type lists", () => {
+void test("parses the agent tool gaps table", () => {
   const source = [
     'type MaiaAgentToolGapKind = "pending" | "person-surface";',
     "export const MAIA_AGENT_TOOL_GAPS = [",
@@ -941,19 +937,11 @@ void test("parses the agent tool gaps table and the kinds its type lists", () =>
     { kind: "pending", method: "hold.list" },
     { kind: "person-surface", method: "voice.pi.relay.preview" },
   ]);
-  assert.deepEqual(parseAgentToolGapKinds(source), [
-    "pending",
-    "person-surface",
-  ]);
-  assert.deepEqual(
-    parseAgentToolGapKinds(readSource(SURFACE_GAPS_SOURCE)),
-    AGENT_GAP_KINDS,
-  );
 });
 
 void test("B4: names a person's operation that has no agent tool and no named exception", () => {
   assert.deepEqual(agentGapFindings({}), [
-    `Agent tool parity: hold.list is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_GAPS_ROW} with a kind (access-setup, pending, person-surface)`,
+    `Agent tool parity: hold.list is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_GAPS_ROW} with its kind`,
   ]);
   assert.deepEqual(
     agentGapFindings({ cli: false, desktop: "reviewed" }).length,
@@ -969,7 +957,7 @@ void test("B4: accepts a Session tool, a human-only exposure, a named row, or no
   assert.deepEqual(agentGapFindings({ cli: false }), []);
 });
 
-void test("B4: names a stale, repeated, unknown-kind or unregistered row", () => {
+void test("B4: names a stale or repeated row", () => {
   assert.deepEqual(agentGapFindings({ sessionTool: true }, ["pending"]), [
     `Agent tool parity: hold.list needs no row: remove its stale ${AGENT_GAPS_ROW}`,
   ]);
@@ -982,25 +970,12 @@ void test("B4: names a stale, repeated, unknown-kind or unregistered row", () =>
   assert.deepEqual(agentGapFindings({}, ["pending", "pending"]), [
     `Agent tool parity: hold.list has 2 rows: keep one ${AGENT_GAPS_ROW}`,
   ]);
-  assert.deepEqual(agentGapFindings({}, ["later"]), [
-    `Agent tool parity: hold.list names the kind "later", which is not in the list: use one of access-setup, pending, person-surface in its ${AGENT_GAPS_ROW}`,
-  ]);
-  assert.deepEqual(
-    inspectAgentToolGaps(
-      [],
-      [{ kind: "pending", method: "hold.gone" }],
-      AGENT_GAP_KINDS,
-    ),
-    [
-      `Agent tool parity: hold.gone is not a registered operation: remove its stale ${AGENT_GAPS_ROW}`,
-    ],
-  );
 });
 
 void test("B4: every current person's operation has a Session tool or a named exception, and Sessions read their routines", () => {
   const operations = currentFeatureOperations();
   const gaps = parseAgentToolGaps(readSource(SURFACE_GAPS_SOURCE));
-  assert.deepEqual(inspectAgentToolGaps(operations, gaps, AGENT_GAP_KINDS), []);
+  assert.deepEqual(inspectAgentToolGaps(operations, gaps), []);
   assert.deepEqual(
     operations
       .filter(({ method }) => method.startsWith("routine."))

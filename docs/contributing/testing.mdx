@@ -121,8 +121,8 @@ is doable through the CLI and the SDK, and the reverse.
   Desktop needs a Session tool (`projections.session`), an agent exposure
   of `human-only` with its reason, or one row in `MAIA_AGENT_TOOL_GAPS`
   in the same file, with a kind (`access-setup`, `pending` or
-  `person-surface`). The check fails a missing, repeated or stale row and
-  a row for an operation the registry does not hold, so the table shrinks
+  `person-surface`). The compiler refuses an unknown operation or kind;
+  the check fails a missing, repeated or stale row, so the table shrinks
   as agents get tools and never grows unseen.
 - `node scripts/quality/registry-parity.mjs --inventory` prints one
   `operations` row per operation: its id, SDK method (`call` is the generic
