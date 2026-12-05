@@ -28,6 +28,7 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond` |
 | `goals`    | The six `goal_*` tools, for a child's goal                                                                                      |
 | `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                     |
+| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                            |
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
@@ -38,7 +39,7 @@ Each group is **shown** (in the list from the start), **offered** (loaded on req
 | Fact the Node owns                                                        | Effect                                                                              |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Every Session                                                             | `core` is shown. `board`, `mailbox`, `pulls`, `runtime` and `secrets` are offered.  |
-| The Session belongs to a Project                                          | `project` is offered. With no Project it is withheld.                               |
+| The Session belongs to a Project                                          | `project` and `routines` are offered. With no Project both are withheld.            |
 | It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                                 |
 | Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                                 |
 | At least one of its children has not ended                                | `children` is shown; `goals` and `queue` are offered.                               |

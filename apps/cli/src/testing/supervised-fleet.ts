@@ -351,6 +351,15 @@ const resume = (state: FleetState, name: NodeName, sessionId: string) =>
     });
   });
 
+/** The wait a resume makes: the Session held here runs. */
+const launched = (state: FleetState, name: NodeName, sessionId: string) =>
+  Effect.sync((): CliNodeResult<never> => {
+    const found = state.held.get(sessionId);
+    if (found?.node !== name) return NOT_HELD;
+    found.session.state = "running";
+    return ok(found.session);
+  });
+
 const list = (
   state: FleetState,
   name: NodeName,
@@ -369,6 +378,7 @@ const list = (
     : SILENT;
 
 const node = (state: FleetState, name: NodeName): Partial<CliDependencies> => ({
+  awaitSessionRunning: (input) => launched(state, name, input.sessionId),
   call: scriptedCall((payload) => answer(state, name, payload)),
   listRemoteNodes: () =>
     Effect.succeed(

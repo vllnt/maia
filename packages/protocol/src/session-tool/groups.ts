@@ -33,6 +33,10 @@ export const SESSION_TOOL_GROUPS = {
     summary:
       "Your child Sessions' queued messages: list, edit, send now and cancel.",
   },
+  routines: {
+    summary:
+      "Your Project's routines: list them, show one with its fires, read its runs.",
+  },
   runtime: {
     summary: "Port leases for your Session and the Node's status.",
   },
@@ -58,6 +62,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "project",
   "pulls",
   "queue",
+  "routines",
   "runtime",
   "secrets",
   "spawn",

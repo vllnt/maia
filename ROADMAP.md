@@ -773,6 +773,24 @@ run in parallel with Phase 1 once ZU1c is done.
 KPIs for the milestone exit: 1 matching digest after restore; 0 live restores without confirmation;
 1 green drill per canary.
 
+## RCV-1: Recovery after a restart, crash or update
+
+Bar: after a Node restart, crash (`kill -9`) or update, every Session that was working shows that it
+recovers on every client, its cut turn continues with a note to the agent, queued messages and open
+questions survive, parents are still woken, and `resume` returns only once the Session is ready.
+Recovery starts within 1 s of the Node being ready. Measured on a Dev Node with the stand-in
+executor: the Node is ready 0.26-0.53 s after a kill and 6 cut Sessions run again 0.36-0.44 s
+later, so the slices below close the gaps that measurement found, not its latency.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| RCV-1a | `maia session resume` returns once the Session runs or stops, with `session start --wait`'s deadline (2 minutes, `--timeout`) and exit codes (70 stopped or failed, 74 still recovering); `--no-wait` returns at once; `session.resume` stays asynchronous | CLI tests in `pnpm --filter @maiaos/cli test`; a Dev Node run of the built CLI | Before: returned in 248 ms with the Session `recovering`; after: 515 ms with it `running` | Exit 70 or 74 with the state read at the deadline | — | none | clients | Review |
+| RCV-1b | A visible `recovering` status on the protocol, SDK, CLI, web and the Mac app, in place of `starting` | Protocol, Node and web tests; a browser check at desktop and mobile widths | 0 recovering Sessions shown as starting | A client that does not know the status shows it as starting | RCV-1a | none | ui | Planned |
+| RCV-1c | A cut turn with a message queued behind it gets its note before that message runs | A Node integration test that kills the Node with SIGKILL mid-turn | 1 note per cut turn, queued or not | The queued message runs with no note, as today | — | none | runtime | Planned |
+| RCV-1d | No parent wake reports a cut turn as `outcome-unknown` while auto-resume continues it | Node parent-wake tests | 1 wake per child turn that ends | Two wakes, as today | RCV-1c | none | runtime | Planned |
+| RCV-1e | An answer held for a kept question reaches the agent even when it never asks again | Node approval tests | 0 accepted answers that reach no agent | The answer stays held until the question expires | RCV-1c | none | runtime | Planned |
+
 ## SLEEP-1: Idle stop and wake
 
 Bar: a Session or standing agent can stop when idle, keep its files and state, and start again on a

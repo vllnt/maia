@@ -40,6 +40,7 @@ import {
   type PortLeaseService,
 } from "../port-lease/index.js";
 import type { ProjectKnowledgeSearchResult } from "../project-knowledge/index.js";
+import type { RoutineRequest, RoutineResult } from "../routine/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -135,6 +136,11 @@ export type SessionPrincipalServices = {
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  /** Routine reads, as `actorId`; the Session's own Project scopes them. */
+  readonly readRoutines: (
+    actorId: string,
+    request: RoutineReadRequest,
+  ) => Effect.Effect<RoutineResult, NodeRuntimeError>;
   /** The Session's children and whether the Project's depth guard admits another. */
   readonly readSubtree: (
     sessionId: string,
@@ -165,6 +171,11 @@ export type SessionPrincipalServices = {
   /** Hands a child's running turn the goal its parent changed. */
   readonly steerGoal: GoalSteer;
 };
+
+type RoutineReadRequest = Extract<
+  RoutineRequest,
+  { readonly method: "routine.list" | "routine.runs" | "routine.show" }
+>;
 
 /** Receipts name the Session that acted, never the operator. */
 export const sessionActorId = (principal: SessionPrincipal): string =>
@@ -653,6 +664,101 @@ const executeOwnPullRequests = (
       );
 };
 
+const isRoutineReadRequest = (
+  request: SessionControlRequest,
+): request is RoutineReadRequest =>
+  request.method === "routine.list" ||
+  request.method === "routine.runs" ||
+  request.method === "routine.show";
+
+const OWN_ROUTINES = "reads its own Project's routines only.";
+
+/**
+ * A routine of the principal's own Project, shown. Another Project's and an
+ * unknown one are `role_denied` alike, so a refusal reveals nothing.
+ */
+const showOwnRoutine = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  routineId: string,
+) =>
+  services
+    .readRoutines(sessionActorId(principal), {
+      method: "routine.show",
+      parameters: { routineId },
+    })
+    .pipe(
+      Effect.catchIf(
+        (error) => error.code === "resource_not_found",
+        () => roleDenied(principal, OWN_ROUTINES),
+      ),
+      Effect.filterOrElse(
+        (shown) =>
+          shown.method === "routine.show" &&
+          shown.routine.template.projectId === principal.projectId,
+        () => roleDenied(principal, OWN_ROUTINES),
+      ),
+    );
+
+/** The routine list of the Session's own Project, never another's. */
+const listOwnRoutines = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<RoutineReadRequest, { readonly method: "routine.list" }>,
+) =>
+  (request.parameters.projectId ?? principal.projectId) === principal.projectId
+    ? services.readRoutines(sessionActorId(principal), {
+        ...request,
+        parameters: { ...request.parameters, projectId: principal.projectId },
+      })
+    : roleDenied(principal, OWN_ROUTINES);
+
+/**
+ * A Session reads its own Project's routines as a person does: the list
+ * holds that Project's alone, and it shows one routine, or lists its runs,
+ * once the routine proves to be the Project's.
+ */
+const readOwnRoutines = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: RoutineReadRequest,
+) => {
+  const { projectId } = principal;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  if (request.method === "routine.list")
+    return listOwnRoutines(services, principal, request);
+  const { routineId } = request.parameters;
+  if (routineId === undefined)
+    return roleDenied(
+      principal,
+      "reads the runs of one routine of its own Project at a time.",
+    );
+  const shown = showOwnRoutine(services, principal, routineId);
+  return request.method === "routine.show"
+    ? shown
+    : shown.pipe(
+        Effect.andThen(
+          services.readRoutines(sessionActorId(principal), request),
+        ),
+      );
+};
+
+/** A read of the Session's own Project: its guards, knowledge or routines. */
+const readOwnProject = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+) => {
+  if (request.method === "project.guard.show")
+    return showOwnProjectGuard(services, principal, request);
+  if (request.method === "project.knowledge.search")
+    return searchOwnProjectKnowledge(services, principal, request);
+  return isRoutineReadRequest(request)
+    ? readOwnRoutines(services, principal, request)
+    : undefined;
+};
+
 /** A board call as the Session, under its own actor. */
 const executeOwnBoard = (
   services: SessionPrincipalServices,
@@ -667,7 +773,7 @@ const executeOwnBoard = (
 
 /**
  * Runs one operation the role gate admitted, as the Session: its own
- * context, its own leases, its own Project's Sessions and guards, and
+ * context, its own leases, its own Project's Sessions, guards and routines, and
  * children in its own Workspace. The gate already checked the role's operations.
  */
 export const executeSessionPrincipalRequest = (
@@ -690,10 +796,8 @@ export const executeSessionPrincipalRequest = (
     return executeOwnPullRequests(services, principal, request);
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
-  if (request.method === "project.guard.show")
-    return showOwnProjectGuard(services, principal, request);
-  if (request.method === "project.knowledge.search")
-    return searchOwnProjectKnowledge(services, principal, request);
+  const ownProject = readOwnProject(services, principal, request);
+  if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")
     return createChild(services, principal, request);
   if (isChildDriveRequest(request))
