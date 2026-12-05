@@ -79,8 +79,6 @@
 :root {
   /* Window frame and panes */
   --shell-rail-w: 16.5rem; /* 264px: Rail width, 18.3% of the 1440 window. */
-  --shell-card-inset: 0.5rem; /* 8px: Gap between the window edge and the card on the top, right and bottom. */
-  --shell-card-radius: 0; /* Square: the centre and right block has no corner radius (owner 25 Nov). */
   --shell-header-h: 2.9375rem; /* 47px: Pane header height with its 1px bottom hairline. */
   --shell-header-pad-x: 1.125rem; /* 18px: Header inset on the left. */
   --shell-header-btn: 1.75rem; /* 28px: Header icon button box; buttons sit 2px apart, 10px from the pane edge. */
@@ -142,7 +140,7 @@
   --shell-composer-gap: 0.5rem; /* 8px: Space between the composer and the picker row. */
   --shell-picker-h: 1.5rem; /* 24px: Model and effort picker row. */
   --shell-picker-icon: 0.9375rem; /* 15px: Picker executor icon. */
-  --shell-chat-foot-pad-b: 0.625rem; /* 10px: Space below the picker row. */
+  --shell-chat-foot-pad-b: 0.875rem; /* 14px: Space below the picker row: its centre lines up with the sidebar's Settings row. */
 
   /* Type scale */
   --shell-fs-caps-rail: 0.6875rem; /* 11px: PROJECTS label (caps, 600, 0.06em). */
