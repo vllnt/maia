@@ -8,8 +8,8 @@ import { expect } from "vitest";
 import { ownWorkerCli, prepareWorkerMcp, type WorkerCli } from "./launch.js";
 
 const credential = {
-  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+  credentialFile: "/state/session-credentials/session_worker/credential",
+  origin: "http://127.0.0.1:41999",
 };
 
 /** A Node's own runtime and CLI bundle beside a worker's worktree and temporary directory. */
@@ -65,7 +65,7 @@ const withFiles = <TValue, TError>(
 ) => effect.pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
 
 it.effect(
-  "runs the Node's own runtime and CLI bundle by absolute path, with no PATH and no Session secret in its arguments",
+  "runs the Node's own runtime and CLI bundle by absolute path, with no PATH, and names the Session's credential file, never the credential (G1)",
   () =>
     withFiles(
       Effect.gen(function* () {
@@ -81,19 +81,20 @@ it.effect(
             entry,
             "mcp",
             "--worker",
+            "--credential-file",
+            credential.credentialFile,
+            "--origin",
+            credential.origin,
           ],
           command: "/bin/sh",
         });
-        expect(JSON.stringify(resolved)).not.toContain(
-          credential.MAIA_SESSION_CREDENTIAL,
-        );
         expect(JSON.stringify(resolved)).not.toContain("PATH");
         yield* Effect.forEach(
           [
-            {},
-            { ["MAIA_NODE_ORIGIN"]: credential.MAIA_NODE_ORIGIN },
-            { ...credential, ["MAIA_NODE_ORIGIN"]: "https://example.com" },
-          ] as readonly Readonly<Record<string, string>>[],
+            undefined,
+            { ...credential, credentialFile: "session-credentials/credential" },
+            { ...credential, origin: "https://example.com" },
+          ],
           (bad) =>
             Effect.gen(function* () {
               const error = yield* prepareWorkerMcp({

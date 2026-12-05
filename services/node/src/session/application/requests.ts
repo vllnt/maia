@@ -27,6 +27,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
+  hostAuthorityWiderForChildren,
   isHostAuthoritySession,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
@@ -546,11 +547,14 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   creator: SessionCreator = OPERATOR_CREATOR,
 ) {
+  if (
+    creator.parentSessionId !== undefined &&
+    (request.parameters.hostAuthority === true ||
+      request.parameters.permission !== undefined)
+  )
+    return yield* Effect.fail(hostAuthorityWiderForChildren());
   if (request.parameters.hostAuthority === true) {
-    if (
-      creator.actorId !== LOCAL_USER_ACTOR_ID ||
-      creator.parentSessionId !== undefined
-    )
+    if (creator.actorId !== LOCAL_USER_ACTOR_ID)
       return yield* Effect.fail(hostAuthorityDeniedToSessions());
     yield* requireHostAuthorityEnabled(services.hostAuthority);
   }

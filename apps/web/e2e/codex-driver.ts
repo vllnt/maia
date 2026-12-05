@@ -148,7 +148,7 @@ const workerConfig = process.argv.find((argument) => argument.startsWith("mcp_se
 const startWorker = () => {
   if (workerConfig === undefined) return undefined;
   const command = JSON.parse(/command=("(?:[^"\\\\]|\\\\.)*")/u.exec(workerConfig)[1]);
-  const args = JSON.parse(/,args=(\\[.*?\\]),env_vars=/u.exec(workerConfig)[1]);
+  const args = JSON.parse(/,args=(\\[.*?\\]),enabled=/u.exec(workerConfig)[1]);
   const server = require("node:child_process").spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
   const pending = new Map();
   let rest = "";

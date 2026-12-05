@@ -124,13 +124,13 @@ const SCRIPTED_KEY = "maia-replay-scripted-key";
 const REPLAY_MODEL = "http://127.0.0.1:9";
 
 /**
- * What every run hands a Session as its own credential and the Node's origin.
- * Nothing listens at the origin, which is no model address, so a launch line
- * tells the two apart.
+ * What every run hands a Session's worker MCP entry: a fixed credential file,
+ * which no run writes, and the Node's origin. Nothing listens at the origin,
+ * which is no model address, so a launch line tells the two apart.
  */
 const SESSION_CREDENTIAL = {
-  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:1",
-  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+  credentialFile: "/maia-replay/session-credentials/session/credential",
+  origin: "http://127.0.0.1:1",
 };
 
 /** The variables a replay's adapter starts from, beside its stage's; it launches nothing with them. */
@@ -404,11 +404,11 @@ const dependenciesOf = ({ manager, rig, stage }: Adapter) =>
   });
 
 /**
- * What a launch line reads from a run's Node: the two credentials, which keep
- * their names alone, and the variables the adapter starts from.
+ * What a launch line reads from a run's Node: the model key, which keeps its
+ * name alone, and the variables the adapter starts from.
  */
 const launcherOf = (stage: Stage): Launcher => ({
-  credentials: [SCRIPTED_KEY, SESSION_CREDENTIAL.MAIA_SESSION_CREDENTIAL],
+  credentials: [SCRIPTED_KEY],
   inherited: stage.environment,
 });
 

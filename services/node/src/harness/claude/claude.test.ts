@@ -318,20 +318,24 @@ const refusalCode = (input: HostRun) =>
     (error: unknown) => (error as NodeRuntimeError).code,
   );
 
+/** A launch's credential file and the Node origin, as the Node's credential service names them (G1). */
+const launchCredential = (sessionId: string) =>
+  Effect.succeed({
+    credentialFile: `/state/session-credentials/${sessionId}/credential`,
+    origin: "http://127.0.0.1:41999",
+  });
+
 describe("Claude Code host-authority Session", () => {
-  it("runs as the user: the allow-listed environment, the user's own Claude config, its own Session credential and Maia's worker MCP server", async () => {
+  it("runs as the user: the allow-listed environment, the user's own Claude config, no Maia secret, and Maia's worker MCP server reading its credential file (G1)", async () => {
     const credentialCalls: string[] = [];
     const launch = await launchHost({
       dependencies: {
         environment: nodeEnvironment,
         sessionCredential: (sessionId) =>
-          Effect.sync(() => {
-            credentialCalls.push(sessionId);
-            return Object.fromEntries([
-              ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-              ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-            ]);
-          }),
+          Effect.andThen(
+            Effect.sync(() => credentialCalls.push(sessionId)),
+            launchCredential(sessionId),
+          ),
         workerCli: ownWorkerCli(process.execPath),
       },
     });
@@ -340,8 +344,6 @@ describe("Claude Code host-authority Session", () => {
         "GH_TOKEN",
         "HOME",
         "LC_ALL",
-        "MAIA_NODE_ORIGIN",
-        "MAIA_SESSION_CREDENTIAL",
         "PATH",
         "SSH_AUTH_SOCK",
         "TMPDIR",
@@ -352,14 +354,16 @@ describe("Claude Code host-authority Session", () => {
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
-        ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
         ["TMPDIR", "/tmp/user"],
       ]),
     );
-    expect(JSON.stringify(launch.argv)).not.toContain("c".repeat(43));
     expect(JSON.stringify(launch)).not.toContain("operator-bearer");
     const config = launch.argv[launch.argv.indexOf("--mcp-config") + 1];
     expect(config).toMatch(/^\{"mcpServers":\{"maia_worker":\{/u);
+    expect(config).toContain(
+      `"mcp","--worker","--credential-file","/state/session-credentials/session_claude/credential","--origin","http://127.0.0.1:41999"]`,
+    );
+    expect(launch.argv).not.toContain("--strict-mcp-config");
     expect(credentialCalls).toEqual(["session_claude"]);
   });
 
@@ -710,13 +714,7 @@ describe("Claude Code synced Skills (D-234)", () => {
   it("gives a sandboxed Session each synced Skill in its own launch plugin, beside the worker Skill", async () => {
     const { argv } = await launchHost({
       dependencies: {
-        sessionCredential: () =>
-          Effect.succeed(
-            Object.fromEntries([
-              ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-              ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-            ]),
-          ),
+        sessionCredential: launchCredential,
         workerCli: ownWorkerCli(process.execPath),
       },
       preparation: await prepared(),
@@ -808,13 +806,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         activation: { runtimeDirectory: join(socketRoom, "r") },
         dependencies: {
           environment,
-          sessionCredential: () =>
-            Effect.succeed(
-              Object.fromEntries([
-                ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-                ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-              ]),
-            ),
+          sessionCredential: launchCredential,
           workerCli: ownWorkerCli(process.execPath),
         },
         endpoint: recorded,
@@ -1051,13 +1043,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       ...run,
       dependencies: {
         environment,
-        sessionCredential: () =>
-          Effect.succeed(
-            Object.fromEntries([
-              ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-              ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-            ]),
-          ),
+        sessionCredential: launchCredential,
         workerCli: ownWorkerCli(process.execPath),
         ...dependencies,
       },

@@ -442,6 +442,10 @@ const requireCapabilities = (
       );
 };
 
+/** The stand-in executors store no launch credential, so they never ask for one. */
+const noCredential = () =>
+  Effect.die("A replay's stand-in executor mints no Session credential.");
+
 /**
  * The test Node's executor registry, with the rig's streams and approvals
  * behind the test executor. `replace` puts a real adapter's registration in
@@ -462,7 +466,7 @@ export const makeRegistry = (
     const replaced = yield* replace(admission);
     const registrations = yield* fakeExecutorRuntimes(undefined, rig.streams)(
       admission,
-      { approvals: rig.approvals, sessionCredential: () => Effect.succeed({}) },
+      { approvals: rig.approvals, sessionCredential: noCredential },
     );
     return yield* makeExecutorRegistry([
       ...registrations.filter(

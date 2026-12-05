@@ -60,6 +60,7 @@ import { GATEWAY_DRIVER_SOURCE } from "./testing/gateway-driver-source.js";
 import {
   activation,
   connection,
+  CREDENTIAL_FILE,
   directory,
   driverPath,
   type Harness,
@@ -561,7 +562,7 @@ describe("Codex app-server Session conversation", () => {
     expect(launch.env).not.toHaveProperty("PORT");
   });
 
-  it("hands the real launch, never the discovery app-server or argv, the Session's own credential", async () => {
+  it("hands the real launch its credential file through the worker MCP entry, and no launch a MAIA_ variable (G1)", async () => {
     const { dependencies, harness } = await setup("happy");
     const minted: string[] = [];
     await Effect.runPromise(
@@ -573,10 +574,10 @@ describe("Codex app-server Session conversation", () => {
             sessionCredential: (sessionId) =>
               Effect.sync(() => {
                 minted.push(sessionId);
-                return Object.fromEntries([
-                  ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-                  ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-                ]);
+                return {
+                  credentialFile: CREDENTIAL_FILE,
+                  origin: "http://127.0.0.1:41999",
+                };
               }),
           },
         }),
@@ -591,25 +592,19 @@ describe("Codex app-server Session conversation", () => {
         (line) =>
           JSON.parse(line) as {
             readonly argv: readonly string[];
-            readonly credential?: string;
             readonly env: readonly string[];
-            readonly origin?: string;
           },
       );
     expect(launches).toHaveLength(2);
-    expect(launches[0]?.credential ?? undefined).toBeUndefined();
-    expect(launches[0]?.origin ?? undefined).toBeUndefined();
-    expect(launches[1]).toMatchObject({
-      credential: "c".repeat(43),
-      origin: "http://127.0.0.1:41999",
-    });
-    expect(launches.flatMap((launch) => launch.argv).join(" ")).not.toContain(
-      "c".repeat(43),
+    expect(launches[0]?.argv.join(" ")).not.toContain(CREDENTIAL_FILE);
+    expect(launches[1]?.argv.join(" ")).toContain(
+      `"--credential-file","${CREDENTIAL_FILE}","--origin","http://127.0.0.1:41999"`,
     );
-    expect(launches[1]?.env.filter((key) => key.startsWith("MAIA_"))).toEqual([
-      "MAIA_NODE_ORIGIN",
-      "MAIA_SESSION_CREDENTIAL",
-    ]);
+    expect(
+      launches.flatMap((launch) =>
+        launch.env.filter((key) => key.startsWith("MAIA_")),
+      ),
+    ).toEqual([]);
   });
 
   it("does not launch when its credential cannot be minted", async () => {
@@ -675,6 +670,7 @@ describe("Codex app-server Session conversation", () => {
       base: dependencies.environment,
       executable: "/usr/bin/codex",
       prefixArguments: [],
+      workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
     }).maximumMemoryBytes;
     expect(sandboxed).toBe(4 * 1024 * 1024 * 1024);
     expect(host).toBe(64 * 1024 * 1024 * 1024);
@@ -706,6 +702,7 @@ describe("Codex app-server Session conversation", () => {
       base: dependencies.environment,
       executable: "/usr/bin/codex",
       prefixArguments: [],
+      workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
     }).arguments_;
     expect(modelOverrides(worker(chosen))).toEqual(['model="model-large-1"']);
     expect(modelOverrides(host)).toEqual(['model="model-large-1"']);
@@ -1418,13 +1415,7 @@ describe("Codex Session on a gateway Connection", () => {
         Object.keys(launch.env).filter(
           (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
         ),
-      ).toEqual([
-        "TMPDIR",
-        "CODEX_HOME",
-        "MAIA_GATEWAY_API_KEY",
-        "MAIA_NODE_ORIGIN",
-        "MAIA_SESSION_CREDENTIAL",
-      ]);
+      ).toEqual(["TMPDIR", "CODEX_HOME", "MAIA_GATEWAY_API_KEY"]);
       expect(launch.argv).toEqual(
         expect.arrayContaining([
           `model_providers.maia-gateway.base_url="${fake.baseUrl}/v1"`,
@@ -1524,14 +1515,13 @@ describe("Codex worker MCP launch", () => {
     const config = real?.argv.find((argument) =>
       argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
     );
-    expect(config).toContain(',"mcp","--worker"]');
     expect(config).toContain(
-      'env_vars=["MAIA_SESSION_CREDENTIAL","MAIA_NODE_ORIGIN"]',
+      `,"mcp","--worker","--credential-file","${CREDENTIAL_FILE}","--origin","http://127.0.0.1:41999"]`,
     );
+    expect(config).not.toContain("env_vars");
     expect(config).toContain(
       `enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}`,
     );
-    expect(real?.argv.join(" ")).not.toContain("c".repeat(43));
   });
   it("refuses a reserved-name collision before starting a credentialed worker", async () => {
     const { dependencies, harness } = await setup("mcp-collision");
