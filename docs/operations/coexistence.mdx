@@ -122,7 +122,7 @@ These are a source candidate: built and tested, not release-qualified.
 - `maia session adopt` is the ended-session case of the same operation and the same claim. It still refuses a session that is live elsewhere.
 - `maia session detach` releases a claim and leaves the native session untouched.
 - Before any launch, Maia refuses a Session whose claim another driver writes and one that was detached.
-- `maia session history read` reads one bounded page of a native session's past messages.
+- `maia session history read` reads one bounded page of a native session's past messages. A Session's page comes from the folder of the account it runs on, and from no other account's: a Codex Session on an account Maia manages reads that account's folder. A Claude Code Session on an account Maia manages, and a Session on a gateway account, are refused with `configuration_invalid`.
 - When you run `maia session resume` on an attached Session that Maia writes, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
 - The events `session.attached` and `session.detached`.
 

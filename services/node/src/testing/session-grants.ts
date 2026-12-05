@@ -118,12 +118,17 @@ const registerProject = (database: NodeDatabaseResource) => {
     );
 };
 
-type Placement = { readonly connectionId?: string };
+type Placement = {
+  readonly connectionId?: string;
+  /** The harness and model a gateway account needs named. */
+  readonly executor?: "claude-code" | "codex-cli";
+  readonly model?: string;
+};
 
 /** An account-bound Session, or one the Node binds to a codex account. */
 const createOperation =
   (database: NodeDatabaseResource, workspaceId: string) =>
-  ({ connectionId }: Placement = {}) => {
+  ({ connectionId, executor, model }: Placement = {}) => {
     const parameters = {
       commandId: unique("command_create"),
       expectedRevision: "0" as const,
@@ -131,6 +136,8 @@ const createOperation =
       ...(connectionId === undefined
         ? { executor: "codex-cli" as const }
         : { connectionId }),
+      ...(executor === undefined ? {} : { executor }),
+      ...(model === undefined ? {} : { model }),
     };
     return database.createSession({
       actorId,
