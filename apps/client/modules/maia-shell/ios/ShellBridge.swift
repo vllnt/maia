@@ -71,6 +71,12 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       ])
     case "shell_ready": return .success(NSNull())
     case "shell_pair": return await pair(parameters)
+    // Sign-out: the credential leaves the Keychain, so the next lifecycle
+    // read is `not_paired` and the page draws the pairing form.
+    case "shell_unpair":
+      return PairingStore.forget()
+        ? .success(NSNull())
+        : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request": return await request(parameters)
     case "node_cancel": return .success(cancel(parameters))
     default:

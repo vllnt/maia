@@ -85,6 +85,20 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
   );
 });
 
+void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Keychain item and answers null", () => {
+  assert.match(
+    bridge,
+    /case "shell_unpair":\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+  );
+  const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
+  assert.match(
+    store,
+    /static func forget\(\) -> Bool \{\s+let deleted = SecItemDelete\(query as CFDictionary\)\s+return deleted == errSecSuccess \|\| deleted == errSecItemNotFound/u,
+  );
+  // The capability the page gates its sign-out on stays reported.
+  assert.match(bridge, /"pairing": true/u);
+});
+
 void test("the one transport exception is local networking, never arbitrary loads", () => {
   const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
   assert.match(
