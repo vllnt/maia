@@ -188,8 +188,10 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * 5 Dec: +1 KiB for the `node pair remove` leaf and the `--name` form of
  * `node pair redeem` (FED-1; tree help 132,333 B).
  * 5 Dec: MODEL-3 and FED-1 together fit within it (tree help 132,720 B).
+ * 5 Dec: +1 KiB for the three `project page` read leaves (PROJECT-PAGES
+ * P5; tree help 133,939 B).
  */
-const TREE_HELP_BUDGET_BYTES = 130 * 1024;
+const TREE_HELP_BUDGET_BYTES = 131 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
