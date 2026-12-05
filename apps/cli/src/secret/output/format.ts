@@ -13,11 +13,26 @@ export type CliSecretResult = {
   readonly result: SecretResult;
 };
 
-/** One line a person reads: the preview's secret and expiry, or the receipt of a set. */
+/**
+ * Who may use the secret: the Sessions of one Workspace and Project. A set
+ * that names no scope and answers no open card reaches no Session.
+ */
+const users = ({ projectId, workspaceId }: SecretResult): string =>
+  workspaceId === undefined || projectId === undefined
+    ? "reaches no Session"
+    : `used by Sessions of ${workspaceId} in ${projectId}`;
+
+/** Where the Node may send the secret and for whom: its origin, header and scope, or nowhere. */
+const destination = (result: SecretResult): string =>
+  result.origin === undefined
+    ? "sent nowhere, reaches no Session"
+    : `sent to ${result.origin} in ${result.header ?? ""}, ${users(result)}`;
+
+/** One line a person reads: the preview's secret, destination and expiry, or the receipt of a set. */
 export const formatSecretResult = ({ result }: CliSecretResult): string => {
   switch (result.method) {
     case "secret.set.preview":
-      return `${tab([result.name, `expected revision ${result.expectedRevision}`, `valid until ${result.expiresAt}`])}\n`;
+      return `${tab([result.name, destination(result), `expected revision ${result.expectedRevision}`, `valid until ${result.expiresAt}`])}\n`;
     case "secret.set.confirm":
       return `${tab([result.name, "set", result.receipt.receiptId, result.delivery])}\n`;
   }

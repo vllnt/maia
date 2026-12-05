@@ -54,6 +54,59 @@ const agentsOf = (page: Page) =>
     .getByRole("group", { name: `${WEB} Agents` })
     .getByRole("treeitem");
 
+/**
+ * Every long border on a window edge, or within 12 px of one: a line that
+ * doubles the window's own edge.
+ */
+const scanEdgeLines = () =>
+  [...document.querySelectorAll("body *")].flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    if (style.visibility === "hidden" || box.width === 0) return [];
+    const near = 12;
+    const tall = box.height > window.innerHeight / 2;
+    const wide = box.width > window.innerWidth / 2;
+    const name = element.id === "" ? element.tagName : `#${element.id}`;
+    const sides = [
+      tall &&
+        window.innerWidth - box.right < near &&
+        style.borderRightWidth !== "0px" &&
+        "right",
+      wide &&
+        window.innerHeight - box.bottom < near &&
+        style.borderBottomWidth !== "0px" &&
+        "bottom",
+      tall && box.left < near && style.borderLeftWidth !== "0px" && "left",
+    ];
+    return sides.flatMap((side) =>
+      side === false ? [] : [`${side} edge: ${name}`],
+    );
+  });
+
+/**
+ * The frame fills the window: `filler`, the region that ends the row, reaches
+ * the window's right and bottom edges, and no line runs along an edge. The
+ * centre's bottom gap may be 1 px: the shut bottom dock's resize handle, a
+ * transparent strip the pane library draws 1 px high. The read retries while
+ * a sheet slides in.
+ */
+const expectFrameFillsWindow = async (page: Page, filler: Locator) => {
+  await expect(async () => {
+    expect(await page.evaluate(scanEdgeLines)).toEqual([]);
+    const box = await filler.boundingBox();
+    const view = page.viewportSize();
+    const gaps =
+      box === null || view === null
+        ? undefined
+        : {
+            bottom: Math.round(view.height - box.y - box.height),
+            right: Math.round(view.width - box.x - box.width),
+          };
+    expect(gaps?.right).toBe(0);
+    expect(gaps?.bottom).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 10_000 });
+};
+
 test.describe(
   "the shell frame on the seeded Node",
   { tag: "@flow:frame" },
@@ -288,6 +341,38 @@ test.describe(
       await expect(
         page.getByRole("button", { name: "Show the sidebar" }),
       ).toBeHidden();
+    });
+
+    test("the centre and the right panel reach the window's edges, with no line on them", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"), { theme: "dark" });
+      const centre = page.locator("#preview-centre");
+      if ((page.viewportSize()?.width ?? 0) < 1100) {
+        await expectFrameFillsWindow(page, centre);
+        await page.getByRole("button", { name: "Show the panel" }).click();
+        await expectFrameFillsWindow(
+          page,
+          page.getByRole("dialog", { name: "Panel" }),
+        );
+        expectQuiet(watched);
+        return;
+      }
+      const panel = page.getByRole("region", { name: "Right panel" });
+      await expectFrameFillsWindow(page, panel);
+      await page.getByRole("button", { name: "Maximize panel" }).click();
+      await expect(centre).toHaveCount(0);
+      await expectFrameFillsWindow(page, panel);
+      await page.getByRole("button", { name: "Restore panel size" }).click();
+      await page.getByRole("button", { name: "Hide right panel" }).click();
+      await expect(panel).toBeHidden();
+      await expectFrameFillsWindow(page, centre);
+      await page.getByRole("menuitem", { name: "View" }).click();
+      await page.getByRole("menuitem", { name: /^Hide sidebar/u }).click();
+      await expect(sidebar(page)).toBeHidden();
+      await expectFrameFillsWindow(page, centre);
+      expectQuiet(watched);
     });
 
     test("the right panel's divider resizes with the arrow keys", async ({

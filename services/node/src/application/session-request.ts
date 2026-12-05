@@ -6,7 +6,6 @@ import {
   invocationContextShowResultSchema,
   type LocalNodeSuccessResult,
   type ProjectGuardShowResult,
-  type SecretRequestParameters,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
@@ -53,7 +52,11 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import { requireNamedCustody, type SecretRecords } from "../secret/index.js";
+import {
+  requireNamedCustody,
+  type SecretRecords,
+  type SecretUseService,
+} from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
@@ -168,6 +171,8 @@ export type SessionPrincipalServices = {
   readonly secretRecords: SecretRecords;
   /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
   readonly secretStore?: SecretStoreService;
+  /** One-use references and the requests that use them; absent, both fail closed. */
+  readonly secretUse?: SecretUseService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -551,20 +556,54 @@ const executeOwnMailbox = (
     request,
   );
 
-/** A card that asks a person for a secret by name, posted as the Session. */
-const requestOwnSecret = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  parameters: SecretRequestParameters,
-) =>
-  requireNamedCustody(services.secretStore).pipe(
-    Effect.andThen(() =>
-      services.secretRecords.request(
-        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-        parameters,
-      ),
+type SessionSecretRequest = Extract<
+  SessionControlRequest,
+  {
+    readonly method: "secret.http" | "secret.reference" | "secret.request";
+  }
+>;
+
+const isSecretRequest = (
+  request: SessionControlRequest,
+): request is SessionSecretRequest =>
+  request.method === "secret.http" ||
+  request.method === "secret.reference" ||
+  request.method === "secret.request";
+
+const noSecretUse = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node sends no request with a secret.",
     ),
   );
+
+/**
+ * A Session's own secret work, always as the Session: a card that asks a
+ * person for a secret by name, a one-use reference to one a person set, or
+ * a request that spends that reference.
+ */
+const executeOwnSecret = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionSecretRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  const asker = {
+    actorId: sessionActorId(principal),
+    sessionId: principal.sessionId,
+  };
+  if (request.method === "secret.request")
+    return requireNamedCustody(services.secretStore).pipe(
+      Effect.andThen(() =>
+        services.secretRecords.request(asker, request.parameters),
+      ),
+    );
+  const use = services.secretUse;
+  if (use === undefined) return noSecretUse();
+  return request.method === "secret.reference"
+    ? use.reference(principal.sessionId, request.parameters)
+    : use.send(asker, request.parameters);
+};
 
 /**
  * The executors that list tools again when Maia's server says its list
@@ -908,8 +947,8 @@ export const executeSessionPrincipalRequest = (
     return showOwnTools(services, principal, request.parameters);
   const own = executeOwnResource(services, principal, request);
   if (own !== undefined) return own;
-  if (request.method === "secret.request")
-    return requestOwnSecret(services, principal, request.parameters);
+  if (isSecretRequest(request))
+    return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);
   if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")

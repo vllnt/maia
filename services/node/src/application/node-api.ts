@@ -54,6 +54,7 @@ import {
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
@@ -110,6 +111,8 @@ export type NodeApiResources = {
   readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
+  /** A Session's one-use secret references and the requests that use them. */
+  readonly secretUse?: SecretUseService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
@@ -232,12 +235,18 @@ const successorProposals = (
   propose: resources.database.inbox.propose,
 });
 
-/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+/** A Session's secret request cards, the store that decides whether a Session may post a request at all, and the one-use references and requests that spend a set secret. */
 const secretRequests = (
   resources: NodeApiResources,
-): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "secretRecords" | "secretStore" | "secretUse"
+> => ({
   secretRecords: resources.database.secretRecords,
   secretStore: resources.secrets,
+  ...(resources.secretUse === undefined
+    ? {}
+    : { secretUse: resources.secretUse }),
 });
 
 const sessionPrincipalServices = (
