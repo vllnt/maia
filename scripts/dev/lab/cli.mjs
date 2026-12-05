@@ -104,14 +104,15 @@ export const bindCli =
   };
 
 /**
- * The same command without blocking, so Sessions run side by side. An aborted
- * `signal` kills the process and answers `cli_abort_err`.
+ * The same command without blocking, so Sessions run side by side. `input`
+ * goes to its standard input. An aborted `signal` kills the process and
+ * answers `cli_abort_err`.
  * @param {Readonly<{ lab: Lab; root: string }>} target
  * @returns {CliAsync}
  */
 export const bindCliAsync =
   (target) =>
-  (node, arguments_, { signal, timeout = 120_000 } = {}) =>
+  (node, arguments_, { input, signal, timeout = 120_000 } = {}) =>
     new Promise((resolve) => {
       const command = invocation(target, node, arguments_);
       execFile(
@@ -126,5 +127,5 @@ export const bindCliAsync =
               : spawnRefusal(typeof status === "string" ? status : "timeout"),
           );
         },
-      ).stdin?.end();
+      ).stdin?.end(input);
     });
