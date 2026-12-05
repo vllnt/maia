@@ -512,7 +512,9 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
  * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
  * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
- * they hold 33 and 52 KiB. `session_tools_show` names every group it
+ * they held 33 and 52 KiB. SECRET-REQUEST's `secret_reference` and
+ * `secret_http`, trimmed to their plain facts, take them to 34,665 B and
+ * 54,254 B, which they hold. `session_tools_show` names every group it
  * loads: with `browser` an orchestrator with no Project starts with
  * 4,365 B, so it holds 4.5 KiB.
  */
@@ -547,13 +549,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    33_792,
+    34_665,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    53_248,
+    54_254,
   ],
 ];
 

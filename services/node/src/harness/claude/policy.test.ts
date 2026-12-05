@@ -304,6 +304,23 @@ it("admits only explicitly configured worker MCP tool names, never other servers
   ).toBe(true);
 });
 
+it("admits ToolSearch only beside Maia's worker MCP tools, so Claude fetches a group it loaded in the same turn", () => {
+  const base = {
+    mcpTools: ["mcp__maia_worker__session_tools_show"],
+    realpath: (path: string) => path,
+    tool: "ToolSearch",
+    toolInput: { query: "select:mcp__maia_worker__browser_open" },
+    worktree: "/worktree",
+  };
+  expect(
+    [
+      guardToolUse({ ...base, access: "write" }),
+      guardToolUse({ ...base, access: "read" }),
+      guardToolUse({ ...base, access: "write", mcpTools: [] }),
+    ].map(({ allowed }) => allowed),
+  ).toEqual([true, true, false]);
+});
+
 describe("Claude worker guard with the Node's read denials", () => {
   const runtime = "/run/user/1000/maia/abc";
   const auth = "/home/u/.maia/auth.json";

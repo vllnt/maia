@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { makeTestCli } from "../../testing/cli.js";
+import type { RemoteNodeRecord } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import {
+  type CliDependencyResolver,
+  type CliIo,
+  makeCli,
+} from "../../index.js";
+import { makeTestCli, testEnvironment } from "../../testing/cli.js";
 import {
   absentNodeConnector,
   exactReference,
@@ -162,4 +170,186 @@ void test("session search reports a refusal of the Node, a Session credential's 
     field(field(JSON.parse(refused.stderr), "error"), "code"),
     "role_denied",
   );
+});
+
+const remoteRecord = (name: string): RemoteNodeRecord => ({
+  createdAt: AT,
+  executors: [],
+  host: `ubuntu@${name}.example.com`,
+  launcherPath: "/home/u/.maia/profiles/default/bridge",
+  maiaVersion: "0.1.0-nightly.20261023.1",
+  name,
+  profile: "default",
+  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
+  revision: "1",
+  root: "/home/u/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  unitName: "maia-node-default.service",
+  updatedAt: AT,
+});
+
+/** This machine's Node (`local`) and the Nodes it registered, each answering `session.search` with its own page. */
+const fleetRun = async (
+  pages: Readonly<Record<string, ScriptedAnswer>>,
+  argv: readonly string[],
+) => {
+  const seen: string[] = [];
+  const callOn = (node: string) =>
+    scriptedCall((payload) => {
+      const exact = exactReference(payload);
+      if (exact !== undefined) return exact;
+      seen.push(`${node} ${String(field(payload, "method"))}`);
+      return pages[node] ?? { ok: true, result: RESULT };
+    });
+  const resolver: CliDependencyResolver = (profile, remote) =>
+    scriptedDependencies(absentNodeConnector, {
+      call: callOn(remote?.name ?? "local"),
+      listRemoteNodes: () =>
+        Effect.succeed({
+          ok: true as const,
+          value: {
+            method: "node.remote.list" as const,
+            nodes: Object.keys(pages)
+              .filter((name) => name !== "local")
+              .map(remoteRecord),
+          },
+        }),
+    })(profile, remote);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  const code = await Effect.runPromise(
+    makeCli(resolver)(argv, "0.0.0", io).pipe(
+      Effect.provide(testEnvironment([])),
+    ),
+  );
+  return {
+    code,
+    seen: seen.toSorted(),
+    stderr: stderr.join(""),
+    stdout: stdout.join(""),
+  };
+};
+
+const hitsOn = (sessionId: string, text: string): ScriptedAnswer => ({
+  ok: true,
+  result: {
+    items: [{ ...MESSAGE_HIT, sessionId, snippet: { ranges: [], text } }],
+    method: "session.search",
+  },
+});
+
+const ZEBRA = {
+  local: hitsOn("session_a", "the codeword is zebra-alpha"),
+  "node-b": hitsOn("session_b", "the codeword is zebra-gamma"),
+} as const;
+
+void test("session search asks every registered Node and names the Node of each hit and every Node searched", async () => {
+  const json = await fleetRun(ZEBRA, ["--json", "session", "search", "zebra"]);
+  assert.equal(json.code, 0, json.stderr);
+  assert.deepEqual(json.seen, [
+    "local session.search",
+    "node-b session.search",
+  ]);
+  const { result } = field(JSON.parse(json.stdout), "result") as {
+    readonly result: {
+      readonly items: readonly { node: string; sessionId: string }[];
+      readonly nodes: readonly { node: string; reachability: string }[];
+    };
+  };
+  assert.deepEqual(
+    result.items.map(({ node, sessionId }) => [node, sessionId]),
+    [
+      ["local", "session_a"],
+      ["node-b", "session_b"],
+    ],
+  );
+  assert.deepEqual(
+    result.nodes.map(({ node, reachability }) => [node, reachability]),
+    [
+      ["local", "reachable"],
+      ["node-b", "reachable"],
+    ],
+  );
+  const text = await fleetRun(ZEBRA, ["session", "search", "zebra"]);
+  assert.equal(text.code, 0, text.stderr);
+  assert.deepEqual(text.stdout.split("\n"), [
+    "NODE    SESSION    MATCH      SNIPPET",
+    "local   session_a  assistant  the codeword is zebra-alpha",
+    "node-b  session_b  assistant  the codeword is zebra-gamma",
+    "searched: local, node-b",
+    "",
+  ]);
+});
+
+void test("session search names a Node that did not answer, still prints the others' hits and fails", async () => {
+  const down = await fleetRun(
+    {
+      ...ZEBRA,
+      "node-c": {
+        error: {
+          code: "node_unavailable",
+          message: "Node node-c is unreachable.",
+          retryable: true,
+        },
+        ok: false,
+      },
+    },
+    ["session", "search", "zebra"],
+  );
+  assert.notEqual(down.code, 0);
+  assert.deepEqual(down.stdout.split("\n").slice(1), [
+    "local   session_a  assistant  the codeword is zebra-alpha",
+    "node-b  session_b  assistant  the codeword is zebra-gamma",
+    "unknown: node-c: Node node-c is unreachable.",
+    "searched: local, node-b, node-c",
+    "",
+  ]);
+});
+
+void test("session search says no Session matches on any Node searched", async () => {
+  const none: ScriptedAnswer = {
+    ok: true,
+    result: { items: [], method: "session.search" },
+  };
+  const empty = await fleetRun({ local: none, "node-b": none }, [
+    "session",
+    "search",
+    "lemur",
+  ]);
+  assert.equal(empty.code, 0, empty.stderr);
+  assert.equal(empty.stdout, "No Session matches.\nsearched: local, node-b\n");
+});
+
+void test("session search with --node asks that Node alone and prints its page as before", async () => {
+  const one = await fleetRun(ZEBRA, [
+    "--node",
+    "node-b",
+    "session",
+    "search",
+    "zebra",
+  ]);
+  assert.equal(one.code, 0, one.stderr);
+  assert.deepEqual(one.seen, ["node-b session.search"]);
+  assert.equal(
+    one.stdout,
+    "session_b\tassistant\tthe codeword is zebra-gamma\n",
+  );
+});
+
+void test("session search refuses a cursor across Nodes before it asks any Node to search", async () => {
+  const paged = await fleetRun(ZEBRA, [
+    "session",
+    "search",
+    "zebra",
+    "--after",
+    "cursor_next-1",
+  ]);
+  assert.equal(paged.code, 64);
+  assert.deepEqual(paged.seen, []);
+  assert.match(paged.stderr, /--node <name>/u);
 });

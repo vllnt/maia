@@ -8,6 +8,7 @@ import {
   Layer,
   Option,
   type PlatformError,
+  SynchronizedRef,
 } from "effect";
 
 import {
@@ -23,7 +24,11 @@ import {
   type SecretStoreMarker,
   type SystemdCredsMarker,
 } from "./marker.js";
+import { MAXIMUM_VALUE_BYTES } from "./payload.js";
 import { SecretStore, type SecretStoreService } from "./service.js";
+
+/** Where a profile on owner-private files keeps the platform store for secrets set by name. */
+const NAMED_DIRECTORY = "named-secrets";
 
 /** The keychain a new managed profile pins: the user's login keychain. */
 export const loginKeychainPath = (): string =>
@@ -106,8 +111,12 @@ const storeIdentity = Crypto.Crypto.pipe(
 );
 
 /** macOS keeps secrets in the Keychain and Linux in systemd-creds files; other hosts have no managed store. */
+/** Whether the host has a platform secret store: the Keychain on macOS, systemd-creds on Linux. */
+const hasManagedPlatform = (platform: NodeJS.Platform) =>
+  platform === "darwin" || platform === "linux";
+
 const requireManagedPlatform = (platform: NodeJS.Platform) =>
-  platform === "darwin" || platform === "linux"
+  hasManagedPlatform(platform)
     ? Effect.void
     : Effect.fail(
         invalid(
@@ -190,6 +199,132 @@ const chooseManaged = (
   });
 
 /**
+ * A failure to reach the platform store, named for the person: secrets set by
+ * name live there and nowhere else, so nothing falls back to a file.
+ */
+const namedUnavailable = (error: NodeRuntimeError): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    error.code,
+    `Secrets set by name live in this host's secret store (the macOS Keychain or Linux systemd-creds), which is unavailable, so nothing was stored or read: ${error.message}`,
+    error.retryable,
+  );
+
+const noNamedSecrets = () =>
+  makeNodeRuntimeError(
+    "storage_failed",
+    "No secret set by name is stored on this profile.",
+  );
+
+/** The private directory that holds the named store's marker and files. */
+const createNamedDirectory = (stateDirectory: string) =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fileSystem) =>
+      fileSystem.makeDirectory(stateDirectory, { mode: 0o700 }),
+    ),
+    Effect.catchIf(
+      (error) => error.reason._tag === "AlreadyExists",
+      () => Effect.void,
+    ),
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "storage_failed",
+        "The named-secret directory could not be made in the profile's state directory.",
+      ),
+    ),
+  );
+
+/** Builds the store first and writes its marker after, as `chooseManaged` does. */
+const activateNamed = (input: SecretStoreSelection, stateDirectory: string) =>
+  Effect.gen(function* () {
+    yield* createNamedDirectory(stateDirectory);
+    const created = yield* newMarker({ ...input, stateDirectory });
+    const store = yield* openManaged(input.managed, created, "activate");
+    yield* createSecretStoreMarker(stateDirectory, created);
+    return store;
+  });
+
+/**
+ * The platform store of secrets set by name on a profile that keeps its other
+ * secrets in owner-private files. It has its own marker under
+ * `named-secrets/`, so its choice never moves a Connection's key. The first
+ * `put` activates it; a `get` before that finds nothing.
+ */
+const openNamed = (
+  input: SecretStoreSelection,
+  intent: "activate" | "open",
+): Effect.Effect<
+  SecretStoreService,
+  NodeRuntimeError,
+  Crypto.Crypto | FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    yield* requireManagedPlatform(input.platform);
+    const stateDirectory = join(input.stateDirectory, NAMED_DIRECTORY);
+    const marker = yield* readSecretStoreMarker(stateDirectory);
+    if (Option.isSome(marker)) {
+      yield* requireHostFor(marker.value, input.platform);
+      return yield* openManaged(input.managed, marker.value, "open");
+    }
+    if (intent === "open") return yield* Effect.fail(noNamedSecrets());
+    return yield* activateNamed(input, stateDirectory);
+  }).pipe(
+    Effect.mapError((error) =>
+      error.message === noNamedSecrets().message
+        ? error
+        : namedUnavailable(error),
+    ),
+  );
+
+/** Opens the named store once; a failure leaves it closed, so a later call tries again. */
+const namedOnce = (input: SecretStoreSelection) =>
+  Effect.gen(function* () {
+    const services = yield* Effect.context<
+      Crypto.Crypto | FileSystem.FileSystem
+    >();
+    const opened = yield* SynchronizedRef.make(
+      Option.none<SecretStoreService>(),
+    );
+    return (intent: "activate" | "open") =>
+      SynchronizedRef.modifyEffect(opened, (current) =>
+        Option.isSome(current)
+          ? Effect.succeed([current.value, current] as const)
+          : openNamed(input, intent).pipe(
+              Effect.map((store) => [store, Option.some(store)] as const),
+            ),
+      ).pipe(Effect.provideContext(services));
+  });
+
+/**
+ * Owner-private files for every secret they hold, and the platform store for
+ * secrets set by name, opened at their first use.
+ */
+const withNamedStore = (
+  input: SecretStoreSelection,
+): Effect.Effect<
+  SecretStoreService,
+  never,
+  Crypto.Crypto | FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const named = yield* namedOnce(input);
+    const store: SecretStoreService = {
+      get: (ref) =>
+        ref.scope === "named"
+          ? named("open").pipe(Effect.flatMap((held) => held.get(ref)))
+          : input.local.get(ref),
+      holdsNamedSecrets: hasManagedPlatform(input.platform),
+      maximumBytes: Math.min(input.local.maximumBytes, MAXIMUM_VALUE_BYTES),
+      put: (ref, value) =>
+        ref.scope === "named"
+          ? named("activate").pipe(
+              Effect.flatMap((held) => held.put(ref, value)),
+            )
+          : input.local.put(ref, value),
+    };
+    return store;
+  });
+
+/**
  * Picks the profile's secret store. A marker means the profile chose managed
  * storage, and the choice holds for every later start: a reset keychain or a
  * changed setting never sends secrets back to local files, and an unreadable
@@ -197,7 +332,10 @@ const chooseManaged = (
  * way. A profile without a marker keeps owner-private files unless
  * `node.secret_store = "managed"` asks for the platform's store: the Keychain on
  * macOS, systemd-creds on Linux. That works once, on a profile with no
- * Connection, and the marker lands before the first secret.
+ * Connection, and the marker lands before the first secret. Secrets set by
+ * name always live in the platform's store: a profile on owner-private files
+ * opens one for them alone, and fails closed with a reason where the host has
+ * none.
  */
 export const selectSecretStore = (
   input: SecretStoreSelection,
@@ -219,7 +357,9 @@ export const selectSecretStore = (
       yield* requireHostFor(marker.value, input.platform);
       return yield* openManaged(input.managed, marker.value, "open");
     }
-    return mode === "managed" ? yield* chooseManaged(input) : input.local;
+    return mode === "managed"
+      ? yield* chooseManaged(input)
+      : yield* withNamedStore(input);
   });
 
 /** The selected store as the `SecretStore` service the Node's consumers share. */

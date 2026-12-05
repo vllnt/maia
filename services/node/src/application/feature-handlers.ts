@@ -100,6 +100,7 @@ import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
 } from "../session/command/index.js";
+import { startKeptAnswers } from "../session/kept-answer/index.js";
 import { startParentWakes } from "../session/parent-wake/application/index.js";
 import {
   makeBridgeChildReader,
@@ -276,6 +277,15 @@ export const startParentWake = (services: ControlServices) =>
       ),
     );
   });
+
+/** Hands a person's answer to a kept question its worker did not ask again to the Session, for the life of the Node's scope. */
+export const startKeptAnswerDelivery = (services: ControlServices) =>
+  Effect.forkScoped(
+    startKeptAnswers(
+      { ...turnRequestServices(services), database: services.database },
+      services.database.observationCommits,
+    ),
+  ).pipe(Effect.asVoid);
 
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (
