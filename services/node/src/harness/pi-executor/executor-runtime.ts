@@ -46,7 +46,7 @@ export const authorizedPiExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          `The ${executorId} approval on this node is fenced after a cleanup Maia could not prove. End any agent process left from before a crash, then run 'maia integration remove ${executorId}', 'plan' and 'apply'.`,
+          `The ${executorId} approval on this node is fenced after a cleanup Maia could not prove. End any leftover agent process, then run 'maia integration remove ${executorId}'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan ${executorId}' and 'apply'.`,
         ),
       );
     if (shown?.authorization.state !== "active")

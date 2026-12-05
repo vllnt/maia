@@ -65,8 +65,8 @@ const TURN_ENDED = {
     "The turn is completed, not running: send a turn to the Session instead of steering.",
 };
 
-/** The Node's words when a send carries a revision a change moved since. */
-const REVISION_MOVED = {
+/** The Node's words when a send names a revision the Session left. */
+const MOVED = {
   code: "storage_conflict",
   message:
     "The session revision changed before the turn was accepted: it is now 9; retry at that revision with the same command id.",
@@ -310,9 +310,10 @@ describe("deliver", () => {
     expect(node.methods()).toContain("session.show");
   });
 
-  it("sends once more at the revision the Node holds now when a change moved it since the page read it", async () => {
+  // A restarted Node recovers the Session and moves its revision past the page's read.
+  it("sends once more, under the same command id, when the Node refused it at a revision that moved", async () => {
     const node = makeNode();
-    node.refuse("turn.send", 1, REVISION_MOVED);
+    node.refuse("turn.send", 1, MOVED);
     const result = await runOn(
       node,
       deliver(SESSION, { mode: "queue", text: "Fix it" }),
@@ -324,6 +325,27 @@ describe("deliver", () => {
       commandId: first?.commandId,
       expectedRevision: "9",
     });
+  });
+
+  it("shows the conflict when the revision did not move, or the send is refused again, and keeps Retry", async () => {
+    const still = makeNode();
+    still.refuse("turn.send", 1, MOVED);
+    const unmoved = await failureOf(
+      still,
+      deliver({ ...SESSION, revision: "9" }, { mode: "queue", text: "Fix" }),
+    );
+    expect(unmoved.text).toBe(MOVED.message);
+    expect(still.sent("turn.send")).toHaveLength(1);
+    const twice = makeNode();
+    twice.refuse("turn.send", 2, MOVED);
+    const again = await failureOf(
+      twice,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
+    expect(again.text).toBe(MOVED.message);
+    expect(twice.sent("turn.send")).toHaveLength(2);
+    const retried = await runOn(twice, again.again);
+    expect(retried._tag).toBe("Success");
   });
 
   it("says a message to a running turn queued behind it", async () => {
