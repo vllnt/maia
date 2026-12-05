@@ -133,9 +133,35 @@ void test("the Node's address is dotted decimal without a sign or a leading zero
   assert.match(bridge, /\$0\.isASCII && \$0\.isNumber/u);
 });
 
-void test("the shell forgets its pairing only on the refusals the Node gives the pairing credential itself", () => {
-  const store = readFileSync(
-    join(CLIENT, "..", "..", "services", "node", "src", "pairing", "store.ts"),
+const NODE = join(CLIENT, "..", "..", "services", "node", "src");
+
+/**
+ * The body of `const <name> = (` up to its closing `};` in a TypeScript source.
+ * @param {string} source @param {string} name @returns {string}
+ */
+const functionBody = (source, name) => {
+  const start = source.search(new RegExp(`const ${name} = \\(`, "u"));
+  assert.ok(start >= 0, `${name} is gone`);
+  return source.slice(start, source.indexOf("\n};", start));
+};
+
+/**
+ * The Swift function `name`, up to the next declaration.
+ * @param {string} source @param {string} name @returns {string}
+ */
+const swiftFunction = (source, name) => {
+  const start = source.indexOf(`func ${name}(`);
+  assert.ok(start >= 0, `${name} is gone`);
+  const next = source
+    .slice(start + 1)
+    .search(/\n {2}(?:private |static )*func /u);
+  return source.slice(start, next < 0 ? undefined : start + 1 + next);
+};
+
+void test("the shell forgets its pairing on exactly the refusals the Node gives a credential lookup", () => {
+  const store = readFileSync(join(NODE, "pairing", "store.ts"), "utf8");
+  const server = readFileSync(
+    join(NODE, "runtime", "node-api", "server.ts"),
     "utf8",
   );
   const [, code] =
@@ -143,22 +169,53 @@ void test("the shell forgets its pairing only on the refusals the Node gives the
       store,
     ) ?? [];
   assert.ok(code, "store.ts refuses a pairing secret with one code");
+  assert.ok(
+    server.includes(`["${code}", 401]`),
+    `the Node answers ${code} with 401`,
+  );
   assert.ok(bridge.includes(`pairingRefusalCode = "${code}"`));
+  // A credential lookup: the digest finds no row, or the Node revoked or expired the credential.
+  const nodeMessages = ["resolvePairingDigest", "credentialPrincipal"]
+    .flatMap((name) => [
+      ...functionBody(store, name).matchAll(/refusal\(\s*"([^"]+)"/gu),
+    ])
+    .map((match) => match[1])
+    .toSorted();
+  assert.ok(nodeMessages.length > 0);
   const [, list = ""] =
     /pairingRefusals: Set<String> = \[([^\]]+)\]/u.exec(bridge) ?? [];
-  const messages = [...list.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
-  assert.equal(messages.length, 3);
-  messages.forEach((message) => {
-    assert.match(
-      store,
-      new RegExp(`refusal\\(\\s*"${message.replaceAll(".", "\\.")}"`, "u"),
-      `store.ts no longer refuses a credential with "${message}"`,
-    );
+  const swiftMessages = [...list.matchAll(/"([^"]+)"/gu)]
+    .map((match) => match[1])
+    .toSorted();
+  assert.deepEqual(swiftMessages, nodeMessages);
+});
+
+void test("only a request the Node refused as a pairing forgets it, and the refusal is read from the error alone", () => {
+  assert.match(
+    swiftFunction(bridge, "request"),
+    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused \{ PairingStore\.forget\(pairing\) \}/u,
+  );
+  const refuses = swiftFunction(bridge, "refusesPairing");
+  [
+    'root["payload"]',
+    'payload["error"]',
+    'error["code"]',
+    'error["message"]',
+  ].forEach((read) => {
+    assert.ok(refuses.includes(read), `refusesPairing reads ${read}`);
   });
+  const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
+  assert.match(store, /guard load\(\) == pairing else \{ return \}/u);
 });
 
 void test("a web content process that dies reloads the page within a bound", () => {
   const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
   assert.match(view, /func webViewWebContentProcessDidTerminate\(/u);
   assert.match(view, /reloadsPerMinute = \d+/u);
+  assert.match(view, /ProcessInfo\.processInfo\.systemUptime/u);
+  assert.doesNotMatch(
+    view,
+    /Date\(\)/u,
+    "the window runs on the monotonic clock",
+  );
 });

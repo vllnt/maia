@@ -10,8 +10,9 @@ screen of its own.
 > builds for the iOS simulator, loads the export and boots to the shared
 > pairing form on iPhone and iPad. On an iOS 26.5 iPhone simulator, pairing
 > by code and listing Sessions ran, and a revoked pairing returned to the
-> pairing form. Live change streams, sign-out and a device build are not in
-> it yet.
+> pairing form; reading a Session is written but not yet run on a
+> simulator. Live change streams, sign-out and a device build are not in it
+> yet.
 
 ## How it works
 
@@ -43,9 +44,13 @@ Maia Node (loopback or its private-network listener)
   `authentication_failed`), the shell deletes it, so its next lifecycle read
   is `not_paired` and the page draws the pairing form again. A refusal of
   one operation for the pairing's role (`role_denied`) keeps the pairing.
+  Anything that answers at the paired address with such a refusal makes
+  the shell forget its pairing; pairing again recovers.
 - **Recovery.** When the web view's content process dies, the shell reloads
-  the page, at most 3 times a minute, so a crash loop stops instead of
-  spinning.
+  the page, at most 3 times a minute. Past that bound the view stays blank
+  until the oldest of those reloads is a minute old, then the shell reloads
+  once more, so a crash loop slows to 3 reloads a minute instead of
+  spinning, and a page that stopped crashing comes back without a relaunch.
 - **Requests.** The shell sends each envelope the SDK built to the paired
   Node and passes the answer back. It decides nothing about operations; the
   Node authorizes each one by the pairing's role. Four requests run at
