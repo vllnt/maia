@@ -279,10 +279,12 @@ other file counts for 0.5 s.
 To refresh the weights, save the logs of the shard jobs and run
 `node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]`;
 it reads the default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines and
-rewrites the file. The committed weights come from the shard logs of ten pull
-request runs on hosted runners (3 December 2026). A stale file costs balance and never coverage: a file with
-no weight still runs in exactly one shard, and a weight for a deleted file does
-nothing.
+rewrites the file. The committed weights come from the shard logs of two pull
+request runs on hosted runners (5 December 2026). A stale file costs balance
+and never coverage: a file with no weight still runs in exactly one shard, and
+a weight for a deleted file does nothing. Refresh the weights when one shard
+job runs a minute longer than the others: two days of new tests left shard 4
+at 7 minutes of Vitest time while shard 5 took 4.
 
 ## Coverage
 
