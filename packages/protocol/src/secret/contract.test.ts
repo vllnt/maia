@@ -16,11 +16,15 @@ import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
   MAX_SECRET_VALUE_LENGTH,
+  secretHttpParametersSchema as http,
+  secretHttpResultSchema as httpResult,
   secretNameSchema,
+  secretReferenceResultSchema as referenceResult,
   secretRequestParametersSchema as request,
   secretRequestResultSchema as requestResult,
   secretSetConfirmParametersSchema as confirm,
   secretSetConfirmResultSchema as confirmResult,
+  secretSetPreviewParametersSchema as bound,
   secretSetPreviewResultSchema as previewResult,
 } from "./contract.js";
 
@@ -95,6 +99,101 @@ describe("secret names and values", () => {
           name: "k",
         }).success,
       ).toBe(false);
+    });
+  });
+});
+
+describe("secret bindings", () => {
+  it("accepts an exact https origin and nothing looser", () => {
+    ["https://api.example.com", "https://api.example.com:8443"].forEach(
+      (origin) => {
+        expect(bound.safeParse({ name: "k", origin }).success).toBe(true);
+      },
+    );
+    [
+      "http://api.example.com",
+      "https://api.example.com/",
+      "https://api.example.com/v1",
+      "https://user@api.example.com",
+      "https://API.example.com",
+      "https://api.example.com:443",
+      "api.example.com",
+    ].forEach((origin) => {
+      expect(bound.safeParse({ name: "k", origin }).success).toBe(false);
+    });
+  });
+
+  it("takes a lower-case header the transport does not own", () => {
+    const origin = "https://api.example.com";
+    ["authorization", "x-api-key"].forEach((header) => {
+      expect(bound.safeParse({ header, name: "k", origin }).success).toBe(true);
+    });
+    ["Authorization", "host", "cookie", "content-length", "x key"].forEach(
+      (header) => {
+        expect(bound.safeParse({ header, name: "k", origin }).success).toBe(
+          false,
+        );
+      },
+    );
+  });
+});
+
+describe("secret use", () => {
+  const reference = `secretref_${"a".repeat(64)}`;
+  const send = {
+    commandId: "command_02",
+    method: "GET",
+    reference,
+    url: "https://api.example.com/v1/me",
+  } as const;
+
+  it("sends with a reference and never a value", () => {
+    expect(http.safeParse(send).success).toBe(true);
+    expect(
+      http.safeParse({ ...send, headers: { accept: "application/json" } })
+        .success,
+    ).toBe(true);
+    [
+      { ...send, reference: "deploy_key" },
+      { ...send, method: "CONNECT" },
+      { ...send, secretValue: fakeValue },
+      { ...send, headers: { host: "other.example.com" } },
+      { ...send, headers: { accept: "a\r\nx: y" } },
+      { ...send, url: "/relative" },
+    ].forEach((value) => {
+      expect(http.safeParse(value).success).toBe(false);
+    });
+    expect(
+      referenceResult.safeParse({
+        expiresAt: later,
+        header: "authorization",
+        method: "secret.reference",
+        name: "deploy_key",
+        origin: "https://api.example.com",
+        reference,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("binds a use to its receipt on the secret", () => {
+    const used = {
+      body: "{}",
+      commandId: "command_02",
+      delivery: "new",
+      method: "secret.http",
+      name: "deploy_key",
+      origin: "https://api.example.com",
+      receipt: { ...receipt, commandId: "command_02", method: "secret.http" },
+      status: 200,
+      truncated: false,
+    } as const;
+    expect(httpResult.safeParse(used).success).toBe(true);
+    [
+      { ...used, name: "other_key" },
+      { ...used, status: 99 },
+      { ...used, receipt: { ...used.receipt, commandId: "command_03" } },
+    ].forEach((value) => {
+      expect(httpResult.safeParse(value).success).toBe(false);
     });
   });
 });
@@ -204,11 +303,17 @@ describe("secret operations", () => {
       ...SESSION_ROLE_OPERATIONS.orchestrator,
     ].filter((method) => method.startsWith("secret."));
     expect(new Set(sessionSecretOperations)).toEqual(
-      new Set(["secret.request"]),
+      new Set(["secret.http", "secret.reference", "secret.request"]),
     );
     expect(
       workerToolDefinitions("worker").map(({ operation }) => operation),
-    ).toContain("secret.request");
+    ).toEqual(
+      expect.arrayContaining([
+        "secret.http",
+        "secret.reference",
+        "secret.request",
+      ]),
+    );
     expect(
       COORDINATOR_TOOL_OPERATIONS.filter((method) =>
         method.startsWith("secret."),
@@ -248,5 +353,30 @@ describe("secret events", () => {
     ).toBe(false);
     expect(payloadOf("secret.set", { ...set, value: fakeValue })).toBe(false);
     expect(payloadOf("secret.set", { ...set, name: "not a name" })).toBe(false);
+    const used = {
+      method: "GET",
+      name: "deploy_key",
+      origin: "https://api.example.com",
+      outcome: "responded",
+      sessionId: "session_01",
+      status: 200,
+    };
+    expect(payloadOf("secret.used", used)).toBe(true);
+    expect(payloadOf("secret.used", { ...used, url: "https://x" })).toBe(false);
+    const { status: _status, ...unanswered } = used;
+    ["redirect_refused", "timeout", "transport_failed"].forEach((outcome) => {
+      expect(payloadOf("secret.used", { ...unanswered, outcome })).toBe(true);
+    });
+    expect(
+      payloadOf("secret.used", {
+        ...used,
+        outcome: "redirect_refused",
+        status: 302,
+      }),
+    ).toBe(true);
+    expect(payloadOf("secret.used", unanswered)).toBe(false);
+    expect(payloadOf("secret.used", { ...used, outcome: "failed" })).toBe(
+      false,
+    );
   });
 });
