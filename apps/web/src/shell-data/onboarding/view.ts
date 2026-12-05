@@ -1,5 +1,5 @@
 import {
-  executorReadinessOf,
+  detectedReadinessOf,
   REMOTE_NODE_STATE_TONE,
 } from "@maiaos/client-core/status-tone";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
@@ -112,20 +112,20 @@ const INTEGRATION_NAME: Readonly<Record<Detected["executor"], string>> = {
 };
 
 /** Where a detected CLI stands with Maia, from what the Node reported and its account. */
-const readinessOf = (
+export const readinessOf = (
   found: Detected,
   account: Connection | undefined,
   now: number,
 ) =>
-  executorReadinessOf({
-    ...(account === undefined
-      ? {}
-      : { account: { usable: usable(account, now) } }),
-    approved: found.executableApproved,
-    customEndpoint: found.auth === "custom-endpoint",
-    installed: found.binary.found,
-    updateAvailable: found.upkeep?.proposal?.kind === "update-available",
-  });
+  detectedReadinessOf(
+    found,
+    account === undefined
+      ? undefined
+      : {
+          signedOut: account.usage?.unavailable?.reason === "signed_out",
+          usable: usable(account, now),
+        },
+  );
 
 /** Each vendor CLI `connection.detect` reports, with its account. */
 export const executorRowsOf = (

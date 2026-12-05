@@ -69,7 +69,9 @@ export const readPickerSources = (known: Ref.Ref<ModelLists>) =>
           client.listConnections({ limit: PAGE_SIZE }, options),
         ),
         optional(
-          readNode((client, options) => client.detectConnections({}, options)),
+          readNode((client, options) =>
+            client.detectConnections({ upkeep: true }, options),
+          ),
         ),
         optional(
           readNode((client, options) => client.listRemoteNodes({}, options)),

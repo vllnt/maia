@@ -266,6 +266,35 @@ void test("connection detect colours a status word on a terminal, never with NO_
   assert.ok(coloured.out.join("").includes(`claude: ${yellow}`));
 });
 
+void test("connection detect reads an approved CLI with no sign-in as signed out, in red, though its account is on", async () => {
+  const [claude, codex] = detected.executors;
+  const signedOut = {
+    ...detected,
+    executors: [
+      claude,
+      {
+        ...codex,
+        auth: "none",
+        connection: {
+          connectionId: "connection_codex",
+          name: "codex",
+          state: "enabled",
+        },
+        executableApproved: true,
+      },
+    ],
+  };
+  const run = fixture(
+    { ["connection.detect"]: signedOut },
+    { stdoutIsTerminal: true },
+  );
+  assert.equal(await run.runWith(["connection", "detect"], []), 0);
+  assert.ok(
+    run.out.join("").includes("codex: \u001B[31mSigned out\u001B[0m"),
+    run.out.join(""),
+  );
+});
+
 void test("setup --yes previews, then confirms the exact preview", async () => {
   const run = fixture({
     ["connection.system.confirm"]: confirmed,

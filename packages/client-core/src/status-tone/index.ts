@@ -1,5 +1,9 @@
 export type { ExecutorFacts, ExecutorReadiness } from "./executor.js";
-export { EXECUTOR_READINESS, executorReadinessOf } from "./executor.js";
+export {
+  detectedReadinessOf,
+  EXECUTOR_READINESS,
+  executorReadinessOf,
+} from "./executor.js";
 export type { SessionAttention } from "./session.js";
 export { SESSION_ATTENTION, sessionToneOf } from "./session.js";
 export type { StatusTone, StatusWords } from "./tone.js";
