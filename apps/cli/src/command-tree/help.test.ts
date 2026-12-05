@@ -190,8 +190,10 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * 5 Dec: MODEL-3 and FED-1 together fit within it (tree help 132,720 B).
  * 5 Dec: +1 KiB for the three `project page` read leaves (PROJECT-PAGES
  * P5; tree help 133,939 B).
+ * 5 Dec: +1 KiB for those leaves on top of MIG-1c and MIG-1d's `migrate`
+ * leaves (tree help 134,867 B).
  */
-const TREE_HELP_BUDGET_BYTES = 131 * 1024;
+const TREE_HELP_BUDGET_BYTES = 132 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
