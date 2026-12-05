@@ -11,7 +11,7 @@ The list decides what a Session sees, never what it may do. The Node checks ever
 
 The MCP server serves the tools its list names. A call to a tool the list hides answers that the tool is not found; the Session loads the tool's group and calls it again.
 
-The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package installed beside `@maiaos/node`. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
+The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package that `@maiaos/node` depends on, at the Node's own version. npm and pnpm both install that dependency where the Node finds it, including pnpm 11's global install, which gives each package its own folder. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
 
 ## Groups
 
