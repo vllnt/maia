@@ -70,7 +70,8 @@ const DEFERRED_EFFECT_MODULES =
   /\/effect\/dist\/(?:Schema|Stream|Stdio)\.js$|\/platform-node-shared\/dist\/NodeStdio\.js$/u;
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
-const HELP_PROCESS_MAX_BUFFER_BYTES = 131_072;
+/** Above the tree help budget of `command-tree/help.test.ts` (129 KiB). */
+const HELP_PROCESS_MAX_BUFFER_BYTES = 160 * 1024;
 const HELP_PROCESS_TIMEOUT_MS = 5000;
 const FORBIDDEN_PACK_FRAGMENTS = [
   "registry-lock.json",

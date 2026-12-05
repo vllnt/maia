@@ -76,6 +76,7 @@ export {
   type PairedNodeApiEffectOptions,
   type PairingRedeemEffectOptions,
   type PairingRedeemSaved,
+  readSessionCredentialFileEffect,
   redeemPairingToFileEffect,
   type SessionNodeApiEffectConnection,
   type SessionNodeApiEffectOptions,

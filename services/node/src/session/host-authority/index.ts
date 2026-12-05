@@ -5,6 +5,7 @@ export {
   hostAuthorityDeniedToSessions,
   hostAuthorityFromSettings,
   type HostAuthoritySetting,
+  hostAuthorityWiderForChildren,
   isHostAuthoritySession,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,

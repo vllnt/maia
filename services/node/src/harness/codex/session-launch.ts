@@ -14,7 +14,6 @@ import {
   hostAuthorityEnvironment,
 } from "../host-authority/index.js";
 import {
-  WORKER_MCP_ENVIRONMENT,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
   type WorkerMcpLaunch,
@@ -446,12 +445,10 @@ type LaunchInput = {
   readonly prefixArguments: readonly string[];
   /** The Session's permission profile; a coding Session's names its grants. */
   readonly profile: CodexWorkerProfile;
-  /** The Session's own credential and the Node origin; never the operator's bearer. */
-  readonly sessionCredential?: Readonly<Record<string, string>>;
   readonly workerMcp?: WorkerMcpLaunch;
 };
 
-/** The exact launch allow-list plus `MAIA_PORTS` and the Session's own credential. */
+/** The exact launch allow-list plus `MAIA_PORTS`; never a Session credential (G1). */
 const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...codexSessionEnvironment({
     base: input.base,
@@ -467,7 +464,6 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
   }),
   ...leasedPortsEnvironment(input.leasedPorts ?? []),
-  ...input.sessionCredential,
 });
 
 /**
@@ -479,8 +475,9 @@ const codexModelArguments = (model: string | undefined): readonly string[] =>
   model === undefined ? [] : ["-c", `model=${JSON.stringify(model)}`];
 
 /**
- * Maia's worker MCP server, required, with the Session credential's variables
- * passed to it by name. Codex approves its tools without asking: the Node
+ * Maia's worker MCP server, required, reading the Session's credential file
+ * named in its arguments; no variable passes to it (G1). Codex approves its
+ * tools without asking: the Node
  * authorizes each call, and Codex asking too refuses a destructive tool such
  * as `session_stop` under `approval_policy="never"`.
  */
@@ -491,7 +488,7 @@ const workerMcpArguments = (
     ? []
     : [
         "-c",
-        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},env_vars=${JSON.stringify(WORKER_MCP_ENVIRONMENT)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
+        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
       ];
 
 const appServerArguments = (input: LaunchInput): readonly string[] => [
@@ -545,8 +542,6 @@ type CodexHostLaunchInput = {
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   readonly prefixArguments: readonly string[];
-  /** The Session's own credential and the Node origin; never the operator's bearer. */
-  readonly sessionCredential?: Readonly<Record<string, string>>;
   readonly workerMcp?: WorkerMcpLaunch;
 };
 
@@ -571,19 +566,16 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
  * names and the question tool outside Plan mode, whose questions reach a
  * person; as developer instructions, its Project's instructions
  * ahead of its Agent's, as every Codex Session gets them; and, when the
- * launch has them, Maia's worker MCP server and the Session's own
- * credential, as a sandboxed Session gets them. The
- * thread's sandbox and approval policy ride `thread/start` and
- * `thread/resume`.
+ * launch has one, Maia's worker MCP server reading the Session's own
+ * credential file, as a sandboxed Session gets it (G1). Its environment is
+ * the host allow-list, which never carries the credential. The thread's
+ * sandbox and approval policy ride `thread/start` and `thread/resume`.
  */
 export const codexHostLaunch = (
   input: CodexHostLaunchInput,
 ): CodexSessionLaunch => ({
   arguments_: codexHostArguments(input),
-  environment: {
-    ...hostAuthorityEnvironment(input.base),
-    ...input.sessionCredential,
-  },
+  environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
   maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
   owner: {

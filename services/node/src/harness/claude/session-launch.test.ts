@@ -287,9 +287,17 @@ describe("Claude host-authority launch", () => {
     expect(decisions).toEqual(profiles.map(() => "admitted"));
   });
 
-  it("gives a host-authority Session Maia's worker MCP server beside the user's own and admits exactly that config", () => {
+  it("gives a host-authority Session Maia's worker MCP server, reading its credential file, beside the user's own and admits exactly that config (G1)", () => {
     const workerMcp = {
-      args: ["-c", "exec maia mcp --worker", "maia-worker-mcp"],
+      args: [
+        "-c",
+        "exec maia mcp --worker",
+        "maia-worker-mcp",
+        "--credential-file",
+        "/state/session-credentials/session_claude/credential",
+        "--origin",
+        "http://127.0.0.1:41999",
+      ],
       command: "/bin/sh",
     };
     const input = activation({ hostAuthority: {} });
@@ -312,6 +320,7 @@ describe("Claude host-authority launch", () => {
     expect(() => query({ options, prompt: "" })).toThrow("captured");
     const [request] = captured;
     if (request === undefined) throw new Error("No spawn was requested.");
+    expect(request.env).not.toHaveProperty("MAIA_SESSION_CREDENTIAL");
     const expected = {
       activation: input,
       executable: "/usr/bin/claude",
@@ -331,6 +340,16 @@ describe("Claude host-authority launch", () => {
     expect(verdict(request, {})).toBe("configuration_invalid");
     expect(
       verdict(request, { workerMcp: { ...workerMcp, command: "/bin/bash" } }),
+    ).toBe("configuration_invalid");
+    expect(
+      verdict(request, {
+        workerMcp: {
+          ...workerMcp,
+          args: workerMcp.args.map((argument) =>
+            argument.replace("session_claude", "session_other"),
+          ),
+        },
+      }),
     ).toBe("configuration_invalid");
   });
 

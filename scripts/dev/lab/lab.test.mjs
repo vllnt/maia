@@ -287,6 +287,25 @@ void test("parses the stress scenario with its flags", () => {
   );
 });
 
+void test("parses the soak scenario with its flags", () => {
+  const parsed = parseLabArguments([
+    "scenario",
+    "soak",
+    "--minutes",
+    "10",
+    "--faults",
+    "restart@4:2",
+  ]);
+  assert.equal(parsed.command, "soak");
+  assert.deepEqual("options" in parsed ? parsed.options : undefined, {
+    faults: [{ kind: "restart", minute: 4, node: "2" }],
+    minutes: 10,
+    pace: 20,
+    projects: [],
+    seed: 1,
+  });
+});
+
 void test("scenario refuses to run without --live", () => {
   assert.throws(() => parseLabArguments(["scenario"]), Error);
   assert.throws(() => parseLabArguments(["scenario", "smoke"]), /pass --live/u);
@@ -1755,6 +1774,7 @@ const stoppedDevelopmentLab = (t, checkout = "checkout") => {
   const { root } = stagedLab(t, checkout);
   const administrative = join(root, "admin");
   mkdirSync(administrative);
+  writeFileSync(join(administrative, "commondir"), ".\n");
   writeFileSync(join(root, ".git"), `gitdir: ${administrative}\n`);
   writeIsolation(root, { name: "alpha", profile: "dev-alpha-0a1b2c" });
   mock.method(console, "info", mock.fn());

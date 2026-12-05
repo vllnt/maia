@@ -4,7 +4,23 @@ import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import {
+  ensureIsolation,
+  isolatedCliEnvironment,
+} from "../../../scripts/dev/isolation.mjs";
+
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Desktop reads MAIA_PROFILE and MAIA_HOME as the CLI does, so in a linked
+ * worktree it serves that worktree's dev profile, never the user's default
+ * Node; the main checkout keeps the user's.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} [root]
+ */
+export const developmentEnvironment = (
+  environment,
+  root = resolve(desktopRoot, "../.."),
+) => isolatedCliEnvironment(ensureIsolation(root), environment);
 
 /**
  * The one build that may start a Node: `pnpm dev:desktop` enables the Cargo
@@ -45,7 +61,7 @@ const run = () => {
     tauriDevelopmentArguments(process.argv.slice(2)),
     {
       cwd: desktopRoot,
-      env: process.env,
+      env: developmentEnvironment(process.env),
       stdio: "inherit",
     },
   );

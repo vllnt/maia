@@ -53,7 +53,21 @@ type StartInput = {
   readonly cwd: string;
   readonly environment: Readonly<Record<string, string>>;
   readonly profile: string;
-  readonly worker?: boolean;
+  /** A worker server; with a credential file, it reads its Session from that file as a Node launches it. */
+  readonly worker?:
+    boolean | { readonly credentialFile: string; readonly origin: string };
+};
+
+const workerArguments = (worker: StartInput["worker"]): readonly string[] => {
+  if (worker === undefined || worker === false) return [];
+  if (worker === true) return ["--worker"];
+  return [
+    "--worker",
+    "--credential-file",
+    worker.credentialFile,
+    "--origin",
+    worker.origin,
+  ];
 };
 
 const serverArguments = (input: StartInput) => [
@@ -61,7 +75,7 @@ const serverArguments = (input: StartInput) => [
   "--profile",
   input.profile,
   "mcp",
-  ...(input.worker === true ? ["--worker"] : []),
+  ...workerArguments(input.worker),
 ];
 
 /** The built CLI's `maia mcp` with standard input fed from a queue. */

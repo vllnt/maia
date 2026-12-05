@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -22,13 +23,16 @@ import {
   checkoutPorts,
   createProfileName,
   developmentProfilePattern,
+  ensureIsolation,
   ensureMaiaHome,
+  forgetProfile,
   isolatedCliEnvironment,
   isolatedEnvironment,
   isolatedMaiaHome,
   isolationPath,
   isOwnedProfileDirectory,
   nodeState,
+  orphanProfiles,
   profileDirectories,
   readIsolation,
   writeIsolation,
@@ -55,13 +59,14 @@ void test("names a fresh dev profile per worktree and rejects unsafe names", () 
 
 /**
  * A directory laid out like a linked worktree: a `.git` file naming a
- * relative administrative directory.
+ * relative administrative directory, which holds Git's `commondir`.
  */
 const createLinkedWorktree = () => {
   const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
   const root = join(sandbox, "worktree");
   mkdirSync(join(sandbox, "admin"), { recursive: true });
   mkdirSync(root);
+  writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
   writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
   return { root, sandbox };
 };
@@ -214,6 +219,113 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
     [profile, profile, profile],
   );
   assert.deepEqual(isolatedCliEnvironment(undefined, base), base);
+});
+
+void test("gives a worktree another tool made its own profile on first use, and a main checkout none", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const main = join(sandbox, "main");
+    const inherited = { ["MAIA_PROFILE"]: "default" };
+    mkdirSync(join(main, ".git"), { recursive: true });
+    assert.equal(ensureIsolation(main), undefined);
+    const isolation = ensureIsolation(root);
+    assert.equal(isolation?.adopted, true);
+    assert.match(isolation.profile, /^dev-worktree-[0-9a-f]{6}$/u);
+    assert.deepEqual(isolatedCliEnvironment(isolation, inherited), {
+      ["MAIA_HOME"]: join(root, ".cache", "dev", "maia-home"),
+      ["MAIA_PROFILE"]: isolation.profile,
+    });
+    rmSync(join(root, ".cache"), { recursive: true });
+    assert.deepEqual(ensureIsolation(root), isolation, "a later command");
+    assert.equal(statSync(isolation.maiaHome).mode & 0o777, 0o700);
+    assert.deepEqual(readIsolation(root), isolation);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("marks an adopted record so tooling older than adoption rejects it, and takes a Git folder elsewhere for a main checkout", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const record = join(sandbox, "admin", "maia-dev-isolation.json");
+    const adopted = ensureIsolation(root);
+    assert.equal(adopted?.schemaVersion, 2);
+    writeFileSync(record, JSON.stringify({ ...adopted, schemaVersion: 1 }));
+    assert.throws(() => readIsolation(root), /is invalid.*delete .*admin/su);
+    const made = writeIsolation(root, { name: "alpha", profile });
+    assert.equal(made.schemaVersion, 1);
+    writeFileSync(record, JSON.stringify({ ...made, schemaVersion: 2 }));
+    assert.throws(() => readIsolation(root), /is invalid/u);
+    rmSync(record);
+    rmSync(join(sandbox, "admin", "commondir"));
+    assert.equal(ensureIsolation(root), undefined, "--separate-git-dir");
+    assert.equal(statSync(record, { throwIfNoEntry: false }), undefined);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+/**
+ * A process that loads the module, says so, spins until the `start` directory
+ * exists, and prints the profile of the isolation it gets for `root`.
+ * @param {string} root @param {string} start
+ */
+const startFirstCommand = (root, start) => {
+  const module = pathToFileURL(
+    join(repositoryRoot, "scripts/dev/isolation.mjs"),
+  ).href;
+  const script = `import { existsSync } from "node:fs";
+    const { ensureIsolation } = await import(${JSON.stringify(module)});
+    console.log("loaded");
+    while (!existsSync(${JSON.stringify(start)})) {}
+    console.log(ensureIsolation(process.argv[1]).profile);`;
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "--eval", script, root],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  /** @type {Array<string>} */
+  const output = [];
+  child.stdout.on("data", (chunk) => output.push(String(chunk)));
+  return { child, output };
+};
+
+void test("gives first commands that run at once in one worktree one profile", async () => {
+  const { root, sandbox } = createLinkedWorktree();
+  const start = join(sandbox, "start");
+  try {
+    const children = Array.from({ length: 5 }, () =>
+      startFirstCommand(root, start),
+    );
+    await Promise.all(children.map(({ child }) => once(child.stdout, "data")));
+    mkdirSync(start);
+    await Promise.all(children.map(({ child }) => once(child, "close")));
+    const profiles = children.map(({ output }) =>
+      output.join("").trim().split("\n").at(-1),
+    );
+    assert.match(String(profiles[0]), developmentProfilePattern);
+    assert.equal(new Set(profiles).size, 1, profiles.join(","));
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("names the registered profiles that no worktree's record names any more", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const profile = String(ensureIsolation(root)?.profile);
+    const registry = join(sandbox, "admin", "maia-dev-profiles");
+    assert.deepEqual(orphanProfiles(root), []);
+    writeFileSync(join(registry, "dev-outside-0a1b2c"), "../elsewhere\n");
+    writeFileSync(join(registry, "not-a-profile"), "\n");
+    mkdirSync(join(registry, "dev-unreadable-0a1b2c"));
+    rmSync(join(sandbox, "admin", "maia-dev-isolation.json"));
+    assert.deepEqual(orphanProfiles(root), [profile]);
+    forgetProfile(root, profile);
+    assert.deepEqual(orphanProfiles(root), []);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
 });
 
 /**

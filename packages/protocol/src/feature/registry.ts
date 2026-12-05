@@ -1,6 +1,7 @@
 import { AGENTS_FEATURE } from "../agents/index.js";
 import { APPROVAL_FEATURE } from "../approval/index.js";
 import { BOARD_FEATURE } from "../board/index.js";
+import { BROWSER_FEATURE } from "../browser/index.js";
 import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
@@ -123,6 +124,7 @@ type RegisteredFeatures = readonly [
   typeof SESSION_COMMAND_FEATURE,
   typeof PROJECT_PAGE_FEATURE,
   typeof SESSION_TOOL_FEATURE,
+  typeof BROWSER_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -170,6 +172,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SESSION_COMMAND_FEATURE,
   PROJECT_PAGE_FEATURE,
   SESSION_TOOL_FEATURE,
+  BROWSER_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

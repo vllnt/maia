@@ -102,6 +102,13 @@ const connection = (): Connection => ({
   updatedAt: "2026-09-29T20:00:00.000Z",
 });
 
+/** A launch's credential file and the Node origin, as the Node's credential service names them (G1). */
+const launchCredential = (sessionId: string) =>
+  Effect.succeed({
+    credentialFile: `/state/session-credentials/${sessionId}/credential`,
+    origin: "http://127.0.0.1:41999",
+  });
+
 type Launch = {
   readonly role?: ExecutorSessionActivationInput["role"];
   readonly syncedSkills?: readonly SessionSkill[];
@@ -157,11 +164,7 @@ const open = (
                 mode,
               ],
             }),
-          sessionCredential: () =>
-            Effect.succeed({
-              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-            }),
+          sessionCredential: (sessionId) => launchCredential(sessionId),
           workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
@@ -189,7 +192,7 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   ]);
   const server = `mcp_servers.${WORKER_MCP_SERVER}=`;
   expect(orchestrator.find((value) => value.startsWith(server))).toContain(
-    ',"mcp","--worker"]',
+    ',"mcp","--worker","--credential-file",',
   );
   expect(orchestrator).toContain('default_permissions="maia-read"');
   expect(orchestrator).toContain(
@@ -215,7 +218,7 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
   expect(launched).toContain("Git directory is read-only");
   expect(worker.find((value) => value.startsWith(server))).toContain(
-    ',"mcp","--worker"]',
+    ',"mcp","--worker","--credential-file",',
   );
   expect(worker).toContain('default_permissions="maia-read"');
   expect(worker).toContain(launched);
@@ -378,13 +381,10 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                 ],
               }),
             sessionCredential: (sessionId) =>
-              Effect.sync(() => {
-                hostCredentialCalls.push(sessionId);
-                return {
-                  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-                  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-                };
-              }),
+              Effect.andThen(
+                Effect.sync(() => hostCredentialCalls.push(sessionId)),
+                launchCredential(sessionId),
+              ),
             workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
@@ -646,6 +646,11 @@ describe("host-authority Codex launch", () => {
       "-c",
       expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
     ]);
+    const server = argv.at(-1) ?? "";
+    expect(server).toContain(
+      '"mcp","--worker","--credential-file","/state/session-credentials/session_codex_host/credential","--origin","http://127.0.0.1:41999"]',
+    );
+    expect(server).not.toContain("env_vars");
     expect(requests.map((request) => request.method)).not.toContain(
       "mcpServerStatus/list",
     );
@@ -660,13 +665,11 @@ describe("host-authority Codex launch", () => {
     expect(hostCredentialCalls).toContain("session_codex_host");
   });
 
-  it("gives the child the allow-list and its own Session credential, never the operator's bearer or an ambient account folder", async () => {
+  it("gives the child the allow-list and no Maia variable, never a Session credential, the operator's bearer or an ambient account folder (G1)", async () => {
     const { env } = await launchHost();
-    expect(
-      Object.keys(env)
-        .filter((key) => key.startsWith("MAIA_"))
-        .toSorted(),
-    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
+    expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
+      [],
+    );
     expect(env).toMatchObject(
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],

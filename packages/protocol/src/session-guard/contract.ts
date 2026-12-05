@@ -6,6 +6,7 @@ import {
   approvalGrantsEffectSchema,
   COORDINATOR_APPROVAL_GRANTS as coordinatorGrants,
   DEFAULT_APPROVAL_GRANTS as defaultApprovalGrants,
+  DEFAULT_BROWSER_NETWORK as defaultBrowserNetwork,
   DEFAULT_SESSION_GUARD_LIMITS as defaultLimits,
   projectGuardConfirmParametersEffectSchema,
   projectGuardEffectSchema,
@@ -87,6 +88,9 @@ export const SESSION_ROLES: readonly SessionRole[] = roles;
 export const COORDINATOR_APPROVAL_GRANTS: readonly ApprovalGrants["coordinator"][] =
   coordinatorGrants;
 export const DEFAULT_APPROVAL_GRANTS: ApprovalGrants = defaultApprovalGrants;
+/** A Project that never set its guard lets its Session browsers reach public addresses alone. */
+export const DEFAULT_BROWSER_NETWORK: ProjectGuard["browserNetwork"] =
+  defaultBrowserNetwork;
 export const DEFAULT_SESSION_GUARD_LIMITS: SessionGuardLimits = defaultLimits;
 export const SESSION_GUARD_BOUNDS: Readonly<
   Record<
@@ -125,6 +129,12 @@ const workerOperations = [
   "board.task.renew",
   "board.task.show",
   "board.thread.show",
+  "browser.act",
+  "browser.close",
+  "browser.navigate",
+  "browser.open",
+  "browser.screenshot",
+  "browser.snapshot",
   "context.show",
   "node.status",
   "port.lease.acquire",

@@ -1,15 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type LocalNodeRequestPayload,
   localNodeStatusResultSchema,
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/protocol";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, FileSystem, Scope } from "effect";
 
 import { CLAUDE_CODE_COMMANDS } from "../../harness/claude/index.js";
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
@@ -411,11 +412,15 @@ const makeTestLeases = (database: NodeDatabaseResource) =>
   });
 
 /** Credentials that resolve for the Sessions `run` marks as holding a runtime. */
-const makeTestCredentials = (database: NodeDatabaseResource) =>
+const makeTestCredentials = (database: NodeDatabaseResource, root: string) =>
   Effect.gen(function* () {
     const active = new Set<string>();
     const credentials = yield* makeSessionCredentials(database, {
       activeSessions: Effect.sync(() => new Set(active)),
+      files: yield* FileSystem.FileSystem.pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
+      nodePrivateRoot: join(root, "state"),
     });
     return { active, credentials };
   });
@@ -529,14 +534,15 @@ const sessionHelpers = (input: HelperInput) => ({
   launch: (sessionId: string) =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();
-      const environment = yield* input.credentials
-        .launchEnvironment(sessionId)
+      const launched = yield* input.credentials
+        .launchCredential(sessionId)
         .pipe(Scope.provide(scope));
       return {
         credential: Buffer.from(
-          environment.MAIA_SESSION_CREDENTIAL ?? "",
+          readFileSync(launched.credentialFile, "utf8").trim(),
           "base64url",
         ),
+        credentialFile: launched.credentialFile,
         end: Scope.close(scope, Exit.void),
       };
     }),
@@ -664,7 +670,7 @@ export const sessionPrincipalFixtureWithHeadroom = (
       ...options,
       headroom,
     });
-    const { active, credentials } = yield* makeTestCredentials(database);
+    const { active, credentials } = yield* makeTestCredentials(database, root);
     yield* credentials.publishOrigin("http://127.0.0.1:41999");
     const execute = sessionExecutor({ ...context, credentials, services });
     return {

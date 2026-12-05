@@ -25,10 +25,12 @@ import {
   planStrips,
   planWorktrees,
   removeFinished,
+  removeOrphans,
   runClean,
   stripFinished,
   stripLanded,
 } from "./clean.mjs";
+import { ensureIsolation, orphanProfiles } from "./isolation.mjs";
 import { labDirectories, planLab, writeLab } from "./lab/record.mjs";
 import { createWorktree, removeWorktree } from "./worktree.mjs";
 
@@ -1105,6 +1107,60 @@ void test("plans to strip the tool-made worktrees whose work landed", (context) 
     ],
   );
   assert.deepEqual(present(landed, restorable), restorable, "a plan keeps all");
+});
+
+void test("strips, and never removes, a landed worktree its first Maia command adopted", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const { landed, lookup } = stageToolWorktrees(sandbox);
+  assert.equal(ensureIsolation(landed)?.adopted, true);
+  const judged = { base: "main", cwd: root, pullRequests: lookup, root };
+  assert.deepEqual(planWorktrees(judged), { keep: [], remove: [] });
+  assert.equal(
+    planStrips(judged).some(({ entry }) => entry.path === landed),
+    true,
+  );
+});
+
+/** The folders of a profile's dev Node data below `anchor`. @param {string} anchor */
+const profileFolders = (anchor) => ({
+  anchors: { runtime: anchor, state: anchor },
+  hash: "0123456789abcdef",
+  observability: join(anchor, "observability", "0123456789abcdef"),
+  runtime: join(anchor, "runtime", "0123456789abcdef"),
+  state: join(anchor, "state", "0123456789abcdef"),
+});
+
+void test("deletes the dev Node data of a profile whose worktree another tool removed", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root, sandbox: anchor } = sandbox;
+  const path = addToolWorktree(sandbox, "gone");
+  const profile = String(ensureIsolation(path)?.profile);
+  assert.deepEqual(orphanProfiles(root), []);
+  git(root, ["worktree", "remove", "--force", path]);
+  assert.deepEqual(orphanProfiles(root), [profile]);
+  const directories = profileFolders(anchor);
+  mkdirSync(directories.state, { recursive: true });
+  mkdirSync(directories.runtime, { recursive: true });
+  writeFileSync(join(directories.runtime, "instance.lock"), "");
+  silenceInfo(context);
+  removeOrphans(root, [profile], () => directories);
+  assert.equal(existsSync(directories.state), true, "its Node may run");
+  rmSync(join(directories.runtime, "instance.lock"));
+  const descriptor = join(directories.runtime, "connection.json");
+  writeFileSync(descriptor, JSON.stringify({ pid: process.pid }));
+  removeOrphans(root, [profile], () => directories);
+  assert.deepEqual(orphanProfiles(root), [profile], "its Node runs");
+  rmSync(descriptor);
+  removeOrphans(root, [profile], () => directories);
+  assert.equal(existsSync(directories.state), false);
+  assert.deepEqual(orphanProfiles(root), []);
 });
 
 void test("strips a landed worktree another tool made and keeps its checkout", (context) => {

@@ -50,7 +50,7 @@ maia integration apply claude-code --plan <plan-id>
 maia project register <path-to-repository>   # returns a projectId and a workspaceId
 ```
 
-`pnpm dev:node` runs only in a dev worktree and never touches your real
+`pnpm dev:node` runs only in a linked worktree and never touches your real
 `~/.maia` ([parallel worktrees](#parallel-worktrees)). `maia login` adds an
 account that Maia manages, signed in apart from your own CLI login, and the two
 `maia integration` commands approve the vendor executable. `maia setup` does
@@ -975,8 +975,9 @@ Each dev worktree has:
 - its own Maia profile `dev-<name>-<random>` and its own `MAIA_HOME` at
   `.cache/dev/maia-home`. The record sits in the worktree's Git metadata
   (`.git/worktrees/<id>/maia-dev-isolation.json`), so `git clean -fdx` keeps
-  it. `pnpm maia` and `pnpm dev:node` apply both, so the worktree never reads
-  or writes your real `~/.maia` or reaches your default-profile Node. Run
+  it. `pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop` apply both, so the
+  worktree never reads or writes your real `~/.maia` or reaches your
+  default-profile Node. Run
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
 
@@ -994,8 +995,9 @@ program's listener only shrinks the Session range.
 
 A checkout needs no step to get its block. The first dev command it runs
 (`pnpm dev:web`, the web app's `dev` and end-to-end runs, `pnpm dev:doctor`,
-`pnpm dev:ports`, `pnpm dev:worktree create`) records a slot in the checkout's
-own Git folder: `.git/maia-dev-ports.json` in the main checkout,
+`pnpm dev:ports`, `pnpm dev:worktree create`, and in a linked worktree
+`pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop`) records a slot in the
+checkout's own Git folder: `.git/maia-dev-ports.json` in the main checkout,
 `.git/worktrees/<id>/maia-dev-ports.json` in a worktree, whichever tool made
 it. The command picks the slot under a lock in the clone's shared Git folder,
 against the slots every other checkout recorded, so two worktrees never get
@@ -1024,7 +1026,7 @@ pnpm dev:ports --json   # the same as JSON: path, current, ports
 | ----------------- | ----------------------------------------------------------------------- | --------------------------- |
 | first, first + 1  | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
 | first + 2         | web app's Next server (`pnpm dev:web`, `pnpm --filter @maiaos/web dev`) | `--port` (`pnpm dev:web`)   |
-| first + 3         | offline gateway of `pnpm dev:lab scenario stress`                       | none                        |
+| first + 3         | offline gateway of `pnpm dev:lab scenario stress` and `scenario soak`   | none                        |
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                                | none                        |
 | first + 5         | web app's HTTPS front for the dev server                                | none                        |
 | first + 6         | web app E2E: Next server; its HTTPS front takes a free port             | none                        |
@@ -1045,10 +1047,30 @@ the branch.
 
 ### A worktree another tool made
 
-A worktree that `git worktree add`, an editor or an agent harness made has
-none of the above. Its Turborepo cache is private and empty, so its first
-build repeats what other worktrees already built, and under a umask of 0002
-the Node build refuses its files. Run this once inside it:
+A worktree that `git worktree add`, an editor or an agent harness made needs
+no step to be safe. The first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop`
+or `pnpm dev:worktree adopt` in it writes the same isolation record `create`
+writes: a profile `dev-<directory>-<random>`, a `MAIA_HOME` at
+`.cache/dev/maia-home` and the port block ([ports](#ports)). A linked worktree
+therefore never reaches your default-profile Node or your real `~/.maia`,
+also when the shell exports `MAIA_PROFILE`; `pnpm maia --profile <name>` still
+names another profile. The record is marked `adopted`: the tool that made the
+worktree owns its checkout and branch, so `pnpm dev:worktree remove` and
+`pnpm dev:clean` never remove it. The main checkout has no record and keeps
+your profile and home.
+
+Three limits apply. Inside a Maia Session the CLI acts as that Session on the
+Node that launched it (`MAIA_SESSION_CREDENTIAL` and `MAIA_NODE_ORIGIN`),
+whatever the record says. Where you cannot write the worktree's Git folder,
+these commands fail with the write error instead of using your default Node.
+And a worktree on a commit older than this behavior keeps the older one until
+you rebase it: it writes no record, and it rejects an adopted record (schema
+version 2) with "The dev isolation of … is invalid", so it never takes an
+adopted worktree for one it may remove.
+
+Its Turborepo cache is still private and empty, so its first build repeats
+what other worktrees already built, and under a umask of 0002 the Node build
+refuses its files. Run this once inside it:
 
 ```sh
 pnpm dev:worktree adopt
@@ -1056,10 +1078,7 @@ pnpm dev:worktree adopt
 
 `adopt` links `.cache/turbo` to the shared cache (a private cache directory
 first gives the shared one the entries it lacks), installs the dependencies as
-`create` does, and removes the group and world write bits. It writes no
-isolation record: the checkout keeps your real `~/.maia` and the port block
-its first dev command recorded ([ports](#ports)), and `pnpm dev:clean` leaves
-it alone. It also works in
+`create` does, and removes the group and world write bits. It also works in
 the main checkout, which otherwise keeps its own `.cache/turbo`.
 `pnpm dev:doctor` warns when `.cache/turbo` is not a link.
 
@@ -1126,8 +1145,13 @@ committed to), or with work not in `origin/main`, and says why;
 touches the main checkout's `node_modules` or the Turborepo cache.
 
 A worktree another tool made (`git worktree add`, an editor, an agent harness)
-has no isolation record, and that tool owns its checkout and its branch, so
-`dev:clean` never removes it. Once its work landed by the same test, and under
+has no isolation record or an adopted one, and that tool owns its checkout and
+its branch, so `dev:clean` never removes it. When that tool removes the
+worktree, the dev Node data of its profile stays outside it (state,
+observability and runtime directories). Each record registers its profile in
+the clone's shared Git folder (`maia-dev-profiles`), so `dev:clean` finds a
+profile no worktree names any more and deletes that data, unless its Node has
+not stopped. Once its work landed by the same test, and under
 the same reasons to keep it, `dev:clean` strips it instead: it deletes every
 `node_modules` and the ignored build outputs, which
 `pnpm install --frozen-lockfile` and a build restore, and leaves the checkout,
@@ -1163,6 +1187,7 @@ pnpm dev:lab maia <n> [--] <args>      # this checkout's CLI against running lab
 pnpm dev:lab connect [--yes]           # preview; --yes adds the gateway Connection and approves the integrations
 pnpm dev:lab scenario smoke --live     # per Node: one read-only Session and one turn per executor
 pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject http5xx=<n>,malformed=<n>,timeout=<n>] [--baseline <snapshot.json>]
+pnpm dev:lab scenario soak [--minutes <n>] [--pace <s>] [--faults restart@<min>:<n>,kill@<min>:<n>,update@<min>] [--project <path>]... [--out <dir>] [--seed <n>] [--max-load-per-cpu <n>]
 pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them to exit; --purge deletes the lab's data
 ```
 
@@ -1419,6 +1444,57 @@ remove` and `dev:clean` find a Node's files through that record, so they
   that leaves the process table or is replaced, or a leftover. It exercises
   the Node, its Sessions and the real Codex process against a fake; it does not
   exercise a real model, real token counts or the Claude Code executor.
+- **Soak:** `scenario soak` is a synthetic team for reliability over hours.
+  It uses the offline gateway of `scenario stress`, so it needs no key, and
+  runs one actor on each running Node. Every `--pace` seconds (default 20,
+  jittered by a fifth) an actor picks a seeded, weighted action its Sessions
+  allow: create (half of them coding Sessions on `HEAD`), send now or queued,
+  queue edit, promote or cancel, interrupt, stop, resume, archive, fork (a
+  coding Session at its newest turn once it completed, since its worktree
+  keeps no earlier checkpoint; another at any completed turn), goal set, show
+  and clear, session list, an events read that checks the cursors
+  for gaps, a routine run, and a rare `panel open`. It keeps each Node under
+  its Session cap. The fixture of `scenario stress` is always a Project;
+  `--project <path>` adds one of yours, and `{node}` in the path becomes the
+  Node's name, so each Node can work in its own clone. Every call goes to
+  `actions.ndjson` as ok, refusal (a code the Node gives by design to a step
+  at a bad moment, such as `saturated` or `storage_conflict`), fault (during a
+  planned fault) or failure (any other code, or none); each turn's end goes
+  to `turns.ndjson`. Every minute `health.ndjson` gets, per Node: RSS,
+  threads, open files and descendants of the Node process, the lifecycle,
+  storage and process resources (admission) of its `node status`, its
+  database and write-ahead log sizes, its runtime and temporary entries,
+  its worktrees, and the minute's latency and codes. `alerts.ndjson` and
+  standard error get an alert for a metric that rises steadily across 15
+  samples (each later-half sample above each earlier-half one, and the
+  later half's median above the earlier half's by the threshold) or across
+  the life of the Node process (the median of its last quarter of samples
+  above its first quarter's), neither counting the first 10 minutes after
+  the Node started; a turn open longer than five minutes; a turn that failed
+  or lost its outcome when neither a fault holding its Node nor a stop,
+  interrupt or archive of the soak's own came after the turn's earliest
+  possible start (for a turn first seen ended, the start of the Session's
+  newest turn before it); a gap in events; a Node process
+  that exits outside a planned fault; a fault whose Node never gets ready or
+  whose actor sees no success after it; an orphan or stray process two rounds
+  in a row find; and leftover processes, temporary entries or worktrees (a
+  coding Session may hold its worktree until 65 minutes after its archive,
+  when the Node has pruned it). `--faults` restarts a Node through the lab's
+  own stop or kills it (SIGKILL on the pid the soak pinned by start time,
+  during a held turn the fault record names) at a given minute, or rebuilds
+  the Node while every actor waits and then restarts all of them (`update`; a failed build ends
+  the fault schedule); `faults.ndjson` gets each recovery. At the end the run
+  stops and archives every Session it created, disables its routines, waits
+  a minute for leftovers to settle, writes `summary.json`, prints one line per
+  Node with its first, last and peak readings, and exits 1 on a failure, an
+  error alert, a leftover or a Session it could not archive. Output goes to
+  `--out` (a new or empty folder) or `.artifacts/lab/soak/<run>/`; recorded
+  messages show your home folder as `$HOME`. A loaded host makes the Node
+  refuse creates as `saturated`: `--max-load-per-cpu` (above 0) sets
+  `max_load_per_cpu` in each lab Node's `config.toml`, restarts the Nodes
+  whose value changed, and stays until `down --purge`. The soak does not
+  exercise a real model, the Claude Code executor, a cross-Node child, attach
+  streams or unarchive.
 - **Teardown:** on Linux `down` stops each Node's unit (see Linux units). On
   macOS it asks each running Node to shut down through the SDK
   that `up` built, which first checks the Node's process identity, then waits
@@ -1431,7 +1507,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
 
 ## Dev deployment
 
-- **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
+- **Local:** `pnpm dev:node` in a linked worktree builds the Node (cached) and runs
   it in the foreground under the worktree's profile. Ctrl-C, or SIGTERM to the
   `pnpm dev:node` process, stops it.
 - **Real profile:** that Node serves `maia` only inside its worktree. To drive

@@ -142,6 +142,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/session-command/feature.ts",
   "packages/protocol/src/project-page/feature.ts",
   "packages/protocol/src/session-tool/feature.ts",
+  "packages/protocol/src/browser/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -1187,7 +1188,7 @@ const isHelpOnlyUsage = (usage) =>
   usage.startsWith("maia help") ||
   usage.startsWith("maia doctor") ||
   usage.startsWith("maia completion") ||
-  usage === "maia mcp [--worker]" ||
+  usage === "maia mcp [--worker [--credential-file <path> --origin <url>]]" ||
   usage.startsWith("maia login") ||
   usage.startsWith("maia agent") ||
   usage === "maia dashboard [--plain]";

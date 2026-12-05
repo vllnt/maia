@@ -5,7 +5,6 @@ import { closeSync, existsSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { renderComparisonTable } from "../../metrics/verdict/index.mjs";
@@ -62,9 +61,12 @@ import {
   planLab,
   portShares,
   readLab,
+  until,
   writeLab,
 } from "./record.mjs";
 import { runSmoke } from "./smoke.mjs";
+import { describeSoak, runSoak } from "./soak.mjs";
+import { parseSoakOptions } from "./soak-rules.mjs";
 import {
   assertPlainPath,
   greetBridge,
@@ -97,7 +99,7 @@ import {
 
 /** @typedef {import("./record.mjs").Lab} Lab */
 /** @typedef {import("./record.mjs").LabNode} LabNode */
-/** @typedef {Readonly<{ command: "up"; nodes?: number; ssh: boolean } | { command: "ssh check" } | { arguments_: ReadonlyArray<string>; command: "maia"; node: string } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "down"; purge: boolean }>} LabCommand */
+/** @typedef {Readonly<{ command: "up"; nodes?: number; ssh: boolean } | { command: "ssh check" } | { arguments_: ReadonlyArray<string>; command: "maia"; node: string } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "soak"; options: import("./soak-rules.mjs").SoakOptions } | { command: "down"; purge: boolean }>} LabCommand */
 /** @typedef {Readonly<{ lab: Lab; node: LabNode; root: string }>} NodeTarget */
 
 const usage = `Usage:
@@ -108,6 +110,7 @@ const usage = `Usage:
   pnpm dev:lab connect [--yes]
   pnpm dev:lab scenario smoke --live
   pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject <http5xx|malformed|timeout>=<n>,...] [--baseline <snapshot.json>]
+  pnpm dev:lab scenario soak [--minutes <n>] [--pace <seconds>] [--faults <restart@<min>:<node>|kill@<min>:<node>|update@<min>>,...] [--project <path>]... [--out <dir>] [--seed <n>] [--max-load-per-cpu <n>]
   pnpm dev:lab down [--purge]`;
 
 /** The offline gateway's port in the worktree's block, between the E2E ports and the Session leases. */
@@ -152,6 +155,9 @@ export const parseLabArguments = (arguments_) => {
       options: parseStressOptions(arguments_.slice(2)),
     };
   }
+  if (arguments_[0] === "scenario" && arguments_[1] === "soak") {
+    return { command: "soak", options: parseSoakOptions(arguments_.slice(2)) };
+  }
   const line = arguments_.join(" ");
   const up = /^up(?: --nodes ([1-4]))?( --ssh)?$/u.exec(line);
   if (up !== null) {
@@ -168,14 +174,6 @@ export const parseLabArguments = (arguments_) => {
       ? "scenario smoke sends live prompts through the gateway; pass --live to allow it."
       : usage,
   );
-};
-
-/** Polls until the condition holds or the deadline passes. @param {() => boolean} condition @param {number} timeoutMilliseconds @returns {Promise<boolean>} */
-const until = async (condition, timeoutMilliseconds) => {
-  if (condition()) return true;
-  if (timeoutMilliseconds <= 0) return false;
-  await delay(200);
-  return until(condition, timeoutMilliseconds - 200);
 };
 
 /**
@@ -817,6 +815,39 @@ const runStressScenario = async (root, options) => {
   if (result.failed) process.exitCode = 1;
 };
 
+/** Starts a lab Node in its port share, or stops it through the SDK. @param {Readonly<{ lab: Lab; portSlot: number; root: string }>} target */
+const soakHost = ({ lab, portSlot, root }) => {
+  const shares = portShares(portSlot, lab.nodes.length);
+  return {
+    start: (/** @type {LabNode} */ node) => {
+      const portRange = shares[lab.nodes.indexOf(node)] ?? "";
+      return startNode({ lab, node, portRange, root }, "stopped");
+    },
+    stop: (/** @type {LabNode} */ node) => stopNode({ lab, node, root }),
+  };
+};
+
+/** The soak holds the lab lock for its whole run, as stress does; its faults restart Nodes through the lab's own start, never through up or down, which take that lock. @param {string} root @param {import("./soak-rules.mjs").SoakOptions} options */
+const runSoakScenario = async (root, options) => {
+  const { portSlot } = requireIsolation(root);
+  const lab = requireRunningLab(root);
+  ensureCli(root);
+  const result = await underRun(root, (signal) =>
+    runSoak({
+      cli: bindCliAsync({ lab, root }),
+      cliSync: bindCli({ lab, root }),
+      gatewayPort: portBlock(portSlot).first + gatewayPortOffset,
+      host: soakHost({ lab, portSlot, root }),
+      lab,
+      options,
+      root,
+      signal,
+    }),
+  );
+  console.info(describeSoak(result));
+  if (result.failed) process.exitCode = 1;
+};
+
 /** Greets each lab Node over its SSH bridge (`up --ssh`); exits 1 unless every one answers ready as its profile. @param {string} root */
 const runSshCheck = async (root) => {
   requireIsolation(root);
@@ -862,6 +893,14 @@ const prepareProcess = (parsed) => {
     scrubLabEnvironment(process.env);
 };
 
+/** @param {string} root @param {Extract<LabCommand, { command: "scenario" | "soak" | "stress" }>} parsed */
+const runScenarioCommand = async (root, parsed) => {
+  if (parsed.command === "scenario") runScenario(root);
+  else if (parsed.command === "soak")
+    await runSoakScenario(root, parsed.options);
+  else await runStressScenario(root, parsed.options);
+};
+
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
 export const runLab = async (arguments_, root) => {
   const parsed = parseLabArguments(arguments_);
@@ -886,10 +925,9 @@ export const runLab = async (arguments_, root) => {
       await runConnect(root, parsed.apply);
       break;
     case "scenario":
-      runScenario(root);
-      break;
+    case "soak":
     case "stress":
-      await runStressScenario(root, parsed.options);
+      await runScenarioCommand(root, parsed);
       break;
   }
 };
