@@ -38,12 +38,12 @@ export const RELEASE_PACKAGES = Object.freeze([
   Object.freeze({ directory: "packages/protocol", id: "@maiaos/protocol" }),
   Object.freeze({ directory: "packages/sdk", id: "@maiaos/sdk" }),
   Object.freeze({ directory: "packages/agent", id: "@maiaos/agent" }),
-  Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
   Object.freeze({
     directory: "packages/client-core",
     id: "@maiaos/client-core",
   }),
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
+  Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
 ]);
 
 /**
