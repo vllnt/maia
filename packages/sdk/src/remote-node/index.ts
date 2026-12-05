@@ -27,3 +27,4 @@ export {
   remoteNodeRemovePreviewParametersSchema,
   type RemoteNodeRemovePreviewResult,
 } from "./remote-node.js";
+export { REMOTE_NODE_NAME_PATTERN } from "@maiaos/protocol";

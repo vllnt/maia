@@ -217,6 +217,23 @@ void test("the transport sends a Session credential, a coordinator mark or an at
   }
 });
 
+void test("a malformed paired credential fails as the caller's request and never leaves the process", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const error = await run(
+      connectPairedNodeApiEffect({
+        credential: "not a credential",
+        origin: http.origin,
+      }),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "invalid_request");
+    assert.deepEqual(http.requests, []);
+  } finally {
+    await http.close();
+  }
+});
+
 void test("a paired client sends its credential as Maia-Pairing, to loopback or a reach origin, and never an attachment", async () => {
   const reach = await startHttpFixture("respond", "127.0.0.2");
   const credential = randomBytes(32).toString("base64url");

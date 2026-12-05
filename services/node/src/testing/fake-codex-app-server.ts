@@ -3,7 +3,8 @@
  * with Node as `driver.mjs <log> <mode>`: it logs each request to `<log>`,
  * its launch to `<log>.launch` and every launch to `<log>.launches`; `mode`
  * selects a scenario such as `mcp-worker`, `long-history`, which answers a
- * thread request with more than 512 KiB of earlier turns, or `background`,
+ * thread request with more than 512 KiB of earlier turns, `mcp-large`, whose
+ * one MCP server has a tool catalog of more than 1 MiB, or `background`,
  * which reports a command's end after its turn ended, as Codex does for a
  * command its model left running.
  */
@@ -15,6 +16,7 @@ appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(proces
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
+const mcpServers = (mode) => mode === "mcp-collision" ? ["maia_worker"] : mode === "mcp-large" ? ["big"] : mode.startsWith("mcp") ? ["railway", "odd.name"] : [];
 const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
 const backgroundCommand = (status, exitCode) => ({ aggregatedOutput: "BACKGROUND-DONE\\n", command: "sleep 1; echo BACKGROUND-DONE", exitCode, id: "exec_background", source: "unifiedExecStartup", status, type: "commandExecution" });
 process.stdin.setEncoding("utf8");
@@ -41,7 +43,11 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
     } else if (message.method === "mcpServerStatus/list") {
-      send({ id: message.id, result: { data: mode === "mcp-collision" ? [{ name: "maia_worker" }] : mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
+      // As Codex does: it starts each enabled server and answers with its whole tool catalog.
+      const tools = mode === "mcp-large" ? Object.fromEntries(Array.from({ length: 400 }, (_, index) => ["tool_" + index, { description: "x".repeat(3000), inputSchema: { type: "object" }, name: "tool_" + index }])) : {};
+      send({ id: message.id, result: { data: mcpServers(mode).map((name) => ({ name, tools })), nextCursor: null } });
+    } else if (message.method === "config/read") {
+      send({ id: message.id, result: { config: { model: "gpt-5.5", ...(mcpServers(mode).length === 0 ? {} : { mcp_servers: Object.fromEntries(mcpServers(mode).map((name) => [name, { command: "node", enabled: true }])) }) }, origins: {} } });
     } else if (mode.startsWith("reject-thread") && (message.method === "thread/start" || message.method === "thread/resume")) {
       const text = mode === "reject-thread-sandbox"
         ? "fs sandbox helper failed:\\u001b[31m bwrap: Failed to make / slave: Operation not permitted\\n(execvp of codex failed) api_key=sk-live-abcdef0123456789 Authorization: Bearer abc.def.ghi"

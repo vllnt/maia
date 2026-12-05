@@ -487,11 +487,14 @@ export const runNodeRegister = (
     context,
   );
 
-/** This machine's own reading: its status and its active Sessions, `unknown` when its Node does not answer. */
-const localReading = ({
-  listSessions,
-  readStatus,
-}: Pick<CliDependencies, "listSessions" | "readStatus">) =>
+/** A Node's reading through its own connection: its status and its active Sessions, `unknown` when it does not answer. */
+const readingThrough = (
+  {
+    listSessions,
+    readStatus,
+  }: Pick<CliDependencies, "listSessions" | "readStatus">,
+  silent = "this machine's Node did not answer",
+) =>
   Effect.gen(function* () {
     const status = yield* readStatus();
     const sessions = yield* listSessions(ACTIVE_SESSIONS_QUERY);
@@ -500,26 +503,45 @@ const localReading = ({
       now: yield* Clock.currentTimeMillis,
       status,
     });
-  }).pipe(
-    Effect.catch(() =>
-      Effect.succeed(unknownReading("this machine's Node did not answer")),
-    ),
-  );
+  }).pipe(Effect.catch(() => Effect.succeed(unknownReading(silent))));
 
-/** This machine's Node and every registered Node, each read now and at the same time. */
+/** Each Node this client paired with, read over its own credential (N3). */
+const pairedReadings = ({ bindNode, dependencies }: CommandContext) =>
+  Effect.gen(function* () {
+    if (dependencies.listPairedNodes === undefined) return [];
+    const paired = yield* required(dependencies.listPairedNodes());
+    return yield* Effect.forEach(
+      paired,
+      (node) =>
+        Effect.map(
+          bindNode === undefined
+            ? Effect.succeed(unknownReading("no connection in this CLI"))
+            : readingThrough(bindNode(node.name), "the Node did not answer"),
+          (reading) => ({ ...node, reading }),
+        ),
+      { concurrency: 4 },
+    );
+  });
+
+/** This machine's Node, every registered Node and every paired Node, each read now and at the same time. */
 const observeFleet = (context: CommandContext, includeRemoved: boolean) =>
   Effect.gen(function* () {
     const listed = yield* required(
       operation(context.dependencies.listRemoteNodes)({ includeRemoved }),
     );
-    const [nodes, reading] = yield* Effect.all(
+    const [nodes, reading, paired] = yield* Effect.all(
       [
         withReachability(listed.nodes, context.dependencies.sshLayer),
-        localReading(context.dependencies),
+        readingThrough(context.dependencies),
+        pairedReadings(context),
       ],
-      { concurrency: 2 },
+      { concurrency: 3 },
     );
-    return { local: { name: LOCAL_NODE, reading, ...listed.local }, nodes };
+    return {
+      local: { name: LOCAL_NODE, reading, ...listed.local },
+      nodes,
+      paired,
+    };
   });
 
 /** `maia node list`: this machine's Node and the remote Nodes it registered, each with what this CLI observed now (D-228, N1). */
@@ -539,7 +561,7 @@ export const runNodeList = (
       write(
         context,
         { command: "node.remote.list", result },
-        listText(result.nodes, result.local),
+        listText(result.nodes, result.local, result.paired),
       );
       return 0;
     }),

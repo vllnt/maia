@@ -76,6 +76,10 @@ export type Fleet<TReach> = {
   readonly bind?: (name: string) => TReach;
   /** Whether `--node` chose the Node, which then stands alone. */
   readonly chosen: boolean;
+  /** The Nodes this client paired with (N3), read from its own files. */
+  readonly listPairedNodes?: () => CliNodeEffect<
+    readonly { readonly name: string }[]
+  >;
   /** The registry read; the CLI reads it as the operator, as its own step. */
   readonly listRemoteNodes?: (
     input: Record<string, never>,
@@ -99,32 +103,53 @@ const NO_REGISTRY: ReadonlySet<string> = new Set([
   "unsupported_method",
 ]);
 
-/** Every registered remote Node, bound in this client, after this machine's own. */
+/** Every registered remote Node, then every paired one, bound in this client, after this machine's own. */
 const withRemotes = <TReach>(
   local: FleetNode<TReach>,
-  names: readonly string[],
+  { paired, registered }: Record<"paired" | "registered", readonly string[]>,
   bind: (name: string) => TReach,
-): CliNodeResult<readonly FleetNode<TReach>[]> =>
-  names.includes(LOCAL_NODE)
-    ? refused(
-        "invalid_argument",
-        "A remote Node is registered as 'local', the name of this machine's Node: remove it with 'maia node remove local' and install it under another name.",
-      )
-    : {
-        ok: true,
-        value: [local, ...names.map((node) => ({ node, reach: bind(node) }))],
-      };
+): CliNodeResult<readonly FleetNode<TReach>[]> => {
+  if (registered.includes(LOCAL_NODE))
+    return refused(
+      "invalid_argument",
+      "A remote Node is registered as 'local', the name of this machine's Node: remove it with 'maia node remove local' and install it under another name.",
+    );
+  const both = paired.find((name) => registered.includes(name));
+  if (both !== undefined)
+    return refused(
+      "invalid_argument",
+      `Node ${both} is both registered over SSH and paired: remove one with 'maia node pair remove ${both}' or 'maia node remove ${both}'.`,
+    );
+  const names = [...registered, ...paired];
+  return {
+    ok: true,
+    value: [local, ...names.map((node) => ({ node, reach: bind(node) }))],
+  };
+};
+
+/** The names this client paired with; none where the binding keeps no store. */
+const pairedNames = (
+  listPairedNodes: Fleet<unknown>["listPairedNodes"],
+): CliNodeEffect<readonly string[]> =>
+  listPairedNodes === undefined
+    ? Effect.succeed({ ok: true, value: [] })
+    : Effect.map(listPairedNodes(), (listed) =>
+        listed.ok
+          ? { ok: true, value: listed.value.map(({ name }) => name) }
+          : listed,
+      );
 
 /**
  * The Nodes a request addresses: the one `--node` names, else this machine's
- * Node and every remote Node it registered, in registry order. A record
- * counts by its name, whether `node install` or another command created it;
- * each Node's connector says whether it answers. A Session's credential
- * stays on its own Node.
+ * Node, every remote Node it registered in registry order, then every Node
+ * this client paired with by name. A record counts by its name, whether
+ * `node install` or another command created it; each Node's connector says
+ * whether it answers. A Session's credential stays on its own Node.
  */
 export const fleetNodes = <TReach>({
   bind,
   chosen,
+  listPairedNodes,
   listRemoteNodes,
   local,
 }: Fleet<TReach>): CliNodeEffect<readonly FleetNode<TReach>[]> =>
@@ -137,15 +162,13 @@ export const fleetNodes = <TReach>({
     )
       return { ok: true, value: [local] };
     const listed = yield* listRemoteNodes({});
-    if (listed.ok)
-      return withRemotes(
-        local,
-        listed.value.nodes.map(({ name }) => name),
-        bind,
-      );
-    return NO_REGISTRY.has(listed.error.code)
-      ? { ok: true, value: [local] }
-      : listed;
+    if (!listed.ok && !NO_REGISTRY.has(listed.error.code)) return listed;
+    const paired = yield* pairedNames(listPairedNodes);
+    if (!paired.ok) return paired;
+    const registered = listed.ok
+      ? listed.value.nodes.map(({ name }) => name)
+      : [];
+    return withRemotes(local, { paired: paired.value, registered }, bind);
   });
 
 /** Asks each Node, four at a time and, with more than one, each within 12 s; one Node's failure never hides another's answer. */

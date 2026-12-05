@@ -176,6 +176,9 @@ export const connectPairedNodeApiEffect = (
 > =>
   Effect.gen(function* () {
     const endpoint = yield* pairedEndpoint(options.origin);
+    yield* Effect.mapError(resolveCredential(options.credential), () =>
+      invalidRequest("The paired credential is not valid."),
+    );
     const client = createNodeApiEffectClient({
       authorizationScheme: "pairing",
       credential: options.credential,
