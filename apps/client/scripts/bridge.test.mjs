@@ -132,3 +132,33 @@ void test("the Node's address is dotted decimal without a sign or a leading zero
   assert.match(bridge, /label\.count == 1 \|\| label\.first != "0"/u);
   assert.match(bridge, /\$0\.isASCII && \$0\.isNumber/u);
 });
+
+void test("the shell forgets its pairing only on the refusals the Node gives the pairing credential itself", () => {
+  const store = readFileSync(
+    join(CLIENT, "..", "..", "services", "node", "src", "pairing", "store.ts"),
+    "utf8",
+  );
+  const [, code] =
+    /const refusal = \(message: string\) =>\s+makeNodeRuntimeError\("([a-z_]+)", message\);/u.exec(
+      store,
+    ) ?? [];
+  assert.ok(code, "store.ts refuses a pairing secret with one code");
+  assert.ok(bridge.includes(`pairingRefusalCode = "${code}"`));
+  const [, list = ""] =
+    /pairingRefusals: Set<String> = \[([^\]]+)\]/u.exec(bridge) ?? [];
+  const messages = [...list.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
+  assert.equal(messages.length, 3);
+  messages.forEach((message) => {
+    assert.match(
+      store,
+      new RegExp(`refusal\\(\\s*"${message.replaceAll(".", "\\.")}"`, "u"),
+      `store.ts no longer refuses a credential with "${message}"`,
+    );
+  });
+});
+
+void test("a web content process that dies reloads the page within a bound", () => {
+  const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
+  assert.match(view, /func webViewWebContentProcessDidTerminate\(/u);
+  assert.match(view, /reloadsPerMinute = \d+/u);
+});
