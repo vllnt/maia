@@ -10,8 +10,10 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * (`pnpm check:changed --quick`) or within the fast gate (`pnpm
  * check:changed`), so a push of that tree need not run them again. Either
  * writes one when it passed and the working tree and index stayed clean; the
- * pre-push hook reads it. The latest stamp, a line `time base tree node environment`,
- * lives in the worktree's own Git directory and expires after 24 hours.
+ * pre-push hook reads it. The latest stamp, a line `time base tree node
+ * environment [seconds]`, lives in the worktree's own Git directory and
+ * expires after 24 hours. `seconds` is the fast gate's own time on that tree,
+ * the change set's local loop time (DX-3.1); the quick checks record none.
  *
  * `base` is the commit the gate compared against (the merge base of its base
  * or `--since` ref with HEAD), which decides the packages it checked, so a
@@ -20,7 +22,7 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * local cache: whoever can write the Git directory can forge one.
  */
 
-/** @typedef {Readonly<{ at: string; base: string; environment: string; node: string; tree: string }>} Stamp */
+/** @typedef {Readonly<{ at: string; base: string; environment: string; node: string; seconds?: string; tree: string }>} Stamp */
 /** @typedef {Readonly<{ status: string | undefined; tree: string | undefined }>} TreeState */
 
 export const stampLifetimeMilliseconds = 24 * 60 * 60 * 1000;
@@ -39,7 +41,7 @@ export const nodeIdentity = (executable = process.execPath) =>
 const stampFile = "maia-gate-stamps";
 const maximumBufferBytes = 64 * 1024 * 1024;
 const stampLine =
-  /^(?<at>\S+) (?<base>[0-9a-f]{40,64}) (?<tree>[0-9a-f]{40,64}) (?<node>\S+) (?<environment>[0-9a-f]{64})$/u;
+  /^(?<at>\S+) (?<base>[0-9a-f]{40,64}) (?<tree>[0-9a-f]{40,64}) (?<node>\S+) (?<environment>[0-9a-f]{64})(?: (?<seconds>[1-9]\d*))?$/u;
 
 /**
  * Git's trimmed output, or undefined when the command fails.
@@ -206,9 +208,12 @@ const latestStamp = (root, now) => {
     const text = readFileSync(stampPath(root), "utf8").trim();
     const groups = stampLine.exec(text)?.groups;
     const age = now - Date.parse(groups?.at ?? "");
-    return groups !== undefined && age >= 0 && age < stampLifetimeMilliseconds
-      ? /** @type {Stamp} */ ({ ...groups })
-      : undefined;
+    if (groups === undefined || !(age >= 0 && age < stampLifetimeMilliseconds))
+      return;
+    const { seconds, ...stamp } = groups;
+    return /** @type {Stamp} */ (
+      seconds === undefined ? stamp : { ...stamp, seconds }
+    );
   } catch {
     return;
   }
@@ -218,11 +223,11 @@ const latestStamp = (root, now) => {
  * Replaces the worktree's stamp. Returns whether the file took the write.
  * @param {string} root @param {Stamp} stamp
  */
-const saveStamp = (root, { at, base, environment, node, tree }) => {
+const saveStamp = (root, { at, base, environment, node, seconds, tree }) => {
   try {
     writeFileSync(
       stampPath(root),
-      `${at} ${base} ${tree} ${node} ${environment}\n`,
+      `${at} ${base} ${tree} ${node} ${environment}${seconds === undefined ? "" : ` ${seconds}`}\n`,
     );
     return true;
   } catch {
@@ -252,31 +257,46 @@ const unchanged = (before, after) =>
   before.status === "" && after.status === "" && after.tree === before.tree;
 
 /**
+ * `run`'s exit code and the whole seconds it took by `clock`, at least 1.
+ * @param {() => number} run @param {() => number} clock
+ */
+const timedRun = (run, clock) => {
+  const started = clock();
+  const code = run();
+  return { code, seconds: Math.max(1, Math.round((clock() - started) / 1000)) };
+};
+
+/**
  * Pins HEAD, its tree, the base commit and the environment, then hands the
  * base to `run`, which plans and runs the gate and returns its exit code, so
  * what the gate plans and what the stamp records come from one snapshot.
  * When the gate passed and the working tree and index were clean before and
  * after it, with HEAD on the same tree, it also records a stamp for that
  * tree. A failing gate, or a stamp this cannot write, never changes the
- * result.
+ * result. With `timed`, the stamp also keeps the whole seconds `run` took by
+ * `clock`, at least 1.
  * @param {Readonly<{
+ *   clock?: () => number;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
  *   from: string;
  *   now?: number;
  *   root: string;
  *   run: (base: string | undefined) => number;
+ *   timed?: boolean;
  * }>} input
  * @returns {Readonly<{ code: number; stamp?: Stamp }>}
  */
 export const runStamped = ({
+  clock = Date.now,
   environment = process.env,
   from,
   now = Date.now(),
   root,
   run,
+  timed = false,
 }) => {
   const { base, digest, state } = snapshot(root, from, environment);
-  const code = run(base);
+  const { code, seconds } = timedRun(() => run(base), clock);
   if (
     code !== 0 ||
     base === undefined ||
@@ -291,6 +311,7 @@ export const runStamped = ({
     base,
     environment: digest,
     node: nodeIdentity(),
+    ...(timed ? { seconds: String(seconds) } : {}),
     tree: state.tree,
   };
   return saveStamp(root, stamp) ? { code, stamp } : { code };

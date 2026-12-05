@@ -547,6 +547,14 @@ const planSteps = (change, home, pinned) => {
   return steps;
 };
 
+/** @param {import("./gate-stamp.mjs").Stamp} stamp */
+const stampedLine = (stamp) =>
+  `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips the hook's quick checks for 24 hours.${
+    stamp.seconds === undefined
+      ? ""
+      : ` The gate took ${stamp.seconds} s, which the push names as this change set's Loop-Time.`
+  }`;
+
 /**
  * The quick checks plan against the base as a push does, so their plan stays
  * the one a push without a stamp runs; the gate plans from the pinned commit.
@@ -571,12 +579,10 @@ export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
         const pinned = change.quick === true ? undefined : base;
         return execute(planSteps(change, home, pinned), change.root);
       },
+      // The fast gate's time is the change set's local loop time (DX-3.1).
+      timed: change.quick !== true,
     });
-    if (stamp !== undefined) {
-      console.info(
-        `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips the hook's quick checks for 24 hours.`,
-      );
-    }
+    if (stamp !== undefined) console.info(stampedLine(stamp));
     return code;
   } finally {
     remove();
