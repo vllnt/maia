@@ -486,10 +486,11 @@ export const FLOWS: readonly Flow[] = [
       "session.pin",
       "session.rename",
       "session.show",
+      "session.unarchive",
     ],
     routeKinds: ["project", "session"],
     title:
-      "Rename, pin and archive a Session from its row, and rename it from its header",
+      "Rename, pin, archive and restore a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals
