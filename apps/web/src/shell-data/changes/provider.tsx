@@ -15,6 +15,10 @@ import {
   GithubReaderProvider,
 } from "../../preview-shell/project-github";
 import {
+  type PageReader,
+  PageReaderProvider,
+} from "../../preview-shell/project-page";
+import {
   projectChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
@@ -36,6 +40,7 @@ import {
   useLiveGithubNow,
   useLiveGithubWorkspace,
 } from "../project-github";
+import { useLivePageNow, useLiveProjectPage } from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -54,6 +59,12 @@ const GITHUB_READER: GithubReader = {
   useWorkspace: useLiveGithubWorkspace,
 };
 
+/** The Page tab's reads of the Node. */
+const PAGE_READER: PageReader = {
+  useNow: useLivePageNow,
+  usePage: useLiveProjectPage,
+};
+
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
 const accountActionsOf = (page: PageConnection): AccountActions => ({
   remember: (on) => {
@@ -65,8 +76,9 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub tab's reads, Add Project's search, the launcher's search of
- * what Sessions say, and setting a secret where the page may take its value.
+ * The GitHub and Page tabs' reads, Add Project's search, the launcher's
+ * search of what Sessions say, and setting a secret where the page may take
+ * its value.
  */
 const ShellReaders = ({
   children,
@@ -78,15 +90,17 @@ const ShellReaders = ({
   readonly secretEntry: boolean;
 }) => (
   <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
-    <ProjectAddProvider
-      {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
-    >
-      <SecretEntryProvider
-        {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
+    <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
+      <ProjectAddProvider
+        {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
       >
-        <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
-      </SecretEntryProvider>
-    </ProjectAddProvider>
+        <SecretEntryProvider
+          {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
+        >
+          <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+        </SecretEntryProvider>
+      </ProjectAddProvider>
+    </PageReaderProvider>
   </GithubReaderProvider>
 );
 

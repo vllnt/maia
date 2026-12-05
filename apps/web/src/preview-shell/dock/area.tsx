@@ -50,6 +50,7 @@ import {
   AutomationPane,
   GithubPane,
   HomePane,
+  PagePane,
   SettingsPane,
   UsagePane,
 } from "./project";
@@ -234,6 +235,8 @@ export type DockAreaProps = {
   readonly onOpenElsewhere?: () => void;
   /** On a phone with both docks open: show the other dock's sheet instead (one sheet at a time). */
   readonly onSwitch?: () => void;
+  /** What the Page pane shows: the Project's page component. */
+  readonly page?: ReactNode;
   /** Home's Routines: every Routine of the Project on a Project's page, and where they lead. */
   readonly routines?: HomeRoutines;
   /** The Sessions at the top of Home: the frame's `SessionsPanel` for the Project in view. */
@@ -250,7 +253,7 @@ export type DockAreaProps = {
 
 type ToolPane = Exclude<
   PaneKind,
-  "automation" | "github" | "home" | "settings" | "usage"
+  "automation" | "github" | "home" | "page" | "settings" | "usage"
 >;
 type OfferedPane = Exclude<ToolPane, "terminal">;
 
@@ -319,6 +322,7 @@ const PaneBody = ({
   dock,
   github,
   goals,
+  page,
   pane,
   routines,
   sessions,
@@ -337,6 +341,7 @@ const PaneBody = ({
       />
     );
   if (pane === "github") return <GithubPane content={github} />;
+  if (pane === "page") return <PagePane content={page} />;
   if (pane === "settings") return <SettingsPane content={settings} />;
   if (pane === "usage") return <UsagePane content={usage} />;
   const given = toolPanes?.[pane];
