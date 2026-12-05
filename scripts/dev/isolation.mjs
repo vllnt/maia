@@ -4,8 +4,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -20,18 +23,23 @@ import {
   isolationRecord,
   isPortSlot,
   portBlock,
+  withLock,
 } from "./ports.mjs";
 
 /**
- * A development worktree's Maia isolation: its own Node profile and its own
+ * A linked worktree's Maia isolation: its own Node profile and its own
  * MAIA_HOME inside the worktree, so its dev Node, CLI and tests never use the
  * user's ~/.maia or default-profile Node, and its own port block (ports.mjs).
- * `pnpm dev:worktree create` writes it; `pnpm maia` and `pnpm dev:node` apply
- * it. Checkouts without a record, including every main checkout, keep the
- * normal behavior.
+ * `pnpm dev:worktree create` writes it. In a worktree another tool made, the
+ * first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop` or
+ * `pnpm dev:worktree adopt` writes it (`ensureIsolation`), marked `adopted`:
+ * that tool owns the checkout, so this tooling never removes it. An adopted
+ * record carries schema version 2, which tooling older than adoption rejects
+ * instead of taking the checkout for its own. A main checkout has no record
+ * and keeps the normal behavior.
  */
 
-/** @typedef {Readonly<{ maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 }>} Isolation */
+/** @typedef {Readonly<{ adopted?: true; maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 | 2 }>} Isolation */
 /**
  * `anchors` are the folders the user or system configured, which hold the
  * profile's folders below them: the state home (XDG_STATE_HOME, or HOME on
@@ -112,10 +120,11 @@ const validateIsolation = (value, root) => {
     typeof value === "object" && value !== null
       ? /** @type {Record<string, unknown>} */ (value)
       : {};
-  const { maiaHome, name, profile, schemaVersion } = record;
+  const { adopted, maiaHome, name, profile, schemaVersion } = record;
   const portSlot = record.portSlot ?? hashedPortSlot(root);
   if (
-    schemaVersion !== 1 ||
+    (schemaVersion !== 1 && schemaVersion !== 2) ||
+    (schemaVersion === 2) !== (adopted === true) ||
     !isPortSlot(portSlot) ||
     typeof name !== "string" ||
     !worktreeNamePattern.test(name) ||
@@ -124,10 +133,11 @@ const validateIsolation = (value, root) => {
     !isOwnMaiaHome(maiaHome, root)
   ) {
     throw new Error(
-      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree.`,
+      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree, or, in a worktree another tool made, delete ${String(isolationPath(root))} and run the command again.`,
     );
   }
   return {
+    ...(adopted === true ? { adopted } : {}),
     maiaHome: isolatedMaiaHome(root),
     name,
     portSlot,
@@ -170,28 +180,109 @@ export const readIsolation = (root) => {
  */
 export const checkoutPorts = (root) => portBlock(checkoutPortSlot(root));
 
-/** @param {string} root @param {Readonly<{ name: string; portSlot?: number; profile: string }>} identity */
-export const writeIsolation = (root, { name, portSlot, profile }) => {
-  const path = isolationPath(root);
-  if (path === undefined) {
+const profileRegistry = "maia-dev-profiles";
+
+/**
+ * Writes the record, and registers the profile in the clone's shared Git
+ * folder with the place of the worktree's own one (`orphanProfiles`).
+ * @param {string} root @param {Readonly<{ adopted?: true; name: string; portSlot?: number; profile: string }>} identity
+ */
+export const writeIsolation = (root, identity) => {
+  const directories = gitDirectories(root);
+  if (directories?.linked !== true) {
     throw new Error(`${root} is not a linked Git worktree.`);
   }
+  const { own, shared } = directories;
+  const schemaVersion = identity.adopted === true ? 2 : 1;
   const isolation = ensureMaiaHome(
     validateIsolation(
-      {
-        maiaHome: isolatedMaiaHome(root),
-        name,
-        portSlot,
-        profile,
-        schemaVersion: 1,
-      },
+      { ...identity, maiaHome: isolatedMaiaHome(root), schemaVersion },
       root,
     ),
   );
-  writeFileSync(path, `${JSON.stringify(isolation, undefined, 2)}\n`, {
-    mode: 0o600,
-  });
+  const path = join(own, isolationRecord);
+  const draft = `${path}.${String(process.pid)}`;
+  const record = `${JSON.stringify(isolation, undefined, 2)}\n`;
+  writeFileSync(draft, record, { mode: 0o600 });
+  renameSync(draft, path);
+  mkdirSync(join(shared, profileRegistry), { recursive: true });
+  writeFileSync(
+    join(shared, profileRegistry, isolation.profile),
+    `${relative(shared, own)}\n`,
+  );
   return isolation;
+};
+
+/** A worktree name from the directory another tool gave it. @param {string} root */
+const adoptedName = (root) =>
+  basename(realpathSync(root))
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/gu, "-")
+    .replace(/^-+/u, "")
+    .slice(0, 40) || "worktree";
+
+/**
+ * The isolation of a linked worktree, with its MAIA_HOME in place. In a
+ * worktree another tool made (`git worktree add`, an editor, an agent
+ * harness) the first command that needs it writes it, under a lock so two
+ * first commands agree on one profile. No Maia command in a linked worktree
+ * then reaches the user's default Node or ~/.maia. A main checkout or a
+ * directory outside Git has none.
+ * @param {string} root @returns {Isolation | undefined}
+ */
+export const ensureIsolation = (root) => {
+  const directories = gitDirectories(root);
+  if (directories?.linked !== true) return;
+  const existing = readIsolation(root);
+  if (existing !== undefined) return ensureMaiaHome(existing);
+  const name = adoptedName(root);
+  const portSlot = checkoutPortSlot(root);
+  return withLock(
+    join(directories.own, "maia-dev-isolation.lock"),
+    () =>
+      readIsolation(root) ??
+      writeIsolation(root, {
+        adopted: true,
+        name,
+        portSlot,
+        profile: createProfileName(name),
+      }),
+  );
+};
+
+/** @param {string} root @param {string} profile */
+export const forgetProfile = (root, profile) => {
+  const shared = gitDirectories(root)?.shared;
+  if (shared === undefined) return;
+  rmSync(join(shared, profileRegistry, profile), { force: true });
+};
+
+/**
+ * The dev profiles this clone registered that no worktree names any more: Git
+ * deleted the worktree's own folder with it, or the folder's record names
+ * another profile. Their Node data lies outside the worktree, so nothing else
+ * removes it. An entry that names no place inside the shared folder, or that
+ * this cannot read, stays.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
+export const orphanProfiles = (root) => {
+  const shared = gitDirectories(root)?.shared;
+  const registry = join(shared ?? "", profileRegistry);
+  if (shared === undefined || !existsSync(registry)) return [];
+  return readdirSync(registry).filter((profile) => {
+    if (!developmentProfilePattern.test(profile)) return false;
+    try {
+      const place = readFileSync(join(registry, profile), "utf8").trim();
+      if (isAbsolute(place) || place.startsWith("..")) return false;
+      const record = join(shared, place, isolationRecord);
+      return !(
+        existsSync(record) &&
+        readFileSync(record, "utf8").includes(`"${profile}"`)
+      );
+    } catch {
+      return false;
+    }
+  });
 };
 
 /**

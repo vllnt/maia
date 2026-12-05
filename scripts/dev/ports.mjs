@@ -93,7 +93,9 @@ export const freePortSlot = (preferred, taken) => {
 /**
  * A checkout's own Git folder (`.git`, or `.git/worktrees/<id>` of a linked
  * worktree, which a `.git` file names) and the one its clone shares; undefined
- * outside Git.
+ * outside Git. Git writes `commondir` in a linked worktree's folder alone: a
+ * `.git` file that names a folder without one belongs to a main checkout
+ * whose Git folder lies elsewhere (`--separate-git-dir`, a submodule).
  * @param {string} root @returns {GitDirectories | undefined}
  */
 export const gitDirectories = (root) => {
@@ -110,12 +112,11 @@ export const gitDirectories = (root) => {
   if (line === undefined) return;
   const own = resolve(root, line.slice("gitdir: ".length).trim());
   const common = join(own, "commondir");
+  const linked = existsSync(common);
   return {
-    linked: true,
+    linked,
     own,
-    shared: existsSync(common)
-      ? resolve(own, readFileSync(common, "utf8").trim())
-      : own,
+    shared: linked ? resolve(own, readFileSync(common, "utf8").trim()) : own,
   };
 };
 
@@ -248,7 +249,7 @@ const waitForLock = (lock, mark, deadline) => {
  * so a process that stalled past the takeover neither records nor unlocks.
  * @template T @param {string} lock @param {(held: () => boolean) => T} action @returns {T}
  */
-const withLock = (lock, action) => {
+export const withLock = (lock, action) => {
   const mark = join(
     lock,
     `${String(process.pid)}-${randomBytes(4).toString("hex")}`,

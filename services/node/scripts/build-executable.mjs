@@ -178,6 +178,9 @@ await buildStandaloneExecutable({
   embeddedNodeVersionIdentifier: "MAIA_NODE_NODE_VERSION",
   embeddedVersionIdentifier: "MAIA_NODE_VERSION",
   entryPoint: "src/bin/maia-node.ts",
+  // Playwright loads its own files and driver at run time; it stays a
+  // package dependency and the Node imports it on the first browser.open.
+  external: ["playwright-core"],
   generatorPath: "services/node/scripts/build-executable.mjs",
   launcher: "scripts/maia-node-launcher.mjs",
   legacyArtifacts: ["maia-node.js", "maia-node.js.map"],

@@ -31,7 +31,10 @@ pnpm dev:desktop
 
 `pnpm dev:desktop` builds the web export, waits for that build, and runs Tauri
 on it with `--no-dev-server`: no development server or listener runs, and the
-window trusts no development origin. To enable voice, store the
+window trusts no development origin. In a linked worktree it serves that
+worktree's dev profile and Maia home, never your default-profile Node, so run
+`pnpm dev:node` there for a Node to reach; the main checkout keeps your
+profile. To enable voice, store the
 gateway key in the login store with `maia login` (in a dev worktree,
 `pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
 the key from `auth.json` in the Maia home and from nowhere else. Without the key,

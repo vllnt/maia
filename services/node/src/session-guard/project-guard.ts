@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   PROJECT_GUARD_AGGREGATE_TYPE,
   type ProjectGuard,
   type ProjectGuardConfirmParameters,
@@ -26,6 +27,7 @@ import {
 import { movedApprovalGrants, readProjectGuard } from "./limits.js";
 import {
   approvalGrantsDigestPart,
+  browserNetworkDigestPart,
   consumeProjectGuardPreview,
 } from "./preview.js";
 
@@ -51,6 +53,7 @@ export const projectGuardRequestDigest = (
         parameters.limits.maxMessagesPerMinute,
         parameters.limits.maxLeasesPerSession,
         ...approvalGrantsDigestPart(parameters.approvalGrants),
+        ...browserNetworkDigestPart(parameters.browserNetwork),
       ]),
     )
     .digest("hex");
@@ -73,9 +76,10 @@ const confirmResult = (
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     expectedRevision: parameters.expectedRevision,
-    // A receipt written before the grants existed has none: it replays as none.
+    // A receipt written before the grants or the browser network existed replays with the defaults.
     guard: projectGuardSchema.parse({
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       ...decodeStoredResult(persisted.resultJson).guard,
     }),
     inputDigest: parameters.inputDigest,
@@ -86,14 +90,15 @@ const confirmResult = (
 
 const UPSERT_GUARD_SQL = `INSERT INTO project_session_guards(
   project_id, max_depth, max_live_children, max_messages_per_minute,
-  max_leases_per_session, approval_coordinator, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+  max_leases_per_session, approval_coordinator, browser_network, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(project_id) DO UPDATE SET
   max_depth = excluded.max_depth,
   max_live_children = excluded.max_live_children,
   max_messages_per_minute = excluded.max_messages_per_minute,
   max_leases_per_session = excluded.max_leases_per_session,
   approval_coordinator = excluded.approval_coordinator,
+  browser_network = excluded.browser_network,
   updated_at = excluded.updated_at`;
 
 const writeLimits = (
@@ -110,6 +115,7 @@ const writeLimits = (
       guard.limits.maxMessagesPerMinute,
       guard.limits.maxLeasesPerSession,
       guard.approvalGrants.coordinator,
+      guard.browserNetwork,
       recordedAt,
     );
 };
@@ -129,6 +135,7 @@ const nextGuard = (
       current.approvalGrants,
       parameters.approvalGrants,
     ),
+    browserNetwork: parameters.browserNetwork ?? current.browserNetwork,
     limits: parameters.limits,
     projectId: parameters.projectId,
     revision: (BigInt(parameters.expectedRevision) + 1n).toString(),
@@ -154,6 +161,7 @@ const journalInput = ({
   commandId: parameters.commandId,
   eventPayloadJson: JSON.stringify({
     approvalGrants: guard.approvalGrants,
+    browserNetwork: guard.browserNetwork,
     limits: guard.limits,
     projectId: guard.projectId,
   }),
@@ -182,7 +190,7 @@ const commitGuard = (
   });
 
 /**
- * Replaces a Project's four limits, and moves the approval grants it names, at its exact revision. The journal's
+ * Replaces a Project's four limits, and moves the approval grants and browser network it names, at its exact revision. The journal's
  * compare-and-set on the revision rejects a concurrent change.
  */
 export const confirmProjectGuard = (

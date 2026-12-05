@@ -4,6 +4,7 @@ import { Schema } from "effect";
 
 import { UPDATE_HOLD_REASON } from "../../hold/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { refuseResumedTurnWakes } from "../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 
 import { resumeNote, type ResumeStop, type UncertainAction } from "./note.js";
@@ -270,6 +271,10 @@ const resumeOne = (
     const resumeTurnId = context.send(
       resumeRequest(database, cut, { ...context, earlier }),
     );
+    refuseResumedTurnWakes(database, {
+      childTurnId: cut.turnId,
+      recordedAt: context.now,
+    });
     return {
       outcome: "resumed",
       resumeTurnId,
@@ -292,8 +297,9 @@ const resumeOne = (
  * resumes in the rolling hour. A request still pending on the turn goes into
  * the note. When a person queued a turn behind the cut one, the note goes
  * first and their message runs after it, unchanged; when no note may go, the
- * message runs as written, and the outcome says so. It reads durable state
- * alone, so it needs no surviving helper.
+ * message runs as written, and the outcome says so. It refuses a resumed
+ * turn's waiting parent wake, so the parent wakes when the note's turn ends. It
+ * reads durable state alone, so it needs no surviving helper.
  */
 export const queueResumesAfterStop = (
   database: DatabaseSync,

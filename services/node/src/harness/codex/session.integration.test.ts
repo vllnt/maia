@@ -124,8 +124,8 @@ const open = async (
           }),
         sessionCredential: () =>
           Effect.succeed({
-            ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-            ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+            credentialFile: "/state/session-credentials/session/credential",
+            origin: "http://127.0.0.1:41999",
           }),
         workerCli: ownWorkerCli(process.execPath),
       },

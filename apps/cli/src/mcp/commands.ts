@@ -4,14 +4,20 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import {
+  CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
   LOCAL_NODE,
-  requireNoArguments,
+  parseOptions,
+  requirePositionals,
 } from "../command-line/index.js";
 import { refused } from "../fleet/index.js";
-import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
+import type {
+  CliNodeEffect,
+  CliNodeOperations,
+  SessionCredentialFile,
+} from "../local-node/index.js";
 
 import type { ToolReach } from "./routing.js";
 import type { ToolFleet } from "./server.js";
@@ -22,9 +28,10 @@ export type McpCliDependencies = {
     operation: CoordinatorToolOperation,
     input: unknown,
   ) => CliNodeEffect<unknown>;
+  /** `worker` is a worker server; a credential file makes it one that reads its Session from the file. */
   readonly serveMcp: (
     version: string,
-    worker?: boolean,
+    worker?: boolean | SessionCredentialFile,
     fleet?: ToolFleet,
   ) => Effect.Effect<number, unknown, CliServices>;
 };
@@ -53,9 +60,12 @@ export const makeMcpClient = (node: CliNodeOperations): McpCliDependencies => ({
             Config.String("MAIA_NODE_ORIGIN"),
           );
           const session =
-            worker || Option.isSome(credential) || Option.isSome(origin);
+            worker !== false ||
+            Option.isSome(credential) ||
+            Option.isSome(origin);
+          const file = typeof worker === "object" ? worker : undefined;
           return yield* module.serveCoordinatorMcp(
-            session ? node.asSession() : node.asCoordinator(),
+            session ? node.asSession(file) : node.asCoordinator(),
             version,
             {
               worker: session,
@@ -100,17 +110,48 @@ const fleetOf = ({
   };
 };
 
+const CREDENTIAL_FILE = "--credential-file";
+const ORIGIN = "--origin";
+
+/**
+ * Whether `mcp` serves a worker, and the credential file and origin a Node
+ * passes `mcp --worker`: both or neither, and never without `--worker`. Without
+ * them the worker reads its launch environment.
+ */
+const workerOf = (
+  tokens: readonly string[],
+): boolean | SessionCredentialFile => {
+  const parsed = parseOptions(
+    tokens,
+    new Set([CREDENTIAL_FILE, ORIGIN]),
+    new Set(["--worker"]),
+  );
+  requirePositionals(parsed.positionals, 0);
+  const worker = parsed.flags.has("--worker");
+  const path = parsed.options.get(CREDENTIAL_FILE);
+  const origin = parsed.options.get(ORIGIN);
+  if (path === undefined && origin === undefined) return worker;
+  if (path === undefined || origin === undefined || !worker)
+    throw new CliArgumentError(
+      `Options '${CREDENTIAL_FILE}' and '${ORIGIN}' go together, with '--worker'.`,
+    );
+  return { origin, path };
+};
+
 /** `maia mcp`: coordinator tools for Claude Code or Codex over stdio. */
 export const runMcpCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  const worker = tokens[0] === "--worker";
-  requireNoArguments(worker ? tokens.slice(1) : tokens, "MCP");
+  const worker = workerOf(tokens);
   const { serveMcp } = context.dependencies;
   if (serveMcp === undefined)
     return Effect.die(new Error("The MCP server is unavailable."));
   return Effect.orDie(
-    serveMcp(context.version, worker, worker ? undefined : fleetOf(context)),
+    serveMcp(
+      context.version,
+      worker,
+      worker === false ? fleetOf(context) : undefined,
+    ),
   );
 };

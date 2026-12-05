@@ -197,18 +197,28 @@ test.describe("HTML an agent writes, live in the transcript", () => {
       await expectLayoutHolds(page);
       await expectNoSeriousViolations(page);
 
-      // Full screen takes the whole window; Escape gives the transcript back.
+      // Full screen takes the whole window, out of the transcript's rows
+      // (a row's transform would hold it); Escape gives the transcript back.
       const inline = await preview.boundingBox();
       await preview.getByRole("button", { name: "Full screen" }).click();
+      const full = page.locator(
+        '[aria-label="HTML preview"][data-fullscreen="true"]',
+      );
       const viewport = page.viewportSize();
       await expect
         .poll(async () => {
-          const box = await preview.boundingBox();
+          const box = await full.boundingBox();
           return [box?.x, box?.y, box?.width, box?.height];
         })
         .toEqual([0, 0, viewport?.width, viewport?.height]);
-      await expect(frameIn(page).locator("#out")).toHaveText("ran 2");
+      await expect(
+        full.frameLocator(FRAME).frameLocator(PAGE_FRAME).locator("#out"),
+      ).toHaveText("ran 2");
+      await expect(
+        full.getByRole("button", { name: "Exit full screen" }),
+      ).toBeFocused();
       await page.keyboard.press("Escape");
+      await expect(full).toHaveCount(0);
       await expect
         .poll(async () => {
           const box = await preview.boundingBox();

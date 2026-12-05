@@ -402,10 +402,10 @@ export const setup = async (script: Script) => {
         limits.push({ ...input });
       }),
     resolveExecutable: () => Effect.succeed({ executable: claude }),
-    sessionCredential: () =>
+    sessionCredential: (sessionId) =>
       Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        credentialFile: join(root, "state", sessionId, "credential"),
+        origin: "http://127.0.0.1:41999",
       }),
     workerCli: ownWorkerCli(process.execPath),
   };

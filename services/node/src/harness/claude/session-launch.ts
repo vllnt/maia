@@ -170,12 +170,9 @@ export const claudeSessionEnvironment = (input: {
   readonly gateway?: GatewayLaunch;
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
-  /** The Session's own credential and the Node origin; never the operator's bearer. */
-  readonly sessionCredential?: Readonly<Record<string, string>>;
 }): Record<string, string> =>
   Object.fromEntries([
     ...Object.entries(leasedPortsEnvironment(input.leasedPorts ?? [])),
-    ...Object.entries(input.sessionCredential ?? {}),
     ...inheritedKeys.flatMap((key) => {
       const value = input.base[key];
       return value === undefined ? [] : [[key, value] as const];

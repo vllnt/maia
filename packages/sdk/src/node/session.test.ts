@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import test from "node:test";
 
+import * as ByteSize from "effect/ByteSize";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,6 +19,7 @@ import { createNodeApiEffectClient } from "./http.js";
 import {
   connectPairedNodeApiEffect,
   connectSessionNodeApiEffect,
+  readSessionCredentialFileEffect,
   redeemPairingToFileEffect,
 } from "./session.js";
 import {
@@ -626,4 +628,68 @@ void test("a path that cannot hold the credential never sends the code", async (
   } finally {
     await http.close();
   }
+});
+
+/** One Session credential file as `stat` reports it: its text, mode, owner and whether the path is a link. */
+type HeldFile = {
+  content: string;
+  link?: boolean;
+  mode?: number;
+  uid?: number;
+};
+
+const SESSION_FILE = "/state/session-credentials/session_01/credential";
+
+const readHeld = (held: HeldFile) =>
+  Effect.runPromise(
+    Effect.result(readSessionCredentialFileEffect(SESSION_FILE)).pipe(
+      Effect.provide(
+        FileSystem.layerNoop({
+          readFileString: () => Effect.sync(() => held.content),
+          readLink: (path) =>
+            held.link === true
+              ? Effect.succeed(path)
+              : Effect.fail(refused("NotFound", "readLink")),
+          stat: () =>
+            Effect.sync(
+              () =>
+                ({
+                  mode: held.mode ?? 0o600,
+                  size: ByteSize.bytes(Buffer.byteLength(held.content)),
+                  type: "File",
+                  uid: Option.some(held.uid ?? process.getuid?.() ?? 0),
+                }) as FileSystem.File.Info,
+            ),
+        }),
+      ),
+    ),
+  );
+
+void test("reads the Session credential file on every call and refuses one another user could read, a link, another owner's or an oversized one (G1)", async () => {
+  const held: HeldFile = { content: `${"a".repeat(43)}\n` };
+  const first = await readHeld(held);
+  held.content = `${"b".repeat(43)}\n`;
+  const rotated = await readHeld(held);
+  assert.deepEqual(
+    [first, rotated].map((result) =>
+      result._tag === "Success" ? result.success : "refused",
+    ),
+    ["a".repeat(43), "b".repeat(43)],
+  );
+  const refusals = await Promise.all(
+    [
+      { ...held, mode: 0o644 },
+      { ...held, mode: 0o620 },
+      { ...held, link: true },
+      { ...held, uid: (process.getuid?.() ?? 0) + 1 },
+      { content: "c".repeat(129) },
+    ].map(readHeld),
+  );
+  refusals.forEach((result) => {
+    assert.equal(result._tag, "Failure");
+    if (result._tag !== "Failure") return;
+    assert.ok(result.failure instanceof MaiaClientError);
+    assert.equal(result.failure.code, "invalid_request");
+    assert.ok(!result.failure.message.includes(SESSION_FILE));
+  });
 });

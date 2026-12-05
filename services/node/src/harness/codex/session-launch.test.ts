@@ -73,7 +73,7 @@ describe("Codex worker instructions", () => {
     ).toEqual([]);
   });
 
-  it("gives a host-authority app-server Maia's worker MCP server and its own Session credential, and none without them", () => {
+  it("gives a host-authority app-server Maia's worker MCP server reading its credential file, no Session credential in its environment, and no server without one (G1)", () => {
     const activation = {
       commandId: "command_codex_host",
       executor: { connectionId: "connection_codex", kind: "codex-cli" },
@@ -87,12 +87,15 @@ describe("Codex worker instructions", () => {
       ["MAIA_TOKEN"]: "operator",
       ["PATH"]: "/usr/bin",
     };
-    const sessionCredential = {
-      ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-      ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-    };
     const workerMcp = {
-      args: ["-c", "exec maia mcp --worker"],
+      args: [
+        "-c",
+        "exec maia mcp --worker",
+        "--credential-file",
+        "/state/session-credentials/session_codex_host/credential",
+        "--origin",
+        "http://127.0.0.1:41999",
+      ],
       command: "/bin/sh",
     };
     const launch = (extra: object) =>
@@ -103,16 +106,19 @@ describe("Codex worker instructions", () => {
         prefixArguments: [],
         ...extra,
       });
-    const served = launch({ sessionCredential, workerMcp });
+    const served = launch({ workerMcp });
     const servers = served.arguments_.filter((value) =>
       value.startsWith("mcp_servers.maia_worker="),
     );
     expect(servers).toHaveLength(1);
     expect(servers[0]).toContain('default_tools_approval_mode="approve"');
+    expect(servers[0]).toContain(
+      '"--credential-file","/state/session-credentials/session_codex_host/credential"',
+    );
+    expect(servers[0]).not.toContain("env_vars");
     expect(served.environment).toEqual({
       ["HOME"]: "/home/user",
       ["PATH"]: "/usr/bin",
-      ...sessionCredential,
     });
     const bare = launch({});
     expect(bare.arguments_.join(" ")).not.toContain("mcp_servers");
@@ -143,6 +149,7 @@ describe("Codex worker instructions", () => {
           base: {},
           executable: "/usr/bin/codex",
           prefixArguments: [],
+          workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
         }).arguments_,
       );
     expect(

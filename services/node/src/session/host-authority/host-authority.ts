@@ -1,6 +1,7 @@
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   SESSION_ROLE_DENIED_ERROR_CODE,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
   sessionPermissionModes,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -41,6 +42,17 @@ export const hostAuthorityDeniedToSessions = () =>
   makeNodeRuntimeError(
     SESSION_ROLE_DENIED_ERROR_CODE,
     "Only a person can create a host-authority Session, from the CLI at a terminal or from Desktop.",
+  );
+
+/**
+ * A Session's credential creates sandboxed children alone (D-479), even from
+ * a host-authority parent: host authority or a permission mode in its create
+ * is wider than any child it may start.
+ */
+export const hostAuthorityWiderForChildren = () =>
+  makeNodeRuntimeError(
+    SESSION_SPAWN_WIDER_ERROR_CODE,
+    "A Session creates sandboxed children only; drop hostAuthority and permission. Next: a person starts a host-authority Session with `maia session spawn --host-authority`.",
   );
 
 const hostSessionOperatorOnly = () =>

@@ -88,7 +88,7 @@ export const PROJECT_TREE: TreeFragment = {
       { route: "<project-id>", run: [guard, "runProjectGuardShow"] },
     ],
     [
-      "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--browser-network <public|private>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["project.guard.preview", "project.guard.confirm"],
       "Set a Project's guards after a preview.",

@@ -51,7 +51,8 @@ const CLI_INDEX_DECLARATION_PATHS = [
   "../../dist/cli/cli.d.ts",
 ].map((path) => fileURLToPath(new URL(path, import.meta.url)));
 const CLI_INDEX_MODULE_URL = new URL("../../dist/index.js", import.meta.url);
-const PROCESS_MAX_BUFFER_BYTES = 131_072;
+/** Above the tree help budget of `command-tree/help.test.ts` (129 KiB). */
+const PROCESS_MAX_BUFFER_BYTES = 160 * 1024;
 const PROCESS_TIMEOUT_MS = 5000;
 
 const createIo = () => {

@@ -20,7 +20,7 @@ import {
   repositoryRoot,
   supportsNodeVersion,
 } from "./environment.mjs";
-import { checkoutPorts, readIsolation } from "./isolation.mjs";
+import { checkoutPorts, isolationPath, readIsolation } from "./isolation.mjs";
 
 /**
  * An `advisory` check that does not pass prints WARN and leaves the exit code
@@ -360,10 +360,14 @@ const checkIsolation = (root) => {
   try {
     const isolation = readIsolation(root);
     const ports = checkoutPorts(root);
+    const unrecorded =
+      isolationPath(root) === undefined
+        ? "none; your real ~/.maia applies"
+        : "none yet; the first pnpm maia, dev:node or dev:desktop writes it";
     return check({
       detail: `${
         isolation === undefined
-          ? "none; your real ~/.maia applies"
+          ? unrecorded
           : `profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}`
       }; ports ${String(ports.first)}-${String(ports.last)}`,
       fix: "",

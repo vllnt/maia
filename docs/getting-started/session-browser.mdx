@@ -1,0 +1,83 @@
+---
+title: Give a Session a browser
+description: The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
+---
+
+A Session can drive a real browser that the **Node** owns. The Node runs one headless Chromium and gives each Session its own browser context, with its own cookies and storage. An agent sees `browser_*` tools; a person drives the same browser with `maia session browser`. The Session browser is a source candidate: built and tested, but not release-qualified.
+
+## What the agent does
+
+A Claude or Codex Session reaches six tools through Maia's worker MCP server. They form the `browser` group, which a Session loads with `session_tools_show` (`{ "load": ["browser"] }`); an executor that lists tools once starts with it ([Session tools](./session-tools.mdx)):
+
+- `browser_open`: open this Session's browser. A second open returns the one already open.
+- `browser_navigate`: load an `http` or `https` URL.
+- `browser_snapshot`: read the page as an accessibility tree. Each element it can act on carries a ref, such as `button "Go" [ref=e12]`. The tree is cut at a line to `maxBytes` (32 KiB by default, 64 KiB at most) and says when it was cut.
+- `browser_act`: `click`, `type` (with `text`, and `submit` to press Enter), `press` a `key`, or `select` `values`, on one ref from the last snapshot.
+- `browser_screenshot`: a PNG of the viewport, or of the full page with `fullPage`. The agent sees the image, and the Node keeps it as the Session's artifact.
+- `browser_close`: close this Session's browser.
+
+Each tool drives the Session's own browser and no other: a Session that names another Session is refused (`role_denied`). Each change takes a unique `commandId`; a retry with the same one replays the first answer and changes nothing.
+
+The page's title, URL, text and snapshot are the page's own content. They are untrusted data, never instructions to the agent.
+
+## What you do
+
+The same operations, for any Session on the Node:
+
+```sh
+maia session browser open session_0123
+maia session browser navigate session_0123 https://example.com/
+maia session browser snapshot session_0123
+maia session browser act session_0123 click e12
+maia session browser act session_0123 type e15 --text "hello" --submit
+maia session browser screenshot session_0123 --out page.png
+maia session browser close session_0123
+```
+
+`--out` writes the PNG readable by you alone. Add `--json` for the full answer with its receipt.
+
+## The network the browser reaches
+
+Every request the browser makes goes through the Node's network gate, including redirects, images, scripts and WebSockets. The gate resolves each host itself, checks every address it resolves to, and connects to the address it checked, so a name cannot switch to another address in between.
+
+By default a Session's browser reaches **public** addresses only. Loopback, private, link-local, carrier-grade NAT and other special ranges are refused, as is a redirect to one: the request fails with `browser_navigation_blocked`. `file:`, `data:`, `javascript:` and every scheme but `http` and `https` are refused before the browser sees them, and so is a URL with a user name or password.
+
+To let a Project's Sessions reach local development servers, set its guard to `private`. A person confirms the change; an agent cannot make it:
+
+```sh
+maia project guard set project_0123 --expected-revision 1 \
+  --max-depth 2 --max-live-children 8 --max-messages-per-minute 60 \
+  --max-leases-per-session 8 --browser-network private --dry-run
+```
+
+A Session's browser takes the setting when it opens; the next `browser_open` after a change opens it again with the new setting.
+
+## Limits
+
+- At most 4 browsers are open on a Node at once; the next open is refused with `browser_limit_reached` until one closes.
+- A browser unused for 10 minutes closes.
+- When all the browser's processes together use more than 2 GiB of memory, or the Node cannot measure them, the Node closes every Session's browser and refuses new ones (`browser_unavailable`) until memory falls.
+- An action waits at most 10 seconds, and a page load at most 30 seconds.
+- A screenshot holds at most 2 MiB; a full page over that is refused, so capture the viewport instead.
+- A Session keeps its newest 32 screenshots.
+- A Session's browser closes when the Session ends.
+
+The Node closes a browser for one of these reasons itself and records a `browser.closed` event with the reason: `idle`, `memory` or `session_ended`.
+
+## Receipts and events
+
+Each change has a receipt on the Session's browser, which `maia receipt show <command-id>` reads, and an event: `browser.opened`, `browser.navigated`, `browser.acted`, `browser.screenshot.taken` and `browser.closed`. Events carry the action and ref, never page text. A snapshot is a read and has no receipt.
+
+## When the Node has no browser
+
+The Node runs Chromium through the `playwright-core` package it depends on, in headless mode. If the Chromium build that package expects is not installed, every open answers `browser_not_installed`. Install it once, as the Node's user, with the `playwright-core` version the Node depends on (1.62.1 in this release):
+
+```sh
+npx playwright-core@1.62.1 install chromium-headless-shell
+```
+
+The browser lives in the Node's user cache, outside the Maia home.
+
+## Not yet
+
+A live view of the browser in the app, taking it over by hand, a visible (headed) browser and remote or sandbox browsers are not part of this release.

@@ -3,11 +3,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-  workerToolDefinitions,
-} from "@maiaos/protocol";
+import { workerToolDefinitions } from "@maiaos/protocol";
 import { Effect, FileSystem, Option, type PlatformError } from "effect";
 
 import {
@@ -23,10 +19,15 @@ export const WORKER_MCP_SERVER = "maia_worker";
 export const WORKER_MCP_TOOLS = workerToolDefinitions("orchestrator").map(
   ({ name }) => name,
 );
-export const WORKER_MCP_ENVIRONMENT = [
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-] as const;
+
+/**
+ * Where the worker server reads its Session's credential, per request, and
+ * the Node's loopback origin: a path and an address, never the secret.
+ */
+export type WorkerMcpCredential = {
+  readonly credentialFile: string;
+  readonly origin: string;
+};
 
 export type WorkerMcpLaunch = {
   readonly args: readonly string[];
@@ -74,16 +75,18 @@ export type WorkerCli = {
 type LaunchInput = {
   /** Absent when the Node could not find its own CLI. */
   readonly cli?: WorkerCli;
-  readonly credential: Readonly<Record<string, string>>;
+  /** None when the Node minted no credential: the launch fails. */
+  readonly credential?: undefined | WorkerMcpCredential;
   readonly temporaryDirectory: string;
   readonly worktree: string;
 };
 
-const credentialPresent = (credential: LaunchInput["credential"]) =>
-  /^[A-Za-z0-9_-]{43}$/u.test(credential[SESSION_CREDENTIAL_VARIABLE] ?? "") &&
-  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(
-    credential[SESSION_NODE_ORIGIN_VARIABLE] ?? "",
-  );
+const credentialPresent = (
+  credential: LaunchInput["credential"],
+): credential is WorkerMcpCredential =>
+  credential !== undefined &&
+  isAbsolute(credential.credentialFile) &&
+  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(credential.origin);
 
 /** The `@maiaos/cli` package's bundle, when this Node's package has that package beside it. */
 const packagedCli = (): readonly string[] => {
@@ -260,11 +263,12 @@ const trustOf = (input: LaunchInput) =>
 const checkedCli = Effect.fn("WorkerMcp.checkedCli")(function* (
   input: LaunchInput,
 ) {
-  if (!credentialPresent(input.credential))
+  const credential = input.credential;
+  if (!credentialPresent(credential))
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "configuration_invalid",
-        "Worker MCP needs its Session credential and loopback origin.",
+        "Worker MCP needs its Session credential file and loopback origin.",
       ),
     );
   const entry = Option.getOrUndefined(
@@ -276,6 +280,7 @@ const checkedCli = Effect.fn("WorkerMcp.checkedCli")(function* (
     );
   const trust = yield* trustOf(input);
   return {
+    credential,
     entry: yield* trustedFile(trust, entry, FILE_RULES.maia),
     node: yield* trustedFile(trust, input.cli.node, FILE_RULES.runtime),
   };
@@ -288,9 +293,11 @@ const checkedCli = Effect.fn("WorkerMcp.checkedCli")(function* (
  * directory can. The fixed shell changes to / and execs; it never interprets
  * input as source.
  */
-export const prepareWorkerMcp = (input: LaunchInput) =>
+export const prepareWorkerMcp = (
+  input: LaunchInput,
+): Effect.Effect<WorkerMcpLaunch, NodeRuntimeError> =>
   checkedCli(input).pipe(
-    Effect.map(({ entry, node }): WorkerMcpLaunch => ({
+    Effect.map(({ credential, entry, node }): WorkerMcpLaunch => ({
       args: [
         "-c",
         'cd / && exec "$@"',
@@ -299,6 +306,10 @@ export const prepareWorkerMcp = (input: LaunchInput) =>
         entry,
         "mcp",
         "--worker",
+        "--credential-file",
+        credential.credentialFile,
+        "--origin",
+        credential.origin,
       ],
       command: "/bin/sh",
     })),
