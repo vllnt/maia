@@ -143,6 +143,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/project-page/feature.ts",
   "packages/protocol/src/session-tool/feature.ts",
   "packages/protocol/src/browser/feature.ts",
+  "packages/protocol/src/source-control/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

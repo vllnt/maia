@@ -78,6 +78,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["browser.act", "command-id"],
   ["browser.screenshot", "command-id"],
   ["browser.close", "command-id"],
+  ["source-control.status", "none"],
 ] as const satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */

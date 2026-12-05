@@ -159,6 +159,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("session.switch.preview", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
+    ("source-control.status", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
@@ -352,6 +353,7 @@ mod tests {
             "session.placement.show",
             "session.search",
             "skills.sync.show",
+            "source-control.status",
             "webhooks.list",
         ] {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));

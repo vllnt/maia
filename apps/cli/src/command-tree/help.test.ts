@@ -183,8 +183,10 @@ const NODE_HELP_BUDGET_BYTES = 5632;
  * (tree help 129,196 B).
  * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help
  * 131,607 B).
+ * 5 Dec: +1 KiB for the `source-control` group and its `status` leaf
+ * (SOURCE-CONTROL; tree help 132,491 B).
  */
-const TREE_HELP_BUDGET_BYTES = 129 * 1024;
+const TREE_HELP_BUDGET_BYTES = 130 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

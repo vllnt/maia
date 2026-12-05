@@ -110,6 +110,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "project-page",
       "session-tool",
       "browser",
+      "source-control",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -120,7 +121,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 368);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 369);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -333,7 +334,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 153);
+  assert.equal(desktopOperations.length, 154);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -953,6 +954,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "skills.sync.confirm",
       "skills.sync.preview",
       "skills.sync.show",
+      "source-control.status",
       "team-workspace.bootstrap.apply",
       "team-workspace.bootstrap.preview",
       "terminal.controller.acquire",
