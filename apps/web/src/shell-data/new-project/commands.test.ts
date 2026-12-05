@@ -6,6 +6,7 @@ import {
   failedWith,
   fakePage,
   projectRecord,
+  refused,
   type Sent,
   succeeded,
 } from "../../testing/fake-page";
@@ -145,34 +146,44 @@ describe("adding a Project", () => {
   });
 
   it("opens the new Project in its Workspace when the index lists it past the first page", async () => {
-    const page = fakePage((sent) => {
-      const { method, parameters } = requestOf(sent);
-      if (method === "project.register")
-        return succeeded(
-          sent,
-          registeredNew(String(Reflect.get(parameters, "commandId"))),
-        );
-      return Reflect.get(parameters, "afterCursor") === undefined
-        ? succeeded(sent, {
-            items: [indexEntry("container_old", "project_old")],
-            method,
-            nextCursor: "cursor_1",
-          })
-        : succeeded(sent, {
-            items: [indexEntry("container_new", "project_new")],
-            method,
-          });
-    });
-    const added = await Effect.runPromise(
-      addProject({ name: "Web", path: "/code/web" }).pipe(
-        Effect.provide(
-          Layer.succeed(Connection, makeConnection(page.platform)),
-        ),
-      ),
-    );
-    expect(added).toStrictEqual({
+    expect(await addedWith(succeeded)).toStrictEqual({
       projectId: "project_new",
       workspaceId: "container_new",
     });
   });
+
+  it("still adds the Project when a page of the index fails", async () => {
+    expect(await addedWith(refused)).toStrictEqual({
+      projectId: "project_new",
+    });
+  });
 });
+
+/** Adds `project_new` against a Node whose index lists it on its second page, answered by `second`. */
+async function addedWith(
+  second: (sent: Sent, result: object) => Response,
+): Promise<unknown> {
+  const page = fakePage((sent) => {
+    const { method, parameters } = requestOf(sent);
+    if (method === "project.register")
+      return succeeded(
+        sent,
+        registeredNew(String(Reflect.get(parameters, "commandId"))),
+      );
+    return Reflect.get(parameters, "afterCursor") === undefined
+      ? succeeded(sent, {
+          items: [indexEntry("container_old", "project_old")],
+          method,
+          nextCursor: "cursor_1",
+        })
+      : second(sent, {
+          items: [indexEntry("container_new", "project_new")],
+          method,
+        });
+  });
+  return Effect.runPromise(
+    addProject({ name: "Web", path: "/code/web" }).pipe(
+      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
+    ),
+  );
+}
