@@ -216,6 +216,30 @@ const fixture = Effect.gen(function* () {
 
 type Fixture = Effect.Success<typeof fixture>;
 
+/** Queues a message, or a declared command line, on a started Session and returns the text its turn carries. */
+const sentText = Effect.fn("sentText")(function* (
+  database: NodeDatabaseResource,
+  sessionId: string,
+  sent: string | { readonly command: string },
+) {
+  const text = typeof sent === "string" ? sent : sent.command;
+  const runsCommand = typeof sent !== "string";
+  const { session } = yield* database.showSession(sessionId);
+  const parameters = {
+    commandId: `command_message_${text.replaceAll(/\W/gu, "_")}`,
+    expectedRevision: session.revision,
+    input: { text, type: "text" as const },
+    sessionId,
+  };
+  const { turn } = yield* database.sendTurn({
+    actorId,
+    parameters,
+    requestDigest: turnSendRequestDigest(parameters),
+    runsCommand,
+  });
+  return turn.input.text;
+});
+
 const preview = Effect.fn("preview")(function* (
   { services, session }: Fixture,
   input: {
@@ -298,18 +322,20 @@ it.effect(
 );
 
 it.effect(
-  "forks at an earlier turn with the history up to it and leaves the source untouched",
+  "forks at an earlier turn idle, leaves the source untouched, and its first message alone carries the history up to that turn",
   () =>
     Effect.gen(function* () {
       const context = yield* fixture;
-      const before = yield* context.services.database.showSession(
-        context.session.id,
-      );
+      const { database } = context.services;
+      const before = yield* database.showSession(context.session.id);
 
       const forked = yield* confirmed(
         context,
         confirmation(yield* preview(context, { turnId: context.turns[1] })),
       );
+      yield* startedSession(database, forked.session, "fork");
+      const first = yield* sentText(database, forked.session.id, "what next");
+      const second = yield* sentText(database, forked.session.id, "and then");
 
       expect(forked).toMatchObject({
         delivery: "new",
@@ -327,13 +353,42 @@ it.effect(
         ["fork-path"]: "context-handoff",
         ["fork-turn"]: context.turns[1],
       });
-      expect(forked.handoff).toContain("ask one");
-      expect(forked.handoff).toContain("Answer to ask two");
-      expect(forked.handoff).not.toContain("ask three");
+      expect(forked.handoff).toBeUndefined();
       expect(yield* sessionCount(context)).toBe(2);
+      expect(yield* database.showSession(context.session.id)).toEqual(before);
       expect(
-        yield* context.services.database.showSession(context.session.id),
-      ).toEqual(before);
+        first.startsWith(
+          `Context handoff from Session ${context.session.id}. Its earlier turns follow, oldest first, then the message to answer.`,
+        ),
+      ).toBe(true);
+      expect(first).toContain("User:\nask one");
+      expect(first).toContain("Answer to ask two");
+      expect(first).not.toContain("ask three");
+      expect(first.endsWith("User:\nwhat next")).toBe(true);
+      expect(second).toBe("and then");
+    }),
+);
+
+it.effect(
+  "keeps a fork's history for the message after a command line, which runs alone",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const forked = yield* confirmed(
+        context,
+        confirmation(yield* preview(context)),
+      );
+      yield* startedSession(database, forked.session, "fork");
+
+      const command = yield* sentText(database, forked.session.id, {
+        command: "/compact",
+      });
+      const message = yield* sentText(database, forked.session.id, "go on");
+
+      expect(command).toBe("/compact");
+      expect(message).toContain("Answer to ask three");
+      expect(message.endsWith("User:\ngo on")).toBe(true);
     }),
 );
 
@@ -389,7 +444,12 @@ it.effect(
       });
       expect(forked.handoff).toContain("Answer to ask two");
       expect(forked.handoff).not.toContain("Answer to ask three");
-      expect(forked.handoff.endsWith("User:\nask three")).toBe(true);
+      expect(forked.handoff?.endsWith("User:\nask three")).toBe(true);
+      const { database } = context.services;
+      yield* startedSession(database, forked.session, "rerun");
+      expect(yield* sentText(database, forked.session.id, "other")).toBe(
+        "other",
+      );
     }),
 );
 
@@ -421,7 +481,7 @@ it.effect(
 
       expect(edited.handoff).toContain("Answer to ask one");
       expect(edited.handoff).not.toContain("Answer to ask two");
-      expect(edited.handoff.endsWith("User:\nask two, edited")).toBe(true);
+      expect(edited.handoff?.endsWith("User:\nask two, edited")).toBe(true);
       expect(edited.session.labels?.["fork-rerun"]).toMatch(
         /^edit:[a-f0-9]{16}$/u,
       );
@@ -456,7 +516,7 @@ it.effect("retries a failed turn, which a plain fork cannot stop at", () =>
 
     expect(plain.code).toBe("resource_not_found");
     expect(retried.handoff).toContain("Answer to ask three");
-    expect(retried.handoff.endsWith("User:\nask four")).toBe(true);
+    expect(retried.handoff?.endsWith("User:\nask four")).toBe(true);
   }),
 );
 
@@ -547,13 +607,19 @@ it.effect(
 
       const retried = yield* confirmed(context, parameters);
 
+      const { database } = context.services;
+      yield* startedSession(database, first.session, "fork");
+      const message = yield* sentText(database, first.session.id, "next");
+
       expect(retried).toMatchObject({
         delivery: "duplicate",
-        handoff: first.handoff,
         receipt: { receiptId: first.receipt.receiptId },
       });
       expect(retried.session.id).toBe(first.session.id);
       expect(yield* sessionCount(context)).toBe(2);
+      expect(message).toContain("Answer to ask two");
+      expect(message).not.toContain("ask three");
+      expect(message).not.toContain("ask four");
     }),
 );
 
@@ -837,8 +903,8 @@ it.effect(
     }),
 );
 
-/** The title a successor takes once its first turn lands; the handoff's own first line would title it "Context handoff from Session …". */
-const titledByHandoff = Effect.fn("titledByHandoff")(function* (
+/** A successor's first message as its turn carries it, and the title it leaves, as the successor's creation set it. */
+const firstMessage = Effect.fn("firstMessage")(function* (
   database: NodeDatabaseResource,
   successor: {
     readonly session: { readonly id: string; readonly revision: string };
@@ -846,16 +912,17 @@ const titledByHandoff = Effect.fn("titledByHandoff")(function* (
   label: string,
 ) {
   yield* startedSession(database, successor.session, label);
-  yield* completedTurn(
+  const text = yield* sentText(
     database,
     successor.session.id,
-    `Context handoff from Session ${label}`,
+    `first message ${label}`,
   );
-  return (yield* database.showSession(successor.session.id)).session.title;
+  const { title } = (yield* database.showSession(successor.session.id)).session;
+  return { text, title };
 });
 
 it.effect(
-  "titles a fork after its source once its handoff lands, so its title never names the handoff, and a renamed source still replays",
+  "titles a fork or switch after its source at its creation, which a later rename or first message leaves as it is, and a retry still replays",
   () =>
     Effect.gen(function* () {
       const context = yield* fixture;
@@ -904,12 +971,16 @@ it.effect(
 
       const replayed = yield* confirmed(context, forkParameters);
 
+      expect(forked.session.title).toBe("ask one (fork)");
+      expect(switched.session.title).toBe("ask one");
       expect(replayed.session.id).toBe(forked.session.id);
-      expect(yield* titledByHandoff(database, forked, "fork")).toBe(
-        "ask renamed (fork)",
-      );
-      expect(yield* titledByHandoff(database, switched, "switch")).toBe(
-        "ask renamed",
+      const fromFork = yield* firstMessage(database, forked, "fork");
+      const fromSwitch = yield* firstMessage(database, switched, "switch");
+      expect(fromFork.title).toBe("ask one (fork)");
+      expect(fromSwitch.title).toBe("ask one");
+      expect(fromSwitch.text).toContain("Answer to ask three");
+      expect(fromSwitch.text.endsWith("User:\nfirst message switch")).toBe(
+        true,
       );
     }),
 );

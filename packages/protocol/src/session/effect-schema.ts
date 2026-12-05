@@ -1072,10 +1072,14 @@ export const sessionForkPreviewResultEffectSchema = Schema.Struct({
   path: Schema.Literal("context-handoff"),
 });
 
-/** The new Session under its create receipt, and `handoff`, the text of its first turn. */
+/**
+ * The new Session under its create receipt. A fork that reruns a turn names
+ * `handoff`, the text of its first turn; any other fork or switch starts idle
+ * and takes the source's turns with its first message.
+ */
 const sessionSuccessorEffectFields = {
   delivery: Schema.Literals(["new", "duplicate"]),
-  handoff: Schema.String,
+  handoff: Schema.optional(Schema.String),
   path: Schema.Literal("context-handoff"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,

@@ -76,6 +76,7 @@ import {
   type StoredSession,
 } from "./projection/index.js";
 import {
+  forkSessionTitle,
   managerSessionTitle,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -860,6 +861,45 @@ export const withManagerTitle = (
     : { ...parameters, title: managerSessionTitle(name, owner) };
 };
 
+const decodeSourceTitle = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(Schema.Struct({ title: Schema.NullOr(Schema.String) })),
+);
+
+/**
+ * A fork or switch successor without a title takes its source's at its
+ * creation: a switch keeps it, a fork marks it "(fork)". The create digest
+ * leaves the title out, so a rename of the source before a retry changes no
+ * create.
+ */
+const withSuccessorTitle = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+): SessionCreateParameters => {
+  const source = parameters.labels?.["fork-of"];
+  if (parameters.title !== undefined || source === undefined) return parameters;
+  const title = decodeSourceTitle(
+    database
+      .prepare("SELECT title FROM sessions WHERE session_id = ?")
+      .get(source),
+  )?.title;
+  if (title === undefined || title === null) return parameters;
+  return {
+    ...parameters,
+    title:
+      parameters.labels?.["fork-turn"] === undefined
+        ? title
+        : forkSessionTitle(title),
+  };
+};
+
+/** The title rules a create applies: a manager's, then a successor's. */
+const titled = (
+  database: DatabaseSync,
+  input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
+  projectId: string,
+): SessionCreateParameters =>
+  withSuccessorTitle(database, withManagerTitle(database, input, projectId));
+
 type PrepareInput = Pick<
   CreateSessionInput,
   "delegation" | "parameters" | "parentSessionId"
@@ -877,7 +917,7 @@ const prepareSession = (
   const parentSessionId = input.parentSessionId ?? delegation?.parentSessionId;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
-  const parameters = withManagerTitle(database, input, projectId);
+  const parameters = titled(database, input, projectId);
   const { agent } = agentFor(database, { ...input, projectId });
   const chosen = chosenExecutor(database, {
     ...(agent === undefined ? {} : { agent }),

@@ -254,10 +254,17 @@ export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
   },
 );
 
+type Sender = {
+  readonly actorId: string;
+  readonly interruptRunning: boolean;
+  /** The text is a declared command line, which runs alone. */
+  readonly runsCommand?: boolean;
+};
+
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
-  sender: { readonly actorId: string; readonly interruptRunning: boolean },
+  sender: Sender,
 ) {
   const existing = yield* findPersistedTurnSend(
     database,
@@ -414,7 +421,7 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   services: TurnRequestServices,
   request: CheckedSendRequest,
-  sender: { readonly actorId: string; readonly interruptRunning: boolean },
+  sender: Sender,
 ) {
   const { attachments, sessionId } = request.parameters;
   const { actorId } = sender;
@@ -438,7 +445,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
 
 /**
  * Queues a turn behind the running one and the turns already waiting;
- * `session.command.*` queues a confirmed command line through it.
+ * `session.command.*` queues a repository command's prompt through it.
  */
 export const queueTurnRequest = (
   services: TurnRequestServices,
@@ -446,6 +453,18 @@ export const queueTurnRequest = (
   actorId: string,
 ): ReturnType<typeof queueCheckedTurn> =>
   queueCheckedTurn(services, request, { actorId, interruptRunning: false });
+
+/** Queues a confirmed command line as `queueTurnRequest` does; it runs alone, so a Session that holds its source's turns keeps them for the next message. */
+export const queueCommandTurn = (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+): ReturnType<typeof queueCheckedTurn> =>
+  queueCheckedTurn(services, request, {
+    actorId,
+    interruptRunning: false,
+    runsCommand: true,
+  });
 
 const publicTurnInterruptResult = (
   delivery: "duplicate" | "new",

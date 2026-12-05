@@ -1306,8 +1306,13 @@ describe("session.fork contract", () => {
     });
   });
 
-  it("returns the new Session under a create receipt, and no other path", () => {
-    expect(sessionForkConfirmResultSchema.safeParse(forked).success).toBe(true);
+  it("returns the new Session under a create receipt, with a handoff for a rerun alone, and no other path", () => {
+    const { handoff: _handoff, ...idle } = forked;
+    expect(
+      [forked, idle].map(
+        (value) => sessionForkConfirmResultSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true]);
     expect(localNodeSuccessResultSchema.safeParse(forked).success).toBe(true);
     expect(
       sessionForkConfirmResultSchema.safeParse({ ...forked, path: "native" })
@@ -1531,7 +1536,6 @@ describe("session.switch contract", () => {
   } as const;
   const switched = {
     delivery: "new",
-    handoff: "Earlier turns of session_source.",
     method: "session.switch.confirm",
     path: "context-handoff",
     receipt: {

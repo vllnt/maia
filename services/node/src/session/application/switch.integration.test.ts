@@ -247,11 +247,7 @@ it.effect(
         ["fork-of"]: context.source.id,
         ["fork-path"]: "context-handoff",
       });
-      expect(
-        toSecond.handoff.startsWith(
-          `Context handoff from Session ${context.source.id}.`,
-        ),
-      ).toBe(true);
+      expect(toSecond.handoff).toBeUndefined();
 
       const back = yield* confirmed(
         context,
