@@ -21,7 +21,13 @@ import {
 import process from "node:process";
 
 import { writeNodePortRange } from "./node-config.mjs";
-import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
+import {
+  checkoutPortSlot,
+  hashedPortSlot,
+  isolationRecord,
+  isPortSlot,
+  portBlock,
+} from "./ports.mjs";
 
 /**
  * A development worktree's Maia isolation: its own Node profile and its own
@@ -69,14 +75,33 @@ const worktreeAdministrativeDirectory = (root) => {
  */
 export const isolationPath = (root) => {
   const directory = worktreeAdministrativeDirectory(root);
-  return directory === undefined
-    ? undefined
-    : join(directory, "maia-dev-isolation.json");
+  return directory === undefined ? undefined : join(directory, isolationRecord);
 };
 
+const maiaHomeBelow = join(".cache", "dev", "maia-home");
+
 /** @param {string} root */
-export const isolatedMaiaHome = (root) =>
-  join(root, ".cache", "dev", "maia-home");
+export const isolatedMaiaHome = (root) => join(root, maiaHomeBelow);
+
+/**
+ * Whether a record's MAIA_HOME is this checkout's, also when `create` wrote it
+ * through a link to the checkout (macOS `/tmp`).
+ * @param {unknown} maiaHome @param {string} root
+ */
+const isOwnMaiaHome = (maiaHome, root) => {
+  if (maiaHome === isolatedMaiaHome(root)) return true;
+  if (typeof maiaHome !== "string" || !maiaHome.endsWith(sep + maiaHomeBelow)) {
+    return false;
+  }
+  try {
+    return (
+      realpathSync(maiaHome.slice(0, -maiaHomeBelow.length)) ===
+      realpathSync(root)
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** @param {string} name */
 export const assertWorktreeName = (name) => {
@@ -117,13 +142,19 @@ const validateIsolation = (value, root) => {
     !worktreeNamePattern.test(name) ||
     typeof profile !== "string" ||
     !developmentProfilePattern.test(profile) ||
-    maiaHome !== isolatedMaiaHome(root)
+    !isOwnMaiaHome(maiaHome, root)
   ) {
     throw new Error(
       `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree.`,
     );
   }
-  return { maiaHome, name, portSlot, profile, schemaVersion };
+  return {
+    maiaHome: isolatedMaiaHome(root),
+    name,
+    portSlot,
+    profile,
+    schemaVersion,
+  };
 };
 
 /**
@@ -155,11 +186,11 @@ export const readIsolation = (root) => {
 
 /**
  * The port block of any checkout: a dev worktree's recorded slot, otherwise
- * the slot hashed from its path.
+ * the slot its first dev command records (`checkoutPortSlot`).
  * @param {string} root
  */
 export const checkoutPorts = (root) =>
-  portBlock(readIsolation(root)?.portSlot ?? hashedPortSlot(root));
+  portBlock(readIsolation(root)?.portSlot ?? checkoutPortSlot(root));
 
 /** @param {string} root @param {Readonly<{ name: string; portSlot?: number; profile: string }>} identity */
 export const writeIsolation = (root, { name, portSlot, profile }) => {
