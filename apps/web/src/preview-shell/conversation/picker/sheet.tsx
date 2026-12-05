@@ -37,6 +37,14 @@ const HEADING =
 
 const NOTE = "px-1 text-[length:var(--shell-fs-meta)] text-muted-foreground";
 
+/**
+ * The drawer snaps its box's bottom to the screen's, so the `mt-24` margin it
+ * comes with would push the sheet 6rem below the screen and hide Done. The
+ * sheet drops that margin, keeps 6rem free above it instead, and its list
+ * scrolls between the header and Done.
+ */
+const SHEET = "mt-0 max-h-[calc(100dvh-6rem)]";
+
 const ROW =
   "flex min-h-11 w-full items-center gap-x-2.5 rounded-md px-3 text-left text-[length:var(--shell-fs-body)] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-60";
 
@@ -143,7 +151,7 @@ export const PickerSheet = ({
       <DrawerTrigger asChild>
         <PickerTrigger summary={summary} />
       </DrawerTrigger>
-      <DrawerContent>
+      <DrawerContent className={SHEET}>
         <SheetHeader />
         {filtering ? (
           <div className="px-4">
@@ -157,7 +165,7 @@ export const PickerSheet = ({
             />
           </div>
         ) : null}
-        <div className="flex max-h-[60dvh] flex-col gap-y-4 overflow-y-auto px-4 pb-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-y-4 overflow-y-auto px-4 pb-2">
           {shown.length === 0 ? <p className={NOTE}>No match</p> : null}
           {shown.map((section) => (
             <SectionList
