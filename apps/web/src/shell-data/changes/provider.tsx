@@ -33,6 +33,7 @@ import {
   useLiveGithubAccess,
   useLiveGithubList,
   useLiveGithubNow,
+  useLiveGithubWorkspace,
 } from "../project-github";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
@@ -47,6 +48,7 @@ const GITHUB_READER: GithubReader = {
   useAccess: useLiveGithubAccess,
   useList: useLiveGithubList,
   useNow: useLiveGithubNow,
+  useWorkspace: useLiveGithubWorkspace,
 };
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
