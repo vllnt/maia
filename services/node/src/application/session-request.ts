@@ -534,7 +534,7 @@ const requestOwnSecret = (
   parameters: SecretRequestParameters,
 ) =>
   requireNamedCustody(services.secretStore).pipe(
-    Effect.andThen(
+    Effect.andThen(() =>
       services.secretRecords.request(
         { actorId: sessionActorId(principal), sessionId: principal.sessionId },
         parameters,

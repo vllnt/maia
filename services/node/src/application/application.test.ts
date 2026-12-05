@@ -1076,6 +1076,39 @@ describe("a Session principal's routine reads", () => {
   );
 });
 
+describe("a Session principal's secret request", () => {
+  it.effect(
+    "is refused with its own reason on a Node with no secret store, and posts no card",
+    () =>
+      Effect.gen(function* () {
+        const posted: unknown[] = [];
+        const refusal = yield* Effect.flip(
+          executeSessionPrincipalRequest(
+            fakeServices({
+              secretRecords: {
+                request: (asker: unknown) => {
+                  posted.push(asker);
+                  return unused();
+                },
+              } as never,
+            }),
+            ROUTINE_PRINCIPAL,
+            {
+              method: "secret.request",
+              parameters: { commandId: "command_ask", name: "deploy_key" },
+            },
+          ),
+        );
+        expect(refusal).toMatchObject({
+          code: "configuration_invalid",
+          message: expect.stringContaining("This Node has no secret store"),
+        });
+        expect(refusal.message).not.toContain("owner-only files");
+        expect(posted).toEqual([]);
+      }),
+  );
+});
+
 /** Each child an orchestrator creates, with the account and model it names. */
 const CHILDREN = [
   ["command_codex_child", "codex-cli", "gpt-5.5"],
