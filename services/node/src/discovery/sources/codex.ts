@@ -1,3 +1,4 @@
+import type { Connection } from "@maiaos/protocol";
 import { Effect, type FileSystem, Option, Schema } from "effect";
 
 import {
@@ -46,10 +47,20 @@ export type CodexThreadItem = {
   readonly turnId?: string;
 };
 
+/** The account folder a read opens: the user's own, or a Maia-managed account's. */
+export type CodexConfigRoot = Connection["configRoot"];
+
+/** Discovery lists and shows the user's own threads. */
+const USER_ACCOUNT: CodexConfigRoot = { kind: "system-default" };
+
 export type CodexThreadStore = {
-  /** Raw thread items in order, each with its turn, for one bounded history page. */
+  /**
+   * Raw thread items in order, each with its turn, for one bounded history
+   * page, read from that account's folder alone.
+   */
   readonly items: (
     threadId: string,
+    configRoot: CodexConfigRoot,
   ) => Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError>;
   /**
    * User threads updated at or after `since` and, when resuming a page, at or
@@ -259,13 +270,14 @@ const withChannel = <TValue>(
   use: (
     channel: CodexSessionChannel,
   ) => Effect.Effect<TValue, NodeRuntimeError>,
+  configRoot: CodexConfigRoot,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* prepareDirectory(dependencies);
       const channel = yield* openCodexReadChannel({
         commandId: "discovery.codex",
-        configRoot: { kind: "system-default" },
+        configRoot,
         environment: dependencies.environment,
         executable: yield* dependencies.resolveExecutable(),
         maiaVersion: dependencies.maiaVersion,
@@ -466,16 +478,30 @@ const threadItems = (channel: CodexSessionChannel, threadId: string) =>
     ),
   );
 
-/** Codex threads through `codex app-server`, on the system-default account root. */
+/**
+ * Codex threads through `codex app-server`: listings on the system-default
+ * account root, a history page on the account root its Session runs on.
+ */
 export const makeCodexThreadStore = (
   dependencies: CodexDiscoveryDependencies,
 ): CodexThreadStore => ({
-  items: (threadId) =>
-    withChannel(dependencies, (channel) => threadItems(channel, threadId)),
+  items: (threadId, configRoot) =>
+    withChannel(
+      dependencies,
+      (channel) => threadItems(channel, threadId),
+      configRoot,
+    ),
   list: (window) =>
-    withChannel(dependencies, (channel) =>
-      listPages(channel, window, { more: false, page: 0, raw: [] }),
+    withChannel(
+      dependencies,
+      (channel) =>
+        listPages(channel, window, { more: false, page: 0, raw: [] }),
+      USER_ACCOUNT,
     ).pipe(Effect.map((accumulated) => listingOf(window, accumulated))),
   show: (threadId) =>
-    withChannel(dependencies, (channel) => showThread(channel, threadId)),
+    withChannel(
+      dependencies,
+      (channel) => showThread(channel, threadId),
+      USER_ACCOUNT,
+    ),
 });
