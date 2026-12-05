@@ -73,6 +73,7 @@ import {
   terminalReadResultSchema,
   terminalShowResultSchema,
   turnAttachmentPolicyResultSchema,
+  turnAttachmentReadResultSchema,
   turnCancelResultSchema,
   turnInterruptResultSchema,
   turnQueueEditResultSchema,
@@ -984,7 +985,16 @@ const makeTurnQueueOperations = (
 
 const makeTurnAttachmentPolicyOperation = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "showTurnAttachmentPolicy"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "readTurnAttachment" | "showTurnAttachmentPolicy"
+> => ({
+  readTurnAttachment: (parameters, options) =>
+    request(
+      { method: "turn.attachment.read", parameters },
+      turnAttachmentReadResultSchema,
+      options,
+    ),
   showTurnAttachmentPolicy: (parameters, options) =>
     request(
       { method: "turn.attachment.policy", parameters },

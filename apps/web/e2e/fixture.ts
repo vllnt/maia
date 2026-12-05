@@ -73,6 +73,10 @@ export const replyTo = (words: string) => `Heard: ${words}`;
 export const replyWithImages = (words: string, mediaTypes: readonly string[]) =>
   `Heard: ${words} [images: ${mediaTypes.join(", ")}]`;
 
+/** The stand-in Codex's reply to a turn that carried pages or drawings, by file name. */
+export const replyWithFiles = (words: string, names: readonly string[]) =>
+  `Heard: ${words} [files: ${names.join(", ")}]`;
+
 /** A long line of code with no break, for the transcript's overflow checks. */
 export const LONG_CODE_LINE = `const ${"veryLongIdentifier".repeat(12)} = await readTheWholeFile("apps/web/src/preview-shell/frame/a/deeply/nested/folder/with/a/long/path/component.tsx");`;
 

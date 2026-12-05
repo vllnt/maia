@@ -134,11 +134,11 @@ const maximumGraphBytes = 2_222_985 + 8 * 1024;
  * scope (entry and contract) adds two more to both, measured (241 and 208).
  * The Session mailbox scope (entry and policy) adds two more to both,
  * measured (243 and 210): its schemas left the Session schema file at its
- * size limit.
- * The browser scope (entry, contract, policy and descriptor) adds four
- * more to both, measured (247 and 214). The Node API observation schemas
- * left the local Node contract, at its size limit, for a file of their
- * own: one more to the package entry (248).
+ * size limit. The Node API observation schemas leave the local Node contract
+ * at its size limit for the turn attachment read, one more file on the
+ * package entry, measured (244 and 210). The browser scope (entry,
+ * contract, policy and descriptor) adds four more to both, measured
+ * (248 and 214).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */

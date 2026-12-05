@@ -1,6 +1,7 @@
 export {
   type PreparedTurnAttachment,
   prepareTurnAttachments,
+  readSessionAttachment,
   readTurnAttachmentContent,
   type TurnAttachmentContent,
 } from "./attachments.js";

@@ -97,7 +97,13 @@ import {
   shellDataOf,
   workspacesOf,
 } from "./assemble";
-import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
+import {
+  FILE_UNREAD,
+  NO_SESSION_YET,
+  readAttachedFile,
+  readAttachmentPolicy,
+  readFiles,
+} from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
 import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
@@ -585,6 +591,11 @@ const sendWith =
 
 /** What a route's Session takes, and a reader for the files a person picks. */
 const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
+  file: (on, sha256, onFile) => {
+    const id = transcriptIdOf(targetOf(on, live));
+    if (id === undefined) onFile({ status: "failed", text: FILE_UNREAD });
+    else fork(readAttachedFile(id, sha256), onFile);
+  },
   policy: (on, onPolicy) => {
     const id = transcriptIdOf(targetOf(on, live));
     if (id === undefined) onPolicy({ status: "failed", text: NO_SESSION_YET });

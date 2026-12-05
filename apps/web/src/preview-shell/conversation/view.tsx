@@ -18,6 +18,7 @@ import {
   isRunBusy,
 } from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
+import type { ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
@@ -132,6 +133,8 @@ export type ConversationViewProps = {
   readonly queueActions?: QueueActions;
   /** The queue over the composer, with what a change left; absent shows `subject.queue` unchanged. */
   readonly queued?: readonly QueuedRow[];
+  /** Reads a page or drawing a message carried, to show it under the message; absent shows its name alone. */
+  readonly readFile?: ReadAttachedFile;
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
   /** A message with the draft's text is on its way, so Send waits. */
@@ -477,7 +480,7 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
 export const ConversationView = (props: ConversationViewProps) => {
   const { harness, hrefOf, mentions, onAnswer, onArchiveSession } = props;
   const { onDraftChange } = props;
-  const { files, onFork, onOpenFile, onReload, onRetry } = props;
+  const { files, onFork, onOpenFile, onReload, onRetry, readFile } = props;
   const { onOpenSession, onStopSession, subject } = props;
   const reach = reachOf(props);
   const section = useRef<HTMLElement>(null);
@@ -529,6 +532,7 @@ export const ConversationView = (props: ConversationViewProps) => {
           onOpenSession={onOpenSession}
           onRetry={onRetry}
           onStop={onStopSession}
+          readFile={readFile}
           running={subject.running}
           turn={subject.turn}
         />

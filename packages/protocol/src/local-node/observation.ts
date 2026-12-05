@@ -10,7 +10,8 @@ import {
   nodeApiObservedAggregateEffectSchema,
 } from "./effect-schema.js";
 
-/** The Node API observation stream: a subscription's scopes and the frames, records and checkpoints it returns. */
+/** The Node API's observation stream: what a client subscribes to and the records, checkpoints and frames it reads back. */
+
 export const nodeApiObservationScopeSchema = makeEffectRuntimeSchema(
   nodeApiObservationScopeEffectSchema,
 );
