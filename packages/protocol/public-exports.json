@@ -1925,6 +1925,7 @@
     "secretSetPreviewParametersSchema": "value",
     "SecretSetPreviewResult": "type",
     "secretSetPreviewResultSchema": "value",
+    "secretUsedSchema": "value",
     "servedProtocolVersion": "value",
     "Session": "type",
     "SESSION_ACTIVITY_SUBJECT_TYPE": "value",
