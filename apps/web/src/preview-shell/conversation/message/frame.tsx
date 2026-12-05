@@ -1,8 +1,16 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-import type { ConversationMessage } from "../..";
+import { Button, Textarea } from "@vllnt/ui";
+
+import type { ConversationMessage, ForkPoint } from "../..";
 
 import { anchorOf } from "./anchor";
 import { MessageBar } from "./bar";
@@ -13,7 +21,8 @@ export type MessageFrameProps = {
   /** Who wrote it, for the screen reader: "You", a person's name, an Agent's name. */
   readonly label: string;
   readonly messages: readonly ConversationMessage[];
-  readonly onFork?: () => void;
+  /** Starts a new Session at a turn: Fork, Retry, and Edit once the person sends the new text. */
+  readonly onFork?: (point: ForkPoint) => void;
   readonly side: "end" | "start";
 };
 
@@ -21,11 +30,69 @@ export type MessageFrameProps = {
 const isLongPress = (event: Event) =>
   "pointerType" in event && event.pointerType === "touch";
 
+type EditPromptProps = {
+  readonly onCancel: () => void;
+  /** Sends the edited text; the fork's preview asks for the person's confirmation next. */
+  readonly onSend: (text: string) => void;
+  readonly text: string;
+};
+
+/**
+ * A person's message opened for editing in place: its text in a field,
+ * Cancel, and "Send in a new Session", which starts a fork before the
+ * message's turn with the edited text as its prompt. Escape cancels;
+ * Cmd or Ctrl+Enter sends.
+ */
+const EditPrompt = ({ onCancel, onSend, text }: EditPromptProps) => {
+  const [draft, setDraft] = useState(text);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  const empty = draft.trim() === "";
+  const send = () => {
+    if (!empty) onSend(draft);
+  };
+  return (
+    <div className="w-full max-w-full">
+      <Textarea
+        aria-label="Edit message"
+        className="min-h-20 w-full resize-y text-[length:var(--shell-fs-row)]"
+        onChange={(event) => {
+          setDraft(event.target.value);
+        }}
+        onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+          if (event.key === "Escape") onCancel();
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        ref={field}
+        value={draft}
+      />
+      <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+        <Button onClick={onCancel} size="sm" type="button" variant="ghost">
+          Cancel
+        </Button>
+        <Button disabled={empty} onClick={send} size="sm" type="button">
+          Send in a new Session
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+/** The message's text, for the editor to start from. */
+const textOf = (message: ConversationMessage | undefined) =>
+  message?.kind === "person" ? message.text : "";
+
 /**
  * One message with its actions below it: an article a permalink opens and
  * focuses (`#m-<id>`). Tab reaches the actions; from them, the up and down
  * arrows move to the message above or below. A long press on touch opens
- * the actions menu in place of the browser's.
+ * the actions menu in place of the browser's. Edit shows the person's text
+ * in a field in place of the message until the person sends or cancels it.
  */
 export const MessageFrame = ({
   children,
@@ -36,7 +103,9 @@ export const MessageFrame = ({
   side,
 }: MessageFrameProps) => {
   const [open, setOpen] = useState(false);
-  const id = messages[index]?.id ?? String(index);
+  const [editing, setEditing] = useState<ForkPoint>();
+  const message = messages[index];
+  const id = message?.id ?? String(index);
   return (
     <article
       aria-label={label}
@@ -49,10 +118,24 @@ export const MessageFrame = ({
       }}
       tabIndex={-1}
     >
-      {children}
+      {editing === undefined || onFork === undefined ? (
+        children
+      ) : (
+        <EditPrompt
+          onCancel={() => {
+            setEditing(undefined);
+          }}
+          onSend={(text) => {
+            setEditing(undefined);
+            onFork({ ...editing, rerun: { text } });
+          }}
+          text={textOf(message)}
+        />
+      )}
       <MessageBar
         index={index}
         messages={messages}
+        onEdit={setEditing}
         onOpenChange={setOpen}
         open={open}
         side={side}

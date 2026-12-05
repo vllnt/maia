@@ -53,7 +53,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (at most 32 definition-of-done lines, each {text, run?} where run is a command the child runs to prove it), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; update it instead. A running turn of the child gets the new goal as a steer.",
+          "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (definition-of-done lines; the child runs a line's run to prove it), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; update it instead. A running turn gets it as a steer.",
         group: "goals",
         reach: "children",
       },
@@ -88,7 +88,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Show a child Session's goal: its text, version, state, budget and numbered definition-of-done lines with the evidence that marked each one done. history (1 to 16) adds that many of its newest versions, the current one first.",
+          "Show a child Session's goal: its text, version, state, budget and numbered definition-of-done lines with the evidence that marked each one done. history adds its newest versions, current first.",
         group: "goals",
         reach: "children",
         readOnly: true,
@@ -120,7 +120,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Make a new version of a child Session's goal at expectedRevision (from goal_show) with a unique commandId: a new text, a new dod (lines as goal_set takes them) or both. A line whose text and run stay keeps its mark; state and budget stay. A running turn of the child gets the new goal as a steer.",
+          "Make a new version of a child Session's goal at expectedRevision (from goal_show) with a unique commandId: a new text, dod or both. A line whose text and run stay keeps its mark; state and budget stay. A running turn gets it as a steer.",
         group: "goals",
         reach: "children",
       },

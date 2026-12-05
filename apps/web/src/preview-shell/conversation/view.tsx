@@ -47,7 +47,7 @@ import type { QueueActions, QueuedRow } from "./queue";
 import { ReadNotice } from "./read-notice";
 import { Transcript, TurnFooter } from "./transcript";
 
-import type { PickerOptions, SwitchTarget } from "..";
+import type { ForkPoint, PickerOptions, SwitchTarget } from "..";
 
 export type ConversationViewProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
@@ -79,8 +79,8 @@ export type ConversationViewProps = {
   readonly onDraftChange: (value: string) => void;
   /** Saves the edited goal; absent shows the goal as plain text. */
   readonly onEditGoal?: (text: string) => void;
-  /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled with what it needs. */
-  readonly onFork?: () => void;
+  /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled with what they need. */
+  readonly onFork?: (point: ForkPoint) => void;
   /** Opens a file the transcript links in the right panel; absent leaves paths as text. */
   readonly onOpenFile?: (path: string, line?: number) => void;
   /** Opens a right-panel tab for `/sessions` and `/settings`, and for `/agent` and `/routine` with no text; absent leaves them out. */
