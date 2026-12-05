@@ -2,9 +2,15 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
-import { failedWith, fakePage, type Sent } from "../../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  projectRecord,
+  type Sent,
+  succeeded,
+} from "../../testing/fake-page";
 
-import { registerRepository } from "./commands";
+import { addProject, registerRepository } from "./commands";
 
 const payloadOf = (sent: Sent): object => {
   const payload: unknown = Reflect.get(JSON.parse(sent.body), "payload");
@@ -12,6 +18,94 @@ const payloadOf = (sent: Sent): object => {
     throw new Error("The page sent no payload.");
   return payload;
 };
+
+/** The operation a request names and its parameters. */
+const requestOf = (sent: Sent) => {
+  const payload = payloadOf(sent);
+  const parameters: unknown = Reflect.get(payload, "parameters");
+  return {
+    method: String(Reflect.get(payload, "method")),
+    parameters:
+      typeof parameters === "object" && parameters !== null ? parameters : {},
+  };
+};
+
+const at = "2026-12-01T06:00:00.000Z";
+const SHA = "a".repeat(40);
+
+/** One index entry: a Workspace that groups one Project. */
+const indexEntry = (containerId: string, projectId: string) => ({
+  container: {
+    createdAt: at,
+    id: containerId,
+    name: containerId,
+    revision: "1",
+    schemaVersion: "maia.container/v1",
+    updatedAt: at,
+  },
+  projectCount: 1,
+  projects: [{ id: projectId, name: projectId, revision: "1" }],
+});
+
+/** The Node's answer to `project.register` for `project_new`, receipted under the command the page sent. */
+const registeredNew = (commandId: string) => ({
+  checkout: {
+    baseRevision: SHA,
+    branch: "main",
+    createdAt: at,
+    dirty: false,
+    headRevision: SHA,
+    id: "checkout_new",
+    locationId: "location_new",
+    mode: "canonical",
+    ownership: { cleanup: "never", kind: "canonical" },
+    repositoryId: "repository_new",
+    revision: "1",
+    role: "primary",
+    schemaVersion: 1,
+    state: "ready",
+    updatedAt: at,
+    workspaceId: "workspace_new",
+  },
+  delivery: "new",
+  method: "project.register",
+  project: projectRecord("project_new", "Web"),
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId,
+    createdAt: at,
+    eventCursor: "1",
+    method: "project.register",
+    receiptId: "receipt_project_new",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "project_new", type: "project" },
+    updatedAt: at,
+  },
+  repository: {
+    createdAt: at,
+    id: "repository_new",
+    locationId: "location_new",
+    name: "Web",
+    projectId: "project_new",
+    revision: "1",
+    schemaVersion: 1,
+    updatedAt: at,
+    vcs: "git",
+  },
+  workspace: {
+    createdAt: at,
+    id: "workspace_new",
+    kind: "local-main",
+    name: "main",
+    projectId: "project_new",
+    revision: "1",
+    schemaVersion: 1,
+    state: "ready",
+    updatedAt: at,
+  },
+});
 
 /** A Node that refuses the registration, so the test reads what the page asked and what it says back. */
 const registered = async () => {
@@ -48,5 +142,37 @@ describe("adding a Project", () => {
     expect(`${failure.text} ${failure.detail ?? ""}`).toContain(
       "The folder holds no Git repository.",
     );
+  });
+
+  it("opens the new Project in its Workspace when the index lists it past the first page", async () => {
+    const page = fakePage((sent) => {
+      const { method, parameters } = requestOf(sent);
+      if (method === "project.register")
+        return succeeded(
+          sent,
+          registeredNew(String(Reflect.get(parameters, "commandId"))),
+        );
+      return Reflect.get(parameters, "afterCursor") === undefined
+        ? succeeded(sent, {
+            items: [indexEntry("container_old", "project_old")],
+            method,
+            nextCursor: "cursor_1",
+          })
+        : succeeded(sent, {
+            items: [indexEntry("container_new", "project_new")],
+            method,
+          });
+    });
+    const added = await Effect.runPromise(
+      addProject({ name: "Web", path: "/code/web" }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(added).toStrictEqual({
+      projectId: "project_new",
+      workspaceId: "container_new",
+    });
   });
 });

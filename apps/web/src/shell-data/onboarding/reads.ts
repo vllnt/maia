@@ -6,6 +6,7 @@ import type {
   ProjectListResult,
   RemoteNodeListResult,
 } from "@maiaos/sdk";
+import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect, Option, Ref, type Stream } from "effect";
 
 import { type Fault, FAULT_MESSAGES, readNode } from "../../connection";
@@ -67,8 +68,16 @@ const listConnections = readNode((client, options) =>
   client.listConnections({ limit: PAGE_SIZE }, options),
 ).pipe(Effect.map(({ items }) => items));
 
-const listProjects = readNode((client, options) =>
-  client.listProjects({ limit: PAGE_SIZE }, options),
+const listProjects = readEveryPage((afterCursor) =>
+  readNode((client, options) =>
+    client.listProjects(
+      {
+        ...(afterCursor === undefined ? {} : { afterCursor }),
+        limit: PAGE_SIZE,
+      },
+      options,
+    ),
+  ),
 ).pipe(Effect.map(({ items }) => items));
 
 /**

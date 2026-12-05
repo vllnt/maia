@@ -39,10 +39,7 @@
     "connection.system.confirm": ["shell-data/onboarding/commands.ts"],
     "connection.system.preview": ["shell-data/onboarding/commands.ts"],
     "connection.usage.show": ["usage/usage.ts"],
-    "container.index.list": [
-      "shell-data/new-project/commands.ts",
-      "shell-data/read.ts"
-    ],
+    "container.index.list": ["shell-data/read.ts"],
     "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
     "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
     "goal.set": ["goal/commands.ts"],
