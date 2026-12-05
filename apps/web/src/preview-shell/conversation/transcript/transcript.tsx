@@ -36,6 +36,8 @@ export type TranscriptProps = Pick<
   Pick<LinkContext, "files" | "onOpenFile"> & {
     /** Shows each child Session as a card, as in a Project chat; absent shows the inline row. */
     readonly cards?: boolean;
+    /** The commands the Session runs: a person's message that starts with one shows it as a chip. */
+    readonly commandNames?: ReadonlySet<string> | undefined;
     /** What mentions can name and who is who: chips in the text, the authors' faces. Absent shows plain text. */
     readonly mentions?: MentionSource;
     readonly messages: readonly ConversationMessage[];
@@ -110,6 +112,7 @@ type EntryProps = Pick<
   "hrefOf" | "onArchive" | "onOpen" | "onStop"
 > & {
   readonly cards: boolean;
+  readonly commandNames?: ReadonlySet<string> | undefined;
   /** The place of the message in the conversation, for its actions. */
   readonly index: number;
   readonly item: FlowItem;
@@ -123,6 +126,7 @@ type EntryProps = Pick<
 
 const Entry = ({
   cards,
+  commandNames,
   index,
   item,
   links,
@@ -158,6 +162,7 @@ const Entry = ({
     <MessageFrame {...frame} side="end">
       <PersonMessage
         {...links}
+        commandNames={commandNames}
         mentions={mentions}
         message={message}
         {...(onRetry === undefined || message.delivery?.status !== "failed"

@@ -3,10 +3,16 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
 import type { SendMode, TurnState } from "../..";
+import type { HarnessCommands } from "../../chat-tools";
 import { MentionMenu } from "../../mentions";
 import { ComposerSkills } from "../../skills";
 import type { ComposerAttach } from "../attachments";
-import { CommandMenu, hintOf, type Reach, resolveCommand } from "../commands";
+import {
+  CommandMenu,
+  heldHintOf,
+  type Reach,
+  resolveCommand,
+} from "../commands";
 import { DraftChips, type MentionSource } from "../multiplayer";
 import { type QueueActions, QueuedList, type QueuedRow } from "../queue";
 
@@ -31,6 +37,8 @@ export type ComposerProps = {
   readonly draft: string;
   /** Puts the cursor in the field when the composer first appears. */
   readonly focusOnMount?: boolean;
+  /** The Session executor's commands: the menu lists them after Maia's, and a line naming one never sends as text. */
+  readonly harness?: HarnessCommands;
   /** What `@`, `#` and `~` can name, and who is looking; absent types them as plain text. */
   readonly mentions?: MentionSource;
   /** Sees each key press first, as a picker field's Alt chord; one it takes (`preventDefault`) goes no further. */
@@ -62,6 +70,8 @@ export type ComposerProps = {
   /** The target is the Project a new chat's first message starts a Session in: the line reads "New Session in". */
   readonly targetIsNew?: boolean;
   readonly turn: TurnState;
+  /** Why Send waits on this line, from the page (the Session's commands are not read yet): it says so in place of the line's own hint. */
+  readonly waitHint?: string;
 };
 
 const NO_QUEUE: readonly QueuedRow[] = [];
@@ -72,8 +82,10 @@ const POPOVER = "absolute inset-x-0 bottom-full z-10 mb-2 [&>*]:max-w-full";
 
 /** The command menu or the mention menu, whichever is open, above the composer. */
 const Popovers = ({
+  group,
   menus,
 }: {
+  readonly group?: string;
   readonly menus: ReturnType<typeof useMenus>;
 }) => {
   const { commands, commandsId, mention, mentionsId, showMention } = menus;
@@ -82,10 +94,11 @@ const Popovers = ({
       {commands.items.length === 0 ? null : (
         <CommandMenu
           active={commands.active}
+          {...(group === undefined ? {} : { group })}
           id={commandsId}
           items={commands.items}
-          onPick={(spec) => {
-            commands.pick(spec);
+          onPick={(item) => {
+            commands.pick(item);
           }}
         />
       )}
@@ -164,11 +177,10 @@ export const Composer = (props: ComposerProps) => {
     attach,
     draft,
     focusOnMount = false,
+    harness,
     mentions,
     onChord,
-    onDraftChange,
     onLeave,
-    onSend,
     queueActions,
     queued = NO_QUEUE,
     reach = NO_REACH,
@@ -178,15 +190,16 @@ export const Composer = (props: ComposerProps) => {
     target,
     targetIsNew,
     turn,
+    waitHint,
   } = props;
-  const menus = useMenus({ draft, mentions, onDraftChange, onSend, reach });
+  const menus = useMenus({ ...props, reach });
   const { commands, links, onCaret, onKey, placeAt } = menus;
   const { onChange } = commands;
-  const outcome = resolveCommand(draft, reach);
+  const hint =
+    waitHint ?? heldHintOf(resolveCommand(textToSend(draft), reach, harness));
   const running = turn.kind === "working";
   const mode = running ? sendMode : "queue";
-  const held =
-    outcome.kind === "needs-args" || sending || refusal !== undefined;
+  const held = hint !== undefined || sending || refusal !== undefined;
   const action = actionOf(draft, held);
   const handleKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     onChord?.(event);
@@ -195,14 +208,10 @@ export const Composer = (props: ComposerProps) => {
   };
   return (
     <div className="relative flex flex-col gap-y-1">
-      <Popovers menus={menus} />
+      <Popovers group={harness?.executor} menus={menus} />
       <QueuedList actions={queueActions} rows={queued} />
       <ComposerSkills draft={draft} />
-      <Lead
-        hint={outcome.kind === "needs-args" ? hintOf(outcome.spec) : undefined}
-        target={target}
-        targetIsNew={targetIsNew}
-      />
+      <Lead hint={hint} target={target} targetIsNew={targetIsNew} />
       <RefusalLine refusal={refusal} />
       {mentions === undefined ? null : (
         <DraftChips draft={draft} source={mentions} />

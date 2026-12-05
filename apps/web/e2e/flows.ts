@@ -337,6 +337,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-commands",
+    operations: [
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The composer runs a Session executor's commands: one that changes the Session asks first, a refused one says what to do instead",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-panes",
     operations: [],
     routeKinds: ["project", "session"],
