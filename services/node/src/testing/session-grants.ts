@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
@@ -15,6 +16,11 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/schema/index.js";
 
 import {
   grantConnectionToProject,
@@ -42,12 +48,30 @@ const pathsIn = (root: string): ResolvedProfilePaths => ({
   transport: "unix",
 });
 
+/**
+ * The schema, migrated once per test file while the file loads. Migrating
+ * takes about 0.5 s, nearly a test's whole time, and on a loaded host
+ * it pushed a test past its 5 s limit; each test opens a copy instead.
+ */
+const migrated = new DatabaseSync(":memory:");
+configureDatabase(migrated);
+applyMigrations(migrated, LATEST_SCHEMA_VERSION, "2026-12-05T00:00:00.000Z");
+
+/** Writes a copy of the migrated schema to `path`, private to its owner. */
+const copyMigrated = (path: string) =>
+  Effect.promise(() => writeFile(path, "", { mode: 0o600 })).pipe(
+    Effect.andThen(
+      Effect.sync(() => migrated.prepare("VACUUM INTO ?").run(path)),
+    ),
+  );
+
 /** A scoped Node database in a private directory that goes away with the scope. */
 const openDatabase = Effect.gen(function* () {
   const root = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "maia-grants-"))),
     (path) => Effect.promise(() => rm(path, { force: true, recursive: true })),
   );
+  yield* copyMigrated(pathsIn(root).databasePath);
   const database = yield* Effect.acquireRelease(
     nodeDatabaseInternals.acquireAtVersion(
       pathsIn(root),
