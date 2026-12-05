@@ -844,6 +844,25 @@ describe("Codex app-server Session conversation", () => {
     });
   });
 
+  it("starts a new thread for a resume no turn reached, since Codex recorded none", async () => {
+    const { harness, value } = await withConversation(
+      "happy",
+      (conversation) => Effect.succeed(conversation.binding),
+      {
+        request: {
+          empty: true,
+          kind: "resume",
+          runtimeSessionId: "thread_never_used",
+          runtimeThreadId: "thread_never_used",
+        },
+      },
+    );
+    expect(value.runtimeThreadId).not.toBe("thread_never_used");
+    const methods = await received(harness.log);
+    expect(methods.map(({ method }) => method)).not.toContain("thread/resume");
+    expect(methods.at(-1)).toMatchObject({ method: "thread/start" });
+  });
+
   it("resumes a thread whose history outgrows one exchange's bound", async () => {
     const { value } = await withConversation(
       "long-history",

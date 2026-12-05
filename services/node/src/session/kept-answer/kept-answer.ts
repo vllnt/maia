@@ -8,6 +8,7 @@ import type { ObservationCommitSignal } from "../../storage/journal/index.js";
 import {
   sendTurnRequest,
   type TurnRequestServices,
+  wakeSessionQueue,
 } from "../turn/application/index.js";
 
 /** The turn services, the Session's queue, and the answers the approvals hold. */
@@ -15,7 +16,7 @@ export type KeptAnswerServices = TurnRequestServices & {
   readonly database: TurnRequestServices["database"] & {
     readonly approvals: Pick<
       ApprovalService,
-      "heldAnswers" | "nextHeld" | "releaseHeld"
+      "heldAnswers" | "nextHeld" | "nextKeptSettled" | "releaseHeld"
     >;
     readonly readTurnQueue: (sessionId: string) => Effect.Effect<
       {
@@ -112,6 +113,24 @@ export const deliverKeptAnswers = (
     Effect.forEach(held, (approval) => deliverOne(services, warned, approval), {
       discard: true,
     }),
+  );
+
+/**
+ * Wakes each Session whose kept request a person decided or the clock expired,
+ * for the life of the caller's scope: its queue, held behind the cut turn,
+ * runs again, behind the resume an answer queued.
+ */
+export const startKeptSettledWakes = (
+  services: KeptAnswerServices,
+): Effect.Effect<never> =>
+  Effect.forever(
+    Effect.flatMap(services.database.approvals.nextKeptSettled, (sessions) =>
+      Effect.forEach(
+        sessions,
+        (sessionId) => wakeSessionQueue(services, sessionId),
+        { discard: true },
+      ),
+    ),
   );
 
 /**

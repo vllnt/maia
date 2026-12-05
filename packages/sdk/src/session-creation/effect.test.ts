@@ -230,6 +230,20 @@ void test("an effort or model with no default to apply it to is refused before a
   );
 });
 
+void test("a worktree with no default harness to code in is refused before any create", async () => {
+  await assert.rejects(
+    plan(makeNode(), {
+      defaults: true,
+      session: { worktree: { baseRef: "HEAD" } },
+      workspaceId: "workspace_main",
+    }),
+    (error) =>
+      error instanceof MaiaClientError &&
+      error.code === "invalid_request" &&
+      error.message.includes("no last-used harness"),
+  );
+});
+
 void test("a Promise client, which has no typed call here, refuses a batch that asks for the default", async () => {
   await assert.rejects(
     planSessionCreation(

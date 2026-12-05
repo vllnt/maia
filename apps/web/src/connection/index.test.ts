@@ -8,6 +8,8 @@ import {
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { SURFACE_DESKTOP_ONLY } from "../surface";
+
 const SOURCE = resolve(import.meta.dirname, "..");
 
 /** The app's own sources: tests and their helpers send nothing to a Node. */
@@ -79,14 +81,26 @@ const entriesOf = (call: Call): readonly MaiaRegisteredFeatureOperation[] =>
  */
 const SKIPPED_UNTIL_PAIRED: ReadonlySet<string> = new Set<string>();
 
+const DESKTOP_ONLY = new Map<string, string>(
+  Object.entries(SURFACE_DESKTOP_ONLY),
+);
+
+/** Whether `SURFACE_DESKTOP_ONLY` lets the call send the method from its file. */
+const desktopOnlyIn = (
+  call: Call,
+  { method, projections }: MaiaRegisteredFeatureOperation,
+) => projections.desktop !== false && DESKTOP_ONLY.get(method) === call.file;
+
 /** Why one call breaks the contract, or nothing when the browser may send it. */
 const problemOf = (call: Call): string | undefined => {
   const entries = entriesOf(call);
   if (entries.length === 0)
     return `${call.file}: client.${call.operation}${call.method === undefined ? "" : `("${call.method}")`} has no entry in the protocol registry. Call a registered local-node operation, or pass \`call\` a string literal method.`;
   const unpaired = entries.filter(
-    ({ method, projections }) =>
-      !projections.paired && !SKIPPED_UNTIL_PAIRED.has(method),
+    (entry) =>
+      !entry.projections.paired &&
+      !SKIPPED_UNTIL_PAIRED.has(entry.method) &&
+      !desktopOnlyIn(call, entry),
   );
   if (unpaired.length === 0) return undefined;
   return `${call.file}: ${unpaired.map(({ method }) => method).join(", ")} (client.${call.operation}) is not projected to the paired surface (projections.paired: false), so the Node refuses it from a browser session with 403. Remove the call, or ask the runtime to mark the operation paired in packages/protocol first.`;
@@ -101,6 +115,21 @@ describe("the web app's Node requests", () => {
 
   it("send only operations the paired surface may call", () => {
     expect(calls.flatMap((call) => problemOf(call) ?? [])).toStrictEqual([]);
+  });
+
+  it("sends a Desktop-only operation only while the Desktop alone projects it", () => {
+    const entries = MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
+      DESKTOP_ONLY.has(method),
+    );
+    expect(entries.map(({ method }) => method).toSorted()).toStrictEqual(
+      [...DESKTOP_ONLY.keys()].toSorted(),
+    );
+    expect(
+      entries.filter(
+        ({ projections }) =>
+          projections.paired || projections.desktop === false,
+      ),
+    ).toStrictEqual([]);
   });
 
   it("allows a skipped operation only while the registry still refuses it", () => {

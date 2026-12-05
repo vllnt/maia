@@ -26,6 +26,7 @@ import {
   type PlanScope,
   type Read,
   skip,
+  unmatched,
 } from "./item.js";
 
 type ClassName = "agents" | "hosts" | "projects" | "routines" | "sessions";
@@ -52,13 +53,16 @@ const projectDecision =
         "A Project registers from a folder on the Node's machine: give 'path'.",
       );
     return live.some((item) => item.name === name)
-      ? skip(
+      ? unmatched(
           "A Project of this name exists; the plan cannot tell whether it is the same repository.",
         )
       : CREATE;
   };
 
-/** Projects: the receipt of an earlier apply is the one match, while the Node lists its Project. */
+/**
+ * Projects: the receipt of an earlier apply is the one match, while the Node
+ * lists its Project; that Project holds the item while it keeps the name.
+ */
 export const planProjects = (
   context: PlanScope,
   projects: Items<"projects">,
@@ -71,7 +75,17 @@ export const planProjects = (
         ),
     (live) =>
       Effect.map(
-        planned(context, ["projects", projects], projectDecision(live)),
+        planned(
+          context,
+          [
+            "projects",
+            projects,
+            undefined,
+            ({ name }, id) =>
+              live.some((item) => item.id === id && item.name === name),
+          ],
+          projectDecision(live),
+        ),
         (items) => items.map(listedIn(live.map(({ id }) => id))),
       ),
   );
@@ -164,7 +178,7 @@ const agentDecision =
     if (match !== undefined) return held(match.id, "name");
     return same.length === 0
       ? CREATE
-      : skip(
+      : unmatched(
           "An Agent of this name is disabled, or holds another instruction or executor.",
         );
   };
@@ -227,15 +241,17 @@ const homeOf = (
   if (agent === undefined) return { live, projectId };
   if (agentId !== undefined) return { agentId, live, projectId };
   return live.some((item) => item.name === name)
-    ? skip("A live routine has this name, and its Agent is still to create.")
+    ? unmatched(
+        "A live routine has this name, and its Agent is still to create.",
+      )
     : CREATE;
 };
 
 /** The routine as the Node's create input, the shape `routine import` maps a file onto. */
-const inputOf = (
+export const inputOf = (
   { enabled, executor, name, prompt, schedule }: Item<"routines">,
   commandId: string,
-  { agentId, projectId }: Home,
+  { agentId, projectId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
@@ -258,7 +274,7 @@ const liveDecision = (
   if (entry.action === "create") return CREATE;
   return entry.action === "unchanged" && entry.routineId !== undefined
     ? held(entry.routineId, "name")
-    : skip(entry.error?.message ?? "A live routine has this name.");
+    : unmatched(entry.error?.message ?? "A live routine has this name.");
 };
 
 const routineDecision =
@@ -325,7 +341,7 @@ type Listing = {
   readonly listed: readonly Native[];
 };
 
-const INCOMPLETE = skip(
+const INCOMPLETE = unmatched(
   "The Node did not list every native session, so the plan cannot place this one: plan again.",
 );
 
@@ -342,7 +358,7 @@ const nativeDecision = (
     return held(match.adoptedSessionId, "native-id");
   if (match !== undefined) return CREATE;
   return complete
-    ? skip(
+    ? unmatched(
         `The Node does not list this native session among those of the last ${String(MAX_DISCOVERY_WINDOW_DAYS)} days.`,
       )
     : INCOMPLETE;
@@ -430,7 +446,7 @@ type Registered = {
 /** A registry record stays while a host installs, fails or goes: `ready` alone is a host the Node reaches. */
 const ready = ({ state }: Registered): boolean => state === "ready";
 
-const NOT_READY = skip(
+const NOT_READY = unmatched(
   "The registry holds a remote Node of this name that is not ready.",
 );
 
@@ -454,7 +470,9 @@ const hostDecision =
     if (!ready(match)) return NOT_READY;
     return match.host === host
       ? held(name, "name")
-      : skip("A remote Node of this name is registered at another address.");
+      : unmatched(
+          "A remote Node of this name is registered at another address.",
+        );
   };
 
 /**

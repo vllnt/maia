@@ -129,6 +129,7 @@ const EXIT_CODES: readonly (readonly [ProtocolError["code"], number])[] = [
   ["context_override_forbidden", 77],
   ["role_denied", 77],
   ["session_command_refused", 77],
+  ["session_message_cross_project", 77],
   ["session_spawn_wider", 77],
   ["terminal_program_not_admitted", 77],
   ["node_context_unavailable", 69],

@@ -136,7 +136,9 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   service step, never in a loop. A shell without the command rejects, which
   a caller treats like every capability false.
   The record also says `folderPicker`: true when the shell offers its folder
-  chooser; an older shell sends no such field, which reads false.
+  chooser, and `secretEntry`: true when a person may type a secret's value
+  for the shell's own Node (D-356); an older shell sends neither field,
+  which reads false.
 - `pickShellFolder(invoke)` shows the shell's folder chooser, over
   `folder_pick`, and answers the absolute path the person chose, or
   `undefined` when they cancelled. The page sets it no deadline: the shell

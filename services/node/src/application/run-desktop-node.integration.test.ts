@@ -1430,7 +1430,7 @@ describe.skipIf(process.platform !== "linux")(
 describe.skipIf(process.platform !== "linux")(
   "a request a person has not answered, across a Node stop and start",
   () => {
-    it("is kept, asked again by the resumed worker, answered once and resolved once", async () => {
+    it("is kept with no resume until a person answers it, then asked again by the resumed worker, answered once and resolved once", async () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const filesystem = yield* FileSystem.FileSystem;
@@ -1455,17 +1455,11 @@ describe.skipIf(process.platform !== "linux")(
           yield* Effect.scoped(
             Effect.gen(function* () {
               yield* startFakeExecutorNode(root, askingExecutors);
+              // The start leaves the Session waiting for the person: the request stays open, nothing resumes.
               expect(yield* openRequests(root, sessionId)).toEqual([asked]);
-              yield* resumeTurns(root).pipe(
-                Effect.flatMap((turns) =>
-                  turns.some(({ state }) => state === "running")
-                    ? Effect.void
-                    : Effect.fail("not asked again yet"),
-                ),
-                Effect.eventually,
-              );
-              expect(yield* openRequests(root, sessionId)).toEqual([asked]);
+              expect(yield* resumeTurns(root)).toEqual([]);
 
+              // The answer resumes the cut turn; its worker asks again and takes the answer.
               yield* answerAsPerson(root, asked, "SQLite");
               yield* resumeTurns(root).pipe(
                 Effect.flatMap((turns) =>
@@ -1494,7 +1488,7 @@ describe.skipIf(process.platform !== "linux")(
       );
     }, 90_000);
 
-    it("is kept when a message is queued behind its turn: the resume note runs first and takes it, and the message runs after it once as written", async () => {
+    it("is kept when a message is queued behind its turn, which waits for the answer: then the resume note runs first and takes it, and the message runs after it once as written", async () => {
       const queuedMessage = "Also name the migration tool.";
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -1536,9 +1530,14 @@ describe.skipIf(process.platform !== "linux")(
                   ),
                   Effect.eventually,
                 );
-              // The resume note runs first, and its worker asks again: it takes the kept request.
-              yield* settled(1, "running");
+              // The start leaves the Session waiting for the person: no resume note, and the message stays queued.
               expect(yield* openRequests(root, sessionId)).toEqual([asked]);
+              expect(yield* resumeTurns(root)).toEqual([]);
+              expect((yield* sessionTurns(root))[1]).toMatchObject({
+                state: "queued",
+                text: queuedMessage,
+              });
+              // The answer resumes the cut turn: the note runs first, and its worker asks again and takes the answer.
               yield* answerAsPerson(root, asked, "SQLite");
               yield* settled(1, "completed");
               // The queued message runs next and asks anew.
