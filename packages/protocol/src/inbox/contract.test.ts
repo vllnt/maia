@@ -492,6 +492,24 @@ describe("must-read items (MUSTREAD-1)", () => {
     });
   });
 
+  it("checks a long run of tabs in linear time, then refuses a control character after it", () => {
+    const tabs = "\t".repeat(60_000);
+    const parameters = { commandId: "command_04", title: "Tabs" };
+    const started = performance.now();
+    expect(
+      post.safeParse({ ...parameters, markdown: `${tabs}x` }).success,
+    ).toBe(true);
+    // The worst case for a backtracking pattern: the refusal comes at the end.
+    expect(
+      post.safeParse({ ...parameters, markdown: `x${tabs}\u0007` }).success,
+    ).toBe(false);
+    expect(
+      post.safeParse({ ...parameters, markdown: `x${"\t\n".repeat(30_000)}\r` })
+        .success,
+    ).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("takes Markdown with line breaks and tabs, and refuses an escape, an empty text or one past the cap", () => {
     const parameters = {
       commandId: "command_03",

@@ -119,6 +119,17 @@ export const inboxTitleEffectSchema = Schema.String.check(
   Schema.isPattern(/\S/u),
 );
 
+/** A control character or bidirectional override. */
+const UNPRINTABLE = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * Whether `value` holds no unprintable character besides its tabs and line
+ * feeds. Two single-class scans, so the check takes linear
+ * time on any input (no alternation inside a repeat to backtrack through).
+ */
+const holdsNoControlButTabsAndLines = (value: string): boolean =>
+  !UNPRINTABLE.test(value.replaceAll(/[\t\n]/gu, ""));
+
 /**
  * A must-read text: Markdown a client renders as text, never as HTML. It
  * holds line breaks and tabs, and no other control character, such as a
@@ -127,7 +138,10 @@ export const inboxTitleEffectSchema = Schema.String.check(
  */
 export const inboxMarkdownEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_INBOX_MARKDOWN_BYTES),
-  Schema.isPattern(/^(?:[\t\n]|[^\p{Cc}\u202A-\u202E\u2066-\u2069])*$/u),
+  Schema.makeFilter(holdsNoControlButTabsAndLines, {
+    expected:
+      "Markdown with no control character but tabs and line breaks, and no bidirectional override",
+  }),
   Schema.isPattern(/\S/u),
   Schema.makeFilter(
     (value) => utf8.encode(value).byteLength <= MAX_INBOX_MARKDOWN_BYTES,
