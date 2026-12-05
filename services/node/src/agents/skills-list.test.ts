@@ -28,6 +28,7 @@ import {
 import { afterEach, describe, expect, it as plain } from "vitest";
 
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import { passedVariables } from "../testing/launcher-environment.js";
 
 import { makeSkillsListService } from "./skills-list.js";
 import { PINNED_SKILLS_LIST_OUTPUT } from "./testing/pinned-skills-output.js";
@@ -313,9 +314,8 @@ describe("pinned skills CLI listing", () => {
         expect(yield* record(fakes, "cwd")).toBe(fakes.home);
         const keys = (yield* record(fakes, "env"))
           .split("\n")
-          .map((line) => line.slice(0, line.indexOf("=")))
-          .filter((key) => !["_", "OLDPWD", "PWD", "SHLVL"].includes(key));
-        expect(keys.toSorted()).toEqual([
+          .map((line) => line.slice(0, line.indexOf("=")));
+        expect(passedVariables(keys)).toEqual([
           "DISABLE_TELEMETRY",
           "DO_NOT_TRACK",
           "HOME",

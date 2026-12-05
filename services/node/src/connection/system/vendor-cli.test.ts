@@ -10,6 +10,7 @@ import { Duration, Effect, FileSystem, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import {
   type FakePrompt,
   type VendorFakes,
@@ -66,15 +67,6 @@ const environmentKeys = (text: string): readonly string[] =>
     .split("\n")
     .filter((line) => line.includes("="))
     .map((line) => line.slice(0, line.indexOf("=")));
-
-/** What `/bin/sh` adds itself; everything else came from Maia. */
-const SHELL_KEYS = new Set([
-  "OLDPWD",
-  "PWD",
-  "SHLVL",
-  "_",
-  "__CF_USER_TEXT_ENCODING",
-]);
 
 describe("the maia a Session runs", () => {
   it.effect(
@@ -243,10 +235,12 @@ describe("installed vendor CLI detection", () => {
         );
         expect(texts).toHaveLength(3);
         texts.forEach((text) => {
-          const fromMaia = environmentKeys(text).filter(
-            (key) => !SHELL_KEYS.has(key),
-          );
-          expect(fromMaia.toSorted()).toEqual(["HOME", "LANG", "PATH", "USER"]);
+          expect(passedVariables(environmentKeys(text))).toEqual([
+            "HOME",
+            "LANG",
+            "PATH",
+            "USER",
+          ]);
           expect(text).toContain(`HOME=${fakes.home}\n`);
           expect(text).toContain(`PATH=${fakes.bin}:/usr/bin:/bin\n`);
           expect(text).not.toMatch(/ambient|CLAUDE_CONFIG_DIR|CODEX_HOME/u);
