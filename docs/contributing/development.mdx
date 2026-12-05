@@ -992,9 +992,12 @@ commands, `pnpm dev:worktree` and `pnpm dev:clean` therefore start and look
 up a worktree's Node under the folder the OS gives you, whatever the shell
 names: `/run/user/<uid>` on Linux when systemd-logind made it, and the
 per-user temporary folder on macOS (`getconf DARWIN_USER_TEMP_DIR`). A Linux
-host without `/run/user/<uid>` keeps the shell's value. A dev Node that a
-shell with another value started before this behavior is not found: stop it
-from that shell.
+host without `/run/user/<uid>` keeps the shell's value. The Node and the
+Sessions it starts inherit the variable, and `pnpm dev:node` prints the
+runtime folder it uses. Before these commands start a Node or remove a
+profile's data, they also look in the folder your shell names, where a Node
+started by hand or before this behavior still holds its lock; a Node that a
+third shell started that way is not found, so stop it from its own shell.
 
 ### Ports
 

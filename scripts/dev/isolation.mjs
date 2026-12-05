@@ -331,16 +331,24 @@ const effectiveUserIdentity = () =>
 export const userRuntime = {
   /** @returns {string | undefined} */
   anchor: () => {
-    if (process.platform === "linux") {
-      const folder = `/run/user/${effectiveUserIdentity()}`;
-      return isOwnRealDirectory(folder) ? folder : undefined;
-    }
-    const answer = spawnSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], {
-      encoding: "utf8",
-    });
-    const folder = answer.status === 0 ? answer.stdout.trim() : "";
-    return isAbsolute(folder) ? folder : undefined;
+    if (osAnchor.length === 0) osAnchor.push(readOsAnchor());
+    return osAnchor[0];
   },
+};
+
+/** The OS's answer, asked once. @type {Array<string | undefined>} */
+const osAnchor = [];
+
+const readOsAnchor = () => {
+  if (process.platform === "linux") {
+    const folder = `/run/user/${effectiveUserIdentity()}`;
+    return isOwnRealDirectory(folder) ? folder : undefined;
+  }
+  const answer = spawnSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], {
+    encoding: "utf8",
+  });
+  const folder = answer.status === 0 ? answer.stdout.trim() : "";
+  return isAbsolute(folder) ? folder : undefined;
 };
 
 /**
@@ -502,6 +510,32 @@ export const nodeState = (runtimeDirectory) => {
   return existsSync(join(runtimeDirectory, "instance.lock"))
     ? { state: "unknown" }
     : { state: "stopped" };
+};
+
+/**
+ * The folders of a dev profile, its runtime under the user's own folder
+ * (`developmentRuntime`).
+ * @param {string} profile @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentDirectories = (profile, environment = process.env) =>
+  profileDirectories(profile, developmentRuntime(environment));
+
+/**
+ * Whether a dev profile's Node runs: in `runtime`, the folder dev tooling
+ * looked up, else in the one this shell names, where a Node started by hand,
+ * or before dev tooling named the folder, still holds its lock.
+ * @param {string} profile @param {string} runtime
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentNodeState = (
+  profile,
+  runtime,
+  environment = process.env,
+) => {
+  const state = nodeState(runtime);
+  return state.state === "stopped"
+    ? nodeState(profileDirectories(profile, environment).runtime)
+    : state;
 };
 
 /** @param {string} path */

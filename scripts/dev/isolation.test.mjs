@@ -22,6 +22,8 @@ import {
   assertWorktreeName,
   checkoutPorts,
   createProfileName,
+  developmentDirectories,
+  developmentNodeState,
   developmentProfilePattern,
   developmentRuntime,
   ensureIsolation,
@@ -43,6 +45,7 @@ import { hashedPortSlot, portBlock, portSlotCount } from "./ports.mjs";
 
 const profile = "dev-alpha-0a1b2c";
 
+const osAnchor = userRuntime.anchor;
 /** The user's runtime folder stands in for the OS's, in the variable the Node reads. */
 const userAnchor = mock.method(userRuntime, "anchor", () => "/user/runtime");
 const runtime = {
@@ -65,13 +68,43 @@ void test("starts and looks up a dev Node under the user's runtime folder, whate
     isolatedEnvironment(isolation, one),
   ).runtime;
   assert.ok(started.startsWith("/user/runtime/"), started);
-  assert.equal(
-    profileDirectories(profile, developmentRuntime(two)).runtime,
-    started,
+  assert.deepEqual(
+    [two, { ["XDG_RUNTIME_DIR"]: "/shell/xdg" }, {}].map(
+      (shell) => developmentDirectories(profile, shell).runtime,
+    ),
+    [started, started, started],
     "a command in another shell finds that Node",
   );
+  // The lint rule rejects a function that returns undefined outright.
   userAnchor.mock.mockImplementationOnce(() => [""].at(1));
   assert.deepEqual(developmentRuntime(one), one, "an OS that names none");
+  assert.match(
+    String(osAnchor()),
+    process.platform === "darwin" ? /^\/./u : /^(undefined|\/run\/user\/\d+)$/u,
+  );
+});
+
+void test("takes a dev Node for running when it holds its lock in the folder this shell names", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
+  try {
+    const shell = { ["TMPDIR"]: join(sandbox, "shell") };
+    const stray = profileDirectories(profile, shell).runtime;
+    const looked = join(sandbox, "looked-up");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "stopped");
+    mkdirSync(stray, { recursive: true });
+    writeFileSync(join(stray, "instance.lock"), "");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "unknown");
+    writeFileSync(
+      join(stray, "connection.json"),
+      JSON.stringify({ pid: process.pid }),
+    );
+    assert.deepEqual(developmentNodeState(profile, looked, shell), {
+      pid: process.pid,
+      state: "running",
+    });
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
 });
 
 void test("names a fresh dev profile per worktree and rejects unsafe names", () => {

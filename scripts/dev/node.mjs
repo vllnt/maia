@@ -10,11 +10,10 @@ import {
   supportsNodeVersion,
 } from "./environment.mjs";
 import {
-  developmentRuntime,
+  developmentDirectories,
+  developmentNodeState,
   ensureIsolation,
   isolatedEnvironment,
-  nodeState,
-  profileDirectories,
 } from "./isolation.mjs";
 
 /**
@@ -88,11 +87,8 @@ export const runDevelopmentNode = async (root) => {
     throw new Error("Node 24.22.1 is required.");
   }
   const isolation = requireIsolation(root);
-  const directories = profileDirectories(
-    isolation.profile,
-    developmentRuntime(),
-  );
-  const current = nodeState(directories.runtime);
+  const directories = developmentDirectories(isolation.profile);
+  const current = developmentNodeState(isolation.profile, directories.runtime);
   if (current.state === "running") {
     throw new Error(
       `The dev Node for ${isolation.profile} already runs (pid ${String(current.pid)}).`,
@@ -100,7 +96,7 @@ export const runDevelopmentNode = async (root) => {
   }
   buildNode(root);
   console.info(
-    `Starting the dev Node: profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}, state ${directories.state}. Ctrl-C or SIGTERM stops it.`,
+    `Starting the dev Node: profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}, state ${directories.state}, runtime ${directories.runtime}. Ctrl-C or SIGTERM stops it.`,
   );
   return runNode(root, isolation);
 };
