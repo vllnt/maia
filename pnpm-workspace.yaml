@@ -70,15 +70,15 @@ catalog:
   "@vitest/coverage-v8": 5.0.3
   # Every Pi package pi-coding-agent brings, pinned exactly: a lockfile-free
   # install of @maiaos/agent floats their ^1.0.0 ranges to untested releases.
-  "@earendil-works/chord": 1.0.0
-  "@earendil-works/pi-agent-core": 1.0.0
-  "@earendil-works/pi-ai": 1.0.0
-  "@earendil-works/pi-codemode": 1.0.0
+  "@earendil-works/chord": 1.7.0
+  "@earendil-works/pi-agent-core": 1.7.0
+  "@earendil-works/pi-ai": 1.7.0
+  "@earendil-works/pi-codemode": 1.7.0
   "@earendil-works/pi-coding-agent": 1.0.0
-  "@earendil-works/pi-mcp": 1.0.0
-  "@earendil-works/pi-telemetry": 1.0.0
+  "@earendil-works/pi-mcp": 1.7.0
+  "@earendil-works/pi-telemetry": 1.7.0
   # The dashboard renderer (D-161): exact, and external in the CLI standalone.
-  "@earendil-works/pi-tui": 1.0.0
+  "@earendil-works/pi-tui": 1.7.0
   # TypeScript 7 side by side with the TypeScript 6 API (D-063): `tsc` comes
   # only from @typescript/native; `typescript` re-exports the TypeScript 6 API
   # for ESLint, Expo and repository scripts, and its bin is `tsc6`.
@@ -86,14 +86,14 @@ catalog:
   "@vllnt/eslint-config": 2.3.0
   "@vllnt/typescript": 3.0.1
   eslint: 9.39.5
-  effect: 4.0.0
-  prettier: 3.9.6
-  turbo: 2.10.8
+  effect: 4.1.7
+  prettier: 3.10.1
+  turbo: 2.11.13
   typescript: npm:@typescript/typescript6@6.0.2
-  vite: 8.2.4
+  vite: 8.4.0
   vitest: 5.0.3
-  xstate: 5.32.5
-  yaml: 2.9.0
+  xstate: 5.33.4
+  yaml: 2.9.1
 
 allowBuilds:
   "@google/genai": false
