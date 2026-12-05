@@ -2,6 +2,8 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+
 import { executeGoalRequest } from "./application.js";
 import type { GoalRequest } from "./contract.js";
 import {
@@ -15,15 +17,26 @@ import {
 /** A Node's goal services over the migrated test database, with the operator `fixture` authenticated. */
 const setup = Effect.gen(function* () {
   const { database, operations } = yield* makeGoalTestStore;
+  const steers: { readonly commandId: string; readonly sessionId: string }[] =
+    [];
+  const steering = { fails: false };
   const services = {
     database: operations,
     interruptTurn: () => Effect.void,
     profile: "fixture",
+    steerGoal: (input: (typeof steers)[number]) =>
+      steering.fails
+        ? Effect.fail(makeNodeRuntimeError("outcome_unknown", "Lost."))
+        : Effect.sync(() => {
+            steers.push(input);
+          }),
   };
   return {
     goals: () => database.prepare("SELECT * FROM session_goals").all(),
     run: (request: GoalRequest) => executeGoalRequest(services, request),
     services,
+    steering,
+    steers,
   };
 });
 
@@ -63,6 +76,40 @@ describe("who may set a Session's goal", () => {
         delivery: "new",
         method: "goal.clear",
         revision: "2",
+      });
+    }),
+  );
+});
+
+describe("a goal change reaching the Session's running turn", () => {
+  it.effect(
+    "steers once for each new set, update and clear, never for a read or a retry",
+    () =>
+      Effect.gen(function* () {
+        const { run, steers } = yield* setup;
+        yield* run(setGoal({}));
+        yield* run(setGoal({}));
+        yield* run(showGoal());
+        yield* run(updateGoal({}));
+        yield* run(clearGoal({ expectedRevision: "2" }));
+        expect(steers).toEqual([
+          { commandId: "goal:command_set", sessionId: "session_01" },
+          { commandId: "goal:command_update", sessionId: "session_01" },
+          { commandId: "goal:command_clear", sessionId: "session_01" },
+        ]);
+      }),
+  );
+
+  it.effect("keeps the change when the steer fails", () =>
+    Effect.gen(function* () {
+      const { run, steering } = yield* setup;
+      steering.fails = true;
+      expect(yield* run(setGoal({}))).toMatchObject({
+        delivery: "new",
+        goal: { revision: "1", version: 1 },
+      });
+      expect(yield* run(showGoal())).toMatchObject({
+        goal: { revision: "1" },
       });
     }),
   );

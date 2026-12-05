@@ -876,7 +876,7 @@ describe("a person's pause on a goal with a turn budget", () => {
         yield* asLead("goal.set", {
           budget: { limit: 2, unit: "turns" },
           commandId: "command_goal_set",
-          dod: ["Tests pass."],
+          dod: [{ text: "Tests pass." }],
           sessionId: child,
           text: "Ship the slice.",
         });
@@ -995,7 +995,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
           Effect.sync(() => seen.add(goal.state));
 
         yield* drive
-          .set({ dod: ["Tests pass.", "Docs updated."] })
+          .set({ dod: [{ text: "Tests pass." }, { text: "Docs updated." }] })
           .pipe(Effect.tap(record));
 
         // The child never marks its own lines or moves its own goal.
@@ -1112,7 +1112,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         expect(
           goalDeliveryFor(yield* restarted.readSessionGoal(child))?.block,
         ).toBe(
-          `<maia-goal revision="${spent.revision}" state="budget">\nShip the slice.\n</maia-goal>`,
+          `<maia-goal revision="${spent.revision}" version="4" state="budget">\nShip the slice.\n</maia-goal>`,
         );
         expect((yield* restarted.showSession(child)).session.state).toBe(
           "stopped",
@@ -1173,7 +1173,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         const context = yield* family;
         const { child, node } = context;
         const drive = parentDriver(context);
-        yield* drive.set({ dod: ["Tests pass."] });
+        yield* drive.set({ dod: [{ text: "Tests pass." }] });
         const before = yield* node.database.executeGoalRequest(OPERATOR, {
           method: "goal.show",
           parameters: { sessionId: child },

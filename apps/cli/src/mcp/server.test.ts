@@ -547,7 +547,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    44_032,
+    45_056,
   ],
 ];
 
