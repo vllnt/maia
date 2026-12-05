@@ -478,6 +478,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-page",
+    operations: ["project.page.history", "project.page.show"],
+    routeKinds: ["project"],
+    title:
+      "A Project's Page tab: its Home, who changed it last and its history, updated without a reload",
+    userFlow: "F5",
+  }),
+  shell({
     id: "lists-paging",
     operations: [
       "agents.list",
