@@ -94,8 +94,8 @@ export const lastLineOf = (session: SessionRow, failure?: string): string => {
     case "needs-you":
       return firstLine(questionOf(session)) || status || "Asked you a question";
     case "failed":
-      // The red pill says Failed; the line keeps the cause, when the page read one.
-      return failure ?? "";
+      // The red pill says Failed; the line keeps the cause, when the page read one, else a status line that says more.
+      return failure ?? (status === STATE_WORDS.failed ? "" : status);
     case "running":
       return status || STATE_WORDS.working;
     case "done":

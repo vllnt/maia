@@ -478,12 +478,11 @@ export const fakeCodeHost = async (
 };
 
 /**
- * Fails one Session in each `session.list` answer with `failure`, for a
- * failure the test Node does not reach on its own, such as `saturated`. The
- * record takes the `failed` state too: the Node gives a failure to a failed
- * Session alone. Every other request reaches the Node unchanged.
+ * Lays `fields` over one Session in each `session.list` answer, for a state
+ * the test Node does not hold on its own, such as a recovery. Every other
+ * request reaches the Node unchanged.
  */
-export const layFailure = (page: Page, sessionId: string, failure: Json) =>
+export const laySession = (page: Page, sessionId: string, fields: Json) =>
   page.route(OPERATIONS, async (route) => {
     const operation = operationOf(route);
     if (operation?.method !== "session.list") {
@@ -501,12 +500,18 @@ export const layFailure = (page: Page, sessionId: string, failure: Json) =>
     await answer(route, operation.messageId, {
       ...result,
       items: items.map((item: unknown) =>
-        isRecord(item) && item.id === sessionId
-          ? { ...item, failure, state: "failed" }
-          : item,
+        isRecord(item) && item.id === sessionId ? { ...item, ...fields } : item,
       ),
     });
   });
+
+/**
+ * Fails one Session with `failure`, for a failure the test Node does not
+ * reach on its own, such as `saturated`. The record takes the `failed` state
+ * too: the Node gives a failure to a failed Session alone.
+ */
+export const layFailure = (page: Page, sessionId: string, failure: Json) =>
+  laySession(page, sessionId, { failure, state: "failed" });
 
 /** One `session.command.*` request the page sent: the operation and its parameters. */
 export type SessionCommandCall = {

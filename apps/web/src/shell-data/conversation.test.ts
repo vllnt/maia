@@ -117,6 +117,20 @@ describe("turnOf", () => {
     });
   });
 
+  it("gives the Node's reason for a recovery it stopped retrying, over an older turn's words", () => {
+    const message = "Resuming stopped after 4 tries.";
+    expect(
+      turnOf(
+        entryOf({
+          recovery: { code: "recovery_exhausted", message },
+          state: "recovering",
+          status: "starting",
+        }),
+        { turnFailure: "An older turn's reason." },
+      ),
+    ).toEqual({ detail: message, kind: "failed", reason: "Recovery stopped" });
+  });
+
   it("names a model the provider refused from the failed turn's code, which the record leaves out", () => {
     const refused = entryOf({
       executor: {

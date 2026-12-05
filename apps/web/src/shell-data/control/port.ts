@@ -8,6 +8,7 @@ import {
   confirmPause,
   previewPause,
   readControl,
+  recoveryStopped,
   resumeControl,
   retryControl,
 } from "./programs";
@@ -23,9 +24,14 @@ export type SessionOf = (route: Route) =>
   | undefined
   | {
       readonly id: string;
+      readonly recovery?: unknown;
       readonly revision: string;
       readonly state: string;
     };
+
+/** Stopped for Pause and Resume: stopped, or recovering after the Node stopped retrying it. */
+const stoppedOf = (session: NonNullable<ReturnType<SessionOf>>): boolean =>
+  session.state === "stopped" || recoveryStopped(session);
 
 type Parts = {
   readonly fork: Fork;
@@ -98,8 +104,7 @@ export const controlPortOf = (parts: Parts): ControlPort => ({
   read: (route, onRead) => {
     const session = parts.sessionOf(route);
     if (session === undefined) onRead();
-    else
-      parts.fork(readControl(session.id, session.state === "stopped"), onRead);
+    else parts.fork(readControl(session.id, stoppedOf(session)), onRead);
   },
   resume: (route, onOutcome) => {
     const session = parts.sessionOf(route);
