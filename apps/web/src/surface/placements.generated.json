@@ -142,6 +142,7 @@
     "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
+    "session.search": ["shell-data/search/search.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/chat/programs.ts",

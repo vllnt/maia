@@ -47,7 +47,7 @@ import {
   joined,
   post,
   serveFixture,
-} from "./testing/session-http.js";
+} from "./testing/session-fixture-http.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,

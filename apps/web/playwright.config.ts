@@ -29,6 +29,7 @@ const TABLETS_SKIP = [
   "shell/latency.spec.ts",
   "shell/launcher.spec.ts",
   "shell/nodes.spec.ts",
+  "shell/session-search.spec.ts",
 ];
 
 /**

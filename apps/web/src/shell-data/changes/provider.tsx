@@ -41,6 +41,7 @@ import {
   useLiveRoutineCreate,
   useLiveRoutineRead,
 } from "../routines";
+import { LiveSessionSearch } from "../search";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -60,6 +61,23 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
     page.runtime.runFork(page.connection.signOut);
   },
 });
+
+/** The GitHub tab's reads, Add Project's search and the launcher's search of what Sessions say. */
+const ShellReaders = ({
+  children,
+  live,
+}: {
+  readonly children: ReactNode;
+  readonly live: boolean;
+}) => (
+  <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
+    <ProjectAddProvider
+      {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
+    >
+      <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+    </ProjectAddProvider>
+  </GithubReaderProvider>
+);
 
 /**
  * The changes over one page connection. The live shell's tree sits beside
@@ -106,20 +124,7 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        <GithubReaderProvider
-                          {...(live ? { reader: GITHUB_READER } : {})}
-                        >
-                          <ProjectAddProvider
-                            {...(live
-                              ? {
-                                  find: useLiveProjectFind,
-                                  hook: useLiveProjectAdd,
-                                }
-                              : {})}
-                          >
-                            {children}
-                          </ProjectAddProvider>
-                        </GithubReaderProvider>
+                        <ShellReaders live={live}>{children}</ShellReaders>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

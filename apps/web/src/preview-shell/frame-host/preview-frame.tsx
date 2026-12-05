@@ -381,7 +381,7 @@ const Drawers = ({ frame }: { readonly frame: Frame }) => {
 
 /** The drawers below their breakpoints, the launcher and the shortcut sheet. */
 const Overlays = ({ frame }: { readonly frame: Frame }) => {
-  const { actions, launcher, overlay, row } = frame;
+  const { actions, launcher, overlay, row, store } = frame;
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
   const handleClose = () => {
@@ -402,6 +402,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         }}
         onPick={actions.handlePick}
         open={launcher.open}
+        projectIds={store.data.projects.map(({ id }) => id)}
         recents={launcher.recents}
       />
       <ShortcutsSheet

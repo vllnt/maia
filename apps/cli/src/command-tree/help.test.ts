@@ -41,10 +41,12 @@ import { findNode, treeNodes } from "./tree.js";
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
  * (4.9375 KiB), and those pull requests carry no budget change. On
  * 2026-12-04 the `session pin` leaf takes the `session` page to 5,130
- * bytes; the budget becomes 5,184 (5.0625 KiB).
+ * bytes; the budget becomes 5,184 (5.0625 KiB). `session search`
+ * (THREAD-SEARCH) on top of it takes the page to 5,268 bytes; this review
+ * sets 5,312 (5.1875 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5184;
+const NODE_HELP_BUDGET_BYTES = 5312;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.

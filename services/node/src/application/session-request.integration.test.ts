@@ -28,7 +28,6 @@ import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
 import { seedTestAgent } from "../testing/agent.js";
 import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
 
 import {
   BOARD_OPERATOR,
@@ -41,16 +40,18 @@ import {
   workerWithTask,
 } from "./testing/board-session.js";
 import {
-  fixedCrypto,
-  joined,
+  bearer,
+  callOverHttp,
   operatorToken,
-  post,
-  type Served,
-  serveFixture,
+  seedListedSessions,
+  serve,
 } from "./testing/session-http.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
-const serve = serveFixture();
+const fixedCrypto = Crypto.make({
+  digest: (_algorithm, data) => Effect.succeed(data),
+  randomBytes: (size) => new Uint8Array(size).fill(171),
+});
 
 const contextShow = { method: "context.show", parameters: {} } as const;
 
@@ -70,12 +71,61 @@ const secretSetting = [
   },
 ];
 
+/** The HTTP status the Node answers a raw operation request with. */
+const post = (
+  origin: string,
+  headers: readonly (readonly [string, string])[],
+  payload: unknown,
+): Effect.Effect<number> =>
+  Effect.promise(() =>
+    fetch(`${origin}/api/v1/operations`, {
+      body: JSON.stringify({
+        kind: "request",
+        messageId: "request_raw",
+        payload,
+        protocolVersion: "maia.protocol/v1alpha1",
+      }),
+      headers: new Headers([
+        ["content-type", "application/json"],
+        ...headers.map(([name, value]): [string, string] => [name, value]),
+      ]),
+      method: "POST",
+    }).then((response) => response.status),
+  );
+
+type Served = Effect.Success<typeof serve>;
+
 const messageCount = (served: Served): number =>
   Number(
     served.fixture.raw
       .prepare("SELECT COUNT(*) AS count FROM session_messages")
       .get()?.count,
   );
+
+/** A running Session and its credential, as a worker would hold them. */
+const joined = (served: Served, name: string) =>
+  Effect.gen(function* () {
+    const created = yield* served.fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId: `command_http_${name}`,
+        expectedRevision: "0",
+        workspaceId: served.fixture.workspaceId,
+      },
+    });
+    if (created.method !== "session.create")
+      return yield* Effect.die("Expected Session.");
+    served.fixture.run(created.session.id);
+    const launch = yield* served.fixture.launch(created.session.id);
+    yield* Effect.addFinalizer(() => launch.end);
+    return {
+      authorization: [
+        "authorization",
+        `Maia-Session ${launch.credential.toString("base64url")}`,
+      ] as const,
+      id: created.session.id,
+    };
+  });
 
 it.effect(
   "a Session's mailbox request cannot name another sender, mailbox or Workspace",
@@ -315,7 +365,7 @@ const respond = {
     requestDigest: `sha256:${"a".repeat(64)}`,
   },
 } as const;
-const bearer = ["authorization", `Bearer ${operatorToken}`] as const;
+
 const coordinator = ["x-maia-principal", "coordinator"] as const;
 
 it.effect(
@@ -760,65 +810,6 @@ it.effect(
 );
 
 /** Fixed IDs and timestamps on real migrated SQLite; without launching a worker. */
-const seedListedSessions = (
-  fixture: Effect.Success<typeof sessionPrincipalFixture>,
-) => {
-  ["alpha", "beta", "alpha_other"].forEach((suffix) => {
-    seedSessionTestWorkspace(fixture.raw, {
-      projectId: suffix === "beta" ? "project_beta" : "project_alpha",
-      revision: 1n,
-      workspaceId: `workspace_${suffix}`,
-    });
-  });
-  (
-    [
-      ["session_beta", "workspace_beta", "idle"],
-      ["session_alpha", "workspace_alpha", "idle"],
-      ["session_beta_second", "workspace_beta", "failed"],
-      ["session_alpha_second", "workspace_alpha_other", "failed"],
-    ] as const
-  ).forEach(([id, workspaceId, state]) => {
-    fixture.raw
-      .prepare(
-        `INSERT INTO sessions(
-      session_id, workspace_id, workspace_revision, runtime, profile, state,
-      revision, created_at, updated_at
-    ) VALUES (?, ?, 1, 'pi', 'pi-rpc', ?, 1, ?, ?)`,
-      )
-      .run(
-        id,
-        workspaceId,
-        state,
-        "2026-10-03T00:00:00.000Z",
-        "2026-10-03T00:00:00.000Z",
-      );
-  });
-};
-
-const callOverHttp = (
-  origin: string,
-  headers: readonly (readonly [string, string])[],
-  call: { readonly method: string; readonly parameters: object },
-) =>
-  Effect.promise(() =>
-    fetch(`${origin}/api/v1/operations`, {
-      body: JSON.stringify({
-        kind: "request",
-        messageId: "request_list_scope",
-        payload: call,
-        protocolVersion: "maia.protocol/v1alpha1",
-      }),
-      headers: new Headers([
-        ["content-type", "application/json"],
-        ...headers.map(([name, value]): [string, string] => [name, value]),
-      ]),
-      method: "POST",
-    }).then((response) => response.json()),
-  ).pipe(
-    Effect.map(
-      (response) => localNodeResponseEnvelopeSchema.parse(response).payload,
-    ),
-  );
 
 const listOverHttp = (
   origin: string,
