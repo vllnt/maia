@@ -6,6 +6,7 @@ import {
 } from "@maiaos/protocol";
 
 import { attachmentTextReference } from "../../attachment-text/index.js";
+import { parseHandoff } from "../../session/storage/record/index.js";
 
 /**
  * Maps native transcript entries to the history the caller sees: user and
@@ -40,6 +41,9 @@ const finish = (
   const truncated = entry.text.length > MAX_HISTORY_TEXT_CHARACTERS;
   return {
     ...(entry.files === undefined ? {} : { files: entry.files }),
+    ...(entry.handoffFrom === undefined
+      ? {}
+      : { handoffFrom: entry.handoffFrom }),
     ...(entry.images === undefined || entry.images === 0
       ? {}
       : { images: Math.min(entry.images, MAX_HISTORY_MESSAGE_IMAGES) }),
@@ -201,9 +205,27 @@ const imagesOf = (parts: unknown): number =>
     : 0;
 
 /**
+ * A message's text without the context handoff it carried, and the source
+ * Session of that handoff: the source's turns stay in that Session's own
+ * history, so a fork or switch shows its first message once, not the turns
+ * before it. Turn-context blocks that led the handoff stay.
+ */
+const withoutHandoff = (text: string) => {
+  const handoff = parseHandoff(text);
+  if (handoff === undefined) return { text };
+  return {
+    handoffFrom: handoff.sourceSessionId,
+    text: [handoff.before, handoff.message]
+      .filter((part) => part !== "")
+      .join("\n\n"),
+  };
+};
+
+/**
  * A person's message: its text, as `line` reads it, the pages and drawings
  * it carried as attachments, each by the header Maia sent it under, and the
- * count of images. An attachment's text stays out of the message's own text.
+ * count of images. An attachment's text stays out of the message's own text,
+ * and a context handoff's turns out of it too.
  */
 const userEntry = (
   parts: unknown,
@@ -222,10 +244,12 @@ const userEntry = (
     .join("\n")
     .trim();
   const images = imagesOf(all);
-  const entry = textEntry("user", line(text));
+  const { handoffFrom, text: said } = withoutHandoff(line(text));
+  const entry = textEntry("user", said);
   if (entry === undefined) return undefined;
   return {
     ...entry,
+    ...(handoffFrom === undefined ? {} : { handoffFrom }),
     ...(files.length === 0 ? {} : { files }),
     ...(images === 0 ? {} : { images }),
   };

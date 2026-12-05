@@ -32,7 +32,10 @@ import {
   steerUnsupported,
   testRegistration,
 } from "../../testing/executor-registry.js";
-import { sessionStartRequestDigest } from "../storage/record/index.js";
+import {
+  parseHandoff,
+  sessionStartRequestDigest,
+} from "../storage/record/index.js";
 import { turnSendRequestDigest } from "../turn/storage/index.js";
 
 import { executeSessionRequest } from "./requests.js";
@@ -211,7 +214,7 @@ const fixture = Effect.gen(function* () {
     yield* completedTurn(database, sessionId, "ask three"),
   ];
   const { session } = yield* database.showSession(sessionId);
-  return { services, session, turns };
+  return { connectionId, services, session, turns };
 });
 
 type Fixture = Effect.Success<typeof fixture>;
@@ -357,10 +360,9 @@ it.effect(
       expect(yield* sessionCount(context)).toBe(2);
       expect(yield* database.showSession(context.session.id)).toEqual(before);
       expect(
-        first.startsWith(
-          `Context handoff from Session ${context.session.id}. Its earlier turns follow, oldest first, then the message to answer.`,
-        ),
+        first.startsWith(`Context handoff from Session ${context.session.id}.`),
       ).toBe(true);
+      expect(parseHandoff(first)?.sourceSessionId).toBe(context.session.id);
       expect(first).toContain("User:\nask one");
       expect(first).toContain("Answer to ask two");
       expect(first).not.toContain("ask three");
@@ -389,6 +391,92 @@ it.effect(
       expect(command).toBe("/compact");
       expect(message).toContain("Answer to ask three");
       expect(message.endsWith("User:\ngo on")).toBe(true);
+    }),
+);
+
+/** Switches a Session to a second account of its executor and returns the idle successor. */
+const switched = Effect.fn("switched")(function* (
+  { services }: Fixture,
+  sessionId: string,
+) {
+  const created = yield* services.database.executeConnectionRequest(actorId, {
+    method: "connection.create",
+    parameters: {
+      commandId: "command_account_b",
+      configRootKind: "maia-managed",
+      executor: EXECUTOR_IDS.codex,
+      maxConcurrentSessions: 4,
+      name: "team-b",
+    },
+  });
+  if (!("connection" in created))
+    return yield* Effect.die("A connection was expected.");
+  const { connectionId } = created.connection;
+  yield* grantConnectionToProject(services.database, {
+    actorId,
+    connectionId,
+    projectId,
+  });
+  const minted = yield* executeSessionRequest(services, {
+    method: "session.switch.preview",
+    parameters: {
+      commandId: "command_switch",
+      sessionId,
+      target: { connectionId },
+    },
+  });
+  if (minted.method !== "session.switch.preview")
+    return yield* Effect.die("A switch preview was expected.");
+  const result = yield* executeSessionRequest(services, {
+    method: "session.switch.confirm",
+    parameters: {
+      commandId: minted.commandId,
+      expectedRevision: minted.expectedRevision,
+      inputDigest: minted.inputDigest,
+      proof: minted.proof,
+      sessionId: minted.sessionId,
+      target: minted.target,
+      validUntil: minted.validUntil,
+    },
+  });
+  if (result.method !== "session.switch.confirm")
+    return yield* Effect.die("A switch result was expected.");
+  return result.session;
+});
+
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+it.effect(
+  "hands a fork of a switched Session each earlier turn once, under one header, then the message",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const successor = yield* switched(context, context.session.id);
+      yield* startedSession(database, successor, "switch");
+      yield* completedTurn(database, successor.id, "ask four");
+      const { session } = yield* database.showSession(successor.id);
+      const forked = yield* confirmed(
+        { ...context, session },
+        confirmation(yield* preview({ ...context, session })),
+      );
+      yield* startedSession(database, forked.session, "fork");
+
+      const first = yield* sentText(database, forked.session.id, "ask five");
+
+      expect(count(first, "Context handoff from Session")).toBe(1);
+      ["ask one", "ask two", "ask three", "ask four"].forEach((asked) => {
+        expect(count(first, `User:\n${asked}\n`)).toBe(1);
+        expect(count(first, `Answer to ${asked}`)).toBe(1);
+      });
+      expect(first.indexOf("ask three")).toBeLessThan(
+        first.indexOf("ask four"),
+      );
+      expect(parseHandoff(first)).toMatchObject({
+        message: "ask five",
+        sourceSessionId: successor.id,
+        truncated: false,
+      });
     }),
 );
 

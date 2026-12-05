@@ -4,6 +4,7 @@ import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { attachmentText } from "../../attachment-text/index.js";
+import { forkHandoff } from "../../session/storage/record/index.js";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 
@@ -164,6 +165,37 @@ describe("native history mapping", () => {
         }),
       ).toEqual({ index: 0, role: "user", text: value, truncated: false });
     });
+  });
+
+  it("shows a context handoff's message alone and names its source, for Claude and Codex", () => {
+    const turns = Array.from({ length: 40 }, (_, index) => ({
+      inputText: `ask ${String(index)}`,
+      responseText: "answer ".repeat(40),
+    }));
+    const sent = [
+      '<maia-goal revision="1" version="1">\nShip\n</maia-goal>',
+      forkHandoff("session_source", turns, "what next"),
+    ].join("\n\n");
+    const expected = {
+      handoffFrom: "session_source",
+      index: 0,
+      role: "user",
+      text: '<maia-goal revision="1" version="1">\nShip\n</maia-goal>\n\nwhat next',
+      truncated: false,
+    };
+
+    expect(
+      claudeHistoryMessage(0, {
+        message: { content: sent, role: "user" },
+        type: "user",
+      }),
+    ).toEqual(expected);
+    expect(
+      codexHistoryMessage(0, {
+        content: [{ text: sent, type: "text" }],
+        type: "userMessage",
+      }),
+    ).toEqual(expected);
   });
 
   it("counts images up to the bound the history schema sets", () => {

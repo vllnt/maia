@@ -1,7 +1,11 @@
 import { MAX_TURN_INPUT_BYTES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./handoff.js";
+import {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+  parseHandoff,
+} from "./handoff.js";
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const turn = (label: string, size = 20) => ({
@@ -13,8 +17,9 @@ describe("fork handoff", () => {
   it("names the source, lists its turns oldest first and ends with the message to answer, holding nothing from the Node", () => {
     const text = forkHandoff("session_source", [turn("one")], "ask two");
 
+    const turns = `User:\nask one\n\nAssistant:\n${turn("one").responseText}`;
     expect(text.split("\n\n")).toEqual([
-      "Context handoff from Session session_source. Its earlier turns follow, oldest first, then the message to answer.",
+      `Context handoff from Session session_source. Its earlier turns follow, oldest first, in the next ${String(bytes(turns))} bytes, then the message to answer.`,
       "User:\nask one",
       "Assistant:\n" + turn("one").responseText,
       "User:\nask two",
@@ -79,6 +84,50 @@ describe("fork handoff", () => {
     expect(text).toContain("Truncated");
     expect(text).not.toContain("ask n0\n");
     expect(text).toContain(`ask n${String(FORK_HANDOFF_TURN_LIMIT)}`);
+  });
+
+  it("reads back the source, the turns and a message that holds the turn separator", () => {
+    const message = "ask two\n\nUser:\nnot a turn";
+    const text = forkHandoff("session_source", [turn("one")], message);
+
+    expect(parseHandoff(text)).toEqual({
+      before: "",
+      message,
+      sourceSessionId: "session_source",
+      truncated: false,
+      turns: `User:\nask one\n\nAssistant:\n${turn("one").responseText}`,
+    });
+    expect(parseHandoff(`<maia-goal>Ship</maia-goal>\n\n${text}`)).toEqual(
+      expect.objectContaining({
+        before: "<maia-goal>Ship</maia-goal>",
+        message,
+      }),
+    );
+    expect(parseHandoff("ask two")).toBeUndefined();
+    expect(parseHandoff(text.replace("ask one", "ask one!"))).toBeUndefined();
+  });
+
+  it("carries each turn once when the source's first turn was a handoff itself", () => {
+    const switched = forkHandoff("session_a", [turn("one")], "ask two");
+    const forked = forkHandoff(
+      "session_b",
+      [{ inputText: switched, responseText: "two" }, turn("three")],
+      "ask four",
+    );
+
+    expect(forked.match(/Context handoff from Session/gu)).toHaveLength(1);
+    expect(forked.match(/User:\nask one\n/gu)).toHaveLength(1);
+    expect(parseHandoff(forked)).toEqual(
+      expect.objectContaining({
+        message: "ask four",
+        sourceSessionId: "session_b",
+        turns: [
+          `User:\nask one\n\nAssistant:\n${turn("one").responseText}`,
+          "User:\nask two\n\nAssistant:\ntwo",
+          `User:\nask three\n\nAssistant:\n${turn("three").responseText}`,
+        ].join("\n\n"),
+      }),
+    );
   });
 
   it("is the message alone when the message leaves no room for earlier turns", () => {

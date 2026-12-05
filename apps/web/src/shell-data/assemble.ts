@@ -243,11 +243,13 @@ const perSession = (
   const entries = allEntries(live);
   const { pickers, turns } = sessionStates(entries, transcripts, live.results);
   const { queues, reads } = transcriptStates(transcripts);
+  const sourceTitle = (sessionId: string) =>
+    entries.find(({ session }) => session.id === sessionId)?.session.title;
   const conversations: ById<readonly ConversationMessage[]> =
     Object.fromEntries(
       transcripts.map(({ messages, sessionId }) => [
         sessionId,
-        conversationOf(messages, childrenOf(entries, sessionId)),
+        conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
       ]),
     );
   live.projects.forEach(({ id }) => {
