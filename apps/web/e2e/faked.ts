@@ -544,8 +544,8 @@ const refusal = (
  * Answers every `session.command.list`, `.preview` and `.confirm` with what
  * `answerOf` returns for it: the test Node's stand-in executor reports no
  * harness version, so it declares no command to list. The result names the
- * operation, as the Node's does. Any other request, such as a Project's own
- * command sent as `turn.send`, reaches the Node unchanged. `answerOf` runs
+ * operation, as the Node's does. Any other request reaches the Node
+ * unchanged. `answerOf` runs
  * at each call, so a test can change what the next one returns.
  */
 export const fakeSessionCommands = async (

@@ -15,7 +15,6 @@ import {
   expectNoSeriousViolations,
   expectQuiet,
   openIn,
-  ownWords,
   projectUrl,
   seededOf,
   shotOf,
@@ -26,8 +25,8 @@ import {
  * A Session's executor commands in the chat's composer, over a faked Node:
  * the test Node's stand-in executor reports no harness version, so it
  * declares no command. The fake lays Claude Code's list, previews and
- * confirmations over `session.command.*`; every other request, such as a
- * Project's own command sent as a message, reaches the Node.
+ * confirmations over `session.command.*`; every other request reaches the
+ * Node.
  */
 
 const AT = "2026-12-05T08:00:00.000Z";
@@ -44,7 +43,7 @@ const LIST = {
       reason: "login",
     },
     { class: "refused", name: "permissions", reason: "permissions" },
-    { class: "custom", description: "Deploy the docs", name: "deploy-docs" },
+    { class: "read-only", name: "deploy-docs" },
   ],
   executor: "claude-code",
   harnessVersion: "2.1.302",
@@ -57,6 +56,8 @@ type Json = Record<string, unknown>;
 type Node = {
   /** How long a preview's offer holds, in milliseconds. */
   offerFor: number;
+  /** How long the Node takes to answer a preview, in milliseconds. */
+  previewAfter?: number;
   /** The Node refuses the next preview with this code and message. */
   refusePreview?: { readonly code: string; readonly message: string };
 };
@@ -66,8 +67,11 @@ const lineOf = (parameters: Json) =>
     ? `/${String(parameters.command)}`
     : `/${String(parameters.command)} ${String(parameters.arguments)}`;
 
+/** The commands that read: a repository's own command is one of them. */
+const READS = new Set(["deploy-docs", "review"]);
+
 const classOf = (parameters: Json) =>
-  parameters.command === "review" ? "read-only" : "mutating";
+  READS.has(String(parameters.command)) ? "read-only" : "mutating";
 
 const confirmed = (parameters: Json): Json => ({
   class: classOf(parameters),
@@ -100,12 +104,16 @@ const confirmed = (parameters: Json): Json => ({
 
 const answerOf =
   (node: Node) =>
-  ({ method, parameters }: SessionCommandCall): SessionCommandAnswer => {
+  async ({
+    method,
+    parameters,
+  }: SessionCommandCall): Promise<SessionCommandAnswer> => {
     if (method === "session.command.list")
       return { result: { ...LIST, sessionId: parameters.sessionId } };
     if (method === "session.command.confirm")
       return { result: confirmed(parameters) };
     if (node.refusePreview !== undefined) return { error: node.refusePreview };
+    await new Promise((resolve) => setTimeout(resolve, node.previewAfter ?? 0));
     return {
       result: {
         ...parameters,
@@ -221,6 +229,7 @@ test.describe(
       await run.press("Escape");
       await expect(bar).toHaveCount(0);
       await expect(composer(page)).toHaveValue(line);
+      await expect(composer(page)).toBeFocused();
 
       await composer(page).press("Enter");
       await commandBar(page, line)
@@ -230,6 +239,7 @@ test.describe(
         page.getByRole("status").filter({ hasText: "sent" }),
       ).toContainText(`${line} sent. It runs as the next turn.`);
       await expect(composer(page)).toHaveValue("");
+      await expect(composer(page)).toBeFocused();
       const previews = fake
         .calls()
         .filter(({ method }) => method === "session.command.preview");
@@ -269,16 +279,55 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("a Project's own command goes as a message", async ({ page }) => {
+    test("a repository's own command runs like one that reads, never as a message", async ({
+      page,
+    }) => {
       const watched = watchPage(page);
       const turns = sentTurns(page);
-      const fake = await openSession(page, "work", { offerFor: 30_000 });
-      const line = `/deploy-docs ${ownWords("now")}`;
-      await composer(page).fill(line);
-      await page.getByRole("button", { name: "Send message" }).click();
-      await expect.poll(() => turns).toEqual([line]);
-      await expect(composer(page)).toHaveValue("", { timeout: 30_000 });
-      expect(methodsOf(fake.calls())).toEqual([]);
+      const fake = await openSession(page, "main", { offerFor: 30_000 });
+      await composer(page).fill("/deploy-docs now");
+      await composer(page).press("Enter");
+      await expect(
+        page.getByRole("status").filter({ hasText: "/deploy-docs now sent." }),
+      ).toBeVisible();
+      await expect(composer(page)).toHaveValue("");
+      expect(methodsOf(fake.calls())).toEqual([
+        "session.command.preview",
+        "session.command.confirm",
+      ]);
+      expect(turns).toEqual([]);
+      expectQuiet(watched);
+    });
+
+    test("a second press while a command is on its way sends nothing", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const node: Node = { offerFor: 30_000, previewAfter: 800 };
+      const fake = await openSession(page, "main", node);
+      await composer(page).fill("/review the tests");
+      await composer(page).press("Enter");
+      await expect(
+        page.getByRole("button", { name: "Send message" }),
+      ).toBeDisabled();
+      await composer(page).press("Enter");
+      await expect(
+        page.getByRole("status").filter({ hasText: "/review the tests sent." }),
+      ).toBeVisible();
+      const compact = page.getByRole("button", { name: "Compact context" });
+      await compact.dblclick();
+      await expect(compact).toBeDisabled();
+      await expect(
+        commandBar(page, "/compact").getByRole("button", {
+          exact: true,
+          name: "Run",
+        }),
+      ).toBeVisible();
+      expect(methodsOf(fake.calls())).toEqual([
+        "session.command.preview",
+        "session.command.confirm",
+        "session.command.preview",
+      ]);
       expectQuiet(watched);
     });
 
