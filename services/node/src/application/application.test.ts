@@ -27,7 +27,10 @@ import {
 } from "../testing/database.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
-import { executeSessionPrincipalRequest } from "./session-request.js";
+import {
+  executeSessionPrincipalRequest,
+  type SessionPrincipalServices,
+} from "./session-request.js";
 import {
   driver,
   launched,
@@ -982,6 +985,87 @@ describe("a Session principal's Project list", () => {
           ["session_sibling", undefined, undefined],
         ]);
       }),
+  );
+});
+
+const ROUTINE_ID = `routine_${"a".repeat(32)}`;
+const ROUTINE_PRINCIPAL = {
+  credentialId: "credential_01",
+  depth: 0,
+  expiresAt: "2026-11-23T10:00:00.000Z",
+  issuedAt: "2026-11-23T09:00:00.000Z",
+  projectId: "project_01",
+  role: "worker" as const,
+  sessionId: "session_mine",
+  workspaceId: "workspace_01",
+};
+const routineServices = (
+  readRoutines: SessionPrincipalServices["readRoutines"],
+): SessionPrincipalServices => ({
+  approvals: {} as never,
+  board: {} as never,
+  capsAdmitChild: unused,
+  createChild: unused,
+  driveChild: unused,
+  goals: {} as never,
+  mailbox: {} as never,
+  readLineage: unused,
+  readRoutines,
+  readSubtree: unused,
+  searchProjectKnowledge: unused,
+  secretRecords: {} as never,
+  sessions: {} as never,
+  showProjectGuard: unused,
+  showSession: unused,
+  showTurn: unused,
+  steerGoal: unused,
+});
+
+describe("a Session principal's routine reads", () => {
+  it.effect("refuse a Session with no Project before any read", () =>
+    Effect.gen(function* () {
+      const refusal = yield* Effect.flip(
+        executeSessionPrincipalRequest(
+          routineServices(unused),
+          { ...ROUTINE_PRINCIPAL, projectId: "" },
+          { method: "routine.list", parameters: { limit: 10 } },
+        ),
+      );
+      expect(refusal).toMatchObject({
+        code: "role_denied",
+        message: expect.stringContaining("has no resolved Project scope."),
+      });
+    }),
+  );
+
+  it.effect("read the runs of the routine the Session proved its own", () =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      yield* executeSessionPrincipalRequest(
+        routineServices((_actorId, request) => {
+          asked.push(request);
+          return request.method === "routine.show"
+            ? Effect.succeed({
+                fires: [],
+                method: "routine.show",
+                routine: { template: { projectId: "project_01" } },
+              } as never)
+            : Effect.succeed({ items: [], method: "routine.runs" } as never);
+        }),
+        ROUTINE_PRINCIPAL,
+        {
+          method: "routine.runs",
+          parameters: { limit: 5, routineId: ROUTINE_ID },
+        },
+      );
+      expect(asked).toEqual([
+        { method: "routine.show", parameters: { routineId: ROUTINE_ID } },
+        {
+          method: "routine.runs",
+          parameters: { limit: 5, routineId: ROUTINE_ID },
+        },
+      ]);
+    }),
   );
 });
 

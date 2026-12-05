@@ -700,6 +700,20 @@ const showOwnRoutine = (
       ),
     );
 
+/** The routine list of the Session's own Project, never another's. */
+const listOwnRoutines = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<RoutineReadRequest, { readonly method: "routine.list" }>,
+) =>
+  request.parameters.projectId === undefined ||
+  request.parameters.projectId === principal.projectId
+    ? services.readRoutines(sessionActorId(principal), {
+        ...request,
+        parameters: { ...request.parameters, projectId: principal.projectId },
+      })
+    : roleDenied(principal, OWN_ROUTINES);
+
 /**
  * A Session reads its own Project's routines as a person does: the list
  * holds that Project's alone, and it shows one routine, or lists its runs,
@@ -711,14 +725,10 @@ const readOwnRoutines = (
   request: RoutineReadRequest,
 ) => {
   const { projectId } = principal;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
   if (request.method === "routine.list")
-    return request.parameters.projectId === undefined ||
-      request.parameters.projectId === projectId
-      ? services.readRoutines(sessionActorId(principal), {
-          ...request,
-          parameters: { ...request.parameters, projectId },
-        })
-      : roleDenied(principal, OWN_ROUTINES);
+    return listOwnRoutines(services, principal, request);
   const { routineId } = request.parameters;
   if (routineId === undefined)
     return roleDenied(
