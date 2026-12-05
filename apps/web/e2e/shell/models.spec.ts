@@ -160,5 +160,24 @@ test.describe(
       );
       expect(await recordedModel(sessionId)).toBe("unserved-model-1");
     });
+
+    test("on a phone the sheet fits the screen, so Done is in view and closes it", async ({
+      page,
+    }) => {
+      test.skip(!isMobile(page), "A wide screen shows the picker as a menu.");
+      // 390 px wide and short, as a phone with its browser bars showing:
+      // the sheet's choices run longer than the space under its top.
+      await page.setViewportSize({ height: 600, width: 390 });
+      await openIn(page, await projectUrl("web", "/s/new"));
+      await pickerOf(page).click();
+      const title = choicesOf(page).getByRole("heading", {
+        name: "What this Session runs on",
+      });
+      const done = choicesOf(page).getByRole("button", { name: "Done" });
+      await expect(title).toBeInViewport({ ratio: 1 });
+      await expect(done).toBeInViewport({ ratio: 1 });
+      await done.click();
+      await expect(choicesOf(page)).toBeHidden();
+    });
   },
 );

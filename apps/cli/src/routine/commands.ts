@@ -57,6 +57,7 @@ import {
   ROUTINE_MOVE_OPTIONS,
   ROUTINE_TRANSITION_OPTIONS,
   ROUTINE_UPDATE_OPTIONS,
+  routineInputInvalid,
 } from "./input.js";
 import {
   formatRoutineList,
@@ -445,6 +446,7 @@ export const runRoutineCreate = (
         confirm: bound.dependencies.confirmRoutineCreate,
         confirmSchema: routineCreateConfirmParametersSchema,
         context: bound,
+        invalidInput: routineInputInvalid,
         label: "routine input",
         preview: bound.dependencies.previewRoutineCreate,
         previewOnly: ["nextFires", "precheckDigest", "routineId"],

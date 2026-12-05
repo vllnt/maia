@@ -31,7 +31,11 @@ Create a routine with `maia routine create --input-stdin`, which reads one JSON 
 }
 ```
 
-A once or interval routine takes the same document with its own `schedule`:
+A cron, once or interval routine takes the same document with its own `schedule`. A cron schedule names its `expression` and its `timezone`, here 07:30 Paris time from Monday to Friday:
+
+```json
+{ "expression": "30 7 * * 1-5", "timezone": "Europe/Paris" }
+```
 
 ```json
 { "at": "2026-12-05T09:00:00.000Z" }
@@ -39,6 +43,12 @@ A once or interval routine takes the same document with its own `schedule`:
 
 ```json
 { "everyMinutes": 90, "startsAt": "2026-12-01T06:00:00.000Z" }
+```
+
+The CLI refuses a document that does not match before any Node sees it, with exit code 64. The message names up to three wrong fields and what is wrong with each, never a value. It checks a wrong schedule against the kind its keys point at (`event`, `at`, `everyMinutes` or `startsAt`, else cron), and the message then lists the four schedule shapes:
+
+```text
+maia: The routine input is invalid: schedule cron UnexpectedKey; schedule timeZone UnexpectedKey; schedule expression MissingKey; a schedule is one of {"expression": "30 7 * * 1-5", "timezone": "Europe/Paris"} (cron), …
 ```
 
 `routine list` and `routine show` print a schedule as `*/15 * * * * UTC`, `once at 2026-12-05T09:00:00.000Z`, `every 90 min from 2026-12-01T06:00:00.000Z` or `on event session.stopped`. The preview lists the next fires of a cron or interval schedule, up to three, and the one fire of a once schedule. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`, and so is that of a once routine that has fired.
