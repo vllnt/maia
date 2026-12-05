@@ -104,6 +104,54 @@ The pure functions of `src/new-session/form.ts` decide all of it:
 new run or a retry), `runningStep` (the step of an outcome) and `failureOf`
 (the failed step, the Node's words and the Session that exists).
 
+## Session commands
+
+In a Session's chat, a line that starts with `/` opens the command menu:
+Maia's own commands, then the commands the Session's executor declares
+(`session.command.list`) under its name, "Claude Code" or "Codex CLI". An
+executor command named like one of Maia's in reach stays out of the menu,
+so `/goal` is Maia's where Maia can add a goal and the executor's elsewhere,
+as Send runs it. `src/shell-data/session-commands` reads each shown Session's list
+every 30 seconds while the page shows, when it shows again and after a
+confirmed command, and keeps the last good list when a read fails or the
+set of Sessions changes. A Session the Node has no command for
+(`command_not_implemented`, `unsupported_method`), or whose list the
+person may not read, lists none, so Send never waits on a list that does
+not come. Any other failed read lists nothing yet and reads again after 3
+seconds; meanwhile a `/word` line waits with "Couldn't check this
+Session's commands. Trying again…". A repository's own command is listed
+as read-only.
+
+- **Runnable.** A typed or picked command goes to `session.command.preview`
+  at the Session's revision, never as a message, since the Node refuses a
+  `turn.send` whose first word is a declared command. A mutating one asks
+  over the composer, in the page: what it does, Run (focused) and Cancel
+  (or Esc). One that reads runs at once with a status line. The class the
+  preview names wins over the list's. Run sends `session.command.confirm`
+  under the preview's command ID, once (the fork flow's latch), and an
+  offer past its end, or a conflict on confirm, sends nothing and offers Ask
+  again. A confirm the Node never answered says the command may have run and
+  offers Try again, under the same command ID. The Node reconciles it: a
+  turn that command ID already queued answers with its receipt as a
+  duplicate, even past the offer's end, so the command runs at most once
+  (a repository's own command reconciles only while the offer holds). A
+  conflict on Try again keeps "may have run", never "expired". The draft empties when the
+  Node took the command, if it still holds the line it held at Send. Run, Cancel and Esc hand the focus back to the field. Desktop
+  shows its native confirmation for `session.command.confirm` too.
+- **Held.** A refused command's row is `aria-disabled` and says what to do in
+  the app instead; Send waits. So does text after a command that runs alone,
+  a command on its way (the Compact context button waits too), a command
+  line and the executor's rows while another Session's command is on its
+  way or while this Session's last command may have run, and a `/word` line
+  before the Session's first answer ("Checking this Session's commands…").
+  Mod+Enter's background start waits the same way.
+
+The header's Compact context button shows while the executor runs
+`/compact`, and asks the same way. In the transcript, a person's message that
+starts with a declared command the Session runs shows the command as a mono
+chip, then the rest of its text. The words a person reads never name an
+operation ID (`src/shell-data/session-commands/map.ts`).
+
 ## Updates
 
 `/updates` opens from the sidebar's Node row. For each Node the updater

@@ -30,6 +30,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
+  findPersistedTurnSend,
   queueTurnRequest,
   type TurnRequestServices,
 } from "../turn/application/index.js";
@@ -364,24 +365,29 @@ const sendCommand = Effect.fn("SessionCommand.send")(function* (
   };
 });
 
+/** Whether this Node sealed the confirmation's proof for its digest and end. */
+const sealedHere = (
+  services: SessionCommandServices,
+  {
+    inputDigest,
+    proof,
+    validUntil,
+  }: CommandParameters<"session.command.confirm">,
+): boolean =>
+  services.database.previewProofs.matches(
+    proofBinding(inputDigest, validUntil),
+    proof,
+  );
+
 /** The confirmation matches the preview this Node sealed for `digest`, and has not expired. */
 const checkConfirmation = Effect.fn("SessionCommand.checkConfirmation")(
   function* (
     services: SessionCommandServices,
-    {
-      inputDigest,
-      proof,
-      validUntil,
-    }: CommandParameters<"session.command.confirm">,
+    parameters: CommandParameters<"session.command.confirm">,
     digest: string,
   ) {
-    if (
-      inputDigest !== digest ||
-      !services.database.previewProofs.matches(
-        proofBinding(inputDigest, validUntil),
-        proof,
-      )
-    )
+    const { inputDigest, validUntil } = parameters;
+    if (inputDigest !== digest || !sealedHere(services, parameters))
       return yield* conflict(
         "The command confirmation no longer matches its preview.",
       );
@@ -392,11 +398,93 @@ const checkConfirmation = Effect.fn("SessionCommand.checkConfirmation")(
   },
 );
 
-/** A person confirms the preview this Node sealed, unexpired, for a command the executor still declares runnable. */
+const RUNNABLE_CLASSES = ["mutating", "read-only"] as const;
+
+/** The turn queued under the confirmation's command ID for its command line; none before, or for other input. */
+const recordedTurn = (services: SessionCommandServices, bound: Bound) =>
+  findPersistedTurnSend(
+    services.database,
+    {
+      method: "turn.send",
+      parameters: {
+        commandId: bound.commandId,
+        expectedRevision: bound.expectedRevision,
+        input: {
+          text: confirmedCommandText(bound.command, bound.arguments),
+          type: "text",
+        },
+        sessionId: bound.sessionId,
+      },
+    },
+    LOCAL_USER_ACTOR_ID,
+  ).pipe(
+    Effect.map(Option.fromNullishOr),
+    Effect.catchIf(
+      ({ code }) => code === "storage_conflict",
+      () => Effect.succeedNone,
+    ),
+  );
+
+/** The class whose digest the confirmation repeats at the Session's executor; none when it repeats no preview of this command line. */
+const classConfirmed = Effect.fn("SessionCommand.classConfirmed")(function* (
+  services: SessionCommandServices,
+  parameters: CommandParameters<"session.command.confirm">,
+) {
+  const bound = boundOf(parameters);
+  const { listed } = yield* declaredFor(services, bound.sessionId);
+  return RUNNABLE_CLASSES.find(
+    (kind) =>
+      commandDigest(bound, {
+        class: kind,
+        executor: listed.executor,
+        repository: false,
+      }) === parameters.inputDigest,
+  );
+});
+
+/**
+ * The turn an earlier answer of this confirmation queued, for a retry whose
+ * answer never came: under the same command ID, with the proof this Node
+ * sealed and the digest of one class of the command, it comes back as a
+ * duplicate, even past the offer's end or after the executor's list
+ * changed, so the command never runs twice. A repository command's turn
+ * holds its prompt, not its line, so it reconciles in `queueCommand` while
+ * the offer holds.
+ */
+const confirmedEarlier = Effect.fn("SessionCommand.confirmedEarlier")(
+  function* (
+    services: SessionCommandServices,
+    parameters: CommandParameters<"session.command.confirm">,
+  ): Effect.fn.Return<
+    SessionCommandConfirmResult | undefined,
+    NodeRuntimeError
+  > {
+    const recorded = yield* recordedTurn(services, boundOf(parameters));
+    if (Option.isNone(recorded) || !sealedHere(services, parameters)) return;
+    const found = yield* classConfirmed(services, parameters);
+    if (found === undefined) return;
+    const { receipt, turn } = recorded.value;
+    return {
+      class: found,
+      delivery: "duplicate",
+      method: "session.command.confirm",
+      receipt,
+      turn,
+    };
+  },
+);
+
+/**
+ * A person confirms the preview this Node sealed, unexpired, for a command
+ * the executor still declares runnable. A retry of a confirmation whose
+ * turn landed gets that turn's receipt first (`confirmedEarlier`).
+ */
 const confirmCommand = Effect.fn("SessionCommand.confirm")(function* (
   services: SessionCommandServices,
   parameters: CommandParameters<"session.command.confirm">,
 ): Effect.fn.Return<SessionCommandConfirmResult, NodeRuntimeError> {
+  const earlier = yield* confirmedEarlier(services, parameters);
+  if (earlier !== undefined) return earlier;
   const bound = boundOf(parameters);
   const resolved = yield* runnable(services, bound);
   yield* checkConfirmation(
