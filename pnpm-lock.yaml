@@ -568,6 +568,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.0
+      playwright-core:
+        specifier: 1.62.1
+        version: 1.62.1
       skills:
         specifier: 1.7.0
         version: 1.7.0

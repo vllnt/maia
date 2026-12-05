@@ -872,6 +872,40 @@ void test("a Session command sends with its turn's receipt, or returns a preview
   );
 });
 
+void test("a browser action returns the receipt it is bound to, and a foreign one fails closed", async () => {
+  const action = {
+    action: "click",
+    commandId: "command_click",
+    ref: "e4",
+    sessionId: "session_01",
+  } as const;
+  const acted = {
+    action: "click",
+    commandId: action.commandId,
+    delivery: "new",
+    method: "browser.act",
+    page: { title: "Example", url: "https://example.com/" },
+    receipt: {
+      ...renamed.receipt,
+      commandId: action.commandId,
+      method: "browser.act",
+      target: { id: "session_01", type: "browser" },
+    },
+    ref: "e4",
+    sessionId: "session_01",
+  } as const;
+  const call = (result: unknown) =>
+    clientFor(result).call("browser.act", action, options);
+  assert.deepEqual(await call(acted), acted);
+  await assert.rejects(
+    call({
+      ...acted,
+      receipt: { ...acted.receipt, commandId: "command_other" },
+    }),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the call-bound operations are the descriptors that bind the typed call", () => {
   const complete: [
     Exclude<LocalNodeCallMethod, (typeof LOCAL_NODE_CALL_ENTRIES)[number][0]>,
@@ -920,6 +954,12 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.command.preview",
     "session.command.confirm",
     "session.tools.show",
+    "browser.open",
+    "browser.navigate",
+    "browser.snapshot",
+    "browser.act",
+    "browser.screenshot",
+    "browser.close",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

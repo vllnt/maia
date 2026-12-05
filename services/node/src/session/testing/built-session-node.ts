@@ -374,7 +374,9 @@ let testExecutableBuild:
 
 /**
  * The agent package stays external to the test executables, so the bundler
- * inlines each export they load from the built package. The CLI reads
+ * inlines each export they load from the built package. `playwright-core`
+ * stays external as in the Node's own bundle: the browser host imports it
+ * on a Session's first browser open. The CLI reads
  * config.toml through the config export before a Node-backed command.
  */
 const AGENT_EXPORT_ALIASES = {
@@ -398,7 +400,7 @@ const buildTestExecutable = async (
     bundle: true,
     ...(define === undefined ? {} : { define }),
     entryPoints: [entryPoint],
-    external: ["@maiaos/agent"],
+    external: ["@maiaos/agent", "playwright-core"],
     format: "esm",
     logLevel: "silent",
     outfile,

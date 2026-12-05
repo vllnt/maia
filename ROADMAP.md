@@ -163,7 +163,8 @@ No Desktop, mobile or other UI slice is in this goal; H6, U1 and D8 are split in
   both proofs per item, or an owner-accepted exemption recorded on the tracking issue (100% of Phase 1 items; an item with one proof and no exemption blocks the exit): an A proof from test Nodes (two local Nodes plus the Linux runner) and a B proof from a separate private
   verification on real Nodes, reported as a generic summary. The exit also needs green PR CI on that commit, every Phase 0 and Phase 1 row current in this file and in `.mission/DOD.md`, and a generic multi-Node soak summary with 0 release-blocking gaps; 0 Phase 0 or Phase 1 items stay open, and any open item or release-blocking gap refuses the exit.
 
-Later in this goal, not in Phase 1: computer-use and browser tools (X3, D-X3), rewind to a
+Later in this goal, not in Phase 1: computer-use tools (X3, D-X3; the Session browser is
+BROWSER-1), rewind to a
 checkpoint (RW), edit and reorder queued messages (QED). Phase 2 opens after the Phase 1 exit; its exit needs every opened Phase 2 item ticked at one recorded commit, with a new DX-IMPROVE, a green DX-GATE and DX-SHIP (0 dropped Sessions per canary); any open opened item refuses it.
 
 ## DX: ship velocity (standing, every phase)
@@ -808,6 +809,18 @@ an always-on agent computer. It is not in Goal v2; it follows A2, A6 and B5.
 
 KPIs for the milestone exit: 0 work lost across an idle-stop and wake; 3 of 3 wake kinds resume the
 same Session id; resume within 10 s.
+
+## BROWSER-1: Node-owned Session browser
+
+Bar: an agent in a Maia Session drives a real browser the Node owns, through
+the same receipted operations a person uses from the CLI (D-354). Out of
+scope here: a live view or take-over in the app, a headed browser and remote
+or sandbox browsers.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| BROWSER-1 | `browser.open`, `browser.navigate`, `browser.snapshot`, `browser.act`, `browser.screenshot` and `browser.close`: one headless Chromium per Node (Playwright, `playwright-core` 1.62.1), one context per Session, each change receipted on the `browser` aggregate. Every request passes the Node's network gate, which refuses loopback and private addresses (redirects too) unless the Project guard's `browserNetwork` is `private`. Worker and orchestrator Sessions load the `browser_*` tools as the `browser` tool group; `maia session browser` drives the same operations | Contract tests in `pnpm --filter @maiaos/protocol test`; real headless Chromium tests in `pnpm --filter @maiaos/node test` (`src/browser`: navigate, snapshot, act, screenshot against a local page; limit, idle timeout, memory cap and private refusal, each shown failing with its guard removed); the built worker MCP lists the six tools in `session-request.integration.test.ts`; CLI tests in `pnpm --filter @maiaos/cli test` | 6 of 6 operations on every surface; 0 loopback or private requests from a `public` browser; at most 4 contexts per Node | no Chromium answers `browser_not_installed`; a full Node `browser_limit_reached`; a refused address `browser_navigation_blocked`; memory over 2 GiB or unmeasurable closes the browser | — | consequential | runtime | Review |
 
 ## PRV-1: Additional agent CLI executors
 

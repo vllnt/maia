@@ -196,6 +196,10 @@ every other rule still applies to it.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.
+- **Session browser network gate** (`services/node/src/browser/proxy.ts`):
+  the browser's loopback forward proxy keeps `node:http` to answer `CONNECT`
+  and splice the socket to the checked address; its policy runs in Effect in
+  `gate.ts`.
 - **Dashboard terminal** (`apps/cli/src/dashboard`): one scoped service owns
   the terminal, its signals and pi-tui's callbacks, and releases them in its
   `Scope`. It lifts pi-tui by `Effect.tryPromise` and needs no allowance. It

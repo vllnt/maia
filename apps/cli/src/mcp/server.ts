@@ -44,12 +44,38 @@ export type ToolFleet = Omit<Fleet<ToolReach>, "local"> & {
   readonly node: string;
 };
 
-/** Compact JSON text; a failure carries the Node error, any command id to reconcile, and a merged list's rows. */
+/** A screenshot's PNG, which the agent sees as an image (the wire carries it base64), and its result without the bytes. */
+const screenshotParts = (value: unknown) => {
+  if (
+    !Predicate.hasProperty(value, "method") ||
+    value.method !== "browser.screenshot" ||
+    !Predicate.hasProperty(value, "image") ||
+    !Predicate.hasProperty(value.image, "data") ||
+    typeof value.image.data !== "string"
+  )
+    return;
+  const { data, ...image } = value.image;
+  return { data, rest: { ...value, image } };
+};
+
+const successContent = (value: unknown) => {
+  const screenshot = screenshotParts(value);
+  return screenshot === undefined
+    ? [{ text: JSON.stringify(value), type: "text" as const }]
+    : [
+        { text: JSON.stringify(screenshot.rest), type: "text" as const },
+        {
+          data: new Uint8Array(Buffer.from(screenshot.data, "base64")),
+          mimeType: "image/png",
+          type: "image" as const,
+        },
+      ];
+};
+
+/** Compact JSON text, plus a screenshot's image; a failure carries the Node error, any command id to reconcile, and a merged list's rows. */
 export const toolResult = (result: ToolAnswer): McpSchema.CallToolResult =>
   result.ok
-    ? new McpSchema.CallToolResult({
-        content: [{ text: JSON.stringify(result.value), type: "text" }],
-      })
+    ? new McpSchema.CallToolResult({ content: successContent(result.value) })
     : new McpSchema.CallToolResult({
         content: [
           {

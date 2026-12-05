@@ -83,6 +83,7 @@
     "@maiaos/agent": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:",
+    "playwright-core": "1.62.1",
     "skills": "1.7.0",
     "xstate": "catalog:"
   }
