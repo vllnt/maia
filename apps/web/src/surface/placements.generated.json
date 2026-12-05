@@ -169,17 +169,19 @@
     "turn.attachment.policy": ["shell-data/attachments/read.ts"],
     "turn.cancel": ["shell-data/send/outbox.ts"],
     "turn.interrupt": ["shell-data/commands.ts"],
+    "turn.queue.edit": ["shell-data/send/outbox.ts"],
     "turn.queue.list": [
       "shell-data/commands.ts",
       "shell-data/send/outbox.ts",
       "stream/read.ts"
     ],
+    "turn.queue.promote": ["shell-data/send/outbox.ts"],
     "turn.send": [
       "composer/commands.ts",
       "new-session/commands.ts",
       "shell-data/chat/programs.ts"
     ],
-    "turn.show": ["shell-data/read.ts"],
+    "turn.show": ["shell-data/read.ts", "shell-data/send/outbox.ts"],
     "turn.steer.confirm": ["composer/commands.ts"],
     "turn.steer.preview": ["composer/commands.ts"],
     "webhooks.change.confirm": ["shell-data/webhooks/commands.ts"],
