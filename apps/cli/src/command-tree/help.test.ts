@@ -169,8 +169,10 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * (tree help 126,147 B).
  * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
  * issue leaves (PROJECT-GH; tree help 127,847 B).
+ * 5 Dec: +1 KiB for the `pr unlink` leaf and the address `pr link` takes
+ * (T3-13; tree help 128,173 B).
  */
-const TREE_HELP_BUDGET_BYTES = 125 * 1024;
+const TREE_HELP_BUDGET_BYTES = 126 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

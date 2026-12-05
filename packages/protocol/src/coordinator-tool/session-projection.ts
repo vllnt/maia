@@ -67,6 +67,7 @@ const standings = (
   goals: facts.children > 0 || awaitsChild(facts) ? "offered" : "none",
   mailbox: "offered",
   project: projectStanding(facts),
+  pulls: "offered",
   runtime: "offered",
   secrets: "offered",
   spawn: facts.canCreateChild ? "shown" : "none",

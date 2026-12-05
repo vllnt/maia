@@ -90,6 +90,7 @@ const inventoryRows = [
   [1, "connection.github.revoke", "revokeGithubConnection"],
   [1, "pr.link", "linkPullRequest"],
   [1, "pr.status", "showPullRequestStatus"],
+  [1, "pr.unlink", "unlinkPullRequest"],
   [1, "pr.watch", "watchPullRequest"],
   [1, "goal.set", "setGoal"],
   [1, "goal.show", "showGoal"],

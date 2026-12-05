@@ -88,6 +88,7 @@ export type MaiaFeatureSessionToolGroup =
   | "goals"
   | "mailbox"
   | "project"
+  | "pulls"
   | "runtime"
   | "secrets"
   | "spawn";

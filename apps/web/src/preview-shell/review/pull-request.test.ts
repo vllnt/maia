@@ -8,6 +8,7 @@ import {
   leadOf,
   type PrBadge,
   pullRequestRefOf,
+  stateOf,
 } from "./pull-request";
 
 const OPEN: NonNullable<PrBadge["observation"]> = {
@@ -59,6 +60,26 @@ describe("laneOf", () => {
     expect(laneOf([pr(observed("closed"))])).toBeUndefined();
     const { observation: _observation, ...unread } = pr();
     expect(laneOf([unread])).toBeUndefined();
+  });
+
+  it("reads the code host's summary of a pull request the Node never polled", () => {
+    const { observation: _observation, ...unread } = pr();
+    const summary = { draft: false, state: "open", title: "Fix" } as const;
+    expect(laneOf([{ ...unread, summary }])).toBe("ready");
+    const pending: PrBadge = {
+      ...unread,
+      summary: { ...summary, checks: "pending" },
+    };
+    expect(laneOf([pending])).toBe("landing");
+    expect(stateOf(pending)).toBe("open");
+    expect(checksToneOf(pending)).toBe("pending");
+    expect(checksLineOf(pending)).toBeUndefined();
+    const merged: PrBadge = {
+      ...unread,
+      summary: { ...summary, state: "merged" },
+    };
+    expect(laneOf([merged])).toBeUndefined();
+    expect(badgeLabelOf(merged)).toBe("Pull request #12 in acme/shop, merged");
   });
 });
 

@@ -15,9 +15,20 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
+import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
+import {
+  Crypto,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Metric,
+  Option,
+} from "effect";
 import { describe, expect, vi } from "vitest";
 
+import type { GithubHostReader } from "../github/host/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
@@ -31,6 +42,12 @@ import {
   launched,
   setGuards,
 } from "./testing/orchestrator.js";
+import {
+  fixedCrypto,
+  joined,
+  post,
+  serveFixture,
+} from "./testing/session-http.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
@@ -1362,6 +1379,149 @@ describe("the spawn caps on an orchestrator's own children (D-338)", () => {
           .pipe(Effect.flip);
         expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
         expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** What the host's `gh` answers a one-pull-request read: open, failing checks, a review required. */
+const pullRequestBody = (number: number | string | undefined) =>
+  JSON.stringify({
+    data: {
+      repository: {
+        pullRequest: {
+          author: { login: "octo" },
+          commits: {
+            nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }],
+          },
+          isDraft: false,
+          mergeable: "MERGEABLE",
+          number: Number(number),
+          reviewDecision: "REVIEW_REQUIRED",
+          state: "OPEN",
+          title: "Fix the build",
+          updatedAt: "2026-12-04T09:00:00Z",
+          url: `https://github.com/example-org/example-repo/pull/${String(number)}`,
+        },
+        viewerPermission: "WRITE",
+      },
+      viewer: { login: "octo" },
+    },
+  });
+
+/** The host's `gh` at its boundary: ready, and answering GraphQL reads; a poll never runs here. */
+const githubHost: GithubHostReader = {
+  graphql: (_query, variables) =>
+    Effect.succeed(pullRequestBody(variables.number)),
+  readPullRequest: () =>
+    Effect.die("A link that is not watched is not polled."),
+  ready: Effect.void,
+};
+
+const requestOptions = (id: string) => ({ messageId: `request_${id}` });
+
+/** A Node whose host `gh` answers every pull request as open with failing checks. */
+const serveWithGithub = Effect.gen(function* () {
+  const codeHostListing = yield* makeCodeHostListing({
+    database: { linkedPrSessions: () => Effect.succeed(new Map()) },
+    githubHost,
+    sessionWorktrees: {
+      codeHost: () => Effect.die("A pull request summary reads no checkout."),
+    },
+  });
+  return yield* serveFixture(
+    sessionPrincipalFixtureWithHeadroom(Effect.void, {
+      github: { codeHostListing, githubHost },
+    }),
+  );
+});
+
+describe("a Session's pull requests", () => {
+  it.effect(
+    "an agent links pull requests to its Session by address, reads their state and checks, and unlinks one; a person unlinks the other",
+    () =>
+      Effect.gen(function* () {
+        const served = yield* serveWithGithub;
+        const agent = yield* joined(served, "agent");
+        const other = yield* joined(served, "other");
+        const connection = yield* connectSessionNodeApiEffect({
+          credential: agent.authorization[1].replace("Maia-Session ", ""),
+          origin: served.origin,
+        }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto));
+        const link = (number: number) =>
+          connection.client
+            .linkPullRequest(
+              {
+                commandId: `command_pr_${String(number)}`,
+                sessionId: agent.id,
+                url: `https://github.com/example-org/example-repo/pull/${String(number)}`,
+              },
+              requestOptions(`link_${String(number)}`),
+            )
+            .pipe(Effect.map(({ link: linked }) => linked));
+        const [first, second] = yield* Effect.all([link(12), link(13)]);
+        const elsewhere = yield* Effect.flip(
+          connection.client.linkPullRequest(
+            {
+              commandId: "command_pr_other",
+              number: 14,
+              repository: "example-org/example-repo",
+              sessionId: other.id,
+            },
+            requestOptions("link_other"),
+          ),
+        );
+        expect(elsewhere.remoteError).toMatchObject({ code: "role_denied" });
+        const status = () =>
+          connection.client.showPullRequestStatus(
+            { sessionId: agent.id },
+            requestOptions("status"),
+          );
+        const linked = (yield* status()).statuses.toSorted(
+          (left, right) => left.link.number - right.link.number,
+        );
+        expect(linked).toMatchObject(
+          [12, 13].map((number) => ({
+            link: { number, repository: "example-org/example-repo" },
+            summary: {
+              checks: "failing",
+              review: "review_required",
+              state: "open",
+              title: "Fix the build",
+            },
+          })),
+        );
+        expect(
+          yield* post(served.origin, [other.authorization], {
+            method: "pr.unlink",
+            parameters: {
+              commandId: "command_unlink_foreign",
+              expectedRevision: "1",
+              linkId: first?.linkId,
+            },
+          }),
+        ).toBe(403);
+        const unlinked = yield* connection.client.unlinkPullRequest(
+          {
+            commandId: "command_unlink_own",
+            expectedRevision: "1",
+            linkId: first?.linkId ?? "",
+          },
+          requestOptions("unlink_own"),
+        );
+        expect(unlinked.receipt.actorId).toBe(`actor_${agent.id}`);
+        const byPerson = yield* served.fixture.operator({
+          method: "pr.unlink",
+          parameters: {
+            commandId: "command_unlink_person",
+            expectedRevision: "1",
+            linkId: second?.linkId ?? "",
+          },
+        });
+        expect(byPerson).toMatchObject({
+          link: { unlinkedAt: expect.any(String), watching: false },
+          receipt: { actorId: "actor_local_user" },
+        });
+        expect((yield* status()).statuses).toEqual([]);
       }).pipe(Effect.scoped),
   );
 });

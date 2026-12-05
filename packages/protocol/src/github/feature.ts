@@ -9,16 +9,24 @@ import {
  * through the host's own signed-in `gh` CLI under host authority; a person
  * may instead create a GitHub App Connection with the App's ID, its
  * installation and its private key, which the Node keeps in its secret store
- * and never returns. `pr link` records a Session's pull request; `pr watch` is
- * the grant that lets the Node poll it and queue a turn on that Session for a
- * failed check, passing checks, a merge conflict, a merge or close, or a
- * review or comment by an allow-listed author. The Node polls and opens no
- * inbound webhook. It reads pull requests, checks, reviews and comments; it
- * never opens, pushes or merges one: the harness and the Node's git login do
- * that.
+ * and never returns. `pr link` records a Session's pull request, by its
+ * repository and number or its address; `pr unlink` ends the link; `pr status`
+ * shows each linked pull request's state and checks through the Workspace's
+ * code host read. `pr watch` is the grant that lets the Node poll it and
+ * queue a turn on that Session for a failed check, passing checks, a merge
+ * conflict, a merge or close, or a review or comment by an allow-listed
+ * author. The Node polls and opens no inbound webhook. It reads pull
+ * requests, checks, reviews and comments; it never opens, pushes or merges
+ * one: the harness and the Node's git login do that.
  *
- * Each change is reversible (`connection github revoke`, `pr watch` off), so
- * it takes one step with a command ID and a receipt, not a confirmation.
+ * A Session links, unlinks and reads its own pull requests with its Maia
+ * tools (`pulls` group), as a person does from the CLI and the web; the
+ * Node keeps a Session's calls to its own links. Watching stays a person's
+ * grant, since it queues turns.
+ *
+ * Each change is reversible (`connection github revoke`, `pr unlink`, `pr
+ * watch` off), so it takes one step with a command ID and a receipt, not a
+ * confirmation.
  */
 export const GITHUB_FEATURE_OPERATIONS = [
   {
@@ -124,14 +132,22 @@ export const GITHUB_FEATURE_OPERATIONS = [
     primitives: ["receipt"],
     projections: {
       agent: {
-        access: "human-only",
-        reason: "Only a person links a pull request to a Session.",
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request pull request links yet; a Session links its own with its Maia tools.",
       },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Link a pull request to your own Session (sessionId) by its github.com address (url), or by repository (owner/name) and number; five at most. Reuse a commandId to retry.",
+        destructive: false,
+        group: "pulls",
+        readOnly: false,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "linkPullRequest" },
@@ -154,16 +170,58 @@ export const GITHUB_FEATURE_OPERATIONS = [
       agent: {
         access: "unsupported",
         reason:
-          "Agent definitions may not request pull request status reads yet.",
+          "Agent definitions may not request pull request status reads yet; a Session reads its own with its Maia tools.",
       },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Your own Session's linked pull requests (sessionId): each link's ID and revision, its title, state, checks, review and merge state.",
+        group: "pulls",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showPullRequestStatus" },
+  },
+  {
+    method: "pr.unlink",
+    nodeHandler: "github",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request pull request unlinks yet; a Session unlinks its own with its Maia tools.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "Unlink a pull request by linkId and expectedRevision, both from pr_status; the Node stops showing and watching it. Reuse a commandId to retry.",
+        destructive: false,
+        group: "pulls",
+        readOnly: false,
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "unlinkPullRequest" },
   },
   {
     method: "pr.watch",

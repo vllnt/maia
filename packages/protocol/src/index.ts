@@ -561,11 +561,16 @@ export {
   prStatusParametersSchema,
   type PrStatusResult,
   prStatusResultSchema,
+  type PrUnlinkParameters,
+  prUnlinkParametersSchema,
+  type PrUnlinkResult,
+  prUnlinkResultSchema,
   type PrWatchParameters,
   prWatchParametersSchema,
   type PrWatchResult,
   prWatchResultSchema,
   prWebUrlSchema,
+  pullRequestOfUrl,
   SESSION_PR_AGGREGATE_TYPE,
 } from "./github/index.js";
 export {
