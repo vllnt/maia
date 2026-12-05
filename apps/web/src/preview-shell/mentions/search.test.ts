@@ -73,16 +73,27 @@ describe("mentionQueryOf", () => {
 });
 
 describe("applyMention", () => {
-  it("replaces the typed mention with the label, its trigger and a space", () => {
+  it("replaces the typed mention with its trigger, label, exact id and a space, so the agent gets the id (B9)", () => {
     const query = mentionQueryOf("ask #fix now", 8);
     const target = catalog.find(({ id }) => id === "g-sync");
     expect(query).toBeDefined();
     expect(target).toBeDefined();
     if (query === undefined || target === undefined) return;
     expect(applyMention("ask #fix now", query, target)).toEqual({
-      caret: 27,
-      text: "ask #Fix the sync conflict  now",
+      caret: 36,
+      text: "ask #Fix the sync conflict (g-sync)  now",
     });
+  });
+
+  it("leaves a person's mention as their name alone", () => {
+    const query = mentionQueryOf("ask @sa", 7);
+    const person = catalog.find(({ kind }) => kind === "person");
+    expect(query).toBeDefined();
+    expect(person).toBeDefined();
+    if (query === undefined || person === undefined) return;
+    expect(applyMention("ask @sa", query, person).text).toBe(
+      `ask @${person.label} `,
+    );
   });
 });
 
