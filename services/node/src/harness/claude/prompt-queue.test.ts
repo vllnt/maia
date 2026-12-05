@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConversationAttachment } from "../conversation/index.js";
 
-import { PromptQueue } from "./prompt-queue.js";
+import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
 import { ClaudeTurns } from "./turns.js";
 
 const bytes = new Uint8Array(Buffer.from("89504e47", "hex"));
@@ -51,6 +51,26 @@ describe("Claude streaming prompt", () => {
       ],
       role: "user",
     });
+  });
+
+  it("names a turn's message by a UUID its Maia turn ID derives, and a steer by none", async () => {
+    const turns = new ClaudeTurns();
+    turns.start({ requestId: "claude.turn.1", text: "go", turnId: "turn_1" });
+    turns.steer("claude.turn.1", "also this");
+    const stream = turns.prompts[Symbol.asyncIterator]();
+    const first = await stream.next();
+    const steer = await stream.next();
+
+    expect(first.done === true ? undefined : first.value.uuid).toBe(
+      claudeTurnMessageId("turn_1"),
+    );
+    expect(steer.done === true ? "done" : steer.value.uuid).toBeUndefined();
+    expect(claudeTurnMessageId("turn_1")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    expect(claudeTurnMessageId("turn_2")).not.toBe(
+      claudeTurnMessageId("turn_1"),
+    );
   });
 
   it("carries the files a turn starts with into the stream the query reads", async () => {

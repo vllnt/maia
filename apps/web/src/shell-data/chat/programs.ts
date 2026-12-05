@@ -16,7 +16,7 @@ import {
   writeFailureOf,
   writeNode,
 } from "../../connection";
-import type { SwitchTarget } from "../../preview-shell";
+import type { ForkPoint, SwitchTarget } from "../../preview-shell";
 import type { PlacementRefusal } from "../../preview-shell/chat-tools";
 import { readPlacement } from "../machines";
 import { codingOf, type ReadingSessions } from "../review";
@@ -84,10 +84,14 @@ export const readPlacementRefusals = (executors: readonly string[]) =>
     ),
   );
 
-/** Asks the Node what forking a Session from its newest turn would do (`session.fork.preview`). Nothing changes yet. */
-export const previewFork = (sessionId: string) =>
+/** Asks the Node what forking a Session at `point`, or at its newest turn, would do (`session.fork.preview`). Nothing changes yet. */
+export const previewFork = (sessionId: string, point?: ForkPoint) =>
   writeNode((client, { commandId, options }) =>
-    client.call("session.fork.preview", { commandId, sessionId }, options),
+    client.call(
+      "session.fork.preview",
+      { commandId, sessionId, ...point },
+      options,
+    ),
   );
 
 /** How long one request of a handoff waits for the Node, as `writeNode` waits. */
@@ -180,6 +184,7 @@ export const confirmFork = (preview: ForkPreview) =>
           expectedRevision: preview.expectedRevision,
           inputDigest: preview.inputDigest,
           proof: preview.proof,
+          ...(preview.rerun === undefined ? {} : { rerun: preview.rerun }),
           sessionId: preview.sessionId,
           turnId: preview.turnId,
           validUntil: preview.validUntil,

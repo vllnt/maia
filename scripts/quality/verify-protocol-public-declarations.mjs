@@ -10,15 +10,17 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,170,544 B with the harness install, Project page and code host
- * list scopes, the synced Skills of `session.show` and `session.pin`, plus
- * 8 KiB. The Project page contract names its Page and block types instead of
- * expanding them in every result (73 KB down to 15 KB), and the code host
+ * measured 2,186,825 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show`, `session.pin`,
+ * `session.search` and `session.unarchive`, plus 8 KiB. The Project page
+ * contract names its Page and block types instead of expanding them in
+ * every result (73 KB down to 15 KB), and the code host
  * results name their access, item and freshness types the same way;
- * `session.pin`'s result expands the Session as every Session result does.
+ * `session.pin`'s and `session.unarchive`'s results expand the Session as
+ * every Session result does.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_170_544 + 8 * 1024;
+const maximumGraphBytes = 2_186_825 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -122,19 +124,20 @@ const maximumGraphBytes = 2_170_544 + 8 * 1024;
  * three more to both, measured (233 and 200). The Project page scope (entry,
  * contract and descriptor) adds three more to both (236 and 203); its contract
  * names a Page and a block in every result instead of expanding the six block
- * types again. The Session unarchive scope (entry and contract) adds two more
- * to both, measured (238 and 205).
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206). The Session unarchive
+ * scope (entry and contract) adds two more to both, measured (241 and 208).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 238,
+      ["."]: 241,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 205,
+      ["./feature-registry"]: 208,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

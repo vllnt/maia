@@ -214,6 +214,34 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "call" },
   },
   {
+    method: "session.search",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.setup.preview",
     nodeHandler: "session",
     policy: {
@@ -890,6 +918,10 @@ export const SESSION_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "queue",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listTurnQueue" },
@@ -952,6 +984,10 @@ export const SESSION_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "queue",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "cancelTurn" },
@@ -978,7 +1014,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Deliver one queued turn now, at its own revision (turn_queue_list): the Node interrupts the running turn and runs this one next (path interrupt-restart), never steering its text; with no turn running it starts first. A turn that left the queue first is reported as outcome already_dispatched and nothing changes.",
+          "Deliver one queued turn now, at its own revision (turn_queue_list): the running turn takes its text where its executor steers (path native), otherwise the Node interrupts the running turn and runs this one next (path interrupt-restart); with no turn running it starts first. A turn that left the queue first is reported as outcome already_dispatched and nothing changes.",
         destructive: true,
         readOnly: false,
         target: "turnId",
@@ -986,6 +1022,10 @@ export const SESSION_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        group: "queue",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "promoteQueuedTurn" },
@@ -1015,6 +1055,14 @@ export const SESSION_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Replace the text of one turn you queued, at its own revision (turn_queue_list); it keeps its files and place. Refused as turn_not_queued once it left the queue, and as role_denied for a turn you did not queue.",
+        destructive: true,
+        group: "queue",
+        reach: "children",
+        readOnly: false,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "editQueuedTurn" },

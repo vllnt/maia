@@ -815,7 +815,8 @@ jobs:
   # released packages are the Node and its dependencies. It differs from the
   # release in what it cannot or need not hold: the version is a fixed
   # canary that never publishes, the build compiles the linux-x64 process
-  # host itself, and the macOS host and the web archive are not built.
+  # host itself, the macOS host is not built, and the web app the one build
+  # step builds is not packed into an archive.
   release-tarballs:
     name: Release tarballs hold no test switch
     needs: scope
@@ -845,11 +846,12 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build the public packages
+      - name: Build the public packages and the web app
         env:
           MAIA_RELEASE_BUILD: "1"
           MAIA_RELEASE_VERSION: ${{ env.VERSION }}
-        run: pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build
+        run: |-
+          pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web
       - name: Set the release version in every manifest
         run: node scripts/release/npm-packages.mjs prepare --version "$VERSION"
       - name: Pack and verify the tarballs

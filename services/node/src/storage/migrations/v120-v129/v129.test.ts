@@ -6,9 +6,8 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 129;
-const now = "2026-12-05T10:00:00.000Z";
+const now = "2026-12-04T10:00:00.000Z";
 
-/** A store at `version`, foreign keys off so a worktree row needs no Session. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
@@ -17,72 +16,50 @@ const openAt = (version: number): DatabaseSync => {
   return database;
 };
 
-const insertWorktree = (
-  database: DatabaseSync,
-  sessionId: string,
-  state: "archived" | "removed",
-) =>
+const insertTurn = (database: DatabaseSync, id: string, sequence: number) =>
   database
     .prepare(
-      `INSERT INTO session_worktrees(session_id, source_workspace_id, base_ref,
-        base_revision, branch, copied_paths_json, setup_state, state, snapshot,
-        branch_revision, prune_after, cleanup_operation_id, created_at,
-        updated_at)
-      VALUES (?, 'workspace_x', 'main', ?, ?, '[]', 'none', ?, 'committed', ?,
-        ?, NULLIF(?, ''), ?, ?)`,
+      `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
+        state, input_text, revision, session_revision, created_at, updated_at)
+        VALUES (?, 'session_1', ?, ?, 'queued', 'ask', 1, 1, ?, ?)`,
     )
-    .run(
-      sessionId,
-      "a".repeat(40),
-      `maia/${sessionId}`,
-      state,
-      "b".repeat(40),
-      now,
-      state === "removed" ? "operation_x" : "",
-      now,
-      now,
-    );
+    .run(id, sequence, `command_${id}`, now, now);
 
-/** Restores the worktree as `session.unarchive` does: active, with no archive fields. */
-const restore = (database: DatabaseSync, sessionId: string): string => {
-  try {
-    database
-      .prepare(
-        `UPDATE session_worktrees SET state = 'active', snapshot = NULL,
-          branch_revision = NULL, prune_after = NULL WHERE session_id = ?`,
-      )
-      .run(sessionId);
-    return "restored";
-  } catch {
-    return "refused";
-  }
-};
+const setNative = (database: DatabaseSync, id: string, nativeId: string) =>
+  database
+    .prepare("UPDATE session_turns SET native_turn_id = ? WHERE turn_id = ?")
+    .run(nativeId, id);
 
-describe(`migration ${String(VERSION)} worktree restore`, () => {
-  it("refused archived to active before it", () => {
+describe(`migration v${String(VERSION)}`, () => {
+  it("keeps every turn without a native turn ID and takes one later", () => {
     const database = openAt(VERSION - 1);
-    insertWorktree(database, "session_a", "archived");
-    expect(restore(database, "session_a")).toBe("refused");
-    database.close();
-  });
-
-  it("restores an archived worktree, never a removed one", () => {
-    const database = openAt(VERSION - 1);
-    insertWorktree(database, "session_a", "archived");
-    insertWorktree(database, "session_r", "removed");
+    insertTurn(database, "turn_1", 1);
     applyMigrations(database, VERSION, now);
-    expect([
-      restore(database, "session_a"),
-      restore(database, "session_r"),
-    ]).toEqual(["restored", "refused"]);
+    insertTurn(database, "turn_2", 2);
+    setNative(database, "turn_2", "native-turn-2");
+
     expect(
       database
-        .prepare("SELECT state FROM session_worktrees WHERE session_id = ?")
-        .get("session_a")?.state,
-    ).toBe("active");
+        .prepare(
+          "SELECT turn_id AS id, native_turn_id AS native FROM session_turns ORDER BY sequence",
+        )
+        .all(),
+    ).toEqual([
+      { id: "turn_1", native: JSON.parse("null") },
+      { id: "turn_2", native: "native-turn-2" },
+    ]);
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
     );
-    database.close();
+  });
+
+  it("refuses an empty or oversized native turn ID", () => {
+    const database = openAt(VERSION);
+    insertTurn(database, "turn_1", 1);
+
+    expect(() => setNative(database, "turn_1", "")).toThrow(/CHECK/u);
+    expect(() => setNative(database, "turn_1", "x".repeat(257))).toThrow(
+      /CHECK/u,
+    );
   });
 });

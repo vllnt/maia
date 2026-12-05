@@ -17,8 +17,19 @@ import { runRepositoryGit } from "../lib/process.mjs";
 
 export const historyRootFile = ".github/history-root";
 
-export const historyRootFix =
-  "this branch carries history from before 2 December 2026; rebuild it on origin/main";
+/**
+ * How to carry a pre-public branch's own commits onto origin/main without
+ * rewriting history. Git refuses a merge of unrelated histories, and allowing
+ * it brings in every old file, so the branch's commits are cherry-picked from
+ * the old main commit it started from, which this clone cannot name.
+ * `--no-merges` skips a merge of the old main, which a cherry-pick refuses,
+ * and `--first-parent` keeps to the branch's own line, so the old commits
+ * such a merge brought in stay out.
+ */
+export const prePublicCarry =
+  "commit the branch's own commits again on a new branch from origin/main, since a merge would bring the whole old history (git switch -c <new-branch> origin/main, then git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>, then git commit -S -m \"<message>\"), where <old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main> while this clone still has the old main, else the commit listed just below the branch's first own commit in git log --first-parent <this-branch>; a branch merged into this one is skipped too, so cherry-pick its commits on their own";
+
+export const historyRootFix = `this branch carries history from before 2 December 2026; ${prePublicCarry}; push that branch`;
 
 /**
  * The root SHA the repository at `root` names, or undefined when it names
@@ -68,6 +79,20 @@ export const foreignRoots = (root, revision, expected) => {
   return result.stdout
     .split("\n")
     .filter((sha) => sha !== "" && sha !== expected);
+};
+
+/**
+ * Whether `revision` carries history from before the public root. False when
+ * the clone at `root` cannot tell (`historyRootUnverified`).
+ * @param {string} root @param {string} revision
+ */
+export const carriesPrePublicHistory = (root, revision) => {
+  const expected = readHistoryRoot(root);
+  return (
+    expected !== undefined &&
+    historyRootUnverified(root, expected) === undefined &&
+    foreignRoots(root, revision, expected).length > 0
+  );
 };
 
 /**

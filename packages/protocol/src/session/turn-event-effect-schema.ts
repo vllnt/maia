@@ -23,6 +23,20 @@ const sessionTurnEventBaseFields = {
   sessionId: protocolIdentifierEffectSchema,
 } as const;
 
+/** A Session event: its type, the shared cursors and one payload. */
+export const sessionEventWithPayloadEffectSchema = <
+  const TEventType extends string,
+  TPayload extends Schema.Top,
+>(
+  eventType: TEventType,
+  payload: TPayload,
+) =>
+  Schema.Struct({
+    ...sessionTurnEventBaseFields,
+    eventType: Schema.Literal(eventType),
+    payload,
+  });
+
 const turnEventPayload = (fields: Readonly<Record<string, Schema.Top>>) =>
   Schema.Struct({
     ...fields,

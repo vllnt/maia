@@ -8,17 +8,11 @@ import { ComposerSkills } from "../../skills";
 import type { ComposerAttach } from "../attachments";
 import { CommandMenu, hintOf, type Reach, resolveCommand } from "../commands";
 import { DraftChips, type MentionSource } from "../multiplayer";
+import { type QueueActions, QueuedList, type QueuedRow } from "../queue";
 
 import { ComposerField } from "./field";
 import { FileBox } from "./files";
-import {
-  type ComposerRefusal,
-  Lead,
-  QueuedList,
-  type QueuedRow,
-  RefusalLine,
-  SendControls,
-} from "./parts";
+import { type ComposerRefusal, Lead, RefusalLine, SendControls } from "./parts";
 import {
   actionOf,
   type ComposerAction,
@@ -44,8 +38,6 @@ export type ComposerProps = {
   readonly onDraftChange: (value: string) => void;
   /** Takes the focus back on a bare Esc (no menu open), so the frame's single keys act again; absent leaves Esc to the field. */
   readonly onLeave?: () => void;
-  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
-  readonly onRemoveQueued?: (id: string) => void;
   /** Sends the text; while a turn runs, `mode` says whether it queues behind it or steers it. */
   readonly onSend: (text: string, mode?: SendMode) => void;
   /** Starts the Session in the background on Mod+Enter, keeping this draft page; absent makes Mod+Enter send. */
@@ -53,6 +45,8 @@ export type ComposerProps = {
   readonly onStop?: () => void;
   /** Switches what Enter does while a turn runs; absent shows no switch. */
   readonly onToggleMode?: () => void;
+  /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
+  readonly queueActions?: QueueActions;
   /** The messages waiting behind the running turn. */
   readonly queued?: readonly QueuedRow[];
   /** What a command can do here. Absent means nothing, so "/" types as plain text. */
@@ -174,8 +168,8 @@ export const Composer = (props: ComposerProps) => {
     onChord,
     onDraftChange,
     onLeave,
-    onRemoveQueued,
     onSend,
+    queueActions,
     queued = NO_QUEUE,
     reach = NO_REACH,
     refusal,
@@ -202,7 +196,7 @@ export const Composer = (props: ComposerProps) => {
   return (
     <div className="relative flex flex-col gap-y-1">
       <Popovers menus={menus} />
-      <QueuedList onRemove={onRemoveQueued} rows={queued} />
+      <QueuedList actions={queueActions} rows={queued} />
       <ComposerSkills draft={draft} />
       <Lead
         hint={outcome.kind === "needs-args" ? hintOf(outcome.spec) : undefined}

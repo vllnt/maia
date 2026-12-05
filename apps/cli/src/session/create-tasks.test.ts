@@ -588,6 +588,65 @@ void test("a refusal prints the reason the Node gave, and --json carries it", as
   });
 });
 
+void test("a host-authority orchestrator without an owner label prints the rule it broke and the flags that fix it", async () => {
+  const reason =
+    "The Maia request failed runtime validation: Expected host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label.";
+  const hint =
+    "Add '--label owner=<name>' to make it the Project's manager, or drop '--role orchestrator' to run it as a worker.";
+  const run = {
+    outcomes: (): SessionCreationOutcome[] => [
+      {
+        error: {
+          _tag: "MaiaError",
+          code: "invalid_request",
+          commandId: "command_create_0",
+          kind: "invalid",
+          message: reason,
+          operationId: "session.create",
+          retryable: false,
+        },
+        index: 0,
+        receipts: {},
+        sent: {},
+        stage: "refused",
+      },
+    ],
+  };
+  const argv = [
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--host-authority",
+    "--role",
+    "orchestrator",
+    "--harness",
+    "claude-code",
+    "--text",
+    "go",
+  ];
+  const plain = await runTasks(argv, run);
+  assert.equal(plain.code, 70);
+  assert.equal(
+    plain.out,
+    `stage: refused\nerror: session.create:invalid_request (${reason})\n`,
+  );
+  assert.equal(plain.err, `${hint}\n`);
+  const raw = await runTasks(["--json", ...argv], run);
+  const json = JSON.parse(raw.out) as { error: unknown; hint: unknown };
+  assert.deepEqual(json.error, {
+    code: "invalid_request",
+    message: reason,
+    retryable: false,
+  });
+  assert.equal(json.hint, hint);
+  const owned = await runTasks(
+    [...argv.slice(0, -2), "--label", "owner=ana", "--text", "go"],
+    run,
+  );
+  assert.equal(owned.err, "");
+});
+
 const refusedWithControls = (index: number): SessionCreationOutcome => ({
   error: {
     _tag: "MaiaError",

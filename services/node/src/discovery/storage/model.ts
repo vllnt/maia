@@ -62,6 +62,12 @@ export type SessionNativeIdentity = {
   readonly systemDefault: boolean;
 };
 
+/** One turn of a Session, with the executor's own ID of it when the executor named one. */
+export type SessionTurnKey = {
+  readonly nativeTurnId?: string;
+  readonly turnId: string;
+};
+
 export type SystemDefaultConnection = {
   readonly connectionId: string;
   readonly enabled: boolean;
@@ -107,6 +113,10 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
   readonly readSessionNativeIdentity: (
     sessionId: string,
   ) => Effect.Effect<SessionNativeIdentity | undefined, NodeRuntimeError>;
+  /** Each turn of the Session, oldest first, with the executor's own ID of it when it named one. */
+  readonly readSessionTurnKeys: (
+    sessionId: string,
+  ) => Effect.Effect<readonly SessionTurnKey[], NodeRuntimeError>;
   readonly readSystemDefaultConnection: (
     executor: VendorExecutorId,
   ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;

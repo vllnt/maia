@@ -96,6 +96,9 @@ const previewOf = (parameters: unknown, coding: boolean) => ({
   method: "session.fork.preview",
   path: "context-handoff",
   proof: PROOF,
+  ...(field(parameters, "rerun") === undefined
+    ? {}
+    : { rerun: field(parameters, "rerun") }),
   sessionId: field(parameters, "sessionId"),
   turnId: text(field(parameters, "turnId")) ?? "turn_newest",
   validUntil: VALID_UNTIL,
@@ -421,6 +424,44 @@ void test("a refused fork reports the Node's reason and starts nothing", async (
   });
 });
 
+void test("session fork --rerun previews a retry of the turn, and --text an edit, then confirms it", async () => {
+  const rerun = async (...extra: string[]) => {
+    const previewed = await run([
+      ...FORK,
+      "--turn",
+      "turn_two",
+      "--rerun",
+      ...extra,
+      "--dry-run",
+    ]);
+    return { human: previewed.stdout, sent: previewed.log[0]?.[1] };
+  };
+  const retry = await rerun();
+  const edit = await rerun("--text", "ask two, edited");
+  const base = {
+    commandId: "fork_1",
+    sessionId: "session_src",
+    turnId: "turn_two",
+  };
+
+  assert.deepEqual(retry.sent, { ...base, rerun: {} });
+  assert.deepEqual(edit.sent, { ...base, rerun: { text: "ask two, edited" } });
+  assert.match(retry.human, /^Rerun: +retry$/mu);
+  assert.match(edit.human, /^Rerun: +edit$/mu);
+  const confirmed = await run(CONFIRM, {
+    input: await previewedFor(
+      {},
+      "--turn",
+      "turn_two",
+      "--rerun",
+      "--text",
+      "edited",
+    ),
+  });
+  assert.equal(confirmed.code, 0);
+  assert.deepEqual(field(confirmed.log[0]?.[1], "rerun"), { text: "edited" });
+});
+
 void test("session fork refuses bad input before any request", async () => {
   const piped = await previewedFor();
   const runs = await Promise.all([
@@ -435,6 +476,9 @@ void test("session fork refuses bad input before any request", async () => {
       input: piped,
     }),
     run(CONFIRM, { input: "{}" }),
+    run([...FORK, "--turn", "turn_two", "--text", "edited", "--dry-run"]),
+    run([...FORK, "--rerun", "--dry-run"]),
+    run(["session", "fork", "--rerun", "--confirm-stdin"], { input: piped }),
   ]);
   assert.deepEqual(
     runs.map(({ code, log }) => [code, log]),
@@ -442,4 +486,9 @@ void test("session fork refuses bad input before any request", async () => {
   );
   assert.match(runs[1]?.stderr ?? "", /--confirm-stdin/u);
   assert.match(runs[4]?.stderr ?? "", /give '--confirm-stdin' alone/u);
+  assert.match(
+    runs[7]?.stderr ?? "",
+    /--text edits the turn a fork reruns: give --rerun/u,
+  );
+  assert.match(runs[8]?.stderr ?? "", /--rerun names its turn: give --turn/u);
 });

@@ -43,7 +43,7 @@ Option IDs become their labels, and every question needs an answer. An option ID
 
 The questions and their headers share the 8 KiB a request shows, as a single question always did. An empty header is dropped. Each option label holds up to 240 bytes and each description up to 1024. A request over any of these is not shown: the worker is told which part is too long, so it can shorten it.
 
-In the app, the same request appears as a card in the Session's conversation and in the inbox. The card lists the questions and their options with descriptions. You pick one option, or several where the question allows it, or type your own answer under **Something else**. The card sends every answer at once. A request takes one answer, from whichever place answers it first. The other place then shows it as answered.
+In the app, the same request appears as a card in the Session's conversation and in the inbox. The card lists the questions and their options with descriptions. You pick one option, or several where the question allows it, or type your own answer under **Something else**. The card sends every answer at once. A request takes one answer, from whichever place answers it first. The other place then shows it as answered. A question waits 10 minutes for you, for a Claude Code and a Codex worker alike. When no one answers in time, the request expires and leaves the inbox, and the worker goes on without an answer. To answer after that, send your answer to the Session as a message.
 
 ## Confirm a bot's proposal
 

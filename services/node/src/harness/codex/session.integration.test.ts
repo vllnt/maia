@@ -565,6 +565,37 @@ describe("Codex worker approvals", () => {
     });
   });
 
+  it.each([
+    ["a coding worker", askingConversation],
+    ["a host-authority Session", hostAsking],
+  ])(
+    "answers each question of one request, one in a person's own words, on %s",
+    async (_, asking) => {
+      const asked = await asking("ask-questions");
+      const { approval, settled } = await askedTurn(asked, (pending) =>
+        asked.approvals.respond("actor_local_user", {
+          answer: "Which one?\nSQLite\n\nWhich port?\n8080",
+          answers: [["SQLite"], ["8080"]],
+          approvalId: pending.approvalId,
+          commandId: "command_answers",
+          decision: "answer",
+          requestDigest: pending.requestDigest,
+        }),
+      );
+      expect(approval.questions).toMatchObject([
+        { header: "Database", question: "Which one?" },
+        { header: "Port", question: "Which port?" },
+      ]);
+      expect(await replyTo(asked)).toEqual({
+        id: "server_1",
+        result: {
+          answers: { db: { answers: ["SQLite"] }, port: { answers: ["8080"] } },
+        },
+      });
+      expect(settled).toBe("Success");
+    },
+  );
+
   it("denies a pending request when its turn is interrupted", async () => {
     const asking = await askingConversation("ask-question");
     const { approval, settled } = await askedTurn(asking, () => Effect.void, {
@@ -719,5 +750,29 @@ describe("Codex background wake", () => {
     expect(woken[0]?.text).toContain("BACKGROUND-DONE");
     expect(woken[0]?.text.startsWith("[Maia background wake]")).toBe(true);
     expect(await backgroundWakes("background-interrupt", true)).toEqual([]);
+  });
+});
+
+describe("Codex's own turn ID", () => {
+  it("comes with the prompt run, from Codex's answer to turn/start", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const nativeTurnId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: activation(harness.root),
+            dependencies,
+          });
+          const prompted = yield* conversation.prompt({
+            message: "summarize",
+            requestId: "codex.turn.1",
+            turnId: "turn_1",
+          });
+          yield* prompted.settled;
+          return prompted.nativeTurnId;
+        }),
+      ),
+    );
+    expect(nativeTurnId).toBe("turn_native");
   });
 });
