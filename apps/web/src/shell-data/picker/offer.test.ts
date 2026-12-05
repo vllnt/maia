@@ -67,6 +67,15 @@ const sourcesOf = (fields: Partial<PickerSources> = {}): PickerSources => ({
   ...fields,
 });
 
+/** A Claude Code account `maia login` set up, which keeps its own sign-in. */
+const managed = (fields: object = {}) =>
+  record(
+    connectionRecord("conn_managed", "managed", {
+      configRoot: { kind: "maia-managed", path: "/home/example/.maia/c" },
+      ...fields,
+    }),
+  );
+
 /** Why each offered executor cannot start, in order. */
 const reasons = (sources: PickerSources) =>
   pickerOfferOf(sources).executors.map(({ unavailable }) => unavailable);
@@ -170,11 +179,14 @@ describe("pickerOfferOf", () => {
           ),
         }),
       ),
-    ).toEqual(["Signed out", "Not approved on this Node"]);
+    ).toEqual(["Signed out", "Found, not approved"]);
     expect(reasons(sourcesOf({ connections: [] }))).toEqual([
-      "No account set up",
-      "No account set up",
+      "No account",
+      "No account",
     ]);
+    expect(
+      reasons(sourcesOf({ connections: [], detected: undefined })),
+    ).toEqual([]);
     expect(
       reasons(
         sourcesOf({
@@ -192,6 +204,32 @@ describe("pickerOfferOf", () => {
         }),
       ),
     ).toEqual(["Account disabled", "Usage limit until 14:00 UTC"]);
+  });
+
+  it("reads the CLI's own sign-in for its system account alone, and a refused usage read for any account", () => {
+    const cliSignedOut = detection(
+      detected(EXECUTOR_IDS.claudeCode, { auth: "none" }),
+      detected(EXECUTOR_IDS.codex),
+    );
+    const [claude] = pickerOfferOf(
+      sourcesOf({ connections: [managed()], detected: cliSignedOut }),
+    ).executors;
+    expect(claude).toMatchObject({ status: { label: "Ready", tone: "ok" } });
+    expect(claude?.unavailable).toBeUndefined();
+    const refused = {
+      usage: {
+        checkedAt: "2026-11-24T09:00:00.000Z",
+        unavailable: { reason: "signed_out" },
+        windows: [],
+      },
+    };
+    expect(
+      pickerOfferOf(sourcesOf({ connections: [managed(refused)] }))
+        .executors[0],
+    ).toMatchObject({
+      status: { label: "Signed out", tone: "broken" },
+      unavailable: "Signed out",
+    });
   });
 
   it("leaves out a vendor CLI the Node neither found nor has an account for", () => {

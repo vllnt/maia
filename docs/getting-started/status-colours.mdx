@@ -46,11 +46,17 @@ missing, signed out or cannot start.
 | Update available          | Yellow |
 | Ready                     | Green  |
 
-A CLI is signed out when its own status reports no sign-in, or when the
-vendor refused its account's last usage read for lack of one. Settings ›
-CLIs and accounts, onboarding, the Session start picker and `maia
-connection detect` show the same status; the machine page colours each
-executor's sign-in the same way.
+Each place reads the CLI against the account a new Session would run on:
+its system default, else its first enabled account, else its first. A CLI
+is signed out when the vendor refused that account's last usage read for
+lack of a login, or, for a system-default account or none, when the CLI's
+own status reports no sign-in. An account `maia login` set up keeps its own
+sign-in, so the CLI's own does not decide it. Settings › CLIs and
+accounts, onboarding, the Session start picker and `maia connection
+detect` show the same status. The machine page shows what the Node's
+placement reports instead: red when the Node cannot run Sessions on the
+executor or it is signed out, green when it is signed in, gray while its
+sign-in is not known.
 
 Other coding CLIs that Maia finds on the machine stay gray, with "Found" or
 "Not found": Maia does not run Sessions on them yet.
