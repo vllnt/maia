@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { BROWSER_NETWORK_SCOPES } from "../browser/index.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
@@ -58,6 +59,16 @@ export const approvalGrantsChangeEffectSchema = Schema.Struct({
   coordinator: Schema.optional(approvalGrantsEffectSchema.fields.coordinator),
 });
 
+/**
+ * What the Project's Session browsers may reach (BROWSER-1): `public`
+ * addresses, the default, or also `private` ones (loopback, private,
+ * link-local and unique-local ranges). A person sets it with the guard.
+ */
+export const DEFAULT_BROWSER_NETWORK = "public" as const;
+export const browserNetworkEffectSchema = Schema.Literals(
+  BROWSER_NETWORK_SCOPES,
+);
+
 const bounded = (bounds: {
   readonly maximum: number;
   readonly minimum: number;
@@ -73,6 +84,7 @@ export const sessionGuardLimitsEffectSchema = Schema.Struct({
 /** Revision `0` is the defaults of a Project that never set its guards. */
 export const projectGuardEffectSchema = Schema.Struct({
   approvalGrants: approvalGrantsEffectSchema,
+  browserNetwork: browserNetworkEffectSchema,
   limits: sessionGuardLimitsEffectSchema,
   projectId: id,
   revision: aggregateRevisionEffectSchema,
@@ -98,6 +110,8 @@ export const projectGuardShowParametersEffectSchema = Schema.Struct({
 
 const change = {
   approvalGrants: Schema.optional(approvalGrantsChangeEffectSchema),
+  /** Absent keeps the Project's current browser network. */
+  browserNetwork: Schema.optional(browserNetworkEffectSchema),
   commandId: id,
   expectedRevision: aggregateRevisionEffectSchema,
   limits: sessionGuardLimitsEffectSchema,

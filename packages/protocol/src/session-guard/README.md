@@ -48,6 +48,16 @@ default is the behaviour before the grant existed. An orchestrator has no
 grant: it stays at D-186. The grant is read in one place, the Node's
 `approval.respond` for the coordinator principal, at the commit of the answer.
 
+## Browser network
+
+The guard records which addresses the Project's Session browsers may reach
+(`browserNetwork`, BROWSER-1). `public`, the default, refuses loopback,
+private, link-local and other special ranges, behind a redirect too;
+`private` also reaches them, for local development servers. A person sets it
+with the limits, in the same preview and confirm; a change that names none
+leaves it as it is, and the `inputDigest` binds a named one. A guard receipt
+written before the field existed replays as `public`.
+
 ## Session credentials and roles
 
 An executor Session gets its own 32-byte credential at launch, in
@@ -56,8 +66,9 @@ An executor Session gets its own 32-byte credential at launch, in
 `Authorization: Maia-Session <credential>`, never with the operator's bearer.
 `SESSION_ROLE_OPERATIONS` lists what each role reaches:
 
-- `worker`: `node.status`, `context.show`, its own `port.lease.*`,
-  `session.list` for its Project and its own mailbox (`session.message.send`,
+- `worker`: `node.status`, `context.show`, its own `port.lease.*` and
+  `browser.*`, `session.list` for its Project and its own mailbox
+  (`session.message.send`,
   `session.inbox.check`, `session.inbox.ack`);
 - `orchestrator`: the worker operations, `project.guard.show` for its own
   Project, `session.create` of children in its own Workspace, and

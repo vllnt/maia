@@ -176,7 +176,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 60);
+    assert.equal(names.length, 66);
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
@@ -511,6 +511,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
  * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
  * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
+ * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
+ * they hold 33 and 52 KiB. `session_tools_show` names every group it
+ * loads: with `browser` an orchestrator with no Project starts with
+ * 4,365 B, so it holds 4.5 KiB.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -530,7 +534,7 @@ const STARTING_TOOLS: readonly (readonly [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...CORE, ...SPAWN],
-    4352,
+    4608,
   ],
   ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7168],
   [
@@ -543,13 +547,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    28_672,
+    33_792,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    48_128,
+    53_248,
   ],
 ];
 
@@ -759,6 +763,31 @@ void test("a failed call reports the Node error and the command id to reconcile"
   ]);
 });
 
+void test("a screenshot answers its PNG as image content and the rest as text", () => {
+  const value = {
+    image: { artifactId: "artifact_01", bytes: 3, data: "iVBO", sha256: "a" },
+    method: "browser.screenshot",
+  };
+  assert.deepEqual(toolResult({ ok: true, value }).content, [
+    {
+      text: JSON.stringify({
+        image: { artifactId: "artifact_01", bytes: 3, sha256: "a" },
+        method: "browser.screenshot",
+      }),
+      type: "text",
+    },
+    {
+      data: new Uint8Array(Buffer.from("iVBO", "base64")),
+      mimeType: "image/png",
+      type: "image",
+    },
+  ]);
+  const replayed = { ...value, image: { artifactId: "artifact_01" } };
+  assert.deepEqual(toolResult({ ok: true, value: replayed }).content, [
+    { text: JSON.stringify(replayed), type: "text" },
+  ]);
+});
+
 void test("a server that cannot start exits with code 1", () =>
   runWithCliServices(
     serveCoordinatorMcp(node, "0.0.0-test", {
@@ -863,7 +892,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 60);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 66);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

@@ -38,6 +38,7 @@ import {
   type SkillsListService,
 } from "../agents/index.js";
 import { coordinatorAnswers } from "../approval/index.js";
+import { type BrowserService, nodeBrowserInput } from "../browser/index.js";
 import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
@@ -382,6 +383,7 @@ type ProfileLockReleaseGate = {
 
 type LocalRuntimeResources = {
   readonly availability: UpdateAvailability;
+  readonly browser: BrowserService;
   readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly discovery?: Omit<DiscoveryServices, "database">;
@@ -915,6 +917,22 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
   });
 });
 
+/** What an ended Session gives back: its port leases, then its browser. */
+const acquireSessionReleases = Effect.fn("DesktopNode.acquireSessionReleases")(
+  function* (input: RuntimeInput, database: NodeDatabaseResource) {
+    const portLeases = yield* acquirePortLeases(input, database);
+    const browser = yield* database.makeBrowserService(
+      yield* nodeBrowserInput(input.paths.stateDirectory),
+    );
+    const release = (sessionId: string) =>
+      Effect.andThen(
+        portLeases.releaseEndedSession(sessionId),
+        browser.releaseEndedSession(sessionId),
+      );
+    return { browser, portLeases, release };
+  },
+);
+
 /**
  * What a Session runtime holds and gives back when its scope closes: port
  * leases end with an ended Session; its credential, minted in the launch
@@ -928,11 +946,11 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
       input.options[testHostCapacity] ?? "live",
       database,
     );
-    const portLeases = yield* acquirePortLeases(input, database);
+    const { release, ...held } = yield* acquireSessionReleases(input, database);
     const previouslyAdmittedSessions =
       yield* readPreviouslyAdmittedSessions(database);
     const sessionAdmission = yield* makeSessionRuntimeAdmission({
-      afterRelease: portLeases.releaseEndedSession,
+      afterRelease: release,
       maximumActiveSessions: (database.admissionCaps ?? defaultAdmissionCaps)
         .maximumActiveSessions,
       previouslyAdmittedSessions,
@@ -943,9 +961,9 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
       activeSessions: sessionAdmission.activeSessions,
     });
     yield* Effect.forkScoped(
-      portLeases.runReconciliation(sessionAdmission.activeSessions),
+      held.portLeases.runReconciliation(sessionAdmission.activeSessions),
     );
-    return { headrooms, portLeases, sessionAdmission, sessionCredentials };
+    return { ...held, headrooms, sessionAdmission, sessionCredentials };
   },
 );
 
@@ -1579,6 +1597,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.runtime,
       ...base.storage,
       ...extensions,
+      browser: base.browser,
       codeHostListing: yield* makeCodeHostListing({
         ...extensions,
         database: base.storage.database,

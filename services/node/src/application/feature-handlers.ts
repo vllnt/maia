@@ -15,6 +15,7 @@ import { Effect, Queue } from "effect";
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
 import { executeBoardRequest } from "../board/index.js";
+import { executeBrowserRequest } from "../browser/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionRequest,
@@ -803,6 +804,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  browser: (services, request, context) =>
+    executeBrowserRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),

@@ -24,6 +24,11 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  type BrowserRequest,
+  type BrowserService,
+  isBrowserRequest,
+} from "../browser/index.js";
+import {
   executeGithubRequestAs,
   type GithubRequestServices,
 } from "../github/index.js";
@@ -120,6 +125,7 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  readonly browser?: BrowserService;
   /** The spawn depth cap admits a child of this Session (D-338). */
   readonly capsAdmitChild: (
     sessionId: string,
@@ -244,6 +250,24 @@ const showContext = (
         schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
       }),
   });
+
+/** A Session drives its own browser; receipts name the Session. */
+const executeOwnBrowser = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: BrowserRequest,
+) =>
+  services.browser === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "browser_not_installed",
+          "This Node runs no browser.",
+        ),
+      )
+    : services.browser.execute(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        request,
+      );
 
 const executePortLease = (
   services: SessionPrincipalServices,
@@ -887,6 +911,25 @@ const executeOwnBoard = (
     request,
   );
 
+/** The Session's own mailbox, leases, browser, board and pull requests; none for any other operation. */
+const executeOwnResource = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> | undefined => {
+  if (isSessionMailboxRequest(request))
+    return executeOwnMailbox(services, principal, request);
+  if (isPortLeaseRequest(request))
+    return executePortLease(services, principal, request);
+  if (isBrowserRequest(request))
+    return executeOwnBrowser(services, principal, request);
+  if (isBoardRequest(request))
+    return executeOwnBoard(services, principal, request);
+  if (isOwnPullRequestRequest(request))
+    return executeOwnPullRequests(services, principal, request);
+  return undefined;
+};
+
 /**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions, guards and routines, and
@@ -902,14 +945,8 @@ export const executeSessionPrincipalRequest = (
   if (request.method === "context.show") return showContext(principal);
   if (request.method === "session.tools.show")
     return showOwnTools(services, principal, request.parameters);
-  if (isSessionMailboxRequest(request))
-    return executeOwnMailbox(services, principal, request);
-  if (isPortLeaseRequest(request))
-    return executePortLease(services, principal, request);
-  if (isBoardRequest(request))
-    return executeOwnBoard(services, principal, request);
-  if (isOwnPullRequestRequest(request))
-    return executeOwnPullRequests(services, principal, request);
+  const own = executeOwnResource(services, principal, request);
+  if (own !== undefined) return own;
   if (isSecretRequest(request))
     return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);
