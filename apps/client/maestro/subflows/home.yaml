@@ -1,0 +1,20 @@
+# Launches the shell and reaches Workspace Home, pairing first when the shell
+# holds no credential. Needs MAIA_NODE_URL and MAIA_PAIR_CODE, and a Node with
+# at least one Project: a Node without one opens onboarding instead
+# (apps/web/src/shell-data/live-shell.tsx).
+appId: dev.maia.mobile
+---
+- launchApp
+# The pairing form (apps/web/src/preview-shell/frame-pages/boot.tsx) or,
+# already paired, Workspace Home's heading
+# (apps/web/src/preview-shell/workspace-home/group-list.tsx).
+- extendedWaitUntil:
+    visible: "Pairing code|Sessions"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Pairing code"
+    file: pair.yaml
+- extendedWaitUntil:
+    visible: "Sessions"
+    timeout: 30000

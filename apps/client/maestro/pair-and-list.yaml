@@ -1,0 +1,14 @@
+# Pairs with a Node (on the first run; later runs reuse the credential the
+# shell keeps in the Keychain) and lands on Workspace Home's Session list.
+# Needs MAIA_NODE_URL and MAIA_PAIR_CODE.
+appId: dev.maia.mobile
+name: Pair and list Sessions
+tags:
+  - node
+---
+- runFlow: subflows/home.yaml
+# apps/web/src/preview-shell/workspace-home/group-list.tsx
+- assertVisible: "Sessions"
+# The pairing form is gone (apps/web/src/preview-shell/frame-pages/boot.tsx).
+- assertNotVisible: "Pairing code"
+- takeScreenshot: pair-and-list

@@ -1,13 +1,7 @@
 import { isAbsolute } from "node:path";
 
-import {
-  Crypto,
-  Data,
-  Effect,
-  type FileSystem,
-  Option,
-  Redacted,
-} from "effect";
+import { Data, Effect, type FileSystem, Option, Redacted } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -250,6 +244,14 @@ const putSecret = (store: CredsStore) =>
     );
   });
 
+/** The service over an opened credential directory: a platform store, so it holds secrets set by name. */
+const serviceOf = (store: CredsStore): SecretStoreService => ({
+  get: getSecret(store),
+  holdsNamedSecrets: true,
+  maximumBytes: MAXIMUM_VALUE_BYTES,
+  put: putSecret(store),
+});
+
 const getSecret = (store: CredsStore) =>
   Effect.fn("SystemdCredsSecretStore.get")(function* (ref: SecretRef) {
     const account = yield* checkedAccount(store, ref);
@@ -317,7 +319,7 @@ export type SystemdCredsStoreInput = {
 };
 
 const activate = (store: CredsStore) =>
-  Crypto.Crypto.pipe(
+  SecureRandom.SecureRandom.pipe(
     Effect.flatMap((crypto) => crypto.randomBytes(PROBE_BYTES)),
     Effect.mapError(() => credsError("failed")),
     Effect.flatMap((sample) =>
@@ -340,7 +342,7 @@ export const makeSystemdCredsSecretStore = (
 ): Effect.Effect<
   SecretStoreService,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     if (!validStoreId(input.storeId))
@@ -359,9 +361,5 @@ export const makeSystemdCredsSecretStore = (
     ).pipe(Effect.mapError(({ problem }) => credsError(problem)));
     const store = { files, run: input.run, storeId: input.storeId };
     if (input.intent === "activate") yield* activate(store);
-    return {
-      get: getSecret(store),
-      maximumBytes: MAXIMUM_VALUE_BYTES,
-      put: putSecret(store),
-    };
+    return serviceOf(store);
   });

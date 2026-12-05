@@ -1,3 +1,4 @@
+import { BUBBLEWRAP_PATH } from "../../contract/index.js";
 import type { ProcessHostTargetTriple } from "../protocol/index.js";
 
 type SystemTool = {
@@ -12,6 +13,8 @@ type SystemTool = {
  * the platform supports.
  */
 export type NativeHostPlatform = {
+  /** The Linux bubblewrap that Project setup scripts and routine prechecks run in, at its one absolute path. */
+  readonly bwrapTool?: SystemTool;
   /**
    * `hard`: the kernel bounds the whole tree (Linux cgroup v2, Windows Job
    * Object), so every owner runs under hard containment, except a person's
@@ -51,6 +54,10 @@ const platforms: readonly (NativeHostPlatform & {
   },
   {
     architecture: "x64",
+    bwrapTool: {
+      adapterVersion: "linux-bubblewrap-v1",
+      path: BUBBLEWRAP_PATH,
+    },
     containment: "hard",
     credsTool: {
       adapterVersion: "linux-systemd-creds-v1",

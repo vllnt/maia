@@ -62,9 +62,9 @@ export const inboxBadgeOf = (items: readonly InboxItem[]) =>
   items.filter(({ state, unread }) => state === "open" && unread).length;
 
 /**
- * What the person may mark on this page: read or unread, a marker of their
- * own. Settling and snoozing change the Node's item, which the browser
- * cannot call yet (`inbox.settle`, `inbox.snooze` are not paired).
+ * What the person may mark on this page alone: read or unread, a marker of
+ * their own. Done and Snooze change the Node's item (`inbox.settle`,
+ * `inbox.snooze`) through the frame's Undo.
  */
 export type TriageAction = "open" | "toggle-unread";
 
@@ -86,13 +86,27 @@ export const clampActive = (active: number, length: number) =>
 const KEYS: Readonly<Record<string, InboxKeyAction>> = {
   arrowdown: "next",
   arrowup: "previous",
+  d: "done",
+  e: "archive",
   enter: "open",
+  h: "snooze",
   j: "next",
   k: "previous",
   u: "toggle-unread",
 };
 
-/** The triage key of a press: j/k move, u unread, Enter opens. Typing and modifiers leave it alone. */
+/**
+ * When a snoozed item comes back: 9:00 tomorrow on the person's own clock,
+ * the one default (no picker), from the Node's last read.
+ */
+export const snoozeUntilOf = (now: string): string => {
+  const at = new Date(now);
+  at.setDate(at.getDate() + 1);
+  at.setHours(9, 0, 0, 0);
+  return at.toISOString();
+};
+
+/** The triage key of a press: j/k move, u unread, Enter opens, d done, h snooze, e archive. Typing and modifiers leave it alone. */
 export const inboxKeyOf = ({
   altKey,
   ctrlKey,

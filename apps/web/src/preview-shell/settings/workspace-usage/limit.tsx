@@ -2,8 +2,8 @@ import { cn } from "@vllnt/ui";
 
 import type { LimitView } from "./view";
 
-import { Block, META_TEXT, ROW_TEXT, SECONDARY, TONE_TEXT } from "..";
-
+import { TONE_TEXT } from "..";
+import { Block, META_TEXT, ROW_TEXT, SECONDARY } from "..";
 /** The month's limit as a text meter, the figure beside it, and the share that warns the owners. */
 export const LimitBlock = ({
   limit,

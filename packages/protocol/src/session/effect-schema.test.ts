@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { EXECUTOR_IDS } from "../executor/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
@@ -7,6 +8,13 @@ import {
 } from "../local-node/index.js";
 
 import {
+  sessionCreateParametersSchema,
+  sessionEventSchema,
+  sessionForkConfirmParametersSchema,
+  sessionForkPreviewParametersSchema,
+  sessionSchema,
+  sessionSettingsSetParametersSchema,
+  sessionSettingsSetResultSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
   sessionSpawnCapsRecordSchema,
@@ -208,5 +216,235 @@ describe("session spawn caps (CAP)", () => {
       coordinator: false,
       risk: "reversible",
     });
+  });
+});
+
+const accepts = (value: Record<string, unknown>): boolean =>
+  sessionCreateParametersSchema.safeParse(value).success;
+
+describe("parent wake opt-in (SELF-3)", () => {
+  const session = {
+    createdAt: "2026-08-10T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: "2026-08-10T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const parameters = {
+    commandId: "command_parent",
+    executor: "claude-code",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("takes a boolean at creation, so a person can turn the default off (D-480)", () => {
+    expect(accepts({ ...parameters, wakeOnChildSettle: true })).toBe(true);
+    expect(accepts({ ...parameters, wakeOnChildSettle: false })).toBe(true);
+    expect(
+      accepts({
+        ...parameters,
+        hostAuthority: true,
+        labels: { owner: "ana" },
+        role: "orchestrator",
+        wakeOnChildSettle: true,
+      }),
+    ).toBe(true);
+    expect(
+      ["true", 1, "yes"].map((wakeOnChildSettle) =>
+        accepts({ ...parameters, wakeOnChildSettle }),
+      ),
+    ).toEqual([false, false, false]);
+  });
+
+  it("projects the opt-in on a Session and nothing else", () => {
+    expect(
+      sessionSchema.parse({ ...session, wakeOnChildSettle: true }),
+    ).toEqual({ ...session, wakeOnChildSettle: true });
+    expect(
+      sessionSchema.safeParse({ ...session, wakeOnChildSettle: false }).success,
+    ).toBe(false);
+  });
+});
+
+describe("a goal at Session create", () => {
+  const parameters = {
+    commandId: "command_child",
+    executor: "codex-cli",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("takes a goal's text and its definition of done, as goal.set does", () => {
+    expect(accepts({ ...parameters, goal: { text: "Fix the build." } })).toBe(
+      true,
+    );
+    expect(
+      accepts({
+        ...parameters,
+        goal: {
+          dod: [{ run: "pnpm test", text: "Tests pass." }, { text: "Docs." }],
+          text: "Fix the build.",
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a goal without text, with a budget or with a bare line", () => {
+    [
+      {},
+      { text: " " },
+      { budget: { limit: 3, unit: "turns" }, text: "Fix the build." },
+      { dod: ["Tests pass."], text: "Fix the build." },
+      { dod: [], text: "Fix the build." },
+    ].forEach((goal) => {
+      expect(accepts({ ...parameters, goal })).toBe(false);
+    });
+  });
+});
+
+const previews = (values: readonly unknown[]) =>
+  values.map(
+    (value) => sessionForkPreviewParametersSchema.safeParse(value).success,
+  );
+
+describe("session.fork rerun contract", () => {
+  const preview = {
+    commandId: "command_fork",
+    sessionId: "session_source",
+    turnId: "turn_02",
+  } as const;
+  const confirmation = {
+    ...preview,
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: "2026-10-03T12:00:00.000Z",
+  } as const;
+  it("previews a rerun of a named turn, its prompt again or an edited one", () => {
+    expect(
+      previews([
+        { ...preview, rerun: {} },
+        { ...preview, rerun: { text: "Ask it shorter" } },
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it("refuses a rerun without its turn, with empty text or with another field", () => {
+    const { turnId: _turn, ...unnamed } = preview;
+    expect(
+      previews([
+        { ...unnamed, rerun: {} },
+        { ...preview, rerun: { text: "" } },
+        { ...preview, rerun: { extra: true } },
+      ]),
+    ).toEqual([false, false, false]);
+  });
+
+  it("binds the rerun into the confirmation", () => {
+    expect(
+      sessionForkConfirmParametersSchema.safeParse({
+        ...confirmation,
+        rerun: { text: "Ask it shorter" },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+const settingsSession = {
+  createdAt: "2026-08-10T08:00:00.000Z",
+  id: "session_01",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: "2026-08-10T08:00:00.000Z",
+  workspaceId: "workspace_01",
+  workspaceRevision: "2",
+} as const;
+
+describe("Session settings set in place", () => {
+  const at = "2026-12-05T12:00:00.000Z";
+  const set = {
+    commandId: "command_settings",
+    expectedRevision: "1",
+    sessionId: "session_01",
+  } as const;
+  const executor = {
+    connectionId: "connection_01",
+    effort: "high",
+    kind: EXECUTOR_IDS.claudeCode,
+    model: "sonnet",
+  } as const;
+  const changed = {
+    delivery: "new",
+    method: "session.settings.set",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "2",
+      commandId: "command_settings",
+      createdAt: at,
+      eventCursor: "7",
+      method: "session.settings.set",
+      receiptId: "receipt_settings",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "session_01", type: "session" },
+      updatedAt: at,
+    },
+    session: { ...settingsSession, executor, revision: "2" },
+  } as const;
+
+  it("takes a model, an effort or both at the Session's revision", () => {
+    expect(
+      [
+        { ...set, model: "sonnet" },
+        { ...set, effort: "low" },
+        { ...set, effort: "ultra", model: "gpt-5.5" },
+      ].map(
+        (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true, true]);
+  });
+
+  it("refuses an empty change, an unknown effort and extra fields", () => {
+    expect(
+      [
+        set,
+        { ...set, effort: "huge" },
+        { ...set, model: "" },
+        { ...set, model: "sonnet", title: "x" },
+        { commandId: "c", model: "sonnet", sessionId: "session_01" },
+      ].map(
+        (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false, false, false]);
+  });
+
+  it("returns the executor Session its receipt names, and records the change as an event", () => {
+    expect(sessionSettingsSetResultSchema.safeParse(changed).success).toBe(
+      true,
+    );
+    expect(
+      sessionSettingsSetResultSchema.safeParse({
+        ...changed,
+        session: { ...settingsSession, revision: "2" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionEventSchema.safeParse({
+        commandId: "command_settings",
+        eventType: "session.settings.changed",
+        globalCursor: "7",
+        payload: { effort: "high", model: "sonnet" },
+        recordedAt: at,
+        schemaVersion: 4,
+        sessionCursor: "2",
+        sessionId: "session_01",
+      }).success,
+    ).toBe(true);
   });
 });

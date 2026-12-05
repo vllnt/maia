@@ -1,16 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowDown } from "lucide-react";
 
-import type { ConversationMessage, TurnState } from "../..";
+import { WindowedList } from "../../../windowed-list";
+import type {
+  ConversationMessage,
+  ForkPoint,
+  ReadAttachedFile,
+  TurnState,
+} from "../..";
 import { RequestPeekCard } from "../../requests";
 import { type Answer, AnswerCard } from "../answer";
 import {
   type LinkContext,
   MessageFrame,
   MessageRuntimeProvider,
+  useAnchoredMessage,
 } from "../message";
 import type { MentionSource } from "../multiplayer";
 
@@ -34,17 +41,21 @@ export type TranscriptProps = Pick<
   Pick<LinkContext, "files" | "onOpenFile"> & {
     /** Shows each child Session as a card, as in a Project chat; absent shows the inline row. */
     readonly cards?: boolean;
+    /** The commands the Session runs: a person's message that starts with one shows it as a chip. */
+    readonly commandNames?: ReadonlySet<string> | undefined;
     /** What mentions can name and who is who: chips in the text, the authors' faces. Absent shows plain text. */
     readonly mentions?: MentionSource;
     readonly messages: readonly ConversationMessage[];
     /** Called with what the person answers on the question card; absent shows the question as text. */
     readonly onAnswer?: (answer: Answer) => void;
-    /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled. */
-    readonly onFork?: () => void;
+    /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled. */
+    readonly onFork?: (point: ForkPoint) => void;
     /** Called with the child Session's id when the person opens its row. */
     readonly onOpenSession?: (sessionId: string) => void;
     /** Sends a message the Node refused again, by its id; absent shows no Retry. */
     readonly onRetry?: (messageId: string) => void;
+    /** Reads a page or drawing a person's message carried; absent shows its name alone. */
+    readonly readFile?: ReadAttachedFile;
     /** Ids of the child Sessions that run now; their rows show the spinner. */
     readonly running?: readonly string[];
     readonly turn: TurnState;
@@ -108,19 +119,22 @@ type EntryProps = Pick<
   "hrefOf" | "onArchive" | "onOpen" | "onStop"
 > & {
   readonly cards: boolean;
+  readonly commandNames?: ReadonlySet<string> | undefined;
   /** The place of the message in the conversation, for its actions. */
   readonly index: number;
   readonly item: FlowItem;
   readonly links: Pick<LinkContext, "files" | "onOpenFile">;
   readonly mentions?: MentionSource;
   readonly messages: readonly ConversationMessage[];
-  readonly onFork?: () => void;
+  readonly onFork?: (point: ForkPoint) => void;
   readonly onRetry?: (messageId: string) => void;
+  readonly readFile?: ReadAttachedFile;
   readonly running: readonly string[];
 };
 
 const Entry = ({
   cards,
+  commandNames,
   index,
   item,
   links,
@@ -128,6 +142,7 @@ const Entry = ({
   messages,
   onFork,
   onRetry,
+  readFile,
   running,
   ...row
 }: EntryProps) => {
@@ -156,8 +171,10 @@ const Entry = ({
     <MessageFrame {...frame} side="end">
       <PersonMessage
         {...links}
+        commandNames={commandNames}
         mentions={mentions}
         message={message}
+        {...(readFile === undefined ? {} : { readFile })}
         {...(onRetry === undefined || message.delivery?.status !== "failed"
           ? {}
           : {
@@ -186,12 +203,25 @@ const JumpToLatest = ({ onJump }: { readonly onJump: () => void }) => (
   </button>
 );
 
+/** Gives the scroller a tab stop while its turns overflow. */
+const useTabStop = (scroller: RefObject<HTMLDivElement | null>) => {
+  useEffect(() => {
+    const element = scroller.current;
+    return element === null ? undefined : keepScrollTabStop(element);
+  }, [scroller]);
+};
+
+/** A message's height before it renders, in px: the list measures each one once it shows. */
+const MESSAGE_ESTIMATE = 120;
+
+const keyOfItem = ({ message }: FlowItem) => message.id;
+
 /**
- * The messages of a conversation. The scroller runs in reverse, so it keeps
- * the latest message in view as text arrives until the person scrolls up; then
- * "Jump to latest" appears. A short conversation sits at the top.
+ * The scroller and its messages, inside the message runtime: the messages
+ * near the viewport render (`WindowedList`), and the one a link names stays
+ * rendered so the link can reach it.
  */
-export const Transcript = ({
+const Conversation = ({
   cards = false,
   files,
   hrefOf,
@@ -206,57 +236,69 @@ export const Transcript = ({
 }: TranscriptProps) => {
   const scroller = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
-  useEffect(() => {
-    const element = scroller.current;
-    return element === null ? undefined : keepScrollTabStop(element);
-  }, []);
+  const anchored = useAnchoredMessage();
+  const flow = useMemo(() => flowOf(messages), [messages]);
+  useTabStop(scroller);
   const links = {
     ...(files === undefined ? {} : { files }),
     ...(onOpenFile === undefined ? {} : { onOpenFile }),
   };
+  const shared = {
+    ...actions,
+    cards,
+    hrefOf,
+    links,
+    mentions,
+    messages,
+    onOpen: onOpenSession,
+    running,
+  };
   return (
-    <MessageRuntimeProvider>
-      <div className="relative min-h-0 flex-1">
-        <div
-          aria-label="Conversation"
-          className="absolute inset-0 flex flex-col-reverse overflow-y-auto overscroll-contain"
-          onScroll={(event) => {
-            setAway(isAway(event.currentTarget.scrollTop));
-          }}
-          ref={scroller}
-          role="log"
-        >
-          <div className="mx-auto mb-auto w-full max-w-[56rem] px-[var(--shell-chat-pad-x)] py-6">
-            {flowOf(messages).map((item, index) => (
-              <div
-                className={gapClassOf(item.gap, cards)}
-                key={item.message.id}
-              >
-                <Entry
-                  {...actions}
-                  cards={cards}
-                  hrefOf={hrefOf}
-                  index={index}
-                  item={item}
-                  links={links}
-                  mentions={mentions}
-                  messages={messages}
-                  onOpen={onOpenSession}
-                  running={running}
-                />
+    <div className="relative min-h-0 flex-1">
+      <div
+        aria-label="Conversation"
+        className="absolute inset-0 flex flex-col-reverse overflow-y-auto overscroll-contain"
+        onScroll={(event) => {
+          setAway(isAway(event.currentTarget.scrollTop));
+        }}
+        ref={scroller}
+        role="log"
+      >
+        <div className="mx-auto mb-auto w-full max-w-[56rem] px-[var(--shell-chat-pad-x)] py-6">
+          <WindowedList
+            estimate={MESSAGE_ESTIMATE}
+            fromEnd
+            items={flow}
+            {...(anchored === undefined ? {} : { keep: anchored })}
+            keyOf={keyOfItem}
+            renderItem={(item, index) => (
+              <div className={gapClassOf(item.gap, cards)}>
+                <Entry {...shared} index={index} item={item} />
               </div>
-            ))}
-            <TurnFooter onAnswer={onAnswer} turn={turn} />
-          </div>
-        </div>
-        {away ? (
-          <JumpToLatest
-            onJump={() => {
-              scroller.current?.scrollTo({ top: 0 });
-            }}
+            )}
+            scroller={scroller}
           />
-        ) : null}
+          <TurnFooter onAnswer={onAnswer} turn={turn} />
+        </div>
       </div>
-    </MessageRuntimeProvider>
+      {away ? (
+        <JumpToLatest
+          onJump={() => {
+            scroller.current?.scrollTo({ top: 0 });
+          }}
+        />
+      ) : null}
+    </div>
   );
 };
+
+/**
+ * The messages of a conversation. The scroller runs in reverse, so it keeps
+ * the latest message in view as text arrives until the person scrolls up; then
+ * "Jump to latest" appears. A short conversation sits at the top.
+ */
+export const Transcript = (props: TranscriptProps) => (
+  <MessageRuntimeProvider>
+    <Conversation {...props} />
+  </MessageRuntimeProvider>
+);

@@ -7,7 +7,7 @@ import type {
   HoldTarget,
 } from "@maiaos/sdk";
 
-import { cell, formatRows } from "../../command-line/index.js";
+import { cell, formatRows, withNextPage } from "../../command-line/index.js";
 
 export type HoldResult =
   | HoldListResult
@@ -32,14 +32,17 @@ const targetList = (targets: readonly HoldTarget[]) =>
 export const formatHoldResult = ({ result }: CliHoldResult): string => {
   switch (result.method) {
     case "hold.list":
-      return formatRows(
-        result.items,
-        (hold) =>
-          `${hold.id}\t${hold.state}\t${hold.running}\t${targetList(hold.targets)}\t${cell(hold.reason)}`,
-        {
-          empty: "No holds.",
-          headers: ["HOLD", "STATE", "RUNNING", "TARGETS", "REASON"],
-        },
+      return withNextPage(
+        formatRows(
+          result.items,
+          (hold) =>
+            `${hold.id}\t${hold.state}\t${hold.running}\t${targetList(hold.targets)}\t${cell(hold.reason)}`,
+          {
+            empty: "No holds.",
+            headers: ["HOLD", "STATE", "RUNNING", "TARGETS", "REASON"],
+          },
+        ),
+        result.nextCursor,
       );
     case "hold.place.preview":
       return `${result.holdId}\t${result.running}\t${targetList(result.targets)}\t${result.expiresAt}\n${result.sessions

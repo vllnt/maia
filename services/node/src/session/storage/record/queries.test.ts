@@ -58,6 +58,7 @@ describe("Session list query", () => {
         commandId: `command_label_${String(index)}`,
         expectedRevision: "0",
         ...(labels === undefined ? {} : { labels }),
+        role: "worker",
         workspaceId: "workspace_01",
       } as const;
       return createSession(

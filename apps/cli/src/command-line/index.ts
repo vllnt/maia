@@ -1,3 +1,4 @@
+export { cliBuildCommit } from "./build-commit.js";
 export {
   type CliDependencies,
   type CliServices,
@@ -18,6 +19,7 @@ export {
   writeNodeResult,
   writeSuccess,
 } from "./emit/index.js";
+export { colorOn, toneText } from "./emit/index.js";
 export {
   block,
   cell,

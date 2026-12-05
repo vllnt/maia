@@ -45,9 +45,9 @@ describe("the usage meters", () => {
   it("draws a 1px hairline in the app's tokens, filled to the figure, and no colour literal", () => {
     expect(markup).toContain("h-px rounded-none bg-border");
     expect(markup).toContain("width:42%");
-    // The UI package computes the width as a ratio, so a figure of 7 reads 7.000000000000001%.
+    // The UI package computes the width as a ratio, so a figure of 7 may read 7.000000000000001%.
     expect(markup).toMatch(
-      /aria-valuenow="7"[^>]*><div[^>]*style="width:7(?:\.0+1)?%"/u,
+      /aria-valuenow="7"[^>]*><div[^>]*style="[^"]*width:7(?:\.0+1)?%"/u,
     );
     expect(markup).not.toMatch(
       /#[\da-f]{3,8}\b|oklch|rgb\(|bg-(?:zinc|gray)/iu,

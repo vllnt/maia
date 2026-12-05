@@ -30,7 +30,7 @@ export type {
   SignIn,
 } from "./model";
 export { CUSTOM_ENDPOINT_WORDS } from "./model";
-export { CommandLine, StepFooter } from "./parts";
+export { BlockedNote, CommandLine, SkeletonRows, StepFooter } from "./parts";
 export { ProjectsStep, type ProjectsStepProps } from "./projects";
 export {
   decodeSkipped,

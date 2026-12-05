@@ -30,7 +30,11 @@ const confirmation = {
   validUntil: recordedAtEffectSchema,
 };
 
-export const reachShowParametersEffectSchema = Schema.Struct({});
+/** No parameters: an exact empty object, which an empty `Struct` is not. */
+export const reachShowParametersEffectSchema = Schema.Record(
+  Schema.String,
+  Schema.Never,
+);
 export const reachShowResultEffectSchema = Schema.Struct({
   ...status,
   bind: Schema.optional(bind),

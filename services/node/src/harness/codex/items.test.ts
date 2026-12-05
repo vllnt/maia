@@ -22,6 +22,7 @@ import {
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { openCodexConversation } from "./session.js";
@@ -415,7 +416,7 @@ process.stdin.on("data", (chunk) => {
     const message = JSON.parse(line);
     if (message.method === "initialize") send({ id: message.id, result: responses[0].result });
     else if (message.method === "account/read") send({ id: message.id, result: { account: { type: "apiKey" }, requiresOpenaiAuth: false } });
-    else if (message.method === "mcpServerStatus/list") send({ id: message.id, result: { data: [], nextCursor: null } });
+    else if (message.method === "config/read") send({ id: message.id, result: { config: {}, origins: {} } });
     else if (message.method === "thread/start") send({ id: message.id, result: responses[1].result });
     else if (message.method === "turn/start") {
       send({ id: message.id, result: responses[2].result });
@@ -492,7 +493,7 @@ const throughAppServer = (name: string, interrupt: boolean) =>
       const conversation = yield* openCodexConversation({
         activation: activation(root),
         dependencies: {
-          environment: Object.fromEntries([["PATH", process.env.PATH ?? ""]]),
+          environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
           fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
@@ -507,6 +508,12 @@ const throughAppServer = (name: string, interrupt: boolean) =>
               executable: process.execPath,
               prefixArguments: [driverPath, join(FIXTURES, `${name}.jsonl`)],
             }),
+          sessionCredential: () =>
+            Effect.succeed({
+              credentialFile: "/state/session-credentials/session/credential",
+              origin: "http://127.0.0.1:41999",
+            }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         items,
       });

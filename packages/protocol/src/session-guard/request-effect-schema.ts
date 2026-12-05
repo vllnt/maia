@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { BROWSER_NETWORK_SCOPES } from "../browser/index.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
@@ -25,11 +26,12 @@ export const SESSION_GUARD_BOUNDS = {
 } as const;
 
 /**
- * Defaults of a Project that set none: Sessions an operator creates sit at
- * depth 1 and cannot create children until a person raises `maxDepth`.
+ * Defaults of a Project that set none. A person's Session sits at depth 1, and
+ * the default depth of 4 leaves the Node's spawn depth cap (3) to bound its
+ * tree (D-480); a person lowers `maxDepth` to allow fewer levels.
  */
 export const DEFAULT_SESSION_GUARD_LIMITS = {
-  maxDepth: 1,
+  maxDepth: 4,
   maxLeasesPerSession: 8,
   maxLiveChildren: 8,
   maxMessagesPerMinute: 60,
@@ -57,6 +59,16 @@ export const approvalGrantsChangeEffectSchema = Schema.Struct({
   coordinator: Schema.optional(approvalGrantsEffectSchema.fields.coordinator),
 });
 
+/**
+ * What the Project's Session browsers may reach (BROWSER-1): `public`
+ * addresses, the default, or also `private` ones (loopback, private,
+ * link-local and unique-local ranges). A person sets it with the guard.
+ */
+export const DEFAULT_BROWSER_NETWORK = "public" as const;
+export const browserNetworkEffectSchema = Schema.Literals(
+  BROWSER_NETWORK_SCOPES,
+);
+
 const bounded = (bounds: {
   readonly maximum: number;
   readonly minimum: number;
@@ -72,6 +84,7 @@ export const sessionGuardLimitsEffectSchema = Schema.Struct({
 /** Revision `0` is the defaults of a Project that never set its guards. */
 export const projectGuardEffectSchema = Schema.Struct({
   approvalGrants: approvalGrantsEffectSchema,
+  browserNetwork: browserNetworkEffectSchema,
   limits: sessionGuardLimitsEffectSchema,
   projectId: id,
   revision: aggregateRevisionEffectSchema,
@@ -97,6 +110,8 @@ export const projectGuardShowParametersEffectSchema = Schema.Struct({
 
 const change = {
   approvalGrants: Schema.optional(approvalGrantsChangeEffectSchema),
+  /** Absent keeps the Project's current browser network. */
+  browserNetwork: Schema.optional(browserNetworkEffectSchema),
   commandId: id,
   expectedRevision: aggregateRevisionEffectSchema,
   limits: sessionGuardLimitsEffectSchema,

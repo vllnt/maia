@@ -6,6 +6,7 @@ import {
   approvalGrantsEffectSchema,
   COORDINATOR_APPROVAL_GRANTS as coordinatorGrants,
   DEFAULT_APPROVAL_GRANTS as defaultApprovalGrants,
+  DEFAULT_BROWSER_NETWORK as defaultBrowserNetwork,
   DEFAULT_SESSION_GUARD_LIMITS as defaultLimits,
   projectGuardConfirmParametersEffectSchema,
   projectGuardEffectSchema,
@@ -87,6 +88,9 @@ export const SESSION_ROLES: readonly SessionRole[] = roles;
 export const COORDINATOR_APPROVAL_GRANTS: readonly ApprovalGrants["coordinator"][] =
   coordinatorGrants;
 export const DEFAULT_APPROVAL_GRANTS: ApprovalGrants = defaultApprovalGrants;
+/** A Project that never set its guard lets its Session browsers reach public addresses alone. */
+export const DEFAULT_BROWSER_NETWORK: ProjectGuard["browserNetwork"] =
+  defaultBrowserNetwork;
 export const DEFAULT_SESSION_GUARD_LIMITS: SessionGuardLimits = defaultLimits;
 export const SESSION_GUARD_BOUNDS: Readonly<
   Record<
@@ -125,27 +129,47 @@ const workerOperations = [
   "board.task.renew",
   "board.task.show",
   "board.thread.show",
+  "browser.act",
+  "browser.close",
+  "browser.navigate",
+  "browser.open",
+  "browser.screenshot",
+  "browser.snapshot",
   "context.show",
   "node.status",
   "port.lease.acquire",
   "port.lease.list",
   "port.lease.release",
   "port.lease.renew",
+  "pr.link",
+  "pr.status",
+  "pr.unlink",
   "project.knowledge.search",
+  "routine.list",
+  "routine.runs",
+  "routine.show",
+  "secret.http",
+  "secret.reference",
   "secret.request",
+  "session.fork.preview",
   "session.inbox.ack",
   "session.inbox.check",
   "session.list",
   "session.message.send",
+  "session.search",
+  "session.switch.preview",
+  "session.tools.show",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards, Session list and knowledge search, messages, secret
- * requests by name, and the board's tasks and threads in its own Workspace)
+ * Project's guards, Session list, knowledge search and routines, messages, secret
+ * requests by name, the board's tasks and threads in its own Workspace, and
+ * fork and switch proposals a person confirms, for itself or a child)
  * and, for an orchestrator, to its own child Sessions (D-151): it
- * creates, starts, steers, shows and stops those, reads their turns and
+ * creates, starts, steers, shows and stops those, reads their turns, lists,
+ * cancels and promotes their queued messages and edits the ones it queued, and
  * sets, marks and moves their goals (D-334), and no other Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is
  * `role_denied`.
@@ -169,6 +193,10 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "session.show",
     "session.start",
     "session.stop",
+    "turn.cancel",
+    "turn.queue.edit",
+    "turn.queue.list",
+    "turn.queue.promote",
     "turn.send",
     "turn.show",
   ] as const satisfies readonly LocalNodeRequestMethod[]),

@@ -279,13 +279,14 @@ void test("the generated JSON Schema is pinned", () => {
             type: "integer",
           },
           ["turn_attachment_types"]: {
-            default: "image/gif,image/jpeg,image/png,image/webp",
+            default:
+              "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html",
             description:
-              "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+              "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html`.",
             maxLength: 256,
             minLength: 1,
             pattern:
-              "^ *image\\/(?:gif|jpeg|png|webp)(?: *, *image\\/(?:gif|jpeg|png|webp))* *$",
+              "^ *(?:image\\/(?:gif|jpeg|png|svg\\+xml|webp)|text\\/html)(?: *, *(?:image\\/(?:gif|jpeg|png|svg\\+xml|webp)|text\\/html))* *$",
             type: "string",
           },
           ["warn_memory_available_percent"]: {
@@ -441,7 +442,8 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["turn_attachment_max_bytes"]: 524_289 } }, false],
     [{ node: { ["turn_attachment_max_bytes"]: 0 } }, false],
     [{ node: { ["turn_attachment_types"]: "image/png,image/gif" } }, true],
-    [{ node: { ["turn_attachment_types"]: "image/svg+xml" } }, false],
+    [{ node: { ["turn_attachment_types"]: "image/svg+xml,text/html" } }, true],
+    [{ node: { ["turn_attachment_types"]: "image/svg" } }, false],
     [{ node: { ["turn_attachment_types"]: " , " } }, false],
     [{ node: { ["compile_cache"]: "off" } }, false],
     [{ node: { ["headroom"]: true } }, false],

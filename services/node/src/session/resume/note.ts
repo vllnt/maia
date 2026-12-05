@@ -1,6 +1,6 @@
 import { MAX_NOTE_ACTION_CHARACTERS, MAX_NOTE_ACTIONS } from "./policy.js";
 
-/** A request of the cut turn: approved, so it may or may not have run, or still waiting for a person. */
+/** A request of the cut turn: approved before the stop, so it may or may not have run, or answered after it. */
 export type UncertainAction = {
   readonly kind: string;
   readonly summary: string;
@@ -10,16 +10,16 @@ export type UncertainAction = {
 export type ResumeStop = "unplanned" | "update";
 
 export type ResumeNoteInput = {
-  /** The approved actions of the cut turn, at most one more than the note lists. */
+  /** The actions approved before the stop, at most one more than the note lists. */
   readonly actions: readonly UncertainAction[];
+  /** Requests a person answered after the stop, at most one more than the note lists. */
+  readonly answered: readonly UncertainAction[];
   /** The cap in force, so the agent and the person see the resumes that remain. */
   readonly limit: number;
   /** This resume's place in the rolling hour, from 1. */
   readonly resumeNumber: number;
   /** What cut the turn: an update that restarted the busy Node, or a stop nobody planned. */
   readonly stop: ResumeStop;
-  /** Requests of the cut turn that still wait for a person, at most one more than the note lists. */
-  readonly waiting: readonly UncertainAction[];
 };
 
 const oneLine = (text: string): string => {
@@ -56,19 +56,20 @@ const actionLines = (actions: readonly UncertainAction[]): readonly string[] =>
         "- and more approved actions in that turn",
       );
 
-const waitingLines = (
-  waiting: readonly UncertainAction[],
+const answeredLines = (
+  answered: readonly UncertainAction[],
 ): readonly string[] =>
-  waiting.length === 0
+  answered.length === 0
     ? []
     : [
         "",
         ...listLines(
-          "Actions you asked a person about that are still waiting for the answer:",
-          waiting,
-          "- and more actions waiting for an answer in that turn",
+          "A person answered these requests after the stop:",
+          answered,
+          "- and more answered requests in that turn",
         ),
-        "If you still need one of them, request the same action again, unchanged. Maia connects your request to the one that is already open, so the person is not asked twice. Any change makes it a new request.",
+        "If you still need one of them, request the same action again, unchanged, and Maia gives you the person's answer without asking again. Any change makes it a new request.",
+        "An answered question you do not ask again still reaches you: Maia sends you its answer as a message.",
       ];
 
 const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
@@ -94,7 +95,7 @@ export const resumeNote = (input: ResumeNoteInput): string =>
     "- Do not repeat an action that changes something outside this Session, such as a push, a deploy, a message or a payment, until you have confirmed that it did not already happen.",
     "",
     ...actionLines(input.actions),
-    ...waitingLines(input.waiting),
+    ...answeredLines(input.answered),
     "",
     "Then continue the work of your previous turn.",
   ].join("\n");

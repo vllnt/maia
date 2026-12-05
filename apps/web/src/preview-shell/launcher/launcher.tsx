@@ -19,11 +19,18 @@ import { keyLabelOf } from "../frame";
 
 import { FILTER_HINTS } from "./filters";
 import {
+  messageGroupOf,
+  nodeGroupOf,
+  searchTextOf,
+  segmentsOf,
+} from "./messages";
+import {
   defaultPickOf,
   type LauncherGroup,
   type LauncherItem,
   rankLauncher,
 } from "./rank";
+import { type SessionSearch, useSessionSearch } from "./search";
 
 export type LauncherMode = "all" | "pick-project";
 
@@ -37,6 +44,8 @@ export type LauncherProps = {
   readonly onOpenChange: (open: boolean) => void;
   readonly onPick: (item: LauncherItem) => void;
   readonly open: boolean;
+  /** The Projects the sidebar lists: the search of what Sessions say reads theirs. */
+  readonly projectIds: readonly string[];
   readonly recents: readonly string[];
 };
 
@@ -66,7 +75,21 @@ const Row = ({
     }}
     value={item.id}
   >
-    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+    <span className="min-w-0 flex-1 truncate">
+      {segmentsOf(item.title, item.matches ?? []).map(
+        ({ marked, start, text }) =>
+          marked ? (
+            <mark
+              className="bg-transparent font-semibold text-[oklch(var(--shell-text-primary))]"
+              key={start}
+            >
+              {text}
+            </mark>
+          ) : (
+            <span key={start}>{text}</span>
+          ),
+      )}
+    </span>
     {item.subtitle === undefined ? null : (
       <span className="max-w-[40%] truncate text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]">
         {item.subtitle}
@@ -178,12 +201,19 @@ const Results = ({
   isMac,
   onPick,
   query,
+  search,
 }: Pick<LauncherProps, "isMac" | "onPick"> & {
   readonly groups: readonly LauncherGroup[];
   readonly query: string;
+  /** Where the Node's search of what Sessions say stands. */
+  readonly search: SessionSearch;
 }) => (
   <CommandList className="max-h-[min(60vh,26rem)]">
-    <CommandEmpty>Nothing matches “{query}”.</CommandEmpty>
+    <CommandEmpty>
+      {search.status === "loading"
+        ? "Searching messages…"
+        : `Nothing matches “${query}”.${search.status === "failed" ? ` ${search.text}` : ""}`}
+    </CommandEmpty>
     {groups.map((group) => (
       <CommandGroup heading={group.label} key={group.id}>
         {group.items.map((item) => (
@@ -205,11 +235,28 @@ const useSelection = ({
   mode,
   onBack,
   onPick,
+  projectIds,
   recents,
-}: Pick<LauncherProps, "items" | "mode" | "onBack" | "onPick" | "recents">) => {
+}: Pick<
+  LauncherProps,
+  "items" | "mode" | "onBack" | "onPick" | "projectIds" | "recents"
+>) => {
   const [query, setQuery] = useState("");
   const [moved, setMoved] = useState<string>();
-  const groups = rankLauncher(items, query, recents);
+  const found = useSessionSearch(
+    mode === "all" ? searchTextOf(query) : undefined,
+    projectIds,
+  );
+  const ranked = rankLauncher(items, query, recents);
+  const groups = [
+    ...ranked,
+    ...(found.status === "ready"
+      ? [
+          ...messageGroupOf(items, ranked, found.hits),
+          ...nodeGroupOf(found.hits, found.silent),
+        ]
+      : []),
+  ];
   const rows = groups.flatMap((group) => group.items);
   const selectedId = moved ?? defaultPickOf(groups);
   const reset = () => {
@@ -235,6 +282,7 @@ const useSelection = ({
     },
     query,
     rows,
+    search: found,
     selected: rows.find(({ id }) => id === selectedId),
     selectedId,
     setMoved,
@@ -247,7 +295,8 @@ type BodyProps = Omit<LauncherProps, "onOpenChange" | "open">;
  * The launcher's search, results and footer. Its input stays mounted (and
  * focused) across the steps; each step starts with an empty query.
  */
-const Body = ({ isMac, items, mode, onBack, onPick, recents }: BodyProps) => {
+const Body = ({ isMac, ...choice }: BodyProps) => {
+  const { mode } = choice;
   const {
     groups,
     handleKeyDown,
@@ -255,10 +304,11 @@ const Body = ({ isMac, items, mode, onBack, onPick, recents }: BodyProps) => {
     handleQuery,
     query,
     rows,
+    search,
     selected,
     selectedId,
     setMoved,
-  } = useSelection({ items, mode, onBack, onPick, recents });
+  } = useSelection(choice);
   return (
     <Command
       loop
@@ -281,6 +331,7 @@ const Body = ({ isMac, items, mode, onBack, onPick, recents }: BodyProps) => {
         isMac={isMac}
         onPick={handlePick}
         query={query}
+        search={search}
       />
       <Footer
         count={rows.length}

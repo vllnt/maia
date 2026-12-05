@@ -58,12 +58,13 @@ export const LOCAL_TREE: TreeFragment = {
       },
     ],
     [
-      "doctor",
+      "doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]",
       0,
       "",
-      "Check this installation, the Node and accounts; name each fix.",
+      "Check the install, Node and accounts; --smoke runs a throwaway Session.",
       {
-        example: "maia doctor",
+        example:
+          "maia doctor --smoke --project <id> --harness codex-cli --timeout 2m",
         kind: "local",
         node: true,
         run: [doctor, "runDoctor"],
@@ -142,7 +143,7 @@ export const LOCAL_TREE: TreeFragment = {
       { run: [presentation, "runSessionListShow"] },
     ],
     [
-      "mcp [--worker]",
+      "mcp [--worker [--credential-file <path> --origin <url>]]",
       1,
       "",
       "Serve coordinator or worker tools over MCP stdio.",

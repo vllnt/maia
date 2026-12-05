@@ -58,6 +58,11 @@ import {
 } from "../../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
+import {
+  migrationOneHundredTwentyEightSql,
+  sessionWakeOnChildSettleColumnSql,
+} from "../../storage/migrations/v120-v129/index.js";
+import { migrationOneHundredThirtySixSql } from "../../storage/migrations/v130-v139/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -67,10 +72,13 @@ import {
   dropHostAuthoritySql,
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
+  dropSessionExecutorSettingsSql,
   dropSessionLabelsSql,
+  dropSessionPinnedAtSql,
   dropSessionStartDirectoryColumnSql,
   dropSessionStatusSql,
   dropSessionTitleColumnSql,
+  dropSessionWakeOptInSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -524,7 +532,10 @@ describe("session activation application recovery", () => {
               migrationSeventyNineSql +
               migrationEightySql +
               addSessionStatusColumnsSql +
-              migrationOneHundredOneSql,
+              migrationOneHundredOneSql +
+              sessionWakeOnChildSettleColumnSql +
+              migrationOneHundredTwentyEightSql +
+              migrationOneHundredThirtySixSql,
           );
         } finally {
           fixtureSchema.close();
@@ -580,6 +591,9 @@ describe("session activation application recovery", () => {
       ${dropSessionLabelsSql}
       ${dropSessionStatusSql}
       ${dropSessionArchivedAtSql}
+      ${dropSessionWakeOptInSql}
+      ${dropSessionPinnedAtSql}
+      ${dropSessionExecutorSettingsSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';
@@ -693,6 +707,7 @@ describe("session activation application recovery", () => {
     expect(activations.map(({ request }) => request)).toEqual([
       { kind: "start" },
       {
+        empty: true,
         kind: "resume",
         runtimeSessionId: created.session.id,
         runtimeThreadId: created.session.id,
@@ -798,7 +813,12 @@ describe("session activation application recovery", () => {
     const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
         exhaust && input.onExhausted !== undefined
-          ? input.onExhausted
+          ? input.onExhausted(
+              makeNodeRuntimeError(
+                "frame_too_large",
+                "The Codex output exceeded its bound.",
+              ),
+            )
           : Effect.fail(
               makeNodeRuntimeError("transport_failed", "Still unavailable."),
             ),
@@ -825,8 +845,11 @@ describe("session activation application recovery", () => {
     expect(await show()).toMatchObject({
       recovery: {
         code: "recovery_exhausted",
-        message: expect.stringContaining(
-          `maia session resume ${stuck.sessionId}`,
+        message: expect.stringMatching(
+          new RegExp(
+            `the last failed with frame_too_large\\. Run: maia session resume ${stuck.sessionId}$`,
+            "u",
+          ),
         ),
       },
       state: "recovering",
@@ -836,6 +859,61 @@ describe("session activation application recovery", () => {
     exhaust = false;
     await reconcile();
     expect(await show()).not.toHaveProperty("recovery");
+  });
+
+  it("reopens a Session no turn reached as a new conversation, and keeps one a turn reached", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const node = database;
+    const workspaceId = await registerWorkspace(node);
+    const idle = await createReadySession(node, workspaceId, "idle");
+    const used = await createReadySession(node, workspaceId, "used");
+    const ran = await queueTurn(node, used.sessionId);
+    await Effect.runPromise(node.claimNextQueuedTurn(used.sessionId));
+    await Effect.runPromise(
+      node.markTurnRunning({ runtimeTurnId: "runtime_turn_used", turnId: ran }),
+    );
+    const requests = new Map<string, unknown>();
+    const pi: PiManagedRuntimeService = {
+      // The executor holds no conversation for the idle Session, so it opens
+      // a new one under a new identity, as Codex's thread/start does.
+      activateSession: (input) => {
+        requests.set(input.sessionId, input.request);
+        return input.sessionId === idle.sessionId
+          ? input.onStarted({
+              executableVersion: "0.147.0",
+              runtimeSessionId: "runtime_session_reopened",
+              runtimeThreadId: "runtime_thread_reopened",
+            })
+          : Effect.void;
+      },
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database: node,
+        inspector: healthyInspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    );
+
+    expect(requests.get(idle.sessionId)).toEqual({
+      empty: true,
+      kind: "resume",
+      runtimeSessionId: "runtime_session_idle",
+      runtimeThreadId: "runtime_thread_idle",
+    });
+    expect(requests.get(used.sessionId)).toEqual({
+      kind: "resume",
+      runtimeSessionId: "runtime_session_used",
+      runtimeThreadId: "runtime_thread_used",
+    });
+    const { session } = await Effect.runPromise(
+      node.showSession(idle.sessionId),
+    );
+    expect(session.state).toBe("running");
   });
 
   it("keeps a Session recovering after a transient scheduling failure and resumes the next session", async () => {
@@ -1361,7 +1439,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands 7 queued turns to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1458,9 +1536,17 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
+      // The start's resume note for the cut turn goes ahead of the queue.
+      const note = events[0]?.replace("dispatched:", "") ?? "";
+      const { turn: noteTurn } = await Effect.runPromise(
+        reopened.showTurn(note),
+      );
       expect(Option.isSome(handedOff)).toBe(true);
+      expect(noteTurn.input).toMatchObject({
+        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
+      });
       expect(events).toEqual(
-        queued.flatMap((turnId) => [
+        [note, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),

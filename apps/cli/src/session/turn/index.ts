@@ -1,15 +1,20 @@
 export {
   type CancelTurnInput,
+  type EditTurnInput,
   type InterruptTurnInput,
   makeTurnClient,
   type SendTurnInput,
   type WaitTurnsInput,
 } from "./client.js";
 export {
+  runTurnAttachmentRead,
   runTurnAttachments,
   runTurnCancel,
   runTurnInterrupt,
   runTurnQueue,
+  runTurnQueueEdit,
+  runTurnQueueList,
+  runTurnQueuePromote,
   runTurnSend,
   runTurnShow,
   runTurnSteer,

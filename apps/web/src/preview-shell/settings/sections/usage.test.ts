@@ -50,11 +50,11 @@ describe("windowLabel", () => {
 
 describe("usageTone", () => {
   it("is calm below 80, warns from 80 and blocks at 100", () => {
-    expect(usageTone(0)).toBe("muted");
-    expect(usageTone(79.9)).toBe("muted");
+    expect(usageTone(0)).toBe("off");
+    expect(usageTone(79.9)).toBe("off");
     expect(usageTone(80)).toBe("needs-you");
     expect(usageTone(99.9)).toBe("needs-you");
-    expect(usageTone(100)).toBe("failed");
+    expect(usageTone(100)).toBe("broken");
   });
 });
 
@@ -84,7 +84,7 @@ describe("meterOf", () => {
   it("clamps the bar into 0 to 100 and leaves the reset out when there is none", () => {
     const meter = meterOf({ id: "w", kind: "weekly", usedPercent: 130 }, NOW);
     expect(meter.percent).toBe(100);
-    expect(meter.tone).toBe("failed");
+    expect(meter.tone).toBe("broken");
     expect(meter).not.toHaveProperty("reset");
   });
 
@@ -125,7 +125,7 @@ describe("connectionStatus", () => {
   it("is ready when enabled and not limited", () => {
     expect(connectionStatus({ state: "enabled" }, NOW)).toEqual({
       label: "Ready",
-      tone: "done",
+      tone: "ok",
     });
   });
 
@@ -153,6 +153,6 @@ describe("connectionStatus", () => {
         { limitedUntil: "2026-11-25T23:10:00Z", state: "disabled" },
         NOW,
       ),
-    ).toEqual({ label: "Disabled", tone: "muted" });
+    ).toEqual({ label: "Disabled", tone: "off" });
   });
 });

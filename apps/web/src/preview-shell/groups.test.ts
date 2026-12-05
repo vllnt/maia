@@ -72,4 +72,25 @@ describe("groupSessions", () => {
       ["done", 3],
     ]);
   });
+
+  it("lists what needs you first, then PINNED, and ARCHIVED last", () => {
+    const groups = groupSessions([
+      { ...session("a", "done"), archived: true },
+      { ...session("b", "idle"), pinned: true },
+      { ...session("c", "needs-you"), pinned: true },
+      session("d", "running"),
+      { ...session("e", "failed"), archived: true, pinned: true },
+    ]);
+    expect(
+      groups.map(({ label, sessions }) => [
+        label,
+        sessions.map(({ id }) => id),
+      ]),
+    ).toEqual([
+      ["NEEDS YOU", ["c"]],
+      ["PINNED", ["b"]],
+      ["WORKING", ["d"]],
+      ["ARCHIVED", ["a", "e"]],
+    ]);
+  });
 });

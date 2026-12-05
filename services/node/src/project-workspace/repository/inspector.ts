@@ -89,12 +89,23 @@ const validateDirectory = (
     ? Effect.void
     : Effect.fail(makeNodeRuntimeError("repository_invalid", message));
 
+const isMissing = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  Reflect.get(error, "code") === "ENOENT";
+
+/** A folder that is no longer there: `missing` says so, `message` covers every other failure. */
 const statDirectory = Effect.fn("RepositoryInspector.statDirectory")(function* (
   path: string,
   message: string,
+  missing: string = message,
 ) {
   const metadata = yield* Effect.tryPromise({
-    catch: () => makeNodeRuntimeError("repository_invalid", message),
+    catch: (error) =>
+      makeNodeRuntimeError(
+        "repository_invalid",
+        isMissing(error) ? missing : message,
+      ),
     try: () => lstat(path, { bigint: true }),
   });
   yield* validateDirectory(metadata, message);
@@ -660,12 +671,16 @@ const requireRepositoryIdentity = Effect.fn(
 )(function* (
   path: string,
   identity: RepositoryDirectoryIdentity,
-  message: string,
+  messages: { readonly changed: string; readonly missing?: string },
 ) {
-  const metadata = yield* statDirectory(path, message);
+  const metadata = yield* statDirectory(
+    path,
+    messages.changed,
+    messages.missing,
+  );
   if (!matchesIdentity(metadata, identity)) {
     return yield* Effect.fail(
-      makeNodeRuntimeError("repository_invalid", message),
+      makeNodeRuntimeError("repository_invalid", messages.changed),
     );
   }
 });
@@ -675,12 +690,15 @@ const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
     yield* requireRepositoryIdentity(
       repository.rootPath,
       repository.rootIdentity,
-      "The repository root changed before use.",
+      {
+        changed: "The repository root changed before use.",
+        missing: "The Project's folder is missing: it was moved or deleted.",
+      },
     );
     yield* requireRepositoryIdentity(
       repository.gitCommonDirectory,
       repository.gitCommonDirectoryIdentity,
-      "The Git common directory changed before use.",
+      { changed: "The Git common directory changed before use." },
     );
   },
 );

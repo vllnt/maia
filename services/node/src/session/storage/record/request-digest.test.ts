@@ -83,6 +83,34 @@ describe("Session request digests", () => {
     );
   });
 
+  it("binds a first goal by its text and lines, whatever order their keys came in", () => {
+    const goal = sessionCreateRequestDigest({
+      ...create,
+      goal: { dod: [{ run: "pnpm test", text: "Tests pass." }], text: "Ship." },
+    });
+    expect(goal).not.toBe(sessionCreateRequestDigest(create));
+    // The same goal with its keys in the other order, as another client may send it.
+    const line: { run?: string; text: string } = { text: "Tests pass." };
+    line.run = "pnpm test";
+    const reordered: { dod?: (typeof line)[]; text: string } = {
+      text: "Ship.",
+    };
+    reordered.dod = [line];
+    expect(Object.keys(reordered)).toEqual(["text", "dod"]);
+    expect(sessionCreateRequestDigest({ ...create, goal: reordered })).toBe(
+      goal,
+    );
+    expect(
+      sessionCreateRequestDigest({
+        ...create,
+        goal: {
+          dod: [{ run: "pnpm lint", text: "Tests pass." }],
+          text: "Ship.",
+        },
+      }),
+    ).not.toBe(goal);
+  });
+
   it("binds start, stop, resume and archive to their method", () => {
     expect(sessionStartRequestDigest(start)).toBe(
       "1c7d65e6ab7a51700b75c7fca5780c82b7aed89411cf2313c9110ad68f4178c2",

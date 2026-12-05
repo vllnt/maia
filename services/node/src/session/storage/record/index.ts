@@ -26,11 +26,18 @@ export {
   sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
+  sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
-export { defaultSessionTitle, managerSessionTitle } from "./title.js";
+export {
+  defaultSessionTitle,
+  forkSessionTitle,
+  managerSessionTitle,
+} from "./title.js";
 export {
   inTransaction,
   markSessionStopped,

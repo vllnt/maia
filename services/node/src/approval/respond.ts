@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  answerTextOf,
   type Approval,
   type ApprovalRespondParameters,
   approvalSchema,
@@ -72,19 +73,75 @@ const requireOpen = (
         ? "A question takes an answer or a denial."
         : "This request takes approve, deny or, where offered, approve_for_session.",
     );
+  requireMatchedAnswers(approval, parameters);
 };
+
+/** Refuses answers that do not fit the questions the request names. */
+const requireMatchedAnswers = (
+  approval: Approval,
+  parameters: ApprovalRespondParameters,
+): void => {
+  const unmatched = unmatchedAnswers(approval, parameters);
+  if (unmatched !== undefined)
+    throw makeNodeRuntimeError("frame_invalid", unmatched);
+};
+
+/**
+ * Why the answers do not fit the questions a request names, if they do not:
+ * one answer per question, one entry for a single-select question, and none
+ * for a request that names no questions. A request of more than one
+ * question takes answers; a single question may take the answer text alone.
+ */
+const unmatchedAnswers = (
+  { questions }: Approval,
+  { answers, decision }: ApprovalRespondParameters,
+): string | undefined => {
+  if (decision !== "answer") return undefined;
+  if (questions === undefined)
+    return answers === undefined
+      ? undefined
+      : "This request names no questions; send the answer text alone.";
+  if (answers === undefined)
+    return questions.length > 1
+      ? `This request asks ${String(questions.length)} questions; answer each one.`
+      : undefined;
+  if (answers.length !== questions.length)
+    return `This request asks ${String(questions.length)} questions; send one answer for each.`;
+  const single = questions.findIndex(
+    (question, index) =>
+      question.multiSelect !== true && (answers[index]?.length ?? 0) > 1,
+  );
+  return single === -1
+    ? undefined
+    : `Question ${String(single + 1)} takes one answer.`;
+};
+
+/**
+ * The answer text the inbox and history keep: with answers to named
+ * questions, the Node's own reading of them, so it never differs from what
+ * the worker gets.
+ */
+const recordedAnswer = (
+  { questions }: Approval,
+  { answer, answers }: ApprovalRespondParameters,
+): string | undefined =>
+  answers === undefined || questions === undefined
+    ? answer
+    : answerTextOf(questions, answers);
 
 const resolved = (
   current: Approval,
   { actorId, now, parameters }: RespondInput,
   guardRevision: string | undefined,
 ): Approval => {
-  const { answer, decision, reason } = parameters;
+  const { answers, decision, reason } = parameters;
+  const answer = recordedAnswer(current, parameters);
   return approvalSchema.parse({
     ...current,
     resolution: {
       actorId,
       ...(answer === undefined ? {} : { answer }),
+      ...(answers === undefined ? {} : { answers }),
       ...(decision === "approve_for_session" ? { forSession: true } : {}),
       ...(guardRevision === undefined ? {} : { guardRevision }),
       ...(reason === undefined ? {} : { reason }),
@@ -117,6 +174,10 @@ type RespondInput = {
   readonly unreadable?: (error: NodeRuntimeError) => void;
 };
 
+/**
+ * What a command ID binds: a retry with other answers is a conflict. A
+ * decision without `answers` keeps the digest it always had.
+ */
 const respondDigest = (parameters: ApprovalRespondParameters): string =>
   hashApprovalInput([
     parameters.approvalId,
@@ -124,6 +185,7 @@ const respondDigest = (parameters: ApprovalRespondParameters): string =>
     parameters.decision,
     parameters.reason,
     parameters.answer,
+    ...(parameters.answers === undefined ? [] : [parameters.answers]),
   ]);
 
 export type ApprovalResolution = {

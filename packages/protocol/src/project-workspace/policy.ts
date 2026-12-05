@@ -29,6 +29,11 @@ export const MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES = 512;
 /** A search term needs at least three characters, the length of the runs the index matches. */
 export const MIN_PROJECT_KNOWLEDGE_TERM_CHARACTERS = 3;
 
+/** The most folders one `project.discover` may name besides the default ones. */
+export const MAX_PROJECT_DISCOVER_ROOTS = 8;
+/** The most repositories one `project.discover` answers. */
+export const MAX_PROJECT_DISCOVER_REPOSITORIES = 500;
+
 /** The most branches one `workspace.branches.list` page returns. */
 export const MAX_WORKSPACE_BRANCHES_PAGE = 100;
 /** The most UTF-8 bytes of a branch name, a branch cursor or a branch query. */
@@ -43,3 +48,8 @@ export const MAX_WORKSPACE_BRANCH_NAME_BYTES = 1024;
 export const KNOWN_CODE_HOSTS = [
   { host: "github.com", kind: "github" },
 ] as const;
+
+/** The most pull requests or issues one code host list page returns. */
+export const MAX_CODE_HOST_LIST_PAGE = 50;
+/** The most labels and the most assignees one issue shows. */
+export const MAX_CODE_HOST_LIST_LABELS = 10;

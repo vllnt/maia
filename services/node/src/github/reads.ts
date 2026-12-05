@@ -54,12 +54,16 @@ const wakeCounts = (context: GithubStoreContext, linkId: string) => {
   return { delivered: countOf("delivered"), skipped: countOf("skipped") };
 };
 
-/** A Session's pull requests with what the last poll read; this reads the store, never GitHub. */
+/**
+ * A Session's linked pull requests with what the last poll read, leaving out
+ * an unlinked one. This reads the store, never GitHub.
+ */
 export const showStatus = (context: GithubStoreContext, sessionId: string) => {
   requireSession(context.database, sessionId);
   const statuses = context.database
     .prepare(
-      `SELECT ${LINK_COLUMNS} FROM pr_links WHERE session_id = ?
+      `SELECT ${LINK_COLUMNS} FROM pr_links
+       WHERE session_id = ? AND unlinked_at IS NULL
        ORDER BY created_at, link_id`,
     )
     .all(sessionId)

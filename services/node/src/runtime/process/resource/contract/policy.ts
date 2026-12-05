@@ -7,6 +7,10 @@ import {
   type NodeRuntimeError,
 } from "../../../errors/index.js";
 
+import {
+  BUBBLEWRAP_PATH,
+  validBubblewrapArguments,
+} from "./bubblewrap-launch.js";
 import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
@@ -47,7 +51,11 @@ export const processResourcePolicy = {
   maximumMemoryBytes: 64 * 1024 * 1024 * 1024,
   maximumPathBytes: 4096,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 1024 * 1024,
+  /**
+   * The process host's own limit (`MAIA_MAX_PENDING_OUTPUT_BYTES`); a
+   * policy test keeps the two equal. Every launcher takes its budget from here.
+   */
+  maximumPendingOutputBytes: 256 * 1024,
   maximumPendingOutputChunks: 256,
   maximumProcessCount: 1024,
   maximumProcfsIoBytes: 4096,
@@ -433,6 +441,17 @@ const validateResourceLimits = (
     : invalidLaunch("The managed process limits are invalid.");
 };
 
+/** A pending output budget above the host's limit fails here, before the host refuses the launch. */
+const validatePendingOutputMaximum = (
+  pendingOutputBytes: number,
+): NodeRuntimeError | undefined =>
+  Number.isSafeInteger(pendingOutputBytes) &&
+  pendingOutputBytes > processResourcePolicy.maximumPendingOutputBytes
+    ? invalidLaunch(
+        `The managed process pending output limit ${String(pendingOutputBytes)} exceeds the process host's ${String(processResourcePolicy.maximumPendingOutputBytes)} bytes.`,
+      )
+    : undefined;
+
 const validateStreamLimits = (
   request: ProcessResourceLaunchRequest,
 ): NodeRuntimeError | undefined => {
@@ -441,6 +460,9 @@ const validateStreamLimits = (
     owner.kind === "interactive-terminal"
       ? processResourcePolicy.maximumInteractiveDataChunkBytes
       : processResourcePolicy.maximumDataChunkBytes;
+  const pendingOutputBytes = streamLimits.maximumPendingOutputBytes;
+  const pendingOutputRefusal = validatePendingOutputMaximum(pendingOutputBytes);
+  if (pendingOutputRefusal !== undefined) return pendingOutputRefusal;
   const valid =
     positiveBoundedInteger(
       streamLimits.maximumDataChunkBytes,
@@ -451,7 +473,7 @@ const validateStreamLimits = (
       processResourcePolicy.maximumPendingInputBytes,
     ) &&
     positiveBoundedInteger(
-      streamLimits.maximumPendingOutputBytes,
+      pendingOutputBytes,
       processResourcePolicy.maximumPendingOutputBytes,
     );
   return valid
@@ -787,13 +809,30 @@ const validateReadDenials = (
     ? undefined
     : invalidLaunch("The managed process read denials are invalid.");
 
-/** A coding Claude Code tree alone asks for its vendor's sandbox, never beside read denials. */
+/**
+ * Who may run its own filesystem sandbox: a coding Claude Code tree, and a
+ * Project command that is bubblewrap at its one path with the argument vector
+ * a contained script runs under. The launch still fails unless the vouch
+ * policy admits that file as root's bubblewrap.
+ */
+const runsOwnSandbox = (request: ProcessResourceLaunchRequest): boolean => {
+  if (request.owner.kind === "claude-code-session") return true;
+  const authority = request.repositoryAuthority;
+  return (
+    request.owner.kind === "execution-command" &&
+    request.executable === BUBBLEWRAP_PATH &&
+    authority !== undefined &&
+    validBubblewrapArguments(request.arguments_, authority)
+  );
+};
+
+/** A tree asks for its own sandbox where it runs one, never elsewhere and never beside read denials. */
 const validateFilesystemMode = (
   request: ProcessResourceLaunchRequest,
 ): NodeRuntimeError | undefined =>
   request.filesystem === undefined ||
   (request.filesystem === "vendor-sandbox" &&
-    request.owner.kind === "claude-code-session" &&
+    runsOwnSandbox(request) &&
     request.readDenials === undefined)
     ? undefined
     : invalidLaunch("The managed process filesystem mode is invalid.");

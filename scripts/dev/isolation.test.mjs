@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import process from "node:process";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { repositoryRoot } from "./environment.mjs";
@@ -21,21 +22,90 @@ import {
   assertWorktreeName,
   checkoutPorts,
   createProfileName,
+  developmentDirectories,
+  developmentNodeState,
   developmentProfilePattern,
+  developmentRuntime,
+  ensureIsolation,
   ensureMaiaHome,
+  forgetProfile,
   isolatedCliEnvironment,
   isolatedEnvironment,
   isolatedMaiaHome,
   isolationPath,
   isOwnedProfileDirectory,
   nodeState,
+  orphanProfiles,
   profileDirectories,
   readIsolation,
+  userRuntime,
   writeIsolation,
 } from "./isolation.mjs";
 import { hashedPortSlot, portBlock, portSlotCount } from "./ports.mjs";
 
 const profile = "dev-alpha-0a1b2c";
+
+const osAnchor = userRuntime.anchor;
+/** The user's runtime folder stands in for the OS's, in the variable the Node reads. */
+const userAnchor = mock.method(userRuntime, "anchor", () => "/user/runtime");
+const runtime = {
+  [process.platform === "linux" ? "XDG_RUNTIME_DIR" : "TMPDIR"]:
+    "/user/runtime",
+};
+
+void test("starts and looks up a dev Node under the user's runtime folder, whatever the shell names", () => {
+  const isolation = {
+    maiaHome: "/tmp/maia-home",
+    name: "alpha",
+    portSlot: 3,
+    profile,
+    schemaVersion: /** @type {const} */ (1),
+  };
+  const one = { ["TMPDIR"]: "/shell/one" };
+  const two = { ["TMPDIR"]: "/shell/two" };
+  const started = profileDirectories(
+    profile,
+    isolatedEnvironment(isolation, one),
+  ).runtime;
+  assert.ok(started.startsWith("/user/runtime/"), started);
+  assert.deepEqual(
+    [two, { ["XDG_RUNTIME_DIR"]: "/shell/xdg" }, {}].map(
+      (shell) => developmentDirectories(profile, shell).runtime,
+    ),
+    [started, started, started],
+    "a command in another shell finds that Node",
+  );
+  // The lint rule rejects a function that returns undefined outright.
+  userAnchor.mock.mockImplementationOnce(() => [""].at(1));
+  assert.deepEqual(developmentRuntime(one), one, "an OS that names none");
+  assert.match(
+    String(osAnchor()),
+    process.platform === "darwin" ? /^\/./u : /^(undefined|\/run\/user\/\d+)$/u,
+  );
+});
+
+void test("takes a dev Node for running when it holds its lock in the folder this shell names", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
+  try {
+    const shell = { ["TMPDIR"]: join(sandbox, "shell") };
+    const stray = profileDirectories(profile, shell).runtime;
+    const looked = join(sandbox, "looked-up");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "stopped");
+    mkdirSync(stray, { recursive: true });
+    writeFileSync(join(stray, "instance.lock"), "");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "unknown");
+    writeFileSync(
+      join(stray, "connection.json"),
+      JSON.stringify({ pid: process.pid }),
+    );
+    assert.deepEqual(developmentNodeState(profile, looked, shell), {
+      pid: process.pid,
+      state: "running",
+    });
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
 
 void test("names a fresh dev profile per worktree and rejects unsafe names", () => {
   assert.equal(
@@ -55,13 +125,14 @@ void test("names a fresh dev profile per worktree and rejects unsafe names", () 
 
 /**
  * A directory laid out like a linked worktree: a `.git` file naming a
- * relative administrative directory.
+ * relative administrative directory, which holds Git's `commondir`.
  */
 const createLinkedWorktree = () => {
   const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
   const root = join(sandbox, "worktree");
   mkdirSync(join(sandbox, "admin"), { recursive: true });
   mkdirSync(root);
+  writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
   writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
   return { root, sandbox };
 };
@@ -85,9 +156,31 @@ void test("keeps the isolation beside the worktree's Git metadata", () => {
     const base = { ["PATH"]: "/bin" };
     assert.deepEqual(isolatedEnvironment(written, base), {
       ...base,
+      ...runtime,
       ["MAIA_HOME"]: isolatedMaiaHome(root),
     });
     assert.deepEqual(isolatedEnvironment(undefined, base), base);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("reads a record written through a link to the worktree", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const link = join(sandbox, "link");
+    symlinkSync(root, link, "dir");
+    writeIsolation(link, { name: "alpha", profile });
+    assert.equal(readIsolation(root)?.maiaHome, isolatedMaiaHome(root));
+    const path = String(isolationPath(root));
+    const record = /** @type {Record<string, unknown>} */ (
+      JSON.parse(readFileSync(path, "utf8"))
+    );
+    writeFileSync(
+      path,
+      JSON.stringify({ ...record, maiaHome: isolatedMaiaHome(sandbox) }),
+    );
+    assert.throws(() => readIsolation(root), /is invalid/u);
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }
@@ -179,6 +272,7 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
   const base = { ["PATH"]: "/bin" };
   assert.deepEqual(isolatedCliEnvironment(isolation, base), {
     ...base,
+    ...runtime,
     ["MAIA_HOME"]: "/tmp/maia-home",
     ["MAIA_PROFILE"]: profile,
   });
@@ -193,6 +287,114 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
     [profile, profile, profile],
   );
   assert.deepEqual(isolatedCliEnvironment(undefined, base), base);
+});
+
+void test("gives a worktree another tool made its own profile on first use, and a main checkout none", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const main = join(sandbox, "main");
+    const inherited = { ["MAIA_PROFILE"]: "default" };
+    mkdirSync(join(main, ".git"), { recursive: true });
+    assert.equal(ensureIsolation(main), undefined);
+    const isolation = ensureIsolation(root);
+    assert.equal(isolation?.adopted, true);
+    assert.match(isolation.profile, /^dev-worktree-[0-9a-f]{6}$/u);
+    assert.deepEqual(isolatedCliEnvironment(isolation, inherited), {
+      ...runtime,
+      ["MAIA_HOME"]: join(root, ".cache", "dev", "maia-home"),
+      ["MAIA_PROFILE"]: isolation.profile,
+    });
+    rmSync(join(root, ".cache"), { recursive: true });
+    assert.deepEqual(ensureIsolation(root), isolation, "a later command");
+    assert.equal(statSync(isolation.maiaHome).mode & 0o777, 0o700);
+    assert.deepEqual(readIsolation(root), isolation);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("marks an adopted record so tooling older than adoption rejects it, and takes a Git folder elsewhere for a main checkout", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const record = join(sandbox, "admin", "maia-dev-isolation.json");
+    const adopted = ensureIsolation(root);
+    assert.equal(adopted?.schemaVersion, 2);
+    writeFileSync(record, JSON.stringify({ ...adopted, schemaVersion: 1 }));
+    assert.throws(() => readIsolation(root), /is invalid.*delete .*admin/su);
+    const made = writeIsolation(root, { name: "alpha", profile });
+    assert.equal(made.schemaVersion, 1);
+    writeFileSync(record, JSON.stringify({ ...made, schemaVersion: 2 }));
+    assert.throws(() => readIsolation(root), /is invalid/u);
+    rmSync(record);
+    rmSync(join(sandbox, "admin", "commondir"));
+    assert.equal(ensureIsolation(root), undefined, "--separate-git-dir");
+    assert.equal(statSync(record, { throwIfNoEntry: false }), undefined);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+/**
+ * A process that loads the module, says so, spins until the `start` directory
+ * exists, and prints the profile of the isolation it gets for `root`.
+ * @param {string} root @param {string} start
+ */
+const startFirstCommand = (root, start) => {
+  const module = pathToFileURL(
+    join(repositoryRoot, "scripts/dev/isolation.mjs"),
+  ).href;
+  const script = `import { existsSync } from "node:fs";
+    const { ensureIsolation } = await import(${JSON.stringify(module)});
+    console.log("loaded");
+    while (!existsSync(${JSON.stringify(start)})) {}
+    console.log(ensureIsolation(process.argv[1]).profile);`;
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "--eval", script, root],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  /** @type {Array<string>} */
+  const output = [];
+  child.stdout.on("data", (chunk) => output.push(String(chunk)));
+  return { child, output };
+};
+
+void test("gives first commands that run at once in one worktree one profile", async () => {
+  const { root, sandbox } = createLinkedWorktree();
+  const start = join(sandbox, "start");
+  try {
+    const children = Array.from({ length: 5 }, () =>
+      startFirstCommand(root, start),
+    );
+    await Promise.all(children.map(({ child }) => once(child.stdout, "data")));
+    mkdirSync(start);
+    await Promise.all(children.map(({ child }) => once(child, "close")));
+    const profiles = children.map(({ output }) =>
+      output.join("").trim().split("\n").at(-1),
+    );
+    assert.match(String(profiles[0]), developmentProfilePattern);
+    assert.equal(new Set(profiles).size, 1, profiles.join(","));
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("names the registered profiles that no worktree's record names any more", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const profile = String(ensureIsolation(root)?.profile);
+    const registry = join(sandbox, "admin", "maia-dev-profiles");
+    assert.deepEqual(orphanProfiles(root), []);
+    writeFileSync(join(registry, "dev-outside-0a1b2c"), "../elsewhere\n");
+    writeFileSync(join(registry, "not-a-profile"), "\n");
+    mkdirSync(join(registry, "dev-unreadable-0a1b2c"));
+    rmSync(join(sandbox, "admin", "maia-dev-isolation.json"));
+    assert.deepEqual(orphanProfiles(root), [profile]);
+    forgetProfile(root, profile);
+    assert.deepEqual(orphanProfiles(root), []);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
 });
 
 /**

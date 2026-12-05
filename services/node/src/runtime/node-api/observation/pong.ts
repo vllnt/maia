@@ -1,4 +1,4 @@
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import { Clock, Deferred, Effect, Metric, Queue } from "effect";
 
 import {

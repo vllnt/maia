@@ -5,6 +5,7 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { describe, expect, it as test } from "vitest";
 
+import { RemoteCommand } from "../remote/command/index.js";
 import {
   fakeServiceManager,
   SERVICE_LABEL,
@@ -38,6 +39,16 @@ describe("parsing service commands", () => {
         confirmation: { kind: "none" },
         json: true,
         profile: "work.v2",
+      },
+    ],
+    [
+      "start as JSON for a named profile",
+      ["service", "start", "--profile", "work", "--json"],
+      {
+        command: "start",
+        confirmation: { kind: "none" },
+        json: true,
+        profile: "work",
       },
     ],
     [
@@ -86,7 +97,8 @@ describe("parsing service commands", () => {
 
   test.each([
     ["no subcommand", ["service"]],
-    ["an unknown subcommand", ["service", "start"]],
+    ["an unknown subcommand", ["service", "restart"]],
+    ["a confirmation for start", ["service", "start", "--yes"]],
     ["an unknown option", ["service", "install", "--force"]],
     ["a positional argument", ["service", "show", "default"]],
     ["an option given twice", ["service", "install", "--yes", "--yes"]],
@@ -118,30 +130,95 @@ const jsonOf = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown),
 );
 
-/** Runs the Node program's command line on the machine a world describes. */
-const cli = (
-  made: ServiceWorld,
-  manager: ReturnType<typeof fakeServiceManager>,
-  arguments_: readonly string[],
-) =>
-  Effect.gen(function* () {
-    const stderr: string[] = [];
-    const stdout: string[] = [];
-    const exitCode = yield* runNodeCli(arguments_, {
-      io: {
-        stderr: (text) => {
-          stderr.push(text);
-        },
-        stdout: (text) => {
-          stdout.push(text);
-        },
+/**
+ * What systemd prints for `LoadState`: `not-found` for a unit it does not
+ * know, `bad-setting` for a known unit whose file state it cannot read (an
+ * empty state in `unitFiles`), and `loaded` otherwise.
+ */
+const loadStateOf = (state: string | undefined): string => {
+  if (state === undefined) return "not-found";
+  return state === "" ? "bad-setting" : "loaded";
+};
+
+/**
+ * A systemd user manager that knows the units in `unitFiles` (name to state),
+ * runs none of them, and records each script it receives. With `refuseStart`,
+ * every start fails as systemd fails one; with `busDown`, every call fails as
+ * `systemctl --user` does in a login with no user bus.
+ */
+const fakeSystemd = (
+  unitFiles: Readonly<Record<string, string>> = {},
+  refuseStart = false,
+  busDown = false,
+) => {
+  const scripts: string[] = [];
+  const unitOf = (script: string) =>
+    Object.keys(unitFiles).find((unit) => script.includes(unit));
+  const layer = Layer.succeed(
+    RemoteCommand,
+    RemoteCommand.of({
+      run: (script) => {
+        scripts.push(script);
+        if (busDown)
+          return Effect.succeed({
+            exitCode: 1,
+            stderr: "Failed to connect to bus: No medium found\n",
+            stdout: "",
+          });
+        const unit = unitOf(script);
+        const state = unit === undefined ? undefined : unitFiles[unit];
+        if (script.includes("systemctl --user start"))
+          return Effect.succeed(
+            refuseStart
+              ? { exitCode: 1, stderr: "Job failed.\n", stdout: "" }
+              : { exitCode: 0, stderr: "", stdout: "" },
+          );
+        return Effect.succeed({
+          exitCode: 0,
+          stderr: "",
+          stdout: `ActiveState=inactive\nLoadState=${loadStateOf(state)}\nMainPID=0\nNRestarts=0\nUnitFileState=${state ?? ""}\nlinger=yes\n`,
+        });
       },
-      serviceHost: made.request,
-      serviceServices: Layer.merge(NodeFileSystem.layer, manager.layer),
-      version: "0.0.0",
+      spawn: () => Effect.die("The test manager spawns nothing."),
+      target: "--local",
+    }),
+  );
+  return { layer, scripts };
+};
+
+/** Runs the Node program's command line on the machine a world describes. */
+const cliOn =
+  (systemd: ReturnType<typeof fakeSystemd>) =>
+  (
+    made: ServiceWorld,
+    manager: ReturnType<typeof fakeServiceManager>,
+    arguments_: readonly string[],
+  ) =>
+    Effect.gen(function* () {
+      const stderr: string[] = [];
+      const stdout: string[] = [];
+      const exitCode = yield* runNodeCli(arguments_, {
+        io: {
+          stderr: (text) => {
+            stderr.push(text);
+          },
+          stdout: (text) => {
+            stdout.push(text);
+          },
+        },
+        serviceHost: made.request,
+        serviceServices: Layer.mergeAll(
+          NodeFileSystem.layer,
+          manager.layer,
+          systemd.layer,
+        ),
+        version: "0.0.0",
+      });
+      return { exitCode, stderr: stderr.join(""), stdout: stdout.join("") };
     });
-    return { exitCode, stderr: stderr.join(""), stdout: stdout.join("") };
-  });
+
+/** The command line on a machine whose systemd user manager knows no unit. */
+const cli = cliOn(fakeSystemd());
 
 layer(NodeFileSystem.layer)("maia-node service", (it) => {
   it.effect("is part of the help", () =>
@@ -301,7 +378,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect(preview.stdout).not.toContain("Applying restarts the Node");
         const stopping = yield* cli(made, manager, ["service", "remove"]);
         expect(stopping.stdout).toContain(
-          "\n  Applying stops the Node: a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, unless a message is queued behind the turn (that message runs instead) or a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume.\nApply it with '--yes'",
+          "\n  Applying stops the Node: a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume. In each case that sends no note, a message queued behind the turn still runs as written.\nApply it with '--yes'",
         );
         const removed = yield* cli(made, manager, [
           "service",
@@ -421,5 +498,156 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
       expect(manager.calls).toEqual([]);
       expect(yield* fileSystem.exists(made.request.userHome)).toBe(false);
     }),
+  );
+
+  it.effect(
+    "starts an installed launchd service through the manager, and changes nothing without one",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld();
+        const manager = fakeServiceManager();
+        const start = () =>
+          cli(made, manager, ["service", "start", "--json"]).pipe(
+            Effect.flatMap(({ exitCode, stdout }) =>
+              Effect.map(jsonOf(stdout), (output) => ({ exitCode, output })),
+            ),
+          );
+
+        expect(yield* start()).toEqual({
+          exitCode: 0,
+          output: {
+            ok: true,
+            result: {
+              command: "service.start",
+              installed: false,
+              label: SERVICE_LABEL,
+              manager: "none",
+              profile: "default",
+              schema: "maia.user-service/v1",
+              started: false,
+            },
+          },
+        });
+        expect(manager.writes()).toEqual([]);
+
+        yield* cli(made, manager, ["service", "install", "--yes"]);
+        manager.loaded.delete(SERVICE_LABEL);
+        const writes = manager.writes().length;
+        expect((yield* start()).output).toMatchObject({
+          result: { installed: true, manager: "launchd", started: true },
+        });
+        expect(
+          manager
+            .writes()
+            .slice(writes)
+            .map(([verb]) => verb),
+        ).toEqual(["enable", "bootstrap"]);
+        expect((yield* start()).output).toMatchObject({
+          result: { installed: true, started: false },
+        });
+
+        const refused = yield* cli(
+          made,
+          fakeServiceManager({ refuseLoad: true }),
+          ["service", "start", "--json"],
+        );
+        expect(refused.exitCode).toBe(70);
+        expect(refused.stdout).toBe("");
+      }),
+  );
+
+  it.effect(
+    "starts the systemd user unit of the profile on Linux, and prints the command when systemd refuses",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const unit = "maia-node-work.service";
+        const systemd = fakeSystemd({ [unit]: "enabled" });
+        const onLinux = cliOn(systemd);
+        const started = yield* onLinux(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+        ]);
+        expect(started).toMatchObject({
+          exitCode: 0,
+          stdout: `Asked systemd to start the background service of profile work (${unit}).\n`,
+        });
+        expect(systemd.scripts.at(-1)).toBe(`systemctl --user start '${unit}'`);
+        expect(manager.calls).toEqual([]);
+
+        const none = yield* onLinux(made, manager, ["service", "start"]);
+        expect(none.stdout).toBe(
+          "No background service of profile default is installed; nothing was started.\n",
+        );
+
+        const refused = yield* cliOn(fakeSystemd({ [unit]: "enabled" }, true))(
+          made,
+          manager,
+          ["service", "start", "--profile", "work", "--json"],
+        );
+        expect(refused.exitCode).toBe(70);
+        expect(refused.stderr).toContain(
+          `Start it by hand: systemctl --user start '${unit}'`,
+        );
+      }),
+  );
+
+  it.effect(
+    "fails closed on Linux when the systemd user manager does not answer, so no Node starts beside a unit",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const unit = "maia-node-work.service";
+        const systemd = fakeSystemd({}, false, true);
+        const unread = yield* cliOn(systemd)(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+          "--json",
+        ]);
+        expect(unread.exitCode).toBe(70);
+        expect(unread.stdout).toBe("");
+        expect(unread.stderr).toContain(
+          `did not say whether ${unit} is installed, so nothing was started. Start it by hand: systemctl --user start '${unit}'`,
+        );
+        expect(
+          systemd.scripts.some((script) =>
+            script.startsWith("systemctl --user start"),
+          ),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "fails closed on Linux for a unit systemd knows but whose file it cannot read, since only a unit it does not know is no service",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const unit = "maia-node-work.service";
+        const systemd = fakeSystemd({ [unit]: "" });
+        const unread = yield* cliOn(systemd)(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+          "--json",
+        ]);
+        expect(unread.exitCode).toBe(70);
+        expect(unread.stdout).toBe("");
+        expect(unread.stderr).toContain(
+          `did not say whether ${unit} is installed, so nothing was started.`,
+        );
+        expect(
+          systemd.scripts.some((script) =>
+            script.startsWith("systemctl --user start"),
+          ),
+        ).toBe(false);
+      }),
   );
 });

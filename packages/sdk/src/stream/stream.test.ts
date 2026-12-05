@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
-import { Effect, Exit, Fiber, Option, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { MaiaClientError, type StreamRelayEvent } from "../index.js";
@@ -29,14 +31,20 @@ const text = (frame: Frame, messageId: string): StreamRelayEvent => ({
 
 /**
  * A relay that answers its n-th subscription with `scripts[n]`, each frame
- * correlated with that subscription's message ID.
+ * correlated with that subscription's message ID. It resolves
+ * `subscribedAt[n]` when the n-th subscription arrives, so a test waits on
+ * that event.
  */
 const scriptedRelay = (scripts: readonly (readonly ("closed" | Frame)[])[]) => {
   const subscribed: Subscribe[] = [];
+  const subscribedAt = scripts.map(() => Deferred.makeUnsafe<true>());
   const cancelled = { count: 0 };
   const relay: StreamRelay<Subscribe> = (subscribe, onEvent) => {
     const script = scripts[subscribed.length] ?? [];
+    const arrived = subscribedAt[subscribed.length];
     subscribed.push(subscribe);
+    if (arrived !== undefined)
+      Deferred.doneUnsafe(arrived, Effect.succeed(true));
     script.forEach((entry) => {
       onEvent(
         entry === "closed"
@@ -48,7 +56,7 @@ const scriptedRelay = (scripts: readonly (readonly ("closed" | Frame)[])[]) => {
       cancelled.count += 1;
     });
   };
-  return { cancelled, relay, subscribed };
+  return { cancelled, relay, subscribed, subscribedAt };
 };
 
 const decode = (raw: string, messageId: string): Option.Option<Frame> => {
@@ -96,19 +104,26 @@ const resume = (relay: StreamRelay<Subscribe>, after?: string) => {
   });
 };
 
-/** Lets the relay's promises resolve before the test clock moves. */
-const settle = Effect.promise(
-  () =>
-    new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    }),
-);
+/**
+ * Moves the test clock in steps until each subscription has arrived, so the
+ * stream's pauses pass whatever number of turns its promises take.
+ */
+const advanceThrough = (subscriptions: readonly Deferred.Deferred<true>[]) =>
+  Effect.forEach(
+    subscriptions,
+    (arrived) =>
+      Effect.raceFirst(
+        Deferred.await(arrived),
+        Effect.forever(TestClock.adjust("500 millis")),
+      ),
+    { discard: true },
+  );
 
 const ids = (items: Iterable<Frame | { readonly kind: "resnapshot" }>) =>
   [...items].map((item) => ("id" in item ? item.id : item.kind));
 
 void test("resubscribes from the last cursor after a lost relay or a terminal frame, and from none after a gap", async () => {
-  const { cancelled, relay, subscribed } = scriptedRelay([
+  const { cancelled, relay, subscribed, subscribedAt } = scriptedRelay([
     [{ cursor: "c1", id: "a", kind: "frame" }, "closed"],
     [
       { cursor: "c2", id: "b", kind: "frame" },
@@ -122,11 +137,7 @@ void test("resubscribes from the last cursor after a lost relay or a terminal fr
       const fiber = yield* Effect.forkChild(
         Stream.runCollect(Stream.take(resume(relay), 5)),
       );
-      yield* Effect.forEach(
-        Array.from({ length: 8 }),
-        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
-        { discard: true },
-      );
+      yield* advanceThrough(subscribedAt);
       return yield* Fiber.join(fiber);
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -183,7 +194,12 @@ void test("a full buffer and a run of gaps ask for fresh snapshots until the str
     }),
   );
   const gap: Frame = { id: "g", kind: "gap", terminal: true };
-  const { relay, subscribed } = scriptedRelay([flood, [gap], [gap], [gap]]);
+  const { relay, subscribed, subscribedAt } = scriptedRelay([
+    flood,
+    [gap],
+    [gap],
+    [gap],
+  ]);
   const exit = await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
@@ -193,11 +209,7 @@ void test("a full buffer and a run of gaps ask for fresh snapshots until the str
           ),
         ),
       );
-      yield* Effect.forEach(
-        Array.from({ length: 8 }),
-        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
-        { discard: true },
-      );
+      yield* advanceThrough(subscribedAt);
       return yield* Fiber.join(fiber);
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -237,4 +249,72 @@ void test("a relay that cannot subscribe fails the stream instead of retrying", 
 void test("a relay that rejects with the SDK's typed error fails the stream with that error, not a wrapper around it", async () => {
   const typed = new MaiaClientError("saturated", "The relay is full.");
   assert.equal(await failureOver(() => Promise.reject(typed)), typed);
+});
+
+const isCollector = (value: unknown): value is () => void =>
+  typeof value === "function";
+
+/** Heap in use after a full collection; the flag exposes `gc` to a new context. */
+const settledHeap = (): number => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  if (isCollector(collect)) collect();
+  return process.memoryUsage().heapUsed;
+};
+
+/** The count of `endingRelay` subscriptions the stream closed. */
+const cancelledEnding = { count: 0 };
+
+/** A relay that ends each subscription with one terminal frame, so the stream resubscribes each time. */
+const endingRelay: StreamRelay<Subscribe> = (subscribe, onEvent) => {
+  queueMicrotask(() => {
+    onEvent(
+      text(
+        { cursor: subscribe.messageId, id: "x", kind: "frame", terminal: true },
+        subscribe.messageId,
+      ),
+    );
+  });
+  return Promise.resolve(() => {
+    cancelledEnding.count += 1;
+  });
+};
+
+/** Lets the relay's microtask and the stream's promises run before the clock moves. */
+const settle = Effect.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }),
+);
+
+/** The heap that `resubscriptions` more resubscriptions keep, after a warm-up of the same count. */
+const heapGrowthOver = (resubscriptions: number) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Stream.runDrain(resume(endingRelay)),
+      );
+      const pass = Effect.forEach(
+        Array.from({ length: resubscriptions }),
+        () => Effect.andThen(settle, TestClock.adjust("250 millis")),
+        { discard: true },
+      );
+      yield* pass;
+      const before = settledHeap();
+      yield* pass;
+      const after = settledHeap();
+      yield* Fiber.interrupt(fiber);
+      return after - before;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+/** Before the fix each resubscription nested one more stream and kept about 1.1 KB: 2,000 kept 2.1 MB. */
+void test("resubscribing keeps no memory per subscription: a page that reconnects all day holds the same heap", async () => {
+  const growth = await heapGrowthOver(2000);
+  assert.ok(
+    growth < 1024 * 1024,
+    `2,000 resubscriptions kept ${String(Math.round(growth / 1024))} KiB`,
+  );
+  assert.ok(cancelledEnding.count >= 2000, "each subscription is closed");
 });

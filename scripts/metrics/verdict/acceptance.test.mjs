@@ -175,3 +175,33 @@ void test("a push counts the pushed commit's trailers alone", (context) => {
     [["package.pack.bytes[@maiaos/cli]", "Landed now"]],
   );
 });
+
+void test("counts the Metrics-Accepted lines in the last paragraph of the pull request description", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-description-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const base = commit(root, ["chore: base"]);
+  commit(root, ["feat(cli): grow the bundle"]);
+  const accepted = [["cli.standalone.bytes", "The hold command (S20)"]];
+  const description =
+    "Grows the CLI.\n\nMetrics-Accepted: cli.standalone.bytes The hold command (S20)";
+  assert.deepEqual([...readOwnAcceptances(root, base)], []);
+  assert.deepEqual([...readOwnAcceptances(root, base, description)], accepted);
+  assert.deepEqual(
+    [...readAcceptances(root, "f".repeat(40), description)],
+    accepted,
+  );
+  // The merge queue keeps trailers in the last paragraph alone.
+  assert.deepEqual(
+    [
+      ...readOwnAcceptances(
+        root,
+        base,
+        "Metrics-Accepted: cli.standalone.bytes Too early\n\nThe end.",
+      ),
+    ],
+    [],
+  );
+});

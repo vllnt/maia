@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -10,14 +10,15 @@ import { Duration, Effect, FileSystem, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
-
+import { passedVariables } from "../../testing/launcher-environment.js";
 import {
   type FakePrompt,
   type VendorFakes,
   vendorFakes,
   writeFake,
   writeHomeFile,
-} from "./testing/vendor-fakes.js";
+} from "../testing/vendor-fakes.js";
+
 import { makeVendorCliService } from "./vendor-cli.js";
 
 const platform = Layer.mergeAll(
@@ -53,6 +54,7 @@ const detector = (
   makeVendorCliService({
     codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: nodeEnvironment(fakes, options.path),
+    maiaVersion: "0.1.0",
     systemDirectories: [fakes.system],
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   }).pipe(Effect.provide(platform));
@@ -66,14 +68,56 @@ const environmentKeys = (text: string): readonly string[] =>
     .filter((line) => line.includes("="))
     .map((line) => line.slice(0, line.indexOf("=")));
 
-/** What `/bin/sh` adds itself; everything else came from Maia. */
-const SHELL_KEYS = new Set([
-  "OLDPWD",
-  "PWD",
-  "SHLVL",
-  "_",
-  "__CF_USER_TEXT_ENCODING",
-]);
+describe("the maia a Session runs", () => {
+  it.effect(
+    "is the first maia on the Node's PATH, ok when it starts and broken when it does not",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const cli = yield* detector(fakes);
+        expect(yield* cli.sessionCli()).toEqual({ state: "missing" });
+        const maia = join(fakes.bin, "maia");
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho 0.1.0\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({ path: maia, state: "ok" });
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\nexit 126\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          path: maia,
+          state: "broken",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "is mismatched when its version is not the Node's, or names none",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const cli = yield* detector(fakes);
+        const maia = join(fakes.bin, "maia");
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho 0.0.9\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          nodeVersion: "0.1.0",
+          path: maia,
+          state: "mismatched",
+          version: "0.0.9",
+        });
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho hello\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          nodeVersion: "0.1.0",
+          path: maia,
+          state: "mismatched",
+        });
+      }).pipe(Effect.scoped),
+  );
+});
 
 describe("installed vendor CLI detection", () => {
   it.effect(
@@ -148,6 +192,7 @@ describe("installed vendor CLI detection", () => {
         const cli = yield* makeVendorCliService({
           codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
           environment: nodeEnvironment(fakes),
+          maiaVersion: "0.1.0",
           systemDirectories: [fakes.system],
         }).pipe(Effect.provide(Layer.mergeAll(platform, spy)));
         const claude = yield* cli.detect("claude-code", { versionOnly: true });
@@ -190,10 +235,13 @@ describe("installed vendor CLI detection", () => {
         );
         expect(texts).toHaveLength(3);
         texts.forEach((text) => {
-          const fromMaia = environmentKeys(text).filter(
-            (key) => !SHELL_KEYS.has(key),
-          );
-          expect(fromMaia.toSorted()).toEqual(["HOME", "LANG", "PATH", "USER"]);
+          // The fakes' shell sets `_` to the command it runs.
+          expect(passedVariables(environmentKeys(text), ["_"])).toEqual([
+            "HOME",
+            "LANG",
+            "PATH",
+            "USER",
+          ]);
           expect(text).toContain(`HOME=${fakes.home}\n`);
           expect(text).toContain(`PATH=${fakes.bin}:/usr/bin:/bin\n`);
           expect(text).not.toMatch(/ambient|CLAUDE_CONFIG_DIR|CODEX_HOME/u);

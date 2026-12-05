@@ -26,6 +26,12 @@ export type SecretStoreService = {
   readonly get: (
     ref: SecretRef,
   ) => Effect.Effect<Redacted.Redacted, NodeRuntimeError>;
+  /**
+   * Whether a secret a person sets by name (SEC) can live here. A Node whose
+   * store cannot hold one refuses the Session's request and the person's
+   * preview before anyone types a value.
+   */
+  readonly holdsNamedSecrets: boolean;
   /** The most bytes a value may hold here; callers check before they create a record. */
   readonly maximumBytes: number;
   readonly put: (

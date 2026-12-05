@@ -77,3 +77,24 @@ void test("container index text lists each container, its Project count and each
     "No containers.\n",
   );
 });
+
+void test("a container list or index the Node continues ends with the next page", () => {
+  const list: ContainerListResult = {
+    items: [],
+    method: "container.list",
+    nextCursor: "20",
+  };
+  const index: ContainerIndexListResult = {
+    items: [],
+    method: "container.index.list",
+    nextCursor: "cursor_20",
+  };
+  assert.match(
+    formatContainerResult({ command: list.method, result: list }),
+    /\nnext: --after 20\n$/u,
+  );
+  assert.match(
+    formatContainerResult({ command: index.method, result: index }),
+    /\nnext: --after cursor_20\n$/u,
+  );
+});

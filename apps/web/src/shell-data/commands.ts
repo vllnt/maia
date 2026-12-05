@@ -8,6 +8,7 @@ import {
 } from "../connection";
 import { type Attempt, type RunEnd, startSession } from "../new-session";
 import type { SessionCreateFields } from "../preview-shell/conversation/picker";
+import type { InboxTarget } from "../preview-shell/frame";
 
 import { GOAL_LABEL, type GoalStart } from "./goals";
 import { OWNER_LABEL, WEB_OWNER } from "./project";
@@ -205,3 +206,21 @@ export const startGoal = (goal: GoalStart) =>
     yield* releaseGoal(goal.taskId, claimed);
     return yield* Effect.fail<WriteFailure>({ text: started.failed });
   });
+
+/** Marks an Inbox item done (`inbox.settle`). */
+export const settleInbox = ({ id, revision }: InboxTarget) =>
+  writeNode((client, { commandId, options }) =>
+    client.settleInboxItem(
+      { commandId, expectedRevision: revision, itemId: id },
+      options,
+    ),
+  );
+
+/** Snoozes an Inbox item until `until` (`inbox.snooze`); it reads open again then. */
+export const snoozeInbox = ({ id, revision }: InboxTarget, until: string) =>
+  writeNode((client, { commandId, options }) =>
+    client.snoozeInboxItem(
+      { commandId, expectedRevision: revision, itemId: id, until },
+      options,
+    ),
+  );

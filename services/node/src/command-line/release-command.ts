@@ -1,4 +1,5 @@
 import { userInfo } from "node:os";
+import { isAbsolute } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -12,6 +13,7 @@ import {
   freeSpaceLayer,
   homeOf,
   installRelease,
+  installReleaseFromArchive,
   layoutOf,
   listUpdates,
   readStatus,
@@ -40,13 +42,15 @@ const CONFIRMATION_PATTERN = /^([0-9a-f]{32}):([0-9a-f]{64})$/u;
 
 export const RELEASE_USAGE = [
   "maia-node release status [--json]",
-  "maia-node release install <version|nightly|canary> [--json]",
+  "maia-node release install <version|nightly|canary> [--from <archive>] [--json]",
   "maia-node release use <version|nightly|canary|previous> --profile <name> [--dry-run | --confirm-stdin | --confirm-digest <digest> | --yes] [--json]",
   "maia-node release update <version|nightly|canary> --profile <name> [--dry-run | --confirm-stdin | --confirm-digest <id:digest> | --yes] [--json]",
 ] as const;
 
 export type ReleaseCommandLine =
   | {
+      /** An absolute path to an archive of an installed tree; the install then downloads nothing. */
+      readonly archive?: string;
       readonly command: "release-install";
       readonly json: boolean;
       readonly request: string;
@@ -267,6 +271,32 @@ const parseUpdate = (
       };
 };
 
+/**
+ * `release install <request>`, or `release install <version> --from <archive>`:
+ * an archive holds one exact version, so the parser refuses a channel name with it.
+ */
+const parseInstall = (
+  target: string,
+  rest: readonly string[],
+  json: boolean,
+): ReleaseCommandLine | string => {
+  const usage = `Use '${RELEASE_USAGE[1]}'.`;
+  if (!TARGET_PATTERN.test(target)) return usage;
+  if (rest.length === 0)
+    return { command: "release-install", json, request: target };
+  const [flag, archive, ...after] = rest;
+  if (flag !== "--from" || archive === undefined || after.length > 0) {
+    return usage;
+  }
+  if (!isAbsolute(archive) || /[\0\r\n]/u.test(archive)) {
+    return "Option '--from' takes the absolute path of a release archive.";
+  }
+  if (target === "nightly" || target === "canary") {
+    return "Option '--from' takes an exact version, not a channel name.";
+  }
+  return { archive, command: "release-install", json, request: target };
+};
+
 /** Reads `release status|install|use` and its options, or says what is wrong. */
 export const parseReleaseCommandLine = (
   arguments_: readonly string[],
@@ -280,10 +310,8 @@ export const parseReleaseCommandLine = (
   if (subcommand === "status" && target === undefined) {
     return { command: "release-status", json };
   }
-  if (subcommand === "install" && target !== undefined && rest.length === 0) {
-    return TARGET_PATTERN.test(target)
-      ? { command: "release-install", json, request: target }
-      : `Use '${RELEASE_USAGE[1]}'.`;
+  if (subcommand === "install" && target !== undefined) {
+    return parseInstall(target, rest, json);
   }
   if (subcommand === "use") return parseUse(target, rest, json);
   if (subcommand === "update") return parseUpdate(target, rest, json);
@@ -433,10 +461,18 @@ export const currentActor = Effect.try({
 
 const installResult = (
   layout: ReleaseLayout,
-  request: string,
+  command: Extract<ReleaseCommandLine, { command: "release-install" }>,
   platform: string,
 ) =>
-  installRelease({ layout, platform, request }).pipe(
+  (command.archive === undefined
+    ? installRelease({ layout, platform, request: command.request })
+    : installReleaseFromArchive({
+        archive: command.archive,
+        layout,
+        platform,
+        version: command.request,
+      })
+  ).pipe(
     Effect.map(({ alreadyInstalled, record }) =>
       envelope("release.install", {
         alreadyInstalled,
@@ -503,7 +539,7 @@ export const runReleaseCommand = (
     if (command.command === "release-status")
       return yield* statusResult(layout);
     if (command.command === "release-install") {
-      return yield* installResult(layout, command.request, platform);
+      return yield* installResult(layout, command, platform);
     }
     return command.command === "release-update"
       ? yield* updateResult(layout, command, { platform, ...root })

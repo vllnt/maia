@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import {
   type NodeChange,
@@ -287,6 +289,63 @@ void test("a watch lost while the Node is down recovers when it answers, reading
       yield* Fiber.interrupt(fiber);
     }).pipe(
       Effect.provide(presentation({ current: false }, node)),
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+    ),
+  );
+});
+
+const isCollector = (value: unknown): value is () => void =>
+  typeof value === "function";
+
+/** Heap in use after a full collection; the flag exposes `gc` to a new context. */
+const settledHeap = (): number => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  if (isCollector(collect)) collect();
+  return process.memoryUsage().heapUsed;
+};
+
+void test("a watch that fails on every retry while the Node is down keeps no memory per retry", () => {
+  const retries = 1000;
+  const watched = { count: 0 };
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const { view } = yield* loadedView;
+      const fiber = yield* Effect.forkChild(
+        watchSessionList(view).pipe(
+          Effect.provide(
+            Layer.succeed(NodeChanges, {
+              watch: () => {
+                watched.count += 1;
+                return Stream.fail(new PresentationError("offline"));
+              },
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("1 millis");
+      const pass = Effect.forEach(
+        Array.from({ length: retries }),
+        () => TestClock.adjust("2 seconds"),
+        { discard: true },
+      );
+      // A warm-up of the same count settles caches before the measurement.
+      yield* pass;
+      const before = settledHeap();
+      yield* pass;
+      const kept = settledHeap() - before;
+      yield* Fiber.interrupt(fiber);
+      assert.ok(
+        watched.count >= 2 * retries,
+        `watched ${String(watched.count)} times`,
+      );
+      assert.ok(
+        kept < 1024 * 1024,
+        `${String(retries)} retries kept ${String(Math.round(kept / 1024))} KiB`,
+      );
+    }).pipe(
+      Effect.provide(presentation({ current: false })),
       Effect.scoped,
       Effect.provide(TestClock.layer()),
     ),

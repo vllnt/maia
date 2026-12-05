@@ -284,7 +284,7 @@ export const describeExit = (exit) =>
     : `signal ${exit.signal}`;
 
 /**
- * The record `desktop_ready` writes, or undefined for anything else.
+ * The record `shell_ready` writes, or undefined for anything else.
  * @param {string} text
  * @returns {ReadyRecord | undefined}
  */

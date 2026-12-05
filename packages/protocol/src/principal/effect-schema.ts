@@ -78,7 +78,7 @@ export const principalConfirmResultEffectSchema = Schema.Struct({
 export const principalRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.principal.show"),
-    parameters: Schema.Struct({}),
+    parameters: Schema.Record(Schema.String, Schema.Never),
   }),
   Schema.Struct({
     method: Schema.Literal("node.principal.preview"),

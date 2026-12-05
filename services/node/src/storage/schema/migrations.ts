@@ -152,7 +152,27 @@ import {
   migrationOneHundredThirteenSql,
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
-import { migrationOneHundredTwentySql } from "../migrations/v120-v129/index.js";
+import {
+  migrationOneHundredTwentyEightSql,
+  migrationOneHundredTwentyFiveSql,
+  migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
+  migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySevenSql,
+  migrationOneHundredTwentySixSql,
+  migrationOneHundredTwentySql,
+  migrationOneHundredTwentyThreeSql,
+  migrationOneHundredTwentyTwoSql,
+} from "../migrations/v120-v129/index.js";
+import {
+  migrationOneHundredThirtyFiveSql,
+  migrationOneHundredThirtyFourSql,
+  migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySixSql,
+  migrationOneHundredThirtySql,
+  migrationOneHundredThirtyThreeSql,
+  migrationOneHundredThirtyTwoSql,
+} from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1527,6 +1547,102 @@ const migrations: readonly Migration[] = [
     name: "integration-acp-executors",
     sql: migrationOneHundredTwentySql,
     version: 120,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyOneSql),
+    name: "connection-endpoint-host",
+    sql: migrationOneHundredTwentyOneSql,
+    version: 121,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyTwoSql),
+    name: "session-parent-wakes",
+    sql: migrationOneHundredTwentyTwoSql,
+    version: 122,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyThreeSql),
+    name: "session-child-question-approval-wakes",
+    sql: migrationOneHundredTwentyThreeSql,
+    version: 123,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFourSql),
+    name: "project-pages",
+    sql: migrationOneHundredTwentyFourSql,
+    version: 124,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    name: "session-remote-child-wakes",
+    sql: migrationOneHundredTwentyFiveSql,
+    version: 125,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySixSql),
+    name: "event-subscriptions",
+    sql: migrationOneHundredTwentySixSql,
+    version: 126,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySevenSql),
+    name: "session-synced-skills",
+    sql: migrationOneHundredTwentySevenSql,
+    version: 127,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyEightSql),
+    name: "session-pins",
+    sql: migrationOneHundredTwentyEightSql,
+    version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-turn-native-ids",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySql),
+    name: "session-search-index",
+    sql: migrationOneHundredThirtySql,
+    version: 130,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyOneSql),
+    name: "pr-unlink",
+    sql: migrationOneHundredThirtyOneSql,
+    version: 131,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFourSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredThirtyFourSql,
+    version: 134,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFiveSql),
+    name: "secret-use-intents",
+    sql: migrationOneHundredThirtyFiveSql,
+    version: 135,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySixSql),
+    name: "session-executor-settings",
+    sql: migrationOneHundredThirtySixSql,
+    version: 136,
   },
 ];
 

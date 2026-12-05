@@ -1,17 +1,20 @@
 //! Local Node lifecycle: use the profile's ready Node, or start
 //! `maia-node --desktop --profile <name>` as a supervised child that Desktop
-//! stops when it exits. Desktop never installs a service and never stops a
-//! Node it did not start; the Node keeps all product authority.
+//! stops when it exits. A bundled app first makes the Maia home hold a usable
+//! Node and, after installing one, the per-user service (`node_setup`).
+//! Desktop never stops a Node it did not start; the Node keeps all product
+//! authority.
 
 use serde::Serialize;
 use serde_json::Value;
 use std::{
+    ffi::OsString,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc, Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -21,17 +24,23 @@ use tauri::{State, WebviewWindow};
 use crate::node_bridge::{
     probe_ready_node, validate_window, BridgeError, DesktopNodeProfile, ReadyNode,
 };
+use crate::node_setup::{self, NodeBundle, Prepared};
 use crate::profile_setting::valid_profile_name;
+use crate::release_channel::ChannelName;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(10);
 const RESTART_INTERVAL: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_READY_LINE_BYTES: u64 = 8_192;
-const CAPABILITIES_SCHEMA: &str = "maia.desktop-shell/capabilities/v1";
+const CAPABILITIES_SCHEMA: &str = "maia.shell/capabilities/v1";
 const SERVICE_SHOW_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(target_os = "macos")]
 const MAX_SERVICE_SHOW_BYTES: u64 = 65_536;
+/// Each setup step: unpacking and flushing the release is the slow one.
+const SETUP_STEP_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_SETUP_ANSWER_BYTES: u64 = 1_048_576;
+/// How long a Node the service manager starts has to publish its descriptor.
+const SERVICE_READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +58,8 @@ pub enum LifecycleReason {
     ExitedBeforeReady,
     ExitedAfterReady,
     IdentityMismatch,
+    /// The bundled Node could not be installed or selected; the setup log says why.
+    InstallFailed,
     NodeNotRunning,
     PlatformUnsupported,
     ProfileInvalid,
@@ -119,18 +130,35 @@ pub struct NodeLifecycle {
     descriptor_path: Option<PathBuf>,
     executable: Option<PathBuf>,
     profile: Option<String>,
+    /// The release channel the app was built as, for the capability report.
+    channel: ChannelName,
     supervision: Mutex<Supervision>,
     closing: Arc<AtomicBool>,
     /// One `service show` at a time, so a renderer cannot pile up processes.
     checking_capabilities: AtomicBool,
     /// The running check's process group, so `shutdown` can end it.
     check_group: Arc<Mutex<Option<libc::pid_t>>>,
+    /// The Node release the app carries; none in a build without one.
+    bundle: OnceLock<NodeBundle>,
+    /// The running setup step's process group, so `shutdown` can end it.
+    setup_group: Arc<Mutex<Option<libc::pid_t>>>,
+}
+
+/// Where a bundled start goes after setup.
+enum Setup {
+    /// The service manager started the Node and it is ready.
+    Ready(ReadyNode),
+    /// Start the home's launcher as a supervised child.
+    Start(PathBuf),
+    Failed,
 }
 
 impl NodeLifecycle {
     /// Starts a Node only from a development build; see `development_executable`.
-    pub fn new(profile: &DesktopNodeProfile) -> Self {
-        Self::with_executable(profile, development_executable())
+    pub fn new(profile: &DesktopNodeProfile, channel: ChannelName) -> Self {
+        let mut lifecycle = Self::with_executable(profile, development_executable());
+        lifecycle.channel = channel;
+        lifecycle
     }
 
     fn with_executable(profile: &DesktopNodeProfile, executable: Option<PathBuf>) -> Self {
@@ -138,9 +166,12 @@ impl NodeLifecycle {
             descriptor_path: profile.descriptor_path.clone(),
             executable,
             profile: profile.name.clone(),
+            channel: ChannelName::Stable,
             closing: Arc::new(AtomicBool::new(false)),
             checking_capabilities: AtomicBool::new(false),
             check_group: Arc::new(Mutex::new(None)),
+            bundle: OnceLock::new(),
+            setup_group: Arc::new(Mutex::new(None)),
             supervision: Mutex::new(Supervision {
                 child: None,
                 last_spawn: None,
@@ -225,7 +256,15 @@ impl NodeLifecycle {
         }
     }
 
-    /// Uses a ready Node, or starts and supervises one. Idempotent, and
+    /// The release the app carries, from its resource folder; a second call changes nothing.
+    pub fn use_bundle(&self, directory: &Path) {
+        if let Some(bundle) = NodeBundle::load(directory) {
+            let _ = self.bundle.set(bundle);
+        }
+    }
+
+    /// Uses a ready Node, or starts and supervises one, after making the Maia
+    /// home hold the bundled Node when the app carries one. Idempotent, and
     /// rate-limited so a hostile renderer cannot cause a spawn storm.
     pub async fn start(&self) -> NodeLifecycleState {
         let state = self.reap();
@@ -244,11 +283,15 @@ impl NodeLifecycle {
         if let Some(node) = self.detect(&descriptor_path).await {
             return self.set(ready(node, NodeOwner::External));
         }
-        let Some(executable) = self.executable.clone() else {
-            return self.set(self.unavailable(LifecycleReason::NodeNotRunning));
-        };
-        if !valid_executable(&executable) {
-            return self.set(self.unavailable(LifecycleReason::ExecutableInvalid));
+        let bundle = self.bundle.get().cloned();
+        match &self.executable {
+            None if bundle.is_none() => {
+                return self.set(self.unavailable(LifecycleReason::NodeNotRunning))
+            }
+            Some(executable) if !valid_executable(executable) => {
+                return self.set(self.unavailable(LifecycleReason::ExecutableInvalid))
+            }
+            _ => {}
         }
         {
             let Ok(mut supervision) = self.supervision.lock() else {
@@ -267,6 +310,21 @@ impl NodeLifecycle {
             supervision.state = NodeLifecycleState::Starting {
                 profile: profile.clone(),
             };
+        }
+        let executable = match (self.executable.clone(), bundle) {
+            (Some(executable), _) => executable,
+            (None, Some(bundle)) => match self.set_up(bundle, &profile, &descriptor_path).await {
+                Setup::Ready(node) => return self.set(ready(node, NodeOwner::External)),
+                Setup::Start(launcher) if valid_executable(&launcher) => launcher,
+                Setup::Start(_) => {
+                    return self.set(self.failed(LifecycleReason::ExecutableInvalid))
+                }
+                Setup::Failed => return self.set(self.failed(LifecycleReason::InstallFailed)),
+            },
+            (None, None) => return self.set(self.unavailable(LifecycleReason::NodeNotRunning)),
+        };
+        if self.closing.load(Ordering::Acquire) {
+            return self.set(self.failed(LifecycleReason::SpawnFailed));
         }
         let spawned = {
             let profile = profile.clone();
@@ -304,25 +362,227 @@ impl NodeLifecycle {
         }
     }
 
+    /// Runs one setup step in its own process group, with `MAIA_HOME` set to
+    /// `home`, killed at its limit or when the shell closes.
+    fn setup_runner(
+        &self,
+        home: &Path,
+    ) -> impl Fn(&Path, &[OsString]) -> Result<Vec<u8>, String> + Send + 'static {
+        let group = Arc::clone(&self.setup_group);
+        let closing = Arc::clone(&self.closing);
+        let home = home.as_os_str().to_owned();
+        move |program: &Path, arguments: &[OsString]| {
+            run_bounded(
+                program,
+                arguments,
+                &[("MAIA_HOME", home.clone())],
+                SETUP_STEP_TIMEOUT,
+                MAX_SETUP_ANSWER_BYTES,
+                &group,
+                &closing,
+            )
+            .map(|(success, stdout, stderr)| if success { stdout } else { stderr })
+        }
+    }
+
+    /// Makes the Maia home hold a usable Node (`node_setup::prepare`), then
+    /// settles its service (`after_prepare`).
+    async fn set_up(&self, bundle: NodeBundle, profile: &str, descriptor_path: &Path) -> Setup {
+        let Some(home) = maia_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME")) else {
+            node_setup::log(profile, "setup failed: no absolute Maia home");
+            return Setup::Failed;
+        };
+        let launcher = home.join("bin").join("maia-node");
+        let run = self.setup_runner(&home);
+        let prepared = {
+            let owned = profile.to_owned();
+            let version = bundle.version().to_owned();
+            let started = Instant::now();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                node_setup::prepare(&bundle, &home, &owned, &run)
+            })
+            .await
+            .unwrap_or_else(|_| Err("setup stopped".into()));
+            node_setup::log(
+                profile,
+                &format!(
+                    "bundled Node {version}: {} in {} ms",
+                    match &result {
+                        Ok(Prepared::Kept) => "kept the installed Node".to_owned(),
+                        Ok(Prepared::Installed) => "installed and selected".to_owned(),
+                        Err(why) => format!("setup failed: {why}"),
+                    },
+                    started.elapsed().as_millis()
+                ),
+            );
+            result
+        };
+        match prepared {
+            Err(_) => Setup::Failed,
+            Ok(prepared) => {
+                self.after_prepare(
+                    prepared,
+                    &launcher,
+                    profile,
+                    descriptor_path,
+                    SERVICE_READY_TIMEOUT,
+                )
+                .await
+            }
+        }
+    }
+
+    /// On macOS the Node runs as the per-user service, which starts it now
+    /// and at each login: one Node for the profile, never a second one racing
+    /// the service for its lock. A Node setup just installed gets the
+    /// service. A kept Node gets it too when `service show` says it has none
+    /// and no definition Maia did not write: the app may have quit between
+    /// `release use` and `service install`, or the install failed once, and
+    /// without this every later open would run a window-bound child. Other
+    /// platforms, and a kept Node with a service or an unclear answer, start
+    /// the Node as the window's supervised child.
+    async fn after_prepare(
+        &self,
+        prepared: Prepared,
+        launcher: &Path,
+        profile: &str,
+        descriptor_path: &Path,
+        ready_within: Duration,
+    ) -> Setup {
+        let install = cfg!(target_os = "macos")
+            && match prepared {
+                Prepared::Installed => true,
+                Prepared::Kept => self.service_missing(launcher, profile).await,
+            };
+        if !install {
+            return Setup::Start(launcher.to_path_buf());
+        }
+        if prepared == Prepared::Kept {
+            node_setup::log(profile, "the kept Node has no service; installing it");
+        }
+        self.start_service(launcher, profile, descriptor_path, ready_within)
+            .await
+    }
+
+    /// Whether the launcher answers `service show` with no service and no
+    /// foreign definition; any other answer, or none, keeps things as they are.
+    async fn service_missing(&self, launcher: &Path, profile: &str) -> bool {
+        if !valid_executable(launcher) {
+            return false;
+        }
+        let (launcher, profile) = (launcher.to_path_buf(), profile.to_owned());
+        let group = Arc::clone(&self.setup_group);
+        let closing = Arc::clone(&self.closing);
+        tauri::async_runtime::spawn_blocking(move || {
+            service_show(&launcher, &profile, SERVICE_SHOW_TIMEOUT, &group, &closing)
+        })
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|stdout| service_absent(&stdout))
+    }
+
+    /// The service's Node once it is ready, within `within`; none otherwise.
+    async fn service_node(&self, descriptor_path: &Path, within: Duration) -> Option<ReadyNode> {
+        let started = Instant::now();
+        while started.elapsed() < within && !self.closing.load(Ordering::Acquire) {
+            if let Some(node) = self.detect(descriptor_path).await {
+                return Some(node);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        None
+    }
+
+    async fn service_step(
+        &self,
+        launcher: &Path,
+        step: &'static str,
+        profile: &str,
+    ) -> Result<(), String> {
+        let Some(home) = launcher.parent().and_then(Path::parent) else {
+            return Err("no Maia home".into());
+        };
+        let run = self.setup_runner(home);
+        let (launcher, profile) = (launcher.to_path_buf(), profile.to_owned());
+        tauri::async_runtime::spawn_blocking(move || {
+            node_setup::service(&launcher, step, &profile, &run)
+        })
+        .await
+        .unwrap_or_else(|_| Err("setup stopped".into()))
+    }
+
+    /// Installs the service and waits for its Node. A service that fails to
+    /// install is logged and the window starts the Node as its child. A
+    /// service whose Node is not ready in time is removed first; when the
+    /// removal fails, launchd may still start that Node, so the shell waits
+    /// for it once more and otherwise fails: never a child beside a service.
+    async fn start_service(
+        &self,
+        launcher: &Path,
+        profile: &str,
+        descriptor_path: &Path,
+        ready_within: Duration,
+    ) -> Setup {
+        if !valid_executable(launcher) {
+            return Setup::Start(launcher.to_path_buf());
+        }
+        let started = Instant::now();
+        if let Err(why) = self.service_step(launcher, "install", profile).await {
+            node_setup::log(
+                profile,
+                &format!("{why}; starting the Node for this window instead"),
+            );
+            return Setup::Start(launcher.to_path_buf());
+        }
+        if let Some(node) = self.service_node(descriptor_path, ready_within).await {
+            node_setup::log(
+                profile,
+                &format!(
+                    "service installed; its Node was ready in {} ms",
+                    started.elapsed().as_millis()
+                ),
+            );
+            return Setup::Ready(node);
+        }
+        let waited = ready_within.as_secs();
+        if let Err(why) = self.service_step(launcher, "remove", profile).await {
+            node_setup::log(
+                profile,
+                &format!("the service's Node was not ready within {waited} s and {why}; waiting for that Node instead of starting a second one"),
+            );
+            return match self.service_node(descriptor_path, ready_within).await {
+                Some(node) => Setup::Ready(node),
+                None => {
+                    node_setup::log(profile, "the service's Node never became ready");
+                    Setup::Failed
+                }
+            };
+        }
+        node_setup::log(
+            profile,
+            &format!("the service's Node was not ready within {waited} s; service removed; starting the Node for this window instead"),
+        );
+        Setup::Start(launcher.to_path_buf())
+    }
+
     /// Stops only the Node this process started, gracefully first.
     pub fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);
-        let group = self
-            .check_group
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if let Some(leader) = *group {
-            // SAFETY: a registered leader is our child and stays unreaped until
-            // `CheckChild::drop` clears the slot under this lock, so the ID names
-            // its group and the leader itself, even if it left that group. The
-            // results are ignored on purpose: ESRCH means the group is empty or
-            // the leader has already exited.
-            unsafe {
-                libc::kill(-leader, libc::SIGKILL);
-                libc::kill(leader, libc::SIGKILL);
+        for slot in [&self.check_group, &self.setup_group] {
+            let group = slot.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(leader) = *group {
+                // SAFETY: a registered leader is our child and stays unreaped until
+                // `CheckChild::drop` clears the slot under this lock, so the ID names
+                // its group and the leader itself, even if it left that group. The
+                // results are ignored on purpose: ESRCH means the group is empty or
+                // the leader has already exited.
+                unsafe {
+                    libc::kill(-leader, libc::SIGKILL);
+                    libc::kill(leader, libc::SIGKILL);
+                }
             }
         }
-        drop(group);
         // Even a poisoned state still owns its exact child and must release it.
         let child = self
             .supervision
@@ -344,12 +604,12 @@ impl NodeLifecycle {
 
     async fn capabilities_in(&self, home: Option<PathBuf>, timeout: Duration) -> ShellCapabilities {
         let (Some(profile), Some(home)) = (self.profile.clone(), home) else {
-            return ShellCapabilities::answered(None);
+            return ShellCapabilities::answered(self.channel, None);
         };
         if self.closing.load(Ordering::Acquire)
             || self.checking_capabilities.swap(true, Ordering::AcqRel)
         {
-            return ShellCapabilities::answered(None);
+            return ShellCapabilities::answered(self.channel, None);
         }
         // Clears the flag however this call ends, including when it is dropped.
         struct Checking<'a>(&'a AtomicBool);
@@ -373,7 +633,7 @@ impl NodeLifecycle {
         } else {
             None
         };
-        ShellCapabilities::answered(installed)
+        ShellCapabilities::answered(self.channel, installed)
     }
 }
 
@@ -384,16 +644,22 @@ impl NodeLifecycle {
 #[serde(rename_all = "camelCase")]
 pub struct ShellCapabilities {
     schema_version: &'static str,
+    /// The shell shows its native folder chooser (`folder_pick`).
+    folder_picker: bool,
     /// The installed Node answered `service show` now: it has the per-user service.
     node_service: bool,
     /// That answer's `installed`; false whenever `node_service` is false.
     node_service_installed: bool,
+    /// The release channel the app was built as; the page badges all but Stable.
+    channel: ChannelName,
 }
 
 impl ShellCapabilities {
-    fn answered(installed: Option<bool>) -> Self {
+    fn answered(channel: ChannelName, installed: Option<bool>) -> Self {
         Self {
             schema_version: CAPABILITIES_SCHEMA,
+            channel,
+            folder_picker: crate::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
         }
@@ -424,20 +690,29 @@ fn service_installed(stdout: &[u8]) -> Option<bool> {
     answer.get("result")?.get("installed")?.as_bool()
 }
 
+/// Whether a `service show --json` answer says the profile has no service
+/// and no definition Maia did not write (`foreign`), which an install refuses.
+fn service_absent(stdout: &[u8]) -> bool {
+    let foreign = serde_json::from_slice::<Value>(stdout)
+        .ok()
+        .and_then(|answer| answer.get("result")?.get("foreign")?.as_bool());
+    service_installed(stdout) == Some(false) && foreign != Some(true)
+}
+
 /// A short-lived check in a process group of its own, which is killed as a
 /// whole when dropped, together with the leader even if it left the group.
 /// A helper that itself left the group is not killed and can outlive the
 /// check. Its exit
 /// is only observed with `WNOWAIT`, so the leader stays unreaped, and its ID
 /// names this group alone, until the group is killed here.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 struct CheckChild {
     child: Child,
     leader: libc::pid_t,
     group: Arc<Mutex<Option<libc::pid_t>>>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl CheckChild {
     /// Whether the leader exited and with status 0, without reaping it.
     fn exited(&self) -> std::io::Result<Option<bool>> {
@@ -448,11 +723,29 @@ impl CheckChild {
         if unsafe { libc::waitid(libc::P_PID, self.leader as libc::id_t, &mut info, flags) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        Ok((info.si_pid != 0).then_some(info.si_code == libc::CLD_EXITED && info.si_status == 0))
+        // SAFETY: waitid filled `info` for a child's exit (CLD_*), where the
+        // pid and status fields are the ones set.
+        let (pid, status) = unsafe { siginfo_child(&info) };
+        Ok((pid != 0).then_some(info.si_code == libc::CLD_EXITED && status == 0))
     }
 }
 
+/// The pid and status of a child's `siginfo_t`: fields on macOS, accessors
+/// over the union on Linux.
+///
+/// # Safety
+/// `info` must come from `waitid` for a child.
 #[cfg(target_os = "macos")]
+unsafe fn siginfo_child(info: &libc::siginfo_t) -> (libc::pid_t, libc::c_int) {
+    (info.si_pid, info.si_status)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+unsafe fn siginfo_child(info: &libc::siginfo_t) -> (libc::pid_t, libc::c_int) {
+    (info.si_pid(), info.si_status())
+}
+
+#[cfg(unix)]
 impl Drop for CheckChild {
     fn drop(&mut self) {
         let mut slot = self.group.lock().unwrap_or_else(|error| error.into_inner());
@@ -472,7 +765,7 @@ impl Drop for CheckChild {
 
 /// Reads at most `limit + 1` bytes, so a longer answer is seen as too long
 /// without holding more of it.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn read_bounded(reader: impl std::io::Read, limit: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
 
@@ -482,9 +775,6 @@ fn read_bounded(reader: impl std::io::Read, limit: u64) -> std::io::Result<Vec<u
 }
 
 /// Runs `service show` and returns its bounded stdout when it exits 0 in time.
-/// The group is registered for `shutdown` before `closing` is read again, so a
-/// check either sees the shell closing or is killed by it.
-#[cfg(target_os = "macos")]
 fn service_show(
     executable: &Path,
     profile: &str,
@@ -492,17 +782,50 @@ fn service_show(
     group: &Arc<Mutex<Option<libc::pid_t>>>,
     closing: &AtomicBool,
 ) -> Option<Vec<u8>> {
+    let arguments = ["service", "show", "--profile", profile, "--json"].map(OsString::from);
+    match run_bounded(
+        executable,
+        &arguments,
+        &[],
+        timeout,
+        MAX_SERVICE_SHOW_BYTES,
+        group,
+        closing,
+    ) {
+        Ok((true, stdout, _)) => Some(stdout),
+        _ => None,
+    }
+}
+
+/// Runs one program in a process group of its own, with `environment` added
+/// to the shell's, and returns whether it exited 0, its stdout and its stderr
+/// (where `maia-node --json` writes a failed answer) once it exits within
+/// `timeout` with at most `limit` bytes on each. The group is registered
+/// for `shutdown` before `closing` is read again, so a run either sees the
+/// shell closing or is killed by it.
+#[cfg(unix)]
+fn run_bounded(
+    executable: &Path,
+    arguments: &[OsString],
+    environment: &[(&str, OsString)],
+    timeout: Duration,
+    limit: u64,
+    group: &Arc<Mutex<Option<libc::pid_t>>>,
+    closing: &AtomicBool,
+) -> Result<(bool, Vec<u8>, Vec<u8>), String> {
     use std::os::unix::process::CommandExt;
 
     let mut child = Command::new(executable)
         .process_group(0)
-        .args(["service", "show", "--profile", profile, "--json"])
+        .args(arguments)
+        .envs(environment.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
+        .map_err(|error| format!("could not start {}: {error}", executable.display()))?;
     let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
     // Fail closed: `kill` with 0 or -1 would reach this process's group or
     // every process it may signal.
     let Some(leader) = libc::pid_t::try_from(child.id())
@@ -511,7 +834,7 @@ fn service_show(
     else {
         let _ = child.kill();
         let _ = child.wait();
-        return None;
+        return Err("the process had no usable ID".into());
     };
     let check = CheckChild {
         child,
@@ -520,39 +843,63 @@ fn service_show(
     };
     *group.lock().unwrap_or_else(|error| error.into_inner()) = Some(leader);
     if closing.load(Ordering::SeqCst) {
-        return None;
+        return Err("the app is closing".into());
     }
-    let stdout = stdout?;
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(read_bounded(stdout, MAX_SERVICE_SHOW_BYTES));
-    });
+    let (Some(stdout), Some(stderr)) = (stdout, stderr) else {
+        return Err("no output pipe".into());
+    };
+    let read = |pipe: Box<dyn std::io::Read + Send>| {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = sender.send(read_bounded(pipe, limit));
+        });
+        receiver
+    };
+    let receivers = [read(Box::new(stdout)), read(Box::new(stderr))];
     let deadline = Instant::now() + timeout;
-    loop {
+    let success = loop {
         match check.exited() {
-            Ok(Some(true)) => break,
+            Ok(Some(success)) => break success,
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL_INTERVAL),
-            _ => return None,
+            Ok(None) => {
+                return Err(format!(
+                    "{} did not finish within {} s",
+                    executable.display(),
+                    timeout.as_secs()
+                ))
+            }
+            Err(error) => return Err(error.to_string()),
         }
+    };
+    let mut outputs = Vec::with_capacity(2);
+    for receiver in receivers {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let bytes = receiver
+            .recv_timeout(remaining.max(POLL_INTERVAL))
+            .map_err(|_| "its output did not end".to_owned())?
+            .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > limit {
+            return Err(format!("its answer was longer than {limit} bytes"));
+        }
+        outputs.push(bytes);
     }
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let bytes = receiver
-        .recv_timeout(remaining.max(POLL_INTERVAL))
-        .ok()?
-        .ok()?;
-    (bytes.len() as u64 <= MAX_SERVICE_SHOW_BYTES).then_some(bytes)
+    let stderr = outputs.pop().unwrap_or_default();
+    let stdout = outputs.pop().unwrap_or_default();
+    Ok((success, stdout, stderr))
 }
 
-/// The per-user Node service exists on macOS alone.
-#[cfg(not(target_os = "macos"))]
-fn service_show(
+/// Process groups and bounded setup steps exist on Unix alone.
+#[cfg(not(unix))]
+fn run_bounded(
     _executable: &Path,
-    _profile: &str,
+    _arguments: &[OsString],
+    _environment: &[(&str, OsString)],
     _timeout: Duration,
+    _limit: u64,
     _group: &Arc<Mutex<Option<libc::pid_t>>>,
     _closing: &AtomicBool,
-) -> Option<Vec<u8>> {
-    None
+) -> Result<(bool, Vec<u8>, Vec<u8>), String> {
+    Err("not supported on this platform".into())
 }
 
 /// A development build (`pnpm dev:desktop` enables `dev-node-executable`) starts
@@ -1073,7 +1420,8 @@ mod tests {
             LifecycleReason::ExecutableInvalid => Some(LifecycleReason::ExitedBeforeReady),
             LifecycleReason::ExitedBeforeReady => Some(LifecycleReason::ExitedAfterReady),
             LifecycleReason::ExitedAfterReady => Some(LifecycleReason::IdentityMismatch),
-            LifecycleReason::IdentityMismatch => Some(LifecycleReason::NodeNotRunning),
+            LifecycleReason::IdentityMismatch => Some(LifecycleReason::InstallFailed),
+            LifecycleReason::InstallFailed => Some(LifecycleReason::NodeNotRunning),
             LifecycleReason::NodeNotRunning => Some(LifecycleReason::PlatformUnsupported),
             LifecycleReason::PlatformUnsupported => Some(LifecycleReason::ProfileInvalid),
             LifecycleReason::ProfileInvalid => Some(LifecycleReason::ReadinessInvalid),
@@ -1104,6 +1452,7 @@ mod tests {
                 true,
             ),
             (LifecycleReason::IdentityMismatch, "identity_mismatch", true),
+            (LifecycleReason::InstallFailed, "install_failed", true),
             (LifecycleReason::NodeNotRunning, "node_not_running", true),
             (
                 LifecycleReason::PlatformUnsupported,
@@ -1209,12 +1558,16 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_three_keys_and_is_never_installed_without_the_service() {
-        let report =
-            |installed| serde_json::to_value(ShellCapabilities::answered(installed)).unwrap();
+    fn the_report_has_five_keys_and_is_never_installed_without_the_service() {
+        let report = |installed| {
+            serde_json::to_value(ShellCapabilities::answered(ChannelName::Stable, installed))
+                .unwrap()
+        };
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
-                "schemaVersion": "maia.desktop-shell/capabilities/v1",
+                "schemaVersion": "maia.shell/capabilities/v1",
+                "channel": "stable",
+                "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
             })
@@ -1222,6 +1575,8 @@ mod tests {
         assert_eq!(report(None), expected(false, false));
         assert_eq!(report(Some(false)), expected(true, false));
         assert_eq!(report(Some(true)), expected(true, true));
+        let nightly = ShellCapabilities::answered(ChannelName::Nightly, None);
+        assert_eq!(serde_json::to_value(nightly).unwrap()["channel"], "nightly");
     }
 
     #[test]
@@ -1670,5 +2025,139 @@ mod tests {
         lifecycle.shutdown();
         assert!(!alive(pid));
         assert!(!descriptor_path.exists(), "the Node left its descriptor");
+    }
+
+    /// The Node writes a failed `--json` answer to stderr; a setup step must
+    /// read it, or every refusal is logged as "not JSON" and its reason lost.
+    #[test]
+    fn a_failed_setup_step_answers_with_the_nodes_json_error() {
+        let refusal = r#"{"error":{"code":"release_refused","message":"The Maia home must be private to its owner; run chmod 700 on it.","retryable":false},"ok":false}"#;
+        let script = script(&format!(
+            "[ \"$MAIA_HOME\" = \"/tmp/maia-home\" ] || exit 9\necho 'progress' >&1\nprintf '%s\\n' '{refusal}' >&2\nexit 70"
+        ));
+        let missing = env::temp_dir().join("maia-lifecycle-missing/connection.json");
+        let lifecycle = NodeLifecycle::with_executable(&profile(&missing), None);
+        let run = lifecycle.setup_runner(Path::new("/tmp/maia-home"));
+        let answer = run(&script.path, &[]).expect("an answer");
+        assert_eq!(String::from_utf8_lossy(&answer).trim(), refusal);
+        let ok = script_ok();
+        assert_eq!(
+            String::from_utf8_lossy(&run(&ok.path, &[]).expect("an answer")).trim(),
+            r#"{"ok":true,"result":{}}"#
+        );
+    }
+
+    fn script_ok() -> Script {
+        script(r#"printf '%s\n' '{"ok":true,"result":{}}'; echo 'noise' >&2"#)
+    }
+
+    #[cfg(target_os = "macos")]
+    const SHOW_NO_SERVICE: &str = r#"printf '%s\n' '{"ok":true,"result":{"installed":false}}'"#;
+    #[cfg(target_os = "macos")]
+    const ANSWER_OK: &str = r#"printf '%s\n' '{"ok":true,"result":{}}'"#;
+    #[cfg(target_os = "macos")]
+    const REMOVE_REFUSED: &str = r#"printf '%s\n' '{"error":{"code":"service_failed","message":"the service manager refused the removal"},"ok":false}' >&2; exit 70"#;
+
+    /// A home launcher that logs each call to `calls` beside it and answers
+    /// `service show` with `show`, `service install` with ok and `service
+    /// remove` with `remove` (shell commands).
+    #[cfg(target_os = "macos")]
+    fn service_launcher(show: &str, remove: &str) -> (Script, PathBuf) {
+        let (script, home) = maia_home_with(&format!(
+            "echo \"$*\" >> \"$(dirname \"$0\")/calls\"\ncase \"$1 $2\" in\n  'service show') {show} ;;\n  'service install') {ANSWER_OK} ;;\n  'service remove') {remove} ;;\nesac"
+        ));
+        (script, home.join("bin/maia-node"))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn calls(launcher: &Path) -> Vec<String> {
+        std::fs::read_to_string(launcher.with_file_name("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// What a start does after `prepare`, with no Node ever ready.
+    #[cfg(target_os = "macos")]
+    fn settle(prepared: Prepared, launcher: &Path) -> Setup {
+        let missing = launcher.with_file_name("missing/connection.json");
+        let lifecycle = NodeLifecycle::with_executable(&profile(&missing), None);
+        tauri::async_runtime::block_on(lifecycle.after_prepare(
+            prepared,
+            launcher,
+            "work",
+            &missing,
+            Duration::from_millis(300),
+        ))
+    }
+
+    #[cfg(target_os = "macos")]
+    const SHOW: &str = "service show --profile work --json";
+    #[cfg(target_os = "macos")]
+    const INSTALL: &str = "service install --profile work --yes --json";
+    #[cfg(target_os = "macos")]
+    const REMOVE: &str = "service remove --profile work --yes --json";
+
+    /// The app quit between `release use` and `service install`, or the
+    /// install failed once: the next open installs the service, instead of
+    /// running a window-bound child forever.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_kept_node_without_its_service_gets_it_installed() {
+        let (_script, launcher) = service_launcher(SHOW_NO_SERVICE, ANSWER_OK);
+        let setup = settle(Prepared::Kept, &launcher);
+        assert_eq!(calls(&launcher), [SHOW, INSTALL, REMOVE]);
+        // No Node became ready and the removal worked: the window's child.
+        assert!(matches!(setup, Setup::Start(path) if path == launcher));
+    }
+
+    /// A kept Node with its service, a definition Maia did not write, or an
+    /// unclear answer installs nothing and starts the window's child.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_kept_node_installs_nothing_unless_the_service_is_plainly_missing() {
+        for show in [
+            r#"printf '%s\n' '{"ok":true,"result":{"installed":true}}'"#,
+            r#"printf '%s\n' '{"ok":true,"result":{"foreign":true,"installed":false}}'"#,
+            r#"printf '%s\n' '{"ok":false,"error":{"message":"no"}}'"#,
+            "exit 70",
+        ] {
+            let (_script, launcher) = service_launcher(show, ANSWER_OK);
+            let setup = settle(Prepared::Kept, &launcher);
+            assert_eq!(calls(&launcher), [SHOW], "{show}");
+            assert!(matches!(setup, Setup::Start(_)), "{show}");
+        }
+    }
+
+    /// launchd keeps a service it could not remove alive, so a child would
+    /// race its Node for the profile lock: the start fails instead.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_service_that_cannot_be_removed_never_gets_a_child_beside_it() {
+        let (_script, launcher) = service_launcher(SHOW_NO_SERVICE, REMOVE_REFUSED);
+        let setup = settle(Prepared::Installed, &launcher);
+        assert_eq!(calls(&launcher), [INSTALL, REMOVE]);
+        assert!(matches!(setup, Setup::Failed));
+    }
+
+    #[test]
+    fn only_a_plain_missing_service_counts_as_absent() {
+        assert!(service_absent(
+            br#"{"ok":true,"result":{"installed":false}}"#
+        ));
+        for answer in [
+            &br#"{"ok":true,"result":{"installed":true}}"#[..],
+            br#"{"ok":true,"result":{"foreign":true,"installed":false}}"#,
+            br#"{"ok":false,"result":{"installed":false}}"#,
+            br#"{"ok":true,"result":{}}"#,
+            b"not json",
+        ] {
+            assert!(
+                !service_absent(answer),
+                "{}",
+                String::from_utf8_lossy(answer)
+            );
+        }
     }
 }

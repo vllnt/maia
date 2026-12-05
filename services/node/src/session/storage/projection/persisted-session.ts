@@ -100,12 +100,22 @@ const stateReason = (
   return {};
 };
 
+/** When a person archived and pinned the Session, as a spread. */
+const marksOf = ({
+  archivedAt,
+  pinnedAt,
+}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt"> => ({
+  ...(archivedAt === undefined ? {} : { archivedAt }),
+  ...(pinnedAt === undefined ? {} : { pinnedAt }),
+});
+
 export const projectStoredSession = (session: StoredSession): Session =>
   sessionSchema.parse({
     ...(session.agentDefinitionRef === undefined
       ? {}
       : { agentDefinitionRef: session.agentDefinitionRef }),
     ...hostFields(session),
+    ...marksOf(session),
     createdAt: session.createdAt,
     ...(session.executor === undefined ? {} : { executor: session.executor }),
     ...stateReason(session),
@@ -117,15 +127,13 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...(session.parentSessionId === undefined
       ? {}
       : { parentSessionId: session.parentSessionId }),
-    ...(session.permission === undefined
-      ? {}
-      : { permission: session.permission }),
     projectId: session.projectId,
     revision: session.revision,
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: session.state,
     ...(session.title === undefined ? {} : { title: session.title }),
     updatedAt: session.updatedAt,
+    ...(session.wakeOnChildSettle === true ? { wakeOnChildSettle: true } : {}),
     workspaceId: session.workspaceId,
     workspaceRevision: session.workspaceRevision,
     ...(session.worktree === undefined ? {} : { worktree: session.worktree }),

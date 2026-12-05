@@ -18,8 +18,6 @@ import {
   nodeApiHttpRequestSchema,
   nodeApiHttpResponseSchema,
   nodeApiLoopbackEndpointSchema,
-  nodeApiObservationFrameSchema,
-  nodeApiObservationSubscribeSchema,
   nodeApiOperationExposure,
   nodeApiReadyRecordSchema,
 } from "./contract.js";
@@ -27,6 +25,10 @@ import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,
 } from "./node-api/index.js";
+import {
+  nodeApiObservationFrameSchema,
+  nodeApiObservationSubscribeSchema,
+} from "./observation.js";
 
 const token = "a".repeat(43);
 const cursor = `scur_${"b".repeat(43)}`;

@@ -3,7 +3,7 @@ import {
   type ReachPreviewParameters,
   type ReachPreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -39,7 +39,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: ReachCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 const write =
   (context: CommandContext) =>

@@ -106,6 +106,7 @@ const withStreamedText = (
     case "approval_request":
     case "error":
     case "file_change":
+    case "html":
     case "usage":
       return item;
   }

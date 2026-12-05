@@ -33,6 +33,11 @@ operator without an Invocation attachment may call these operations.
   vendor login is reused.
 - Custody stays with the vendor CLI. The record never carries a token, and Node
   never reads the vendor credential file or Keychain entry.
+- `endpoint` (optional, system-default vendor accounts only) is
+  `{ credential: "cli-config", host }`: the CLI's own config names a custom
+  endpoint and a credential helper, and the CLI runs that helper itself. Maia
+  keeps the host alone, never the helper command, its output or a key
+  (`connection.create` takes it as `endpointHost`; `maia setup` sets it).
 - `maxConcurrentSessions` is `1..64` (Node defaults to 2). `connection.capacity.set`
   changes it at an exact revision; a lower cap does not stop running Sessions,
   it only refuses new admissions until enough of them end.
@@ -60,11 +65,14 @@ operator without an Invocation attachment may call these operations.
 
 ## Installed CLIs and setup
 
-- `connection.detect` takes an optional `upkeep` flag and returns both
-  executors, Claude Code first. Without the flag the result is the
-  `v1alpha1` shape older strict readers decode; `upkeep: true` adds each
-  installed executor's `upkeep` facts (approved build launches, newest
-  version, update policy, proposal). Each executor carries: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
+- `connection.detect` takes optional `upkeep` and `sessionCli` flags and
+  returns both executors, Claude Code first. Without the flags the result
+  is the `v1alpha1` shape older strict readers decode; `upkeep: true` adds
+  each installed executor's `upkeep` facts (approved build launches, newest
+  version, update policy, proposal), and `sessionCli: true` adds the `maia`
+  a Session runs: `missing`, or its absolute `path` with `ok`, `broken`
+  when `maia --version` fails, or `mismatched` with the Node's own
+  `nodeVersion` and, when it prints one, the `version` it prints. Each executor carries: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
   `version`), `auth` (`vendor-login`, `custom-endpoint`, `none` or
   `unknown`), an optional `accountKind` the vendor's status reports (such as
   `claude.ai` or `chatgpt`, never an email), an `endpoint` (`host` and
@@ -121,7 +129,20 @@ operator without an Invocation attachment may call these operations.
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches
-  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`.
+  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`. The list leaves out a model the
+  provider behind the account refused: one whose last turn on the account,
+  by end time, failed with `model_rejected`. A source can list a model the
+  provider does not serve (Codex adds its built-in models to the
+  provider's). A turn on that model that completes later brings it back; a
+  turn that fails another way changes nothing. Since the list no longer
+  offers the model, that turn names it by hand: `--model <id>` on
+  `maia session create`, or **Other model…** in the web picker. Limits:
+  only Codex Sessions report `model_rejected`, so other accounts' lists
+  never shrink; Codex reports some setting refusals, such as a model that
+  does not take an effort level, only in text that Maia also reads as
+  `model_rejected`, which hides the whole model; a Session on the default
+  model (no `--model`) hides nothing; and a model the provider does not
+  serve shows until one turn on it is refused.
 - A Session on a gateway names `connectionId`, the `executor` kind and
   optionally a `model`; `session.executor.model` records it. A vendor account
   refuses a `model` or another executor kind.

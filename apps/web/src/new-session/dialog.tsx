@@ -24,6 +24,7 @@ import Link from "next/link";
 import type { KeyboardEvent } from "react";
 
 import type { HarnessOption } from "../composer";
+import { EMPTY_GOAL, GoalFields } from "../goal";
 import { sessionHref } from "../navigation";
 import type { ProjectSummary } from "../projects";
 
@@ -199,6 +200,35 @@ const MessageField = ({
   </Field>
 );
 
+/** The Session's first goal and its definition of done, folded away until a person opens it. */
+const GoalDisclosure = ({
+  draft,
+  held,
+  onChange,
+  problem,
+}: {
+  readonly draft: NewSessionDraft["goal"];
+  readonly held: boolean;
+  readonly onChange: Change;
+  readonly problem?: string;
+}) => (
+  <details open={draft !== undefined || problem !== undefined}>
+    <summary className="cursor-pointer text-muted-foreground">
+      Goal and definition of done (optional)
+    </summary>
+    <div className="mt-2">
+      <GoalFields
+        disabled={held}
+        draft={draft ?? EMPTY_GOAL}
+        onChange={(next) => {
+          onChange({ goal: next });
+        }}
+        {...(problem === undefined ? {} : { problem })}
+      />
+    </div>
+  </details>
+);
+
 /** The step that failed and the Node's words for it; the Session it made before, with the way to it. */
 const Failure = ({
   failure: { session, step, text },
@@ -308,7 +338,7 @@ export const NewSessionFields = ({
   readonly projects: readonly ProjectSummary[];
   readonly state: RunState;
 }) => {
-  const { message, project, title } = form.problems;
+  const { goal, message, project, title } = form.problems;
   return (
     <form
       className="grid gap-4"
@@ -337,6 +367,12 @@ export const NewSessionFields = ({
         onChange={onChange}
         {...(title === undefined ? {} : { problem: title })}
         title={draft.title}
+      />
+      <GoalDisclosure
+        draft={draft.goal}
+        held={held}
+        onChange={onChange}
+        {...(goal === undefined ? {} : { problem: goal })}
       />
       {form.harnesses === undefined ? null : (
         <HarnessField

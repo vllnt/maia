@@ -1,12 +1,67 @@
+import { it as effectIt } from "@effect/vitest";
+import { Effect, FileSystem, PlatformError } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { ProcessLaunchAuthorization } from "../contract/index.js";
 
 import {
   helperEnvironment,
+  linuxHelperContainment,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
   PROCESS_HOST_READ_DENIALS_VARIABLE,
 } from "./posix-bootstrap.js";
+
+const NODE_UNIT = "/user.slice/user-1000.slice/maia-node-dev.service";
+
+/**
+ * A host that mounts `/proc` with `hidepid`: the Node reads its own cgroup,
+ * and the mount hides the non-dumpable helper's `/proc/<pid>` from it.
+ */
+const hiddenHelperProc = FileSystem.layerNoop({
+  readFileString: (path) =>
+    path === "/proc/self/cgroup"
+      ? Effect.succeed(`0::${NODE_UNIT}/node\n`)
+      : Effect.fail(
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            method: "readFileString",
+            module: "FileSystem",
+            pathOrDescriptor: path,
+          }),
+        ),
+});
+
+describe("Linux helper containment", () => {
+  effectIt.effect(
+    "records the tree parent from the Node's own cgroup when the helper's /proc entry is hidden",
+    () =>
+      linuxHelperContainment().pipe(
+        Effect.provide(hiddenHelperProc),
+        Effect.map((containment) => {
+          expect(containment).toEqual({
+            kind: "linux_cgroup_parent",
+            path: NODE_UNIT,
+          });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "records the helper unit as the tree parent of a helper placed in its subgroup",
+    () =>
+      linuxHelperContainment(
+        "/user.slice/user-1000.slice/maia-helpers-dev.service/holder",
+      ).pipe(
+        Effect.provide(hiddenHelperProc),
+        Effect.map((containment) => {
+          expect(containment).toEqual({
+            kind: "linux_cgroup_parent",
+            path: "/user.slice/user-1000.slice/maia-helpers-dev.service",
+          });
+        }),
+      ),
+  );
+});
 
 const denials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
 const claude = { owner: { kind: "claude-code-session" as const } };
@@ -100,6 +155,34 @@ describe("helper environment", () => {
       ),
     ).toEqual({});
     expect(helperEnvironment({ targetTriple: "darwin-arm64" }, coding)).toEqual(
+      {},
+    );
+  });
+
+  it("runs a Project command in its own sandbox only when the vouched bubblewrap is the target, and keeps Landlock for every other", () => {
+    const setup = {
+      filesystem: "vendor-sandbox" as const,
+      owner: { kind: "execution-command" as const },
+      target: "bubblewrap" as const,
+    };
+    (["linux-arm64", "linux-x64"] as const).forEach((targetTriple) => {
+      expect(helperEnvironment({ targetTriple }, setup)).toEqual(
+        Object.fromEntries([
+          [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
+        ]),
+      );
+    });
+    [
+      { ...setup, target: "git" as const },
+      { filesystem: setup.filesystem, owner: setup.owner },
+      { owner: setup.owner, target: setup.target },
+      { ...setup, owner: { kind: "git-inspection" as const } },
+    ].forEach((launch) => {
+      expect(helperEnvironment({ targetTriple: "linux-x64" }, launch)).toEqual(
+        {},
+      );
+    });
+    expect(helperEnvironment({ targetTriple: "darwin-arm64" }, setup)).toEqual(
       {},
     );
   });

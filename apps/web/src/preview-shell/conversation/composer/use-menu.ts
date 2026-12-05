@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useState } from "react";
 
+import type { HarnessCommands } from "../../chat-tools";
 import {
-  type CommandSpec,
+  type MenuItem,
   menuOf,
   type MenuPick,
   type MenuPress,
@@ -18,7 +19,13 @@ export type MenuEffects = {
   readonly onSend: (text: string) => void;
 };
 
-const NO_ITEMS: readonly CommandSpec[] = [];
+/** What the menu lists: Maia's commands in reach, then the Session executor's. */
+export type MenuSource = {
+  readonly harness?: HarnessCommands | undefined;
+  readonly reach: Reach;
+};
+
+const NO_ITEMS: readonly MenuItem[] = [];
 
 /** The part of a key event that the menu and the send key read. */
 export const pressOf = (
@@ -36,30 +43,42 @@ const applyPick = (result: MenuPick, effects: MenuEffects) => {
   else effects.onDraftChange(result.draft);
 };
 
+/** Runs or completes a picked row, then tells `after` whether it ran; a refused row takes no pick. */
+export const pickWith =
+  (effects: MenuEffects, after: (ran: boolean) => void) => (item: MenuItem) => {
+    const picked = pickOf(item);
+    if (picked === undefined) return;
+    applyPick(picked, effects);
+    after(picked.kind === "run");
+  };
+
 /**
  * The state of the command menu over the field: the highlighted row and
- * whether the person closed the menu. `onKey` takes the keys the menu owns and
- * reports whether it did, so the field keeps the rest.
+ * whether the person closed it, or ran a row, at this draft (a run keeps
+ * its line until the Node takes it, and the shut menu never covers its
+ * Run). `onKey` takes the keys the menu owns and reports whether it did,
+ * so the field keeps the rest. A refused executor command's row takes the
+ * key and does nothing.
  */
 export const useCommandMenu = (
   draft: string,
-  reach: Reach,
+  { harness, reach }: MenuSource,
   effects: MenuEffects,
 ) => {
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string>();
-  const items = closedAt === draft ? NO_ITEMS : menuOf(draft, reach);
+  const items = closedAt === draft ? NO_ITEMS : menuOf(draft, reach, harness);
   const row = rowOf(active, items.length);
-  const pick = (spec: CommandSpec) => {
-    applyPick(pickOf(spec), effects);
+  const pick = pickWith(effects, (ran) => {
     setActive(0);
-  };
+    if (ran) setClosedAt(draft);
+  });
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     const step = menuStepOf(pressOf(event), items, row);
     if (step === undefined) return false;
     event.preventDefault();
     if (step.kind === "dismiss") setClosedAt(draft);
-    else if (step.kind === "pick") pick(step.spec);
+    else if (step.kind === "pick") pick(step.item);
     else setActive(step.row);
     return true;
   };

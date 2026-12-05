@@ -1,3 +1,4 @@
+import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Effect } from "effect";
 
 import { type Fault, readNode } from "../connection";
@@ -15,9 +16,20 @@ export const PROJECT_PARAMETER = "project";
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
 
-/** The first page of the Node's Projects, from `project.list`. */
-export const listProjects = readNode((client, options) =>
-  client.listProjects({ limit: PAGE_SIZE }, options),
+/**
+ * The Node's Projects, from `project.list`: every page, up to the pages a
+ * list read follows (`MAX_LIST_PAGES`, 1,000 Projects).
+ */
+export const listProjects = readEveryPage((afterCursor) =>
+  readNode((client, options) =>
+    client.listProjects(
+      {
+        ...(afterCursor === undefined ? {} : { afterCursor }),
+        limit: PAGE_SIZE,
+      },
+      options,
+    ),
+  ),
 ).pipe(
   Effect.map(({ items }): readonly ProjectSummary[] =>
     items.map(({ id, name }) => ({ id, name })),

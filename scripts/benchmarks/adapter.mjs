@@ -176,7 +176,16 @@ const RUNNERS = {
     const id = need(session, "session");
     return chain(call(["session", "show", id]), ({ revision }) =>
       then(
-        call(["session", "resume", id, "--expected-revision", revision]),
+        // The CLI waits for the Session to run; 100 s ends that wait before the default 120 s process timeout.
+        call([
+          "session",
+          "resume",
+          id,
+          "--expected-revision",
+          revision,
+          "--timeout",
+          "100s",
+        ]),
         ({ sessionId, state }) => ({ session: sessionId, state }),
       ),
     );

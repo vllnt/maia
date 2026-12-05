@@ -455,6 +455,25 @@ describe("local-node process-resource status", () => {
     expect(accepts({ version: "" })).toBe(false);
   });
 
+  it("carries the full source commit of the Node's build, and refuses a short or named one", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const accepts = (value: string) =>
+      localNodeStatusResultSchema.safeParse({ ...status, commit: value })
+        .success;
+
+    expect(localNodeStatusResultSchema.parse({ ...status, commit })).toEqual({
+      ...status,
+      commit,
+    });
+    expect(accepts("a".repeat(64))).toBe(true);
+    expect(["0123456", "HEAD", commit.toUpperCase(), ""].map(accepts)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
   it("reports the approval kill switch as on or off, and nothing else", () => {
     const reported = (value: unknown) =>
       localNodeStatusResultSchema.safeParse({
@@ -608,6 +627,37 @@ describe("local-node installed harness union", () => {
         url: `http://localhost:43123/#bootstrap=${"a".repeat(43)}`,
       }).success,
     ).toBe(false);
+  });
+
+  it("names only the requested operation's issue, never every operation the request is not", () => {
+    const parameters = {
+      commandId: "command_host",
+      executor: "claude-code",
+      expectedRevision: "0",
+      hostAuthority: true,
+      role: "orchestrator",
+      workspaceId: "workspace_01",
+    };
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.create",
+        parameters,
+      }),
+    ).toThrow(
+      /^Expected host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label; a permission mode only with host authority, at a value its kind supports\n {2}at \["parameters"\]$/u,
+    );
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.create",
+        parameters,
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.nothing",
+        parameters: {},
+      }),
+    ).toThrow('{ readonly "method": "session.create", ... }');
   });
 
   it("rejects inventory mutation-shaped input and extra parameters", () => {

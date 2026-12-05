@@ -303,7 +303,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",
+          "List the models a Connection offers: a gateway's or Codex's, read from it now, or Maia's short list for Claude Code. Pass an id as model to session_create with that connectionId.",
         destructive: false,
         readOnly: true,
       },

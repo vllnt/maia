@@ -22,6 +22,7 @@ export const makeMemorySecretStore = (): SecretStoreService => {
           makeNodeRuntimeError("storage_failed", "The secret is not stored."),
         ),
       ),
+    holdsNamedSecrets: true,
     maximumBytes: MEMORY_MAXIMUM_BYTES,
     put: (ref, value) =>
       Effect.suspend(() => {

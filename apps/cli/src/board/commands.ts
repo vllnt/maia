@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -44,7 +44,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: Partial<BoardCliDependencies>;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 const stringField = (input: object, key: string): string | undefined => {
   const value: unknown = Reflect.get(input, key);
@@ -58,7 +62,11 @@ const runWith =
   (hint: Hint) =>
   <TInput extends object>(
     operation: ((input: TInput) => CliNodeEffect<BoardCliResult>) | undefined,
-    input: Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto>,
+    input: Effect.Effect<
+      BoardRead<TInput>,
+      CliArgumentError,
+      SecureRandom.SecureRandom
+    >,
     context: CommandContext,
   ): CommandEffect => {
     if (operation === undefined)
@@ -105,9 +113,12 @@ const runMessage = (leaf: MessageLeaf) =>
 
 /** A change sends `--as` to the Node itself, so the CLI echoes nothing beside it. */
 const change = <TInput extends object>(
-  input: Effect.Effect<TInput, CliArgumentError, Crypto.Crypto>,
-): Effect.Effect<BoardRead<TInput>, CliArgumentError, Crypto.Crypto> =>
-  Effect.map(input, (parameters) => ({ parameters }));
+  input: Effect.Effect<TInput, CliArgumentError, SecureRandom.SecureRandom>,
+): Effect.Effect<
+  BoardRead<TInput>,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+> => Effect.map(input, (parameters) => ({ parameters }));
 
 /**
  * `maia board tasks create --workspace <workspace-id> --path <path> --text <text>`,

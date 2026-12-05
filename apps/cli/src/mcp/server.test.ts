@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 import {
   coordinatorToolDefinitions,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
+  localNodeRequestPayloadSchema,
+  type SessionToolFacts,
+  showSessionTools,
   workerToolDefinitions,
 } from "@maiaos/sdk";
 import {
@@ -29,6 +32,7 @@ import {
 } from "../local-node/index.js";
 import { runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+import { assertPinned } from "../testing/pins.js";
 import {
   answeringTransport,
   scriptedConnection,
@@ -137,7 +141,7 @@ const resultOf = (response: Readonly<Record<string, unknown>>) => {
   return result;
 };
 
-void test("the MCP server lists coordinator tools and answers calls over stdio", () =>
+void test("the MCP server lists the pinned coordinator tools and answers calls over stdio", (context) =>
   runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
@@ -173,7 +177,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 59);
+    assertPinned(context, names.map(String), "mcp/tools.pin.txt");
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
@@ -203,6 +207,8 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.ok(!names.includes("session_command_confirm"));
     assert.ok(names.includes("turn_queue_list"));
     assert.ok(names.includes("turn_cancel"));
+    assert.ok(names.includes("turn_queue_promote"));
+    assert.ok(!names.includes("turn_queue_edit"));
     assert.ok(names.includes("session_events_list"));
     assert.ok(names.includes("discovery_sessions_list"));
     assert.ok(names.includes("session_history_read"));
@@ -229,6 +235,21 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
   }));
 
+const contextFor = (role: "orchestrator" | "worker") => ({
+  actorId: "actor_session_a",
+  allowedActions: ["context.show"],
+  attachmentUsed: false,
+  contextRevision: "1",
+  credential: "session",
+  expiresAt: "2026-10-23T14:00:00.000Z",
+  issuedAt: "2026-10-23T12:00:00.000Z",
+  method: "context.show",
+  principal: { id: "session_a", kind: "session" },
+  related: { sessionId: "session_a", workspaceId: "workspace_a" },
+  role,
+  schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
+});
+
 /** A scripted Node whose `context.show` names `role` (or fails with `code`), refusing every other call. */
 const sessionNodeFor = (
   role?: "orchestrator" | "worker",
@@ -241,26 +262,7 @@ const sessionNodeFor = (
           Predicate.hasProperty(payload, "method") &&
           payload.method === "context.show" &&
           role !== undefined
-            ? {
-                ok: true,
-                result: {
-                  actorId: "actor_session_a",
-                  allowedActions: ["context.show"],
-                  attachmentUsed: false,
-                  contextRevision: "1",
-                  credential: "session",
-                  expiresAt: "2026-10-23T14:00:00.000Z",
-                  issuedAt: "2026-10-23T12:00:00.000Z",
-                  method: "context.show",
-                  principal: { id: "session_a", kind: "session" },
-                  related: {
-                    sessionId: "session_a",
-                    workspaceId: "workspace_a",
-                  },
-                  role,
-                  schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
-                },
-              }
+            ? { ok: true, result: contextFor(role) }
             : {
                 error: {
                   code,
@@ -305,6 +307,10 @@ const CHILD_TOOLS = [
   "session_show",
   "session_start",
   "session_stop",
+  "turn_cancel",
+  "turn_queue_edit",
+  "turn_queue_list",
+  "turn_queue_promote",
   "turn_send",
   "turn_show",
 ];
@@ -350,6 +356,308 @@ void test("a Session's MCP server does not start when its context.show fails for
     failed.message,
     /context\.show failed \(role_denied: Not allowed\.\)/u,
   );
+});
+
+const REFUSED = {
+  error: { code: "role_denied", message: "Not allowed.", retryable: false },
+  ok: false,
+} as const;
+
+/**
+ * A scripted Node that answers a Session as the Node does: its context, its
+ * status and the tools `facts` give it now, with the groups the request loads.
+ */
+const projectingNode = (
+  facts: () => SessionToolFacts,
+  requests: unknown[] = [],
+): CliNodeOperations =>
+  makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(
+        scriptedTransport((payload) => {
+          const parsed = localNodeRequestPayloadSchema.safeParse(payload);
+          if (!parsed.success) return REFUSED;
+          const { data } = parsed;
+          if (data.method === "context.show")
+            return { ok: true, result: contextFor(facts().role) };
+          if (data.method === "session.tools.show")
+            return {
+              ok: true,
+              result: showSessionTools(facts(), data.parameters.load),
+            };
+          return data.method === "node.status"
+            ? { ok: true, result: NODE_STATUS }
+            : REFUSED;
+        }, requests),
+      ),
+    ),
+    discoveryOptions: {},
+  });
+
+/** Every message the server writes up to the response to `id`, that response last. */
+const messagesTo = (
+  wire: Wire,
+  id: number,
+  seen: readonly unknown[] = [],
+): Effect.Effect<readonly unknown[]> =>
+  Effect.flatMap(Queue.take(wire.output), (message) =>
+    Predicate.isObject(message) && message.id === id
+      ? Effect.succeed([...seen, message])
+      : messagesTo(wire, id, [...seen, message]),
+  );
+
+/** The methods of the notifications the server writes before it answers `message`. */
+const notifiedBefore = (wire: Wire, message: Request) =>
+  Effect.andThen(
+    Queue.offer(
+      wire.input,
+      encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`),
+    ),
+    Effect.map(messagesTo(wire, message.id), (messages) =>
+      messages
+        .slice(0, -1)
+        .map((sent) =>
+          Predicate.hasProperty(sent, "method") ? String(sent.method) : "",
+        ),
+    ),
+  );
+
+/** The tools a `tools/list` names and the bytes that list costs on the wire. */
+const listTools = (wire: Wire, id: number) =>
+  Effect.map(
+    request(wire, { id, method: "tools/list", params: {} }),
+    (response) => {
+      const { tools } = resultOf(response);
+      return {
+        bytes: encoder.encode(JSON.stringify(tools)).length,
+        names: (Array.isArray(tools) ? tools : [])
+          .map((tool: unknown) =>
+            Predicate.hasProperty(tool, "name") ? String(tool.name) : "",
+          )
+          .toSorted(),
+      };
+    },
+  );
+
+const callTool = (id: number, name: string, input: object = {}): Request => ({
+  id,
+  method: "tools/call",
+  params: { arguments: input, name },
+});
+
+/** A Session's MCP server over `sessionNode`, initialized, for `use` to talk to. */
+const withSessionServer = <TValue>(
+  sessionNode: CliNodeOperations,
+  use: (wire: Wire) => Effect.Effect<TValue>,
+) =>
+  runWithCliServices(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { layer, wire } = yield* makeWire;
+        yield* Effect.forkScoped(
+          Layer.launch(
+            coordinatorMcpLayer(sessionNode, "0.0.0-test", {
+              worker: true,
+            }).pipe(Layer.provide(layer)),
+          ),
+        );
+        yield* initialize(wire);
+        return yield* use(wire);
+      }),
+    ).pipe(Effect.timeout("10 seconds")),
+  );
+
+const LEAF: SessionToolFacts = {
+  canCreateChild: false,
+  children: 0,
+  liveChildren: 0,
+  manager: false,
+  project: true,
+  relists: true,
+  role: "worker",
+};
+const MAIN: SessionToolFacts = {
+  ...LEAF,
+  canCreateChild: true,
+  manager: true,
+  role: "orchestrator",
+};
+const CORE = ["context_show", "session_tools_show"];
+const PROJECT = [
+  "project_guard_show",
+  "project_knowledge_search",
+  "session_list",
+  "session_search",
+];
+const SPAWN = ["session_create"];
+const CHILDREN = [
+  "approval_list",
+  "approval_respond",
+  "approval_show",
+  "session_show",
+  "session_start",
+  "session_stop",
+  "turn_send",
+  "turn_show",
+];
+const everyToolOf = (role?: "orchestrator"): string[] =>
+  workerToolDefinitions(role).map(({ name }) => name);
+
+/**
+ * What each kind of Session starts with: its exact tools and the most bytes
+ * that list may cost on the wire. A tool added to a starting group, or a
+ * longer description of one, fails here; move the tool to a group a Session
+ * loads on demand before raising a budget. An executor that lists tools once
+ * gets every group, so its budget grows with each tool: +1 KiB each for the
+ * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
+ * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
+ * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
+ * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
+ * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
+ * they held 33 and 52 KiB. SECRET-REQUEST's `secret_reference` and
+ * `secret_http`, trimmed to their plain facts, take them to 34,665 B and
+ * 54,254 B, which they hold. `session_tools_show` names every group it
+ * loads: with `browser` an orchestrator with no Project starts with
+ * 4,365 B, so it holds 4.5 KiB. SEARCH-ALL-NODES adds `session_search` to
+ * the `project` group a Project's main Session starts with: its 6,926 B
+ * become 7,467 B, so that budget rises by the measured 541 B, to 7,709 B
+ * (no on-demand group fits a Project read). The same 541 B take the two
+ * lists-once budgets to the measured 35,206 B and 54,795 B.
+ */
+const STARTING_TOOLS: readonly (readonly [
+  kind: string,
+  facts: SessionToolFacts,
+  tools: readonly string[],
+  budget: number,
+])[] = [
+  ["a Session of a Project", LEAF, CORE, 1280],
+  ["a Session with no Project", { ...LEAF, project: false }, CORE, 1280],
+  [
+    "an orchestrator at the depth limit",
+    { ...MAIN, canCreateChild: false, manager: false },
+    CORE,
+    1280,
+  ],
+  [
+    "an orchestrator with no Project",
+    { ...MAIN, project: false },
+    [...CORE, ...SPAWN],
+    4608,
+  ],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
+  [
+    "a main Session with a live child",
+    { ...MAIN, children: 1, liveChildren: 1 },
+    [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN],
+    14_336,
+  ],
+  [
+    "a Session whose executor lists tools once",
+    { ...LEAF, relists: false },
+    everyToolOf(),
+    35_206,
+  ],
+  [
+    "a main Session whose executor lists tools once",
+    { ...MAIN, relists: false },
+    everyToolOf("orchestrator"),
+    54_795,
+  ],
+];
+
+STARTING_TOOLS.forEach(([kind, facts, tools, budget]) => {
+  void test(`${kind} starts with exactly its tools, within ${String(budget)} bytes`, async () => {
+    const listed = await withSessionServer(
+      projectingNode(() => facts),
+      (wire) => listTools(wire, 2),
+    );
+    assert.deepEqual(listed.names, tools.toSorted());
+    assert.ok(
+      listed.bytes <= budget,
+      `${kind} starts with ${String(listed.bytes)} bytes of tools, over its ${String(budget)} budget.`,
+    );
+  });
+});
+
+void test("a Session loads a group: the server says the list changed before the tool's result, and keeps the group", async () => {
+  const requests: unknown[] = [];
+  const seen = await withSessionServer(
+    projectingNode(() => LEAF, requests),
+    (wire) =>
+      Effect.gen(function* () {
+        const start = yield* listTools(wire, 2);
+        const hidden = yield* request(wire, callTool(3, "node_status"));
+        const loading = yield* notifiedBefore(
+          wire,
+          callTool(4, "session_tools_show", { load: ["runtime"] }),
+        );
+        const loaded = yield* listTools(wire, 5);
+        const quiet = yield* notifiedBefore(wire, callTool(6, "node_status"));
+        const kept = yield* listTools(wire, 7);
+        return { hidden, kept, loaded, loading, quiet, start };
+      }),
+  );
+  assert.deepEqual(seen.start.names, CORE);
+  assert.match(JSON.stringify(seen.hidden), /node_status/u);
+  assert.ok(
+    "error" in seen.hidden || resultOf(seen.hidden).isError === true,
+    "a tool the list hides answered a call",
+  );
+  assert.deepEqual(seen.loading, ["notifications/tools/list_changed"]);
+  assert.deepEqual(
+    seen.loaded.names,
+    [
+      ...CORE,
+      "node_status",
+      "port_lease_acquire",
+      "port_lease_list",
+      "port_lease_release",
+      "port_lease_renew",
+    ].toSorted(),
+  );
+  assert.deepEqual(seen.quiet, []);
+  assert.deepEqual(seen.kept.names, seen.loaded.names);
+  assert.deepEqual(
+    requests
+      .filter(
+        (sent) =>
+          Predicate.hasProperty(sent, "method") &&
+          sent.method === "session.tools.show",
+      )
+      .map((sent) =>
+        Predicate.hasProperty(sent, "parameters") ? sent.parameters : undefined,
+      ),
+    [{}, { load: ["runtime"] }, { load: ["runtime"] }],
+  );
+});
+
+void test("a Session's tools follow its facts: a child's tools appear when it lives and leave when it ended", async () => {
+  const now = { facts: MAIN };
+  const seen = await withSessionServer(
+    projectingNode(() => now.facts),
+    (wire) =>
+      Effect.gen(function* () {
+        const before = yield* listTools(wire, 2);
+        now.facts = { ...MAIN, children: 1, liveChildren: 1 };
+        const born = yield* notifiedBefore(wire, callTool(3, "context_show"));
+        const live = yield* listTools(wire, 4);
+        now.facts = { ...MAIN, children: 1 };
+        const ended = yield* notifiedBefore(wire, callTool(5, "context_show"));
+        const after = yield* listTools(wire, 6);
+        return { after, before, born, ended, live };
+      }),
+  );
+  assert.deepEqual(
+    seen.before.names,
+    [...CORE, ...PROJECT, ...SPAWN].toSorted(),
+  );
+  assert.deepEqual(seen.born, ["notifications/tools/list_changed"]);
+  assert.deepEqual(
+    seen.live.names,
+    [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN].toSorted(),
+  );
+  assert.deepEqual(seen.ended, ["notifications/tools/list_changed"]);
+  assert.deepEqual(seen.after.names, seen.before.names);
 });
 
 const sessionId = `session_${"b".repeat(32)}`;
@@ -463,6 +771,31 @@ void test("a failed call reports the Node error and the command id to reconcile"
   ]);
 });
 
+void test("a screenshot answers its PNG as image content and the rest as text", () => {
+  const value = {
+    image: { artifactId: "artifact_01", bytes: 3, data: "iVBO", sha256: "a" },
+    method: "browser.screenshot",
+  };
+  assert.deepEqual(toolResult({ ok: true, value }).content, [
+    {
+      text: JSON.stringify({
+        image: { artifactId: "artifact_01", bytes: 3, sha256: "a" },
+        method: "browser.screenshot",
+      }),
+      type: "text",
+    },
+    {
+      data: new Uint8Array(Buffer.from("iVBO", "base64")),
+      mimeType: "image/png",
+      type: "image",
+    },
+  ]);
+  const replayed = { ...value, image: { artifactId: "artifact_01" } };
+  assert.deepEqual(toolResult({ ok: true, value: replayed }).content, [
+    { text: JSON.stringify(replayed), type: "text" },
+  ]);
+});
+
 void test("a server that cannot start exits with code 1", () =>
   runWithCliServices(
     serveCoordinatorMcp(node, "0.0.0-test", {
@@ -567,7 +900,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 59);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 68);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

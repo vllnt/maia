@@ -5,6 +5,8 @@ export {
   sessionArchiveResultFromCommand,
   type SessionArchiveSnapshot,
   type SessionWorktreeRemoval,
+  unarchiveSession,
+  type UnarchiveSessionInput,
 } from "./command.js";
 export {
   makeSessionWorktreeStore,

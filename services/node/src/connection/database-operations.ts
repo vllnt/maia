@@ -20,6 +20,11 @@ import {
 } from "../storage/journal/index.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
+import {
+  commitChange,
+  type HarnessChangeStore,
+  replayChange,
+} from "./install/index.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
 import { replayConnectionMutation } from "./mutations.js";
 import {
@@ -28,6 +33,7 @@ import {
   requireStoredConnection,
   type SystemSetupState,
 } from "./records.js";
+import { readRefusedModels } from "./refused-models.js";
 import { executeConnectionStoreRequest } from "./store.js";
 import {
   claimSetupPreview,
@@ -53,6 +59,8 @@ export type ConnectionDatabaseOperations = {
     actorId: string,
     request: ConnectionRequest,
   ) => Effect.Effect<ConnectionResult, NodeRuntimeError>;
+  /** Receipts of CLI installs and updates. */
+  readonly harnessChange: HarnessChangeStore;
   /** Every vendor account of one executor, oldest first, with its usage snapshot; never a gateway. */
   readonly listExecutorConnections: (
     executor: string,
@@ -60,6 +68,10 @@ export type ConnectionDatabaseOperations = {
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
+  /** The models this account's provider refused (`readRefusedModels`). */
+  readonly readRefusedModels: (
+    connectionId: string,
+  ) => Effect.Effect<readonly string[], NodeRuntimeError>;
   readonly recordConnectionLimit: (
     input: ConnectionLimitInput,
   ) => Effect.Effect<void, NodeRuntimeError>;
@@ -168,15 +180,12 @@ const requestOperations = (
     ),
 });
 
-/** Node's own reads and vendor observations; none of them is an operator request. */
-const observationOperations = (
+/** Node's own reads of its accounts; none of them is an operator request. */
+const readOperations = (
   input: StoreInput,
 ): Pick<
   ConnectionDatabaseOperations,
-  | "listExecutorConnections"
-  | "readConnection"
-  | "recordConnectionLimit"
-  | "recordConnectionUsage"
+  "listExecutorConnections" | "readConnection" | "readRefusedModels"
 > => ({
   listExecutorConnections: (executor) =>
     wrapStoreWrite(input.semaphore, Effect.void, () =>
@@ -188,6 +197,19 @@ const observationOperations = (
       Effect.void,
       () => requireStoredConnection(input.database, connectionId).connection,
     ),
+  readRefusedModels: (connectionId) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      readRefusedModels(input.database, connectionId),
+    ),
+});
+
+/** The vendor's reports Node records about an account. */
+const observationOperations = (
+  input: StoreInput,
+): Pick<
+  ConnectionDatabaseOperations,
+  "recordConnectionLimit" | "recordConnectionUsage"
+> => ({
   recordConnectionLimit: (limit) =>
     wrapStoreWrite(input.semaphore, Effect.void, (now) => {
       recordConnectionLimit({ database: input.database, now }, limit);
@@ -217,6 +239,23 @@ const systemSetupOperations = (input: StoreInput): SystemSetupOperations => ({
     ),
 });
 
+const harnessChangeOperations = (input: StoreInput): HarnessChangeStore => ({
+  commit: ({ actorId, kind, parameters, resultJson }) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      commitChange(input.database, {
+        actorId,
+        kind,
+        parameters,
+        recordedAt: now,
+        resultJson,
+      }),
+    ),
+  replay: (actorId, change) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      replayChange(input.database, actorId, change),
+    ),
+});
+
 const upkeepOperations = (input: StoreInput): UpkeepOperations => ({
   commit: (actorId, parameters) =>
     wrapStoreWrite(input.semaphore, Effect.void, (now) =>
@@ -241,7 +280,9 @@ export const makeConnectionDatabaseOperations = ({
   return {
     defaultAccountSessions,
     ...requestOperations(input),
+    ...readOperations(input),
     ...observationOperations(input),
+    harnessChange: harnessChangeOperations(input),
     systemSetup: systemSetupOperations(input),
     upkeep: upkeepOperations(input),
   };

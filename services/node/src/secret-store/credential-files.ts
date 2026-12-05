@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import {
   Context,
-  Crypto,
   Data,
   Effect,
   FileSystem,
@@ -14,6 +13,7 @@ import {
   Scope,
   Semaphore,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 /**
  * Why a credential operation failed. `missing` names a directory that
@@ -286,8 +286,8 @@ const link = (
   );
 
 const sameFile = (own: FileSystem.File.Info, published: Stats): boolean =>
-  own.dev === published.dev &&
-  Option.exists(own.ino, (inode) => inode === published.ino);
+  Number(own.dev) === published.dev &&
+  Option.exists(own.ino, (inode) => Number(inode) === published.ino);
 
 /**
  * `link` takes the temporary pathname, so a file swapped in under that name
@@ -348,7 +348,7 @@ const publish = (fileSystem: FileSystem.FileSystem, input: Publication) =>
   );
 
 type Platform = {
-  readonly crypto: Crypto.Crypto;
+  readonly crypto: SecureRandom.SecureRandom["Service"];
   readonly fileSystem: FileSystem.FileSystem;
 };
 
@@ -364,7 +364,7 @@ const publishCredential = (
   input: { readonly bytes: Buffer; readonly fileName: string },
 ): Effect.Effect<"created" | "exists", CredentialFileFailure> =>
   withDirectory(directory, (held) =>
-    crypto.randomUUIDv4.pipe(
+    crypto.uuidV4().pipe(
       Effect.flatMap((suffix) =>
         publish(fileSystem, {
           ...input,
@@ -404,11 +404,11 @@ export const openCredentialDirectory = (
 ): Effect.Effect<
   CredentialDirectory,
   CredentialFileFailure,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* SecureRandom.SecureRandom;
     if (intent === "create") yield* createDirectory(fileSystem, directory);
     yield* withDirectory(directory, (held) =>
       requireSameDirectory(held, directory).pipe(

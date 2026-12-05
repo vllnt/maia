@@ -6,6 +6,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { processResourcePolicy } from "../../runtime/process/resource/contract/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
@@ -41,10 +42,13 @@ const limits = {
   maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
 } as const;
 
+/** The most bytes the process host takes in one input or output chunk. */
+export const PI_EXECUTOR_CHUNK_BYTES = 16 * 1024;
+
 const streamLimits = {
-  maximumDataChunkBytes: 16 * 1024,
+  maximumDataChunkBytes: PI_EXECUTOR_CHUNK_BYTES,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 1024 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 /** The Session's own folders under the Node's private root, kept across resumes. */

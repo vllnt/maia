@@ -345,6 +345,7 @@ export const makeKeychainSecretStore = (
     return Effect.fail(invalid("The secret store identity is not valid."));
   return Effect.succeed({
     get: getSecret(input),
+    holdsNamedSecrets: true,
     maximumBytes: MAXIMUM_VALUE_BYTES,
     put: putSecret(input),
   });

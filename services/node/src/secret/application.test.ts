@@ -1,12 +1,18 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import type { InvocationContextShowResult } from "@maiaos/protocol";
-import { Effect, Exit, Redacted, Semaphore } from "effect";
+import { Clock, Effect, Exit, Layer, Redacted, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { makeGatewayFileSecretStore } from "../connection/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -58,14 +64,22 @@ const setup = (
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>;
 
-const previewOf = (fixture: Fixture, name = NAME) =>
+type PreviewParameters = Extract<
+  SecretRequest,
+  { method: "secret.set.preview" }
+>["parameters"];
+
+const previewWith = (fixture: Fixture, parameters: PreviewParameters) =>
   Effect.flatMap(
-    fixture.run({ method: "secret.set.preview", parameters: { name } }),
+    fixture.run({ method: "secret.set.preview", parameters }),
     (result) =>
       result.method === "secret.set.preview"
         ? Effect.succeed(result)
         : Effect.die("Expected a preview."),
   );
+
+const previewOf = (fixture: Fixture, name = NAME) =>
+  previewWith(fixture, { name });
 
 type Preview = Effect.Success<ReturnType<typeof previewOf>>;
 
@@ -333,6 +347,68 @@ describe("setting a secret", () => {
   );
 
   it.effect(
+    "refuses to preview on a Node whose store cannot hold a secret set by name, before any value is typed",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeGatewayFileSecretStore(
+          join(mkdtempSync(join(tmpdir(), "maia-file-store-")), "accounts"),
+        ).pipe(
+          Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
+        );
+        const fixture = yield* setup({ store });
+
+        const refused = yield* failure(
+          fixture.run({
+            method: "secret.set.preview",
+            parameters: { name: NAME },
+          }),
+        );
+
+        expect(refused.code).toBe("configuration_invalid");
+        expect(refused.message).toContain("node.secret_store");
+      }),
+  );
+
+  it.effect(
+    "refuses a confirmation with no preview on a Node whose store cannot hold a secret set by name, before the store is asked",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeGatewayFileSecretStore(
+          join(mkdtempSync(join(tmpdir(), "maia-file-store-")), "accounts"),
+        ).pipe(
+          Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
+        );
+        const fixture = yield* setup({ store });
+        const expiresAt = new Date(
+          (yield* Clock.currentTimeMillis) + 60 * 1000,
+        ).toISOString();
+
+        const refused = yield* failure(
+          fixture.run({
+            method: "secret.set.confirm",
+            parameters: {
+              commandId: "command_no_preview",
+              expectedRevision: "0",
+              expiresAt,
+              inputDigest: secretSetInputDigest({
+                actorId: OPERATOR,
+                expiresAt,
+                name: NAME,
+              }),
+              name: NAME,
+              secretValue: FAKE_VALUE,
+            },
+          }),
+        );
+
+        expect(refused.code).toBe("configuration_invalid");
+        expect(refused.message).toContain("node.secret_store");
+        expect(refused.message).not.toContain(FAKE_VALUE);
+        expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(0);
+      }),
+  );
+
+  it.effect(
     "refuses to preview or confirm on a Node without a secret store",
     () =>
       Effect.gen(function* () {
@@ -480,6 +556,181 @@ describe("a retried confirmation", () => {
 
 const request = (fixture: Fixture, commandId: string, name = NAME) =>
   fixture.records.request(ASKER, { commandId, name });
+
+const ORIGIN = "https://api.example.com";
+
+/** One whole `maia secret set --command-id`: a fresh preview under the command, then its confirmation. */
+const setUnder = (
+  fixture: Fixture,
+  parameters: PreviewParameters & { readonly commandId: string },
+) =>
+  Effect.gen(function* () {
+    const preview = yield* previewWith(fixture, parameters);
+    const { header, origin, projectId, workspaceId } = preview;
+    return yield* fixture.run(
+      confirmationOf(preview, {
+        commandId: parameters.commandId,
+        secretValue: FAKE_VALUE,
+        ...(origin === undefined ? {} : { header, origin }),
+        ...(workspaceId === undefined ? {} : { projectId, workspaceId }),
+      }),
+    );
+  });
+
+describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => {
+  it.effect(
+    "previews the set its command made and replays the first receipt",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = { commandId: "command_whole", name: NAME };
+        const first = yield* setUnder(fixture, parameters);
+        yield* TestClock.adjust("1 minute");
+        const again = yield* previewWith(fixture, parameters);
+        const retried = yield* fixture.run(
+          confirmationOf(again, {
+            commandId: "command_whole",
+            secretValue: OTHER_VALUE,
+          }),
+        );
+        expect(first).toMatchObject({ delivery: "new" });
+        expect(retried).toMatchObject({
+          delivery: "duplicate",
+          receipt:
+            first.method === "secret.set.confirm" ? first.receipt : undefined,
+        });
+        expect(
+          Redacted.value(yield* fixture.store.get(namedSecretRef(NAME))),
+        ).toBe(FAKE_VALUE);
+        expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(1);
+        expect(recordsOf(fixture.database)).not.toContain(OTHER_VALUE);
+      }),
+  );
+
+  it.effect(
+    "replays a retry that names the same origin and refuses one that leaves it out",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = {
+          commandId: "command_origin",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        yield* setUnder(fixture, parameters);
+        const named = yield* setUnder(fixture, parameters);
+        const unnamed = yield* failure(
+          previewWith(fixture, { commandId: "command_origin", name: NAME }),
+        );
+        expect(named).toMatchObject({ delivery: "duplicate", origin: ORIGIN });
+        expect(unnamed.code).toBe("storage_conflict");
+      }),
+  );
+
+  it.effect(
+    "keeps the scope a Session's card gave, though the set settled the card",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* request(fixture, "command_ask");
+        const parameters = {
+          commandId: "command_card_set",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        const first = yield* setUnder(fixture, parameters);
+        const retried = yield* setUnder(fixture, parameters);
+        expect(first).toMatchObject({
+          delivery: "new",
+          projectId: "project_ports",
+          workspaceId: "workspace_ports",
+        });
+        expect(retried).toEqual({ ...first, delivery: "duplicate" });
+      }),
+  );
+
+  it.effect("replays before it checks the digest, and stores nothing new", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const preview = yield* previewOf(fixture);
+      const first = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      const replayed = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          inputDigest: `sha256:${"0".repeat(64)}`,
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      // The SDK checks that a result echoes the digest its request carried.
+      expect(replayed).toMatchObject({
+        delivery: "duplicate",
+        inputDigest: `sha256:${"0".repeat(64)}`,
+        receipt:
+          first.method === "secret.set.confirm" ? first.receipt : undefined,
+      });
+      expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(1);
+    }),
+  );
+
+  it.effect(
+    "refuses a command ID that set another name, holds another operation or names another origin",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* setUnder(fixture, {
+          commandId: "command_first",
+          name: NAME,
+          origin: ORIGIN,
+        });
+        yield* request(fixture, "command_card", "other_key");
+        const refused = yield* Effect.forEach(
+          [
+            { commandId: "command_first", name: "other_key" },
+            { commandId: "command_card", name: "other_key" },
+            {
+              commandId: "command_first",
+              name: NAME,
+              origin: "https://other.example.com",
+            },
+            {
+              commandId: "command_first",
+              header: "x-other",
+              name: NAME,
+              origin: ORIGIN,
+            },
+            {
+              commandId: "command_first",
+              name: NAME,
+              projectId: "project_ports",
+              workspaceId: "workspace_ports",
+            },
+          ],
+          (parameters) => failure(previewWith(fixture, parameters)),
+        );
+        expect(refused.map(({ code }) => code)).toEqual(
+          Array.from({ length: 5 }, () => "storage_conflict"),
+        );
+        expect(
+          yield* failure(
+            fixture.records.setOfCommand({
+              actorId: "actor_other",
+              commandId: "command_first",
+              name: NAME,
+            }),
+          ),
+        ).toMatchObject({ code: "storage_conflict" });
+        expect(
+          yield* failure(previewWith(fixture, { name: NAME })),
+        ).toMatchObject({ code: "secret_already_set" });
+        expect(yield* fixture.records.revision("other_key")).toBe("0");
+      }),
+  );
+});
 
 const openCards = (database: DatabaseSync): number =>
   Number(

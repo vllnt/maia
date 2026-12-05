@@ -2,7 +2,11 @@
  * A module that emulates the subset of `codex app-server` Maia drives. Run it
  * with Node as `driver.mjs <log> <mode>`: it logs each request to `<log>`,
  * its launch to `<log>.launch` and every launch to `<log>.launches`; `mode`
- * selects a scenario such as `mcp-worker`.
+ * selects a scenario such as `mcp-worker`, `long-history`, which answers a
+ * thread request with more than 512 KiB of earlier turns, `mcp-large`, whose
+ * one MCP server has a tool catalog of more than 1 MiB, or `background`,
+ * which reports a command's end after its turn ended, as Codex does for a
+ * command its model left running.
  */
 export const FAKE_CODEX_APP_SERVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -12,7 +16,9 @@ appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(proces
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
+const mcpServers = (mode) => mode === "mcp-collision" ? ["maia_worker"] : mode === "mcp-large" ? ["big"] : mode.startsWith("mcp") ? ["railway", "odd.name"] : [];
 const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
+const backgroundCommand = (status, exitCode) => ({ aggregatedOutput: "BACKGROUND-DONE\\n", command: "sleep 1; echo BACKGROUND-DONE", exitCode, id: "exec_background", source: "unifiedExecStartup", status, type: "commandExecution" });
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
@@ -37,14 +43,18 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
     } else if (message.method === "mcpServerStatus/list") {
-      send({ id: message.id, result: { data: mode === "mcp-collision" ? [{ name: "maia_worker" }] : mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
+      // As Codex does: it starts each enabled server and answers with its whole tool catalog.
+      const tools = mode === "mcp-large" ? Object.fromEntries(Array.from({ length: 400 }, (_, index) => ["tool_" + index, { description: "x".repeat(3000), inputSchema: { type: "object" }, name: "tool_" + index }])) : {};
+      send({ id: message.id, result: { data: mcpServers(mode).map((name) => ({ name, tools })), nextCursor: null } });
+    } else if (message.method === "config/read") {
+      send({ id: message.id, result: { config: { model: "gpt-5.5", ...(mcpServers(mode).length === 0 ? {} : { mcp_servers: Object.fromEntries(mcpServers(mode).map((name) => [name, { command: "node", enabled: true }])) }) }, origins: {} } });
     } else if (mode.startsWith("reject-thread") && (message.method === "thread/start" || message.method === "thread/resume")) {
       const text = mode === "reject-thread-sandbox"
         ? "fs sandbox helper failed:\\u001b[31m bwrap: Failed to make / slave: Operation not permitted\\n(execvp of codex failed) api_key=sk-live-abcdef0123456789 Authorization: Bearer abc.def.ghi"
         : "unexpected failure\\u0007 with sk-test-1234 and " + "x".repeat(3000);
       send({ id: message.id, error: { code: -32603, message: text, data: { secret: "sk-data-9999" } } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
-      send({ id: message.id, result: { sandbox: { type: { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01" } } });
+      send({ id: message.id, result: { ...(message.params.approvalPolicy === undefined ? {} : { approvalPolicy: message.params.approvalPolicy }), sandbox: { type: message.params.sandbox === "danger-full-access" ? "dangerFullAccess" : { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01", ...(mode === "long-history" ? { turns: [{ id: "turn_old", items: [{ type: "agentMessage", text: "h".repeat(600 * 1024) }] }] } : {}) } } });
       if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start" && mode === "reject-turn") {
@@ -58,6 +68,7 @@ process.stdin.on("data", (chunk) => {
       if (mode === "ask-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, grantRoot: "/outside", itemId: "call_patch", startedAtMs: 1 } });
       const question = { header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" };
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+      if (mode === "ask-questions") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question, { header: "Port", id: "port", isOther: true, options: [{ description: "", label: "3000" }, { description: "", label: "4000" }], question: "Which port?" }] } });
       // Codex 0.160 outside Plan mode: the blocking tool only with its feature on, else a non-blocking message.
       if (mode === "ask-question-default") {
         if (argv.includes("default_mode_request_user_input")) send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
@@ -69,7 +80,12 @@ process.stdin.on("data", (chunk) => {
       const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
       const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
       const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };
-      if (mode === "unauthorized") {
+      if (mode === "unknown-model") {
+        // Codex 0.170's words for a model no provider in its configuration serves.
+        const unknown = { codexErrorInfo: "modelNotFound", message: "unknown provider for model gpt-5.5" };
+        fail(unknown, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: unknown, id: "turn_native", status: "failed" } } });
+      } else if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
@@ -109,17 +125,29 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
+      } else if (mode === "background") {
+        complete();
+        setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask" && mode !== "background-interrupt") {
         complete();
       }
     } else if (message.method === "review/start") {
       send({ id: message.id, result: { reviewThreadId: message.params.threadId, turn: { id: turnId(), status: "inProgress" } } });
       send({ method: "item/completed", params: { item: { id: "item_review", text: "no findings", type: "agentMessage" } } });
       send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+    } else if (message.method === "thread/compact/start") {
+      // Codex answers an empty result and runs the compaction as a turn of its own.
+      const compaction = { id: "item_compaction", type: "contextCompaction" };
+      send({ id: message.id, result: {} });
+      send({ method: "turn/started", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "inProgress" } } });
+      send({ method: "item/started", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "item/completed", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "turn/completed", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "completed" } } });
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
       if (mode !== "deaf-auth" && mode !== "deaf-reconnect") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
+      if (mode === "background-interrupt") setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("failed", 130), threadId: "thread_01", turnId: "turn_native" } }), 50);
     } else if (message.method === "account/rateLimits/read") {
       send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });
     }

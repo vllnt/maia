@@ -1,13 +1,13 @@
 ---
-title: Plan a migration from one file
-description: Describe a set-up in one maia.migration/v1 file, then preview what Maia would import with maia migrate plan. The plan writes nothing.
+title: Migrate a set-up from one file
+description: Describe a set-up in one maia.migration/v1 file, then plan, apply and verify its import into Maia with maia migrate.
 ---
 
-`maia migrate` brings an existing set-up into Maia from **one file**: agents, routines, skills, projects, pointers to session history and hosts. The file has one documented format, `maia.migration/v1`, whatever produced it. `maia migrate plan` reads the file and prints a forecast of what an import would ask of the Node. It writes nothing on any Node.
+`maia migrate` brings an existing set-up into Maia from **one file**: agents, routines, skills, projects, pointers to session history and hosts. The file has one documented format, `maia.migration/v1`, whatever produced it. `maia migrate plan` reads the file and prints a forecast of what an import would ask of the Node, and writes nothing. `maia migrate apply` imports what the plan forecasts, one item at a time, through each item's own Node operations. `maia migrate verify` compares the file with what the Node holds, and writes nothing.
 
 `maia migrate` adds no operation to the Node: it composes the operations the Node already has. The Node stays the only authority for each item, with its own preview, confirmation and receipt. The plan is a forecast made from reads, so it never promises what the Node decides.
 
-The format and `maia migrate plan` are a source candidate: built and tested, but not release-qualified. `maia migrate apply` and `maia migrate verify` are planned.
+The format, `maia migrate plan`, `maia migrate apply` and `maia migrate verify` are a source candidate: built and tested against a scripted Node, but not release-qualified. An apply cannot be rolled back as one step yet.
 
 ## The file
 
@@ -177,7 +177,7 @@ Each item is one of three things:
 | `exists` | The Node lists the record. The plan gives its `id` and what matched: `source-id`, `name` or `native-id`.            |
 | `skip`   | The plan leaves the item out and gives the `reason`. The plan skips an item whenever a read cannot tell what it is. |
 
-An item matches by `source-id` when an earlier apply of the same item, from the same origin, left a receipt on the Node, whatever the item's name is now. A receipt says what an apply made, not what the Node holds today, so it counts while the Node still lists that record: a Project in the Project list, an active Agent in its Project, a live routine in its Project, a Session that still holds the native session, a host the registry lists as ready. An item whose record the Node lists no more is skipped, and so is every item that refers to a skipped item, whatever its own receipt says.
+An item matches by `source-id` when an earlier apply of the same item, from the same origin, left a receipt on the Node, whatever the item's name is now. Such an item carries `drift: true` when its record no longer holds what the file says: an Agent whose name, instructions or executor changed, a routine whose definition changed, a Project renamed. A record the class's read no longer lists, such as a disabled Agent, is skipped instead, as above. A receipt says what an apply made, not what the Node holds today, so it counts while the Node still lists that record: a Project in the Project list, an active Agent in its Project, a live routine in its Project, a Session that still holds the native session, a host the registry lists as ready. An item whose record the Node lists no more is skipped, and so is every item that refers to a skipped item, whatever its own receipt says.
 
 Without a receipt, the plan compares the item with what the Node lists:
 
@@ -204,15 +204,80 @@ What the plan cannot know stays the Node's decision, and a `create` may end in a
 - **A host.** Registering a host reaches the machine over `ssh`; the plan does not.
 - **A session.** The Node checks again that no Session holds the native session.
 
-With `--json` the plan is one line on standard output: `{ "ok": true, "result": { "command": "migrate.plan", "result": { "schema", "fileHash", "node", "digest", "classes" } } }`. `node` holds the `name` the command addressed, and the Node's own `instanceId` and `profile`. Each class holds `count`, `create`, `exists`, `skip` and `items`; each item holds `sourceId`, `action`, `contentHash` and, when they apply, `commandId`, `id`, `matchedBy` and `reason`. Every skipped item carries its `reason`.
+With `--json` the plan is one line on standard output: `{ "ok": true, "result": { "command": "migrate.plan", "result": { "schema", "fileHash", "node", "digest", "classes" } } }`. `node` holds the `name` the command addressed, and the Node's own `instanceId` and `profile`. Each class holds `count`, `create`, `exists`, `skip` and `items`; each item holds `sourceId`, `action`, `contentHash` and, when they apply, `commandId`, `id`, `matchedBy`, `drift`, `reason` and `unmatched`. `unmatched: true` marks a skip that comes from what the Node holds rather than from the file: a record of the same name the plan cannot tell apart from the item, a record in another state, or a listing that was not complete. Every skipped item carries its `reason`.
 
 A `contentHash` is the SHA-256 of the item as the file gives it, as JSON with its keys sorted, so the order of keys in the file does not change it. An agent's hash leaves its `memory` out: each memory entry is an item of the `memory` class with its own hash. `fileHash` is the same hash over the whole file.
 
 The `digest` is one SHA-256 over three things: `fileHash`, the Node's identity (`node`) and the forecast (`classes`). It proves one thing: that an apply runs the same file against the same running Node with the forecast a person or an agent reviewed. It does not bind the Node to the forecast; each item's own preview and confirmation do that at apply. The digest changes when the file changes, when the Node holds something else, and when the Node restarts, because a Node gets a new `instanceId` each time it starts: plan again after a restart.
 
+## Import the plan
+
+```sh
+maia --json migrate plan --from migration.json
+maia --json migrate apply --from migration.json --digest <digest> --accountable <actor-id>
+```
+
+`maia migrate apply` plans again, then asks the Node to create each item the plan forecasts as `create`, in the plan's class order: projects, agents, routines, sessions, hosts. Each item goes through its own Node operations, the ones its single-item command uses: `project.register` for a project; `agents.change.preview`, then `agents.change.confirm`, for an agent; `routine.create.preview`, then `routine.create.confirm`, for a routine; `session.adopt.preview`, then `session.adopt.confirm`, for a session pointer; `node.remote.register.preview`, then `node.remote.register.confirm`, for a host. The Node validates, authorizes and records each item, and gives each its own receipt. `maia migrate` adds no Node operation.
+
+How an apply confirms:
+
+- **By digest.** `--digest <digest>` applies the plan a person or an agent reviewed. The apply plans again first; when the file, the Node's records or the running Node changed since, the digest differs and the apply ends with `revision_conflict` and exit code 70, before any write. Plan again, review it, and apply by the new digest.
+- **A piped preview.** `maia --json migrate apply --from migration.json --dry-run` prints the plan as an apply would run it, with each item to create `pending`, and writes nothing. Pipe that output to `maia --json migrate apply --from migration.json --confirm-stdin`: the apply confirms by the digest the preview carries.
+- **At once.** `--yes` plans and applies in one run, bound to no reviewed digest.
+- **At a terminal.** With no flag, a person reads the plan and answers the prompt. With `--json`, `--no-input` or no terminal, a flag is required.
+
+An agent to create needs `--accountable <actor-id>`: the actor accountable for it, which the file never names. Without it, an apply whose plan creates an agent is refused before any write.
+
+**A second apply creates nothing.** Each item's command ID derives from the file's `origin`, the class and the `sourceId`, so the Node's receipt of an earlier apply is found by the plan, and the item reads `exists` by `source-id`.
+
+**An apply resumes.** The first item that fails stops the apply: the Node refused it (`refused`, with the Node's code and message), or the outcome is unknown (`unknown`). Every later item to create is `not-attempted`. Fix the cause and apply again: the items already made read `exists`, and the apply continues from the one that failed with the same command ID, so a Node that did commit an `unknown` item answers with its receipt. Plan again first when you apply by digest: the items made since change the plan.
+
+Where an item goes on the Node:
+
+- **A project** registers its `path`, with its `name`.
+- **An agent** is created in its project's Project, active and placed locally, with the file's `name`, `instructions` and `executor` as its harness.
+- **A routine** is created in its project's Project, run by its agent or its executor; `enabled: false` creates it paused.
+- **A session pointer** is adopted into its Project's ready main Workspace.
+- **A host** is registered on this machine's Node under its `name`, at the address in `reach`.
+
+With `--json` the apply is one line on standard output: `{ "ok": true, "result": { "command": "migrate.apply", "result": { "digest", "node", "applied", "items" } } }`. `applied` counts the items the Node confirmed in this run. Each item holds `class`, `sourceId`, `outcome` and, when they apply, `commandId`, `id`, `matchedBy`, `drift`, `delivery`, `receiptId` and `reason`; an `exists` item carries the plan's `drift`, and an apply never changes a record that has drifted:
+
+| Outcome         | Meaning                                                                                |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `applied`       | The Node confirmed the item. `receiptId` names its receipt; `id` names the record.     |
+| `exists`        | The Node held the item already: an earlier apply's receipt, or a match the plan found. |
+| `skipped`       | The plan leaves the item out; `reason` says why.                                       |
+| `pending`       | A `--dry-run`: an apply would ask the Node to create the item.                         |
+| `refused`       | The Node refused the item; `reason` holds its code and message.                        |
+| `unknown`       | The Node may have made the item. Apply again: the same command ID settles it.          |
+| `not-attempted` | An earlier item stopped the apply.                                                     |
+
+An apply that left an item `refused`, `unknown` or `not-attempted` ends with exit code 1, and its `--json` line carries `"ok": false` with an `error` that names the first item that failed.
+
+## Check the import
+
+```sh
+maia migrate verify --from migration.json
+maia --json migrate verify --from migration.json
+```
+
+`maia migrate verify` sends the reads a plan sends, and nothing else, and reports where each item of the file stands on the Node:
+
+| Status      | Meaning                                                                                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `matches`   | The Node holds the item as the file says.                                                                                                                                                      |
+| `drift`     | The Node holds the record an earlier apply made, and it no longer holds what the file says (the plan's `drift: true`).                                                                         |
+| `missing`   | The Node holds no record of the item, or no longer lists the one an apply made.                                                                                                                |
+| `unmatched` | The plan skips the item for what the Node holds (its `unmatched: true`): a record it cannot tell apart from the item, or a listing that was not complete.                                      |
+| `skipped`   | The plan skips the item for what the file gives: a class no operation imports yet, an item that cannot import as written, or an item that refers to a skipped one. Verify counts it as no gap. |
+
+A record is present when its item `matches` or has `drift`. Verify compares what an apply sets: a project's name, an agent's name, instructions and executor, a routine's name, schedule, prompt and runner, a session's native session, and a host's name and address. A field no operation takes, such as a project's `remote`, is not compared.
+
+With `--json` the result holds `digest`, `fileHash`, `node`, `gaps` (the count of `drift`, `missing` and `unmatched` items), the counts of each status per class in `classes`, and `items`, each with `class`, `sourceId`, `contentHash`, `status` and, when they apply, `id` and `reason`. Verify ends with exit code 0 when no item is `drift`, `missing` or `unmatched`, and 1 otherwise, with `"ok": false` and an `error` of code `migration_gap` that names the first gap's class and source id.
+
 ## Not importable yet
 
-Two classes, and one kind of session pointer, have no operation that imports them today. The plan still lists their items with their hashes and the reason, marks the class `notImportable` with the reason, and ends with exit code 0.
+Two classes, and one kind of session pointer, have no operation that imports them today. The plan still lists their items with their hashes and the reason, marks the class `notImportable` with the reason, and ends with exit code 0; an apply reports them `skipped`, and verify counts them as no gap.
 
 | What                                       | Why                                                                                          |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
@@ -224,15 +289,16 @@ A project with a `remote` and no `path` is skipped too: Maia registers a Project
 
 ## Exit codes
 
-| Code | Meaning                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------- |
-| 0    | The plan was computed. Skipped items and classes that are not importable yet are part of a plan.        |
-| 64   | The command line or the file is invalid: a missing `--from`, an unreadable file, or a refused document. |
-| 66   | The Node does not know something the command names.                                                     |
-| 69   | The Node is unavailable.                                                                                |
-| 74   | A read passed its deadline.                                                                             |
-| 75   | The Node asks to try again later.                                                                       |
-| 77   | The Node refused the read for this identity.                                                            |
-| 70   | Any other failure.                                                                                      |
+| Code | Meaning                                                                                                                                                                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | The plan was computed; the apply created or found every item it could import; verify found no gap. Skipped items and classes that are not importable yet are no failure.                                                                     |
+| 1    | The apply left an item `refused`, `unknown` or `not-attempted`; verify found an item with `drift`, `missing` or `unmatched`; or a person declined the apply's prompt.                                                                        |
+| 64   | The command line or the file is invalid: a missing `--from`, an unreadable file, a refused document, an apply with no confirmation flag where no person can answer, an agent to create without `--accountable`, or an invalid piped preview. |
+| 66   | The Node does not know something the command names.                                                                                                                                                                                          |
+| 69   | The Node is unavailable.                                                                                                                                                                                                                     |
+| 74   | A request passed its deadline.                                                                                                                                                                                                               |
+| 75   | The Node asks to try again later.                                                                                                                                                                                                            |
+| 77   | The Node refused the request for this identity.                                                                                                                                                                                              |
+| 70   | Any other failure, among them an apply whose `--digest` no longer matches the plan (`revision_conflict`).                                                                                                                                    |
 
-With `--json` a failure is one line on standard error with `error.code` and `error.message`, and standard output stays empty.
+With `--json` a failure that ends a command before its result is one line on standard error with `error.code` and `error.message`, and standard output stays empty. An apply left unfinished and a verify with a gap print their result on standard output with `"ok": false` and the `error`.

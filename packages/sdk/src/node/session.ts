@@ -8,7 +8,7 @@ import {
   nodeApiLoopbackEndpointSchema,
   type PairingRedeemResult,
 } from "@maiaos/protocol";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -64,7 +64,7 @@ export const connectSessionNodeApiEffect = (
 ): Effect.Effect<
   SessionNodeApiEffectConnection,
   MaiaClientError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const endpoint = yield* sessionEndpoint(options.origin);
@@ -77,6 +77,45 @@ export const connectSessionNodeApiEffect = (
     const status = yield* client.status({ messageId });
     return { client, status };
   });
+
+/** A Session credential file holds one 43-character credential and a line break. */
+const SESSION_CREDENTIAL_FILE_MAX_BYTES = 128;
+/** Read and write for the owner alone: any group or other bit refuses the file. */
+const GROUP_OR_OTHER_ACCESS = 0o077;
+
+const sessionFileRefused = () =>
+  new MaiaClientError(
+    "invalid_request",
+    "The Session credential file must be a regular file of yours that no other user can read or write.",
+  );
+
+/**
+ * The credential a Session's credential file holds now (D-478). The Node
+ * writes it with mode 0600 and replaces it at half its lifetime, so a caller
+ * reads it again for every request. The reader refuses a link, a file another
+ * user owns, one with any group or other permission bit, or one larger than a
+ * credential before reading it; the error names neither path nor content.
+ */
+export const readSessionCredentialFileEffect = (
+  path: string,
+): Effect.Effect<string, MaiaClientError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    yield* Effect.flip(files.readLink(path));
+    const info = yield* files.stat(path);
+    if (
+      info.type !== "File" ||
+      (info.mode & GROUP_OR_OTHER_ACCESS) !== 0 ||
+      !ownedByThisUser(info) ||
+      Number(info.size) > SESSION_CREDENTIAL_FILE_MAX_BYTES
+    )
+      return yield* Effect.fail(sessionFileRefused());
+    return (yield* files.readFileString(path)).trim();
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof MaiaClientError ? error : sessionFileRefused(),
+    ),
+  );
 
 /**
  * What a paired client holds: the credential its pairing redeemed and the
@@ -133,10 +172,13 @@ export const connectPairedNodeApiEffect = (
 ): Effect.Effect<
   PairedNodeApiEffectConnection,
   MaiaClientError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const endpoint = yield* pairedEndpoint(options.origin);
+    yield* Effect.mapError(resolveCredential(options.credential), () =>
+      invalidRequest("The paired credential is not valid."),
+    );
     const client = createNodeApiEffectClient({
       authorizationScheme: "pairing",
       credential: options.credential,
@@ -281,7 +323,7 @@ export const redeemPairingToFileEffect = (
 ): Effect.Effect<
   PairingRedeemSaved,
   MaiaClientError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const { code, credentialPath } = options;

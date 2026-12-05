@@ -39,7 +39,7 @@ const isRecord = (value) =>
  * @param {RunContext} context
  * @param {Readonly<{ arguments: ReadonlyArray<string>; command: string; cwd?: string; environment?: Readonly<NodeJS.ProcessEnv>; timeout: number }>} run
  */
-const timed = (context, run) => {
+export const timed = (context, run) => {
   const started = performance.now();
   const result = spawnSync(run.command, run.arguments, {
     cwd: run.cwd ?? context.root,
@@ -57,7 +57,7 @@ const timed = (context, run) => {
 };
 
 /** The last line that explains a failure, for an unavailable reason. @param {string} output */
-const lastLine = (output) =>
+export const lastLine = (output) =>
   output
     .split("\n")
     .map((line) => line.trim())
@@ -180,6 +180,36 @@ export const eventAppendSamples = (context) => {
     ["events.append.bytes_per_event", "bytesPerEvent"],
     ["events.read.p95.ms", "readP95Ms"],
     ["events.row_overhead.bytes", "rowOverheadBytes"],
+  ];
+  return measures.map(([metric, field]) => {
+    const value = line?.[field];
+    return typeof value === "number"
+      ? { metric, value }
+      : unavailable(
+          metric,
+          run.status === 0
+            ? `the benchmark printed no ${field}: ${lastLine(run.output)}`
+            : `the benchmark exited ${String(run.status)}: ${lastLine(run.output)}`,
+        );
+  });
+};
+
+/** THREAD-SEARCH: 5,000 turns over 200 Sessions on a file database, searched cold and warm. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
+export const sessionSearchSamples = (context) => {
+  const run = nodeVitest(context, {
+    environment: { ["MAIA_NODE_RUN_SESSION_SEARCH_BENCHMARK"]: "1" },
+    name: "Session search speed",
+    scope: "src/session/storage/search",
+  });
+  const line =
+    run.status === 0
+      ? jsonLines(run.output).find((entry) => typeof entry.turns === "number")
+      : undefined;
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const measures = [
+    ["session.search.warm.p95.ms", "warmP95Ms"],
+    ["session.search.cold.p95.ms", "coldP95Ms"],
+    ["session.search.index.bytes", "indexBytes"],
   ];
   return measures.map(([metric, field]) => {
     const value = line?.[field];
@@ -423,7 +453,7 @@ export const holdSamples = (context) => {
  * @param {string} path @param {number} startedAt
  * @returns {Record<string, unknown>}
  */
-const freshArtifact = (path, startedAt) => {
+export const freshArtifact = (path, startedAt) => {
   if (!existsSync(path) || statSync(path).mtimeMs < startedAt) return {};
   /** @type {unknown} */
   const parsed = JSON.parse(readFileSync(path, "utf8"));

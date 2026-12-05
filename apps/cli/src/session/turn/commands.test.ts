@@ -866,6 +866,74 @@ void test("turn send passes the same command ID and revision on a retry", async 
   ]);
 });
 
+void test("turn send queues by default and with --queue, and sends delivery now only with --now", async () => {
+  const queued = await runSend(["--expected-revision", "6", "--queue"]);
+  const omitted = await runSend(["--expected-revision", "6"]);
+  assert.deepEqual(queued.calls, [sendAt("6")]);
+  assert.deepEqual(queued.calls, omitted.calls);
+  assert.equal(queued.stdout, omitted.stdout);
+  const now = await runSend(
+    ["--expected-revision", "6", "--now", "--json"],
+    "completed",
+    {
+      sent: {
+        ok: true,
+        value: {
+          ...sentTurn,
+          path: "interrupt-restart",
+          sourceTurnId: "turn_00",
+        },
+      },
+    },
+  );
+  assert.equal(now.code, 0);
+  assert.deepEqual(now.calls, [
+    [
+      "send",
+      {
+        delivery: "now",
+        expectedRevision: "6",
+        prompt: "Inspect the repository.",
+        sessionId: session.id,
+      },
+    ],
+  ]);
+  const { result } = JSON.parse(now.stdout).result;
+  assert.deepEqual(
+    [result.path, result.sourceTurnId, result.turnId, result.state],
+    ["interrupt-restart", "turn_00", turn.id, "queued"],
+  );
+});
+
+void test("turn send --now prints the path and the turn it reached, and none on an idle Session", async () => {
+  const steered = await runSend(
+    ["--expected-revision", "6", "--now"],
+    "completed",
+    {
+      sent: {
+        ok: true,
+        value: { ...sentTurn, path: "native", sourceTurnId: "turn_00" },
+      },
+    },
+  );
+  assert.equal(
+    steered.stdout,
+    "turn:     turn_01\nstate:    queued\nrevision: 1\npath:     native\nsource:   turn_00\n",
+  );
+  const idle = await runSend(["--expected-revision", "6", "--now"]);
+  assert.equal(
+    idle.stdout,
+    "turn:     turn_01\nstate:    queued\nrevision: 1\n",
+  );
+});
+
+void test("turn send refuses --now with --queue before any request", async () => {
+  const run = await runSend(["--now", "--queue"]);
+  assert.equal(run.code, 64);
+  assert.deepEqual(run.calls, []);
+  assert.match(run.stderr, /'--now' and '--queue' cannot be used together/u);
+});
+
 void test("turn send --wait waits for its turn and exits by the outcome", async () => {
   const done = await runSend(["--expected-revision", "6", "--wait", "--json"]);
   assert.equal(done.code, 0);
@@ -1518,4 +1586,62 @@ void test("turn check shows what a send to the Session may attach", async () => 
     command: "turn.attachment.policy",
     result: attachmentPolicy(),
   });
+});
+
+void test("turn read --attachment reads one file of the Session by its digest", async () => {
+  const sha256 = "e".repeat(64);
+  const asked: string[] = [];
+  const read = {
+    attachment: {
+      byteLength: 3,
+      mediaType: "text/html",
+      name: "chart.html",
+      sha256,
+    },
+    data: "PHA+",
+    method: "turn.attachment.read",
+    sessionId: turn.sessionId,
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      readTurnAttachment: (sessionId, digest) => {
+        asked.push(sessionId, digest);
+        return Effect.succeed({ ok: true, value: read });
+      },
+    }),
+  );
+  const text = createIo();
+  assert.equal(
+    await cli(
+      ["session", "turn", "read", turn.sessionId, "--attachment", sha256],
+      "0.0.0",
+      text.io,
+    ),
+    0,
+  );
+  assert.match(text.stdout.join(""), /^name: +chart\.html$/mu);
+  assert.match(text.stdout.join(""), /^type: +text\/html$/mu);
+  assert.doesNotMatch(text.stdout.join(""), /PHA\+/u);
+  const json = createIo();
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "read",
+        turn.sessionId,
+        "--attachment",
+        sha256,
+        "--json",
+      ],
+      "0.0.0",
+      json.io,
+    ),
+    0,
+  );
+  assert.deepEqual(JSON.parse(json.stdout.join("")).result, {
+    command: "turn.attachment.read",
+    result: read,
+  });
+  assert.deepEqual(asked, [turn.sessionId, sha256, turn.sessionId, sha256]);
 });

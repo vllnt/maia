@@ -4,7 +4,7 @@
 coordinator (Claude Code or Codex acting as the brain) may call as MCP tools.
 Each is a feature descriptor whose `projections.coordinator` names the tool
 ([D-102](https://maia-os.vllnt.com/en/docs/decisions#d-102)), in registry order.
-There are 54 tools, and the reviewed allowlist in `registry.test.ts` names each
+There are 66 tools, and the reviewed allowlist in `registry.test.ts` names each
 one with its `readOnly` and `destructive` hints.
 `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs and the
 coordinator principal's whole allowlist at the Node.
@@ -40,7 +40,16 @@ fails and names the operation: the registry tests in this package, and
 packages' other tests.
 
 `workerToolDefinitions()` projects exactly `SESSION_ROLE_OPERATIONS.worker`,
-using the same schemas and descriptions plus `context_show`. Its CLI call map
-uses SDK operations, and the Node authenticates every call as the worker's
-Session. Changing that role requires matching tool definitions and bindings;
-it never expands to the coordinator catalog.
+and `workerToolDefinitions("orchestrator")` that role's list. A Session tool
+is one `projections.session` entry on its operation's descriptor: the group
+it loads with, and a description or hints where they differ from the
+coordinator tool's. Its CLI call map uses SDK operations, and the Node
+authenticates every call as the worker's Session. Changing a role requires
+the matching descriptor entry; it never expands to the coordinator catalog.
+
+`showSessionTools()` is the list the Node shows one Session: the groups its
+facts show from the start, the ones it may load with `session_tools_show`
+and the ones withheld (`session-projection.ts`). It decides what a list
+names and grants nothing: the role gate answers every call. The page
+`docs/getting-started/session-tools.mdx` holds the facts table and the
+measured sizes.

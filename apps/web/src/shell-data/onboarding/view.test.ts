@@ -192,7 +192,7 @@ const lines = (result: ConnectionDetectResult) =>
   executorRowsOf(result, [], NOW).map(({ approveCommand }) => approveCommand);
 
 describe("the Executors step", () => {
-  it("shows each CLI with its version, sign-in and account", () => {
+  it("shows each CLI with its version, sign-in, account and readiness", () => {
     const rows = executorRowsOf(
       detection({}),
       records(
@@ -209,11 +209,48 @@ describe("the Executors step", () => {
         executorId: EXECUTOR_IDS.claudeCode,
         installed: true,
         label: "Claude Code",
+        readiness: "account-off",
         signIn: "signed-in",
         version: "2.1.0",
       },
-      expect.objectContaining({ installed: false, signIn: "signed-out" }),
+      expect.objectContaining({
+        installed: false,
+        readiness: "not-installed",
+        signIn: "signed-out",
+      }),
     ]);
+  });
+
+  it("reads a CLI signed out, in red, when its own status or its account's last read says so", () => {
+    const enabled = records(connectionRecord("conn_claude", "claude"));
+    const refused = records(
+      connectionRecord("conn_claude", "claude", {
+        usage: {
+          checkedAt: AT,
+          unavailable: { reason: "signed_out" },
+          windows: [],
+        },
+      }),
+    );
+    const readiness = (
+      result: ConnectionDetectResult,
+      accounts: typeof enabled,
+    ) => executorRowsOf(result, accounts, NOW).map((row) => row.readiness);
+    expect(readiness(detection({ auth: "none" }), enabled)).toEqual([
+      "signed-out",
+      "not-installed",
+    ]);
+    expect(readiness(detection({}), refused)[0]).toBe("signed-out");
+    expect(readiness(detection({}), enabled)[0]).toBe("ready");
+    // An account `maia login` set up keeps its own sign-in: the CLI's is not its.
+    const managed = records(
+      connectionRecord("conn_managed", "managed", {
+        configRoot: { kind: "maia-managed", path: "/home/example/.maia/c" },
+      }),
+    );
+    expect(
+      readiness(detection({ auth: "none", connection: undefined }), managed)[0],
+    ).toBe("ready");
   });
 
   it("names the CLI line that plans approving each installed CLI not approved yet, and none for one approved or missing", () => {
@@ -326,10 +363,10 @@ describe("the Machines step and the progress facts", () => {
         executors: ["Codex CLI"],
         name: "builder",
         state: "Ready",
-        tone: "done",
+        tone: "ok",
         version: "0.9.0",
       },
-      { executors: [], name: "fresh", state: "Install failed", tone: "failed" },
+      { executors: [], name: "fresh", state: "Install failed", tone: "broken" },
     ]);
     expect(machinesViewOf().machines).toEqual([]);
   });

@@ -127,12 +127,20 @@ export type ReleaseChecksums = {
 
 const REQUIRED_PACKAGES = ["cli", "node"] as const;
 
+/**
+ * A published package name: lowercase words joined by single hyphens, such
+ * as `node` or `client-core`. The shape stays open to packages a later
+ * release adds, so this build can install it; the install then requires every
+ * listed package in the tree at this version.
+ */
+const packageName = /^[a-z]+(?:-[a-z]+)*$/u;
+
 const tarballPackage = (name: string, version: string): string | undefined => {
   const prefix = "maiaos-";
   const suffix = `-${version}.tgz`;
   if (!name.startsWith(prefix) || !name.endsWith(suffix)) return undefined;
   const middle = name.slice(prefix.length, name.length - suffix.length);
-  return /^[a-z]+$/u.test(middle) ? `@maiaos/${middle}` : undefined;
+  return packageName.test(middle) ? `@maiaos/${middle}` : undefined;
 };
 
 const checksumLine = /^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)$/u;
@@ -154,6 +162,28 @@ const hasRequiredPackages = (tarballs: readonly ReleaseTarball[]): boolean =>
   REQUIRED_PACKAGES.every((id) =>
     tarballs.some(({ packageId }) => packageId === `@maiaos/${id}`),
   );
+
+/**
+ * The tarballs an install record lists, with the package each one holds. A
+ * record that names a file that is not a package tarball of its version, or
+ * lacks a required package, describes no tree this build installed.
+ */
+export const tarballsOfRecord = (
+  record: InstallRecord,
+): Effect.Effect<readonly ReleaseTarball[], NodeRuntimeError> => {
+  const tarballs = record.tarballs.flatMap(({ name, sha256 }) => {
+    const packageId = tarballPackage(name, record.version);
+    return packageId === undefined ? [] : [{ name, packageId, sha256 }];
+  });
+  return tarballs.length === record.tarballs.length &&
+    hasRequiredPackages(tarballs)
+    ? Effect.succeed(tarballs)
+    : Effect.fail(
+        refuse(
+          `The install record of ${record.version} lists a file that is not one of its package tarballs, or misses a package.`,
+        ),
+      );
+};
 
 /**
  * Reads a release's `SHA256SUMS`: the install project and one tarball per package at

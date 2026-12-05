@@ -252,6 +252,40 @@ export const nameExecutor = async (page: Page, executor: string) => {
 
 const OPERATIONS = "**/panel/api/operations";
 
+/** One message of a transcript a spec writes itself. */
+export type SpokenMessage = {
+  readonly role: "assistant" | "tool" | "user";
+  readonly text: string;
+  readonly toolName?: string;
+};
+
+/**
+ * Answers every `session.history.read` with this transcript, so a spec
+ * shows the page exact words an agent might write. Every other request
+ * reaches the Node unchanged.
+ */
+export const speak = (page: Page, messages: readonly SpokenMessage[]) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "session.history.read") {
+      await route.fallback();
+      return;
+    }
+    await answer(route, operation.messageId, {
+      executor: "claude-code",
+      method: "session.history.read",
+      nativeId: "native_spoken",
+      ...pageOf(
+        messages.map((message, index) => ({
+          ...message,
+          index,
+          truncated: false,
+        })),
+        operation.parameters,
+      ),
+    });
+  });
+
 /** What `fakeUsage` reports: the count of answers it laid windows over. */
 export type UsageFake = { readonly answers: () => number };
 
@@ -328,32 +362,127 @@ export const refuseRead = (page: Page, method: string) =>
       await route.fallback();
       return;
     }
-    await route.fulfill({
-      json: {
-        correlationId: operation.messageId,
-        kind: "response",
-        messageId: "response_web_fake",
-        payload: {
-          error: {
-            code: "role_denied",
-            message: "The reader role may not do this.",
-            retryable: false,
-          },
-          ok: false,
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      },
+    await refuse(route, operation.messageId, {
+      code: "role_denied",
+      message: "The reader role may not do this.",
       status: 403,
     });
   });
 
+/** A refusal the Node gives: its code, its words and the HTTP status. */
+export type Refusal = {
+  readonly code: string;
+  readonly message: string;
+  readonly status: number;
+};
+
+/** The Node's refusal envelope to a request. */
+const refuse = (
+  route: Route,
+  messageId: unknown,
+  { code, message, status }: Refusal,
+) =>
+  route.fulfill({
+    json: {
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_web_fake",
+      payload: { error: { code, message, retryable: false }, ok: false },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    },
+    status,
+  });
+
+/** What `fakePullRequests` saw: every `pr.*` call the page sent, in order. */
+export type PullRequestFake = {
+  readonly calls: () => readonly CodeHostCall[];
+};
+
 /**
- * Fails one Session in each `session.list` answer with `failure`, for a
- * failure the test Node does not reach on its own, such as `saturated`. The
- * record takes the `failed` state too: the Node gives a failure to a failed
- * Session alone. Every other request reaches the Node unchanged.
+ * Answers every `pr.*` call with what `resultOf` returns for it, or refuses
+ * it when that returns a `Refusal`: the test Node runs no `gh`, so it cannot
+ * read a pull request through the host. Any other request reaches the Node
+ * unchanged.
  */
-export const layFailure = (page: Page, sessionId: string, failure: Json) =>
+export const fakePullRequests = async (
+  page: Page,
+  resultOf: (call: CodeHostCall) => Json | { readonly refusal: Refusal },
+): Promise<PullRequestFake> => {
+  const calls: CodeHostCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("pr.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    const result = resultOf(call);
+    await ("refusal" in result && isRefusal(result.refusal)
+      ? refuse(route, operation.messageId, result.refusal)
+      : answer(route, operation.messageId, {
+          method: operation.method,
+          ...result,
+        }));
+  });
+  return { calls: () => calls };
+};
+
+const isRefusal = (value: unknown): value is Refusal =>
+  typeof fieldOf(value, "code") === "string" &&
+  typeof fieldOf(value, "message") === "string" &&
+  typeof fieldOf(value, "status") === "number";
+
+/** One code host read the page sent: the operation and its parameters. */
+export type CodeHostCall = {
+  readonly method: string;
+  readonly parameters: Json;
+};
+
+/** What `fakeCodeHost` saw: every code host read the page sent, in order. */
+export type CodeHostFake = { readonly calls: () => readonly CodeHostCall[] };
+
+/**
+ * Answers every `workspace.code-host.*` read with what `resultOf` returns for
+ * it: the test Node runs no `gh`, so it has no repository to read. The result
+ * names the operation and the Workspace asked, as the Node's does. Any other
+ * request reaches the Node unchanged. `resultOf` runs at each read, so a test
+ * can change what the next one returns, or hold a read until it answers.
+ */
+export const fakeCodeHost = async (
+  page: Page,
+  resultOf: (call: CodeHostCall) => Json | Promise<Json>,
+): Promise<CodeHostFake> => {
+  const calls: CodeHostCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("workspace.code-host.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      workspaceId: parameters.workspaceId,
+      ...(await resultOf(call)),
+    });
+  });
+  return { calls: () => calls };
+};
+
+/**
+ * Lays `fields` over one Session in each `session.list` answer, for a state
+ * the test Node does not hold on its own, such as a recovery. Every other
+ * request reaches the Node unchanged.
+ */
+export const laySession = (page: Page, sessionId: string, fields: Json) =>
   page.route(OPERATIONS, async (route) => {
     const operation = operationOf(route);
     if (operation?.method !== "session.list") {
@@ -371,9 +500,84 @@ export const layFailure = (page: Page, sessionId: string, failure: Json) =>
     await answer(route, operation.messageId, {
       ...result,
       items: items.map((item: unknown) =>
-        isRecord(item) && item.id === sessionId
-          ? { ...item, failure, state: "failed" }
-          : item,
+        isRecord(item) && item.id === sessionId ? { ...item, ...fields } : item,
       ),
     });
   });
+
+/**
+ * Fails one Session with `failure`, for a failure the test Node does not
+ * reach on its own, such as `saturated`. The record takes the `failed` state
+ * too: the Node gives a failure to a failed Session alone.
+ */
+export const layFailure = (page: Page, sessionId: string, failure: Json) =>
+  laySession(page, sessionId, { failure, state: "failed" });
+
+/** One `session.command.*` request the page sent: the operation and its parameters. */
+export type SessionCommandCall = {
+  readonly method: string;
+  readonly parameters: Json;
+};
+
+/** How the fake answers one call: a result, or the Node's refusal with its code. */
+export type SessionCommandAnswer =
+  | { readonly error: { readonly code: string; readonly message: string } }
+  | { readonly result: Json };
+
+/** What `fakeSessionCommands` saw: every `session.command.*` request, in order. */
+export type SessionCommandFake = {
+  readonly calls: () => readonly SessionCommandCall[];
+};
+
+const refusal = (
+  route: Route,
+  messageId: unknown,
+  error: { readonly code: string; readonly message: string },
+) =>
+  route.fulfill({
+    json: {
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_web_fake",
+      payload: { error: { ...error, retryable: false }, ok: false },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    },
+    status: 409,
+  });
+
+/**
+ * Answers every `session.command.list`, `.preview` and `.confirm` with what
+ * `answerOf` returns for it: the test Node's stand-in executor reports no
+ * harness version, so it declares no command to list. The result names the
+ * operation, as the Node's does. Any other request reaches the Node
+ * unchanged. `answerOf` runs
+ * at each call, so a test can change what the next one returns.
+ */
+export const fakeSessionCommands = async (
+  page: Page,
+  answerOf: (
+    call: SessionCommandCall,
+  ) => Promise<SessionCommandAnswer> | SessionCommandAnswer,
+): Promise<SessionCommandFake> => {
+  const calls: SessionCommandCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("session.command.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    const answered = await answerOf(call);
+    await ("error" in answered
+      ? refusal(route, operation.messageId, answered.error)
+      : answer(route, operation.messageId, {
+          method: operation.method,
+          ...answered.result,
+        }));
+  });
+  return { calls: () => calls };
+};

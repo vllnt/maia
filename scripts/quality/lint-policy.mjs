@@ -63,7 +63,8 @@ const typeScriptApiAliasPrefix = "npm:@typescript/typescript6@";
 const typeScriptCompilerAliasPrefix = "npm:typescript@7.";
 const localDockerfilePattern =
   /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?:.*\/)?Dockerfile$/u;
-const maximumActionPolicyBytes = 64 * 1024;
+/** A workflow or action file; ci.yml, the largest, holds every required job. */
+const maximumActionPolicyBytes = 80 * 1024;
 const maximumPolicyBytes = 2 * 1024 * 1024;
 const maximumProtocolRuntimeSourceBytes = 64 * 1024;
 /**
@@ -93,7 +94,7 @@ const profileImportPattern =
 const ignoreBlockPattern = /ignores\s*:\s*\[([^\]]*)\]/gu;
 const quotedValuePattern = /["']([^"']+)["']/gu;
 const allowedIgnorePattern =
-  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|dist|node_modules|out|playwright-report|test-results)\/\*\*|(?:eslint|vitest)\.config\.mjs|(?:expo|next)-env\.d\.ts)$/u;
+  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|dist|node_modules|out|playwright-report|test-results)\/\*\*|(?:eslint|vitest)\.config\.mjs|vitest\.runner\.mjs|(?:expo|next)-env\.d\.ts)$/u;
 
 /**
  * @typedef {Readonly<{

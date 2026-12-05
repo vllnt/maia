@@ -16,6 +16,7 @@ import {
   admittedTerminalShell,
   type ManagedInteractiveTerminalProcess,
   type ManagedProcess,
+  processResourcePolicy,
   TERMINAL_LOGIN_SHELLS,
   TERMINAL_PATH,
   TERMINAL_PROGRAMS,
@@ -143,7 +144,7 @@ const interactiveLimits = {
 const interactiveStreamLimits = {
   maximumDataChunkBytes: MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 256 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 const launchRequest = (

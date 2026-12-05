@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
+import { EXECUTOR_HOST_ERROR_CODES } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
 import { describe, expect } from "vitest";
 
@@ -49,9 +50,20 @@ const precheckOver = (
     };
     const runs: RunInput[] = [];
     const workspace = { ready: true };
+    const host = { sandbox: true };
     const precheck = makeRoutinePrecheck({
       fileSystem: yield* FileSystem.FileSystem.pipe(
         Effect.provide(NodeFileSystem.layer),
+      ),
+      ready: Effect.suspend(() =>
+        host.sandbox
+          ? Effect.void
+          : Effect.fail(
+              makeNodeRuntimeError(
+                EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+                "No bubblewrap here.",
+              ),
+            ),
       ),
       run: (input) =>
         Effect.sync(() => runs.push(input)).pipe(Effect.andThen(outcome)),
@@ -70,7 +82,7 @@ const precheckOver = (
       precheck: { command, digest: confirmed, timeoutSeconds: 7 },
       template: { projectId: "project_1" },
     });
-    return { fire, precheck, runs, workspace };
+    return { fire, host, precheck, runs, workspace };
   });
 
 /** The managed process contract reports a missing exit code or signal as null. */
@@ -85,6 +97,26 @@ const exitedBy = (
   state: "exited",
 });
 const exited = (code: number) => exitedBy(code);
+
+describe("a create on a host that cannot run the contained script runner", () => {
+  it.effect(
+    "refuses the precheck's digest, so the preview and the confirmation refuse the create and nothing waits to fail at a fire",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const node = yield* precheckOver(Effect.succeed(exited(0)));
+          node.host.sandbox = false;
+
+          const refused = yield* Effect.flip(
+            node.precheck.digest({ command, projectId: "project_1" }),
+          );
+
+          expect(refused.code).toBe(EXECUTOR_HOST_ERROR_CODES.bubblewrap);
+          expect(node.runs).toHaveLength(0);
+        }),
+      ),
+  );
+});
 
 describe("routine precheck verdicts", () => {
   it.effect(

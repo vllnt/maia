@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 
-import { test } from "vitest";
+import { expect, test } from "vitest";
 
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_REQUEST_METHODS,
+  localNodeRequestPayloadSchema,
 } from "../local-node/index.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
@@ -39,6 +40,17 @@ const desktopFeatures: readonly MaiaFeatureDescriptor[] =
       id !== "voice" &&
       operations.some(({ projections }) => projections.desktop !== false),
   );
+/**
+ * Checks a list against its pin file next to this test: the entries sorted,
+ * one per line, so two changes that add different entries touch different
+ * lines and merge without a conflict. `pnpm pins:write` rewrites it.
+ */
+const expectPinned = (entries: readonly string[], file: string) =>
+  expect(
+    `${entries.toSorted().join("\n")}\n`,
+    `src/feature/${file} no longer matches: run 'pnpm pins:write' at the repository root, then review the file's diff.`,
+  ).toMatchFileSnapshot(`./${file}`);
+
 /** Their Desktop operations; coordinator reads such as `connection.show` stay off Desktop. */
 const desktopOperations: readonly MaiaFeatureOperationDescriptor[] =
   desktopFeatures
@@ -55,7 +67,7 @@ const operation = (
   return found;
 };
 
-test("registers the reviewed feature slices as static compile-time metadata", () => {
+test("registers the reviewed feature slices as static compile-time metadata", async () => {
   assert.equal(
     MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
     "maia.feature-registry/v1",
@@ -91,6 +103,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "pairing",
       "principal",
       "execution",
+      "harness-install",
       "harness-installed",
       "runtime",
       "hold",
@@ -105,6 +118,9 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "skills-sync",
       "secret",
       "session-command",
+      "project-page",
+      "session-tool",
+      "browser",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -115,7 +131,10 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 338);
+  await expectPinned(
+    MAIA_FEATURE_OPERATIONS.map(({ method }) => method),
+    "operations.pin.txt",
+  );
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -157,6 +176,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.setup.confirm",
       "turn.send",
       "turn.steer.confirm",
+      "turn.queue.edit",
       "session.agent-permission.confirm",
       "session.spawn.confirm",
       "session.spawn-caps.confirm",
@@ -200,6 +220,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "execution.command.run",
       "execution.relocation.apply",
       "execution.worktree.remove.apply",
+      "harness.install.confirm",
+      "harness.update.confirm",
       "hold.place.confirm",
       "hold.release.confirm",
       "integration.remove.claude-code",
@@ -221,9 +243,12 @@ test("requires native confirmation exactly for consequential and destructive ris
       "node.update.rollback.confirm",
       "node.update.apply.confirm",
       "skills.sync.confirm",
+      "secret.http",
       "secret.set.confirm",
       "session.command.send",
       "session.command.confirm",
+      "browser.navigate",
+      "browser.act",
     ],
   );
 });
@@ -322,8 +347,11 @@ test("versions every Desktop feature by its identifier", () => {
   );
 });
 
-test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 138);
+test("projects only CLI-first local-node operations to the reviewed Desktop renderer", async () => {
+  await expectPinned(
+    desktopOperations.map(({ method }) => method),
+    "desktop-operations.pin.txt",
+  );
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -376,6 +404,9 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["routine.disable.confirm", "consequential"],
       ["routine.run.confirm", "consequential"],
       ["webhooks.change.confirm", "consequential"],
+      ["harness.install.confirm", "consequential"],
+      ["harness.update.confirm", "consequential"],
+      ["session.command.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -413,6 +444,46 @@ test("describes every request method, so a method with no entry fails here by na
   assert.deepEqual(
     LOCAL_NODE_REQUEST_METHODS.filter((method) => !described.has(method)),
     [],
+  );
+});
+
+/**
+ * Methods whose parameters are a union: the member tag fails first, so the
+ * refusal does not reach the unexpected key. Each member is still exact.
+ */
+const UNION_PARAMETER_METHODS = [
+  "execution.placement.create",
+  "execution.placement.show",
+  "interaction.create",
+  "runtime.probe",
+  "terminal.create",
+  "voice.orchestrator.context.show",
+  "workspace.execution.configure",
+];
+
+/** Each request method's refusal of `parameters`, or none when it accepts them. */
+const refusalOf = (parameters: unknown) =>
+  LOCAL_NODE_REQUEST_METHODS.map((method) => {
+    const result = localNodeRequestPayloadSchema.safeParse({
+      method,
+      parameters,
+    });
+    return { method, refusal: result.success ? undefined : result.error };
+  });
+
+test("refuses an unexpected parameter key and a parameter list for every request method, naming the key", () => {
+  const extra = refusalOf({ ["zz_unexpected"]: true });
+  assert.deepEqual(
+    [...extra, ...refusalOf([])]
+      .filter(({ refusal }) => refusal === undefined)
+      .map(({ method }) => method),
+    [],
+  );
+  assert.deepEqual(
+    extra
+      .filter(({ refusal }) => !String(refusal).includes("zz_unexpected"))
+      .map(({ method }) => method),
+    UNION_PARAMETER_METHODS,
   );
 });
 
@@ -638,6 +709,11 @@ test("names the Session each coordinator tool that changes one targets", () => {
       .map(({ entry, tool }) => `${entry.method} ${tool.target ?? ""}`)
       .toSorted(),
     [
+      "browser.act sessionId",
+      "browser.close sessionId",
+      "browser.navigate sessionId",
+      "browser.open sessionId",
+      "browser.screenshot sessionId",
       "port.lease.acquire sessionId",
       "run.ledger.task.dispatch sessionId",
       "run.ledger.task.settle sessionId",
@@ -645,13 +721,31 @@ test("names the Session each coordinator tool that changes one targets", () => {
       "session.command.send sessionId",
       "session.rename sessionId",
       "session.resume sessionId",
+      "session.settings.set sessionId",
       "session.start sessionId",
       "session.stop sessionId",
       "turn.cancel turnId",
       "turn.interrupt turnId",
+      "turn.queue.promote turnId",
       "turn.send sessionId",
     ],
   );
+});
+
+test("pins the exact set of paired reads a reader credential may not call", () => {
+  // A reader credential may be a bot's (D-355): a read about the host beyond
+  // the Node's own records stays with the operator role.
+  const operatorOnly = MAIA_FEATURE_OPERATIONS.filter(
+    (entry: MaiaFeatureOperationDescriptor) =>
+      entry.projections.operatorOnly === true,
+  );
+  assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
+    "project.discover",
+  ]);
+  operatorOnly.forEach(({ method, policy, projections }) => {
+    assert.equal(projections.paired, true, method);
+    assert.equal(policy.risk, "read", method);
+  });
 });
 
 test("pins the exact set of methods a paired client's credential may call", () => {
@@ -689,6 +783,12 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "board.task.reopen",
       "board.task.show",
       "board.thread.show",
+      "browser.act",
+      "browser.close",
+      "browser.navigate",
+      "browser.open",
+      "browser.screenshot",
+      "browser.snapshot",
       "connection.detect",
       "connection.executors.list",
       "connection.executors.show",
@@ -727,10 +827,16 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "goal.show",
       "goal.transition",
       "goal.update",
+      "harness.install.confirm",
+      "harness.install.preview",
       "harness.installed.list",
+      "harness.update.confirm",
+      "harness.update.preview",
       "hold.list",
       "inbox.list",
+      "inbox.settle",
       "inbox.show",
+      "inbox.snooze",
       "integration.status.antigravity",
       "integration.status.claude-code",
       "integration.status.codex",
@@ -763,6 +869,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "port.lease.renew",
       "pr.link",
       "pr.status",
+      "pr.unlink",
       "pr.watch",
       "presentation.catalog.show",
       "presentation.project-list.show",
@@ -772,6 +879,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.context.show",
       "project.create.confirm",
       "project.create.preview",
+      "project.discover",
       "project.guard.show",
       "project.instructions.change.confirm",
       "project.instructions.change.preview",
@@ -784,6 +892,13 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.knowledge.remove.confirm",
       "project.knowledge.remove.preview",
       "project.list",
+      "project.page.archive",
+      "project.page.create",
+      "project.page.history",
+      "project.page.list",
+      "project.page.patch",
+      "project.page.restore",
+      "project.page.show",
       "project.register",
       "project.show",
       "provider.pool.list",
@@ -823,7 +938,11 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.confirm",
       "session.adopt.preview",
       "session.archive",
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
       "session.create",
+      "session.defaults.show",
       "session.diff",
       "session.events.list",
       "session.fork.confirm",
@@ -832,9 +951,14 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.history.read",
       "session.list",
       "session.observe",
+      "session.pause.confirm",
+      "session.pause.preview",
+      "session.pin",
       "session.placement.show",
       "session.rename",
       "session.resume",
+      "session.search",
+      "session.settings.set",
       "session.show",
       "session.spawn-caps.show",
       "session.spawn.confirm",
@@ -844,6 +968,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.stop",
       "session.switch.confirm",
       "session.switch.preview",
+      "session.unarchive",
       "session.wait",
       "skills.sync.confirm",
       "skills.sync.preview",
@@ -864,9 +989,12 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "terminal.session.signal",
       "terminal.show",
       "turn.attachment.policy",
+      "turn.attachment.read",
       "turn.cancel",
       "turn.interrupt",
+      "turn.queue.edit",
       "turn.queue.list",
+      "turn.queue.promote",
       "turn.send",
       "turn.show",
       "turn.steer.confirm",
@@ -884,6 +1012,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "webhooks.deliveries",
       "webhooks.list",
       "workspace.branches.list",
+      "workspace.code-host.access.show",
+      "workspace.code-host.issues.list",
+      "workspace.code-host.pull-requests.list",
       "workspace.code-host.show",
       "workspace.context.show",
       "workspace.execution.show",

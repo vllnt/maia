@@ -12,11 +12,14 @@ import {
   insertSession,
   openPortLeaseDatabase,
 } from "../../testing/port-lease-database.js";
+import type { ConversationWake } from "../conversation/index.js";
 
 import {
   interruptedResult,
+  loopInit,
   promptEcho,
   successResult,
+  taskNotification,
   toolResultFrame,
 } from "./testing/sdk-frames.js";
 import {
@@ -253,6 +256,52 @@ describe("Claude coding worker approvals", () => {
     });
   });
 
+  it("shows the option Claude recommends first and marked, and answers in the same turn", async () => {
+    const { approvals, call, pending } = setup();
+    const input = {
+      questions: [
+        {
+          header: "Database",
+          multiSelect: false,
+          options: [
+            { description: "A file.", label: "SQLite" },
+            { description: "A server.", label: "Postgres (Recommended)" },
+          ],
+          question: "Which one?",
+        },
+      ],
+    };
+    const decided = call("AskUserQuestion", input);
+    const approval = await pending();
+    expect(approval.questions?.[0]?.options).toEqual([
+      {
+        description: "A server.",
+        label: "Postgres",
+        optionId: "option_1",
+        recommended: true,
+      },
+      { description: "A file.", label: "SQLite", optionId: "option_2" },
+    ]);
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        answer: "Which one? Postgres",
+        answers: [["Postgres"]],
+        approvalId: approval.approvalId,
+        commandId: "command_answer_recommended",
+        decision: "answer",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "allow",
+        updatedInput: {
+          answers: Object.fromEntries([["Which one?", "Postgres"]]),
+        },
+      },
+    });
+  });
+
   it("denies and cancels the request when Claude abandons the call", async () => {
     const { approvals, call, pending } = setup();
     const aborted = new AbortController();
@@ -282,7 +331,7 @@ const question = {
 };
 
 describe("Claude approval requests", () => {
-  it("asks one single-choice question and refuses batches and multi-select", () => {
+  it("asks one single-choice question, with its options for a client that reads one", () => {
     expect(claudeQuestionAsk({ questions: [question] }, askBase)).toEqual({
       ask: {
         ...askBase,
@@ -292,20 +341,89 @@ describe("Claude approval requests", () => {
           { label: "Postgres", optionId: "option_1" },
           { label: "SQLite", optionId: "option_2" },
         ],
+        questions: [
+          {
+            header: "Database",
+            options: [
+              { label: "Postgres", optionId: "option_1" },
+              { label: "SQLite", optionId: "option_2" },
+            ],
+            question: "Which one?",
+          },
+        ],
         summary: "Database\nWhich one?",
       },
-      text: "Which one?",
+      texts: ["Which one?"],
     });
-    expect(
-      claudeQuestionAsk({ questions: [question, question] }, askBase),
-    ).toBeUndefined();
+    expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
+  });
+
+  it("drops an empty header, as it drops an empty description", () => {
+    const asked = claudeQuestionAsk(
+      { questions: [{ ...question, header: " " }] },
+      askBase,
+    );
+    expect(asked?.ask.questions).toEqual([
+      {
+        options: [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ],
+        question: "Which one?",
+      },
+    ]);
+    expect(asked?.ask.summary).toBe("Which one?");
+  });
+
+  it("asks up to four questions at once, with descriptions and multi-select (TP-11)", () => {
+    const checks = {
+      header: "Checks",
+      multiSelect: true,
+      options: [
+        { description: "Static rules.", label: "Lint" },
+        { description: "Unit and e2e.", label: "Tests" },
+      ],
+      question: "Which checks run?",
+    };
+    const asked = claudeQuestionAsk({ questions: [question, checks] }, askBase);
+    expect(asked?.texts).toEqual(["Which one?", "Which checks run?"]);
+    expect(asked?.ask.options).toBeUndefined();
+    expect(asked?.ask.questions?.[1]).toEqual({
+      header: "Checks",
+      multiSelect: true,
+      options: [
+        { description: "Static rules.", label: "Lint", optionId: "option_1" },
+        { description: "Unit and e2e.", label: "Tests", optionId: "option_2" },
+      ],
+      question: "Which checks run?",
+    });
+    expect(asked?.ask.summary).toBe(
+      "Database\nWhich one?\n\nChecks\nWhich checks run?",
+    );
     expect(
       claudeQuestionAsk(
-        { questions: [{ ...question, multiSelect: true }] },
+        { questions: Array.from({ length: 5 }, () => question) },
         askBase,
       ),
     ).toBeUndefined();
-    expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
+    expect(claudeQuestionAsk({ questions: [] }, askBase)).toBeUndefined();
+    expect(
+      answeredQuestionInput(
+        { questions: [] },
+        ["Which one?", "Which checks run?"],
+        {
+          answer: "Which one? SQLite\nWhich checks run? Lint, Tests",
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          decision: "answer",
+        },
+      ),
+    ).toEqual({
+      answers: Object.fromEntries([
+        ["Which one?", "SQLite"],
+        ["Which checks run?", "Lint, Tests"],
+      ]),
+      questions: [],
+    });
   });
 
   it("shows a tool call whole and answers only with a person's answer", () => {
@@ -321,13 +439,13 @@ describe("Claude approval requests", () => {
       ).summary,
     ).toBe('Write on /tmp/real/x\n{\n  "content": "x"\n}');
     expect(
-      answeredQuestionInput({ questions: [] }, "Which one?", {
+      answeredQuestionInput({ questions: [] }, ["Which one?"], {
         decision: "deny",
         reason: "No.",
       }),
     ).toBeUndefined();
     expect(
-      answeredQuestionInput({ questions: [] }, "Which one?", {
+      answeredQuestionInput({ questions: [] }, ["Which one?"], {
         answer: "SQLite",
         decision: "answer",
       }),
@@ -422,6 +540,88 @@ describe("Claude host-authority permission prompts", () => {
       }),
     ).toMatchObject({ behavior: "deny" });
   });
+});
+
+/** A question's options, each with an empty description as Claude sends it. */
+const options = (...labels: readonly string[]) =>
+  labels.map((label) => ({ description: "", label }));
+
+/** The input Claude runs AskUserQuestion with, from the guard's hook output or the permission callback. */
+const updatedInputOf = (decided: unknown) =>
+  (
+    decided as {
+      hookSpecificOutput?: { updatedInput?: unknown };
+      updatedInput?: unknown;
+    }
+  ).hookSpecificOutput?.updatedInput ??
+  (decided as { updatedInput?: unknown }).updatedInput;
+
+describe("Claude questions on either path", () => {
+  const input = {
+    questions: [
+      {
+        header: "Database",
+        multiSelect: false,
+        options: options("Postgres", "SQLite"),
+        question: "Which one?",
+      },
+      {
+        header: "Port",
+        multiSelect: false,
+        options: options("3000", "4000"),
+        question: "Which port?",
+      },
+      {
+        header: "Checks",
+        multiSelect: true,
+        options: options("Lint", "Tests"),
+        question: "Which checks run?",
+      },
+    ],
+  };
+
+  it.each([
+    [
+      "a coding worker",
+      (ask: ReturnType<typeof setup>) => ask.call("AskUserQuestion", input),
+    ],
+    [
+      "a host-authority Session",
+      (ask: ReturnType<typeof setup>) =>
+        prompt(ask.turns, ask.person, { input, tool: "AskUserQuestion" }),
+    ],
+  ])(
+    "answers each question of one request, in a person's own words or with several options, on %s",
+    async (_, ask) => {
+      const asking = setup();
+      const decided = ask(asking);
+      const approval = await asking.pending();
+      expect(approval.questions).toMatchObject([
+        { header: "Database" },
+        { header: "Port" },
+        { header: "Checks", multiSelect: true },
+      ]);
+      await Effect.runPromise(
+        asking.approvals.respond("actor_local_user", {
+          answer:
+            "Which one?\nSQLite\n\nWhich port?\n8080\n\nWhich checks run?\nTests, Fuzz",
+          answers: [["SQLite"], ["8080"], ["Tests", "Fuzz"]],
+          approvalId: approval.approvalId,
+          commandId: "command_answers",
+          decision: "answer",
+          requestDigest: approval.requestDigest,
+        }),
+      );
+      expect(updatedInputOf(await decided)).toEqual({
+        ...input,
+        answers: Object.fromEntries([
+          ["Which one?", "SQLite"],
+          ["Which port?", "8080"],
+          ["Which checks run?", "Tests, Fuzz"],
+        ]),
+      });
+    },
+  );
 });
 
 const REQUEST = "claude.turn.1";
@@ -556,5 +756,132 @@ describe("Claude native steer", () => {
     expect(turns.activity.snapshot().lastEventKind).toBe("tool_result");
     turns.observe(promptEcho("second"));
     expect(turns.activity.snapshot().lastEventKind).toBe("user:replay");
+  });
+});
+
+/** A conversation whose first turn ended, and the wakes it reports. */
+const idleConversation = () => {
+  const wakes: ConversationWake[] = [];
+  const turns = new ClaudeTurns(undefined, undefined, (wake) => {
+    wakes.push(wake);
+  });
+  turns.start({ requestId: "claude.turn.1", text: "first", turnId: "turn_1" });
+  const feed = (...messages: readonly SDKMessage[]) => {
+    messages.forEach((message) => {
+      turns.observe(message);
+    });
+  };
+  feed(
+    loopInit("loop-first"),
+    promptEcho("first"),
+    successResult("STARTED", 5),
+  );
+  return { feed, turns, wakes };
+};
+
+const settledText = (
+  deferred: ReturnType<ClaudeTurns["start"]>,
+): Promise<string> =>
+  deferred === undefined
+    ? Promise.reject(new Error("No turn."))
+    : Effect.runPromise(Deferred.await(deferred)).then(
+        ({ responseText }) => responseText,
+      );
+
+describe("Claude background wake", () => {
+  it("reports the loop Claude starts after its task ended as one wake, which a turn adopts", async () => {
+    const { feed, turns, wakes } = idleConversation();
+    feed(taskNotification("task_1"), loopInit("loop-1"));
+    expect(wakes).toEqual([
+      {
+        adopted: true,
+        key: "claude:loop-1",
+        text: expect.stringContaining("Task task_1: completed"),
+      },
+    ]);
+    expect(wakes[0]?.text.startsWith("[Maia background wake]")).toBe(true);
+    expect(turns.unadoptedLoop()).toBeDefined();
+    // A person's turn waits while that loop runs.
+    expect(
+      turns.start({ requestId: "claude.turn.x", text: "x", turnId: "turn_x" }),
+    ).toBeUndefined();
+    const adopted = turns.start({
+      adopt: "claude:loop-1",
+      requestId: "claude.turn.2",
+      text: wakes[0]?.text ?? "",
+      turnId: "turn_wake",
+    });
+    expect(turns.unadoptedLoop()).toBeUndefined();
+    expect(turns.steer("claude.turn.2", "more")).toBe(true);
+    feed(promptEcho("more"), successResult("WAKE-RESULT", 7));
+    expect(await settledText(adopted)).toBe("WAKE-RESULT");
+  });
+
+  it("gives a wake turn the loop's answer when the loop ended before the turn ran", async () => {
+    const { feed, turns, wakes } = idleConversation();
+    feed(
+      taskNotification("task_1"),
+      taskNotification("task_2"),
+      loopInit("loop-1"),
+      successResult("BOTH-DONE", 7),
+    );
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.text).toContain("Task task_2: completed");
+    expect(turns.unadoptedLoop()).toBeUndefined();
+    const adopted = turns.start({
+      adopt: "claude:loop-1",
+      requestId: "claude.turn.2",
+      text: "wake",
+      turnId: "turn_wake",
+    });
+    expect(await settledText(adopted)).toBe("BOTH-DONE");
+    // The next turn runs as before.
+    const next = turns.start({
+      requestId: "claude.turn.3",
+      text: "next",
+      turnId: "turn_3",
+    });
+    feed(loopInit("loop-3"), promptEcho("next"), successResult("NEXT", 3));
+    expect(await settledText(next)).toBe("NEXT");
+    expect(wakes).toHaveLength(1);
+  });
+
+  it("reports no wake for a task its running turn answers, an ambient task or a loop without a task", () => {
+    const wakes: ConversationWake[] = [];
+    const turns = new ClaudeTurns(undefined, undefined, (wake) => {
+      wakes.push(wake);
+    });
+    turns.start({
+      requestId: "claude.turn.1",
+      text: "first",
+      turnId: "turn_1",
+    });
+    turns.observe(loopInit("loop-first"));
+    turns.observe(promptEcho("first"));
+    turns.observe(taskNotification("task_in_turn"));
+    turns.observe(successResult("DONE", 5));
+    turns.observe(loopInit("loop-without-task"));
+    turns.observe(taskNotification("task_ambient", { ambient: true }));
+    turns.observe(loopInit("loop-ambient"));
+    expect(wakes).toEqual([]);
+    expect(turns.unadoptedLoop()).toBeUndefined();
+  });
+
+  it("sends the wake's text when the loop it names is gone", async () => {
+    const turns = new ClaudeTurns();
+    const deferred = turns.start({
+      adopt: "claude:before-restart",
+      requestId: "claude.turn.1",
+      text: "wake",
+      turnId: "turn_wake",
+    });
+    const iterator = turns.prompts[Symbol.asyncIterator]();
+    const sent = await iterator.next();
+    expect(sent.done === true ? undefined : sent.value.message.content).toBe(
+      "wake",
+    );
+    turns.observe(promptEcho("wake"));
+    turns.observe(successResult("ANSWERED", 3));
+    expect(await settledText(deferred)).toBe("ANSWERED");
   });
 });

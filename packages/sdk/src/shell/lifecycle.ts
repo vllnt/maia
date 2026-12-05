@@ -4,11 +4,16 @@ import { MaiaClientError } from "../request/index.js";
 
 import { bridgeClientError, shellBridgePolicy } from "./transport.js";
 
-/** The native names of the first host: its ready command, itself as the owner of a Node it started, and the version of its capabilities record. */
+/**
+ * The native names every shell answers: its ready command and the version of
+ * its capabilities record. `owner` is how a shell that starts its own Node
+ * names itself as that Node's owner. Desktop is the one shell that starts a
+ * Node, so the tag keeps its name; the SDK reports it as `shell`.
+ */
 const HOST = {
-  capabilitiesVersion: "maia.desktop-shell/capabilities/v1",
+  capabilitiesVersion: "maia.shell/capabilities/v1",
   owner: "desktop",
-  readyCommand: "desktop_ready",
+  readyCommand: "shell_ready",
 } as const;
 
 /** The shell's three boot commands and its capabilities read, as the host's `invoke` offers them; none takes a parameter. */
@@ -25,15 +30,18 @@ export type ShellLifecycleInvoke = (
  * declares and stays open, so a reason a newer shell adds reaches the caller
  * unchanged. `invalid_response` and `unknown` are the SDK's own: the answer
  * was no lifecycle record, or the record gave no reason of 1 to 128
- * characters.
+ * characters. `not_paired` is a shell that reaches a Node by pairing (a
+ * phone) and holds no credential yet: the page offers pairing by code.
  */
 export type ShellNodeLifecycleReason =
   | "executable_invalid"
   | "exited_after_ready"
   | "exited_before_ready"
   | "identity_mismatch"
+  | "install_failed"
   | "invalid_response"
   | "node_not_running"
+  | "not_paired"
   | "platform_unsupported"
   | "profile_invalid"
   | "readiness_invalid"
@@ -128,33 +136,77 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * when the shell ran the Node's own service check and got a whole answer;
  * `nodeServiceInstalled` is that answer, and false whenever `nodeService`
  * is. False means "not known to be available now", not "no service": the
- * shell also answers false while another check runs.
+ * shell also answers false while another check runs. `folderPicker` is
+ * true when the shell offers its folder chooser (`folder_pick`); an older
+ * shell sends no such field, which reads false. `pairing` is true when the
+ * shell reaches a Node by a paired credential it keeps itself, and pairs
+ * with `shell_pair` (`pairShellNode`). `channel` is the release channel of the
+ * shell's build (`stable`, `nightly` or `dev`); an older shell sends
+ * none, and the page then reads it as Stable.
  */
 export type ShellCapabilities = {
+  readonly channel: ShellChannel;
+  readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
+  readonly pairing: boolean;
 };
 
-/** The shell's capabilities record, version 1. Decoding drops a field it does not list, so a newer shell may add one. */
+/** The release channel of a shell's build; the page badges every one but Stable. */
+export type ShellChannel = "dev" | "nightly" | "stable";
+
+/** Every capability absent: what a refused or unreadable answer reads as. */
+const NONE: ShellCapabilities = {
+  channel: "stable",
+  folderPicker: false,
+  nodeService: false,
+  nodeServiceInstalled: false,
+  pairing: false,
+};
+
+/**
+ * The shell's capabilities record, version 1. `folderPicker` and `pairing`
+ * are optional, absent meaning false; `channel` is optional, and absent or
+ * a value this page does not know reads Stable, so it never costs the
+ * other capabilities. Decoding drops a field it does not list, so a newer shell may add
+ * one.
+ */
 const capabilitiesSchema = Schema.Struct({
+  channel: Schema.optional(Schema.Unknown),
+  folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
+  pairing: Schema.optional(Schema.Boolean),
   schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
 });
+
+/** A channel this page knows, else Stable. */
+const channelOf = (value: unknown): ShellChannel =>
+  value === "dev" || value === "nightly" ? value : "stable";
 
 const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
 
 /**
  * The shell's answer as capabilities. Anything that is not the whole version
- * 1 record reads false, false; so does a record that says installed without
- * a service the shell could check. A partial answer is no evidence.
+ * 1 record reads every capability false; so does a record that says
+ * installed without a service the shell could check. A partial answer is no
+ * evidence.
  */
 const capabilitiesOf = (answer: unknown): ShellCapabilities =>
   Option.match(decodeCapabilities(answer), {
-    onNone: () => ({ nodeService: false, nodeServiceInstalled: false }),
-    onSome: ({ nodeService, nodeServiceInstalled }) => ({
+    onNone: () => NONE,
+    onSome: ({
+      channel,
+      folderPicker,
+      nodeService,
+      nodeServiceInstalled,
+      pairing,
+    }) => ({
+      channel: channelOf(channel),
+      folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,
+      pairing: pairing === true,
     }),
   });
 
@@ -264,11 +316,11 @@ export const reportShellReady = (invoke: ShellLifecycleInvoke): Promise<void> =>
  * Reads which Node service steps the shell can offer now, through
  * `shell_capabilities`, asking the shell once, with no retry and no cache.
  * False means "not known to be available now", not "no service": the shell
- * answers false, false whenever it could not finish its check, also while
- * another read runs, and the SDK reads false, false from any answer that is
- * not the whole version 1 record. Read it at boot and after a service step,
- * never in a loop. It rejects as `readShellNodeLifecycle` does; a shell
- * without the command rejects too, which a caller treats like false, false.
+ * answers false whenever it could not finish its check, also while another
+ * read runs, and the SDK reads every capability false from any answer that
+ * is not the whole version 1 record. Read it at boot and after a service
+ * step, never in a loop. It rejects as `readShellNodeLifecycle` does; a shell
+ * without the command rejects too, which a caller treats like all false.
  *
  * @param invoke - The host's command call.
  * @returns The shell's capabilities, decoded.

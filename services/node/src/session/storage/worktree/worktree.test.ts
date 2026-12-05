@@ -18,6 +18,7 @@ import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "../record/index.js";
 
 const actorId = "actor_local_user";
@@ -192,6 +193,8 @@ const archive = (
     readonly currentRevision: string;
     /** A Session without a worktree has none to keep. */
     readonly kept?: false;
+    /** When the Node may prune the worktree; past by default. */
+    readonly pruneAfter?: string;
     readonly sessionId: string;
     readonly summary?: string;
     readonly transcriptPath?: string;
@@ -215,10 +218,33 @@ const archive = (
       ? {}
       : {
           worktree: {
-            pruneAfter: "2026-10-02T13:00:00.000Z",
+            pruneAfter: input.pruneAfter ?? "2026-10-02T13:00:00.000Z",
             snapshot: { branchRevision, snapshot: "committed" as const },
           },
         }),
+  });
+};
+
+/** A prune time no test run reaches. */
+const LATER = "2999-01-01T00:00:00.000Z";
+
+const unarchive = (
+  current: Fixture,
+  input: {
+    readonly commandId?: string;
+    readonly expectedRevision: string;
+    readonly sessionId: string;
+  },
+) => {
+  const parameters = {
+    commandId: input.commandId ?? "command_s5_unarchive",
+    expectedRevision: input.expectedRevision,
+    sessionId: input.sessionId,
+  };
+  return current.database.sessionWorktrees.unarchive({
+    actorId,
+    parameters,
+    requestDigest: sessionUnarchiveRequestDigest(parameters),
   });
 };
 
@@ -589,6 +615,229 @@ describe("coding Session worktree storage", () => {
       0,
       [session.id],
     ]);
+  });
+
+  it("restores an archived coding Session and its worktree at the exact revision, once, so it resumes", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    const start = {
+      commandId: "command_s5_start_restored",
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    };
+    const started = await run(
+      current.database.startSession({
+        actorId,
+        parameters: start,
+        requestDigest: sessionStartRequestDigest(start),
+      }),
+    );
+    const stop = {
+      commandId: "command_s5_stop_restored",
+      expectedRevision: started.session.revision,
+      sessionId: session.id,
+    };
+    const stopped = await run(
+      current.database.stopSession({
+        actorId,
+        parameters: stop,
+        requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+      }),
+    );
+    const archived = await run(
+      archive(current, {
+        currentRevision: stopped.session.revision,
+        pruneAfter: LATER,
+        sessionId: session.id,
+      }),
+    );
+    await expect(
+      run(
+        unarchive(current, {
+          expectedRevision: stopped.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const restored = await run(
+      unarchive(current, {
+        expectedRevision: archived.session.revision,
+        sessionId: session.id,
+      }),
+    );
+    expect(restored).toMatchObject({
+      delivery: "new",
+      receipt: { method: "session.unarchive", state: "succeeded" },
+      session: { state: "stopped", worktree: { state: "active" } },
+    });
+    expect(restored.session.archivedAt).toBeUndefined();
+    const record = await run(
+      current.database.sessionWorktrees.read(session.id),
+    );
+    expect([
+      record?.state,
+      record?.pruneAfter ?? "none",
+      record?.snapshot ?? "none",
+    ]).toEqual(["active", "none", "none"]);
+    const replay = await run(
+      unarchive(current, {
+        expectedRevision: archived.session.revision,
+        sessionId: session.id,
+      }),
+    );
+    expect(replay.delivery).toBe("duplicate");
+    expect(replay.receipt.receiptId).toBe(restored.receipt.receiptId);
+    await expect(
+      run(
+        unarchive(current, {
+          commandId: "command_s5_unarchive_again",
+          expectedRevision: restored.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const resume = {
+      commandId: "command_s5_resume_restored",
+      expectedRevision: restored.session.revision,
+      sessionId: session.id,
+    };
+    const resumed = await run(
+      current.database.resumeSession({
+        actorId,
+        parameters: resume,
+        requestDigest: sessionLifecycleRequestDigest("session.resume", resume),
+      }),
+    );
+    expect(resumed.session.state).not.toBe("stopped");
+    expect(
+      await run(current.database.sessionWorktrees.listDue(LATER, 8)),
+    ).toEqual([]);
+  });
+
+  it("restores a Session without a worktree, and refuses one past its prune time or pruned", async () => {
+    const current = await fixture();
+    const readOnly = await run(createReadOnly(current));
+    const retired = await run(
+      archive(current, {
+        currentRevision: readOnly.session.revision,
+        kept: false,
+        sessionId: readOnly.session.id,
+      }),
+    );
+    const back = await run(
+      unarchive(current, {
+        expectedRevision: retired.session.revision,
+        sessionId: readOnly.session.id,
+      }),
+    );
+    expect(back.session.archivedAt).toBeUndefined();
+    expect(back.session.worktree).toBeUndefined();
+    const { session } = await run(
+      createCoding(current, { commandId: "command_s5_due" }),
+    );
+    const due = await run(
+      archive(current, {
+        commandId: "command_s5_archive_due",
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    const late = {
+      commandId: "command_s5_unarchive_due",
+      expectedRevision: due.session.revision,
+      sessionId: session.id,
+    };
+    await expect(run(unarchive(current, late))).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringMatching(/create a new Session from its branch/u),
+    });
+    await run(
+      current.database.sessionWorktrees.recordRemoved({
+        cleanupCommandId: "command_s5_archive_due",
+        cleanupOperationId: "operation_s5_due",
+        sessionId: session.id,
+      }),
+    );
+    const removed = await run(current.database.showSession(session.id));
+    await expect(
+      run(
+        unarchive(current, {
+          ...late,
+          commandId: "command_s5_unarchive_removed",
+          expectedRevision: removed.session.revision,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    await expect(
+      run(
+        unarchive(current, {
+          commandId: "command_s5_not_archived",
+          expectedRevision: back.session.revision,
+          sessionId: readOnly.session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: "The Session is not archived.",
+      retryable: false,
+    });
+  });
+
+  it("refuses to restore a coding Session whose checkout the Node records as gone", async () => {
+    const current = await fixture();
+    const { session } = await run(
+      createCoding(current, { commandId: "command_s5_gone" }),
+    );
+    const archived = await run(
+      archive(current, {
+        commandId: "command_s5_archive_gone",
+        currentRevision: session.revision,
+        pruneAfter: LATER,
+        sessionId: session.id,
+      }),
+    );
+    const raw = new DatabaseSync(current.paths.databasePath);
+    try {
+      // The restore reads the identity's state; its references play no part.
+      raw.exec("PRAGMA foreign_keys = OFF");
+      const hex = "a".repeat(40);
+      raw
+        .prepare(
+          `INSERT INTO execution_worktree_identities(checkout_id, workspace_id,
+           repository_id, instance_id, root_path, root_path_key, root_device,
+           root_inode, git_directory, git_directory_key, git_directory_device,
+           git_directory_inode, git_common_directory, git_common_device,
+           git_common_inode, branch, base_revision, head_revision, dirty,
+           ownership_kind, lifecycle_state, revision, observed_at, created_at,
+           updated_at)
+           VALUES ('checkout_gone', ?, 'repository_gone', 'instance_gone',
+           '/w/gone', '/w/gone', '1', '2', '/w/gone/.git', '/w/gone/.git',
+           '3', '4', '/r/.git', '5', '6', 'maia/gone', ?, ?, 0,
+           'maia-created', 'removed', 2, ?, ?, ?)`,
+        )
+        .run(
+          session.workspaceId,
+          hex,
+          hex,
+          session.createdAt,
+          session.createdAt,
+          session.createdAt,
+        );
+    } finally {
+      raw.close();
+    }
+    await expect(
+      run(
+        unarchive(current, {
+          commandId: "command_s5_unarchive_gone",
+          expectedRevision: archived.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringMatching(/checkout is gone/u),
+    });
   });
 
   it("keeps the record: identity fixed, state forward, rows never deleted", async () => {

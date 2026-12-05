@@ -63,7 +63,7 @@ together and who owns state.
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
 | [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                             |
-| [`apps/client`](./apps/client/README.md)                   | Shared Expo application for Desktop, iOS and Android                    |
+| [`apps/client`](./apps/client/README.md)                   | The iOS shell: a native host for the web UI's static export             |
 | [`apps/panel`](./apps/panel/README.md)                     | `@maiaos/panel`: the local web panel a Node serves                      |
 | [`apps/web`](./apps/web/README.md)                         | `@maiaos/web`: the Maia web app                                         |
 | [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |

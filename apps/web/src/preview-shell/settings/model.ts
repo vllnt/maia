@@ -1,3 +1,5 @@
+import type { ExecutorReadiness } from "@maiaos/client-core/status-tone";
+
 import type { ExecutorKind } from "..";
 
 /**
@@ -5,9 +7,6 @@ import type { ExecutorKind } from "..";
  * adapter will map it from (each type names the operation), cut to the
  * fields the page shows, so a section never learns where its data came from.
  */
-
-/** The colour a status chip or a bar takes; the words beside it always say the same. */
-export type Tone = "done" | "failed" | "muted" | "needs-you";
 
 export type PrincipalKind = "client" | "machine" | "person" | "session";
 
@@ -175,6 +174,15 @@ export type SectionCounts = {
   readonly routines?: number;
 };
 
+/** A coding CLI the Node detected (`connection.detect`), with where it stands with Maia. */
+export type DetectedCli = {
+  readonly executorId: string;
+  readonly kind: ExecutorKind;
+  readonly name: string;
+  readonly readiness: ExecutorReadiness;
+  readonly version?: string;
+};
+
 /**
  * What Settings shows, from the Node that signed the page in. Each read the
  * Node may refuse or not offer is absent then, and the sections that need it
@@ -183,6 +191,8 @@ export type SectionCounts = {
 export type SettingsData = {
   /** The Nodes this browser signed in to: no Node reports them yet. */
   readonly browserNodes?: readonly BrowserNode[];
+  /** `connection.detect` with its upkeep, read against `connection.list` */
+  readonly clis?: readonly DetectedCli[];
   /** `connection.list` and `connection.usage.show` */
   readonly connections?: readonly ConnectionRecord[];
   /** `context.show` */

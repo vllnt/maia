@@ -472,7 +472,7 @@ const goalRequest = (
         ...parameters,
         dod: Array.from(
           { length: required(step.lines, "lines") },
-          (_, index) => `Line ${String(index + 1)}.`,
+          (_, index) => ({ text: `Line ${String(index + 1)}.` }),
         ),
         text: "<goal>",
       },

@@ -1,1 +1,34 @@
-{ "entries": [] }
+{
+  "entries": [
+    {
+      "package": "@maiaos/node",
+      "file": "services/node/src/runtime/process/resource/native-manager.integration.test.ts",
+      "test": "Pi RPC native manager primitives > probes official Pi --mode rpc through the native helper",
+      "reason": "On the macOS runner the Pi RPC handshake through the native helper misses its deadline: 4 pull request runs passed on a rerun of the same commit and 2 merge groups failed on it (3 to 5 December 2026).",
+      "owner": "lane-runtime",
+      "fix": "FLAKE-PI-PROBE",
+      "quarantined": "2026-12-05",
+      "expires": "2026-12-19"
+    },
+    {
+      "package": "@maiaos/node",
+      "file": "services/node/src/runtime/process/resource/resource.integration.test.ts",
+      "test": "darwin-arm64 native process host > delivers HUP through the PTY after resetting inherited child signals",
+      "reason": "On the macOS runner the child sometimes exits with code 1 instead of SIGHUP: 2 merge groups failed on it and passed when queued again with the same tree (4 and 5 December 2026).",
+      "owner": "lane-runtime",
+      "fix": "FLAKE-HUP",
+      "quarantined": "2026-12-05",
+      "expires": "2026-12-19"
+    },
+    {
+      "package": "@maiaos/node",
+      "file": "services/node/native/process-host/testing/run-linux-host-checks.sh",
+      "test": "maia-process-host-sanitized vendor-limits",
+      "reason": "The sanitizer build's vendor-sandbox target sometimes could not write its limits: 2 pull request runs passed on a rerun of the same commit (2 and 4 December 2026).",
+      "owner": "lane-runtime",
+      "fix": "FLAKE-VENDOR-LIMITS",
+      "quarantined": "2026-12-05",
+      "expires": "2026-12-19"
+    }
+  ]
+}

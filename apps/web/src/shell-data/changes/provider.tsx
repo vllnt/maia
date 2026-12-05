@@ -9,6 +9,11 @@ import {
   TerminalReaderProvider,
   terminalWrite,
 } from "../../preview-shell/dock";
+import { ProjectAddProvider } from "../../preview-shell/new-project";
+import {
+  type GithubReader,
+  GithubReaderProvider,
+} from "../../preview-shell/project-github";
 import {
   projectChange,
   ProjectReaderProvider,
@@ -23,13 +28,29 @@ import {
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
+import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
+import {
+  useLiveGithubAccess,
+  useLiveGithubList,
+  useLiveGithubNow,
+  useLiveGithubWorkspace,
+} from "../project-github";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
   useLiveRoutineCreate,
   useLiveRoutineRead,
 } from "../routines";
+import { LiveSessionSearch } from "../search";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
+
+/** The GitHub tab's reads of the Node. */
+const GITHUB_READER: GithubReader = {
+  useAccess: useLiveGithubAccess,
+  useList: useLiveGithubList,
+  useNow: useLiveGithubNow,
+  useWorkspace: useLiveGithubWorkspace,
+};
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
 const accountActionsOf = (page: PageConnection): AccountActions => ({
@@ -40,6 +61,23 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
     page.runtime.runFork(page.connection.signOut);
   },
 });
+
+/** The GitHub tab's reads, Add Project's search and the launcher's search of what Sessions say. */
+const ShellReaders = ({
+  children,
+  live,
+}: {
+  readonly children: ReactNode;
+  readonly live: boolean;
+}) => (
+  <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
+    <ProjectAddProvider
+      {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
+    >
+      <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+    </ProjectAddProvider>
+  </GithubReaderProvider>
+);
 
 /**
  * The changes over one page connection. The live shell's tree sits beside
@@ -86,7 +124,7 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        {children}
+                        <ShellReaders live={live}>{children}</ShellReaders>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

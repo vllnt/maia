@@ -3,6 +3,7 @@ import {
   createLocalNodeClient,
   MaiaClientError,
   type MaiaTransport,
+  type RemoteNodeListResult,
 } from "@maiaos/sdk";
 import {
   makeSignInStatus,
@@ -20,6 +21,31 @@ import { Effect, Semaphore, Stream } from "effect";
 
 import { changeFeedOf, type ConnectionService } from "./connection";
 import { makeReadGate } from "./gate";
+import { LOCAL_SHELL_NODE, type NodeEntry } from "./nodes";
+
+/**
+ * The Nodes a shell reaches: its own, then each remote Node its Node lists
+ * (`node.remote.list`) but a removed one. The shell relays no remote Node's
+ * changes, so a remote Node's reads poll. The list keeps a Node its
+ * registry does not call `ready`, which cannot serve.
+ */
+export const shellNodesOf = (
+  listed: RemoteNodeListResult,
+): readonly NodeEntry[] => [
+  LOCAL_SHELL_NODE,
+  ...listed.nodes
+    .filter(({ state }) => state !== "removed")
+    .map(({ name, state }): NodeEntry => {
+      const target: ShellNodeTarget = `remote:${name}`;
+      return {
+        key: target,
+        label: name,
+        live: false,
+        reachable: state === "ready",
+        route: { kind: "shell", target },
+      };
+    }),
+];
 
 /**
  * What a shell hands the page: its command call, twice typed, and the
