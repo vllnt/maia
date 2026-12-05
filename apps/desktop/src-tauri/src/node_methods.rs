@@ -173,6 +173,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 159] = [
     ("terminal.session.signal", DesktopRisk::Destructive),
     ("terminal.show", DesktopRisk::Read),
     ("turn.attachment.policy", DesktopRisk::Read),
+    ("turn.attachment.read", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),
