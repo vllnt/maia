@@ -104,6 +104,10 @@ const registerProject = (database: NodeDatabaseResource, ordinal = 1n) => {
 export const registerOtherWorkspace = (database: NodeDatabaseResource) =>
   Effect.map(registerProject(database, 2n), (other) => other.workspace.id);
 
+/** A second Project in its own Workspace, for what a Session of the first may not reach. */
+export const registerOtherProject = (database: NodeDatabaseResource) =>
+  Effect.map(registerProject(database, 2n), (other) => other.project.id);
+
 /** The harness version a fake runtime reports unless a test names one. */
 const TEST_HARNESS_VERSION = "0.0.0-test";
 
@@ -445,6 +449,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   mailbox: input.database,
   portLeases: input.portLeases,
   readLineage: input.database.readSessionLineage,
+  readRoutines: input.database.executeRoutineRequest,
   readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   secretRecords: input.database.secretRecords,

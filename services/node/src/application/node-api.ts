@@ -234,6 +234,7 @@ const sessionPrincipalServices = (
   ...(resources.browser === undefined ? {} : { browser: resources.browser }),
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
+  readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,

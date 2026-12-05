@@ -145,6 +145,9 @@ const workerOperations = [
   "pr.status",
   "pr.unlink",
   "project.knowledge.search",
+  "routine.list",
+  "routine.runs",
+  "routine.show",
   "secret.request",
   "session.inbox.ack",
   "session.inbox.check",
@@ -156,7 +159,7 @@ const workerOperations = [
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards, Session list and knowledge search, messages, secret
+ * Project's guards, Session list, knowledge search and routines, messages, secret
  * requests by name, and the board's tasks and threads in its own Workspace)
  * and, for an orchestrator, to its own child Sessions (D-151): it
  * creates, starts, steers, shows and stops those, reads their turns, lists,

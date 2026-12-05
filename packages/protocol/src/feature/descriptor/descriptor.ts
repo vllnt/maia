@@ -91,6 +91,7 @@ export type MaiaFeatureSessionToolGroup =
   | "project"
   | "pulls"
   | "queue"
+  | "routines"
   | "runtime"
   | "secrets"
   | "spawn";

@@ -1,5 +1,6 @@
 import type {
   LocalNodeCallResult,
+  Session,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -1061,7 +1062,6 @@ const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => ({
 });
 
 const parseSessionLifecycle = (
-  verb: "resume" | "start" | "stop",
   tokens: readonly string[],
   flags: ReadonlySet<string> = new Set(),
 ): {
@@ -1093,11 +1093,42 @@ const readStartInput = (tokens: readonly string[]) => {
   const timeout = parsed.options.get("--timeout");
   if (timeout !== undefined && !wait)
     throw new CliArgumentError("Option '--timeout' needs '--wait'.");
-  const deadlineMilliseconds =
-    timeout === undefined
-      ? RUNNING_DEADLINE_MILLISECONDS
-      : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
-  return { deadlineMilliseconds, named, target, wait };
+  return {
+    deadlineMilliseconds: readWaitDeadline(timeout),
+    named,
+    target,
+    wait,
+  };
+};
+
+/** How long a wait for a running Session lasts: `--timeout` seconds, else two minutes. */
+const readWaitDeadline = (timeout: string | undefined): number =>
+  timeout === undefined
+    ? RUNNING_DEADLINE_MILLISECONDS
+    : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
+
+/**
+ * What `session resume` names: the Session at its revision, and how long it
+ * waits for the Session to run, unless `--no-wait` returns at once.
+ */
+const readResumeInput = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--timeout"]),
+    new Set(["--no-wait"]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  const wait = !parsed.flags.has("--no-wait");
+  const timeout = parsed.options.get("--timeout");
+  if (timeout !== undefined && !wait)
+    throw new CliArgumentError(
+      "Option '--timeout' conflicts with '--no-wait'.",
+    );
+  return {
+    deadlineMilliseconds: readWaitDeadline(timeout),
+    input: readLifecycleInput(parsed),
+    wait,
+  };
 };
 
 /**
@@ -1130,9 +1161,21 @@ export const runSessionStart = (
 const EXIT_NOT_RUNNING = 70;
 const EXIT_STILL_STARTING = 74;
 
-/** `--wait`: reports the Session once it runs or stops, or its state at the deadline. */
+/**
+ * The exit of a wait that ended short of a running Session: it stopped,
+ * failed or the Node stopped retrying its recovery, else the deadline came.
+ */
+const exitShortOfRunning = ({ recovery, state }: Session): number =>
+  state === "failed" || state.startsWith("stop") || recovery !== undefined
+    ? EXIT_NOT_RUNNING
+    : EXIT_STILL_STARTING;
+
+/**
+ * `session start --wait` and `session resume`: reports the Session once it
+ * runs or stops, or its state at the deadline, under the command that sent it.
+ */
 const waitUntilRunning = (
-  started: SessionStartResult,
+  started: SessionResumeResult | SessionStartResult,
   context: CommandContext,
   deadlineMilliseconds: number,
 ): CommandEffect =>
@@ -1147,19 +1190,19 @@ const waitUntilRunning = (
       sessionId: started.session.id,
     });
     const code = writeSessionResult(awaited, context, (session) => ({
-      command: "session.start",
+      command: started.method,
       result: {
         ...summarizeSessionLifecycle(started),
+        ...(session.recovery === undefined
+          ? {}
+          : { recovery: session.recovery }),
         revision: session.revision,
         state: session.state,
       },
     }));
-    if (code !== 0 || !awaited.ok || awaited.value.state === "running")
-      return code;
-    return awaited.value.state === "failed" ||
-      awaited.value.state.startsWith("stop")
-      ? EXIT_NOT_RUNNING
-      : EXIT_STILL_STARTING;
+    return code !== 0 || !awaited.ok || awaited.value.state === "running"
+      ? code
+      : exitShortOfRunning(awaited.value);
   });
 
 const summarizeSessionStop = (
@@ -1254,7 +1297,7 @@ export const runSessionStop = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const stop = parseSessionLifecycle("stop", tokens, new Set(["--children"]));
+    const stop = parseSessionLifecycle(tokens, new Set(["--children"]));
     const { flags, input } = stop;
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
@@ -1276,21 +1319,30 @@ export const runSessionStop = (
     );
   });
 
+/** The calls a resume makes, refused before any request when one is missing. */
+const resumeCalls = (context: CommandContext, wait: boolean) => {
+  const { awaitSessionRunning, resumeSession, showSession } =
+    context.dependencies;
+  if (resumeSession === undefined || (wait && !awaitSessionRunning))
+    throw new CliArgumentError("Session resume is unavailable.");
+  return { resumeSession, showSession };
+};
+
 /**
  * Relaunches a stopped or failed Session, on its recorded thread when it has
  * one. A child carries its parent's children on the other Nodes, read fresh:
  * it counts against the parent's concurrency cap again (D-336). A child its
  * parent's Node marks orphaned waits for `session reconcile` (D-SPAWN).
+ * It returns once the Session runs or stops, as `session start --wait` does;
+ * `--no-wait` returns while it still recovers.
  */
 export const runSessionResume = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { input } = parseSessionLifecycle("resume", tokens);
-    const { resumeSession, showSession } = context.dependencies;
-    if (resumeSession === undefined)
-      throw new CliArgumentError("Session resume is unavailable.");
+    const { deadlineMilliseconds, input, wait } = readResumeInput(tokens);
+    const { resumeSession, showSession } = resumeCalls(context, wait);
     const result = yield* resumeSupervised(
       everyNode(context),
       {
@@ -1305,10 +1357,12 @@ export const runSessionResume = (
       },
       input,
     );
-    return writeSessionResult(result, context, (value) => ({
-      command: "session.resume",
-      result: summarizeSessionLifecycle(value),
-    }));
+    if (!wait || !result.ok)
+      return writeSessionResult(result, context, (value) => ({
+        command: "session.resume",
+        result: summarizeSessionLifecycle(value),
+      }));
+    return yield* waitUntilRunning(result.value, context, deadlineMilliseconds);
   });
 
 /**

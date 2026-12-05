@@ -95,6 +95,12 @@ export type ConfirmLatch = {
 /** The call that lets a refused confirmation through again; none when an earlier press holds the pass. */
 type Reopen = (() => void) | undefined;
 
+/** Whether a preview's offer ran out at `now` (ms): the Node would refuse its proof, so the page asks again instead of confirming. */
+export const hasExpired = (
+  preview: { readonly validUntil: string },
+  now: number,
+): boolean => now >= Date.parse(preview.validUntil);
+
 /** A latch that starts open; a screen holds it in a ref and reads it in its handlers alone. */
 export const makeConfirmLatch = (): ConfirmLatch => {
   let asks = 0;

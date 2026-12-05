@@ -74,6 +74,7 @@ const standings = (
   project: projectStanding(facts),
   pulls: "offered",
   queue: childAidStanding(facts),
+  routines: facts.project ? "offered" : "none",
   runtime: "offered",
   secrets: "offered",
   spawn: facts.canCreateChild ? "shown" : "none",

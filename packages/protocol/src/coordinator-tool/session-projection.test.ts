@@ -54,6 +54,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -70,9 +71,9 @@ describe("the tools the Node shows each kind of Session", () => {
       "runtime",
       "secrets",
     ]);
-    expect(showSessionTools(facts, ["project"]).unavailable).toEqual([
-      "project",
-    ]);
+    expect(
+      showSessionTools(facts, ["project", "routines"]).unavailable,
+    ).toEqual(["project", "routines"]);
   });
 
   it("shows a Project's main Session its Project and how to create a child", () => {
@@ -84,6 +85,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "browser",
       "mailbox",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -127,6 +129,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "mailbox",
       "pulls",
       "queue",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -141,6 +144,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -165,6 +169,7 @@ describe("loading a group", () => {
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
     ]);
     expect(loaded.tools).toHaveLength(CORE.length + 12 + 1);

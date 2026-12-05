@@ -15,6 +15,8 @@ import { Clock, Effect } from "effect";
 import type { Connection, Fault, WriteFailure } from "../../connection";
 import {
   type ConfirmLatch,
+  countedOf,
+  hasExpired,
   HostProvider,
   type LiveSource,
   makeConfirmLatch,
@@ -30,14 +32,13 @@ import {
   type ForkState,
   type PlacementRefusal,
 } from "../../preview-shell/chat-tools";
-import { countedOf } from "../requests";
 import { makeReadingSessions } from "../review";
+import { useSessionCommands } from "../session-commands";
 
 import {
   forkedOf,
   type ForkPreview,
   forkViewOf,
-  hasExpired,
   type SwitchPreview,
   switchViewOf,
 } from "./map";
@@ -389,6 +390,7 @@ const ToolsSource = memo(function ToolsSource({
   readonly onTools: (tools: ChatTools) => void;
 }) {
   const { files, watchFiles } = useFiles();
+  const commands = useSessionCommands();
   const { checkPlacementAgain, refusals, watchPlacement } = usePlacements();
   const flow = useFork();
   const { askAgain, cancelFork, confirmFork: confirm, fork } = flow;
@@ -398,6 +400,7 @@ const ToolsSource = memo(function ToolsSource({
       askAgain,
       cancelFork,
       checkPlacementAgain,
+      commands,
       confirmFork: confirm,
       files,
       fork,
@@ -411,6 +414,7 @@ const ToolsSource = memo(function ToolsSource({
       askAgain,
       cancelFork,
       checkPlacementAgain,
+      commands,
       confirm,
       files,
       fork,
@@ -429,7 +433,8 @@ const ToolsSource = memo(function ToolsSource({
 
 /**
  * The chat's Node tools on the signed-in Node: a shown Session's changed
- * files (`session.diff`) for file links, and forking at a turn or the
+ * files (`session.diff`) for file links, its executor's commands
+ * (`session.command.list`, then `.preview` and `.confirm`), and forking at a turn or the
  * newest one (`session.fork.preview`, then `session.fork.confirm` with its receipt).
  * The shell's tree sits beside the page's connection, as with the live
  * shell, so connecting after hydration never mounts the shell again.
