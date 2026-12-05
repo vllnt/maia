@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import type { HarnessCommands, HarnessEntry } from "../../chat-tools";
+
 import {
   type CommandName,
   COMMANDS,
+  heldHintOf,
   hintOf,
   menuIntentOf,
+  type MenuItem,
   menuOf,
   menuStepOf,
   type Outcome,
@@ -28,8 +32,17 @@ const spec = (name: CommandName) => {
   return found;
 };
 
-const namesOf = (line: string, reach: Reach) =>
-  menuOf(line, reach).map(({ name }) => name);
+/** Maia's own command as a menu row. */
+const app = (name: CommandName): MenuItem => ({
+  kind: "app",
+  spec: spec(name),
+});
+
+const nameOf = (item: MenuItem) =>
+  item.kind === "app" ? item.spec.name : item.entry.name;
+
+const namesOf = (line: string, reach: Reach, harness?: HarnessCommands) =>
+  menuOf(line, reach, harness).map(nameOf);
 
 describe("COMMANDS", () => {
   it("lists each command once, with a summary", () => {
@@ -157,23 +170,23 @@ describe("resolveCommand", () => {
 
 describe("pickOf", () => {
   it("runs a command that takes no text", () => {
-    expect(pickOf(spec("settings"))).toEqual({
+    expect(pickOf(app("settings"))).toEqual({
       kind: "run",
       text: "/settings",
     });
   });
 
   it("completes the line for a command that takes text", () => {
-    expect(pickOf(spec("goal"))).toEqual({ draft: "/goal ", kind: "complete" });
-    expect(pickOf(spec("new"))).toEqual({ draft: "/new ", kind: "complete" });
+    expect(pickOf(app("goal"))).toEqual({ draft: "/goal ", kind: "complete" });
+    expect(pickOf(app("new"))).toEqual({ draft: "/new ", kind: "complete" });
   });
 });
 
 describe("usageOf and hintOf", () => {
   it("writes each command as the person types it", () => {
-    expect(usageOf(spec("goal"))).toBe("/goal <goal>");
-    expect(usageOf(spec("new"))).toBe("/new [task]");
-    expect(usageOf(spec("settings"))).toBe("/settings");
+    expect(usageOf(app("goal"))).toBe("/goal <goal>");
+    expect(usageOf(app("new"))).toBe("/new [task]");
+    expect(usageOf(app("settings"))).toBe("/settings");
   });
 
   it("tells what a command still needs", () => {
@@ -238,7 +251,10 @@ describe("rowOf", () => {
 });
 
 describe("menuStepOf", () => {
-  const items = COMMANDS.slice(0, 3);
+  const items = COMMANDS.slice(0, 3).map((found): MenuItem => ({
+    kind: "app",
+    spec: found,
+  }));
 
   it.each([
     ["ArrowDown", 0, { kind: "move", row: 1 }],
@@ -250,12 +266,12 @@ describe("menuStepOf", () => {
 
   it("picks the highlighted row on Enter and on Tab", () => {
     expect(menuStepOf(press("Enter"), items, 1)).toEqual({
+      item: items[1],
       kind: "pick",
-      spec: items[1],
     });
     expect(menuStepOf(press("Tab"), items, 2)).toEqual({
+      item: items[2],
       kind: "pick",
-      spec: items[2],
     });
   });
 
@@ -271,5 +287,145 @@ describe("menuStepOf", () => {
     expect(
       menuStepOf(press("Enter", { shiftKey: true }), items, 0),
     ).toBeUndefined();
+  });
+});
+
+const entry = (
+  name: string,
+  fields: Partial<HarnessEntry> = {},
+): HarnessEntry => ({
+  class: "mutating",
+  name,
+  summary: "Asks before it runs",
+  takesArguments: true,
+  ...fields,
+});
+
+const COMPACT = entry("compact");
+const REVIEW = entry("review", { class: "read-only" });
+const CLEAR = entry("clear", { class: "read-only", takesArguments: false });
+const LOGIN = entry("login", {
+  class: "refused",
+  summary: "Sign in from Settings › CLIs and accounts.",
+  takesArguments: false,
+});
+/** A repository's own command, which the Node lists as one that reads. */
+const DEPLOY = entry("deploy-docs", { class: "read-only" });
+/** The executor's own `/goal`, which Maia's `/goal` hides. */
+const EXECUTOR_GOAL = entry("goal");
+
+const HARNESS: HarnessCommands = {
+  entries: [COMPACT, EXECUTOR_GOAL, REVIEW, CLEAR, LOGIN, DEPLOY],
+  executor: "Claude Code",
+};
+
+describe("the executor's commands in the menu", () => {
+  it("lists Maia's own first, then the executor's, with /goal once", () => {
+    const names = namesOf("/", BOTH, HARNESS);
+    expect(names).toEqual([
+      ...COMMANDS.map(({ name }) => name),
+      "compact",
+      "review",
+      "clear",
+      "login",
+      "deploy-docs",
+    ]);
+    expect(names.filter((name) => name === "goal")).toHaveLength(1);
+    expect(
+      menuOf("/goal", BOTH, HARNESS).find(({ kind }) => kind === "harness"),
+    ).toBeUndefined();
+  });
+
+  it("filters by the start of a name with digits and hyphens", () => {
+    expect(namesOf("/rev", BOTH, HARNESS)).toEqual(["review"]);
+    expect(namesOf("/c", BOTH, HARNESS)).toEqual(["compact", "clear"]);
+    expect(namesOf("/compact now", BOTH, HARNESS)).toEqual([]);
+  });
+
+  it("lists the executor's commands where Maia's are out of reach", () => {
+    expect(namesOf("/co", NEITHER, HARNESS)).toEqual(["compact"]);
+  });
+
+  it("lists the executor's /goal where Maia cannot add a goal, as Send runs it", () => {
+    expect(menuOf("/go", PANEL_ONLY, HARNESS)).toMatchObject([
+      { entry: { name: "goal" }, kind: "harness" },
+    ]);
+    expect(resolveCommand("/goal ship it", PANEL_ONLY, HARNESS)).toMatchObject({
+      entry: { name: "goal" },
+      kind: "harness",
+    });
+  });
+
+  it("completes a command that takes text, runs one that runs alone, and never picks a refused one", () => {
+    expect(pickOf({ entry: COMPACT, kind: "harness" })).toEqual({
+      draft: "/compact ",
+      kind: "complete",
+    });
+    expect(pickOf({ entry: CLEAR, kind: "harness" })).toEqual({
+      kind: "run",
+      text: "/clear",
+    });
+    expect(pickOf({ entry: LOGIN, kind: "harness" })).toBeUndefined();
+  });
+
+  it("writes how to type each one", () => {
+    expect(usageOf({ entry: COMPACT, kind: "harness" })).toBe(
+      "/compact [text]",
+    );
+    expect(usageOf({ entry: CLEAR, kind: "harness" })).toBe("/clear");
+    expect(usageOf({ entry: LOGIN, kind: "harness" })).toBe("/login");
+  });
+});
+
+describe("resolveCommand with the executor's commands", () => {
+  it("sends a runnable command, typed or picked, to its preview with its text", () => {
+    expect(resolveCommand("/compact", BOTH, HARNESS)).toEqual({
+      entry: COMPACT,
+      kind: "harness",
+    });
+    expect(resolveCommand("/compact keep the tests", BOTH, HARNESS)).toEqual({
+      args: "keep the tests",
+      entry: COMPACT,
+      kind: "harness",
+    });
+    expect(resolveCommand("  /Review  ", NEITHER, HARNESS)).toEqual({
+      entry: REVIEW,
+      kind: "harness",
+    });
+  });
+
+  it("holds a refused command with its words", () => {
+    const outcome = resolveCommand("/login", BOTH, HARNESS);
+    expect(outcome).toEqual({ entry: LOGIN, kind: "refused" });
+    expect(heldHintOf(outcome)).toBe(
+      "Sign in from Settings › CLIs and accounts.",
+    );
+  });
+
+  it("holds a command that runs alone when text follows it", () => {
+    const outcome = resolveCommand("/clear everything", BOTH, HARNESS);
+    expect(outcome).toEqual({ entry: CLEAR, kind: "alone" });
+    expect(heldHintOf(outcome)).toBe(
+      "Send /clear alone, with no text after it.",
+    );
+    expect(resolveCommand("/clear", BOTH, HARNESS)).toEqual({
+      entry: CLEAR,
+      kind: "harness",
+    });
+  });
+
+  it("sends plain text and an unknown name as text", () => {
+    const text: Outcome = { kind: "text" };
+    expect(resolveCommand("/unknown", BOTH, HARNESS)).toEqual(text);
+    expect(resolveCommand("compact", BOTH, HARNESS)).toEqual(text);
+    expect(heldHintOf(text)).toBeUndefined();
+  });
+
+  it("keeps Maia's /goal over the executor's", () => {
+    expect(resolveCommand("/goal ship it", BOTH, HARNESS)).toEqual({
+      args: "ship it",
+      kind: "command",
+      name: "goal",
+    });
   });
 });

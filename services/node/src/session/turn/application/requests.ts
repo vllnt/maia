@@ -233,20 +233,26 @@ const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
     }),
 );
 
-const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
-  database: TurnRequestDatabase,
-  request: Extract<TurnRequest, { readonly method: "turn.send" }>,
-  actorId: string,
-) {
-  const existing = yield* database.findCommand({
-    actorId,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest: turnSendRequestDigest(request.parameters),
-  });
-  if (existing === undefined) return;
-  return yield* decodePersistedTurnSend(request.parameters.commandId, existing);
-});
+/** The turn a `turn.send` already queued under its command ID for this input, as a retry reconciles with it; none before. */
+export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
+  function* (
+    database: TurnRequestDatabase,
+    request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+    actorId: string,
+  ) {
+    const existing = yield* database.findCommand({
+      actorId,
+      commandId: request.parameters.commandId,
+      method: request.method,
+      requestDigest: turnSendRequestDigest(request.parameters),
+    });
+    if (existing === undefined) return;
+    return yield* decodePersistedTurnSend(
+      request.parameters.commandId,
+      existing,
+    );
+  },
+);
 
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
   database: TurnRequestDatabase,

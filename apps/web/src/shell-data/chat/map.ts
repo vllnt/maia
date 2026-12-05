@@ -78,12 +78,6 @@ export const placementRefusalOf = (
   };
 };
 
-/** Whether the Node's offer ran out at `now` (ms): the Node would refuse its proof, so the page asks again instead of confirming. */
-export const hasExpired = (
-  preview: Pick<ForkPreview, "validUntil">,
-  now: number,
-): boolean => now >= Date.parse(preview.validUntil);
-
 /** The fork as the dialog shows it once the Node confirmed: the new Session and its receipt. */
 export const forkedOf = (
   result: {
