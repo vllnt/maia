@@ -68,10 +68,27 @@ const maiaHome = Config.String("MAIA_HOME").pipe(
   ),
 );
 
-/** Where one profile keeps the Nodes it paired with: `<Maia home>/clients/<profile>/nodes`. */
+/**
+ * Where one profile keeps the Nodes it paired with:
+ * `<Maia home>/clients/<profile>/nodes`, or none when the environment names neither
+ * `MAIA_HOME` nor `HOME`: that run has paired no Node.
+ */
 const directoryOf = (profile: string | undefined) =>
-  Effect.map(Effect.orDie(maiaHome), (home) =>
-    join(home, "clients", profile ?? "default", "nodes"),
+  Effect.map(
+    Effect.option(maiaHome),
+    Option.map((home) => join(home, "clients", profile ?? "default", "nodes")),
+  );
+
+const HOMELESS = invalid(
+  "Neither MAIA_HOME nor HOME is set, so this client keeps no paired Node: set one and run the command again.",
+);
+
+/** The profile's folder, which a step that writes or connects needs. */
+const folderOf = (profile: string | undefined) =>
+  Effect.flatMap(directoryOf(profile), (directory) =>
+    Option.isSome(directory)
+      ? Effect.succeed(directory.value)
+      : Effect.fail(HOMELESS),
   );
 
 const pathsOf = (directory: string, name: string) => ({
@@ -144,7 +161,9 @@ export const readPairedNode = (
   FileSystem.FileSystem
 > =>
   Effect.gen(function* () {
-    const directory = yield* directoryOf(profile);
+    const found = yield* directoryOf(profile);
+    if (Option.isNone(found)) return Option.none();
+    const directory = found.value;
     const { record } = pathsOf(directory, name);
     if (!REMOTE_NODE_NAME_PATTERN.test(name) || !(yield* exists(record)))
       return Option.none();
@@ -162,7 +181,9 @@ export const listPairedNodes = (
 > =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
-    const directory = yield* directoryOf(profile);
+    const found = yield* directoryOf(profile);
+    if (Option.isNone(found)) return [];
+    const directory = found.value;
     if (!(yield* exists(directory))) return [];
     yield* checkedFolder(directory);
     const entries = yield* files
@@ -234,7 +255,7 @@ const writeRecord = (paths: ReturnType<typeof pathsOf>, node: PairedNode) =>
 const reserveName = (input: PairedNodeAddition) =>
   Effect.gen(function* () {
     yield* requireName(input.name);
-    const directory = yield* directoryOf(input.profile);
+    const directory = yield* folderOf(input.profile);
     const paths = pathsOf(directory, input.name);
     yield* privateDirectory(directory);
     if ((yield* exists(paths.record)) || (yield* exists(paths.credential)))
@@ -304,7 +325,7 @@ export const forgetPairedNode = (
 ): Effect.Effect<ForgottenNode, MaiaClientError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
-    const directory = yield* directoryOf(profile);
+    const directory = yield* folderOf(profile);
     const paths = pathsOf(directory, name);
     const found = REMOTE_NODE_NAME_PATTERN.test(name)
       ? yield* Effect.forEach([paths.credential, paths.record], present)
@@ -381,10 +402,7 @@ export const connectPairedNode = (input: {
     if (Option.isNone(node)) return Option.none();
     if (input.coordinator)
       return yield* Effect.fail(coordinatorDenied(input.name));
-    const { credential } = pathsOf(
-      yield* directoryOf(input.profile),
-      input.name,
-    );
+    const { credential } = pathsOf(yield* folderOf(input.profile), input.name);
     const secret = (yield* readPrivateFile(credential, input.name)).trim();
     return Option.some(yield* connectAs(node.value, secret));
   });

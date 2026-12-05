@@ -14,6 +14,7 @@ import test from "node:test";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { MaiaClientError } from "@maiaos/sdk";
+import * as ConfigProvider from "effect/ConfigProvider";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -91,6 +92,40 @@ void test("an unpaired profile lists no Node and reaches none by name", async ()
       ),
     ),
   );
+});
+
+/** Runs `effect` with no environment: neither MAIA_HOME nor HOME. */
+const homeless = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError, Crypto.Crypto | FileSystem.FileSystem>,
+) =>
+  effect.pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+  );
+
+// A CLI run with neither MAIA_HOME nor HOME, as a test harness runs it, keeps
+// no paired Node: reads of every Node see none, and pairing names the cause.
+void test("with neither MAIA_HOME nor HOME, no Node is paired and pairing says why", async () => {
+  assert.deepEqual(await run(homeless(listPairedNodes("homeless"))), []);
+  assert.ok(
+    Option.isNone(await run(homeless(readPairedNode("homeless", "studio")))),
+  );
+  assert.ok(
+    Option.isNone(
+      await run(
+        homeless(
+          connectPairedNode({
+            coordinator: false,
+            name: "studio",
+            profile: "homeless",
+          }),
+        ),
+      ),
+    ),
+  );
+  const refused = await failure(homeless(addAs("homeless", "studio")));
+  assert.ok(refused instanceof MaiaClientError);
+  assert.equal(refused.code, "invalid_request");
+  assert.match(refused.message, /MAIA_HOME/u);
 });
 
 void test("a name the registry refuses, or 'local', fails before any folder or request", async () => {
