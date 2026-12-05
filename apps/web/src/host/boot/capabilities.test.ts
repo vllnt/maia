@@ -52,6 +52,7 @@ describe("the shell's capabilities at boot", () => {
           nodeService: service,
           nodeServiceInstalled: installed,
           pairing: false,
+          secretEntry: false,
         },
       });
     },

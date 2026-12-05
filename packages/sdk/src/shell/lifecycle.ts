@@ -140,7 +140,10 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * true when the shell offers its folder chooser (`folder_pick`); an older
  * shell sends no such field, which reads false. `pairing` is true when the
  * shell reaches a Node by a paired credential it keeps itself, and pairs
- * with `shell_pair` (`pairShellNode`). `channel` is the release channel of the
+ * with `shell_pair` (`pairShellNode`). `secretEntry` is true when the
+ * shell lets a person type a secret's value for its own machine's Node
+ * (`secret.set.*`) and hides the value in its confirmation (D-356); an
+ * older shell sends no such field, which reads false. `channel` is the release channel of the
  * shell's build (`stable`, `nightly` or `dev`); an older shell sends
  * none, and the page then reads it as Stable.
  */
@@ -150,6 +153,7 @@ export type ShellCapabilities = {
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
   readonly pairing: boolean;
+  readonly secretEntry: boolean;
 };
 
 /** The release channel of a shell's build; the page badges every one but Stable. */
@@ -162,11 +166,12 @@ const NONE: ShellCapabilities = {
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
+  secretEntry: false,
 };
 
 /**
- * The shell's capabilities record, version 1. `folderPicker` and `pairing`
- * are optional, absent meaning false; `channel` is optional, and absent or
+ * The shell's capabilities record, version 1. `folderPicker`, `pairing` and
+ * `secretEntry` are optional, absent meaning false; `channel` is optional, and absent or
  * a value this page does not know reads Stable, so it never costs the
  * other capabilities. Decoding drops a field it does not list, so a newer shell may add
  * one.
@@ -178,6 +183,7 @@ const capabilitiesSchema = Schema.Struct({
   nodeServiceInstalled: Schema.Boolean,
   pairing: Schema.optional(Schema.Boolean),
   schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
+  secretEntry: Schema.optional(Schema.Boolean),
 });
 
 /** A channel this page knows, else Stable. */
@@ -201,12 +207,14 @@ const capabilitiesOf = (answer: unknown): ShellCapabilities =>
       nodeService,
       nodeServiceInstalled,
       pairing,
+      secretEntry,
     }) => ({
       channel: channelOf(channel),
       folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,
       pairing: pairing === true,
+      secretEntry: secretEntry === true,
     }),
   });
 
