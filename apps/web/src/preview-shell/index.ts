@@ -38,6 +38,7 @@ export type {
   ChildSessionRef,
   ConversationMessage,
   ExecutorKind,
+  ForkPoint,
   Machine,
   NodeInboxEntry,
   Picker,

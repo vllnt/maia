@@ -44,7 +44,9 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
+  type TurnListEnd,
 } from "./queries.js";
 import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
 import { readTurn } from "./record.js";
@@ -180,6 +182,32 @@ describe("durable session turns", () => {
     ).toEqual(["Prompt for queued"]);
   });
 
+  it("keeps the executor's own ID of a turn that starts with one", () => {
+    const sent = send(database, {
+      commandId: "command_native",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      {
+        nativeTurnId: "codex-turn-1",
+        runtimeTurnId: "runtime_native",
+        turnId: sent.turn.id,
+      },
+      "2026-08-10T08:00:06.000Z",
+    );
+
+    expect(
+      database
+        .prepare(
+          "SELECT native_turn_id AS id FROM session_turns WHERE turn_id = ?",
+        )
+        .get(sent.turn.id),
+    ).toEqual({ id: "codex-turn-1" });
+  });
+
   it("bounds the listed completed turns at a turn and names the turn a fork stops at", () => {
     const turnIds: string[] = [];
     ["first", "second", "third"].forEach((commandId, index) => {
@@ -204,18 +232,29 @@ describe("durable session turns", () => {
     });
     const [first, second, third] = turnIds;
     const asOf = "2026-08-10T08:00:20.000Z";
-    const through = (throughTurnId?: string) =>
+    const listed = (end?: TurnListEnd) =>
       listCompletedTurns(database, {
         asOf,
         limit: 10,
         sessionId,
-        ...(throughTurnId === undefined ? {} : { throughTurnId }),
+        ...(end === undefined ? {} : { end }),
       }).map(({ inputText }) => inputText);
+    const through = (throughTurnId: string) => listed({ throughTurnId });
 
-    expect(through(second)).toEqual(["Prompt for first", "Prompt for second"]);
-    expect(through(third)).toHaveLength(3);
-    expect(through()).toHaveLength(3);
+    expect(through(second ?? "")).toEqual([
+      "Prompt for first",
+      "Prompt for second",
+    ]);
+    expect(through(third ?? "")).toHaveLength(3);
+    expect(listed()).toHaveLength(3);
     expect(through("turn_absent")).toEqual([]);
+    expect(listed({ beforeTurnId: second ?? "" })).toEqual([
+      "Prompt for first",
+    ]);
+    expect(listed({ beforeTurnId: first ?? "" })).toEqual([]);
+    expect(
+      readRerunTurn(database, { sessionId, turnId: second ?? "" }),
+    ).toEqual({ id: second, inputText: "Prompt for second", sentFiles: false });
     expect(readForkTurn(database, { sessionId })).toEqual({
       id: third,
       newest: true,
@@ -238,6 +277,9 @@ describe("durable session turns", () => {
     });
     expect(
       readForkTurn(database, { sessionId, turnId: queued.turn.id }),
+    ).toBeUndefined();
+    expect(
+      readRerunTurn(database, { sessionId, turnId: queued.turn.id }),
     ).toBeUndefined();
   });
 

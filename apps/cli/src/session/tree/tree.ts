@@ -89,7 +89,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session fork (<session-id> [--turn <turn-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "session fork (<session-id> [--turn <turn-id> [--rerun [--text <text>]]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.fork.preview", "session.fork.confirm"],
       "Fork a Session at a turn into a new Session after a preview.",
