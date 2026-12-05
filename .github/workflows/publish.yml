@@ -711,3 +711,142 @@ jobs:
         run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move latest
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"
+
+  desktop:
+    name: Build and smoke-test the macOS app
+    needs: [plan, release]
+    # The app carries the Node release this run published: its build installs
+    # that version from npm and the GitHub release, so it starts only once the
+    # release exists. npm has the packages by then, and no npm job waits for
+    # this one. A run that publishes nothing (a dry run, a dispatch from a
+    # branch) builds the app with the newest canary and attaches nothing.
+    if: "!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success')"
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # The disk image's SHA-256 reaches the attach job through GitHub, as the
+    # tarballs' digest reaches the publish job.
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    env:
+      DESKTOP: ${{ github.workspace }}/.artifacts/desktop
+      DMG: ${{ github.workspace }}/.artifacts/desktop/maia-nightly-macos-arm64.dmg
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The app carries this checkout's installer, built like the npm
+      # packages: with the release flags and no test hook.
+      - name: Build the Node installer the app carries
+        env:
+          MAIA_RELEASE_BUILD: "1"
+          MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
+        run: pnpm --filter @maiaos/node... build
+      # "-" signs the app ad hoc: Apple silicon refuses to open a downloaded
+      # app that has no signature at all. It is not notarized.
+      - name: Build the Nightly app
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+          MAIA_DESKTOP_NODE_RELEASE: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || 'canary' }}
+          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
+        run: pnpm --filter @maiaos/desktop build:nightly
+      # The file name is a public contract: a download page picks the newest
+      # canary release that holds this asset.
+      - name: Name the disk image for the release
+        run: |
+          set -- apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one disk image, found: $*" >&2; exit 1; }
+          mkdir -p "$DESKTOP"
+          cp "$1" "$DMG"
+      - name: Check that the app in the disk image is signed
+        run: |
+          mount="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$DMG"
+          set -- "$mount"/*.app
+          [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "Expected one app in the disk image, found: $*" >&2; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$1"
+          hdiutil detach "$mount"
+      # A browser marks what it downloads; the smoke test opens the disk image
+      # the way a visitor does, with Gatekeeper's quarantine set.
+      - name: Mark the disk image as downloaded
+        run: xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");CI;" "$DMG"
+      - name: Install, open and quit the app on this clean runner
+        run: node scripts/release/desktop-smoke.mjs --dmg "$DMG"
+      # A separate list: the release's SHA256SUMS lists the npm tarballs and
+      # maia-install.json alone, and `maia release install` refuses any other
+      # line in it.
+      - id: digest
+        name: Record the disk image's digest
+        working-directory: .artifacts/desktop
+        run: |
+          shasum -a 256 maia-nightly-macos-arm64.dmg > maia-desktop.SHA256SUMS
+          sum="$(shasum -a 256 < maia-nightly-macos-arm64.dmg)"
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - name: Upload the disk image
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          name: desktop-${{ needs.plan.outputs.version }}
+          path: |
+            .artifacts/desktop/maia-nightly-macos-arm64.dmg
+            .artifacts/desktop/maia-desktop.SHA256SUMS
+          retention-days: 14
+
+  desktop-release:
+    name: Attach the macOS app to the release
+    needs: [plan, release, desktop]
+    # The build above runs third-party code, so it holds no write access; this
+    # job writes to the release and runs nothing but gh. A failed build or
+    # smoke test attaches nothing, and the release keeps its npm files.
+    if: "!cancelled() && needs.release.result == 'success' && needs.desktop.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      DIGEST: ${{ needs.desktop.outputs.sha256 }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Download the disk image
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: desktop-${{ needs.plan.outputs.version }}
+          path: .artifacts/desktop
+      # An empty value fails the check too: a build that reported nothing
+      # proves nothing.
+      - name: Check the disk image against the digest the build reported
+        working-directory: .artifacts/desktop
+        run: |
+          printf '%s  maia-nightly-macos-arm64.dmg\n' "$DIGEST" | sha256sum --check --strict
+          sha256sum --check --strict maia-desktop.SHA256SUMS
+      # Two builds of one commit give different disk images, so a rerun keeps
+      # the one already attached. The digest goes first, so the disk image is
+      # never published without it.
+      - name: Attach the disk image and its digest
+        working-directory: .artifacts/desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if grep -qx maia-nightly-macos-arm64.dmg <<< "$assets"; then
+            echo "v$VERSION already carries maia-nightly-macos-arm64.dmg; a published file never changes."
+            exit 0
+          fi
+          gh release upload "v$VERSION" maia-desktop.SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "v$VERSION" maia-nightly-macos-arm64.dmg --repo "$GITHUB_REPOSITORY"

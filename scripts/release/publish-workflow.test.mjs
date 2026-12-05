@@ -60,6 +60,8 @@ const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(
 const LIST_CHECK =
   "printf '%s  SHA256SUMS\\n' \"$DIGESTS\" | sha256sum --check --strict";
 const FILE_CHECK = "sha256sum --check --strict SHA256SUMS";
+/** The macOS app's release file: a download page looks for this exact name. */
+const DMG_NAME = "maia-nightly-macos-arm64.dmg";
 const workflow = requireRecord(/** @type {unknown} */ (parse(source)));
 
 /** @param {string} name */
@@ -101,8 +103,14 @@ void test("publishes canary only, never a nightly, stable or next release, and n
   );
   assert.deepEqual(Object.keys(inputs), ["dry-run"]);
   assert.equal(requireRecord(workflow.env).RELEASE_CHANNEL, "canary");
+  // The macOS app is the one thing named Nightly: its own app, beside a
+  // later Stable one, attached to the canary release.
   assert.doesNotMatch(
-    source.replaceAll(/^\s*#.*$/gmu, ""),
+    source
+      .replaceAll(/^\s*#.*$/gmu, "")
+      .replaceAll(DMG_NAME, "")
+      .replaceAll("build:nightly", "")
+      .replaceAll("Build the Nightly app", ""),
     /nightly|NIGHTLY|promote/iu,
   );
   assert.doesNotMatch(source, /--tag[\s=]+latest|dist-tag add[^\n]*latest/u);
@@ -157,6 +165,8 @@ const JOB_ORDER = [
   "verify",
   "release",
   "latest",
+  "desktop",
+  "desktop-release",
 ];
 
 void test("builds once, tests the tarballs, then publishes those bytes", () => {
@@ -620,7 +630,7 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
       ["needs.plan.outputs.release"]: "true",
       ["vars.MAIA_MOVE_LATEST"]: "true",
     };
-    ["publish", "release", "latest"].forEach((name) => {
+    ["publish", "release", "latest", "desktop-release"].forEach((name) => {
       assert.equal(
         holds(workflowJob(name).if, afterEverything),
         runs,
@@ -681,7 +691,10 @@ void test("runs every job on a GitHub-hosted runner", () => {
     Object.keys(requireRecord(workflow.jobs))
       .filter((name) => workflowJob(name)["runs-on"] !== hosted)
       .map((name) => [name, workflowJob(name)["runs-on"]]),
-    [["darwin-host", "macos-latest"]],
+    [
+      ["darwin-host", "macos-latest"],
+      ["desktop", "macos-latest"],
+    ],
   );
 });
 
@@ -1043,6 +1056,7 @@ void test("checks out the planned commit in every job that runs code", () => {
     "publish",
     "verify",
     "latest",
+    "desktop",
   ].forEach((name) => {
     const checkout = requireRecord(stepUsing(name, "checkout").with);
     assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
@@ -1905,4 +1919,117 @@ void test("a byte difference between the two bundles fails the docs bundle step"
     `${result.stdout}${result.stderr}`,
     /docs-bundle\.tar[^\n]* differ/u,
   );
+});
+
+void test("builds the Nightly macOS app on a hosted macOS runner once the release exists, signed ad hoc, and smoke-tests it as a download", () => {
+  const job = workflowJob("desktop");
+  assert.equal(job["runs-on"], "macos-latest");
+  assert.deepEqual(job.needs, ["plan", "release"]);
+  assert.equal(
+    job.if,
+    "!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success')",
+  );
+  assert.equal(job.permissions, undefined);
+  assert.equal(
+    requireRecord(job.env).DMG,
+    `\${{ github.workspace }}/.artifacts/desktop/${DMG_NAME}`,
+  );
+  assert.ok(
+    stepsOf("desktop").every((step) => step["continue-on-error"] === undefined),
+  );
+});
+
+void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests the disk image before it records its digest", () => {
+  const build = stepRunning(
+    "desktop",
+    /^pnpm --filter @maiaos\/desktop build:nightly$/u,
+  );
+  assert.deepEqual(build.env, {
+    ["APPLE_SIGNING_IDENTITY"]: "-",
+    ["MAIA_DESKTOP_NODE_RELEASE"]:
+      "${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || 'canary' }}",
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+  const order = [
+    /pnpm --filter @maiaos\/node\.\.\. build/u,
+    /build:nightly/u,
+    /codesign --verify --deep --strict/u,
+    /xattr -w com\.apple\.quarantine/u,
+    /desktop-smoke\.mjs --dmg "\$DMG"/u,
+    /shasum -a 256/u,
+  ].map((pattern) => stepIndex("desktop", pattern));
+  assert.deepEqual(
+    order,
+    order.toSorted((left, right) => left - right),
+  );
+  const upload = requireRecord(stepUsing("desktop", "upload-artifact").with);
+  assert.equal(upload["if-no-files-found"], "error");
+  assert.equal(
+    upload.path,
+    `.artifacts/desktop/${DMG_NAME}\n.artifacts/desktop/maia-desktop.SHA256SUMS\n`,
+  );
+});
+
+void test("attaches the disk image under its contract name, after checking it, with write access and no third-party code", () => {
+  const job = workflowJob("desktop-release");
+  assert.equal(job["runs-on"], hosted);
+  assert.deepEqual(job.needs, ["plan", "release", "desktop"]);
+  assert.deepEqual(job.permissions, { contents: "write" });
+  assert.deepEqual(actionsOf(stepsOf("desktop-release")), [
+    "actions/download-artifact",
+  ]);
+  assert.doesNotMatch(JSON.stringify(stepsOf("desktop-release")), INSTALLS);
+  assert.equal(
+    requireRecord(job.env).DIGEST,
+    "${{ needs.desktop.outputs.sha256 }}",
+  );
+});
+
+void test("attaches the disk image once, after its digest, and never replaces it", () => {
+  const commands = commandsOf("desktop-release");
+  assert.deepEqual(commands.length, 2);
+  assert.match(
+    String(commands[0]),
+    new RegExp(
+      `^printf '%s  ${DMG_NAME}\\\\n' "\\$DIGEST" \\| sha256sum --check --strict$`,
+      "mu",
+    ),
+  );
+  const attach = String(commands[1]);
+  assert.match(
+    attach,
+    new RegExp(`gh release upload "v\\$VERSION" ${DMG_NAME} --repo`, "u"),
+  );
+  // Never --clobber the disk image: a published file never changes.
+  assert.doesNotMatch(attach, new RegExp(`${DMG_NAME}[^\\n]*--clobber`, "u"));
+  assert.ok(
+    attach.indexOf("maia-desktop.SHA256SUMS") < attach.lastIndexOf(DMG_NAME),
+  );
+});
+
+void test("keeps the macOS app out of the npm path: no npm job waits for it, and it leaves the release's SHA256SUMS alone", () => {
+  ["publish", "verify", "release", "latest"].forEach((name) => {
+    const needs = new Set([workflowJob(name).needs].flat());
+    assert.ok(!needs.has("desktop"), name);
+    assert.ok(!needs.has("desktop-release"), name);
+  });
+  // `maia release install` refuses a SHA256SUMS line it does not know.
+  ["desktop", "desktop-release"].forEach((name) => {
+    assert.doesNotMatch(
+      commandsOf(name).join("\n"),
+      /(?<![\w.-])SHA256SUMS/u,
+      name,
+    );
+  });
+  // A failed release, macOS build or smoke test attaches nothing.
+  ["release", "desktop"].forEach((job) => {
+    assert.equal(
+      holds(workflowJob("desktop-release").if, {
+        ...releasable,
+        [`needs.${job}.result`]: "failure",
+      }),
+      false,
+      job,
+    );
+  });
 });

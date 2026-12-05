@@ -407,6 +407,26 @@ stays the list of the npm tarballs, so the jobs that download only those still
 check it with `--strict`. The release job attaches the web files under the
 same rule as the others: a published asset is never replaced.
 
+The Desktop app is a source candidate file of the release: no canary carries
+it yet. Once the release exists, the `desktop` job builds Maia Nightly on
+GitHub's hosted Apple silicon runner with
+`pnpm --filter @maiaos/desktop build:nightly`. The app carries this release's
+Node, and it is signed ad hoc (`APPLE_SIGNING_IDENTITY=-`), not notarized:
+Apple silicon refuses to open a downloaded app that has no signature at all.
+The job checks the signature, marks the disk image as downloaded with the
+quarantine attribute a browser sets, and runs
+`scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
+smoke test installs the app, opens it, waits for its Node and its window, and
+quits it. The `desktop-release` job then attaches
+`maia-nightly-macos-arm64.dmg` and `maia-desktop.SHA256SUMS`, its own digest
+list, since `maia release install` refuses any other line in `SHA256SUMS`.
+The file name is a public contract: a download page takes the newest canary
+release that holds it. No npm job waits for the app, so a failed build or
+smoke test attaches nothing and the release keeps its npm files. Two builds
+of one commit give different disk images, so a rerun keeps the one already
+attached. A dry run or a dispatch from a branch builds and smoke-tests the
+app with the newest canary's Node and attaches nothing.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
