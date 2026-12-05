@@ -511,12 +511,31 @@ export const genericityStep = (root, base, environment) =>
   });
 
 /**
+ * The line that keeps a change set's local loop time in its squash commit
+ * (DX-3.1): the fast gate's seconds from the stamp of the pushed tree, which
+ * `dx.mjs collect --loop-times` reads at a phase exit. None without them.
+ * @param {Stamp | undefined} stamp
+ */
+const loopTimeNotes = (stamp) =>
+  stamp?.seconds === undefined
+    ? []
+    : [
+        `add this line to the last paragraph of the pull request description, so the squash commit records this change set's local loop time: Loop-Time: ${stamp.seconds} s`,
+      ];
+
+/**
  * A note with the last paragraph the pull request description needs when the
  * commits since `base` carry an acceptance trailer, read with the parser the
- * CI check uses. It never fails a push: CI is that check.
- * @param {string} root @param {string} base
+ * CI check uses, and the change set's Loop-Time line when `pnpm
+ * check:changed` timed the pushed tree. It never fails a push: CI is that
+ * check.
+ * @param {string} root @param {string} base @param {Stamp | undefined} [stamp]
  */
-export const trailersStep = (root, base) =>
+export const trailersStep = (
+  root,
+  base,
+  stamp = coveringStamp({ base, root, sha: "HEAD" }),
+) =>
   timeStep("Description trailers", () => {
     /** @type {string} */
     let paragraph;
@@ -525,18 +544,20 @@ export const trailersStep = (root, base) =>
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return Promise.resolve({
-        notes: [`not checked: ${reason.trim()}`],
+        notes: [`not checked: ${reason.trim()}`, ...loopTimeNotes(stamp)],
         problems: [],
       });
     }
     return Promise.resolve({
-      notes:
-        paragraph === ""
+      notes: [
+        ...(paragraph === ""
           ? []
           : [
               `end the pull request description with this paragraph (node scripts/quality/description-trailers.mjs --print --base ${base} prints it):`,
               ...paragraph.split("\n"),
-            ],
+            ]),
+        ...loopTimeNotes(stamp),
+      ],
       problems: [],
     });
   });

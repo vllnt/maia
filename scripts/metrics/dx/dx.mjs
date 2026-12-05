@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../../dev/environment.mjs";
+import { trailerValues } from "../../lib/commit-message.mjs";
 
 import { gateReport } from "./gate.mjs";
 import {
@@ -20,7 +21,7 @@ import {
 import { needsGraph, targetReport } from "./target.mjs";
 
 const usage = `Usage:
-  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]
+  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text> | --loop-times <git log file|->] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
   node scripts/metrics/dx/dx.mjs check --folder <folder of canary reports>
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
@@ -32,6 +33,7 @@ const collectOptions = /** @type {const} */ ({
   date: { type: "string" },
   ["gate-seconds"]: { multiple: true, type: "string" },
   label: { type: "string" },
+  ["loop-times"]: { type: "string" },
   ["phase-exit"]: { type: "boolean" },
   runs: { type: "string" },
   sha: { type: "string" },
@@ -167,6 +169,56 @@ const gate = (argv) => {
   throw new Error(`${output}\n\nGate failed:\n- ${failures.join("\n- ")}`);
 };
 
+/**
+ * The seconds of the change sets' `Loop-Time` lines (DX-3.1) in `git log -z
+ * --format=%B <last phase exit>..<sha>` output at `path` (`-` for standard
+ * input), the lines the pre-push hook names from each gate's stamp. A line
+ * that is not whole seconds, as `Loop-Time: 181 s`, fails naming it.
+ * @param {string} path
+ */
+const loopTimes = (path) => {
+  /** @type {string} */
+  let log;
+  try {
+    log = readFileSync(path === "-" ? 0 : path, "utf8");
+  } catch (error) {
+    throw new Error(`Cannot read ${path}: ${String(error)}`, { cause: error });
+  }
+  return trailerValues(log, "Loop-Time").map((value) => {
+    const seconds = /^([1-9]\d*) s$/u.exec(value.trim())?.[1];
+    if (seconds === undefined) {
+      throw new Error(
+        `Loop-Time: ${value} is not whole seconds; write it as the pre-push hook names it, such as "Loop-Time: 181 s".`,
+      );
+    }
+    return Number(seconds);
+  });
+};
+
+/**
+ * The local loop times of a report: typed seconds with their change set, or
+ * the recorded `Loop-Time` lines of a commit range, not both; `--change-set`
+ * names the range.
+ * @param {Readonly<{ ["change-set"]?: string; ["gate-seconds"]?: ReadonlyArray<string>; ["loop-times"]?: string }>} values
+ */
+const loopOf = (values) => {
+  const recorded = values["loop-times"];
+  if (recorded === undefined) {
+    return {
+      changeSet: values["change-set"],
+      gateSeconds: (values["gate-seconds"] ?? []).map((text) => decimal(text)),
+    };
+  }
+  if (values["gate-seconds"] !== undefined) {
+    throw new Error(`Give --gate-seconds or --loop-times, not both.\n${usage}`);
+  }
+  const gateSeconds = loopTimes(recorded);
+  return {
+    changeSet: `${values["change-set"] ?? recorded}: the Loop-Time lines of ${String(gateSeconds.length)} change sets`,
+    gateSeconds,
+  };
+};
+
 /** @param {ReadonlyArray<string>} argv */
 const collect = (argv) => {
   const { values } = parseArgs({ args: [...argv], options: collectOptions });
@@ -174,9 +226,8 @@ const collect = (argv) => {
     ...(values["canary-timing"] === undefined
       ? {}
       : { canaryTiming: readJson(values["canary-timing"]) }),
-    changeSet: values["change-set"],
+    ...loopOf(values),
     date: values.date ?? new Date().toISOString().slice(0, 10),
-    gateSeconds: (values["gate-seconds"] ?? []).map((text) => decimal(text)),
     label: required(values.label, "--label"),
     phaseExit: values["phase-exit"] === true,
     runs: readJson(required(values.runs, "--runs")),
