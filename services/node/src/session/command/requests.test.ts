@@ -6,6 +6,7 @@ import type { TurnSendParameters, TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { CODEX_COMMANDS } from "../../harness/codex/index.js";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -59,6 +60,7 @@ const executors = Effect.runSync(
       },
     },
     testRegistration("test-plain", runtime),
+    { ...testRegistration("codex-cli", runtime), commands: CODEX_COMMANDS },
     {
       ...testRegistration("claude-code", runtime),
       commands: {
@@ -240,7 +242,39 @@ describe("session commands", () => {
     expect([...node.sent, ...older.sent]).toEqual([]);
   });
 
-  it("refuses a command that changes what Maia owns, naming the operation to use", async () => {
+  it("refuses /compact with text on Codex, where it runs alone, and creates no turn", async () => {
+    const node = makeNode({ kind: "codex-cli", version: "0.170.0" });
+
+    const failures = await Promise.all(
+      (["session.command.preview", "session.command.send"] as const).map(
+        (method) =>
+          fail(
+            executeSessionCommandRequest(node.services, {
+              method,
+              parameters: bound("compact", "keep the tests"),
+            }),
+          ),
+      ),
+    );
+
+    expect(failures.map(({ code, message }) => [code, message])).toEqual(
+      Array.from({ length: 2 }, () => [
+        "session_command_refused",
+        "/compact takes no instructions on the codex-cli executor: send /compact alone.",
+      ]),
+    );
+    expect(node.sent).toEqual([]);
+    await expect(
+      run(
+        executeSessionCommandRequest(node.services, {
+          method: "session.command.preview",
+          parameters: bound("compact"),
+        }),
+      ),
+    ).resolves.toMatchObject({ class: "mutating", command: "compact" });
+  });
+
+  it("refuses a command that changes what Maia owns, naming no operation", async () => {
     const node = makeNode();
 
     const failures = await Promise.all(
@@ -257,8 +291,7 @@ describe("session commands", () => {
     expect(failures).toMatchObject([
       {
         code: "session_command_refused",
-        message:
-          "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+        message: "/login is refused: it changes login, which Maia owns.",
       },
       {
         code: "session_command_refused",
@@ -397,15 +430,15 @@ describe("session commands", () => {
     expect(failures.map(({ code, message }) => [code, message])).toEqual([
       [
         "session_command_refused",
-        "/compact is a native command of the test-commands executor: send it with session.command.send, not as a turn.",
+        "/compact is a command of the test-commands executor: run it as a Session command, not as a message.",
       ],
       [
         "session_command_refused",
-        "/compact is a native command of the test-commands executor: send it with session.command.send, not as a turn.",
+        "/compact is a command of the test-commands executor: run it as a Session command, not as a message.",
       ],
       [
         "session_command_refused",
-        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+        "/login is refused: it changes login, which Maia owns.",
       ],
       [
         "session_command_refused",

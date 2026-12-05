@@ -65,6 +65,7 @@
     "node.status": [
       "connection/connection.ts",
       "connection/recheck.ts",
+      "host/channel.ts",
       "node-status/node-status.ts",
       "shell-data/machines/reads.ts",
       "shell-data/settings.ts"

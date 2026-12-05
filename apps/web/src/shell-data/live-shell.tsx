@@ -30,6 +30,7 @@ import {
   HostProvider,
   type LiveSource as ScreenSource,
   useBootScreen,
+  useChannel,
   useCommand,
   useFollowed,
   useHost,
@@ -43,6 +44,7 @@ import {
   type AttachmentPort,
   pathOf,
   type QueuePort,
+  type ReleaseChannel,
   type Route,
   routeOfSegments,
   type ShellBoot,
@@ -830,6 +832,19 @@ const LiveBoot = ({
   return null;
 };
 
+/** Hands the shell the release channel the bar badges. */
+const LiveChannel = ({
+  onChannel,
+}: {
+  readonly onChannel: (channel: ReleaseChannel) => void;
+}) => {
+  const channel = useChannel();
+  useEffect(() => {
+    onChannel(channel);
+  }, [channel, onChannel]);
+  return null;
+};
+
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
   signIn: ReturnType<typeof useSignInState>,
@@ -974,6 +989,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
+  const [channel, setChannel] = useState<ReleaseChannel>("stable");
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
@@ -982,11 +998,13 @@ export const LiveShellProvider = ({
         <LiveReconnecting onReconnecting={setReconnecting} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
+        <LiveChannel onChannel={setChannel} />
         <LiveNodes onNodes={setNodes} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}
+        channel={channel}
         {...(parts.source === undefined
           ? {}
           : { source: withReconnecting(reconnecting, parts.source) })}

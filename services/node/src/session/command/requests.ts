@@ -169,7 +169,7 @@ type Runnable = {
 /** The runnable command a request names; one the executor does not declare, or refuses, fails naming it. */
 const runnable = Effect.fn("SessionCommand.runnable")(function* (
   services: SessionCommandServices,
-  { command, sessionId }: Bound,
+  { arguments: arguments_, command, sessionId }: Bound,
 ): Effect.fn.Return<Runnable, NodeRuntimeError> {
   const { listed: declared, repository } = yield* declaredFor(
     services,
@@ -182,6 +182,14 @@ const runnable = Effect.fn("SessionCommand.runnable")(function* (
     );
   if (found.class === "refused")
     return yield* refused(refusedCommandMessage(found));
+  if (
+    "takesArguments" in found &&
+    found.takesArguments === false &&
+    arguments_ !== undefined
+  )
+    return yield* refused(
+      `/${command} takes no instructions on the ${declared.executor} executor: send /${command} alone.`,
+    );
   return {
     class: found.class,
     executor: declared.executor,

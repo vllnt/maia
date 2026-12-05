@@ -34,6 +34,7 @@ export const hostKindOf = (window: object): HostKind =>
 
 /** Every capability absent: a browser, and a shell that refused the read. */
 export const NO_CAPABILITIES: ShellCapabilities = {
+  channel: "stable",
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
