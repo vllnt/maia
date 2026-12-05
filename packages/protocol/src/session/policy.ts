@@ -196,6 +196,13 @@ export const sessionGrantWithin = (
 export const SESSION_SPAWN_WIDER_ERROR_CODE = "session_spawn_wider" as const;
 
 /**
+ * A Session messages the Sessions of its own Project alone: a recipient in
+ * another Project refuses the message.
+ */
+export const SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE =
+  "session_message_cross_project" as const;
+
+/**
  * Whether a goal budget a parent sets on its child stays inside the turns the
  * parent has left (D-363). A parent without a budget bounds none. Under a
  * parent with one, a child without a budget is wider than any finite one, and

@@ -888,6 +888,24 @@ void test("an option the person names reaches the planner over the default", asy
   );
 });
 
+void test("a lone --base with --text reaches the planner, which gives the worktree to the default; without --text it needs a harness", async () => {
+  const lone = await createInRepository([
+    "--base",
+    "HEAD",
+    "--text",
+    "Add a test for the parser.",
+  ]);
+  assert.match(lone.stderr, /Stop here/u);
+  assert.deepEqual(
+    lone.inputs.map((input) => [input.defaults, input.session]),
+    [[true, { worktree: { baseRef: "HEAD" } }]],
+  );
+  const bare = await createInRepository(["--base", "HEAD"]);
+  assert.equal(bare.code, 64);
+  assert.match(bare.stderr, /Option '--base' needs '--agent'/u);
+  assert.deepEqual(bare.inputs, []);
+});
+
 void test("--agent with --model or --effort is refused and sends nothing: the Node's default does not apply to a named Agent", async () => {
   const refused = await Promise.all(
     [

@@ -1,3 +1,5 @@
+import { WITHDRAWN_TURN } from "../../activity/index.js";
+
 /**
  * The durable halves of a Session's attention value as SQL predicates over
  * one Session ID column; every `?` binds the current time.
@@ -28,7 +30,9 @@ export const pendingApprovalSql = (sessionId: string): string =>
  * A running Session whose latest turn failed or ended with an unknown outcome
  * and was not stopped since: its runtime is up, but its last request did not
  * finish. A stop ends its running turn as unknown, and a person who stopped
- * the Session already knows, so a resumed Session raises nothing for it.
+ * the Session already knows, so a resumed Session raises nothing for it. A
+ * turn withdrawn from the queue never ran, so the latest turn is the newest
+ * one that was not withdrawn.
  */
 export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
     SELECT 1 FROM sessions running
@@ -37,7 +41,7 @@ export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
       AND t.state IN ('failed', 'outcome-unknown')
       AND t.sequence = (
         SELECT MAX(latest.sequence) FROM session_turns latest
-        WHERE latest.session_id = ${sessionId}
+        WHERE latest.session_id = ${sessionId} AND NOT ${WITHDRAWN_TURN}
       )
       AND COALESCE(running.stop_revision, 0) <= t.session_revision
   )`;

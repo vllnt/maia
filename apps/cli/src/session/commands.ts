@@ -202,9 +202,10 @@ const readSessionCreateOptions = (
 
 /**
  * A gateway connection takes `--harness`; otherwise one selection. With
- * `defaulted`, the Node's default may supply the account a lone `--model` or
- * `--effort` applies to (UXF-8-r1) when the create names no harness,
- * account, Agent or definition; with one named, the SDK applies no default.
+ * `defaulted`, the Node's default may supply the account a lone `--model`,
+ * `--effort` or `--base` applies to (UXF-8-r1) when the create names no
+ * harness, account, Agent or definition; with one named, the SDK applies no
+ * default.
  */
 const requireOneSelection = (
   input: CreateSessionInput,
@@ -225,6 +226,23 @@ const requireOneSelection = (
     input.executor === undefined;
   requireModelSelection(input, fromDefault);
   requireSupportedEffort(input, fromDefault);
+  requireBaseSelection(input, fromDefault);
+};
+
+/** A worktree is for a Codex or Claude Code worker: a named one, an Agent's or the default's. */
+const requireBaseSelection = (
+  { agentId, baseRef, connectionId, executor }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
+  if (baseRef === undefined || defaulted) return;
+  if (
+    agentId === undefined &&
+    connectionId === undefined &&
+    executor === undefined
+  )
+    throw new CliArgumentError(
+      "Option '--base' needs '--agent', '--connection' or '--harness'.",
+    );
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
@@ -336,7 +354,7 @@ const readSessionSelection = (
     ...readWakeOnChildSettle(flags),
     workspaceId,
   };
-  return { ...selection, ...readWorktreeOptions(options, selection) };
+  return { ...selection, ...readWorktreeOptions(options) };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */
@@ -397,9 +415,8 @@ const readHostAuthority = ({
 /** `--base` and `--branch`: the worktree of a coding Session. */
 const readWorktreeOptions = (
   options: ReadonlyMap<string, string>,
-  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
 ): Pick<CreateSessionInput, "baseRef" | "branch"> => {
-  const baseRef = readBaseRef(options.get("--base"), selection);
+  const baseRef = readBaseRef(options.get("--base"));
   const branch = readBranch(options.get("--branch"), baseRef);
   return {
     ...(baseRef === undefined ? {} : { baseRef }),
@@ -411,19 +428,8 @@ const readWorktreeOptions = (
  * `--base` makes a coding Session: its own worktree from that branch, tag or
  * commit; a Codex or Claude Code worker gets one, a Maia agent does not.
  */
-const readBaseRef = (
-  value: string | undefined,
-  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
-): string | undefined => {
+const readBaseRef = (value: string | undefined): string | undefined => {
   if (value === undefined) return;
-  if (
-    selection.agentId === undefined &&
-    selection.connectionId === undefined &&
-    selection.executor === undefined
-  )
-    throw new CliArgumentError(
-      "Option '--base' needs '--agent', '--connection' or '--harness'.",
-    );
   if (sessionBaseRefSchema.safeParse(value).success) return value;
   throw new CliArgumentError(
     "Option '--base' must name a branch, tag or commit without ranges, revision suffixes or a leading dash.",

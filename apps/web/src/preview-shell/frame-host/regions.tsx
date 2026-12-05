@@ -35,6 +35,7 @@ import {
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
 import { useNavigate } from "../navigation";
 import { ProjectGithub } from "../project-github";
+import { ProjectPage } from "../project-page";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import { LiveChangesPane, LivePullRequestPane, useReviewBook } from "../review";
@@ -259,6 +260,7 @@ export const FrameDock = ({
                 workspaceId={workspaceId}
               />
             ),
+            page: <ProjectPage projectId={projectId} />,
             settings: (
               <ProjectSettings
                 projectId={projectId}

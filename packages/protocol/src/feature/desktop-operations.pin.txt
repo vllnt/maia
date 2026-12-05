@@ -37,6 +37,9 @@ harness.install.preview
 harness.installed.list
 harness.update.confirm
 harness.update.preview
+inbox.list
+inbox.settle
+inbox.snooze
 interaction.cancel
 interaction.list
 interaction.respond
@@ -74,6 +77,8 @@ project.knowledge.list
 project.knowledge.remove.confirm
 project.knowledge.remove.preview
 project.list
+project.page.history
+project.page.show
 project.register
 project.show
 receipt.get
@@ -94,6 +99,8 @@ run.list
 run.show
 run.task.list
 run.task.show
+secret.set.confirm
+secret.set.preview
 session.adopt.confirm
 session.adopt.preview
 session.archive
