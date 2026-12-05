@@ -150,7 +150,8 @@ expose a Node outside `127.0.0.1` except through that reach.
   under Maia's read-only permission profile, Claude Code with Read, Grep and
   Glob. A coding worker also edits files and runs commands: Codex under
   Maia's write profile, which adds write grants for the worktree and its own
-  cache; Claude Code with Edit, Write, NotebookEdit and Bash. Claude's Bash
+  cache, also its commands' `TMPDIR`; both Codex profiles deny the shared
+  `/tmp`; Claude Code with Edit, Write, NotebookEdit and Bash. Claude's Bash
   runs only inside Claude's sandbox (unsandboxed commands refused, home and
   Node private root unreadable); a guard checks the paths of Claude's file
   tools, and a path outside the worktree needs a person's yes (Git metadata

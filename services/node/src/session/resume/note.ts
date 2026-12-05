@@ -69,6 +69,7 @@ const waitingLines = (
           "- and more actions waiting for an answer in that turn",
         ),
         "If you still need one of them, request the same action again, unchanged. Maia connects your request to the one that is already open, so the person is not asked twice. Any change makes it a new request.",
+        "A question you do not ask again still reaches you: when it is answered, Maia sends you the answer as a message.",
       ];
 
 const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
