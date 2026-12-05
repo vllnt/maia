@@ -5,6 +5,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { acceptingDescription } from "../../lib/github-api.mjs";
 import { defaultSuites, parseSuites } from "../catalog/index.mjs";
 import {
   buildCheckout,
@@ -48,7 +49,8 @@ import {
  *   snapshot, as CI does; timing trends and never gets a verdict.
  *
  * It prints a table, writes the comparison next to the snapshots, and exits
- * 1 when a metric fails its policy without a `Metrics-Accepted` trailer.
+ * 1 when a metric fails its policy without a `Metrics-Accepted` trailer. In a
+ * pull request's CI run, the last paragraph of its description counts too.
  */
 
 /** @typedef {import("../catalog/index.mjs").Suite} Suite */
@@ -80,6 +82,7 @@ export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <fi
   --metrics <keys>   limit the report and the verdict to these metrics, comma separated: an ID, or an ID with [subject]
   --require <keys>   fail unless each of these metrics has a verdict; the report keeps every metric
   --accepted-since   count Metrics-Accepted trailers from the commits after <ref> alone (CI: the change's own commits); fails in a shallow checkout
+                     In a pull request's CI run, the last paragraph of its description counts too.
   --build            build this checkout first (--base builds both sides)
   --keep-worktree    keep the base worktree for inspection`;
 
@@ -174,7 +177,7 @@ export const reportComparison = (comparison, { environment, root }) => {
   const failing = failingRows(comparison.rows);
   if (failing.length === 0) return 0;
   console.error(
-    `\n${String(failing.length)} metric(s) failed: ${failing.map(({ key }) => key).join(", ")}. Fix them, or accept each with a "Metrics-Accepted: <metric> <reason>" commit trailer (docs/contributing/benchmarks.mdx).`,
+    `\n${String(failing.length)} metric(s) failed: ${failing.map(({ key }) => key).join(", ")}. Fix them, or accept each with a "Metrics-Accepted: <metric> <reason>" commit trailer or line in the last paragraph of the pull request description (docs/contributing/benchmarks.mdx).`,
   );
   return 1;
 };
@@ -198,16 +201,28 @@ export const assertSnapshotMatchesName = (path, snapshot) => {
   }
 };
 
+/** @typedef {Readonly<{ acceptedSince?: string; description: string }>} Acceptance */
+
 /**
- * @param {Readonly<{ acceptedSince?: string; build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
+ * The acceptances of a comparison with `base`, or of the commits after
+ * `acceptedSince` alone, plus the last paragraph of the description.
+ * @param {string} base @param {Acceptance} acceptance
+ */
+const acceptancesFor = (base, { acceptedSince, description }) =>
+  acceptedSince === undefined
+    ? readAcceptances(repositoryRoot, base, description)
+    : readOwnAcceptances(repositoryRoot, acceptedSince, description);
+
+/**
+ * @param {Acceptance & Readonly<{ build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
 const compareWithSnapshot = ({
-  acceptedSince,
   build,
   runs,
   snapshot,
   suites,
+  ...acceptance
 }) => {
   const base = readSnapshot(snapshot);
   assertSnapshotMatchesName(snapshot, base);
@@ -216,20 +231,17 @@ const compareWithSnapshot = ({
     ...(runs === undefined ? {} : { runs }),
     suites: suites ?? base.suites,
   });
-  const acceptances =
-    acceptedSince === undefined
-      ? readAcceptances(repositoryRoot, base.source.revision)
-      : readOwnAcceptances(repositoryRoot, acceptedSince);
+  const acceptances = acceptancesFor(base.source.revision, acceptance);
   const rows = compareSnapshots({ acceptances, base, head, mode: "stored" });
   return { base, head, mode: "stored", rows };
 };
 
 /**
  * Measures the prepared base worktree and this checkout, interleaved.
- * @param {Readonly<{ acceptedSince?: string; baseCommit: string; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
+ * @param {Acceptance & Readonly<{ baseCommit: string; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
  * @returns {Comparison}
  */
-const measureBoth = ({ acceptedSince, baseCommit, runs, suites, worktree }) => {
+const measureBoth = ({ baseCommit, runs, suites, worktree, ...acceptance }) => {
   // One home per side, so neither tree reads state the other wrote.
   const pair = withThrowawayHome((baseHome) =>
     withThrowawayHome((headHome) =>
@@ -247,17 +259,14 @@ const measureBoth = ({ acceptedSince, baseCommit, runs, suites, worktree }) => {
   ];
   recordSnapshot(repositoryRoot, base);
   recordSnapshot(repositoryRoot, head);
-  const acceptances =
-    acceptedSince === undefined
-      ? readAcceptances(repositoryRoot, baseCommit)
-      : readOwnAcceptances(repositoryRoot, acceptedSince);
+  const acceptances = acceptancesFor(baseCommit, acceptance);
   const mode = "same-machine";
   const rows = compareSnapshots({ acceptances, base, head, mode });
   return { base, head, mode, rows };
 };
 
 /**
- * @param {Readonly<{ acceptedSince?: string; base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
+ * @param {Acceptance & Readonly<{ base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
 const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
@@ -304,27 +313,41 @@ const parseOptions = (arguments_) =>
  * @typedef {Readonly<{ ["accepted-since"]?: string; base?: string; build?: boolean; ["keep-worktree"]?: boolean; metrics?: string; require?: string; runs?: string; snapshot?: string; suite?: string }>} Options
  */
 
-/** @param {Options} values @returns {Comparison} */
-const compare = (values) => {
+/**
+ * @param {Options} values @param {string} description
+ * @returns {Acceptance}
+ */
+const acceptanceOf = (values, description) => {
+  const acceptedSince = values["accepted-since"];
+  return acceptedSince === undefined
+    ? { description }
+    : { acceptedSince, description };
+};
+
+/**
+ * @param {Options} values
+ * @param {string} description the pull request description, or empty
+ * @returns {Comparison}
+ */
+const compare = (values, description) => {
   if (values.base !== undefined && values.snapshot !== undefined) {
     throw new Error("Pass --base or --snapshot, not both.");
   }
   const runs = parseRuns(values.runs);
   const suites =
     values.suite === undefined ? undefined : parseSuites(values.suite);
-  const acceptedSince = values["accepted-since"];
-  const since = acceptedSince === undefined ? {} : { acceptedSince };
+  const acceptance = acceptanceOf(values, description);
   const comparison =
     values.snapshot === undefined
       ? compareWithBase({
-          ...since,
+          ...acceptance,
           ...(values.base === undefined ? {} : { base: values.base }),
           keepWorktree: values["keep-worktree"] === true,
           ...runs,
           suites: suites ?? defaultSuites,
         })
       : compareWithSnapshot({
-          ...since,
+          ...acceptance,
           build: values.build === true,
           ...runs,
           snapshot: values.snapshot,
@@ -338,10 +361,11 @@ const compare = (values) => {
 /**
  * Stores the report first, so a run that `--require` refuses still shows its
  * rows.
- * @param {Options} values @returns {number} the exit code
+ * @param {Options} values @param {string} description
+ * @returns {number} the exit code
  */
-const reportAndRequire = (values) => {
-  const comparison = compare(values);
+const reportAndRequire = (values, description) => {
+  const comparison = compare(values, description);
   const exitCode = reportComparison(comparison, {
     environment: process.env,
     root: repositoryRoot,
@@ -357,7 +381,8 @@ if (isDirectRun(import.meta.url)) {
     const values = parseOptions(process.argv.slice(2));
     if (values.help === true) console.info(usage);
     else {
-      process.exitCode = reportAndRequire(values);
+      const description = await acceptingDescription(process.env);
+      process.exitCode = reportAndRequire(values, description);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -3,6 +3,7 @@ import type { SessionHistoryReadParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { forkHandoff } from "../../session/handoff/index.js";
 import type { CodexConfigRoot, CodexThreadItem } from "../sources/index.js";
 import type { SessionAccount, SessionTurnKey } from "../storage/index.js";
 
@@ -174,6 +175,75 @@ describe("the Maia turn of a history message", () => {
         ),
       ).toEqual([undefined]);
     }),
+  );
+});
+
+/** A fork's first turn, and the same text pasted into a later message. */
+const handedOff = forkHandoff(
+  "session_source",
+  [{ inputText: "ask one", responseText: "one" }],
+  "ask two",
+);
+
+const handoffsOf = (node: ReturnType<typeof services>) =>
+  readSessionHistory(node, { limit: 10, target: session }).pipe(
+    Effect.map(({ messages }) =>
+      messages.map(({ handoffFrom, text }) => [handoffFrom, text]),
+    ),
+  );
+
+const userItem = (said: string, turnId: string): CodexThreadItem => ({
+  item: { content: [{ text: said, type: "text" }], type: "userMessage" },
+  turnId,
+});
+
+/** The Session's turns: its first message carries a handoff from `session_source`. */
+const keys = (first: string, second: string): readonly SessionTurnKey[] => [
+  { handoffFrom: "session_source", nativeTurnId: first, turnId: "turn_1" },
+  { nativeTurnId: second, turnId: "turn_2" },
+];
+
+const uuid = (last: string) => `8b9f0c55-0000-4000-8000-00000000000${last}`;
+
+describe("the handoff a history message carried", () => {
+  it.effect(
+    "marks the Session's first message alone, from the source the Node recorded; a pasted handoff stays whole, for Claude",
+    () =>
+      Effect.gen(function* () {
+        const node = services("claude-code", {
+          entries: [
+            { message: text(handedOff), type: "user", uuid: uuid("0") },
+            { message: text(handedOff), type: "user", uuid: uuid("1") },
+          ],
+          turns: keys(uuid("0"), uuid("1")),
+        });
+
+        expect(yield* handoffsOf(node)).toEqual([
+          ["session_source", "ask two"],
+          [undefined, handedOff],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "marks the first item of the Session's first turn alone; a steer in that turn and a later message that paste a handoff stay whole, for Codex",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [
+            userItem(handedOff, "codex-a"),
+            userItem(handedOff, "codex-a"),
+            userItem(handedOff, "codex-b"),
+          ],
+          turns: keys("codex-a", "codex-b"),
+        });
+
+        expect(yield* handoffsOf(node)).toEqual([
+          ["session_source", "ask two"],
+          [undefined, handedOff],
+          [undefined, handedOff],
+        ]);
+      }),
   );
 });
 

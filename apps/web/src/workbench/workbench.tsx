@@ -13,7 +13,11 @@ import type { TurnState } from "../preview-shell";
 import { Transcript } from "../preview-shell/conversation";
 import { projectLabel, useProjectScope } from "../projects";
 import { type SessionEntry, titleOf } from "../session-state";
-import { useSelection, useSessionsScope } from "../sessions";
+import {
+  type ProjectSessions,
+  useSelection,
+  useSessionsScope,
+} from "../sessions";
 import { conversationOf } from "../shell-data";
 import {
   hasHistory,
@@ -70,6 +74,16 @@ const Nothing = ({
 
 const IDLE: TurnState = { kind: "idle" };
 
+/** A Session's own title among the Sessions the page read, by id; none for one it did not read or one with no title. */
+const titleIn =
+  (sessions: Loaded<ProjectSessions, Fault>) =>
+  (sessionId: string): string | undefined =>
+    sessions.status === "ready"
+      ? [...sessions.value.byProject.values()]
+          .flat()
+          .find(({ session }) => session.id === sessionId)?.session.title
+      : undefined;
+
 /** A quiet line in the transcript's place: why there is no transcript, or that it has no message yet. */
 const Note = ({ children }: { readonly children: string }) => (
   <p
@@ -86,8 +100,11 @@ const Note = ({ children }: { readonly children: string }) => (
  * and code. A read the Node refused says why in its place.
  */
 export const SessionTranscript = ({
+  sourceTitle,
   stream,
 }: {
+  /** The title of the Session a handoff came from, for its line. */
+  readonly sourceTitle?: (sessionId: string) => string | undefined;
   readonly stream: Loaded<Stream, Fault>;
 }) => {
   if (stream.status === "loading")
@@ -109,7 +126,7 @@ export const SessionTranscript = ({
   if (messages.length === 0) return <Note>No messages yet.</Note>;
   return (
     <Transcript
-      messages={conversationOf(messages)}
+      messages={conversationOf(messages, [], sourceTitle)}
       turn={
         activeTurn === undefined
           ? IDLE
@@ -128,18 +145,22 @@ const Conversation = ({
   readonly entry: SessionEntry;
   readonly onSent: () => void;
   readonly stream: Loaded<Stream, Fault>;
-}) => (
-  <>
-    <SessionTranscript stream={stream} />
-    <Composer
-      onSent={onSent}
-      session={entry.session}
-      {...(stream.status === "ready" && stream.value.activeTurn !== undefined
-        ? { turn: stream.value.activeTurn }
-        : {})}
-    />
-  </>
-);
+}) => {
+  const { sessions } = useSessionsScope();
+  const sourceTitle = useMemo(() => titleIn(sessions), [sessions]);
+  return (
+    <>
+      <SessionTranscript sourceTitle={sourceTitle} stream={stream} />
+      <Composer
+        onSent={onSent}
+        session={entry.session}
+        {...(stream.status === "ready" && stream.value.activeTurn !== undefined
+          ? { turn: stream.value.activeTurn }
+          : {})}
+      />
+    </>
+  );
+};
 
 /**
  * The Sessions page: the centre pane (top bar, transcript, composer) beside
