@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "d5794c3b53cb1088d4380021301e6a92b824ddd41b55d0501dceba2808a0446f";
+  "65964eac7435b449a9b4510d99b633174dba869649b2e35ad34564d7cdcdafd1";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [

@@ -9,8 +9,11 @@ import {
   prLinkResultSchema,
   type PrStatusParameters,
   prStatusResultSchema,
+  type PrUnlinkParameters,
+  prUnlinkResultSchema,
   type PrWatchParameters,
   prWatchResultSchema,
+  pullRequestOfUrl,
 } from "@maiaos/protocol";
 
 import {
@@ -75,12 +78,26 @@ const parseRevoke = (
 
 const parseLink = (value: unknown, input: PrLinkParameters) => {
   const result = prLinkResultSchema.parse(value);
+  const target =
+    input.url === undefined
+      ? { number: input.number, repository: input.repository }
+      : pullRequestOfUrl(input.url);
   requireMatch(
     result.commandId === input.commandId &&
       result.link.connectionId === input.connectionId &&
       result.link.sessionId === input.sessionId &&
-      result.link.number === input.number &&
-      result.link.repository.toLowerCase() === input.repository.toLowerCase(),
+      result.link.number === target?.number &&
+      result.link.repository.toLowerCase() === target.repository?.toLowerCase(),
+  );
+  return result;
+};
+
+const parseUnlink = (value: unknown, input: PrUnlinkParameters) => {
+  const result = prUnlinkResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.link.linkId === input.linkId,
   );
   return result;
 };
@@ -154,6 +171,30 @@ const makeLinkOperations = <TError>(
     ),
 });
 
+/** A linked pull request's changes: watch it, unlink it. */
+const makeLinkChanges = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Operations<TError, "unlinkPullRequest" | "watchPullRequest"> => ({
+  unlinkPullRequest: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "pr.unlink", parameters },
+        { parse: (value) => parseUnlink(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  watchPullRequest: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "pr.watch", parameters },
+        { parse: (value) => parseWatch(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+});
+
 /**
  * GitHub pull requests through a GitHub App Connection. A mutation with an
  * unknown outcome reports `outcome_unknown`; the App's private key travels in
@@ -164,19 +205,11 @@ export const makeGithubOperations = <TError>(
 ): EffectClient<GithubClient, MaiaClientError | TError> => ({
   ...makeConnectionOperations(request),
   ...makeLinkOperations(request),
+  ...makeLinkChanges(request),
   showGithubConnections: (parameters, options) =>
     request(
       { method: "connection.github.show", parameters },
       { parse: (value) => parseShow(value, parameters) },
-      options,
-    ),
-  watchPullRequest: (parameters, options) =>
-    verifiedMutation(
-      request(
-        { method: "pr.watch", parameters },
-        { parse: (value) => parseWatch(value, parameters) },
-        options,
-      ),
       options,
     ),
 });

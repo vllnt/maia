@@ -184,6 +184,8 @@ import type {
   PrLinkResult,
   PrStatusParameters,
   PrStatusResult,
+  PrUnlinkParameters,
+  PrUnlinkResult,
   PrWatchParameters,
   PrWatchResult,
 } from "../github/index.js";
@@ -1073,6 +1075,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
+  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
@@ -1626,6 +1629,7 @@ export type LocalNodeSuccessResult =
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
+  | PrUnlinkResult
   | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult

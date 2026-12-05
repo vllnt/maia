@@ -175,6 +175,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "port.lease.renew",
   "pr.link",
   "pr.status",
+  "pr.unlink",
   "pr.watch",
   "presentation.catalog.show",
   "presentation.project-list.show",
