@@ -786,6 +786,19 @@ const proposalOf = ({ confirmation, preview }: BotConfirmationRequired) => ({
   requestDigest: preview.requestDigest,
 });
 
+/** The preview with its proposal and the stored command ID, the one the change's receipt will carry. */
+const proposalAnswer = (
+  preview: LocalNodeSuccessResult,
+  stored: BotConfirmationRequired,
+) => {
+  const { commandId } = stored.preview.input;
+  return {
+    ...preview,
+    ...(typeof commandId === "string" ? { commandId } : {}),
+    proposal: proposalOf(stored),
+  };
+};
+
 /**
  * A fork or switch a Session proposes, of itself or its own child: the Node
  * previews it as the person, pins the fork's turn, and stores it for that
@@ -812,12 +825,7 @@ const proposeSuccessor = (
               ? { ...request.parameters, turnId: preview.turnId }
               : request.parameters,
         })
-        .pipe(
-          Effect.map((stored) => ({
-            ...preview,
-            proposal: proposalOf(stored),
-          })),
-        ),
+        .pipe(Effect.map((stored) => proposalAnswer(preview, stored))),
     ),
   );
 

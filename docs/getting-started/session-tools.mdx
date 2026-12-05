@@ -37,6 +37,12 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 
 A Session never forks or switches a Session itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
 
+What a proposal binds, and what it does not:
+
+- The inputs and the fork's turn are fixed when the Session proposes. The Session's revision, its latest checkpoint and the switch's account are read again when you approve, so you confirm the Session as it stands then.
+- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too.
+- A proposal stays in your inbox after the proposing Session stops, until it expires (24 hours) or you decline it.
+
 ## From facts to the list
 
 Each group is **shown** (in the list from the start), **offered** (loaded on request) or **withheld** (not for this Session now).

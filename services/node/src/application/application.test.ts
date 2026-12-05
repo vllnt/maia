@@ -1233,6 +1233,15 @@ describe("a Session reads its own Project's routines", () => {
   );
 });
 
+const PROPOSED = {
+  confirmation: { by: "person", itemId: "inbox_01" },
+  preview: {
+    expiresAt: "2026-11-24T09:00:00.000Z",
+    input: { commandId: "command_01" },
+    requestDigest: "sha256:01",
+  },
+} as never;
+
 describe("a Session's fork proposal", () => {
   it.effect(
     "pins the turn its preview took, so a newer turn cannot change what the person confirms",
@@ -1248,13 +1257,7 @@ describe("a Session's fork proposal", () => {
               } as never),
             propose: (proposal) => {
               stored.push(proposal);
-              return Effect.succeed({
-                confirmation: { by: "person", itemId: "inbox_01" },
-                preview: {
-                  expiresAt: "2026-11-24T09:00:00.000Z",
-                  requestDigest: "sha256:01",
-                },
-              } as never);
+              return Effect.succeed(PROPOSED);
             },
           }),
           ROUTINE_PRINCIPAL,
@@ -1278,10 +1281,39 @@ describe("a Session's fork proposal", () => {
           },
         ]);
         expect(answer).toMatchObject({
+          commandId: "command_01",
           proposal: { by: "person", itemId: "inbox_01" },
           turnId: "turn_newest",
         });
       }),
+  );
+
+  it.effect("stores an orchestrator's proposal for its own child", () =>
+    Effect.gen(function* () {
+      const operations: string[] = [];
+      yield* executeSessionPrincipalRequest(
+        fakeServices({
+          previewSuccessor: () =>
+            Effect.succeed({ method: "session.switch.preview" } as never),
+          propose: ({ operation }) => {
+            operations.push(operation);
+            return Effect.succeed(PROPOSED);
+          },
+          readLineage: () =>
+            Effect.succeed({ parentSessionId: "session_mine" } as never),
+        }),
+        { ...ROUTINE_PRINCIPAL, role: "orchestrator" },
+        {
+          method: "session.switch.preview",
+          parameters: {
+            commandId: "command_switch_child",
+            sessionId: "session_child",
+            target: { model: "sonnet" },
+          },
+        },
+      );
+      expect(operations).toEqual(["session.switch.preview"]);
+    }),
   );
 });
 
@@ -1326,10 +1358,23 @@ describe("a Session proposes a fork or a switch, and a person confirms it", () =
           proposed.result.proposal === undefined
         )
           return yield* Effect.die("Expected a stored proposal.");
-        const { proposal } = proposed.result;
+        const { commandId, proposal } = proposed.result;
         expect(proposal.by).toBe("person");
         expect(sessionCount(fixture)).toEqual(before);
+        expect(commandId).toBe(
+          `command_${proposal.itemId.slice("inbox_".length)}`,
+        );
 
+        // The proposal outlives the Session's run and its credential.
+        const running = yield* fixture.database.showSession(worker.sessionId);
+        yield* fixture.operator({
+          method: "session.stop",
+          parameters: {
+            commandId: "command_stop_proposer",
+            expectedRevision: running.session.revision,
+            sessionId: worker.sessionId,
+          },
+        });
         const decided = yield* fixture.operator({
           method: "inbox.respond",
           parameters: {

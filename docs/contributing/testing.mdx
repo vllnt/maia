@@ -122,8 +122,9 @@ is doable through the CLI and the SDK, and the reverse.
   of `human-only` with its reason, or one row in `MAIA_AGENT_TOOL_GAPS`
   in the same file, with a kind (`access-setup`, `pending` or
   `person-surface`). A Session tool marked `confirmedBy: "person"` stores
-  a proposal a person confirms, as fork and switch do: the check reads it
-  as covered. The compiler refuses an unknown operation or kind;
+  a proposal a person confirms; like any Session tool it counts as
+  covered, and the parity test pins fork and switch as the tools so
+  marked. The compiler refuses an unknown operation or kind;
   the check fails a missing, repeated or stale row, so the table shrinks
   as agents get tools and never grows unseen.
 - `node scripts/quality/registry-parity.mjs --inventory` prints one
