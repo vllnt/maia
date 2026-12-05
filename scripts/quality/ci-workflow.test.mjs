@@ -1599,12 +1599,13 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
   });
 });
 
-void test("the Node tests run in six shards, so the slowest job stays near 7 minutes", () => {
-  // Hosted runners took 8 to 12 minutes per shard of four on 3 December: the
-  // suite held about 30 minutes of Vitest time with two workers, and the
-  // weights no longer matched the files. With refreshed weights, six shards
-  // hold about 5 minutes each (docs/contributing/testing.mdx#test-shards).
-  assert.equal(matrixEntries("test-node").length, 6);
+void test("the Node tests run in seven shards, so a run stays under 8 minutes", () => {
+  // Six shards with fresh weights still left the slowest shard at 342 to
+  // 432 s of Vitest time in three runs of 5 December: the suite held 33 to
+  // 38 minutes of it, and the hosted runner's speed moved the total by 16%.
+  // An 8-minute run leaves 360 s; seven shards held 293 to 341 s
+  // (docs/contributing/testing.mdx#test-shards).
+  assert.equal(matrixEntries("test-node").length, 7);
   assert.equal(workflowJob("test-node")["runs-on"], hosted);
   assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
 });
