@@ -180,13 +180,17 @@ const scheduledOf = <TContext>(
  * The reads of a resource: its schedule, and the events of `wake` that run it
  * again at once.
  *
- * Policy: the first read runs at once, shown or hidden, and every later or
- * woken read waits while the page hides, so a page opened behind other
- * windows shows real data when it shows, and sends nothing more until then.
- * With `retry`, a pass that answers `false` (it did not settle) reads again
- * every `retry` until one settles, through the same consumer as `wake`;
- * meanwhile the retries alone read and `wake` waits, so a Node that answered
- * busy gets one read per `retry`, not one per change too.
+ * Policy (SYNC-HIDDEN): the first read and each woken read run at once,
+ * shown or hidden, so a hidden or minimized window keeps the Node's state as
+ * it changes; a read that a clock starts (`every`, `retry`) waits while the
+ * page hides, so a hidden page that nothing changes sends the Node nothing.
+ * A wake is an event (a change, a focus, a page shown again); a clock that
+ * wakes a read must wait for a shown page itself (the change feed's ticks
+ * while its stream is down do). With `retry`, a pass that answers `false`
+ * (it did not settle) reads again every `retry` until one settles, through
+ * the same consumer as `wake`; meanwhile the retries alone read and `wake`
+ * waits, so a Node that answered busy gets one read per `retry`, not one per
+ * change too.
  */
 export const readsOf = <TContext>(
   step: Effect.Effect<unknown, never, TContext>,
@@ -207,30 +211,39 @@ export const readsOf = <TContext>(
     return yield* Effect.all(
       [
         scheduled,
-        Stream.runForEach(
-          wokenOf(wake ?? Stream.empty, open, retry),
-          () => shown,
+        Stream.runForEach(wokenOf(wake ?? Stream.empty, open, retry), (pass) =>
+          pass === "now" ? tracked : shown,
         ),
       ],
       { concurrency: 2, discard: true },
     );
   });
 
-/** The wakes of a read: `wake`, or with `retry`, a tick every `retry` while `open`, and `wake` while not. */
+/** When a woken pass reads: at once, or once the page shows. */
+type Pass = "now" | "shown";
+
+/**
+ * The passes a read's wakes start: `now` at each event of `wake`; or with
+ * `retry`, `shown` at a tick every `retry` while `open`, and `now` at each
+ * event of `wake` while not.
+ */
 const wokenOf = <TContext>(
   wake: Stream.Stream<unknown, never, TContext>,
   open: SubscriptionRef.SubscriptionRef<boolean>,
   retry: Duration.Input | undefined,
-): Stream.Stream<unknown, never, TContext> =>
+): Stream.Stream<Pass, never, TContext> =>
   retry === undefined
-    ? wake
+    ? wake.pipe(Stream.as<Pass>("now"))
     : Stream.merge(
         wake.pipe(
           Stream.filterEffect(() =>
             Effect.map(SubscriptionRef.get(open), (unsettled) => !unsettled),
           ),
+          Stream.as<Pass>("now"),
         ),
-        ticksWhile(SubscriptionRef.changes(open), retry),
+        ticksWhile(SubscriptionRef.changes(open), retry).pipe(
+          Stream.as<Pass>("shown"),
+        ),
       );
 
 /**

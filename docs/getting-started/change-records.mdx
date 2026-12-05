@@ -42,6 +42,19 @@ A pull request link also keeps its own `pr-link` stream. `pr.watch` compares tha
 
 A reading in `pr.status` carries `webUrl`, the pull request's address as the code host gave it. The Node never builds the address, so show that one or none: it is absent until a poll of a watched pull request succeeds, and `session-pr` moves when a poll first reads it or reads another one.
 
+## How the web app follows
+
+The web app, and the Desktop and mobile apps that host it, read a screen's
+list again about half a second after a record it follows arrives. They do
+this while the window is hidden or minimized too, so a change made from the
+CLI is already on screen when the window comes back. Status: **Source
+candidate** (SYNC-HIDDEN).
+
+A hidden window reads only when a record arrives. Its timed reads wait
+until it shows again and then run once. Those are the safety read every 30
+seconds, and the read at the old interval while the change stream is down.
+A hidden window that nothing changes sends the Node nothing.
+
 ## Who receives a record
 
 The stream checks the subscriber's credential first, then filters by the scopes the subscription names:

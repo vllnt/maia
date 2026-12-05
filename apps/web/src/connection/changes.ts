@@ -83,6 +83,8 @@ export type FeedInput = {
   readonly link: Link;
   /** Each time the page comes back from the page cache; `pageRestores` when absent. */
   readonly restored?: Stream.Stream<unknown>;
+  /** Whether the page shows on screen, now and at each change; `pageShown` when absent. */
+  readonly shown?: Stream.Stream<boolean>;
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
@@ -102,6 +104,24 @@ export const restoresOf = (target: EventTarget): Stream.Stream<unknown> =>
 /** This window's restores from the page cache; none without a window. */
 export const pageRestores: Stream.Stream<unknown> = Stream.suspend(() =>
   typeof window === "undefined" ? Stream.empty : restoresOf(window),
+);
+
+/** Whether `target`'s page shows on screen: now, then at each `visibilitychange`. */
+export const shownOf = (
+  target: EventTarget & { readonly visibilityState: string },
+): Stream.Stream<boolean> => {
+  const now = () => target.visibilityState === "visible";
+  return Stream.concat(
+    Stream.sync(now),
+    Stream.fromEventListener(target, "visibilitychange").pipe(Stream.map(now)),
+  );
+};
+
+/** Whether this page shows on screen; always shown without a document. */
+export const pageShown: Stream.Stream<boolean> = Stream.suspend(() =>
+  typeof document === "undefined"
+    ? Stream.concat(Stream.make(true), Stream.never)
+    : shownOf(document),
 );
 
 /**
@@ -186,12 +206,22 @@ export const ticksWhile = (
     ),
   );
 
-/** One tick every `fallback` while `up` says the stream is down; none while it delivers. */
+/**
+ * One tick every `fallback` while `up` says the stream is down and the page
+ * shows; none while it delivers or the page hides: a hidden page polls
+ * nothing, and its reads' safety pass reads once it shows again.
+ */
 const whileDown = (
   up: Stream.Stream<boolean>,
+  { shown = pageShown }: Pick<FeedInput, "shown">,
   fallback: Duration.Input,
 ): Stream.Stream<Wake> =>
-  ticksWhile(up.pipe(Stream.map((isUp) => !isUp)), fallback);
+  ticksWhile(
+    Stream.zipLatest(up, shown).pipe(
+      Stream.map(([isUp, isShown]) => !isUp && isShown),
+    ),
+    fallback,
+  );
 
 /** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
 const kept = <TValue>(
@@ -284,7 +314,9 @@ const sessionWakeOf = (
             {
               concurrency: "unbounded",
             },
-          ).pipe(Stream.merge(whileDown(bothUp(link, input.link), fallback))),
+          ).pipe(
+            Stream.merge(whileDown(bothUp(link, input.link), input, fallback)),
+          ),
         ),
       ),
     );
@@ -309,7 +341,7 @@ export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
     wakeOf: (interest, fallback) =>
       Stream.merge(
         fresh(shared.pipe(Stream.filter(concerns(interest)))),
-        whileDown(SubscriptionRef.changes(input.link), fallback),
+        whileDown(SubscriptionRef.changes(input.link), input, fallback),
       ),
     wakeOfSession: sessionWakeOf(input, shared, fresh),
   };
