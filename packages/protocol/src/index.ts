@@ -2021,7 +2021,6 @@ export {
 } from "./session/index.js";
 export {
   MAX_SESSION_COMMAND_ARGUMENT_BYTES,
-  MAX_SESSION_COMMAND_DESCRIPTION_LENGTH,
   MAX_SESSION_COMMANDS,
   parseSessionCommandLine,
   SESSION_COMMAND_CLASSES,

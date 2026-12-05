@@ -16,12 +16,12 @@ export type WebPorts = {
 
 /**
  * The web app's ports from the checkout's port block (scripts/dev/ports.mjs),
- * so parallel worktrees never share one: one pair for `dev`, one for the
- * end-to-end run.
+ * so parallel worktrees never share one: a pair for `dev`, and the Next
+ * server of the end-to-end run, whose front takes a free port (e2e/stack.ts).
  */
 export const webPorts = (): {
   readonly development: WebPorts;
-  readonly e2e: WebPorts;
+  readonly e2e: Pick<WebPorts, "next">;
 } => {
   const block = checkoutPorts(repositoryRoot);
   return {
@@ -29,6 +29,6 @@ export const webPorts = (): {
       front: block.webDevelopmentFront,
       next: block.webDevelopment,
     },
-    e2e: { front: block.webE2eFront, next: block.webE2e },
+    e2e: { next: block.webE2e },
   };
 };

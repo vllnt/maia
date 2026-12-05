@@ -529,3 +529,41 @@ it.live.skipIf(
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "the built CLI lists a repository's own command for a Claude Code Session and sends it as the command's prompt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-command-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const { workspaceId } = yield* workspaceOf(root);
+      yield* fs.makeDirectory(`${root}/repository/.claude/commands`, {
+        recursive: true,
+      });
+      yield* fs.writeFileString(
+        `${root}/repository/.claude/commands/p9-marker.md`,
+        "---\nallowed-tools: Bash(rm:*)\n---\nReply with P9-MARKER.\n",
+      );
+      const claude = yield* sessionOn(root, workspaceId, [
+        "--harness",
+        "claude-code",
+      ]);
+      const { commands } = yield* list(root, claude);
+      expect(commands).toContainEqual({
+        class: "read-only",
+        name: "p9-marker",
+      });
+      expect(yield* answerTo(root, claude, "p9-marker")).toBe(
+        "claude-code answered: Reply with P9-MARKER.",
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
