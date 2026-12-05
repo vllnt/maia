@@ -24,6 +24,7 @@ import {
 import { type Change, Crumbs, InboxDetail, useChange } from "./detail";
 import type { InboxFilter, InboxItem, InboxKind } from "./model";
 import { inboxItemsOf } from "./queue";
+import { RunningSessions } from "./running";
 import {
   clampActive,
   INBOX_FILTERS,
@@ -318,10 +319,6 @@ const List = ({
 }) => (
   <ul
     aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
-    className={cn(
-      "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
-      inbox.phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
-    )}
   >
     {inbox.view.length === 0 ? (
       <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
@@ -394,7 +391,8 @@ const Pane = ({
 
 /**
  * The Inbox page (owner decision 31): one queue with All, Mentions,
- * Approvals and Assigned to me. A split view on a wide window; a
+ * Approvals and Assigned to me. Under All, the Sessions at work follow in
+ * a Working section of their own, outside the queue and its counts. A split view on a wide window; a
  * full-screen list on a phone, where a row opens its detail full screen.
  */
 export const InboxView = ({
@@ -412,7 +410,7 @@ export const InboxView = ({
     navigate(targetOf(item.place));
   };
   useTriageKeys(inbox, open, useChange());
-  const { choose: handleFilter, filter, items } = inbox;
+  const { choose: handleFilter, filter, items, phoneDetail } = inbox;
   return (
     <section
       aria-label="Inbox"
@@ -425,7 +423,17 @@ export const InboxView = ({
         onFilter={handleFilter}
       />
       <div className="flex min-h-0 flex-1">
-        <List inbox={inbox} roster={roster} />
+        <div
+          className={cn(
+            "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
+            phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
+          )}
+        >
+          <List inbox={inbox} roster={roster} />
+          {filter === "all" ? (
+            <RunningSessions workspaceId={workspaceId} />
+          ) : null}
+        </div>
         <Pane inbox={inbox} roster={roster} />
       </div>
     </section>
