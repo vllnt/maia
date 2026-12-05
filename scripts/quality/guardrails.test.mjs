@@ -73,6 +73,13 @@ const toolEvidence = new Map([
   ],
 ]);
 
+/** The related tests run a part of the tests; CI runs them all. */
+const relatedTestEvidence = /** @type {const} */ ([
+  ["test", "scripts/**/*.test.mjs"],
+  ["test", "turbo run test"],
+  ["test-node", "--include @maiaos/node turbo run test"],
+]);
+
 /**
  * The CI jobs and the text that prove CI runs a gate step.
  * @param {import("./check-changed.mjs").GateStep} step
@@ -81,6 +88,7 @@ const toolEvidence = new Map([
 const evidence = ({ arguments: arguments_, command, name }) => {
   if (command === process.execPath) {
     const script = `scripts/quality/${basename(arguments_[0] ?? "")}`;
+    if (name === "related tests") return relatedTestEvidence;
     return [[name === "growth budget" ? "growth" : "static", script]];
   }
   const tool =

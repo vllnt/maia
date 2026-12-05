@@ -5,7 +5,8 @@ import {
   TEAM_WORKSPACE_BOOTSTRAP_SCHEMA_VERSION,
   type TeamWorkspaceBootstrapApplyParameters,
 } from "@maiaos/protocol";
-import { Crypto, Effect } from "effect";
+import { Effect } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 export type ReservedIdentities = {
   readonly clientId: string;
@@ -80,8 +81,8 @@ export const applyRequestDigest = (request: ApplyRequest): string =>
 
 const newIdentifier = (prefix: string) =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const uuid = yield* Effect.orDie(crypto.randomUUIDv4);
+    const crypto = yield* SecureRandom.SecureRandom;
+    const uuid = yield* Effect.orDie(crypto.uuidV4());
     return `${prefix}_${uuid.replaceAll("-", "")}`;
   });
 

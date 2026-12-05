@@ -146,6 +146,27 @@ void test("records nothing when the gate fails, and returns its code", (context)
   assert.equal(covering(), undefined);
 });
 
+void test("a timed gate keeps its whole seconds in the stamp; a quick one writes the older line, which still covers a push", (context) => {
+  const { base, covering, gate, root, stored } = stampRepository(context);
+  const ticks = [start, start + 90_400];
+  const timed = runStamped({
+    clock: () => ticks.shift() ?? start,
+    environment: {},
+    from: base,
+    now: start,
+    root,
+    run: () => 0,
+    timed: true,
+  });
+  assert.equal(timed.stamp?.seconds, "90");
+  assert.match(readFileSync(stored(), "utf8"), / [0-9a-f]{64} 90\n$/u);
+  assert.deepEqual(covering(), timed.stamp);
+  const quick = gate();
+  assert.equal(quick.stamp?.seconds, undefined);
+  assert.match(readFileSync(stored(), "utf8"), / [0-9a-f]{64}\n$/u);
+  assert.deepEqual(covering(), quick.stamp);
+});
+
 /**
  * What a change to the fixture can use.
  * @typedef {Readonly<{

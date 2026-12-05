@@ -14,7 +14,7 @@ import {
   showSkillsSyncFanOut,
   type SkillsSyncNode,
 } from "@maiaos/sdk/node/effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -59,7 +59,11 @@ type CommandContext = OutputContext & {
   readonly bindNode?: (name: string) => Dependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** The exit code of a fan-out that ran but did not apply everywhere. */
 const INCOMPLETE = 1;
@@ -67,12 +71,12 @@ const INCOMPLETE = 1;
 /** A Node's answer as the SDK fan-out reads it: its failure is the protocol error the CLI would print. */
 const lift = <TValue>(
   effect: CliNodeEffect<TValue>,
-): Effect.Effect<TValue, ProtocolError, Crypto.Crypto> =>
+): Effect.Effect<TValue, ProtocolError, SecureRandom.SecureRandom> =>
   Effect.flatMap(effect, (result) =>
     result.ok ? Effect.succeed(result.value) : Effect.fail(result.error),
   );
 
-type SyncNode = SkillsSyncNode<ProtocolError, Crypto.Crypto>;
+type SyncNode = SkillsSyncNode<ProtocolError, SecureRandom.SecureRandom>;
 
 const syncNodeOf = (
   name: string,
@@ -334,7 +338,7 @@ type Run = {
 type Step<TOutput> = Effect.Effect<
   CliNodeResult<TOutput>,
   CliArgumentError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 >;
 
 /** The preview step: one preview per named Node, each on its own state. */

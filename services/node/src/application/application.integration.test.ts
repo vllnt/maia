@@ -16,15 +16,8 @@ import {
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
-import {
-  Crypto,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Metric,
-  Option,
-} from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, vi } from "vitest";
 
 import type { GithubHostReader } from "../github/host/index.js";
@@ -1446,7 +1439,7 @@ describe("a Session's pull requests", () => {
         const connection = yield* connectSessionNodeApiEffect({
           credential: agent.authorization[1].replace("Maia-Session ", ""),
           origin: served.origin,
-        }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto));
+        }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto));
         const link = (number: number) =>
           connection.client
             .linkPullRequest(

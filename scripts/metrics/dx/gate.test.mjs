@@ -172,7 +172,8 @@ void test("a phase-exit report that improves a metric passes", () => {
 });
 
 void test("a phase-exit report without a measured loop time fails and names it", () => {
-  const unmeasured = "localLoop.median is unmeasured in a phase-exit report";
+  const unmeasured =
+    "localLoop.median is unmeasured in a phase-exit report: collect the report with --loop-times from git log -z --format=%B <last phase exit>..<sha>, the Loop-Time lines of the merged change sets";
   const faster = measured("prCiTime", { median: 9, p90: 9 });
   const exit = withoutLoopTime({ ...faster, phaseExit: true });
   // Against a baseline that never measured it, nothing regressed and a metric
@@ -187,7 +188,7 @@ void test("a phase-exit report without a measured loop time fails and names it",
   };
   assert.deepEqual(gateReport(accepted, baseline).failures, [unmeasured]);
   assert.deepEqual(gateReport(exit, baseline).failures, [
-    "localLoop.median regressed",
+    "localLoop.median regressed: find the slow step in the timings pnpm check:changed prints and speed it up, or name the regression in acceptedExceptions with its tracking issue",
     unmeasured,
   ]);
   // Between phase exits the loop time may stay unrecorded.

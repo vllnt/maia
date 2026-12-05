@@ -20,6 +20,13 @@ import { metricTable, phaseStepMinutes } from "./report.mjs";
 const slack = 1e-9; // absorbs floating-point error at a tolerance's edge
 const loopTime = "localLoop.median";
 const sharedSteps = "mergeToCanary.fiveSharedSteps";
+/** What fixes a loop-time failure, after its name (DX-3.1). */
+const loopFixes = {
+  regressed:
+    "find the slow step in the timings pnpm check:changed prints and speed it up, or name the regression in acceptedExceptions with its tracking issue",
+  unmeasured:
+    "collect the report with --loop-times from git log -z --format=%B <last phase exit>..<sha>, the Loop-Time lines of the merged change sets",
+};
 
 /** @param {Report} report @returns {ReadonlyArray<Point>} */
 const pointsOf = (report) =>
@@ -103,6 +110,12 @@ const comparison = (report, baseline) => {
   };
 };
 
+/** @param {string} name */
+const regressed = (name) =>
+  name === loopTime
+    ? `${name} regressed: ${loopFixes.regressed}`
+    : `${name} regressed`;
+
 /**
  * Prints each number's verdict and lists what fails: a regression the report
  * does not accept in `acceptedExceptions` (the gate cannot tell who accepted;
@@ -126,11 +139,11 @@ export const gateReport = (report, baseline) => {
   );
   return {
     failures: [
-      ...rows
-        .filter((row) => row.failing)
-        .map((row) => `${row.name} regressed`),
+      ...rows.filter((row) => row.failing).map((row) => regressed(row.name)),
       ...(report.phaseExit && unrecorded
-        ? [`${loopTime} is unmeasured in a phase-exit report`]
+        ? [
+            `${loopTime} is unmeasured in a phase-exit report: ${loopFixes.unmeasured}`,
+          ]
         : []),
       ...(report.phaseExit && !rows.some((row) => row.improved)
         ? ["a phase-exit report must improve at least one metric"]

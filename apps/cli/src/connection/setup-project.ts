@@ -14,7 +14,7 @@ import {
   type ProjectRegisterResult,
   type ProtocolError,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -68,7 +68,11 @@ export class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
 export const required = <TValue>(
   effect: CliNodeEffect<TValue> | undefined,
   hint?: string,
-): Effect.Effect<TValue, CliArgumentError | SetupNodeError, Crypto.Crypto> =>
+): Effect.Effect<
+  TValue,
+  CliArgumentError | SetupNodeError,
+  SecureRandom.SecureRandom
+> =>
   effect === undefined
     ? Effect.fail(new CliArgumentError("Connections are unavailable."))
     : Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
@@ -163,7 +167,7 @@ export const readProject = (
 ): Effect.Effect<
   SetupProject,
   CliArgumentError | SetupNodeError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     if (noProject) return { skipped: NO_PROJECT.optedOut };
@@ -281,7 +285,7 @@ export const applyProject = (
 ): Effect.Effect<
   ProjectApplied | undefined,
   CliArgumentError | SetupNodeError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const { project, steps } = plan;

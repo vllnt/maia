@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import {
-  Crypto,
   Effect,
   FileSystem,
   Layer,
@@ -10,6 +9,7 @@ import {
   type PlatformError,
   SynchronizedRef,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -45,14 +45,18 @@ const CREDENTIAL_DIRECTORY = "secret-store";
 export type ManagedStores = {
   readonly keychain: (
     marker: KeychainMarker,
-  ) => Effect.Effect<SecretStoreService, NodeRuntimeError, Crypto.Crypto>;
+  ) => Effect.Effect<
+    SecretStoreService,
+    NodeRuntimeError,
+    SecureRandom.SecureRandom
+  >;
   readonly systemdCreds: (
     marker: SystemdCredsMarker,
     intent: "activate" | "open",
   ) => Effect.Effect<
     SecretStoreService,
     NodeRuntimeError,
-    Crypto.Crypto | FileSystem.FileSystem
+    FileSystem.FileSystem | SecureRandom.SecureRandom
   >;
 };
 
@@ -99,8 +103,8 @@ const requireFreshProfile = (accountsDirectory: string) =>
     ),
   );
 
-const storeIdentity = Crypto.Crypto.pipe(
-  Effect.flatMap((crypto) => crypto.randomUUIDv4),
+const storeIdentity = SecureRandom.SecureRandom.pipe(
+  Effect.flatMap((crypto) => crypto.uuidV4()),
   Effect.map((identity) => `store_${identity}`),
   Effect.mapError(() =>
     makeNodeRuntimeError(
@@ -126,7 +130,11 @@ const requireManagedPlatform = (platform: NodeJS.Platform) =>
 
 const newMarker = (
   input: SecretStoreSelection,
-): Effect.Effect<SecretStoreMarker, NodeRuntimeError, Crypto.Crypto> =>
+): Effect.Effect<
+  SecretStoreMarker,
+  NodeRuntimeError,
+  SecureRandom.SecureRandom
+> =>
   storeIdentity.pipe(
     Effect.map((storeId): SecretStoreMarker =>
       input.platform === "darwin"
@@ -187,7 +195,7 @@ const chooseManaged = (
 ): Effect.Effect<
   SecretStoreService,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     yield* requireManagedPlatform(input.platform);
@@ -255,7 +263,7 @@ const openNamed = (
 ): Effect.Effect<
   SecretStoreService,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     yield* requireManagedPlatform(input.platform);
@@ -279,7 +287,7 @@ const openNamed = (
 const namedOnce = (input: SecretStoreSelection) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<
-      Crypto.Crypto | FileSystem.FileSystem
+      FileSystem.FileSystem | SecureRandom.SecureRandom
     >();
     const opened = yield* SynchronizedRef.make(
       Option.none<SecretStoreService>(),
@@ -303,7 +311,7 @@ const withNamedStore = (
 ): Effect.Effect<
   SecretStoreService,
   never,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const named = yield* namedOnce(input);
@@ -342,7 +350,7 @@ export const selectSecretStore = (
 ): Effect.Effect<
   SecretStoreService,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const mode = yield* requestedMode;
@@ -368,5 +376,5 @@ export const secretStoreLayer = (
 ): Layer.Layer<
   SecretStore,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > => Layer.effect(SecretStore, selectSecretStore(input));

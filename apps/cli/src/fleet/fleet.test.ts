@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
@@ -27,7 +27,7 @@ const silent: Answer = {
 };
 
 const run = <TValue>(
-  effect: Effect.Effect<TValue, never, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, never, SecureRandom.SecureRandom>,
   environment: readonly (readonly [string, string])[] = [],
 ) =>
   Effect.runPromise(

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
@@ -162,7 +162,9 @@ describe("harness fixture scan names", () => {
 
 describe("harness fixture scan files", () => {
   it("reports a recording host's own name and user name", () => {
-    const names = [`${hostname()}-private`, "someone-else"];
+    // A plain name for the host's: a real one can also match the hostname
+    // rule (macOS's end in .local), and this test is about the names rule.
+    const names = ["recorder-private", "someone-else"];
     expect(
       scanFixtureText("f.jsonl", `{"host":"${names[0] ?? ""}"}`, names),
     ).toEqual([{ file: "f.jsonl", kind: "name", line: 1 }]);
