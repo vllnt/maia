@@ -181,6 +181,15 @@ condition it cannot force (a loopback socket the peer blocks) may detect that
 the condition was lost and rerun that one scenario on fresh fixtures; product
 assertions never retry.
 
+A harness replay fixture keeps its executor's launches in one
+`launches.jsonl` per executor, which each scenario names by key. After a
+change to an adapter's launch arguments, such as a new worker tool, run
+`pnpm --filter @maiaos/node fixtures:launches`: it replays every vendor
+fixture, rewrites only the launches files and fails if anything else
+changed. The
+[harness README](https://github.com/vllnt/maia/blob/main/services/node/src/harness/README.md)
+describes the format.
+
 ## Flaky tests
 
 Status: Implemented. No test retries itself, in any stage: a failed test
