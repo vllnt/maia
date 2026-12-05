@@ -18,7 +18,6 @@ import { join } from "node:path";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  type Crypto,
   Deferred,
   Effect,
   Fiber,
@@ -27,6 +26,7 @@ import {
   Option,
   PlatformError,
 } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { faultyFileSystem } from "../testing/faulty-file-system.js";
@@ -145,7 +145,7 @@ afterEach(async () => {
   await rm(root, { force: true, recursive: true });
 });
 
-type Platform = Crypto.Crypto | FileSystem.FileSystem;
+type Platform = FileSystem.FileSystem | SecureRandom.SecureRandom;
 
 const run = <TValue, TError>(
   effect: Effect.Effect<TValue, TError, Platform>,

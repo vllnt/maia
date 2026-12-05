@@ -1,7 +1,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   EVENT_CURSOR_PREFIX,
   NODE_API_WEBSOCKET_CLOSE_CODES,

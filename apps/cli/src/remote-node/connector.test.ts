@@ -7,7 +7,7 @@ import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import type { RemoteNodeRecord, SessionStreamRecord } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -743,7 +743,11 @@ const MAX_TURNS = 500;
 const everyInterrupt = (
   turns = 0,
   seen: readonly Interrupted[] = [],
-): Effect.Effect<readonly Interrupted[], unknown, Crypto.Crypto> => {
+): Effect.Effect<
+  readonly Interrupted[],
+  unknown,
+  SecureRandom.SecureRandom
+> => {
   if (turns === MAX_TURNS)
     return Effect.die(
       new Error(`No open finished within ${String(MAX_TURNS)} turns.`),
@@ -791,12 +795,12 @@ void test("two calls on a cold connector share one open: one ssh serves both", (
 const reopen = (
   { connector, ssh }: ReturnType<typeof promptNode>,
   tries = 50,
-): Effect.Effect<void, unknown, Crypto.Crypto> =>
+): Effect.Effect<void, unknown, SecureRandom.SecureRandom> =>
   Effect.suspend(() => {
     const before = ssh.spawned.length;
     const attempt = (
       left: number,
-    ): Effect.Effect<void, unknown, Crypto.Crypto> =>
+    ): Effect.Effect<void, unknown, SecureRandom.SecureRandom> =>
       Effect.flatMap(connector({}), () => {
         if (ssh.spawned.length > before) return Effect.void;
         return left === 0

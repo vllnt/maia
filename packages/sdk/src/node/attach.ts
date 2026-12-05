@@ -3,7 +3,7 @@ import {
   NODE_API_SCHEMA_VERSION,
   type SessionAttachFrame,
 } from "@maiaos/protocol";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
@@ -46,7 +46,11 @@ const discoverAttachment = (options: SessionAttachEffectOptions) =>
 export const attachSessionEffect = (
   parameters: SessionAttachRequest["parameters"],
   options: SessionAttachEffectOptions = {},
-): Stream.Stream<SessionAttachFrame, MaiaClientError, Crypto.Crypto> =>
+): Stream.Stream<
+  SessionAttachFrame,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const connection = yield* discoverAttachment(options);

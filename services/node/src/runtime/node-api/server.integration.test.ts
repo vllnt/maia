@@ -1,6 +1,6 @@
 import { createConnection } from "node:net";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   COMMAND_RECEIPT_SCHEMA_VERSION,
   localNodeResponseEnvelopeSchema,

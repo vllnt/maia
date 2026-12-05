@@ -13,7 +13,7 @@ import type {
   RoutineListParameters,
   RoutineListResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import type { OutputContext } from "../command-line/emit/index.js";
@@ -51,7 +51,7 @@ export type PlanContext = OutputContext & {
     readonly readStatus?: () => Effect.Effect<
       NodeIdentity,
       unknown,
-      Crypto.Crypto
+      SecureRandom.SecureRandom
     >;
   };
   readonly node?: string;
@@ -89,7 +89,11 @@ export type PlanItem = Decision & {
 };
 
 /** A read of the Node; a refusal ends the plan. */
-export type Read<TValue> = Effect.Effect<TValue, ProtocolError, Crypto.Crypto>;
+export type Read<TValue> = Effect.Effect<
+  TValue,
+  ProtocolError,
+  SecureRandom.SecureRandom
+>;
 
 type Identified = { readonly sourceId: string };
 

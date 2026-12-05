@@ -3,7 +3,7 @@ import type {
   LocalNodeCallResult,
 } from "@maiaos/sdk";
 import * as Clock from "effect/Clock";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -36,7 +36,11 @@ type ExecutorsContext = OutputContext & {
     readonly listInstalledHarnesses?: () => CliNodeEffect<InstalledHarnessListResult>;
   };
 };
-type ExecutorsEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type ExecutorsEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 type ExecutorsResult =
   | LocalNodeCallResult<"connection.executors.list">

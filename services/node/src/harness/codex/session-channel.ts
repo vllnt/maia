@@ -231,8 +231,13 @@ export class CodexSessionChannel {
       },
       outputFailureReason: "output_limit_exceeded",
     });
+    // An interrupted turn ends twice; by the second time the next turn may hold
+    // the channel, so the first release alone hands it back to the idle route.
+    let released = false;
     return {
       release: () => {
+        if (released) return;
+        released = true;
         registration.release();
         this.startIdle();
       },

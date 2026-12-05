@@ -1,7 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { MaiaClientError, type ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -43,7 +43,11 @@ export const pairingErrorOf = (error: unknown): ProtocolError => {
 
 /** Runs a store step on this machine's files and reports it as a Node result: the store's words, or why the Node did not answer. */
 const asResult = <TValue>(
-  effect: Effect.Effect<TValue, unknown, Crypto.Crypto | FileSystem.FileSystem>,
+  effect: Effect.Effect<
+    TValue,
+    unknown,
+    FileSystem.FileSystem | SecureRandom.SecureRandom
+  >,
 ): CliNodeEffect<TValue> =>
   effect.pipe(
     Effect.provide(NodeFileSystem.layer),
@@ -104,7 +108,7 @@ export const pairedOr = (input: {
   /** Whether a Node registered over SSH holds the name too. */
   readonly registered: (
     options: Parameters<CliNodeConnector>[0],
-  ) => Effect.Effect<boolean, never, Crypto.Crypto>;
+  ) => Effect.Effect<boolean, never, SecureRandom.SecureRandom>;
 }): CliNodeConnector => {
   const cache: { connection?: CliNodeConnection } = {};
   return (options) =>

@@ -1,13 +1,7 @@
 import { isAbsolute } from "node:path";
 
-import {
-  Crypto,
-  Data,
-  Effect,
-  type FileSystem,
-  Option,
-  Redacted,
-} from "effect";
+import { Data, Effect, type FileSystem, Option, Redacted } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -325,7 +319,7 @@ export type SystemdCredsStoreInput = {
 };
 
 const activate = (store: CredsStore) =>
-  Crypto.Crypto.pipe(
+  SecureRandom.SecureRandom.pipe(
     Effect.flatMap((crypto) => crypto.randomBytes(PROBE_BYTES)),
     Effect.mapError(() => credsError("failed")),
     Effect.flatMap((sample) =>
@@ -348,7 +342,7 @@ export const makeSystemdCredsSecretStore = (
 ): Effect.Effect<
   SecretStoreService,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     if (!validStoreId(input.storeId))

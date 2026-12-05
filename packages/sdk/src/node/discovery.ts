@@ -30,7 +30,7 @@ import {
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
 } from "@maiaos/protocol/node-profile";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -874,13 +874,13 @@ export type DiscoveredNodeApiClient<TClient> = {
   ) => Effect.Effect<LocalNodeStatusResult, unknown>;
 };
 
-/** A message identifier from the Crypto service: `<prefix>_` and 32 hexadecimal digits. */
+/** A message identifier from the SecureRandom service: `<prefix>_` and 32 hexadecimal digits. */
 export const newMessageId = (
   prefix: string,
-): Effect.Effect<string, never, Crypto.Crypto> =>
+): Effect.Effect<string, never, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const uuid = yield* Effect.orDie(crypto.randomUUIDv4);
+    const crypto = yield* SecureRandom.SecureRandom;
+    const uuid = yield* Effect.orDie(crypto.uuidV4());
     return `${prefix}_${uuid.replaceAll("-", "")}`;
   });
 
@@ -950,7 +950,7 @@ export const connectNodeApiEffect = (
 ): Effect.Effect<
   DiscoveredNodeApiEffectConnection,
   MaiaClientError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   connectDiscoveredNodeApi(options, (descriptor, token) => {
     const client = createNodeApiEffectClient({
@@ -1021,8 +1021,8 @@ const withAttachedLocalNodeEffect = <TValue>(
   options: AttachedLocalNodeEffectOptions,
   operation: (
     client: LocalNodeEffectClient,
-  ) => Effect.Effect<TValue, MaiaClientError, Crypto.Crypto>,
-): Effect.Effect<TValue, MaiaClientError, Crypto.Crypto> =>
+  ) => Effect.Effect<TValue, MaiaClientError, SecureRandom.SecureRandom>,
+): Effect.Effect<TValue, MaiaClientError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     yield* requireAttachmentPlatform();
     const connection = yield* connectNodeApiEffect(options);
@@ -1043,7 +1043,11 @@ const withAttachedLocalNodeEffect = <TValue>(
 
 export const showAttachedCurrentContextEffect = (
   options: AttachedLocalNodeEffectOptions = {},
-): Effect.Effect<InvocationContextShowResult, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<
+  InvocationContextShowResult,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> =>
   withAttachedLocalNodeEffect(options, (client) =>
     attachedMessageId("context_attached", options).pipe(
       Effect.flatMap((messageId) =>
@@ -1055,7 +1059,11 @@ export const showAttachedCurrentContextEffect = (
 export const sendAttachedSessionMessageEffect = (
   parameters: SessionMessageSendParameters,
   options: AttachedLocalNodeEffectOptions = {},
-): Effect.Effect<SessionMessageSendResult, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<
+  SessionMessageSendResult,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> =>
   withAttachedLocalNodeEffect(options, (client) =>
     attachedMessageId("session_message", options).pipe(
       Effect.flatMap((messageId) =>
@@ -1067,7 +1075,11 @@ export const sendAttachedSessionMessageEffect = (
 export const checkAttachedSessionInboxEffect = (
   parameters: SessionInboxCheckParameters,
   options: AttachedLocalNodeEffectOptions = {},
-): Effect.Effect<SessionInboxCheckResult, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<
+  SessionInboxCheckResult,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> =>
   withAttachedLocalNodeEffect(options, (client) =>
     attachedMessageId("session_inbox_check", options).pipe(
       Effect.flatMap((messageId) =>
@@ -1079,7 +1091,11 @@ export const checkAttachedSessionInboxEffect = (
 export const acknowledgeAttachedSessionDeliveryEffect = (
   parameters: SessionInboxAckParameters,
   options: AttachedLocalNodeEffectOptions = {},
-): Effect.Effect<SessionInboxAckResult, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<
+  SessionInboxAckResult,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> =>
   withAttachedLocalNodeEffect(options, (client) =>
     attachedMessageId("session_inbox_ack", options).pipe(
       Effect.flatMap((messageId) =>

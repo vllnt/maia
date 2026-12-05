@@ -79,8 +79,8 @@ Configuration comes from `Config` with a `ConfigProvider` layer; tests provide
 one instead of setting variables. JSON is decoded with
 `Schema.decodeUnknownEffect(Schema.fromJsonString(schema))`. Time comes from
 `Clock.currentTimeMillis` or `DateTime.now`, random numbers from `Random`, and
-identifiers from the `Crypto` service or one `IdGenerator` service per
-package (client-core and the client each define one as a context reference
+identifiers from the `SecureRandom` service (`effect/crypto/SecureRandom`)
+or one `IdGenerator` service per package (client-core and the client each define one as a context reference
 whose default draws from `Random`, so tests seed or replace it).
 
 ## Module state
@@ -93,6 +93,12 @@ creates.
 
 Declare each failure with `Data.TaggedError` or `Schema.TaggedError` and fail
 through the Effect error channel, so callers match it by `_tag`.
+
+A finalizer that dies (`Effect.ensuring`, `Effect.onExit`, `acquireRelease` or
+a scope finalizer) turns the typed failure beside it into a defect too, so no
+typed handler sees it. Code that must report a failed cleanup reads the cause:
+the Codex probe keeps the defects that are not its own failure, and a test
+reads the first failure with `Cause.squash`.
 
 ## Logging and output
 

@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import test from "node:test";
 
 import * as ByteSize from "effect/ByteSize";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -29,17 +29,18 @@ import {
   statusResponse,
 } from "./testing/discovery-fixture.js";
 
-/** A deterministic Crypto service: every random byte is 171. */
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+/** A deterministic SecureRandom service: every random byte is 171. */
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 const run = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, TError, SecureRandom.SecureRandom>,
 ) =>
   Effect.runPromise(
-    Effect.provideService(Effect.flip(effect), Crypto.Crypto, fixedCrypto),
+    Effect.provideService(
+      Effect.flip(effect),
+      SecureRandom.SecureRandom,
+      fixedCrypto,
+    ),
   );
 
 void test("a Session connects with its own credential and no profile, descriptor or bearer", async () => {
@@ -49,7 +50,7 @@ void test("a Session connects with its own credential and no profile, descriptor
     const connection = await Effect.runPromise(
       Effect.provideService(
         connectSessionNodeApiEffect({ credential, origin: http.origin }),
-        Crypto.Crypto,
+        SecureRandom.SecureRandom,
         fixedCrypto,
       ),
     );
@@ -241,7 +242,7 @@ void test("a paired client sends its credential as Maia-Pairing, to loopback or 
     const connection = await Effect.runPromise(
       Effect.provideService(
         connectPairedNodeApiEffect({ credential, origin: reach.origin }),
-        Crypto.Crypto,
+        SecureRandom.SecureRandom,
         fixedCrypto,
       ),
     );
@@ -298,8 +299,8 @@ type MemoryFiles = {
 
 const fileInfo = (node: MemoryNode) =>
   ({
-    dev: 1,
-    ino: Option.some(node.inode),
+    dev: 1n,
+    ino: Option.some(BigInt(node.inode)),
     mode: 0o600,
     type: "File",
   }) as FileSystem.File.Info;
@@ -402,7 +403,7 @@ const redeem = (files: MemoryFiles, origin: string, code = "c".repeat(43)) =>
     origin,
   }).pipe(
     Effect.provide(files.layer),
-    Effect.provideService(Crypto.Crypto, fixedCrypto),
+    Effect.provideService(SecureRandom.SecureRandom, fixedCrypto),
   );
 
 const redeemInto = (files: MemoryFiles, origin: string, code?: string) =>
