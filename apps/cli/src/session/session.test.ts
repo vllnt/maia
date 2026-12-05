@@ -952,6 +952,31 @@ void test("session start waits for the Session to run as resume does; --wait cha
   assert.deepEqual([failed.code, starting.code], [70, 74]);
 });
 
+void test("session start takes --timeout without --wait, and names how to wait for a Session it left starting", async () => {
+  const at = ["session", "start", "session_a", "--expected-revision", "8"];
+  const [timed, returned, resumeWait] = await Promise.all([
+    runLifecycle([...at, "--timeout", "5s"]),
+    runLifecycle([...at, "--no-wait"]),
+    runLifecycle([
+      "session",
+      "resume",
+      "session_a",
+      "--expected-revision",
+      "8",
+      "--wait",
+    ]),
+  ]);
+  assert.deepEqual(timed.calls[1], [
+    "wait",
+    { deadlineMilliseconds: 5000, sessionId: "session_a" },
+  ]);
+  assert.equal(
+    returned.output,
+    "session:  session_a\nstate:    starting\nrevision: 8\nnext: maia session wait session_a --until running returns once it runs\n",
+  );
+  assert.deepEqual([resumeWait.code, resumeWait.calls], [64, []]);
+});
+
 void test("session start refuses --no-wait with --wait or --timeout before it sends anything", async () => {
   const runs = await Promise.all(
     [["--wait"], ["--timeout", "5s"]].map((extra) =>

@@ -353,7 +353,7 @@ const formatLifecycle = ({
     ["session", sessionId],
     ["state", state],
     ["revision", revision],
-  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session show ${sessionId} shows whether it runs\n` : ""}`;
+  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session wait ${sessionId} --until running returns once it runs\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,
