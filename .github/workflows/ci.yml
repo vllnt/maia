@@ -174,7 +174,12 @@ jobs:
           else
             echo "::notice::The base commit $MAIA_CHANGE_BASE is not in the fetched history; the growth job read the pushed commit."
           fi
+      # The known test failures list only shrinks against this base: the pull
+      # request's base (its merge commit's first parent), the merge group's,
+      # or the commit before the push.
       - name: Run the static checks
+        env:
+          KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: pnpm check:static
 
   # The Node's lint is the longest single task (about 3 minutes on a hosted

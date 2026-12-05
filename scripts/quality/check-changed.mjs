@@ -389,7 +389,8 @@ const relatedTestStep = ({ base, root, since }) => ({
   arguments: [
     join(root, "scripts/quality/related-tests.mjs"),
     "--base",
-    since ?? base,
+    base,
+    ...(since === undefined ? [] : ["--since", since]),
   ],
   command: process.execPath,
   name: "related tests",

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { repositoryRoot } from "../dev/environment.mjs";
+
+import { defaultBase } from "./check-changed.mjs";
 import {
   checkKnownFailures,
+  comparisonBase,
   parseKnownFailures,
   roadmapRows,
 } from "./known-test-failures.mjs";
@@ -80,4 +84,22 @@ void test("a file without an entries list is refused", () => {
     parseKnownFailures('{ "entries": [{ "host": " darwin " }] }'),
     [{ host: "darwin", reason: "", row: "", test: "" }],
   );
+});
+
+void test("CI compares with the base it names and requires one; a local run ignores the variable", () => {
+  const local = { base: defaultBase(repositoryRoot), required: false };
+  assert.deepEqual(comparisonBase({}), local);
+  // Outside CI the variable cannot narrow the comparison to the branch itself.
+  assert.deepEqual(comparisonBase({ ["KNOWN_FAILURES_BASE"]: "HEAD" }), local);
+  assert.deepEqual(
+    comparisonBase({
+      ["GITHUB_ACTIONS"]: "true",
+      ["KNOWN_FAILURES_BASE"]: "HEAD^1",
+    }),
+    { base: "HEAD^1", required: true },
+  );
+  assert.deepEqual(comparisonBase({ ["GITHUB_ACTIONS"]: "true" }), {
+    ...local,
+    required: true,
+  });
 });

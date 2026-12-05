@@ -37,31 +37,31 @@
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/scripts/harness-fixture-scan.test.mjs > reports a recording host's own name and user name",
+      "test": "services/node/scripts/harness-fixture-scan.test.mjs > harness fixture scan files > reports a recording host's own name and user name",
       "host": "darwin",
       "reason": "on a macOS host the scan reports a second finding for the host name the test plants; the cause is not isolated yet",
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/src/agents/skills-list.test.ts > runs the package file with the Node's runtime, from the real home, with an allowlisted environment",
+      "test": "services/node/src/agents/skills-list.test.ts > pinned skills CLI listing > runs the package file with the Node's runtime, from the real home, with an allowlisted environment",
       "host": "darwin",
       "reason": "the skills CLI's environment gains __CF_USER_TEXT_ENCODING on macOS: a variable outside its allow list reaches the child",
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/src/harness/claude/claude.test.ts > runs as the user: the allow-listed environment, the user's own Claude config, no Maia secret, and Maia's worker MCP server reading its credential file (G1)",
+      "test": "services/node/src/harness/claude/claude.test.ts > Claude Code host-authority Session > runs as the user: the allow-listed environment, the user's own Claude config, no Maia secret, and Maia's worker MCP server reading its credential file (G1)",
       "host": "darwin",
       "reason": "the Claude child environment gains SHLVL and __CF_USER_TEXT_ENCODING on macOS: variables outside its allow list reach the child",
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/src/harness/claude/session.test.ts > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the store)",
+      "test": "services/node/src/harness/claude/session.test.ts > Claude Code Session on a gateway Connection > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the store)",
       "host": "darwin",
       "reason": "the Claude child environment gains SHLVL on macOS: a variable outside its allow list reaches the child",
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/src/harness/claude/session.test.ts > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the environment)",
+      "test": "services/node/src/harness/claude/session.test.ts > Claude Code Session on a gateway Connection > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the environment)",
       "host": "darwin",
       "reason": "the Claude child environment gains SHLVL on macOS: a variable outside its allow list reaches the child",
       "row": "DX-HOST-1"

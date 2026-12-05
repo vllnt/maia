@@ -186,11 +186,16 @@ const relatedBase = (since) =>
     ...(since === undefined ? {} : { since }),
   })
     .find(({ name }) => name === "related tests")
-    ?.arguments.slice(-2);
+    ?.arguments.slice(1);
 
 void test("the related tests start from the commit the push checks since", () => {
   assert.deepEqual(relatedBase(), ["--base", "origin/main"]);
-  assert.deepEqual(relatedBase("abc123"), ["--base", "abc123"]);
+  assert.deepEqual(relatedBase("abc123"), [
+    "--base",
+    "origin/main",
+    "--since",
+    "abc123",
+  ]);
 });
 
 void test("only a run that builds or tests takes the host lock and reads the memory floor", () => {

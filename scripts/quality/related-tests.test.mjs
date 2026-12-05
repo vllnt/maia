@@ -132,9 +132,28 @@ void test("a test that runs built code, itself or through a module it imports, i
   );
 });
 
-void test("an untracked or deleted path relates nothing", () => {
-  const files = { "scripts/a.test.mjs": 'read("scripts/gone.json");' };
-  assert.deepEqual(related(files, ["scripts/gone.json"]), []);
+void test("a deleted module still relates the tests that import or name it", () => {
+  const files = {
+    "scripts/a.test.mjs": 'import { gone } from "./gone.mjs";',
+    "scripts/b.test.mjs": 'read("scripts/gone.json");',
+  };
+  assert.deepEqual(related(files, ["scripts/gone.json", "scripts/gone.mjs"]), [
+    "1 scripts/a.test.mjs",
+    "1 scripts/b.test.mjs",
+  ]);
+});
+
+void test("an import without an extension reaches a .tsx module or folder index", () => {
+  const files = {
+    "apps/web/src/field.test.tsx": 'import { Field } from "./field";',
+    "apps/web/src/field.tsx": "",
+    "apps/web/src/panel.test.tsx": 'import { Panel } from "./panel";',
+    "apps/web/src/panel/index.tsx": "",
+  };
+  assert.deepEqual(
+    related(files, ["apps/web/src/field.tsx", "apps/web/src/panel/index.tsx"]),
+    ["1 apps/web/src/field.test.tsx", "1 apps/web/src/panel.test.tsx"],
+  );
 });
 
 /** A repository of `files` in a new directory. @param {Readonly<Record<string, string>>} files */
@@ -239,31 +258,23 @@ const known = [
   },
 ];
 
+/** A run that failed the named tests. @param {Array<string>} failed */
+const failing = (...failed) => ({ failed, unexplained: false });
+
 void test("a failure listed for this host prints and passes; any other failure blocks", () => {
-  assert.deepEqual(
-    judgeRuns(
-      [{ failed: ["a.test.mjs > one"], passed: false }],
-      known,
-      "darwin",
-    ),
-    {
-      blocking: [],
-      known: ["a.test.mjs > one"],
-      unnamed: false,
-    },
-  );
+  assert.deepEqual(judgeRuns([failing("a.test.mjs > one")], known, "darwin"), {
+    blocking: [],
+    known: ["a.test.mjs > one"],
+    unnamed: false,
+  });
   // Listed for macOS, so a Linux host still blocks on it.
   assert.deepEqual(
-    judgeRuns([{ failed: ["a.test.mjs > one"], passed: false }], known, "linux")
-      .blocking,
+    judgeRuns([failing("a.test.mjs > one")], known, "linux").blocking,
     ["a.test.mjs > one"],
   );
   assert.deepEqual(
     judgeRuns(
-      [
-        { failed: ["a.test.mjs > one"], passed: false },
-        { failed: ["b.test.ts > two"], passed: false },
-      ],
+      [failing("a.test.mjs > one"), failing("b.test.ts > two")],
       known,
       "darwin",
     ).blocking,
@@ -271,15 +282,14 @@ void test("a failure listed for this host prints and passes; any other failure b
   );
 });
 
-void test("a run that fails without naming a test fails as a whole", () => {
-  assert.equal(
-    judgeRuns([{ failed: [], passed: false }], known, "darwin").unnamed,
-    true,
+void test("a run that failed for a cause its report does not name blocks, though its named failures are listed", () => {
+  const verdict = judgeRuns(
+    [{ failed: ["a.test.mjs > one"], unexplained: true }],
+    known,
+    "darwin",
   );
-  assert.equal(
-    judgeRuns([{ failed: [], passed: true }], known, "darwin").unnamed,
-    false,
-  );
+  assert.deepEqual(verdict.blocking, []);
+  assert.equal(verdict.unnamed, true);
 });
 
 const suiteWithAFailure = [
@@ -288,6 +298,8 @@ const suiteWithAFailure = [
   '  test("passes", () => {});',
   '  test("fails", () => { throw new Error("no"); });',
   "});",
+  'test("leaks", () => { setTimeout(() => { throw new Error("late"); }, 1); });',
+  'test("waits", () => new Promise((resolve) => { setTimeout(resolve, 50); }));',
 ].join("\n");
 
 /** The test names a report holds. @param {string} report */
@@ -301,7 +313,7 @@ const reportedNames = (report) =>
       return failure.name;
     });
 
-void test("the reporter writes one line per failed test, not per suite around it", () => {
+void test("the reporter names a failed test with its suites, and an escaped error by its file", () => {
   withRepository({ "a.test.mjs": suiteWithAFailure }, (root) => {
     const report = join(root, "report.jsonl");
     const reporter = join(
@@ -320,6 +332,8 @@ void test("the reporter writes one line per failed test, not per suite around it
       { cwd: root, env: { ["PATH"]: process.env.PATH } },
     );
     assert.equal(status, 1);
-    assert.deepEqual(reportedNames(report), ["fails"]);
+    // The suite failed because its test did: one line, for the test. The
+    // error that escaped "leaks" after it ended gets a line with no name.
+    assert.deepEqual(reportedNames(report), ["suite > fails", ""]);
   });
 });

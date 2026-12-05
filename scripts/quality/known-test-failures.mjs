@@ -6,7 +6,7 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { entryField } from "../lib/test-quarantine.mjs";
 
-import { baseVariable, runGit } from "./change-scope.mjs";
+import { runGit } from "./change-scope.mjs";
 import { defaultBase } from "./check-changed.mjs";
 
 /**
@@ -20,6 +20,9 @@ import { defaultBase } from "./check-changed.mjs";
  */
 
 export const KNOWN_FAILURES_FILE = "scripts/quality/known-test-failures.json";
+
+/** The variable CI names the comparison base in. */
+const baseVariable = "KNOWN_FAILURES_BASE";
 
 const hosts = new Set([
   "aix",
@@ -112,23 +115,43 @@ export const roadmapRows = (text) =>
 export const readKnownFailures = (root) =>
   parseKnownFailures(readFileSync(join(root, KNOWN_FAILURES_FILE), "utf8"));
 
-if (isDirectRun(import.meta.url)) {
-  const base = process.env[baseVariable] ?? defaultBase(repositoryRoot);
+/**
+ * The base to compare the list with. CI names it in KNOWN_FAILURES_BASE (the
+ * pull request's base, the merge group's, or the commit before the push),
+ * and a missing CI base fails: CI is where the rule holds. A local run
+ * compares with the default base and notes a missing one; it ignores
+ * the variable, which CI alone sets.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {Readonly<{ base: string; required: boolean }>}
+ */
+export const comparisonBase = (environment) => {
+  const named =
+    environment.GITHUB_ACTIONS === "true"
+      ? environment[baseVariable]
+      : undefined;
+  return named === undefined || named === ""
+    ? {
+        base: defaultBase(repositoryRoot),
+        required: environment.GITHUB_ACTIONS === "true",
+      }
+    : { base: named, required: true };
+};
+
+/** The base's list, or undefined when the base lacks the file. @param {string} base */
+const baseEntriesAt = (base) => {
   const shown = runGit(repositoryRoot, [
     "show",
     `${base}:${KNOWN_FAILURES_FILE}`,
   ]);
-  const baseReadable =
-    runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
-  if (!baseReadable)
-    console.info(
-      `Known test failures: the base ${base} is not in this clone, so the list is not compared with it.`,
-    );
+  return shown.status === 0 ? parseKnownFailures(shown.stdout) : undefined;
+};
+
+/** Checks the list against `base` and prints the findings; returns the exit code. @param {string} base @param {boolean} readable */
+const checkAgainst = (base, readable) => {
+  const baseEntries = readable ? baseEntriesAt(base) : undefined;
   const entries = readKnownFailures(repositoryRoot);
   const findings = checkKnownFailures({
-    ...(shown.status === 0
-      ? { baseEntries: parseKnownFailures(shown.stdout) }
-      : {}),
+    ...(baseEntries === undefined ? {} : { baseEntries }),
     entries,
     exists: (path) => existsSync(join(repositoryRoot, path)),
     rows: roadmapRows(readFileSync(join(repositoryRoot, "ROADMAP.md"), "utf8")),
@@ -136,9 +159,23 @@ if (isDirectRun(import.meta.url)) {
   findings.forEach((finding) => {
     console.error(finding);
   });
-  if (findings.length > 0) process.exitCode = 1;
-  else
-    console.info(
-      `Known test failures: ${String(entries.length)} entries, none added since ${base}.`,
-    );
+  if (findings.length > 0) return 1;
+  console.info(
+    `Known test failures: ${String(entries.length)} entries, none added since ${base}.`,
+  );
+  return 0;
+};
+
+if (isDirectRun(import.meta.url)) {
+  const { base, required } = comparisonBase(process.env);
+  const readable =
+    runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
+  const note = `Known test failures: the base ${base} is not in this clone, so the list cannot be compared with it.`;
+  if (readable || !required) {
+    if (!readable) console.info(note);
+    process.exitCode = checkAgainst(base, readable);
+  } else {
+    console.error(`${note} CI names the base in ${baseVariable}; fetch it.`);
+    process.exitCode = 1;
+  }
 }

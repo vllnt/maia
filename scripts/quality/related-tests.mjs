@@ -9,6 +9,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import { localChangedPaths, runGit } from "./change-scope.mjs";
+import { ownChangedPaths } from "./check-changed.mjs";
 import {
   KNOWN_FAILURES_FILE,
   readKnownFailures,
@@ -74,7 +75,9 @@ const resolveImport = (from, specifier, tracked) => {
     typed,
     typed.replace(/\.ts$/u, ".tsx"),
     `${path}.ts`,
+    `${path}.tsx`,
     `${path}/index.ts`,
+    `${path}/index.tsx`,
   ].find((candidate) => tracked.has(candidate));
 };
 
@@ -191,9 +194,9 @@ const walk = (frontier, steps, state) => {
  * @returns {ReadonlyArray<RelatedTest>}
  */
 export const relatedTests = ({ changedPaths, read, trackedPaths }) => {
-  const tracked = new Set(trackedPaths);
-  const changed = changedPaths.filter((path) => tracked.has(path));
-  const graph = dependencyGraph({ changed, read, trackedPaths });
+  const paths = [...new Set([...trackedPaths, ...changedPaths])];
+  const changed = [...new Set(changedPaths)];
+  const graph = dependencyGraph({ changed, read, trackedPaths: paths });
   const distance = walk(
     changed.map((path) => ({ path, spreads: true })),
     0,
@@ -339,12 +342,17 @@ const cleanEnvironment = (home) => ({
   ["MAIA_HOME"]: home,
 });
 
-/** @typedef {Readonly<{ failed: ReadonlyArray<string>; passed: boolean }>} RunResult */
+/**
+ * `unexplained`: the run failed, and its report does not name every cause
+ * (no failed test, or an error outside any test).
+ * @typedef {Readonly<{ failed: ReadonlyArray<string>; unexplained: boolean }>} RunResult
+ */
 /** @typedef {Readonly<{ blocking: ReadonlyArray<string>; known: ReadonlyArray<string>; unnamed: boolean }>} Verdict */
 
 /**
  * Splits the runs' failures into the ones listed for this host and the
- * rest. A run that failed without naming a test fails as a whole.
+ * rest. A run that failed for a cause its report does not name fails as a
+ * whole, so a listed failure never hides it.
  * @param {ReadonlyArray<RunResult>} results @param {ReadonlyArray<KnownFailure>} known @param {string} host
  * @returns {Verdict}
  */
@@ -356,16 +364,15 @@ export const judgeRuns = (results, known, host) => {
   return {
     blocking: failed.filter((test) => !listed.has(test)),
     known: failed.filter((test) => listed.has(test)),
-    unnamed: results.some(
-      (result) => !result.passed && result.failed.length === 0,
-    ),
+    unnamed: results.some((result) => result.unexplained),
   };
 };
 
 /**
  * One runner's run: its nearest tests, with the rest printed and the command
  * that runs them.
- * @typedef {Readonly<{ arguments: (files: ReadonlyArray<string>, report: string) => ReadonlyArray<string>; cap: number; cwd: string; failures: (report: string) => ReadonlyArray<string>; label: string; rest: string; tests: ReadonlyArray<string> }>} Suite
+ * `unhandled` reads, from the run's output, whether an error escaped every test.
+ * @typedef {Readonly<{ arguments: (files: ReadonlyArray<string>, report: string) => ReadonlyArray<string>; cap: number; cwd: string; failures: (report: string) => ReadonlyArray<string>; label: string; rest: string; tests: ReadonlyArray<string>; unhandled: (output: string) => boolean }>} Suite
  */
 
 /** @param {Suite} suite @param {NodeJS.ProcessEnv} environment @param {string} report @returns {RunResult} */
@@ -381,14 +388,20 @@ const runSuite = (suite, environment, report) => {
     );
   }
   const files = suite.tests.slice(0, suite.cap);
-  const { status } = spawnSync(
-    process.execPath,
-    suite.arguments(files, report),
-    { cwd: suite.cwd, env: environment, stdio: "inherit" },
-  );
+  const run = spawnSync(process.execPath, suite.arguments(files, report), {
+    cwd: suite.cwd,
+    encoding: "utf8",
+    env: environment,
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const output = `${run.stdout}${run.stderr}`;
+  process.stdout.write(output);
+  const failed = existsSync(report) ? suite.failures(report) : [];
   return {
-    failed: existsSync(report) ? suite.failures(report) : [],
-    passed: status === 0,
+    failed,
+    unexplained:
+      run.status !== 0 && (failed.length === 0 || suite.unhandled(output)),
   };
 };
 
@@ -419,14 +432,17 @@ const toolingSuite = (root, tests) => ({
         const { file, name } = /** @type {{ file: string; name: string }} */ (
           JSON.parse(line)
         );
-        return `${relative(root, file) || file} > ${name}`;
+        const path = relative(root, file) || file;
+        return name === "" ? path : `${path} > ${name}`;
       }),
   label: "Tooling tests",
   rest: `node ${toolingOptions.join(" ")}`,
   tests: tests.map(({ path }) => path),
+  // node --test fails the file, by its path, when an error escapes a test.
+  unhandled: () => false,
 });
 
-/** @typedef {{ testResults: ReadonlyArray<{ assertionResults: ReadonlyArray<{ status: string; title: string }>; name: string; status: string }> }} VitestReport */
+/** @typedef {{ testResults: ReadonlyArray<{ assertionResults: ReadonlyArray<{ ancestorTitles: ReadonlyArray<string>; status: string; title: string }>; name: string; status: string }> }} VitestReport */
 
 /** One Vitest package's suite; a failure is `<file> > <name>`. @param {string} root @param {string} directory @param {ReadonlyArray<RelatedTest>} tests @returns {Suite} */
 const vitestSuite = (root, directory, tests) => ({
@@ -450,12 +466,16 @@ const vitestSuite = (root, directory, tests) => ({
         (result) => result.status === "failed",
       );
       if (failed.length === 0 && status === "failed") return [file];
-      return failed.map(({ title }) => `${file} > ${title}`);
+      return failed.map(({ ancestorTitles, title }) =>
+        [file, ...ancestorTitles, title].join(" > "),
+      );
     });
   },
   label: directory,
   rest: `pnpm --dir ${directory} exec vitest run`,
   tests: tests.map(({ path }) => path.slice(directory.length + 1)),
+  // Vitest leaves an error outside any test out of its JSON report.
+  unhandled: (output) => /Vitest caught \d+ unhandled error/u.test(output),
 });
 
 /**
@@ -502,7 +522,7 @@ const report = (verdict) => {
   });
   if (verdict.unnamed)
     console.error(
-      "A test run failed without naming a test; its output is above.",
+      "A test run failed for a cause that no failed test names (an error outside any test, or a crash); its output is above.",
     );
   return verdict.blocking.length > 0 || verdict.unnamed ? 1 : 0;
 };
@@ -519,17 +539,23 @@ const repositoryState = (root, changedPaths) => {
 };
 
 /**
- * Selects and runs the related tests of the change since `base` and returns
- * the exit code. Every runner runs even when an earlier one fails.
- * @param {Readonly<{ base: string; root: string }>} input
+ * Selects and runs the related tests of the change since `since`, or since
+ * `base` without it, and returns the exit code. With `since`, a path that
+ * equals the base's (a merge of the base brought it) is the base's change,
+ * which its own run tested. Every runner runs even when an earlier one fails.
+ * @param {Readonly<{ base: string; root: string; since?: string }>} input
  */
-export const runRelatedTests = ({ base, root }) => {
-  const changes = localChangedPaths(root, base);
+export const runRelatedTests = ({ base, root, since }) => {
+  const changes = localChangedPaths(root, since ?? base);
   if ("error" in changes) {
     console.info(`Related tests: ${changes.error}; CI runs every test.`);
     return 0;
   }
-  const suites = plannedSuites(repositoryState(root, changes.paths));
+  const paths =
+    since === undefined
+      ? changes.paths
+      : ownChangedPaths(root, base, changes.paths);
+  const suites = plannedSuites(repositoryState(root, paths));
   const { path: work, remove } = makeTemporaryDirectory(
     join(tmpdir(), "maia-related-tests-"),
   );
@@ -547,11 +573,22 @@ export const runRelatedTests = ({ base, root }) => {
 };
 
 if (isDirectRun(import.meta.url)) {
-  const [option, base] = process.argv.slice(2);
-  if (option !== "--base" || base === undefined) {
-    console.error("Usage: node scripts/quality/related-tests.mjs --base <ref>");
-    process.exitCode = 1;
+  const [option, base, sinceOption, since] = process.argv.slice(2);
+  const usable =
+    option === "--base" &&
+    base !== undefined &&
+    (sinceOption === undefined ||
+      (sinceOption === "--since" && since !== undefined));
+  if (usable) {
+    process.exitCode = runRelatedTests({
+      base,
+      root: repositoryRoot,
+      ...(since === undefined ? {} : { since }),
+    });
   } else {
-    process.exitCode = runRelatedTests({ base, root: repositoryRoot });
+    console.error(
+      "Usage: node scripts/quality/related-tests.mjs --base <ref> [--since <ref>]",
+    );
+    process.exitCode = 1;
   }
 }

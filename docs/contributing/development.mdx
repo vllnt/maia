@@ -506,16 +506,19 @@ directory that predates the hand-over (for example a bare clone's leftover
   in a module the test imports, a folder of two segments or more
   (`join(root, "packages/protocol")`) or a glob's folder. A module that names
   a changed file reaches the tests that import it and no further. The nearest
-  run first, at most 30 files per runner (the tooling `node --test` suites,
-  and each Vitest package); the hook prints the rest with the command that
-  runs them. They run in a clean environment, as on a CI runner: `HOME`,
+  run first: at most 40 tooling `node --test` files and 30 files per Vitest
+  package; the hook prints the rest with the command that runs them. They run in a clean environment, as on a CI runner: `HOME`,
   `PATH`, `TMPDIR`, the locale, the user, the shell and a throwaway
   `MAIA_HOME`, so no variable of the shell or agent that pushes decides a
   test. A Vitest package whose workspace dependencies' `dist` is older than
   their source runs none of them and names the build to run
   (`pnpm --filter <package> build`). Integration tests, tests that name
   `../dist/`, and the packages that compile their tests first (agent,
-  client-core, sdk, cli) run in CI.
+  client-core, sdk, cli) run in CI. Without a merge base with the base
+  branch (a shallow clone), the change is unknown and no test runs; CI runs
+  them all. The tests run with two Vitest workers and take no host lock, so
+  two pushes at once on a loaded host each take longer, not one after the
+  other.
 - **Known host failures:** `scripts/quality/known-test-failures.json` lists
   the tests that fail on one kind of host and pass in CI. Each entry names
   the test (`<file> > <name>`), the host (a `process.platform` value such as
@@ -524,6 +527,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   other failure does. `node scripts/quality/known-test-failures.mjs`, which
   `pnpm check:static` and the quick checks run, fails on an entry the base
   does not list: the list only shrinks, so fix a new host failure instead.
+  CI's static checks compare with the pull request's base, the merge
+  group's or the commit before the push (`KNOWN_FAILURES_BASE`), and fail
+  when that commit is missing; a local run compares with `origin/main`.
 - **Nothing to check:** a push of branch deletions alone runs no check, since
   a delete carries no objects. Every other push gets them: a tag can carry
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
@@ -897,7 +903,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
-| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 30 per runner | test jobs (every test)                                                             |
+| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 40 and 30     | test jobs (every test)                                                             |
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
