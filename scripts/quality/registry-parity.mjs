@@ -1187,7 +1187,7 @@ const isHelpOnlyUsage = (usage) =>
   usage.startsWith("maia help") ||
   usage.startsWith("maia doctor") ||
   usage.startsWith("maia completion") ||
-  usage === "maia mcp [--worker]" ||
+  usage === "maia mcp [--worker [--credential-file <path> --origin <url>]]" ||
   usage.startsWith("maia login") ||
   usage.startsWith("maia agent") ||
   usage === "maia dashboard [--plain]";
