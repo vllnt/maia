@@ -1865,48 +1865,86 @@ void test("applies by the digest of a reviewed plan, and refuses a stale one bef
   assert.equal(field(written(applied), "applied"), 5);
 });
 
-void test("stops at the first refused item, then an apply again resumes from it", async () => {
+const undone = (run: Run): readonly string[] => {
+  const items = field(reported(run), "items");
+  return Array.isArray(items)
+    ? items
+        .filter((item: unknown) =>
+          ["not-attempted", "refused", "unknown"].includes(
+            text(item, "outcome"),
+          ),
+        )
+        .map(
+          (item: unknown) =>
+            `${text(item, "class")} ${text(item, "sourceId")} ${text(item, "code")}`,
+        )
+    : [];
+};
+
+void test("a refused item stops no other item, and an apply again reports the same refusal", async () => {
   const box: Changing = { held: EMPTY, refuses: "routine.create.preview" };
   const path = await fileOf(MIGRATION);
-  const stopped = await migrate(["apply", path], box, [
+  const first = await migrate(["apply", path], box, [
     ["--yes", ...ACCOUNTABLE],
   ]);
-  assert.equal(stopped.code, 1);
-  const line: unknown = JSON.parse(stopped.stdout);
-  assert.equal(field(line, "ok"), false);
-  assert.match(
-    text(field(line, "error"), "message"),
-    /^routines routine-digest: node_unavailable/u,
-  );
+  assert.equal(first.code, 1);
   assert.deepEqual(
-    outcomes(stopped).filter((entry) => !entry.endsWith("skipped")),
+    outcomes(first).filter((entry) => !entry.endsWith("skipped")),
     [
       "projects project-orchard applied",
       "agents agent-reviewer applied",
       "routines routine-digest refused",
-      "sessions session-41 not-attempted",
-      "hosts host-build not-attempted",
-    ],
-  );
-  delete box.refuses;
-  const resumed = await migrate(["apply", path], box, [
-    ["--yes", ...ACCOUNTABLE],
-  ]);
-  assert.equal(resumed.code, 0, resumed.stderr);
-  assert.deepEqual(
-    outcomes(resumed).filter((entry) => !entry.endsWith("skipped")),
-    [
-      "projects project-orchard exists",
-      "agents agent-reviewer exists",
-      "routines routine-digest applied",
       "sessions session-41 applied",
       "hosts host-build applied",
     ],
   );
-  assert.deepEqual(writesOf(resumed).slice(0, 2), [
+  const line: unknown = JSON.parse(first.stdout);
+  assert.equal(field(line, "ok"), false);
+  assert.match(
+    text(field(line, "error"), "message"),
+    /^refused 1; first routines routine-digest: node_unavailable/u,
+  );
+  assert.deepEqual(undone(first), ["routines routine-digest node_unavailable"]);
+  assert.equal(field(reported(first), "applied"), 4);
+  const again = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 1);
+  assert.deepEqual(undone(again), ["routines routine-digest node_unavailable"]);
+  assert.deepEqual(writesOf(again), ["routine.create.preview"]);
+  assert.equal(field(reported(again), "applied"), 0);
+  delete box.refuses;
+  const fixed = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(fixed.code, 0, fixed.stderr);
+  assert.deepEqual(writesOf(fixed), [
     "routine.create.preview",
     "routine.create.confirm",
   ]);
+});
+
+void test("an item that refers to a refused item is not attempted, and every other item applies", async () => {
+  const box: Changing = { held: EMPTY, refuses: "project.register" };
+  const run = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(run.code, 1);
+  assert.deepEqual(undone(run), [
+    "projects project-orchard node_unavailable",
+    "agents agent-reviewer dependency_not_applied",
+    "routines routine-digest dependency_not_applied",
+    "sessions session-41 dependency_not_applied",
+  ]);
+  assert.deepEqual(writesOf(run), [
+    "project.register",
+    "node.remote.register.preview",
+    "node.remote.register.confirm",
+  ]);
+  assert.match(
+    text(field(JSON.parse(run.stdout), "error"), "message"),
+    /^refused 1, not-attempted 3; first projects project-orchard/u,
+  );
 });
 
 void test("a dry run reports each item to create as pending and writes nothing", async () => {

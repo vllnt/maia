@@ -230,7 +230,7 @@ An agent to create needs `--accountable <actor-id>`: the actor accountable for i
 
 **A second apply creates nothing.** Each item's command ID derives from the file's `origin`, the class and the `sourceId`, so the Node's receipt of an earlier apply is found by the plan, and the item reads `exists` by `source-id`.
 
-**An apply resumes.** The first item that fails stops the apply: the Node refused it (`refused`, with the Node's code and message), or the outcome is unknown (`unknown`). Every later item to create is `not-attempted`. Fix the cause and apply again: the items already made read `exists`, and the apply continues from the one that failed with the same command ID, so a Node that did commit an `unknown` item answers with its receipt. Plan again first when you apply by digest: the items made since change the plan.
+**A refused item stops no other item.** The apply goes on past an item the Node refuses (`refused`, with the Node's `code` and message) or whose outcome is unknown (`unknown`), and applies every item that does not refer to it. An item that refers to one this run did not apply is `not-attempted`, with the code `dependency_not_applied`: the apply never sends it. Fix the cause and apply again: the items already made read `exists`, and the apply asks again only for the items still to create, each with its same command ID, so a Node that did commit an `unknown` item answers with its receipt, and an item the Node still refuses is reported again with the same code. Plan again first when you apply by digest: the items made since change the plan.
 
 Where an item goes on the Node:
 
@@ -240,7 +240,7 @@ Where an item goes on the Node:
 - **A session pointer** is adopted into its Project's ready main Workspace.
 - **A host** is registered on this machine's Node under its `name`, at the address in `reach`.
 
-With `--json` the apply is one line on standard output: `{ "ok": true, "result": { "command": "migrate.apply", "result": { "digest", "node", "applied", "items" } } }`. `applied` counts the items the Node confirmed in this run. Each item holds `class`, `sourceId`, `outcome` and, when they apply, `commandId`, `id`, `matchedBy`, `drift`, `delivery`, `receiptId` and `reason`; an `exists` item carries the plan's `drift`, and an apply never changes a record that has drifted:
+With `--json` the apply is one line on standard output: `{ "ok": true, "result": { "command": "migrate.apply", "result": { "digest", "node", "applied", "items" } } }`. `applied` counts the items the Node confirmed in this run. Each item holds `class`, `sourceId`, `outcome` and, when they apply, `code`, `commandId`, `id`, `matchedBy`, `drift`, `delivery`, `receiptId` and `reason`; an `exists` item carries the plan's `drift`, and an apply never changes a record that has drifted:
 
 | Outcome         | Meaning                                                                                |
 | --------------- | -------------------------------------------------------------------------------------- |
@@ -248,11 +248,11 @@ With `--json` the apply is one line on standard output: `{ "ok": true, "result":
 | `exists`        | The Node held the item already: an earlier apply's receipt, or a match the plan found. |
 | `skipped`       | The plan leaves the item out; `reason` says why.                                       |
 | `pending`       | A `--dry-run`: an apply would ask the Node to create the item.                         |
-| `refused`       | The Node refused the item; `reason` holds its code and message.                        |
+| `refused`       | The Node refused the item; `code` holds its code and `reason` its code and message.    |
 | `unknown`       | The Node may have made the item. Apply again: the same command ID settles it.          |
-| `not-attempted` | An earlier item stopped the apply.                                                     |
+| `not-attempted` | An item it refers to was not applied in this run: `code` is `dependency_not_applied`.  |
 
-An apply that left an item `refused`, `unknown` or `not-attempted` ends with exit code 1, and its `--json` line carries `"ok": false` with an `error` that names the first item that failed.
+An apply that left an item `refused`, `unknown` or `not-attempted` ends with exit code 1, and its `--json` line carries `"ok": false` with an `error` that counts the items of each of those outcomes and names the first item that failed. The Node keeps a receipt for each item it confirmed; a refusal has no receipt, so the apply's own result is the record of what it refused.
 
 ## Check the import
 
