@@ -56,7 +56,6 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/review/pull-request-pane.tsx", 1],
   ["preview-shell/sessions-panel/group-section.tsx", 3],
   ["preview-shell/sessions-panel/inline-answer.tsx", 1],
-  ["preview-shell/sessions-panel/session-row-marks.tsx", 3],
   ["preview-shell/sessions-panel/sessions-groups.tsx", 3],
   ["preview-shell/settings/access/members/invite.tsx", 1],
   ["preview-shell/settings/access/teams/create.tsx", 1],
