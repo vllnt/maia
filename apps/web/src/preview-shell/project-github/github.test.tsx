@@ -7,6 +7,7 @@ import type {
   GithubItem,
   GithubList,
   GithubListRead,
+  GithubWorkspaceRead,
 } from "./model";
 import { GithubRow } from "./rows";
 import { type GithubReader, GithubReaderProvider } from "./slot";
@@ -76,24 +77,46 @@ const accessOf = (access: GithubList["access"]): GithubAccessRead => ({
   status: "ready",
 });
 
-const markupOf = (
+const WORKSPACE_READY: GithubWorkspaceRead = {
+  status: "ready",
+  workspaceId: "workspace_one",
+};
+
+/** The tab's markup, and the ids it read with, in order: the Project's, then the Workspace's. */
+const renderWith = (
   read: GithubListRead,
   access: GithubAccessRead = accessOf(CONNECTED),
+  workspace: GithubWorkspaceRead = WORKSPACE_READY,
 ) => {
+  const asked: string[] = [];
   const reader: GithubReader = {
-    useAccess: () => access,
-    useList: () => read,
+    useAccess: (workspaceId) => {
+      asked.push(workspaceId);
+      return access;
+    },
+    useList: (workspaceId) => {
+      asked.push(workspaceId);
+      return read;
+    },
     useNow: () => NOW,
+    useWorkspace: (projectId) => {
+      asked.push(projectId);
+      return workspace;
+    },
   };
-  return renderToStaticMarkup(
+  const html = renderToStaticMarkup(
     <GithubReaderProvider reader={reader}>
       <ProjectGithub
+        projectId="project_one"
         sessionHref={(id) => `/preview/s/${id}`}
-        workspaceId="workspace_one"
       />
     </GithubReaderProvider>,
   );
+  return { asked, html };
 };
+
+const markupOf = (...input: Parameters<typeof renderWith>) =>
+  renderWith(...input).html;
 
 describe("the GitHub tab", () => {
   it("opens on the open pull requests, and says what it reads and as whom", () => {
@@ -224,6 +247,41 @@ describe("a refused access", () => {
       markupOf(ready(), { status: "failed", text: "The Node did not answer." }),
     ).toContain("The Node did not answer.");
     expect(markupOf(ready(), { status: "loading" })).toContain("Loading");
+  });
+});
+
+describe("the Project's Workspace", () => {
+  it("reads the repository of the Workspace the Project names, not the Project", () => {
+    expect(renderWith(ready()).asked).toEqual([
+      "project_one",
+      "workspace_one",
+      "workspace_one",
+    ]);
+  });
+
+  it("says a Project with no ready Workspace has no checkout to read, and reads nothing else", () => {
+    const { asked, html } = renderWith(ready(), accessOf(CONNECTED), {
+      status: "ready",
+    });
+    expect(html).toContain("no ready Workspace");
+    expect(html).not.toContain("example/app");
+    expect(asked).toEqual(["project_one"]);
+  });
+
+  it("says a failed Workspace read with a way to try again, and a loading one with a skeleton", () => {
+    const failed = renderWith(ready(), accessOf(CONNECTED), {
+      retry: noop,
+      status: "failed",
+      text: "The Node did not answer.",
+    });
+    expect(failed.html).toContain("The Node did not answer.");
+    expect(failed.html).toContain("Try again");
+    expect(failed.asked).toEqual(["project_one"]);
+    const loading = renderWith(ready(), accessOf(CONNECTED), {
+      status: "loading",
+    });
+    expect(loading.html).not.toContain("example/app");
+    expect(loading.asked).toEqual(["project_one"]);
   });
 });
 

@@ -40,8 +40,10 @@ export type MaiaError = {
   readonly code?: string;
   readonly kind: MaiaErrorKind;
   /**
-   * Why the Node refused, in its words. A `saturated` answer carries it (its
-   * text names a resource and numbers, never a path); no other answer does.
+   * Why the request failed, as text to show. A `saturated` or
+   * `protocol_incompatible` answer carries the Node's words (they name a
+   * resource, numbers or versions, never a path), and an `invalid_request`
+   * the SDK's own reason, naming the rule the input broke; nothing else does.
    */
   readonly message?: string;
   /** The operation that failed, when the caller named it. */
@@ -181,7 +183,10 @@ const fromClient = (error: MaiaClientError, mutation: boolean): Classified => {
     case "saturated":
       return classified("offline", true, error.code);
     case "invalid_request":
-      return classified("invalid", false, error.code);
+      return {
+        ...classified("invalid", false, error.code),
+        message: error.message,
+      };
     case "outcome_unknown":
       return classified("outcome_unknown", true, error.code);
     case "remote_error":

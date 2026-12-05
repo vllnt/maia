@@ -14,6 +14,7 @@ import {
   PAGE_SIZE,
   readGithubAccess,
   readGithubList,
+  readProjectWorkspace,
   refreshable,
 } from "./programs";
 
@@ -290,5 +291,54 @@ describe("a manual refresh", () => {
       },
       { limit: PAGE_SIZE, state: "open", workspaceId: WORKSPACE_ID },
     ]);
+  });
+});
+
+const PROJECT_ID = `project_${"b".repeat(32)}`;
+
+const workspaceOf = (
+  id: string,
+  kind: "git-worktree" | "local-main",
+  state: "failed" | "ready" = "ready",
+) => ({
+  createdAt: OBSERVED_AT,
+  id: `workspace_${id.repeat(32)}`,
+  kind,
+  name: kind === "local-main" ? "main" : `worktree-${id}`,
+  projectId: PROJECT_ID,
+  revision: "1",
+  schemaVersion: 1,
+  state,
+  updatedAt: OBSERVED_AT,
+});
+
+/** A Node that lists the Project's Workspaces as `items`. */
+const listing = (items: readonly object[]) => (sent: Sent) =>
+  succeeded(sent, { items, method: "workspace.list" });
+
+describe("the Project's Workspace read", () => {
+  it("names the Project's main checkout, even after a worktree in the list", async () => {
+    const { asked, value } = await runOn(
+      readProjectWorkspace(PROJECT_ID),
+      listing([
+        workspaceOf("c", "git-worktree"),
+        workspaceOf("d", "local-main"),
+      ]),
+    );
+    expect(asked).toEqual([
+      {
+        method: "workspace.list",
+        parameters: { limit: 100, projectId: PROJECT_ID },
+      },
+    ]);
+    expect(value).toBe(`workspace_${"d".repeat(32)}`);
+  });
+
+  it("names no Workspace when none of the Project's is ready", async () => {
+    const { value } = await runOn(
+      readProjectWorkspace(PROJECT_ID),
+      listing([workspaceOf("d", "local-main", "failed")]),
+    );
+    expect(value).toBeUndefined();
   });
 });

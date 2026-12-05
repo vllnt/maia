@@ -499,10 +499,11 @@ type HostAuthorityFields = {
 /**
  * A permission mode needs host authority. Host authority needs an executor or
  * an account, and takes no Agent, definition or worktree: those are the
- * sandboxed worker's options. The one role it takes is `orchestrator` with an
- * `owner` label: it records the manager slot
- * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)) and grants no credential. A
- * mode must be one the executor kind defines.
+ * sandboxed worker's options. It runs as a `worker`, the role the Node gives
+ * it when the request names none (D-480), or as an `orchestrator` with an
+ * `owner` label, which records the manager slot
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). A mode must be one the
+ * executor kind defines.
  */
 const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
   value.hostAuthority === undefined
@@ -512,6 +513,7 @@ const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
       value.definitionRef === undefined &&
       value.worktree === undefined &&
       (value.role === undefined ||
+        value.role === "worker" ||
         (value.role === "orchestrator" && value.labels?.owner !== undefined)) &&
       (value.permission === undefined ||
         value.executor === undefined ||
@@ -585,13 +587,16 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
         value.executor !== undefined) &&
       (value.cwd === undefined ||
         ((value.connectionId !== undefined || value.executor !== undefined) &&
-          (value.worktree === undefined || !value.cwd.startsWith("/")))) &&
-      hostAuthorityAllowed(value),
+          (value.worktree === undefined || !value.cwd.startsWith("/")))),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection or an executor kind that takes one; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree or Agent (its one role is orchestrator, with an owner label), and a permission mode only with it, at a value its kind supports",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection or an executor kind that takes one; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one",
     },
   ),
+  Schema.makeFilter(hostAuthorityAllowed, {
+    expected:
+      "host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label; a permission mode only with host authority, at a value its kind supports",
+  }),
 );
 
 /**

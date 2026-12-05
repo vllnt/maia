@@ -24,11 +24,17 @@ import {
   type GithubList,
   type GithubListRead,
   type GithubQuery,
+  type GithubWorkspaceRead,
   type MoreState,
   queryKeyOf,
 } from "../../preview-shell/project-github";
 
-import { readGithubAccess, readGithubList, refreshable } from "./programs";
+import {
+  readGithubAccess,
+  readGithubList,
+  readProjectWorkspace,
+  refreshable,
+} from "./programs";
 
 /** The wait after a settled answer before the next read: the Node answers from memory for 30 seconds, then reads GitHub behind its answer. */
 const EVERY = "30 seconds";
@@ -82,6 +88,26 @@ export const useLiveGithubAccess = (workspaceId: string): GithubAccessRead => {
   const { refresh, state } = useRefreshing(refreshing);
   if (state.status === "ready")
     return { answer: state.value, refresh, status: "ready" };
+  if (state.status === "failed")
+    return {
+      retry: refresh,
+      status: "failed",
+      text: FAULT_MESSAGES[state.fault],
+    };
+  return { status: "loading" };
+};
+
+/** The Project's Workspace the tab reads, read once and again while the Node does not answer. */
+export const useLiveGithubWorkspace = (
+  projectId: string,
+): GithubWorkspaceRead => {
+  const read = useMemo(() => readProjectWorkspace(projectId), [projectId]);
+  const { refresh, state } = useFollowed(read, "offline", { retry: RETRY });
+  if (state.status === "ready")
+    return {
+      status: "ready",
+      ...(state.value === undefined ? {} : { workspaceId: state.value }),
+    };
   if (state.status === "failed")
     return {
       retry: refresh,
