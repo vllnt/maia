@@ -4824,14 +4824,6 @@
         },
         {
           "at": 13,
-          "by": "node",
-          "do": "row",
-          "session": "session_b",
-          "state": "running",
-          "turn": "turn_b2"
-        },
-        {
-          "at": 13,
           "do": "row",
           "session": "session_c",
           "state": "failed",
@@ -4859,13 +4851,6 @@
           "session": "session_d",
           "state": "running",
           "turn": "turn_d2"
-        },
-        {
-          "at": 13,
-          "do": "record",
-          "session": "session_b",
-          "turn": "turn_b2",
-          "type": "turn.started"
         },
         {
           "at": 13,

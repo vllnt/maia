@@ -630,14 +630,54 @@ const down = (recording: Recording) =>
     );
   });
 
-/** Starts the Node again and waits for the turn it sends to each Session its stop cut, so those land in this minute. */
+/** A request on the cut turn still open at this minute: the start leaves that Session for the person's answer. */
+const OPEN_REQUEST =
+  "SELECT 1 AS found FROM session_approvals WHERE turn_id = ? AND status = 'pending' AND expires_at > ?";
+
+/** The start kept the cut turn's request open and sent that Session nothing. */
+const untilLeftWaiting = (
+  recording: Recording,
+  {
+    sessionId,
+    turnId,
+  }: { readonly sessionId: string; readonly turnId: string },
+  at: string,
+) =>
+  until(`the start to leave ${sessionId} waiting on its request`, () =>
+    turnState(recording, turnId) === "outcome-unknown" &&
+    one(recording, OPEN_REQUEST, turnId, at) !== undefined &&
+    one(
+      recording,
+      "SELECT 1 AS found FROM session_turns WHERE session_id = ? AND turn_id != ? AND state != 'queued' AND sequence > (SELECT sequence FROM session_turns WHERE turn_id = ?)",
+      sessionId,
+      turnId,
+      turnId,
+    ) === undefined
+      ? true
+      : undefined,
+  );
+
+/**
+ * Starts the Node again and waits, for each Session its stop cut, for the turn
+ * the start sends it, so those land in this minute; a cut turn with an open
+ * request instead stays waiting for the person's answer.
+ */
 const restart = (recording: Recording) =>
   Effect.gen(function* () {
+    const at = new Date(recording.wall.now).toISOString();
+    const waiting = new Set(
+      recording.cut.filter(
+        ({ turnId }) => one(recording, OPEN_REQUEST, turnId, at) !== undefined,
+      ),
+    );
     recording.nodes.push(yield* recording.start);
     recording.client = yield* connect(recording.root);
     yield* Effect.forEach(
       recording.cut,
-      ({ sessionId, turnId }) => untilTurnRuns(recording, sessionId, turnId),
+      (cut) =>
+        waiting.has(cut)
+          ? untilLeftWaiting(recording, cut, at)
+          : untilTurnRuns(recording, cut.sessionId, cut.turnId),
       { discard: true },
     );
   });
