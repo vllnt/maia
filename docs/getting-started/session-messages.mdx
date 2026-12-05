@@ -50,7 +50,9 @@ Both print the running turn, then each queued message in the order it will run, 
 maia session turn queue promote turn_2 --expected-turn-revision 1
 ```
 
-A promoted message goes ahead of the rest of the queue. If a turn is running, the Node interrupts it and the promoted message runs next, on the `interrupt-restart` path. A promote never steers the running turn, even where the executor could, so the message runs once, as its own turn. On an idle Session it starts at once.
+A promoted message reaches the Session now, as a `now` send does. If a turn is running and its executor steers (Claude Code and Codex do), the running turn takes the message's text, on the `native` path: the message leaves the queue as `completed`, with no answer of its own, and the running turn answers it. Otherwise the message goes ahead of the rest of the queue, and the Node interrupts the running turn and runs it next, on the `interrupt-restart` path. Either way the message runs once. On an idle Session it goes first and starts at once.
+
+If the running turn ends just as the promote steers it, the message goes first in the queue instead, and runs next.
 
 If the message left the queue first, the promote changes nothing, the outcome reads `already_dispatched` and the exit code is 0.
 
@@ -86,3 +88,5 @@ Every send, promote, edit and cancel writes one receipt, and a retry with the sa
 ## From the SDK and the Node API
 
 The same four operations are `turn.send` (with `delivery`), `turn.queue.promote`, `turn.queue.edit` and `turn.cancel`, next to the read `turn.queue.list`. In `@maiaos/sdk` they are `sendTurn`, `promoteQueuedTurn`, `editQueuedTurn`, `cancelTurn` and `listTurnQueue`. A coordinator's tools carry `turn_queue_promote` beside `turn_send`, `turn_cancel` and `turn_queue_list`; editing a queued turn's text stays with a person.
+
+An orchestrator Session does the same to its own children with `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, the `queue` group it loads once it has a child ([Session tools](./session-tools.mdx)). It edits only the messages it queued itself: editing one a person or another Session queued is refused with `role_denied`. It can promote or cancel any message in its child's queue, as it can stop that child.

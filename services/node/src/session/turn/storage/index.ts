@@ -56,6 +56,7 @@ export {
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
+  turnPromoteDeliveryDigest,
   turnQueueEditRequestDigest,
   turnQueuePromoteRequestDigest,
   turnSendRequestDigest,

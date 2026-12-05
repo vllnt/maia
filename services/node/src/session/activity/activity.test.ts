@@ -118,6 +118,10 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "helper:updateSessionRevision",
   ],
   [
+    "session/turn/storage/interrupt.ts#updateSteeredTurnRow",
+    "helper:updateSessionRevision",
+  ],
+  [
     "session/turn/storage/lifecycle.ts#interruptTurn",
     "helper:updateSessionRevision",
   ],
