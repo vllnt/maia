@@ -417,7 +417,8 @@ The job checks the signature and runs
 `scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
 smoke test quarantines a copy of the disk image as a browser would, expects
 Gatekeeper to refuse the app, clears the mark, checks the Maia Nightly
-identity, opens the app, waits for its Node and its window, and quits it. The `desktop-release` job then attaches
+identity, opens the app, waits for its Node and its window, and quits it.
+The `desktop-release` job then attaches
 `maia-nightly-macos-arm64.dmg` and `maia-desktop.SHA256SUMS`, its own digest
 list, since `maia release install` refuses any other line in `SHA256SUMS`.
 The file name is a public contract: a download page takes the newest canary
