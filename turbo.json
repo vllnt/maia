@@ -81,7 +81,11 @@
     },
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_RELEASE_BUILD", "MAIA_RELEASE_VERSION"],
+      "env": [
+        "MAIA_CLI_BUILD_COMMIT",
+        "MAIA_RELEASE_BUILD",
+        "MAIA_RELEASE_VERSION"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
@@ -108,7 +112,14 @@
     "@maiaos/web#build": {
       "cache": false,
       "dependsOn": ["^build"],
-      "env": ["NEXT_TELEMETRY_DISABLED"]
+      "env": [
+        "MAIA_SOURCE_REVISION",
+        "MAIA_WEB_DIST_DIR",
+        "MAIA_WEB_OUTPUT",
+        "MAIA_WEB_PUBLIC_ORIGIN",
+        "NEXT_TELEMETRY_DISABLED",
+        "NODE_ENV"
+      ]
     },
     "@maiaos/web#build:export": {
       "dependsOn": ["^build"],
