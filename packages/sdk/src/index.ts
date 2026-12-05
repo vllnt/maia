@@ -731,6 +731,7 @@ export {
 } from "./reach/index.js";
 export {
   makeRemoteNodeClient,
+  REMOTE_NODE_NAME_PATTERN,
   type RemoteNodeClient,
   type RemoteNodeExecutor,
   type RemoteNodeInstallConfirmParameters,

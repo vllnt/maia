@@ -9,6 +9,7 @@ const PROTOCOL_ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 const METHOD_CODES = new Map([
   ["account/rateLimits/read", "codex_account_rate_limits_read_rejected"],
   ["account/read", "codex_account_read_rejected"],
+  ["config/read", "codex_config_read_rejected"],
   ["initialize", "codex_initialize_rejected"],
   ["mcpServerStatus/list", "codex_mcp_server_status_list_rejected"],
   ["thread/resume", "codex_thread_resume_rejected"],

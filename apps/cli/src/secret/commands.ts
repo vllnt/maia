@@ -190,6 +190,13 @@ const confirmTyped =
       return yield* confirm(yield* confirmation(previewed, commandId, value));
     });
 
+/** The preview names the command, so a retry of a set it confirmed replays instead of refusing the name. */
+const previewParameters = (input: ReturnType<typeof readSecretSet>) => ({
+  ...input.binding,
+  ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+  name: input.name,
+});
+
 /**
  * `maia secret set <name>`: the Node previews the name, then a person types
  * the value at a terminal, or `--yes --value-stdin` previews and confirms with
@@ -217,7 +224,7 @@ export const runSecretSet = (
       confirm: confirmTyped(context, input, confirm),
       context,
       mode,
-      preview: () => preview({ ...input.binding, name: input.name }),
+      preview: () => preview(previewParameters(input)),
       prompt: PROMPT,
       writeConfirm: writeResult,
       writePreview: writeResult,

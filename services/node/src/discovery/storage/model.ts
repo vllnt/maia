@@ -68,7 +68,8 @@ export type SessionAccount =
 /** The native session behind an executor Session, and the account it runs on. */
 export type SessionNativeIdentity = {
   readonly account: SessionAccount;
-  readonly executor: VendorExecutorId;
+  /** The Session's harness: a vendor CLI, or another harness a gateway account serves. */
+  readonly executor: string;
   readonly nativeId?: string;
 };
 

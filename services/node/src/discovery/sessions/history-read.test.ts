@@ -17,7 +17,7 @@ const text = (content: string) => ({ content, role: "user" });
  * `roots` collects the account folder each vendor read names.
  */
 const services = (
-  executor: "claude-code" | "codex-cli",
+  executor: "claude-code" | "codex-cli" | "pi",
   history: {
     readonly account?: SessionAccount;
     readonly entries?: readonly {
@@ -288,6 +288,20 @@ describe("the account a Session's history is read from", () => {
           code: "configuration_invalid",
           message:
             "History reads do not support a Session on a gateway account.",
+        });
+        expect(node.roots).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses a Session of a harness other than Claude Code or Codex and reads nothing",
+    () =>
+      Effect.gen(function* () {
+        const node = services("pi", { turns: [] });
+        expect(yield* Effect.flip(read(session, node))).toMatchObject({
+          code: "configuration_invalid",
+          message:
+            "History reads support Claude Code and Codex Sessions; this Session runs pi.",
         });
         expect(node.roots).toEqual([]);
       }),

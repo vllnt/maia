@@ -185,6 +185,9 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help
  * 131,607 B).
  * 5 Dec: +1 KiB for the `session set` leaf (MODEL-3; tree help 132,473 B).
+ * 5 Dec: +1 KiB for the `node pair remove` leaf and the `--name` form of
+ * `node pair redeem` (FED-1; tree help 132,333 B).
+ * 5 Dec: MODEL-3 and FED-1 together fit within it (tree help 132,720 B).
  */
 const TREE_HELP_BUDGET_BYTES = 130 * 1024;
 const ESCAPE = "\u001B";

@@ -652,7 +652,7 @@ describe("host-authority Codex launch", () => {
     );
     expect(server).not.toContain("env_vars");
     expect(requests.map((request) => request.method)).not.toContain(
-      "mcpServerStatus/list",
+      "config/read",
     );
     const thread = requests.find(
       (request) => request.method === "thread/start",
