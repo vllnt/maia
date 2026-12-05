@@ -16,7 +16,7 @@ export type Driven = SeedContext & {
 };
 
 /** Reads the Session until `done` holds; a timeout names its state and failure. */
-const sessionWhen = (
+export const sessionWhen = (
   { client, id, key }: Driven,
   done: (session: Session) => boolean,
 ) =>
@@ -55,7 +55,7 @@ const turnSettled = ({ client, key }: Driven, turnId: string) =>
  * Sends one turn once the Session is idle, and waits for its course: a
  * question leaves the Session waiting on a person, and any other turn settles.
  */
-const runTurn = async (session: Driven, words: string) => {
+export const runTurn = async (session: Driven, words: string) => {
   const ready = await sessionWhen(
     session,
     ({ state, status }) => state === "running" && status !== "working",

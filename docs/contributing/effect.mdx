@@ -64,6 +64,15 @@ including `import { type X }` (the repository does not set
 `TestClock` drives them in tests and interruption cancels them. Use
 `Effect.yieldNow` or a `Deferred` instead of `queueMicrotask`.
 
+## Long-lived loops
+
+A loop that runs for the life of a page or a command repeats in place with
+`Stream.forever`, `Effect.forever` or `Effect.repeat`. A stream that concats
+itself again (`Stream.concat(Stream.suspend(() => self))`) nests one level
+per pass and keeps it, about 1 KB each, and so does a `return yield* self()`
+loop in `Effect.gen`: a page that resubscribes all day grows without bound.
+The SDK's stream tests measure the heap over 2,000 passes to hold that bound.
+
 ## Ambient reads
 
 Configuration comes from `Config` with a `ConfigProvider` layer; tests provide
