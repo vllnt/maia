@@ -17,6 +17,7 @@ import {
 import { flushLedger } from "../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
+  FAKE_PNPM_VERSION,
   FAKE_TAGS,
   type FakeAssets,
   fakeAssets,
@@ -56,6 +57,7 @@ const decodePackageJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       dependencies: Schema.Record(Schema.String, Schema.String),
+      packageManager: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -170,6 +172,55 @@ layer(platformLayer)("maia-node release install", (it) => {
           ),
         ).toBe(true);
         expect(calls.filter((call) => call.startsWith("channel"))).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "installs with pnpm 12 on PATH, which runs the pnpm the release's project names in packageManager",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* releaseWorld("pnpm-12");
+
+        yield* install(world, NIGHTLY_1);
+
+        const directory = join(world.layout.versionsDirectory, NIGHTLY_1);
+        const project = yield* fileSystem
+          .readFileString(join(directory, "package.json"))
+          .pipe(Effect.flatMap(decodePackageJson));
+        expect(project.packageManager).toBe(`pnpm@${FAKE_PNPM_VERSION}`);
+        expect(yield* fileSystem.readFileString(world.log)).toContain(
+          "args: install --frozen-lockfile",
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses pnpm 12 for a release whose project names no pnpm, before pnpm installs anything",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* releaseWorld("pnpm-12");
+        const unpinned = catalog((version, assets) => {
+          fakeAssets(version, FAKE_PNPM_VERSION, false).forEach(
+            (bytes, name) => {
+              assets.set(name, bytes);
+            },
+          );
+        });
+
+        const error = yield* refusalOf(
+          install(world, NIGHTLY_1, { releases: unpinned }),
+        );
+
+        expect(error).toMatchObject({ code: "release_refused" });
+        expect(error.message).toContain(
+          `tested with pnpm ${FAKE_PNPM_VERSION}; the pnpm on PATH reports '12.26.0'`,
+        );
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([]);
+        expect(yield* fileSystem.readFileString(world.log)).not.toContain(
+          "args: install",
+        );
       }),
   );
 
