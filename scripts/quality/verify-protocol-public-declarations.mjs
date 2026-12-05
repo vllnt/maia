@@ -15,10 +15,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * types instead of expanding them in every result (73 KB down to 15 KB), and
  * the code host results name their access, item and freshness types the same
  * way; the three code host reads' registry descriptors account for the rest.
- * The browser scope (BROWSER-1) takes it to 2,179,476 B, plus 8 KiB.
+ * The browser scope (BROWSER-1) takes it to 2,188,524 B, plus 8 KiB.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_179_476 + 8 * 1024;
+const maximumGraphBytes = 2_188_524 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

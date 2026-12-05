@@ -49,6 +49,31 @@ const CHIP_OFF =
 const CHIP_ON =
   "border-[oklch(var(--status-needs-you)/0.6)] bg-[oklch(var(--status-needs-you)/0.12)] text-[oklch(var(--shell-text-primary))]";
 
+/** The nearest element around `element` that scrolls. */
+const scrollerAround = (element: Element | null): Element | undefined => {
+  const parent = element?.parentElement ?? null;
+  if (parent === null) return undefined;
+  return /auto|scroll/u.test(getComputedStyle(parent).overflowY)
+    ? parent
+    : scrollerAround(parent);
+};
+
+/**
+ * Home and End: the panel renders the rows near its viewport, so it scrolls
+ * to that end first and focuses the end row once the rows there render.
+ */
+const focusEnd = (list: HTMLElement, key: "End" | "Home") => {
+  const scroller = scrollerAround(list);
+  if (scroller !== undefined)
+    scroller.scrollTop = key === "End" ? scroller.scrollHeight : 0;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const rows = [...list.querySelectorAll<HTMLElement>(ROW_SELECTOR)];
+      (key === "End" ? rows.at(-1) : rows[0])?.focus();
+    });
+  });
+};
+
 /** Moves the focus between rows with the arrows, Home and End; every other key goes on to the row. */
 const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
   const rows = [
@@ -64,7 +89,9 @@ const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
       : nextRowIndex(rows.length, rows.indexOf(row), event.key);
   if (next === undefined) return;
   event.preventDefault();
-  rows[next]?.focus();
+  if (event.key === "End" || event.key === "Home")
+    focusEnd(event.currentTarget, event.key);
+  else rows[next]?.focus();
 };
 
 /** The line above the groups: the one-click Needs you chip on the left, the view menu on the right. */

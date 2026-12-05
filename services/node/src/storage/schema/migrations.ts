@@ -153,9 +153,11 @@ import {
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 import {
+  migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
   migrationOneHundredTwentyThreeSql,
@@ -1568,9 +1570,21 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentySixSql),
-    name: "project-guard-browser-network",
+    name: "event-subscriptions",
     sql: migrationOneHundredTwentySixSql,
     version: 126,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySevenSql),
+    name: "session-synced-skills",
+    sql: migrationOneHundredTwentySevenSql,
+    version: 127,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyEightSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredTwentyEightSql,
+    version: 128,
   },
 ];
 

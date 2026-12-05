@@ -13,6 +13,7 @@ export type PaneKind =
   | "changes"
   | "checks"
   | "files"
+  | "github"
   | "home"
   | "logs"
   | "pullRequest"
@@ -24,6 +25,7 @@ export type PaneKind =
 export const PANE_KINDS: readonly PaneKind[] = [
   "home",
   "automation",
+  "github",
   "settings",
   "usage",
   "terminal",
@@ -45,6 +47,7 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
   changes: "right",
   checks: "bottom",
   files: "right",
+  github: "right",
   home: "right",
   logs: "bottom",
   pullRequest: "right",
@@ -55,12 +58,14 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
 
 /**
  * The Project's own panes, Home (its Sessions and goals), Automation (its
- * Agents and Routines) and Settings: always in one of the docks. A person
- * moves and reorders them like any tab but cannot close them.
+ * Agents and Routines), GitHub (its repository's pull requests and issues)
+ * and Settings: always in one of the docks. A person moves and reorders them
+ * like any tab but cannot close them.
  */
 export const PINNED_PANES: readonly PaneKind[] = [
   "home",
   "automation",
+  "github",
   "settings",
 ];
 
@@ -86,7 +91,7 @@ export type Place = { readonly dock: DockId; readonly index?: number };
 
 /**
  * The first visit: the right dock shows the Project's Home (its Sessions
- * first, as the reference draws them), Automation and Settings; the bottom drawer holds
+ * first, as the reference draws them), Automation, GitHub and Settings; the bottom drawer holds
  * Terminal and Logs, folded.
  */
 export const DEFAULT_LAYOUT: DockLayout = {

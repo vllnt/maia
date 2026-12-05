@@ -1652,7 +1652,12 @@ const sessionActivationServices = (
   resources: PiResource &
     Pick<
       LocalRuntimeResources,
-      "database" | "discovery" | "executors" | "inspector" | "sessionWorktrees"
+      | "database"
+      | "discovery"
+      | "executors"
+      | "inspector"
+      | "sessionWorktrees"
+      | "skillsSync"
     >,
 ): SessionActivationServices => ({
   ...adoptionGuardOf(resources.discovery, resources.database),
@@ -1667,6 +1672,7 @@ const sessionActivationServices = (
     runtimeDirectory: input.paths.runtimeDirectory,
     stateDirectory: input.paths.stateDirectory,
   },
+  syncedSkills: resources.skillsSync.sessionSkills,
   worktrees: resources.sessionWorktrees,
 });
 
@@ -1683,6 +1689,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
         | "portLeases"
         | "sessionCredentials"
         | "sessionWorktrees"
+        | "skillsSync"
       >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);

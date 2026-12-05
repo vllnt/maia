@@ -184,6 +184,15 @@
       "shell-data/settings.ts",
       "shell-data/webhooks/commands.ts"
     ],
+    "workspace.code-host.access.show": [
+      "shell-data/project-github/programs.ts"
+    ],
+    "workspace.code-host.issues.list": [
+      "shell-data/project-github/programs.ts"
+    ],
+    "workspace.code-host.pull-requests.list": [
+      "shell-data/project-github/programs.ts"
+    ],
     "workspace.list": [
       "new-session/commands.ts",
       "shell-data/onboarding/commands.ts",

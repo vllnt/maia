@@ -381,6 +381,47 @@ export const refuseRead = (page: Page, method: string) =>
     });
   });
 
+/** One code host read the page sent: the operation and its parameters. */
+export type CodeHostCall = {
+  readonly method: string;
+  readonly parameters: Json;
+};
+
+/** What `fakeCodeHost` saw: every code host read the page sent, in order. */
+export type CodeHostFake = { readonly calls: () => readonly CodeHostCall[] };
+
+/**
+ * Answers every `workspace.code-host.*` read with what `resultOf` returns for
+ * it: the test Node runs no `gh`, so it has no repository to read. The result
+ * names the operation and the Workspace asked, as the Node's does. Any other
+ * request reaches the Node unchanged. `resultOf` runs at each read, so a test
+ * can change what the next one returns, or hold a read until it answers.
+ */
+export const fakeCodeHost = async (
+  page: Page,
+  resultOf: (call: CodeHostCall) => Json | Promise<Json>,
+): Promise<CodeHostFake> => {
+  const calls: CodeHostCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("workspace.code-host.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      workspaceId: parameters.workspaceId,
+      ...(await resultOf(call)),
+    });
+  });
+  return { calls: () => calls };
+};
+
 /**
  * Fails one Session in each `session.list` answer with `failure`, for a
  * failure the test Node does not reach on its own, such as `saturated`. The
