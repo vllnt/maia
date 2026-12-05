@@ -54,6 +54,7 @@
     "metrics:canary": "node scripts/metrics/dx/canary.mjs",
     "metrics:compare": "node scripts/metrics/compare/compare.mjs",
     "metrics:flakes": "node scripts/metrics/flakes/flakes.mjs",
+    "roadmap": "node scripts/dev/roadmap.mjs",
     "public:check": "node scripts/quality/public-check/public-check.mjs",
     "prepare": "node scripts/hooks/install.mjs",
     "format": "prettier --write --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"docs/**/*\" \"{apps,packages,services}/**/*\"",

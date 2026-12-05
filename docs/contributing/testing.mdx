@@ -207,7 +207,7 @@ its file fails with a message that names that command.
 
 Status: Implemented. No test retries itself, in any stage: a failed test
 fails. A flaky test is fixed, or quarantined by name for a short time with an
-owner and the ROADMAP.md row that fixes it. A quarantined test still runs in
+owner and the roadmap row that fixes it. A quarantined test still runs in
 every stage and still reports its failure, as a warning; through its expiry
 day that failure does not fail the run. A quarantine buys time to fix the
 test, never a pass for anything else in the run.
@@ -215,16 +215,16 @@ test, never a pass for anything else in the run.
 Add one entry to `scripts/quality/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
-| Field         | Value                                                                       |
-| ------------- | --------------------------------------------------------------------------- |
-| `package`     | the workspace package name, for example `@maiaos/node`                      |
-| `file`        | the test file, from the repository root, under that package                 |
-| `test`        | the test's full name as its runner reports it (below)                       |
-| `reason`      | one sentence on why the test is flaky, with the evidence                    |
-| `owner`       | who fixes it: a handle or a lane name                                       |
-| `fix`         | the ID of the `ROADMAP.md` row that fixes the test, for example `FLAKE-HUP` |
-| `quarantined` | the first day, as `YYYY-MM-DD`                                              |
-| `expires`     | the last day, after `quarantined` and at most 14 days later                 |
+| Field         | Value                                                                  |
+| ------------- | ---------------------------------------------------------------------- |
+| `package`     | the workspace package name, for example `@maiaos/node`                 |
+| `file`        | the test file, from the repository root, under that package            |
+| `test`        | the test's full name as its runner reports it (below)                  |
+| `reason`      | one sentence on why the test is flaky, with the evidence               |
+| `owner`       | who fixes it: a handle or a lane name                                  |
+| `fix`         | the ID of the roadmap row that fixes the test, for example `FLAKE-HUP` |
+| `quarantined` | the first day, as `YYYY-MM-DD`                                         |
+| `expires`     | the last day, after `quarantined` and at most 14 days later            |
 
 A Vitest test's full name is its suites and its own name joined with `" > "`,
 without the file: the title of its failure annotation after the file. The
@@ -246,7 +246,7 @@ for it; fix a flaky test there.
 `node scripts/quality/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
 pre-push hook runs it. It fails on a malformed entry, on a `fix` that names no
-open `ROADMAP.md` row (missing, or on main already), on a file whose runner has no quarantine, on a test the file
+open roadmap row (missing, or on main already), on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the
 test, its owner and its fix row. An expired entry also stops excusing its
 test, so the test fails the run again. To clear it, fix the test under its

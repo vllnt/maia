@@ -14,7 +14,7 @@ import {
 
 const SELF = "scripts/quality/test-quarantine.json";
 const HINT =
-  "package, file, test, reason and owner are text, fix is the ID of the ROADMAP.md row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
+  "package, file, test, reason and owner are text, fix is the ID of the roadmap row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
 const UNRUN =
   "no runner with the quarantine runs the file (a Vitest package, or a shell runner named in SHELL_RUNNERS); fix the test instead";
@@ -115,14 +115,14 @@ const badEntries = [
     `[field] ${label}: fix missing or malformed; ${HINT}`,
   ],
   [
-    "a fix row ROADMAP.md lacks",
+    "a fix row the roadmap lacks",
     { ...entry, fix: "FLAKE-GONE" },
-    `[fix] ${label}: ROADMAP.md has no row FLAKE-GONE; add the row that fixes the test, or name it`,
+    `[fix] ${label}: the roadmap has no row FLAKE-GONE; add the row that fixes the test under roadmap/, or name it`,
   ],
   [
     "a fix row that is on main already",
     { ...entry, fix: "FLAKE-DONE" },
-    `[fix] ${label}: ROADMAP.md row FLAKE-DONE is on main already; name the open row that fixes the test`,
+    `[fix] ${label}: roadmap row FLAKE-DONE is on main already; name the open row that fixes the test`,
   ],
   [
     "a day that does not exist",
