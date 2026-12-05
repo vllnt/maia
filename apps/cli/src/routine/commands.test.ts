@@ -576,6 +576,101 @@ void test("routine create confirms the --json --dry-run output piped back, witho
     }),
   ));
 
+/** Runs `routine create --input-stdin --dry-run` on `input` and returns its exit code, refusal and Node calls. */
+const createRefusal = (input: unknown) =>
+  Effect.gen(function* () {
+    const calls: unknown[] = [];
+    const output = capture(input);
+    const cli = makeCli(
+      dependencies("previewRoutineCreate", (parameters) =>
+        Effect.sync(() => {
+          calls.push(parameters);
+          return { ok: true, value: cases[2].result };
+        }),
+      ),
+    );
+    const code = yield* cli(
+      ["--json", "routine", "create", "--input-stdin", "--dry-run"],
+      "0.0.0",
+      output.io,
+    );
+    const { message } = (
+      JSON.parse(output.stderr.join("")) as { error: { message: string } }
+    ).error;
+    return { calls, code, message };
+  });
+
+void test("routine create names a schedule's wrong fields and the shapes a schedule takes, before any Node is asked", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { calls, code, message } = yield* createRefusal({
+        ...createInput,
+        schedule: { cron: "0 4 1 1 *", timeZone: "UTC" },
+      });
+      assert.equal(code, 64);
+      assert.deepEqual(calls, []);
+      assert.match(message, /^The routine input is invalid: schedule cron /u);
+      assert.match(message, /schedule timeZone /u);
+      assert.match(
+        message,
+        /\{"expression": "30 7 \* \* 1-5", "timezone": "Europe\/Paris"\}/u,
+      );
+      assert.match(message, /\{"at": /u);
+      assert.match(message, /\{"everyMinutes": 90, "startsAt": /u);
+      assert.match(message, /\{"event": "session\.stopped"\}/u);
+      assert.doesNotMatch(message, /0 4 1 1/u);
+    }),
+  ));
+
+(
+  [
+    [
+      "interval",
+      { everyMinutes: 60 },
+      /^The routine input is invalid: schedule startsAt MissingKey; a schedule is one of /u,
+    ],
+    [
+      "once",
+      { at: "tomorrow" },
+      /^The routine input is invalid: schedule at [^;]+; a schedule is one of /u,
+    ],
+    [
+      "event",
+      { event: 7 },
+      /^The routine input is invalid: schedule event [^;]+; a schedule is one of /u,
+    ],
+  ] as const
+).forEach(([kind, schedule, named]) => {
+  void test(`routine create names a wrong ${kind} schedule's own fields, not a cron schedule's`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { calls, code, message } = yield* createRefusal({
+          ...createInput,
+          schedule,
+        });
+        assert.equal(code, 64);
+        assert.deepEqual(calls, []);
+        assert.match(message, named);
+        assert.doesNotMatch(message, /schedule (?:expression|timezone) /u);
+        assert.doesNotMatch(message, /tomorrow/u);
+      }),
+    ));
+});
+
+void test("routine create names a missing template field, without the schedule shapes", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { calls, code, message } = yield* createRefusal({
+        ...createInput,
+        template: { executor: "claude-code", projectId: "project_01" },
+      });
+      assert.equal(code, 64);
+      assert.deepEqual(calls, []);
+      assert.match(message, /^The routine input is invalid: template prompt /u);
+      assert.doesNotMatch(message, /everyMinutes/u);
+    }),
+  ));
+
 void test("routine create without a flag or a person previews nothing and names the flags", () =>
   Effect.runPromise(
     Effect.gen(function* () {
