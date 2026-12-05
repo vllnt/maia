@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
@@ -1582,9 +1583,15 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentyEightSql),
-    name: "session-search-index",
+    name: "session-pins",
     sql: migrationOneHundredTwentyEightSql,
     version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-search-index",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
   },
 ];
 

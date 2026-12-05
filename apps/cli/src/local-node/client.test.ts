@@ -359,14 +359,20 @@ void test("preserves remote protocol errors and normalizes invalid requests", ()
         ),
       );
       const invalid = yield* node.runNodeClientOperation(() =>
-        Effect.fail(new MaiaClientError("invalid_request", "invalid input")),
+        Effect.fail(
+          new MaiaClientError(
+            "invalid_request",
+            "The Maia request failed runtime validation: Expected a role.",
+          ),
+        ),
       );
 
       assert.deepEqual(remote, { error: remoteError, ok: false });
       assert.deepEqual(invalid, {
         error: {
           code: "invalid_argument",
-          message: "Command input is invalid.",
+          message:
+            "The Maia request failed runtime validation: Expected a role.",
           retryable: false,
         },
         ok: false,

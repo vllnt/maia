@@ -166,6 +166,21 @@ describe("sessionRowOf", () => {
     expect(row).not.toHaveProperty("executorId");
   });
 
+  it("marks a pinned and an archived Session, and leaves the marks off the rest", () => {
+    const row = sessionRowOf(
+      entryOf({
+        archivedAt: at(MINUTE),
+        pinnedAt: at(2 * MINUTE),
+        status: "done",
+      }),
+      NOW,
+    );
+    expect([row.archived, row.pinned]).toEqual([true, true]);
+    const plain = sessionRowOf(entryOf({ status: "done" }), NOW);
+    expect(plain).not.toHaveProperty("archived");
+    expect(plain).not.toHaveProperty("pinned");
+  });
+
   it("summarises an idle row with its latest answer", () => {
     expect(
       sessionRowOf(entryOf({ status: "idle" }), NOW, "Heard: ship it").result,

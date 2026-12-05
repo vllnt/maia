@@ -27,6 +27,8 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionPinParametersEffectSchema,
+  sessionPinResultEffectSchema,
   sessionRenameParametersEffectSchema,
   sessionRenameResultEffectSchema,
   sessionSetupConfirmParametersEffectSchema,
@@ -248,6 +250,7 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionPinResult
   | SessionPlacementShowResult
   | SessionRenameResult
   | SessionResumeResult
@@ -433,6 +436,22 @@ export const sessionSwitchConfirmResultSchema = makeEffectRuntimeSchema(
 );
 export type SessionSwitchConfirmResult = InferRuntimeSchema<
   typeof sessionSwitchConfirmResultSchema
+>;
+
+export const sessionPinParametersSchema = makeEffectRuntimeSchema(
+  sessionPinParametersEffectSchema,
+);
+
+export type SessionPinParameters = InferRuntimeSchema<
+  typeof sessionPinParametersSchema
+>;
+
+export const sessionPinResultSchema = makeEffectRuntimeSchema(
+  sessionPinResultEffectSchema,
+);
+
+export type SessionPinResult = InferRuntimeSchema<
+  typeof sessionPinResultSchema
 >;
 
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(

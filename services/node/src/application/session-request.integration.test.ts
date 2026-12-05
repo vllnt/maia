@@ -28,7 +28,6 @@ import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
 import { seedTestAgent } from "../testing/agent.js";
 import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
 
 import {
   BOARD_OPERATOR,
@@ -40,34 +39,19 @@ import {
   rootAuthorOf,
   workerWithTask,
 } from "./testing/board-session.js";
+import {
+  bearer,
+  callOverHttp,
+  operatorToken,
+  seedListedSessions,
+  serve,
+} from "./testing/session-http.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
-
-const operatorToken = randomBytes(32).toString("base64url");
 
 const fixedCrypto = Crypto.make({
   digest: (_algorithm, data) => Effect.succeed(data),
   randomBytes: (size) => new Uint8Array(size).fill(171),
 });
-
-const serve = Effect.gen(function* () {
-  const fixture = yield* sessionPrincipalFixture;
-  const server = yield* NodeApiServer;
-  const resource = yield* server.acquire({
-    cursorSigningKey: randomBytes(32),
-    database: fixture.database,
-    executeRequest: makeLocalNodeRequestExecutor({
-      executeControlRequest: (request) => fixture.operator(request),
-      localCredential: operatorToken,
-      status: () => Effect.die("The operator path is not under test."),
-    }),
-    executeSessionRequest: fixture.sessionExecutor,
-    instanceId: "instance_s18_http",
-    localCredential: operatorToken,
-    requestForce: Effect.void,
-    requestStop: Effect.void,
-  });
-  return { fixture, origin: resource.origin };
-}).pipe(Effect.provide(NodeApiServer.layer));
 
 const contextShow = { method: "context.show", parameters: {} } as const;
 
@@ -381,7 +365,7 @@ const respond = {
     requestDigest: `sha256:${"a".repeat(64)}`,
   },
 } as const;
-const bearer = ["authorization", `Bearer ${operatorToken}`] as const;
+
 const coordinator = ["x-maia-principal", "coordinator"] as const;
 
 it.effect(
@@ -605,6 +589,33 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "admits a host-authority session.create in the worker role, its default, and refuses an orchestrator without an owner label",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const create = {
+        commandId: "command_host_worker",
+        executor: "claude-code",
+        expectedRevision: "0",
+        hostAuthority: true,
+        permission: "default",
+        workspaceId: "workspace_01",
+      };
+      const refused = yield* postFor(origin, [bearer], {
+        method: "session.create",
+        parameters: { ...create, role: "orchestrator" },
+      });
+      expect(refused.status).toBe(400);
+      expect(reached).toEqual([]);
+      yield* postFor(origin, [bearer], {
+        method: "session.create",
+        parameters: { ...create, role: "worker", wakeOnChildSettle: true },
+      });
+      expect(reached).toEqual(["session.create"]);
+    }).pipe(Effect.scoped),
+);
+
 const serveGuarded = Effect.gen(function* () {
   const fixture = yield* sessionPrincipalFixture;
   const reached: string[] = [];
@@ -799,65 +810,6 @@ it.effect(
 );
 
 /** Fixed IDs and timestamps on real migrated SQLite; without launching a worker. */
-const seedListedSessions = (
-  fixture: Effect.Success<typeof sessionPrincipalFixture>,
-) => {
-  ["alpha", "beta", "alpha_other"].forEach((suffix) => {
-    seedSessionTestWorkspace(fixture.raw, {
-      projectId: suffix === "beta" ? "project_beta" : "project_alpha",
-      revision: 1n,
-      workspaceId: `workspace_${suffix}`,
-    });
-  });
-  (
-    [
-      ["session_beta", "workspace_beta", "idle"],
-      ["session_alpha", "workspace_alpha", "idle"],
-      ["session_beta_second", "workspace_beta", "failed"],
-      ["session_alpha_second", "workspace_alpha_other", "failed"],
-    ] as const
-  ).forEach(([id, workspaceId, state]) => {
-    fixture.raw
-      .prepare(
-        `INSERT INTO sessions(
-      session_id, workspace_id, workspace_revision, runtime, profile, state,
-      revision, created_at, updated_at
-    ) VALUES (?, ?, 1, 'pi', 'pi-rpc', ?, 1, ?, ?)`,
-      )
-      .run(
-        id,
-        workspaceId,
-        state,
-        "2026-10-03T00:00:00.000Z",
-        "2026-10-03T00:00:00.000Z",
-      );
-  });
-};
-
-const callOverHttp = (
-  origin: string,
-  headers: readonly (readonly [string, string])[],
-  call: { readonly method: string; readonly parameters: object },
-) =>
-  Effect.promise(() =>
-    fetch(`${origin}/api/v1/operations`, {
-      body: JSON.stringify({
-        kind: "request",
-        messageId: "request_list_scope",
-        payload: call,
-        protocolVersion: "maia.protocol/v1alpha1",
-      }),
-      headers: new Headers([
-        ["content-type", "application/json"],
-        ...headers.map(([name, value]): [string, string] => [name, value]),
-      ]),
-      method: "POST",
-    }).then((response) => response.json()),
-  ).pipe(
-    Effect.map(
-      (response) => localNodeResponseEnvelopeSchema.parse(response).payload,
-    ),
-  );
 
 const listOverHttp = (
   origin: string,
@@ -905,56 +857,6 @@ it.effect(
           ]);
         }),
       );
-    }).pipe(Effect.scoped),
-);
-
-/** Titles on two Projects' Sessions, and a turn whose text no title holds. */
-const seedSearchableText = ({
-  raw,
-}: Effect.Success<typeof sessionPrincipalFixture>) => {
-  raw.exec(`
-UPDATE sessions SET title = 'Deploy alpha' WHERE session_id = 'session_alpha';
-UPDATE sessions SET title = 'Deploy beta' WHERE session_id = 'session_beta';
-INSERT INTO command_receipts(command_id, receipt_id, method, request_digest, result_json, event_cursor, created_at, actor_id, target_type, target_id)
-VALUES ('command_search', 'receipt_search', 'test.command', 'digest', '{}', 0, '2026-10-03T00:00:00.000Z', 'actor_local_user', 'session', 'session_alpha_second');
-INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text, runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
-VALUES ('turn_search_1', 'session_alpha_second', 'command_search', 'completed', 'run the staging rollout', 'runtime_search_1', 'The rollout finished.', 1, 1, '2026-10-03T00:00:00.000Z', '2026-10-03T00:00:00.000Z');`);
-};
-
-const searchOverHttp = (
-  origin: string,
-  parameters: { readonly projectId?: string; readonly query: string },
-) =>
-  callOverHttp(origin, [bearer], { method: "session.search", parameters }).pipe(
-    Effect.map((payload) => {
-      if (!payload.ok || payload.result.method !== "session.search")
-        throw new Error("Expected a Session search page.");
-      return payload.result.items.map((hit) =>
-        hit.field === "title"
-          ? hit.sessionId
-          : `${hit.sessionId}/${hit.turnId}`,
-      );
-    }),
-  );
-
-it.effect(
-  "a human searches the title and the turn text of every Project's Sessions, and a Project narrows the search",
-  () =>
-    Effect.gen(function* () {
-      const { fixture, origin } = yield* serve;
-      seedListedSessions(fixture);
-      seedSearchableText(fixture);
-      const search = (query: string, projectId?: string) =>
-        searchOverHttp(origin, { ...(projectId ? { projectId } : {}), query });
-      expect(yield* search("deploy")).toEqual([
-        "session_alpha",
-        "session_beta",
-      ]);
-      expect(yield* search("staging")).toEqual([
-        "session_alpha_second/turn_search_1",
-      ]);
-      expect(yield* search("deploy", "project_beta")).toEqual(["session_beta"]);
-      expect(yield* search("staging", "project_beta")).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
