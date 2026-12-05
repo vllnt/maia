@@ -211,6 +211,17 @@ const sessionListServices = (resources: NodeApiResources) => ({
   pi: resources.pi,
 });
 
+/** A Session's fork and switch proposals: previewed as the person, stored for them. */
+const successorProposals = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeControlRequest(resources, request, {
+      commandId: request.parameters.commandId,
+    }),
+  propose: resources.database.inbox.propose,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
@@ -229,6 +240,7 @@ const sessionPrincipalServices = (
   goals: resources.database,
   mailbox: resources.database,
   portLeases: resources.portLeases,
+  ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
