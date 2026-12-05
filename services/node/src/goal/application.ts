@@ -6,8 +6,18 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import type { GoalRequest, GoalResult } from "./contract.js";
+import type {
+  GoalMutationRequest,
+  GoalRequest,
+  GoalResult,
+} from "./contract.js";
 import type { GoalDatabaseOperations } from "./database-operations.js";
+
+/** Hands a Session's running turn its due goal as a steer, once per command ID. */
+export type GoalSteer = (input: {
+  readonly commandId: string;
+  readonly sessionId: string;
+}) => Effect.Effect<unknown, NodeRuntimeError>;
 
 export type GoalRequestServices = {
   readonly database: Pick<
@@ -20,6 +30,48 @@ export type GoalRequestServices = {
     readonly turnId: string;
   }) => Effect.Effect<unknown, NodeRuntimeError>;
   readonly profile: string;
+  readonly steerGoal: GoalSteer;
+};
+
+const STEERED_METHODS: ReadonlySet<GoalRequest["method"]> = new Set([
+  "goal.clear",
+  "goal.mark",
+  "goal.set",
+  "goal.transition",
+  "goal.update",
+] satisfies GoalMutationRequest["method"][]);
+
+/**
+ * After a new change of a Session's goal, by a person or its parent, hands
+ * the Session's running turn the goal now due as a steer. The change stands
+ * whatever the steer does: the Node logs a failed steer, and the next turn
+ * leads with the goal. A retried change steers nothing again.
+ */
+export const steerChangedGoal = (
+  steer: GoalSteer,
+  request: GoalRequest,
+  result: GoalResult,
+): Effect.Effect<GoalResult> => {
+  if (
+    !STEERED_METHODS.has(request.method) ||
+    !("delivery" in result) ||
+    result.delivery !== "new" ||
+    !("commandId" in request.parameters)
+  )
+    return Effect.succeed(result);
+  const { commandId, sessionId } = request.parameters;
+  return steer({ commandId: `goal:${commandId}`, sessionId }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.goal_steer_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", sessionId],
+        ]),
+      ),
+    ),
+    Effect.as(result),
+  );
 };
 
 /**
@@ -68,5 +120,6 @@ export const executeGoalRequest = Effect.fn("Goal.executeRequest")(function* (
     client.actorId,
     request,
   );
-  return yield* interruptPaused(services, result);
+  const settled = yield* interruptPaused(services, result);
+  return yield* steerChangedGoal(services.steerGoal, request, settled);
 });

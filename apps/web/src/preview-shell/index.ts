@@ -16,6 +16,7 @@ export type {
   QueuedChange,
   QueuePort,
   ReadFiles,
+  ReleaseChannel,
   Route,
   SessionControl,
   ShellBoot,

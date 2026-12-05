@@ -24,9 +24,15 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  executeGithubRequestAs,
+  type GithubRequestServices,
+} from "../github/index.js";
+import {
   type GoalDatabaseOperations,
   type GoalRequest,
+  type GoalSteer,
   isGoalRequest,
+  steerChangedGoal,
 } from "../goal/index.js";
 import {
   isPortLeaseRequest,
@@ -121,6 +127,8 @@ export type SessionPrincipalServices = {
     request: ChildDriveRequest,
     actorId: string,
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
+  /** The Session's own pull requests; absent where the Node keeps no GitHub state. */
+  readonly github?: GithubRequestServices;
   /** The goals of the principal's own children, changed as the parent (X2b). */
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
@@ -157,6 +165,8 @@ export type SessionPrincipalServices = {
   readonly showTurn: (
     turnId: string,
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
+  /** Hands a child's running turn the goal its parent changed. */
+  readonly steerGoal: GoalSteer;
 };
 
 /** Receipts name the Session that acted, never the operator. */
@@ -438,11 +448,17 @@ const executeChildGoal = (
     ),
     Effect.flatMap(({ session }) =>
       session.parentSessionId === principal.sessionId
-        ? services.goals.executeGoalRequest(
-            sessionActorId(principal),
-            request,
-            principal.sessionId,
-          )
+        ? services.goals
+            .executeGoalRequest(
+              sessionActorId(principal),
+              request,
+              principal.sessionId,
+            )
+            .pipe(
+              Effect.flatMap((result) =>
+                steerChangedGoal(services.steerGoal, request, result),
+              ),
+            )
         : roleDenied(
             principal,
             "reaches the goals of its own child Sessions only.",
@@ -556,6 +572,94 @@ const showOwnTools = (
     ),
   );
 
+type OwnPullRequestRequest = Extract<
+  SessionControlRequest,
+  { readonly method: "pr.link" | "pr.status" | "pr.unlink" }
+>;
+
+const isOwnPullRequestRequest = (
+  request: SessionControlRequest,
+): request is OwnPullRequestRequest =>
+  request.method === "pr.link" ||
+  request.method === "pr.status" ||
+  request.method === "pr.unlink";
+
+/**
+ * Passes for a live link of the principal's own Session. Another Session's
+ * link, an unknown one and one unlinked already are `role_denied` alike, so a
+ * refusal reveals nothing about other Sessions.
+ */
+const requireOwnLink = (
+  github: GithubRequestServices,
+  principal: SessionPrincipal,
+  linkId: string,
+) =>
+  github.database
+    .executeGithubRequest(sessionActorId(principal), {
+      method: "pr.status",
+      parameters: { sessionId: principal.sessionId },
+    })
+    .pipe(
+      Effect.flatMap((status) =>
+        status.method === "pr.status" &&
+        status.statuses.some(({ link }) => link.linkId === linkId)
+          ? Effect.void
+          : roleDenied(
+              principal,
+              "unlinks its own Session's pull requests only.",
+            ),
+      ),
+    );
+
+/** A retried unlink replays its first result before the ownership check, as a person's retry does. */
+const unlinkOwnPullRequest = (
+  github: GithubRequestServices,
+  principal: SessionPrincipal,
+  request: Extract<OwnPullRequestRequest, { readonly method: "pr.unlink" }>,
+) => {
+  const actorId = sessionActorId(principal);
+  return github.database
+    .replayGithubRequest(actorId, request)
+    .pipe(
+      Effect.flatMap((replayed) =>
+        replayed === undefined
+          ? requireOwnLink(github, principal, request.parameters.linkId).pipe(
+              Effect.andThen(executeGithubRequestAs(github, actorId, request)),
+            )
+          : Effect.succeed(replayed),
+      ),
+    );
+};
+
+/**
+ * The Session's own pull requests, as the Session: it links one to itself,
+ * reads its own links and unlinks one of them. Watching stays a person's
+ * call. A retried unlink replays its first result before the ownership check,
+ * as a person's retry does.
+ */
+const executeOwnPullRequests = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: OwnPullRequestRequest,
+) => {
+  const { github } = services;
+  if (github === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node keeps no pull request links.",
+      ),
+    );
+  if (request.method === "pr.unlink")
+    return unlinkOwnPullRequest(github, principal, request);
+  return request.parameters.sessionId === principal.sessionId
+    ? executeGithubRequestAs(github, sessionActorId(principal), request)
+    : roleDenied(
+        principal,
+        "links and reads its own Session's pull requests only.",
+      );
+};
+
 /** A board call as the Session, under its own actor. */
 const executeOwnBoard = (
   services: SessionPrincipalServices,
@@ -589,6 +693,8 @@ export const executeSessionPrincipalRequest = (
     return executePortLease(services, principal, request);
   if (isBoardRequest(request))
     return executeOwnBoard(services, principal, request);
+  if (isOwnPullRequestRequest(request))
+    return executeOwnPullRequests(services, principal, request);
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
   if (request.method === "project.guard.show")

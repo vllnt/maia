@@ -613,3 +613,77 @@ describe("the code host cache", () => {
       }),
   );
 });
+
+/** The body of a one-pull-request read. */
+const pullBody = (pullRequest: unknown) =>
+  JSON.stringify({
+    data: {
+      repository: { pullRequest, viewerPermission: "WRITE" },
+      viewer: { login: "octo" },
+    },
+  });
+
+describe("one linked pull request", () => {
+  const target = { number: 12, repository: "example-org/example-repo" };
+
+  it.effect(
+    "reads its state and checks by number, then answers from the cache",
+    () =>
+      Effect.gen(function* () {
+        const { gh, graphqlRuns, listing } = yield* setup();
+        gh.state.graphql = () => ok(pullBody(pullNode(12)));
+        const first = yield* listing.pullRequest(target);
+        expect(first).toEqual({
+          summary: {
+            checks: "failing",
+            draft: false,
+            mergeable: "mergeable",
+            observedAt: "1970-01-01T00:00:00.000Z",
+            review: "approved",
+            state: "open",
+            title: "Pull 12",
+            updatedAt: "2026-12-04T09:00:00Z",
+            url: "https://github.com/example-org/example-repo/pull/12",
+          },
+        });
+        expect(yield* listing.pullRequest(target)).toEqual(first);
+        expect(graphqlRuns()).toHaveLength(1);
+        expect(graphqlRuns()[0]?.args).toEqual(
+          expect.arrayContaining([
+            "owner=example-org",
+            "name=example-repo",
+            "number=12",
+          ]),
+        );
+      }),
+  );
+
+  it.effect(
+    "names why it has no summary: access, host authority, or a pull request GitHub gave in another shape",
+    () =>
+      Effect.gen(function* () {
+        const refused = yield* setup();
+        refused.gh.state.graphql = () => ({
+          exitCode: 1,
+          stderr: "gh: Could not resolve",
+          stdout:
+            '{"data":{"repository":{"pullRequest":null}},"errors":[{"type":"NOT_FOUND"}]}',
+        });
+        const off = yield* setup({ hostAuthority: "disabled" });
+        const odd = yield* setup();
+        odd.gh.state.graphql = () => ok(pullBody(pullNode(12, { title: "" })));
+        expect(
+          yield* Effect.all([
+            refused.listing.pullRequest(target),
+            off.listing.pullRequest(target),
+            odd.listing.pullRequest(target),
+          ]),
+        ).toEqual([
+          { summaryError: "no_access" },
+          { summaryError: "host_authority_off" },
+          { summaryError: "unavailable" },
+        ]);
+        unchanged(off.gh);
+      }),
+  );
+});

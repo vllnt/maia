@@ -120,6 +120,19 @@ const watchResult = {
   method: "pr.watch",
   receipt: receiptOf("pr.watch", { id: "prlink_01", type: "pr-link" }, "2"),
 } as const;
+const unlinkInput = {
+  commandId: "command_01",
+  expectedRevision: "1",
+  linkId: "prlink_01",
+} as const;
+const unlinkResult = {
+  commandId: "command_01",
+  delivery: "new",
+  expectedRevision: "1",
+  link: { ...link, revision: "2", unlinkedAt: AT },
+  method: "pr.unlink",
+  receipt: receiptOf("pr.unlink", { id: "prlink_01", type: "pr-link" }, "2"),
+} as const;
 const showResult = {
   connections: [connection],
   method: "connection.github.show",
@@ -149,7 +162,7 @@ const options = { messageId: "request_01" };
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof MaiaClientError && error.code === code;
 
-void test("GitHub SDK maps its six operations to their methods losslessly", async () => {
+void test("GitHub SDK maps its seven operations to their methods losslessly", async () => {
   const seen: unknown[] = [];
   assert.deepEqual(
     await clientFor(createResult, seen).createGithubConnection(
@@ -185,6 +198,10 @@ void test("GitHub SDK maps its six operations to their methods losslessly", asyn
     watchResult,
   );
   assert.deepEqual(
+    await clientFor(unlinkResult, seen).unlinkPullRequest(unlinkInput, options),
+    unlinkResult,
+  );
+  assert.deepEqual(
     seen.map((payload) => String(Reflect.get(new Object(payload), "method"))),
     [
       "connection.github.create",
@@ -193,7 +210,50 @@ void test("GitHub SDK maps its six operations to their methods losslessly", asyn
       "pr.link",
       "pr.status",
       "pr.watch",
+      "pr.unlink",
     ],
+  );
+});
+
+void test("a link by address matches the repository and number the address names", async () => {
+  const { number: _number, repository: _repository, ...rest } = linkInput;
+  const urlInput = {
+    ...rest,
+    url: "https://github.com/example-org/example-repo/pull/12/files",
+  };
+  assert.deepEqual(
+    await clientFor(linkResult).linkPullRequest(urlInput, options),
+    linkResult,
+  );
+  await assert.rejects(
+    clientFor({ ...linkResult, link: { ...link, number: 13 } }).linkPullRequest(
+      urlInput,
+      options,
+    ),
+    failsWith("outcome_unknown"),
+  );
+});
+
+void test("an unlink whose result is another link, or still linked, is an unknown outcome", async () => {
+  await assert.rejects(
+    clientFor({
+      ...unlinkResult,
+      link: { ...unlinkResult.link, linkId: "prlink_02" },
+      receipt: receiptOf(
+        "pr.unlink",
+        { id: "prlink_02", type: "pr-link" },
+        "2",
+      ),
+    }).unlinkPullRequest(unlinkInput, options),
+    failsWith("outcome_unknown"),
+  );
+  const { unlinkedAt: _unlinkedAt, ...stillLinked } = unlinkResult.link;
+  await assert.rejects(
+    clientFor({ ...unlinkResult, link: stillLinked }).unlinkPullRequest(
+      unlinkInput,
+      options,
+    ),
+    failsWith("outcome_unknown"),
   );
 });
 

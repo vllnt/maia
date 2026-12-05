@@ -28,7 +28,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry. Give it a title, or it takes the first line of its first turn. The result\'s session.id is the sessionId the other Session tools take.',
+          'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") for the account with the most usage left, or connectionId for one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree it only reads the Workspace; with worktree.baseRef (branch, tag or commit) it codes in a new worktree on branch maia/<workspace-id>. Reuse a unique commandId to retry. Without title it takes its first turn\'s first line. goal sets its first goal. The result\'s session.id is the sessionId the other Session tools take.',
         destructive: false,
         readOnly: false,
       },
@@ -477,6 +477,34 @@ export const SESSION_FEATURE_OPERATIONS = [
   },
   {
     method: "session.pin",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.unarchive",
     nodeHandler: "session",
     policy: {
       confirmation: "none",

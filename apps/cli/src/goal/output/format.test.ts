@@ -19,6 +19,7 @@ const goal = (text: string) => ({
   setAt: at,
   state: "active" as const,
   text,
+  version: 2,
 });
 const receipt = {
   actorId: "actor_local_user",
@@ -45,7 +46,7 @@ const shown = (text: string) =>
   });
 
 void test("a shown goal ends in one line break, whether or not its text did", () => {
-  const expected = `Revision: 2\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n`;
+  const expected = `Revision: 2\nVersion:  2\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n`;
   assert.equal(shown("Ship it."), expected);
   assert.equal(shown("Ship it.\n"), expected);
 });
@@ -126,7 +127,7 @@ void test("a shown goal names its state and spent budget, then numbers its defin
   });
   assert.equal(
     text,
-    `Revision: 2\nState:    paused\nBudget:   3/10 turns\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n1. [x] Tests pass. (commit 1a2b3c4, actor_local_user)\n2. [ ] Docs \uFFFDupdated.\n`,
+    `Revision: 2\nVersion:  2\nState:    paused\nBudget:   3/10 turns\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n1. [x] Tests pass. (commit 1a2b3c4, actor_local_user)\n2. [ ] Docs \uFFFDupdated.\n`,
   );
 });
 
@@ -151,5 +152,41 @@ void test("a mark and a transition are one line with the goal's new revision and
       result: { ...moved, method: "goal.mark" },
     }),
     `${sessionId}\trevision 2\tdone\t${DIGEST}\treceipt_1\tnew\n`,
+  );
+});
+
+void test("a shown goal names each line's check, and the versions asked for, the current one marked", () => {
+  const text = formatGoalResult({
+    command: "goal.show",
+    result: {
+      goal: {
+        ...goal("Ship it."),
+        dod: [{ done: NONE, line: 1, run: "pnpm test", text: "Tests pass." }],
+      },
+      history: [
+        {
+          digest: DIGEST,
+          dod: [],
+          setAt: at,
+          setBy: "actor_local_user",
+          text: "Ship it.",
+          version: 2,
+        },
+        {
+          digest: DIGEST,
+          dod: [],
+          setAt: at,
+          text: "Start.\nThen more.",
+          version: 1,
+        },
+      ],
+      method: "goal.show",
+      revision: "2",
+      sessionId,
+    },
+  });
+  assert.equal(
+    text,
+    `Revision: 2\nVersion:  2\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n1. [ ] Tests pass. Check: pnpm test\n\nHistory:\nversion 2\tcurrent\t${at}\tactor_local_user\tShip it.\nversion 1\tearlier\t${at}\t-\tStart.\n`,
   );
 });

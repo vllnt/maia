@@ -407,6 +407,26 @@ stays the list of the npm tarballs, so the jobs that download only those still
 check it with `--strict`. The release job attaches the web files under the
 same rule as the others: a published asset is never replaced.
 
+The Desktop app is a source candidate file of the release: no canary carries
+it yet. Once the release exists, the `desktop` job builds Maia Nightly on
+GitHub's hosted Apple silicon runner with
+`pnpm --filter @maiaos/desktop build:nightly`. The app carries this release's
+Node, and it is signed ad hoc (`APPLE_SIGNING_IDENTITY=-`), not notarized:
+Apple silicon refuses to open a downloaded app that has no signature at all.
+The job checks the signature and runs
+`scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
+smoke test quarantines a copy of the disk image as a browser would, expects
+Gatekeeper to refuse the app, clears the mark, checks the Maia Nightly
+identity, opens the app, waits for its Node and its window, and quits it. The `desktop-release` job then attaches
+`maia-nightly-macos-arm64.dmg` and `maia-desktop.SHA256SUMS`, its own digest
+list, since `maia release install` refuses any other line in `SHA256SUMS`.
+The file name is a public contract: a download page takes the newest canary
+release that holds it. No npm job waits for the app, so a failed build or
+smoke test attaches nothing and the release keeps its npm files. Two builds
+of one commit give different disk images, so a rerun keeps the one already
+attached. A dry run or a dispatch from a branch builds and smoke-tests the
+app with the newest canary's Node and attaches nothing.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
@@ -970,20 +990,44 @@ Every checkout owns a block of 100 loopback ports in 20000–29999, below the
 ports the OS gives outgoing connections (Linux from 32768, macOS from 49152)
 and Kubernetes' NodePort range (from 30000), so parallel worktrees never share
 a port. The dev Node still probes each port before it leases one, so another
-program's listener only shrinks the Session range. `create` records the first
-free block for the worktree; any other checkout, the main one included,
-derives its block from its path. `pnpm dev:worktree list` and
-`pnpm dev:doctor` show the block.
+program's listener only shrinks the Session range.
+
+A checkout needs no step to get its block. The first dev command it runs
+(`pnpm dev:web`, the web app's `dev` and end-to-end runs, `pnpm dev:doctor`,
+`pnpm dev:ports`, `pnpm dev:worktree create`) records a slot in the checkout's
+own Git folder: `.git/maia-dev-ports.json` in the main checkout,
+`.git/worktrees/<id>/maia-dev-ports.json` in a worktree, whichever tool made
+it. The command picks the slot under a lock in the clone's shared Git folder,
+against the slots every other checkout recorded, so two worktrees never get
+the same block, also when their first commands run at once. It tries the slot
+hashed from the checkout's path first and moves on when another checkout holds
+it. A checkout that recorded none yet keeps its hashed slot reserved, because
+a checkout on a commit older than the record still uses it. `git worktree
+remove` deletes the record with the worktree, which frees the block. A
+worktree whose directory was deleted by hand keeps its block until `git
+worktree prune` or `pnpm dev:clean` drops its Git folder.
+
+The hashed slot stays, with no record, in three cases: a directory outside
+Git, a dev worktree created before port slots existed, and a Git folder the
+user cannot write. The record covers one clone: two separate clones on one
+machine can pick the same block. In each of these cases `pnpm dev:web` names
+the process that holds the port.
+
+```sh
+pnpm dev:ports          # every checkout of this clone and its block; * marks this one
+pnpm dev:ports --json   # the same as JSON: path, current, ports
+```
+
+`pnpm dev:worktree list` and `pnpm dev:doctor` show the block too.
 
 | Port in the block | Used by                                                                 | Override                    |
 | ----------------- | ----------------------------------------------------------------------- | --------------------------- |
-| first             | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
-| first + 1         | client E2E server                                                       | `MAIA_CLIENT_E2E_PORT`      |
+| first, first + 1  | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
 | first + 2         | web app's Next server (`pnpm dev:web`, `pnpm --filter @maiaos/web dev`) | `--port` (`pnpm dev:web`)   |
 | first + 3         | offline gateway of `pnpm dev:lab scenario stress`                       | none                        |
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                                | none                        |
 | first + 5         | web app's HTTPS front for the dev server                                | none                        |
-| first + 6, 7      | web app E2E: Next server, then its HTTPS front                          | none                        |
+| first + 6         | web app E2E: Next server; its HTTPS front takes a free port             | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`port_range`)         | none; the block always wins |
 
 The Node's HTTP API listens on a loopback port it publishes in its runtime
@@ -1014,7 +1058,8 @@ pnpm dev:worktree adopt
 first gives the shared one the entries it lacks), installs the dependencies as
 `create` does, and removes the group and world write bits. It writes no
 isolation record: the checkout keeps your real `~/.maia` and the port block
-derived from its path, and `pnpm dev:clean` leaves it alone. It also works in
+its first dev command recorded ([ports](#ports)), and `pnpm dev:clean` leaves
+it alone. It also works in
 the main checkout, which otherwise keeps its own `.cache/turbo`.
 `pnpm dev:doctor` warns when `.cache/turbo` is not a link.
 

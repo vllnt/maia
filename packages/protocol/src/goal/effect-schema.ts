@@ -17,6 +17,9 @@ export const MAX_GOAL_DOD_LINES = 32;
 /** The most UTF-8 bytes one definition-of-done line, or the evidence that marks it done, may hold. */
 export const MAX_GOAL_LINE_BYTES = 1024;
 
+/** The most earlier versions of a goal one `goal.show` returns. */
+export const MAX_GOAL_HISTORY = 16;
+
 /** The most turns a goal's budget may allow. */
 export const MAX_GOAL_BUDGET_TURNS = 10_000;
 
@@ -120,12 +123,33 @@ const goalLineDone = Schema.Struct({
   evidence: goalLine("evidence"),
 });
 
-/** A numbered definition-of-done line; `done` is `null` until a person or the parent marks it. */
+const dodText = goalLine("a definition-of-done line");
+
+/** A command the Session runs to show a definition-of-done line holds; the Node never runs it. */
+const dodCheck = goalLine("a definition-of-done check");
+
+/**
+ * A numbered definition-of-done line; `run` is the check that proves it, and
+ * `done` is `null` until a person or the parent marks it.
+ */
 const goalDodLine = Schema.Struct({
   done: Schema.NullOr(goalLineDone),
   line: lineNumber,
-  text: goalLine("a definition-of-done line"),
+  run: Schema.optional(dodCheck),
+  text: dodText,
 });
+
+/** A definition-of-done line as written: its text and, optionally, the check that proves it. */
+const goalDodEntry = Schema.Struct({
+  run: Schema.optional(dodCheck),
+  text: dodText,
+});
+const goalDodInputs = Schema.Array(goalDodEntry).check(
+  Schema.isBetweenLength(1, MAX_GOAL_DOD_LINES),
+);
+
+/** A goal's version: the first set is 1, and each set or update of its text or definition of done adds one. */
+const goalVersion = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 const budgetLimit = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_GOAL_BUDGET_TURNS, minimum: 1 }),
@@ -168,6 +192,7 @@ export const sessionGoalEffectSchema = Schema.Struct({
   setAt: at,
   state: goalState,
   text: goalText,
+  version: goalVersion,
 }).check(
   Schema.makeFilter(
     (goal) => goal.pausedBy === undefined || goal.state === "paused",
@@ -175,26 +200,44 @@ export const sessionGoalEffectSchema = Schema.Struct({
   ),
 );
 
+/** A goal as `goal.set` and `session.create` give it: the text and its definition of done. */
+export const goalSpecEffectSchema = Schema.Struct({
+  dod: Schema.optional(goalDodInputs),
+  text: goalText,
+});
+
 export const goalSetParametersEffectSchema = Schema.Struct({
+  ...goalSpecEffectSchema.fields,
   budget: Schema.optional(goalBudgetLimit),
   commandId: id,
-  dod: Schema.optional(
-    Schema.Array(goalLine("a definition-of-done line")).check(
-      Schema.isBetweenLength(1, MAX_GOAL_DOD_LINES),
+  sessionId: id,
+});
+/** `history` names how much of the goal's history to return: its newest versions, the current one first. */
+export const goalShowParametersEffectSchema = Schema.Struct({
+  history: Schema.optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_GOAL_HISTORY, minimum: 1 }),
     ),
   ),
   sessionId: id,
-  text: goalText,
 });
-export const goalShowParametersEffectSchema = Schema.Struct({
-  sessionId: id,
-});
+/**
+ * A new version of the goal: its text, its definition of done or both. A new
+ * definition of done keeps the mark of each line whose text and check stay
+ * the same.
+ */
 export const goalUpdateParametersEffectSchema = Schema.Struct({
   commandId: id,
+  dod: Schema.optional(goalDodInputs),
   expectedRevision: revision,
   sessionId: id,
-  text: goalText,
-});
+  text: Schema.optional(goalText),
+}).check(
+  Schema.makeFilter(
+    (value) => value.text !== undefined || value.dod !== undefined,
+    { expected: "a new text, a new definition of done or both" },
+  ),
+);
 export const goalClearParametersEffectSchema = Schema.Struct({
   commandId: id,
   expectedRevision: revision,
@@ -362,11 +405,30 @@ export const goalClearResultEffectSchema = clearing.check(
   }),
 );
 /**
+ * One version of a goal: the time a set or an update made it, its text and
+ * its definition of done. `setBy` names the actor; a goal set before the Node kept
+ * versions has none.
+ */
+const goalVersionRecord = Schema.Struct({
+  digest,
+  dod: Schema.Array(goalDodEntry).check(Schema.isMaxLength(MAX_GOAL_DOD_LINES)),
+  setAt: at,
+  setBy: Schema.optional(id),
+  text: goalText,
+  version: goalVersion,
+});
+
+/**
  * `revision` is the record's revision, also after a clear; `null` means the
- * Session never had a goal. `goal` is `null` after a clear.
+ * Session never had a goal. `goal` is `null` after a clear. `history`, when
+ * asked for, lists the newest versions first; a clear keeps them, and
+ * `goal.version` names the current one.
  */
 export const goalShowResultEffectSchema = Schema.Struct({
   goal: Schema.NullOr(sessionGoalEffectSchema),
+  history: Schema.optional(
+    Schema.Array(goalVersionRecord).check(Schema.isMaxLength(MAX_GOAL_HISTORY)),
+  ),
   method: Schema.Literal("goal.show"),
   revision: Schema.NullOr(revision),
   sessionId: id,

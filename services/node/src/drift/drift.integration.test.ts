@@ -556,10 +556,9 @@ const goalStep = (recording: Recording, live: Live, step: ScriptStep) =>
         return client.setGoal(
           {
             commandId,
-            dod: Array.from(
-              { length: step.lines ?? 1 },
-              (_, index) => `Line ${String(index + 1)}.`,
-            ),
+            dod: Array.from({ length: step.lines ?? 1 }, (_, index) => ({
+              text: `Line ${String(index + 1)}.`,
+            })),
             sessionId: live.id,
             text: "<goal>",
           },

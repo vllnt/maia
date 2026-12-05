@@ -35,8 +35,11 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { executeGithubRequest } from "../github/index.js";
-import { executeGoalRequest } from "../goal/index.js";
+import {
+  executeGithubRequest,
+  type GithubRequestServices,
+} from "../github/index.js";
+import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
@@ -303,6 +306,22 @@ const pauseInterrupt =
         }),
       ),
     );
+
+/**
+ * Hands a Session's running turn the goal a person or its parent changed,
+ * through its executor's native steer, once per command ID. A Session with
+ * no executor, no running turn or nothing due gets nothing; its next turn
+ * leads with the goal.
+ */
+export const goalSteer =
+  ({ database, executors }: ControlServices): GoalSteer =>
+  (input) =>
+    Effect.gen(function* () {
+      const { session } = yield* database.showSession(input.sessionId);
+      if (session.executor === undefined || executors === undefined) return;
+      const runtime = yield* executors.runtime(session.executor.kind);
+      yield* runtime.steerTurnContext?.(input) ?? Effect.void;
+    });
 
 const executeTurnControlRequest = (
   services: ControlServices,
@@ -682,31 +701,41 @@ const rejectUnavailableTerminalControlRequest = (
     `The live Terminal method ${request.method} is not release-enabled by this node.`,
   );
 
-/** GitHub Connections keep each App key in its own root beside the accounts' roots. */
+/**
+ * What a GitHub request reaches: GitHub Connections keep each App key in its
+ * own root beside the accounts' roots, and a host link's summary comes from
+ * the Workspace code host read. None without a state directory.
+ */
+export const githubRequestServicesOf = (
+  services: ControlServices,
+): GithubRequestServices | undefined =>
+  services.stateDirectory === undefined
+    ? undefined
+    : {
+        accountsDirectory: connectionAccountsDirectory(services.stateDirectory),
+        ...(services.codeHostListing === undefined
+          ? {}
+          : { codeHost: services.codeHostListing }),
+        database: services.database,
+        ...(services.githubHost === undefined
+          ? {}
+          : { host: services.githubHost }),
+        profile: services.profile,
+        ...(services.secrets === undefined
+          ? {}
+          : { secrets: services.secrets }),
+      };
+
 const executeGithubControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"github">,
   context: LocalControlCommandContext,
-) =>
-  services.stateDirectory === undefined
+) => {
+  const github = githubRequestServicesOf(services);
+  return github === undefined
     ? unavailable("This Node has no state directory for GitHub App keys.")
-    : executeGithubRequest(
-        {
-          accountsDirectory: connectionAccountsDirectory(
-            services.stateDirectory,
-          ),
-          database: services.database,
-          ...(services.githubHost === undefined
-            ? {}
-            : { host: services.githubHost }),
-          profile: services.profile,
-          ...(services.secrets === undefined
-            ? {}
-            : { secrets: services.secrets }),
-        },
-        request,
-        context.invocationCredential,
-      );
+    : executeGithubRequest(github, request, context.invocationCredential);
+};
 
 /** The Node API answers `node.status` and `node.shutdown` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
@@ -771,6 +800,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
         profile: services.profile,
+        steerGoal: goalSteer(services),
       },
       request,
       context.invocationCredential,

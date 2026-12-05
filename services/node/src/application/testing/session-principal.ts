@@ -48,7 +48,9 @@ import {
   executeChildSessionCreate,
   executeChildSessionDrive,
   executeLocalControlRequest,
+  goalSteer,
 } from "../control-request.js";
+import { githubRequestServicesOf } from "../feature-handlers.js";
 import {
   executeRoutinePrincipalRequest,
   type RoutineScheduledRequest,
@@ -262,13 +264,19 @@ const makeFakeWorktrees = (workspaceId: string) => {
   return { created, discarded, holds, service };
 };
 
+/** The host's `gh` and the code host read a fixture's pull requests go through, when a test gives them. */
+export type FixtureGithub = Required<
+  Pick<ControlServices, "codeHostListing" | "githubHost">
+>;
+
 const controlServices = (
   database: NodeDatabaseResource,
   root: string,
   provided: Pick<
     ControlServices,
     "executors" | "headroom" | "portLeases" | "secrets" | "sessionWorktrees"
-  >,
+  > &
+    Partial<FixtureGithub>,
 ): ControlServices => ({
   ...provided,
   get codex(): never {
@@ -293,19 +301,33 @@ const controlServices = (
 });
 
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
-const makeFakeServices = (input: {
+/** What a test may set on the fixture: the vendor version a launch reports, the host's GitHub reads, and the Node's secret store (a memory store that holds every scope when absent). */
+type FixtureOptions = {
+  readonly executableVersion?: string;
+  readonly github?: FixtureGithub;
+  readonly secrets?: SecretStoreService;
+};
+
+type FakeServicesInput = FixtureOptions & {
   readonly database: NodeDatabaseResource;
-  readonly executableVersion: string;
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
   readonly root: string;
-  readonly secrets?: SecretStoreService | undefined;
   readonly workspaceId: string;
-}) => {
-  const { executors, ...recorded } = makeFakeExecutors(input.executableVersion);
+};
+
+/** GitHub requests keep their state beside the fixture's other state, when a test gives the host's reads. */
+const githubServices = ({ github, root }: FakeServicesInput) =>
+  github === undefined ? {} : { ...github, stateDirectory: root };
+
+const makeFakeServices = (input: FakeServicesInput) => {
+  const { executors, ...recorded } = makeFakeExecutors(
+    input.executableVersion ?? TEST_HARNESS_VERSION,
+  );
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const secrets = input.secrets ?? makeMemorySecretStore();
   const services = controlServices(input.database, input.root, {
+    ...githubServices(input),
     executors,
     headroom: input.headroom,
     portLeases: input.portLeases,
@@ -403,7 +425,13 @@ type ExecutorInput = {
   readonly services: ControlServices;
 };
 
+const optionalGithub = (services: ControlServices) => {
+  const github = githubRequestServicesOf(services);
+  return github === undefined ? {} : { github };
+};
+
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
+  ...optionalGithub(input.services),
   approvals: input.database.approvals,
   board: input.database.board,
   capsAdmitChild: input.database.capsAdmitChildOf,
@@ -429,6 +457,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   showProjectGuard: input.database.showProjectGuard,
   showSession: input.database.showSession,
   showTurn: input.database.showTurn,
+  steerGoal: goalSteer(input.services),
 });
 
 /** The executor the Node API runs for a Session credential, over these services. */
@@ -599,12 +628,6 @@ const acquirePrincipalContext = Effect.gen(function* () {
  * `executableVersion`. `restart` opens a second Node database over a copy of
  * this one's file, as the Node reads it after a restart.
  */
-/** The harness version a fake launch reports, and the Node's secret store (a memory store that holds every scope when absent). */
-type FixtureOptions = {
-  readonly executableVersion?: string;
-  readonly secrets?: SecretStoreService;
-};
-
 export const sessionPrincipalFixtureWithHeadroom = (
   headroom: Effect.Effect<void, NodeRuntimeError>,
   options: FixtureOptions = {},
@@ -614,9 +637,8 @@ export const sessionPrincipalFixtureWithHeadroom = (
     const { database, projectId, raw, root } = context;
     const { executors, secrets, services, worktrees } = makeFakeServices({
       ...context,
-      executableVersion: options.executableVersion ?? TEST_HARNESS_VERSION,
+      ...options,
       headroom,
-      secrets: options.secrets,
     });
     const { active, credentials } = yield* makeTestCredentials(database);
     yield* credentials.publishOrigin("http://127.0.0.1:41999");

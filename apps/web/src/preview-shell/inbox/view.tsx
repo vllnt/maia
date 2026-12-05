@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { cn } from "@vllnt/ui";
-import { ChevronLeft } from "lucide-react";
+import { Archive, ChevronLeft } from "lucide-react";
 
 import {
   isTextField,
@@ -21,7 +21,13 @@ import {
   rosterOf,
 } from "../people";
 
-import { type Change, Crumbs, InboxDetail, useChange } from "./detail";
+import {
+  type Change,
+  Crumbs,
+  InboxDetail,
+  useCanArchive,
+  useChange,
+} from "./detail";
 import type { InboxFilter, InboxItem, InboxKind } from "./model";
 import { inboxItemsOf } from "./queue";
 import {
@@ -66,23 +72,58 @@ const EMPTY: Readonly<Record<InboxFilter, string>> = {
   mentions: "No one mentioned you.",
 };
 
+/**
+ * Archive on a row: one press archives the item's Session, with Undo. It
+ * shows on hover and focus over the age.
+ */
+const RowArchive = ({
+  name,
+  onArchive,
+}: {
+  readonly name: string;
+  readonly onArchive: () => void;
+}) => (
+  <button
+    aria-keyshortcuts="E"
+    aria-label={`Archive ${name}`}
+    className={cn(
+      "absolute right-2 top-1.5 inline-flex h-6 w-8 items-center justify-center rounded-[var(--radius-control)] bg-[oklch(var(--shell-row-hover))] text-[oklch(var(--shell-text-secondary))] hover:text-[oklch(var(--shell-text-primary))]",
+      FOCUS,
+      "opacity-0 group-focus-within/inbox-row:opacity-100 group-hover/inbox-row:opacity-100",
+      // A touch screen has no hover: the button stays, beside the age, larger.
+      "[@media(hover:none)]:top-1/2 [@media(hover:none)]:h-8 [@media(hover:none)]:w-8 [@media(hover:none)]:-translate-y-1/2 [@media(hover:none)]:opacity-100",
+    )}
+    onClick={onArchive}
+    // The list stays one Tab stop per row: E on the active row archives too.
+    tabIndex={-1}
+    title="Archive the Session (E)"
+    type="button"
+  >
+    <Archive aria-hidden="true" className="h-3.5 w-3.5" />
+  </button>
+);
+
 const Row = ({
   active,
   actor,
   item,
+  onArchive,
   onPress,
 }: {
   readonly active: boolean;
   readonly actor?: Principal;
   readonly item: InboxItem;
+  /** Archives the item's Session; absent where the item names none. */
+  readonly onArchive?: () => void;
   readonly onPress: () => void;
 }) => (
-  <li className="border-b border-[oklch(var(--shell-divider))]">
+  <li className="group/inbox-row relative border-b border-[oklch(var(--shell-divider))]">
     <button
       aria-current={active ? "true" : undefined}
       className={cn(
         "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
         FOCUS,
+        onArchive !== undefined && "[@media(hover:none)]:pr-12",
         active
           ? "bg-[oklch(var(--shell-rail-row-active))]"
           : "hover:bg-[oklch(var(--shell-row-hover))]",
@@ -128,6 +169,9 @@ const Row = ({
         </span>
       </span>
     </button>
+    {onArchive === undefined ? null : (
+      <RowArchive name={actor?.name ?? item.actorId} onArchive={onArchive} />
+    )}
   </li>
 );
 
@@ -271,6 +315,7 @@ const runKey = (
       inbox.act(current.id, "toggle-unread");
       return;
 
+    case "archive":
     case "done":
     case "snooze":
       change(current, action);
@@ -284,7 +329,7 @@ const onControl = (target: EventTarget | null) =>
   target.closest("a, button, [role=menuitem]") !== null &&
   target.closest("[data-inbox-row]") === null;
 
-/** j/k move, u unread, Enter opens, d done, h snooze: outside text fields, without modifiers. */
+/** j/k move, u unread, Enter opens, d done, h snooze, e archive: outside text fields, without modifiers. */
 const useTriageKeys = (
   inbox: Inbox,
   open: (item: InboxItem) => void,
@@ -310,37 +355,49 @@ const useTriageKeys = (
 };
 
 const List = ({
+  change,
   inbox,
   roster,
 }: {
+  readonly change: Change;
   readonly inbox: Inbox;
   readonly roster: ReturnType<typeof rosterOf>;
-}) => (
-  <ul
-    aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
-    className={cn(
-      "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
-      inbox.phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
-    )}
-  >
-    {inbox.view.length === 0 ? (
-      <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
-    ) : null}
-    {inbox.view.map((item, position) => (
-      <Row
-        active={position === inbox.index}
-        actor={principalOf(roster, item.actorId)}
-        item={item}
-        key={item.id}
-        onPress={() => {
-          inbox.setActive(position);
-          inbox.act(item.id, "open");
-          inbox.setPhoneDetail(true);
-        }}
-      />
-    ))}
-  </ul>
-);
+}) => {
+  const canArchive = useCanArchive();
+  return (
+    <ul
+      aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
+      className={cn(
+        "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
+        inbox.phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
+      )}
+    >
+      {inbox.view.length === 0 ? (
+        <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
+      ) : null}
+      {inbox.view.map((item, position) => (
+        <Row
+          active={position === inbox.index}
+          actor={principalOf(roster, item.actorId)}
+          item={item}
+          key={item.id}
+          {...(canArchive(item)
+            ? {
+                onArchive: () => {
+                  change(item, "archive");
+                },
+              }
+            : {})}
+          onPress={() => {
+            inbox.setActive(position);
+            inbox.act(item.id, "open");
+            inbox.setPhoneDetail(true);
+          }}
+        />
+      ))}
+    </ul>
+  );
+};
 
 const Pane = ({
   inbox,
@@ -411,7 +468,8 @@ export const InboxView = ({
     inbox.act(item.id, "open");
     navigate(targetOf(item.place));
   };
-  useTriageKeys(inbox, open, useChange());
+  const change = useChange();
+  useTriageKeys(inbox, open, change);
   const { choose: handleFilter, filter, items } = inbox;
   return (
     <section
@@ -425,7 +483,7 @@ export const InboxView = ({
         onFilter={handleFilter}
       />
       <div className="flex min-h-0 flex-1">
-        <List inbox={inbox} roster={roster} />
+        <List change={change} inbox={inbox} roster={roster} />
         <Pane inbox={inbox} roster={roster} />
       </div>
     </section>

@@ -294,8 +294,7 @@ it.live.skipIf(
         },
         {
           code: "session_command_refused",
-          message:
-            "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+          message: "/login is refused: it changes login, which Maia owns.",
         },
       ]);
 
@@ -351,11 +350,7 @@ it.live.skipIf(
           true,
           "The claude-code executor declares no /review command at harness version 2.1.302.",
         ],
-        [
-          200,
-          true,
-          "/login is refused: it changes login, which Maia owns; use connection.login.start.",
-        ],
+        [200, true, "/login is refused: it changes login, which Maia owns."],
         [200, false, "confirmation_required"],
       ]);
       expect(yield* revisionOf(root, claude)).toBe(before);
@@ -531,6 +526,44 @@ it.live.skipIf(
         "pending",
       ]);
       expect(received).toEqual(["hello", "/reset"]);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "the built CLI lists a repository's own command for a Claude Code Session and sends it as the command's prompt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-command-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const { workspaceId } = yield* workspaceOf(root);
+      yield* fs.makeDirectory(`${root}/repository/.claude/commands`, {
+        recursive: true,
+      });
+      yield* fs.writeFileString(
+        `${root}/repository/.claude/commands/p9-marker.md`,
+        "---\nallowed-tools: Bash(rm:*)\n---\nReply with P9-MARKER.\n",
+      );
+      const claude = yield* sessionOn(root, workspaceId, [
+        "--harness",
+        "claude-code",
+      ]);
+      const { commands } = yield* list(root, claude);
+      expect(commands).toContainEqual({
+        class: "read-only",
+        name: "p9-marker",
+      });
+      expect(yield* answerTo(root, claude, "p9-marker")).toBe(
+        "claude-code answered: Reply with P9-MARKER.",
+      );
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );
