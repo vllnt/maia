@@ -85,7 +85,8 @@ text works and microphone startup fails closed.
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
-  `session.adopt.confirm`, `session.fork.confirm`, `session.switch.confirm`,
+  `session.adopt.confirm`, `session.command.confirm`,
+  `session.fork.confirm`, `session.switch.confirm`,
   `terminal.create`, `terminal.session.close`, `terminal.session.signal`,
   `turn.steer.confirm`, `voice.managed-turn.confirm`, `voice.pi.relay`,
   `webhooks.change.confirm`) opens a native macOS sheet before dispatch.
