@@ -24,7 +24,9 @@ use tauri::{State, WebviewWindow};
 use crate::native_confirmation::{
     confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
 };
-use crate::node_methods::{desktop_method_risk, requires_native_confirmation, DesktopRisk};
+use crate::node_methods::{
+    desktop_method_risk, local_node_only, requires_native_confirmation, DesktopRisk,
+};
 use crate::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
 use crate::profile_setting::{choose_profile, valid_profile_name};
 use crate::renderer_origin::is_trusted_renderer_window;
@@ -750,6 +752,13 @@ fn check_before_admission(
 ) -> Result<(DesktopRisk, NodeTarget, PathBuf), BridgeError> {
     let risk = validate_envelope(envelope)?;
     let target = NodeTarget::parse(target)?;
+    let method = envelope["payload"]["method"].as_str().unwrap_or_default();
+    if local_node_only(method) && matches!(target, NodeTarget::Remote(_)) {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "A secret is set on its Node's own machine: open Maia there, or run maia secret set on that machine.",
+        ));
+    }
     if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
         return Err(BridgeError::new(
             BridgeErrorReason::BoundsExceeded,
@@ -3693,6 +3702,36 @@ mod tests {
         validate_envelope(envelope)
             .expect_err("envelope admitted")
             .reason
+    }
+
+    #[test]
+    fn a_secret_is_set_on_the_local_node_alone() {
+        let context = testing::context();
+        for method in ["secret.set.preview", "secret.set.confirm"] {
+            let envelope = request_envelope(method, json!({ "name": "vt_token" }));
+            assert_eq!(
+                check_before_admission(&context, &envelope, Some("remote:vps"), 1_000)
+                    .expect_err("a secret sent to a remote Node")
+                    .reason,
+                BridgeErrorReason::RequestDenied,
+                "{method}"
+            );
+            // The local Node passes; this context has no Node descriptor.
+            assert_eq!(
+                check_before_admission(&context, &envelope, Some("local"), 1_000)
+                    .expect_err("no descriptor")
+                    .reason,
+                BridgeErrorReason::PlatformUnsupported,
+                "{method}"
+            );
+        }
+        let inbox = request_envelope("inbox.list", json!({}));
+        assert_eq!(
+            check_before_admission(&context, &inbox, Some("remote:vps"), 1_000)
+                .expect_err("no descriptor")
+                .reason,
+            BridgeErrorReason::PlatformUnsupported
+        );
     }
 
     #[test]

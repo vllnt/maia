@@ -121,6 +121,7 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
   }
   return {
     ...(attempt > 1 ? { attempt } : {}),
+    ...(activation.empty === true ? { empty: true as const } : {}),
     kind: "resume" as const,
     runtimeSessionId: activation.runtimeSessionId,
     runtimeThreadId: activation.runtimeThreadId,
@@ -1158,8 +1159,11 @@ export const reconcileSessionActivations = Effect.fn(
   const resume = yield* planAutoResume();
   yield* failUncertainTurns(services.database);
   yield* failUncertainLaunches(services.database);
-  const continuingTurnIds = yield* resumeSessionsCut(services.database, resume);
-  yield* services.database.approvals.reconcileAtStart(continuingTurnIds);
+  const kept = yield* resumeSessionsCut(services.database, resume);
+  yield* services.database.approvals.reconcileAtStart(
+    kept.continuing,
+    kept.waiting,
+  );
   yield* scheduleRecoverableActivations(services);
   yield* scheduleQueuedActivations(services);
 });

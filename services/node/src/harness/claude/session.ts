@@ -97,6 +97,7 @@ import {
   claudeWorkerPlugin,
   hostPermissionValid,
   launchDirectory,
+  reopensConversation,
   requireExpectedClaudeHostSpawn,
   requireExpectedClaudeSpawn,
   requireSandboxSocketRoom,
@@ -1006,7 +1007,7 @@ const expectedSpawn = (
   ...(started.options.canUseTool === undefined ? {} : { questions: true }),
   session: {
     id: started.sessionUuid,
-    resumed: input.activation.request.kind === "resume",
+    resumed: reopensConversation(input.activation),
   },
   ...(started.options.sandbox === undefined
     ? {}

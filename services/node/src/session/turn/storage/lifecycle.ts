@@ -279,6 +279,26 @@ const requireDispatchableSession = (
   }
 };
 
+/**
+ * A turn a Node stop cut holds an open request: the queue waits behind it, as
+ * it waits behind a running turn that asks. The answer queues the cut turn's
+ * resume, which runs first; the expiry lets the queue go on.
+ */
+const waitsOnPerson = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM session_turns AS turn
+       JOIN session_approvals AS approval ON approval.turn_id = turn.turn_id
+       WHERE turn.session_id = ? AND turn.state = 'outcome-unknown'
+         AND approval.status = 'pending' AND approval.expires_at > ?
+       LIMIT 1`,
+    )
+    .get(sessionId, now) !== undefined;
+
 export const claimNextQueuedTurn = (
   database: DatabaseSync,
   sessionId: string,
@@ -292,6 +312,7 @@ export const claimNextQueuedTurn = (
     )
     .get(sessionId);
   if (active !== undefined) return;
+  if (waitsOnPerson(database, sessionId, recordedAt)) return;
   if (findSessionGrantRefusal(database, sessionId) !== undefined) {
     // A revoked grant stops queued work; the check above spares a running turn.
     rejectPendingSessionTurns(database, sessionId, recordedAt);

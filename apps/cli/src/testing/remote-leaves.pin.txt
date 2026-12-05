@@ -114,7 +114,9 @@ integration status pi
 login
 login gateway
 mcp
+migrate apply
 migrate plan
+migrate verify
 node monitor
 node pair
 node pair list
@@ -160,6 +162,9 @@ project knowledge add
 project knowledge list
 project knowledge rm
 project list
+project page history read
+project page list
+project page show
 project register
 project rename
 project show

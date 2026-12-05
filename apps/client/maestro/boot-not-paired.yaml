@@ -1,0 +1,22 @@
+# The shell with no stored credential boots to apps/web's pairing form
+# (D-381: the shell draws no screen). Needs no Node. Every selector is text
+# apps/web draws; its source file sits beside it.
+appId: dev.maia.mobile
+name: Boot without a pairing
+tags:
+  - no-node
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+# apps/web/src/host/boot/screen.ts
+- extendedWaitUntil:
+    visible: "Pair this device with your Maia Node: type its address and a one-time pairing code."
+    timeout: 30000
+# apps/web/src/preview-shell/frame-pages/boot.tsx
+- assertVisible: "Node address"
+# apps/web/src/preview-shell/frame-pages/boot.tsx
+- assertVisible: "Pairing code"
+# apps/web/src/preview-shell/frame-pages/boot.tsx
+- assertVisible: "Pair"
+- takeScreenshot: boot-not-paired

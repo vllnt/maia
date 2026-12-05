@@ -84,4 +84,28 @@ describe("segmentsOf", () => {
     );
     expect(at).toEqual([0, 3, 14]);
   });
+
+  it("names the exact Session by its bracketed id when two share a title, and folds the id into the chip (B9)", () => {
+    const twin = target("session", "sync-2", "Fix the sync retry");
+    const both = [...CANDIDATES, twin];
+    const parts = (text: string) =>
+      segmentsOf(text, both).map((segment) =>
+        segment.kind === "text" ? segment.text : segment.target.id,
+      );
+    expect(parts("See #Fix the sync retry (sync-2) now")).toEqual([
+      "See ",
+      "sync-2",
+      " now",
+    ]);
+    expect(parts("See #Fix the sync retry (sync) now")).toEqual([
+      "See ",
+      "sync",
+      " now",
+    ]);
+    expect(parts("See #Fix the sync retry (gone) now")).toEqual([
+      "See ",
+      "sync",
+      " (gone) now",
+    ]);
+  });
 });

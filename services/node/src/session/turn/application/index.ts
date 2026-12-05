@@ -10,4 +10,5 @@ export {
   sendTurnRequest,
   type TurnRequestServices,
   wakeQueuedTurn,
+  wakeSessionQueue,
 } from "./requests.js";

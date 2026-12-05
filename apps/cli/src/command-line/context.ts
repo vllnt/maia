@@ -126,6 +126,7 @@ import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
+import type { ProjectPageCliDependencies } from "../project-page/index.js";
 import type {
   AttachRepositoryInput,
   AttachWorkspaceMembershipInput,
@@ -211,6 +212,7 @@ export type CliDependencies = Partial<
     ProjectGuardCliDependencies &
     ProjectInstructionsCliDependencies &
     ProjectKnowledgeCliDependencies &
+    ProjectPageCliDependencies &
     ProjectMetadataCliDependencies &
     ReachCliDependencies &
     RemoteNodeCliDependencies &

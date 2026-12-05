@@ -113,7 +113,7 @@ maia doctor
 
 `maia doctor` checks this installation, the Node and the accounts, and names the next command for each failure.
 
-A Session that stopped or failed continues on its own thread when you resume it:
+A Session that stopped or failed continues on its own thread when you resume it. One that no message ever reached, such as a fork you have not written to yet, has no thread at its executor, so the resume opens a new one in its place:
 
 ```sh
 maia session resume <session-id> --expected-revision <revision>
