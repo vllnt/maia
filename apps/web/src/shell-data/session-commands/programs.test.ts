@@ -14,10 +14,10 @@ import {
 import type { CommandPreview } from "./map";
 import {
   confirmCommand,
-  confirmUnlessExpired,
-  previewCommand,
+  offerOf,
   readCommandList,
   readCommandLists,
+  sendOffer,
 } from "./programs";
 
 type Page = ReturnType<typeof commandNodePage>;
@@ -73,12 +73,12 @@ describe("readCommandLists", () => {
   });
 });
 
-describe("previewCommand", () => {
+describe("offerOf", () => {
   it("names the Session's current revision, the command and its text", async () => {
     const page = commandNodePage();
     const result = await run(
       page,
-      previewCommand(SESSION, "compact", "keep the tests"),
+      offerOf({ name: "compact", sessionId: SESSION, text: "keep the tests" }),
     );
     expect(sentOf(page, "session.show")).toEqual([{ sessionId: SESSION }]);
     const [sent] = sentOf(page, "session.command.preview");
@@ -97,7 +97,7 @@ describe("previewCommand", () => {
 
   it("sends no text when the command has none", async () => {
     const page = commandNodePage();
-    await run(page, previewCommand(SESSION, "review"));
+    await run(page, offerOf({ name: "review", sessionId: SESSION }));
     expect(sentOf(page, "session.command.preview")[0]).not.toHaveProperty(
       "arguments",
     );
@@ -128,11 +128,11 @@ const confirmAt = (time: string, page: Page) =>
   Effect.runPromise(
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(time));
-      return yield* confirmUnlessExpired(PREVIEW);
+      return yield* sendOffer(PREVIEW);
     }).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), layerOf(page)))),
   );
 
-describe("confirmUnlessExpired", () => {
+describe("sendOffer", () => {
   it("confirms while the offer holds", async () => {
     const page = commandNodePage();
     expect(await confirmAt("2999-01-01T00:00:29.999Z", page)).toBe("sent");
@@ -143,5 +143,49 @@ describe("confirmUnlessExpired", () => {
     const page = commandNodePage();
     expect(await confirmAt(VALID_UNTIL, page)).toBe("expired");
     expect(sentOf(page, "session.command.confirm")).toEqual([]);
+  });
+});
+
+describe("the words of a refusal", () => {
+  it("says a refused preview in plain words, never its operation ID", async () => {
+    const page = commandNodePage({
+      previewFails: {
+        code: "session_command_refused",
+        message: "The command /login is refused: use connection.login.start.",
+      },
+    });
+    expect(
+      await run(page, offerOf({ name: "login", sessionId: SESSION })),
+    ).toMatchObject({
+      failure: {
+        text: "This Session's executor does not take that command now.",
+      },
+    });
+  });
+
+  it.each(["conflict", "storage_conflict"])(
+    "takes a %s on confirm as an offer that no longer holds",
+    async (code) => {
+      const page = commandNodePage({
+        confirmFails: { code, message: "The Session moved on." },
+      });
+      expect(await run(page, sendOffer(PREVIEW))).toMatchObject({
+        success: "expired",
+      });
+    },
+  );
+
+  it("says any other refusal of a confirmation in plain words", async () => {
+    const page = commandNodePage({
+      confirmFails: {
+        code: "session_command_refused",
+        message: "Refused: session.command.confirm.",
+      },
+    });
+    expect(await run(page, sendOffer(PREVIEW))).toMatchObject({
+      failure: {
+        text: "This Session's executor does not take that command now.",
+      },
+    });
   });
 });

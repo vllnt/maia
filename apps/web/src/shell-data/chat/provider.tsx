@@ -33,7 +33,7 @@ import {
 } from "../../preview-shell/chat-tools";
 import { countedOf } from "../requests";
 import { makeReadingSessions } from "../review";
-import { useCommandLists, useCommandRun } from "../session-commands";
+import { useSessionCommands } from "../session-commands";
 
 import {
   forkedOf,
@@ -390,10 +390,7 @@ const ToolsSource = memo(function ToolsSource({
   readonly onTools: (tools: ChatTools) => void;
 }) {
   const { files, watchFiles } = useFiles();
-  const { commandLists, refreshCommands, watchCommands } = useCommandLists();
-  const run = useCommandRun(refreshCommands);
-  const { askCommandAgain, cancelCommand, commandRun } = run;
-  const { confirmCommand, startCommand } = run;
+  const commands = useSessionCommands();
   const { checkPlacementAgain, refusals, watchPlacement } = usePlacements();
   const flow = useFork();
   const { askAgain, cancelFork, confirmFork: confirm, fork } = flow;
@@ -401,41 +398,29 @@ const ToolsSource = memo(function ToolsSource({
   const tools = useMemo(
     (): ChatTools => ({
       askAgain,
-      askCommandAgain,
-      cancelCommand,
       cancelFork,
       checkPlacementAgain,
-      commandLists,
-      commandRun,
-      confirmCommand,
+      commands,
       confirmFork: confirm,
       files,
       fork,
       refusals,
-      startCommand,
       startFork,
       startSwitch,
-      watchCommands,
       watchFiles,
       watchPlacement,
     }),
     [
       askAgain,
-      askCommandAgain,
-      cancelCommand,
       cancelFork,
       checkPlacementAgain,
-      commandLists,
-      commandRun,
+      commands,
       confirm,
-      confirmCommand,
       files,
       fork,
       refusals,
-      startCommand,
       startFork,
       startSwitch,
-      watchCommands,
       watchFiles,
       watchPlacement,
     ],

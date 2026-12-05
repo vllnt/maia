@@ -19,6 +19,9 @@ const markup = (run: CommandRun) =>
     />,
   );
 
+/** The words a person reads, without the markup around the command's line. */
+const words = (run: CommandRun) => markup(run).replaceAll(/<[^>]*>/gu, "");
+
 const AT = { line: "/compact", sessionId: "session_one" } as const;
 
 /** An operation ID, such as `session.command.list`. */
@@ -43,13 +46,13 @@ describe("CommandConfirm", () => {
   });
 
   it("says each step of a command on its way", () => {
-    expect(markup({ ...AT, status: "previewing" })).toContain(
+    expect(words({ ...AT, status: "previewing" })).toContain(
       "Asking the Node about /compact…",
     );
-    expect(markup({ ...AT, status: "confirming" })).toContain(
+    expect(words({ ...AT, status: "confirming" })).toContain(
       "Running /compact…",
     );
-    expect(markup({ ...AT, status: "done" })).toContain(
+    expect(words({ ...AT, status: "done" })).toContain(
       "/compact sent. It runs as the next turn.",
     );
   });

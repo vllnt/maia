@@ -10,7 +10,12 @@ import {
 import { hasExpired } from "../../host";
 import type { HarnessCommands } from "../../preview-shell/chat-tools";
 
-import { type CommandPreview, harnessOf } from "./map";
+import {
+  type CommandPreview,
+  failureWordsOf,
+  harnessOf,
+  isConflict,
+} from "./map";
 
 /** The commands a Session's executor declares (`session.command.list`). */
 export const readCommandList = (sessionId: string) =>
@@ -48,22 +53,32 @@ const freshRevision = (sessionId: string) =>
     Effect.mapError((fault): WriteFailure => ({ text: FAULT_MESSAGES[fault] })),
   );
 
+/** A failure as the person reads it: plain words, never an operation ID. */
+const inWords = (failure: WriteFailure): WriteFailure => ({
+  text: failureWordsOf(failure),
+});
+
 /**
- * Asks the Node to seal one command at the Session's current revision
- * (`session.command.preview`). Nothing runs yet.
+ * Asks the Node to seal the command a person asked for at the Session's
+ * current revision (`session.command.preview`); nothing runs yet. A
+ * refusal comes back in plain words.
  */
-export const previewCommand = (
-  sessionId: string,
-  name: string,
-  arguments_?: string,
-): Effect.Effect<CommandPreview, WriteFailure, Connection> =>
+export const offerOf = ({
+  name,
+  sessionId,
+  text,
+}: {
+  readonly name: string;
+  readonly sessionId: string;
+  readonly text?: string;
+}): Effect.Effect<CommandPreview, WriteFailure, Connection> =>
   freshRevision(sessionId).pipe(
     Effect.flatMap((expectedRevision) =>
       writeNode((client, { commandId, options }) =>
         client.call(
           "session.command.preview",
           {
-            ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
+            ...(text === undefined ? {} : { arguments: text }),
             command: name,
             commandId,
             expectedRevision,
@@ -73,6 +88,7 @@ export const previewCommand = (
         ),
       ),
     ),
+    Effect.mapError(inWords),
   );
 
 /**
@@ -102,11 +118,15 @@ export const confirmCommand = (preview: CommandPreview) =>
     preview.commandId,
   );
 
-/** What a confirmation came to: the Node took the command, or its offer ran out first and nothing went. */
+/** What a confirmation came to: the Node took the command, or its offer no longer held and nothing went. */
 export type Confirmed = "expired" | "sent";
 
-/** Confirms the preview while its offer holds; once it ran out, sends nothing and says so. */
-export const confirmUnlessExpired = (
+/**
+ * Confirms the offer while it holds. An offer that ran out sends nothing;
+ * one the Node refused with a conflict (the Session moved on) comes back
+ * `expired` too; any other refusal in plain words.
+ */
+export const sendOffer = (
   preview: CommandPreview,
 ): Effect.Effect<Confirmed, WriteFailure, Connection> =>
   Clock.currentTimeMillis.pipe(
@@ -115,4 +135,6 @@ export const confirmUnlessExpired = (
         ? Effect.succeed("expired" as const)
         : confirmCommand(preview).pipe(Effect.as("sent" as const)),
     ),
+    Effect.catchIf(isConflict, () => Effect.succeed("expired" as const)),
+    Effect.mapError(inWords),
   );

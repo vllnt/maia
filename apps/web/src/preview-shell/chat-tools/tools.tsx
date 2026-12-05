@@ -57,12 +57,10 @@ export type PlacementRefusal = {
   readonly text: string;
 };
 
-/** How Maia runs an executor's command: at once when it reads, after the person's Run when it changes the Session, or never. */
-export type HarnessClass = "mutating" | "read-only" | "refused";
-
 /** One command of a Session's executor, as the composer's menu lists it. */
 export type HarnessEntry = {
-  readonly class: HarnessClass;
+  /** How Maia runs it: at once when it reads, after the person's Run when it changes the Session, or never. */
+  readonly class: "mutating" | "read-only" | "refused";
   readonly name: string;
   /** What the row says: how a runnable one runs, or what to do instead of a refused one. */
   readonly summary: string;
@@ -90,6 +88,22 @@ export type CommandRequest = {
 export const isRunBusy = (run: CommandRun): boolean =>
   run.status === "previewing" || run.status === "confirming";
 
+/** The chat's executor commands: each watched Session's last good list, the one run over the composer, and the presses that move it. */
+export type CommandTools = {
+  /** Asks the Node again for the same command, after its offer no longer held. */
+  readonly askAgain: () => void;
+  readonly cancel: () => void;
+  /** Runs the ready mutating command under its preview's command ID. */
+  readonly confirm: () => void;
+  readonly lists: ReadonlyMap<string, HarnessCommands>;
+  /** For whichever Session started it. */
+  readonly run: CommandRun;
+  /** Previews a command on a Session; one that reads runs at once, a mutating one waits for Run. */
+  readonly start: (sessionId: string, request: CommandRequest) => void;
+  /** Reads a Session's list while it shows, until the returned function runs. */
+  readonly watch: (sessionId: string) => () => void;
+};
+
 /**
  * Where running one command stands, over the composer: asking the Node
  * (`previewing`), waiting for the person's Run (`ready`, a mutating
@@ -107,12 +121,7 @@ export type CommandRun =
   | {
       readonly line: string;
       readonly sessionId: string;
-      readonly status: "confirming" | "done" | "previewing";
-    }
-  | {
-      readonly line: string;
-      readonly sessionId: string;
-      readonly status: "expired";
+      readonly status: "confirming" | "done" | "expired" | "previewing";
     }
   | {
       readonly line: string;
@@ -131,31 +140,19 @@ export type CommandRun =
 export type ChatTools = {
   /** Asks the Node again for the same fork or switch, after its offer expired. */
   readonly askAgain: () => void;
-  /** Asks the Node again for the same command, after its offer expired. */
-  readonly askCommandAgain: () => void;
-  readonly cancelCommand: () => void;
   readonly cancelFork: () => void;
   /** Reads the watched executors' placement again now: a refusal's Try again. */
   readonly checkPlacementAgain: () => void;
-  /** The last good command list of each watched Session, by Session id. */
-  readonly commandLists: ReadonlyMap<string, HarnessCommands>;
-  /** The one command run over the composer, for whichever Session started it. */
-  readonly commandRun: CommandRun;
-  /** Runs the ready mutating command under its preview's command ID. */
-  readonly confirmCommand: () => void;
+  readonly commands: CommandTools;
   readonly confirmFork: () => void;
   /** The changed file paths of each watched Session (`session.diff`), by Session id. */
   readonly files: ReadonlyMap<string, readonly string[]>;
   readonly fork: ForkState;
   /** What a new Session of each watched executor would meet: a refusal, or nothing while the Node has room or has not answered. */
   readonly refusals: ReadonlyMap<string, PlacementRefusal>;
-  /** Previews a command on a Session; one that reads runs at once, a mutating one waits for Run. */
-  readonly startCommand: (sessionId: string, request: CommandRequest) => void;
   /** Forks the Session at `point`, or at its newest completed turn when absent. */
   readonly startFork: (sessionId: string, point?: ForkPoint) => void;
   readonly startSwitch: (sessionId: string, target: SwitchTarget) => void;
-  /** Reads a Session's command list while it shows, until the returned function runs. */
-  readonly watchCommands: (sessionId: string) => () => void;
   /** Reads a Session's changed files while it shows, until the returned function runs. */
   readonly watchFiles: (sessionId: string) => () => void;
   /** Reads whether the Node has room for a new Session of each executor while a draft shows, until the returned function runs. */
@@ -195,15 +192,13 @@ export const useSessionFiles = (
   return sessionId === undefined ? undefined : tools?.files.get(sessionId);
 };
 
-/** A Session chat's executor commands: the cached list, the run over its composer, and the presses that move the run. */
-export type HarnessTools = {
-  readonly askAgain: () => void;
-  readonly cancel: () => void;
-  readonly confirm: () => void;
-  /** The last good list; absent before the first answer. */
+/** A Session chat's executor commands: its last good list, its run and the presses that move the run. */
+export type HarnessTools = Pick<
+  CommandTools,
+  "askAgain" | "cancel" | "confirm" | "run"
+> & {
+  /** Absent before the first answer. */
   readonly list?: HarnessCommands;
-  /** This Session's run; idle while none, or while another Session's shows. */
-  readonly run: CommandRun;
   readonly start: (request: CommandRequest) => void;
 };
 
@@ -211,13 +206,14 @@ const IDLE_RUN: CommandRun = { status: "idle" };
 
 /**
  * The executor commands of the Session a chat shows, its list read while it
- * shows; none without a Session or outside a Node's page.
+ * shows; none without a Session or outside a Node's page. The run is idle
+ * here while another Session's shows.
  */
 export const useHarnessCommands = (
   sessionId: string | undefined,
 ): HarnessTools | undefined => {
-  const tools = useChatTools();
-  const watch = tools?.watchCommands;
+  const commands = useChatTools()?.commands;
+  const watch = commands?.watch;
   useEffect(
     () =>
       watch === undefined || sessionId === undefined
@@ -225,21 +221,15 @@ export const useHarnessCommands = (
         : watch(sessionId),
     [sessionId, watch],
   );
-  if (tools === undefined || sessionId === undefined) return undefined;
-  const { askCommandAgain, cancelCommand, commandLists, commandRun } = tools;
-  const { confirmCommand, startCommand } = tools;
-  const list = commandLists.get(sessionId);
+  if (commands === undefined || sessionId === undefined) return undefined;
+  const { lists, run } = commands;
+  const list = lists.get(sessionId);
   return {
-    askAgain: askCommandAgain,
-    cancel: cancelCommand,
-    confirm: confirmCommand,
+    ...commands,
     ...(list === undefined ? {} : { list }),
-    run:
-      commandRun.status !== "idle" && commandRun.sessionId === sessionId
-        ? commandRun
-        : IDLE_RUN,
+    run: run.status !== "idle" && run.sessionId === sessionId ? run : IDLE_RUN,
     start: (request) => {
-      startCommand(sessionId, request);
+      commands.start(sessionId, request);
     },
   };
 };

@@ -50,7 +50,7 @@ const PACE = followChanges(
 const NO_READS: Effect.Effect<Reads> = Effect.succeed(new Map());
 
 /** The ids some surface shows, in a stable order, so the same set reads nothing again. */
-const useWatched = () => {
+export const useWatched = () => {
   const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
   );

@@ -25,6 +25,7 @@ import type { ComposerAttach } from "./attachments";
 import {
   CommandConfirm,
   type CommandName,
+  heldHintOf,
   type Outcome,
   type PanelTab,
   type Reach,
@@ -155,12 +156,6 @@ const runnableNamesOf = (
           .map(({ name }) => name),
       );
 
-/** Whether the executor runs `/compact` here (declared and not refused). */
-const compactsOf = (list: HarnessCommands | undefined): boolean =>
-  list?.entries.some(
-    (entry) => entry.name === "compact" && entry.class !== "refused",
-  ) === true;
-
 /**
  * Whether Send holds the line for the Session's executor: a command is on
  * its way, or the line starts with a `/word` the Session's list (not read
@@ -226,7 +221,8 @@ const Top = ({
         }
         name={subject.title}
         {...(onArchive === undefined ? {} : { onArchive })}
-        {...(harness === undefined || !compactsOf(harness.list)
+        {...(harness === undefined ||
+        runnableNamesOf(harness.list)?.has("compact") !== true
           ? {}
           : {
               compactBusy: isRunBusy(harness.run),
@@ -284,66 +280,32 @@ const inBackgroundOf = (
 /**
  * What Send does with a line: plain text goes to `onSend`; Maia's command
  * runs or opens its tab; an executor command goes to its preview, and the
- * draft stays until the Node took it; a line that holds (no text yet,
- * refused, text after a command that runs alone, see `holdsFor`) sends
- * nothing.
+ * draft stays until the Node took it; a line that holds (`heldHintOf`,
+ * `holdsFor`) sends nothing.
  */
 export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
-    const { harness, onCommand, onCommandSent, onDraftChange } = props;
-    const { onOpenPanel, onSend } = props;
+    const { harness, onCommandSent, onDraftChange, onOpenPanel } = props;
     const outcome = resolveCommand(text, reach, harness?.list);
-    if (holdsFor(harness, outcome, text)) return;
-    switch (outcome.kind) {
-      case "alone":
-      case "needs-args":
-      case "refused":
-        return;
-      case "command":
-        onDraftChange("");
-        onCommand?.(outcome.name, outcome.args);
-        return;
-      case "harness":
-        harness?.start({
-          name: outcome.entry.name,
-          onDone: () => {
-            onCommandSent?.(text);
-          },
-          ...(outcome.args === undefined ? {} : { text: outcome.args }),
-        });
-        return;
-      case "panel":
-        onDraftChange("");
-        onOpenPanel?.(outcome.tab);
-        return;
-      case "text":
-        onSend(text, mode);
+    if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
+      return;
+    if (outcome.kind === "text") props.onSend(text, mode);
+    else if (outcome.kind === "harness")
+      harness?.start({
+        name: outcome.entry.name,
+        onDone: () => {
+          onCommandSent?.(text);
+        },
+        ...(outcome.args === undefined ? {} : { text: outcome.args }),
+      });
+    else {
+      onDraftChange("");
+      if (outcome.kind === "panel") onOpenPanel?.(outcome.tab);
+      else if (outcome.kind === "command")
+        props.onCommand?.(outcome.name, outcome.args);
     }
   };
-
-/** The command bar over the composer; Run, Cancel and Esc hand the focus back to the field. */
-const CommandBar = ({ harness }: { readonly harness: HarnessTools }) => {
-  const bar = useRef<HTMLDivElement>(null);
-  const refocus = () => {
-    bar.current?.parentElement?.querySelector("textarea")?.focus();
-  };
-  return (
-    <div ref={bar}>
-      <CommandConfirm
-        {...harness}
-        cancel={() => {
-          harness.cancel();
-          refocus();
-        }}
-        confirm={() => {
-          harness.confirm();
-          refocus();
-        }}
-      />
-    </div>
-  );
-};
 
 const Foot = ({
   onLeave,
@@ -365,7 +327,7 @@ const Foot = ({
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       {control === undefined ? null : <ControlBar {...control} />}
-      {harness === undefined ? null : <CommandBar harness={harness} />}
+      {harness === undefined ? null : <CommandConfirm {...harness} />}
       <Composer
         {...(attach === undefined ? {} : { attach })}
         draft={draft}
