@@ -82,6 +82,12 @@ export type ApprovalService = WorkerApprovals & {
    */
   readonly nextHeld: Effect.Effect<Effect.Effect<void>>;
   /**
+   * Waits for, then takes, the Sessions whose kept request a person decided or
+   * the clock expired since the last take: their queue, held behind the cut
+   * turn while it waited, may run again.
+   */
+  readonly nextKeptSettled: Effect.Effect<readonly string[]>;
+  /**
    * Settles what a previous Node run left open, once the start has chosen the
    * Sessions that go on. A request on a cut turn in `continuingTurnIds`, whose
    * Session the start resumed or left a message queued behind that turn, stays
@@ -154,6 +160,11 @@ type Context = {
    * worker claims it or at expiry; a decision before the claim waits in `waiter`.
    */
   readonly kept: Map<string, Kept>;
+  /** Sessions whose kept request settled since the last take, and the signal that wakes the taker. */
+  readonly settled: {
+    readonly sessions: Set<string>;
+    signal: Deferred.Deferred<true>;
+  };
   readonly ttl: number;
   readonly waiters: Map<string, Deferred.Deferred<Approval>>;
 };
@@ -489,6 +500,14 @@ const wake = (context: Context, { approval }: ApprovalResolution) => {
     : Deferred.succeed(waiter, approval);
 };
 
+/** Names the Session whose kept request settled, and wakes the taker. */
+const markSettled = (context: Context, sessionId: string): void => {
+  context.settled.sessions.add(sessionId);
+  const { signal } = context.settled;
+  context.settled.signal = Deferred.makeUnsafe<true>();
+  Deferred.doneUnsafe(signal, Effect.succeed(true));
+};
+
 /**
  * A new decision on a kept request no worker claimed resumes its cut turn. The
  * decision stays in the kept entry for the resumed worker's unchanged ask. A
@@ -498,23 +517,26 @@ const resumeKept = (
   context: Context,
   { approval, persisted }: ApprovalResolution,
 ): Effect.Effect<void> => {
-  const after = context.input.afterKeptDecision;
-  return after === undefined ||
-    persisted.duplicate ||
-    !context.kept.has(approval.approvalId)
-    ? Effect.void
-    : after(approval).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            "maia.node.approval_resume_failed",
-            new Map<string, unknown>([
-              ["code", error.code],
-              ["sessionId", approval.sessionId],
-              ["turnId", approval.turnId],
-            ]),
-          ),
-        ),
-      );
+  if (persisted.duplicate || !context.kept.has(approval.approvalId))
+    return Effect.void;
+  const after = context.input.afterKeptDecision ?? (() => Effect.void);
+  return after(approval).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.approval_resume_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", approval.sessionId],
+          ["turnId", approval.turnId],
+        ]),
+      ),
+    ),
+    Effect.ensuring(
+      Effect.sync(() => {
+        markSettled(context, approval.sessionId);
+      }),
+    ),
+  );
 };
 
 const resolve = (
@@ -616,7 +638,22 @@ const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
   if (!context.kept.delete(approval.approvalId)) return;
   context.waiters.delete(approval.approvalId);
   yield* Effect.ignore(close(context, approval.approvalId, EXPIRED));
+  markSettled(context, approval.sessionId);
 });
+
+/** Takes the Sessions named since the last take, once there is one. */
+const nextKeptSettled = (context: Context): Effect.Effect<readonly string[]> =>
+  Effect.suspend(() =>
+    context.settled.sessions.size > 0
+      ? Effect.void
+      : Deferred.await(context.settled.signal),
+  ).pipe(
+    Effect.map(() => {
+      const sessions = [...context.settled.sessions];
+      context.settled.sessions.clear();
+      return sessions;
+    }),
+  );
 
 /** The answers to kept questions no worker claimed, and their hand-over. */
 const heldOperations = (
@@ -647,6 +684,7 @@ const makeContext = (input: ApprovalServiceInput): Context => ({
   heldSignal: { current: Deferred.makeUnsafe<true>() },
   input,
   kept: new Map(),
+  settled: { sessions: new Set(), signal: Deferred.makeUnsafe<true>() },
   ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
   waiters: new Map(),
 });
@@ -670,6 +708,7 @@ export const makeApprovalService = (
         items: listApprovals(input.database, parameters),
         method: "approval.list" as const,
       })),
+    nextKeptSettled: nextKeptSettled(context),
     reconcileAtStart: reconcileAtStart(context),
     resolve: resolver(context),
     respond: respond(context),

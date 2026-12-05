@@ -958,7 +958,47 @@ describe("a decision on a kept request whose turn waits for a person", () => {
       });
 
       expect(answer.approval.status).toBe("approved");
+      expect(yield* restarted.nextKeptSettled).toEqual(["session_01"]);
     }),
+  );
+
+  it.effect(
+    "names its Session once for a wake after the decision, so its held queue runs",
+    () =>
+      Effect.gen(function* () {
+        const { kept, restarted } = yield* keptAcrossStop(command);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        const waiting = yield* Effect.forkChild(restarted.nextKeptSettled);
+        yield* Effect.yieldNow;
+        expect(waiting.pollUnsafe()).toBeUndefined();
+
+        yield* restarted.respond(OPERATOR, {
+          approvalId: kept.approvalId,
+          commandId: "command_answer_wake",
+          decision: "approve",
+          requestDigest: kept.requestDigest,
+        });
+
+        expect(yield* Fiber.join(waiting)).toEqual(["session_01"]);
+      }),
+  );
+
+  it.effect(
+    "names its Session for a wake at the expiry, so its held queue runs",
+    () =>
+      Effect.gen(function* () {
+        const { kept, restarted } = yield* keptAcrossStop(command);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* Effect.forkChild(restarted.expireKept);
+        yield* Effect.yieldNow;
+        const waiting = yield* Effect.forkChild(restarted.nextKeptSettled);
+        yield* TestClock.adjust("10 minutes");
+
+        expect(yield* Fiber.join(waiting)).toEqual(["session_01"]);
+        expect((yield* restarted.show(kept.approvalId)).approval.status).toBe(
+          "expired",
+        );
+      }),
   );
 });
 

@@ -519,7 +519,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "keeps the request, and lets a message queued behind its turn run as written",
+      "keeps the request, and holds a message queued behind its turn until the request expires",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -533,16 +533,30 @@ describe("a Session cut by a hard stop", () => {
             yield* minutes(2);
             yield* startNode(paths);
 
-            const rows = yield* readTurns(paths);
-            expect(
-              rows.map(({ commandId, state }) => ({ commandId, state })),
-            ).toEqual([
+            const states = () =>
+              readTurns(paths).pipe(
+                Effect.map((rows) =>
+                  rows.map(({ commandId, state }) => ({ commandId, state })),
+                ),
+              );
+            expect(yield* states()).toEqual([
+              { commandId: "command_work_1", state: "outcome-unknown" },
+              { commandId: "command_follow_up", state: "queued" },
+            ]);
+            expect(yield* readApprovals(paths)).toEqual([before]);
+            expect(before).toMatchObject({ status: "pending", turnId: cutId });
+
+            yield* minutes(9);
+            yield* inNode(paths, (database) =>
+              database.claimNextQueuedTurn(sessionId),
+            );
+            expect(yield* states()).toEqual([
               { commandId: "command_work_1", state: "outcome-unknown" },
               { commandId: "command_follow_up", state: "dispatching" },
             ]);
-            expect(rows[1]?.text).toBe("Also update the docs.");
-            expect(yield* readApprovals(paths)).toEqual([before]);
-            expect(before).toMatchObject({ status: "pending", turnId: cutId });
+            expect((yield* readTurns(paths))[1]?.text).toBe(
+              "Also update the docs.",
+            );
           }),
         ),
     );
