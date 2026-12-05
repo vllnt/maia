@@ -169,9 +169,9 @@ describe("a Session's history on its own account (HISTORY-ACCOUNT)", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "refuses a Session on a gateway account before it reads anything",
-    () =>
+  it.effect.each(["codex-cli", "pi"] as const)(
+    "refuses a %s Session on a gateway account before it reads anything",
+    (executor) =>
       Effect.gen(function* () {
         const node = yield* accountNode;
         const created = yield* node.fixture.database.executeConnectionRequest(
@@ -197,7 +197,7 @@ describe("a Session's history on its own account (HISTORY-ACCOUNT)", () => {
         });
         const session = yield* node.fixture.create({
           connectionId: gateway,
-          executor: "codex-cli",
+          executor,
           model: "openai/gpt-5",
         });
         yield* node.fixture.start(session.session.id);

@@ -4,13 +4,15 @@ import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { forkHandoff } from "../../session/handoff/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
   openPiExecutorConversation,
   type PiExecutorDependencies,
+  writePiRecord,
 } from "./conversation.js";
-import type { PiExecutorId } from "./launch.js";
+import { PI_EXECUTOR_CHUNK_BYTES, type PiExecutorId } from "./launch.js";
 
 const activation = (kind: PiExecutorId): ExecutorSessionActivationInput => ({
   access: "read",
@@ -89,5 +91,41 @@ describe("a launch without Maia's Pi extension", () => {
       expect(failure.message).toBe(NOT_APPROVED);
       expect(yield* Ref.get(reads)).toBe(1);
     }),
+  );
+});
+
+describe("a prompt record larger than one process-host chunk", () => {
+  it.effect(
+    "reaches the process in chunks the host takes, as one whole record: a fork's first prompt with its handoff",
+    () =>
+      Effect.gen(function* () {
+        const written: Uint8Array[] = [];
+        // The native process host refuses a chunk past its limit (AGENT-FORK-FRAME).
+        const input = {
+          write: (chunk: Uint8Array) =>
+            chunk.byteLength > PI_EXECUTOR_CHUNK_BYTES
+              ? Effect.fail(
+                  makeNodeRuntimeError(
+                    "frame_invalid",
+                    "The Maia native process-host protocol failed closed.",
+                  ),
+                )
+              : Effect.sync(() => {
+                  written.push(chunk);
+                }),
+        };
+        const message = forkHandoff(
+          "session_source",
+          [{ inputText: "Read the notes.", responseText: "é".repeat(9000) }],
+          "Now list the risks.",
+        );
+        const record = { id: "maia-2", message, type: "prompt" };
+        yield* writePiRecord(input, record);
+        const sent = Buffer.concat(written).toString("utf8");
+        expect(written.length).toBeGreaterThan(1);
+        expect(sent).toBe(`${JSON.stringify(record)}\n`);
+        yield* writePiRecord(input, { id: "maia-3", type: "get_state" });
+        expect(written.at(-1)?.byteLength).toBeLessThan(64);
+      }),
   );
 });

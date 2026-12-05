@@ -32,6 +32,7 @@ import { resolveGatewayLaunch } from "../gateway/index.js";
 import { StrictLfJsonlDecoder } from "../pi-rpc/index.js";
 
 import {
+  PI_EXECUTOR_CHUNK_BYTES,
   type PiExecutable,
   piExecutorFolders,
   type PiExecutorId,
@@ -446,6 +447,30 @@ const launch = Effect.fn("PiExecutor.launch")(function* (input: OpenInput) {
   return { spawned, standardInput: spawned.standardInput };
 });
 
+/**
+ * Writes one record in order, in chunks no larger than the process host takes
+ * at once: it refuses a larger chunk as `frame_invalid`, and a fork's first
+ * prompt carries a handoff of up to 16 KiB before its JSON and turn context.
+ */
+export const writePiRecord = (
+  input: Pick<ManagedProcessInput, "write">,
+  record: object,
+) => {
+  const bytes = encoder.encode(`${JSON.stringify(record)}\n`);
+  return Effect.forEach(
+    Array.from(
+      { length: Math.ceil(bytes.byteLength / PI_EXECUTOR_CHUNK_BYTES) },
+      (_, index) =>
+        bytes.subarray(
+          index * PI_EXECUTOR_CHUNK_BYTES,
+          (index + 1) * PI_EXECUTOR_CHUNK_BYTES,
+        ),
+    ),
+    (chunk) => input.write(chunk),
+    { discard: true },
+  );
+};
+
 const makeChannel = Effect.fn("PiExecutor.channel")(function* (
   { activation, dependencies, executorId, items }: OpenInput,
   standardInput: ManagedProcessInput,
@@ -461,9 +486,7 @@ const makeChannel = Effect.fn("PiExecutor.channel")(function* (
     ...(items === undefined ? {} : { items }),
     state: { closing: false, messages: 0, nextId: 0, pending: new Map() },
     write: (record) =>
-      standardInput
-        .write(encoder.encode(`${JSON.stringify(record)}\n`))
-        .pipe(permit.withPermit),
+      writePiRecord(standardInput, record).pipe(permit.withPermit),
   };
   return channel;
 });

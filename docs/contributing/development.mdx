@@ -71,6 +71,7 @@ and create a Session with a first message.
 | `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
 | `pnpm build`           | Builds every package through the Turborepo cache.                                                                        |
 | `pnpm metrics:compare` | Size, health and startup of your change against its base, on this machine ([measure performance](#measure-performance)). |
+| `pnpm metrics:flakes`  | The tests that failed and then passed on the same commit in recent CI runs ([flaky tests](./testing.mdx#flaky-tests)).   |
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
@@ -2351,8 +2352,9 @@ becomes an annotation):
   blocking timing budget needs a reference machine
   ([benchmarks](./benchmarks.mdx)).
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
-  file with its owner, its issue and an expiry; an expired entry fails the
-  gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
+  file by name with its owner, its ROADMAP fix row and an expiry; it still
+  runs and reports, its failure does not fail the run, and an expired entry
+  fails the gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
   carries a test that fails without it.
 - **Security in CI.** The pre-commit secret guard and file-size cap already
   rerun in CI over what a pull request, merge group or push adds (see
