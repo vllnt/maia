@@ -61,7 +61,20 @@ export const codexProgramReads = (
 
 const tomlPath = (path: string): string => JSON.stringify(path);
 
+/**
+ * What every worker profile starts with: no path but the system files a
+ * command needs to run. On macOS, Codex 0.170's `:minimal` also lets a
+ * command write the shared `/tmp`, even marked "read", so the profile denies
+ * it by name.
+ */
+const BASE_ENTRIES = [
+  '":root"="deny"',
+  '":minimal"="read"',
+  '":slash_tmp"="deny"',
+] as const;
+
 const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
+  ...BASE_ENTRIES,
   ...sandbox.reads.map((path) => `${tomlPath(path)}="read"`),
   ...sandbox.denials.map((path) => `${tomlPath(path)}="deny"`),
 ];
@@ -78,8 +91,6 @@ export const codexReadOnlyProfileArguments = (
   'permissions.maia-read.extends=":read-only"',
   "-c",
   `permissions.maia-read.filesystem={${[
-    '":root"="deny"',
-    '":minimal"="read"',
     ...sandboxEntries(sandbox),
     '":workspace_roots"={"."="read"}',
   ].join(",")}}`,
@@ -137,8 +148,6 @@ const writeFilesystem = (
   sandbox: CodexSandboxPaths,
 ): string =>
   [
-    '":root"="deny"',
-    '":minimal"="read"',
     ...sandboxEntries(sandbox),
     ...(grants.platform === "darwin"
       ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
@@ -152,11 +161,12 @@ const writeFilesystem = (
   ].join(",");
 
 /**
- * Where a coding worker's commands find Git's configuration and macOS's
- * `xcrun` cache instead of the owner's home folder and the shared per-user
- * temporary folder, both denied. Codex sets them on the commands it runs in
- * the profile, not on itself, so its own Git outside the profile never reads
- * a file the worker can write.
+ * Where a coding worker's commands find Git's configuration, their temporary
+ * folder and macOS's `xcrun` cache instead of the owner's home folder and the
+ * shared temporary folders, all denied: the temporary files go in the
+ * Session's own cache folder. Codex sets them on the commands it runs in the
+ * profile, not on itself, so its own Git outside the profile never reads a
+ * file the worker can write.
  */
 export const codexWorkerCommandEnvironment = (
   grants: CodexWriteGrants,
@@ -164,6 +174,7 @@ export const codexWorkerCommandEnvironment = (
   Object.fromEntries([
     ["GIT_CONFIG_GLOBAL", grants.gitConfigFile],
     ["GIT_CONFIG_NOSYSTEM", "1"],
+    ["TMPDIR", grants.cacheDirectory],
     ...(grants.platform === "darwin"
       ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
       : []),

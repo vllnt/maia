@@ -184,6 +184,8 @@ const inventoryRows = [
   [1, "inbox.settle", "settleInboxItem"],
   [1, "inbox.snooze", "snoozeInboxItem"],
   [3, "secret.request", "requestSecret"],
+  [3, "secret.reference", "referenceSecret"],
+  [3, "secret.http", "sendSecretHttp"],
   [1, "secret.set.preview", "previewSecretSet"],
   [1, "secret.set.confirm", "confirmSecretSet"],
   [1, "browser.open", "call"],

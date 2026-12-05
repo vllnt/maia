@@ -27,7 +27,6 @@ export {
 } from "./arguments.js";
 export {
   LABEL_OPTION,
-  readEffort,
   readLabels,
   readSessionRole,
   readSessionTitle,

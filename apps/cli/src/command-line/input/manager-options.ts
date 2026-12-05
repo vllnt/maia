@@ -1,9 +1,3 @@
-import {
-  EXECUTOR_IDS,
-  SESSION_EFFORT_LEVELS,
-  type SessionCreateParameters,
-} from "@maiaos/sdk";
-
 import { CliArgumentError } from "./arguments.js";
 
 export const LABEL_OPTION: ReadonlySet<string> = new Set(["--label"]);
@@ -62,18 +56,4 @@ export const readSessionTitle = (
   if (options.has("--name") && options.has("--title"))
     throw new CliArgumentError("Use one of '--name' or '--title'.");
   return options.get("--title") ?? options.get("--name");
-};
-
-const EFFORT_LEVELS = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex];
-
-/** `--effort` passes a level through unchanged; the executor decides which it supports. */
-export const readEffort = (
-  value: string | undefined,
-): SessionCreateParameters["effort"] => {
-  if (value === undefined) return;
-  const level = EFFORT_LEVELS.find((candidate) => candidate === value);
-  if (level !== undefined) return level;
-  throw new CliArgumentError(
-    `Option '--effort' must be ${EFFORT_LEVELS.slice(0, -1).join(", ")} or ${EFFORT_LEVELS.at(-1) ?? "ultra"}.`,
-  );
 };

@@ -148,6 +148,8 @@ const workerOperations = [
   "routine.list",
   "routine.runs",
   "routine.show",
+  "secret.http",
+  "secret.reference",
   "secret.request",
   "session.fork.preview",
   "session.inbox.ack",

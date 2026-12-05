@@ -18,7 +18,6 @@ const attach = () =>
     ),
   }));
 const command = () => import("../command/index.js");
-const search = () => import("../search/index.js");
 const goal = () => import("../../goal/index.js");
 const browser = () => import("../browser/index.js");
 
@@ -76,7 +75,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example: "maia --json session search deploy node",
         route: "--project",
-        run: [search, "runSessionSearch"],
+        run: [session, "runSessionSearch"],
       },
     ],
     [

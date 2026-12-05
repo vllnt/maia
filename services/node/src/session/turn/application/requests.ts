@@ -102,6 +102,7 @@ type TurnRequestDatabase = Pick<
   Partial<
     Pick<
       NodeDatabaseResource,
+      | "approvals"
       | "checkTurnSend"
       | "launches"
       | "readSessionAttachment"

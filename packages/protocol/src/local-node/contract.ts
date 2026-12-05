@@ -517,6 +517,10 @@ import type {
   RuntimeSchema,
 } from "../runtime-schema/index.js";
 import type {
+  SecretHttpParameters,
+  SecretHttpResult,
+  SecretReferenceParameters,
+  SecretReferenceResult,
   SecretRequestParameters,
   SecretRequestResult,
   SecretSetConfirmParameters,
@@ -1221,6 +1225,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<"secret.http", SecretHttpParameters>
+  | LocalNodeRequest<"secret.reference", SecretReferenceParameters>
   | LocalNodeRequest<"secret.request", SecretRequestParameters>
   | LocalNodeRequest<"secret.set.confirm", SecretSetConfirmParameters>
   | LocalNodeRequest<"secret.set.preview", SecretSetPreviewParameters>
@@ -1686,6 +1692,8 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SecretHttpResult
+  | SecretReferenceResult
   | SecretRequestResult
   | SecretSetConfirmResult
   | SecretSetPreviewResult

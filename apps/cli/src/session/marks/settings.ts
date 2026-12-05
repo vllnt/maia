@@ -1,4 +1,9 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import {
+  EXECUTOR_IDS,
+  type LocalNodeCallResult,
+  SESSION_EFFORT_LEVELS,
+  type SessionCreateParameters,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -9,7 +14,6 @@ import {
 import {
   CliArgumentError,
   parseOptions,
-  readEffort,
   readExpectedRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
@@ -18,6 +22,20 @@ import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
   readonly dependencies: { readonly call?: CliNodeCall };
+};
+
+const EFFORT_LEVELS = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex];
+
+/** `--effort` passes a level through unchanged; the executor decides which it supports. */
+export const readEffort = (
+  value: string | undefined,
+): SessionCreateParameters["effort"] => {
+  if (value === undefined) return;
+  const level = EFFORT_LEVELS.find((candidate) => candidate === value);
+  if (level !== undefined) return level;
+  throw new CliArgumentError(
+    `Option '--effort' must be ${EFFORT_LEVELS.slice(0, -1).join(", ")} or ${EFFORT_LEVELS.at(-1) ?? "ultra"}.`,
+  );
 };
 
 const readSettings = (tokens: readonly string[]) => {

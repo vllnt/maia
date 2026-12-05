@@ -103,10 +103,10 @@ export const FrameDrawer = ({
         aria-describedby={undefined}
         className={cn(
           "gap-0 border-[oklch(var(--shell-frame-border))] p-0 [&>button.absolute]:hidden",
-          // The right panel is a full-width sheet on a phone, so its Home and Settings tabs both fit.
+          // The right panel is a full-width sheet on a phone, so its Home and Settings tabs both fit; there its edge is the window's, with no line.
           side === "left"
             ? "w-[min(20rem,86vw)] bg-[oklch(var(--shell-rail-bg))]"
-            : "w-[min(28rem,100vw)] bg-[oklch(var(--shell-canvas))] sm:max-w-md",
+            : "w-[min(28rem,100vw)] bg-[oklch(var(--shell-canvas))] max-[448px]:border-l-0 sm:max-w-md",
         )}
         id={id}
         onPointerDown={handleDown}

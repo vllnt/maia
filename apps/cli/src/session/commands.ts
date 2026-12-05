@@ -49,7 +49,6 @@ import {
   parseOptionsWith,
   readCursor,
   readDuration,
-  readEffort,
   readExpectedRevision,
   readLabels,
   readOptionalRevision,
@@ -83,12 +82,21 @@ import {
   type SessionTasksRequest,
 } from "./create-tasks.js";
 import { readFirstGoal } from "./creation/index.js";
+import { readEffort } from "./marks/index.js";
 import {
   formatMergedSessions,
   formatSessionResult,
   formatSessionShow,
   writeSessionResult,
 } from "./output/index.js";
+import {
+  hitCells,
+  NO_MATCH,
+  readSessionSearch,
+  searchOn,
+  type SessionSearchPage,
+  writeSearch,
+} from "./search/index.js";
 import {
   cancelChildren,
   type ChildStop,
@@ -755,6 +763,50 @@ const writeMergedSessions = (
     formatMergedSessions,
   );
 };
+
+/**
+ * `maia session search`: one Node's page as before, or, without `--node`,
+ * `--project` or `--after` and with remote Nodes, every Node's hits, each
+ * labeled with its Node and in that Node's order, then every Node searched
+ * and each one that did not answer. A Project's hits are on the Node its
+ * route chose; a cursor pages one Node.
+ */
+export const runSessionSearch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const input = readSessionSearch(tokens);
+  if (context.dependencies.call === undefined)
+    throw new CliArgumentError("Session search is unavailable.");
+  const read = searchOn(input);
+  const sole = writeSearch(context, input);
+  if (input.projectId !== undefined)
+    return Effect.map(read(context.dependencies), sole);
+  return listEach<SessionSearchPage>(context, {
+    merged: (answers) => writeMergedSearch(context, answers),
+    paged: input.afterCursor !== undefined,
+    read,
+    sole,
+  });
+};
+
+/** Every Node's hits under a NODE column, each Node's next page or failure, then the Nodes searched. */
+const writeMergedSearch = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<SessionSearchPage>[],
+): number =>
+  writeMerged(
+    context,
+    {
+      command: "session.search" as const,
+      result: { ...mergeLists(answers), method: "session.search" as const },
+    },
+    ({ result }) =>
+      `${formatMerged(result, hitCells, {
+        empty: NO_MATCH,
+        headers: ["SESSION", "MATCH", "SNIPPET"],
+      })}searched: ${result.nodes.map(({ node }) => node).join(", ")}\n`,
+  );
 
 /** One Node's placement and whether its host reading is still live (N1's reading states; a Node that gave none is `unknown`, never listed here). */
 type Placed = LocalNodeCallResult<"session.placement.show"> & {
