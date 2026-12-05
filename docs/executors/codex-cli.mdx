@@ -35,6 +35,8 @@ Native commands: `/compact` compacts the thread with Codex's own compaction (`th
 
 Background commands: a command the agent starts in the background can end after its turn. Codex reports that end with the turn that started it, and tells its model nothing. The Node queues one turn on the Session, through `turn.send` as the Node acting for that Session, whose text names the command, its exit code and the end of its output, marked as data and cut to fit one turn's input. A command of a turn a person interrupted wakes nothing.
 
+Fenced approval: when Maia cannot prove that a Session's process tree ended, the Session settles `cleanup_unknown` and Codex's approval is fenced, so a new Codex Session is refused. End any leftover Codex or `maia-process-host` process, then run `maia integration remove codex`. A Node that has fenced the tree since it started keeps it until it restarts, so that remove settles `cleanup_unknown` again: restart the Node and run the remove once more, then `maia integration plan codex` and `apply`. The running Node does not check a tree it fenced again; it forgets the tree when it restarts. The restart proves nothing about leftover processes, so end them first. On macOS a live check would not be sound: the process host tracks a Codex tree's processes across process groups, and once the host has exited Maia has no record that proves each of them ended.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).

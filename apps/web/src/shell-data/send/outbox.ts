@@ -127,10 +127,33 @@ const steer = (message: Message) =>
     return "steered" as const;
   });
 
-const queue = ({ commandId, ...message }: Message) =>
+const sendTurn = ({ commandId, ...message }: Message) =>
   queueMessage(message, commandId).pipe(
     Effect.map(({ turn }): Delivery =>
       turn.state === "queued" ? "queued" : "started",
+    ),
+  );
+
+/**
+ * `turn.send` at the page's revision. A Session's revision can move with
+ * nothing a person sees, as when a restarted Node recovers it; the Node
+ * then refuses the send as `storage_conflict` and takes nothing. The send
+ * goes once more at the revision the Node holds now, under the same command
+ * id, as Retry would. A revision that did not move shows the refusal.
+ */
+const queue = (message: Message) =>
+  sendTurn(message).pipe(
+    Effect.catchIf(
+      (failure) => failure.code === "storage_conflict",
+      (failure) =>
+        revisionNow(message.sessionId).pipe(
+          Effect.orElseSucceed(() => message.revision),
+          Effect.flatMap((revision) =>
+            revision === message.revision
+              ? Effect.fail(failure)
+              : sendTurn({ ...message, revision }),
+          ),
+        ),
     ),
   );
 

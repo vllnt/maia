@@ -33,8 +33,9 @@ import { runStamped } from "./gate-stamp.mjs";
  * little available memory before its first check (gate-memory.mjs).
  *
  * `--quick` is what the pre-push hook runs: the checks that build no package
- * and run no test (format of the changed files, the policies, the tooling
- * lint and typecheck when a script changed, the growth budget). It takes no
+ * (format of the changed files, the policies, the tooling lint and typecheck
+ * when a script changed, the tests related to the change from source, at most
+ * a cap of them (related-tests.mjs), the growth budget). It takes no
  * host lock and reads no memory floor, so pushes never queue behind one
  * another. A pass on a clean tree leaves the same stamp, so the push that
  * follows does not run the quick checks a second time. CI runs every check,
@@ -44,8 +45,9 @@ import { runStamped } from "./gate-stamp.mjs";
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
 
 /**
- * The inputs of a plan. `quick` plans the checks that build no package
- * and run no test. `ownPaths` are the changed paths that differ from the
+ * The inputs of a plan. `quick` plans the checks that build no package.
+ * `since` is the commit the changed paths start from, when not the base.
+ * `ownPaths` are the changed paths that differ from the
  * base; the checks that read one file at a time use them when given.
  * `toolingTestConcurrency` reads the tooling tests' concurrency as they
  * start; without it they run at the `test:tooling` script's own.
@@ -57,6 +59,7 @@ import { runStamped } from "./gate-stamp.mjs";
  *   quick?: boolean;
  *   root: string;
  *   scope: ChangeScope;
+ *   since?: string;
  *   toolingTestConcurrency?: () => number;
  * }>} GateInput
  */
@@ -252,6 +255,7 @@ const policyScripts = [
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],
+  ["known-test-failures.mjs", "known test failures"],
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
@@ -376,17 +380,41 @@ const testSteps = ({ environment, root, scope, toolingTestConcurrency }) => [
   ...(scope.kind === "tooling" ? [] : [packageStep(root, scope, environment)]),
 ];
 
+/**
+ * The quick checks' tests: those the change since `since` relates to, a
+ * documentation change included (a test can read a README).
+ * @param {GateInput} input @returns {GateStep}
+ */
+const relatedTestStep = ({ base, root, since }) => ({
+  arguments: [
+    join(root, "scripts/quality/related-tests.mjs"),
+    "--base",
+    base,
+    ...(since === undefined ? [] : ["--since", since]),
+  ],
+  command: process.execPath,
+  name: "related tests",
+});
+
+/**
+ * The test steps: the related tests for the quick checks, else the tooling
+ * tests and the package tasks for a change that selects them.
+ * @param {GateInput} input @returns {ReadonlyArray<GateStep>}
+ */
+const plannedTests = (input) => {
+  if (input.quick === true) return [relatedTestStep(input)];
+  return input.scope.kind === "none" ? [] : testSteps(input);
+};
+
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
 export const planGate = (input) => {
-  const { base, quick = false, root, scope } = input;
+  const { base, root, scope } = input;
   return [
     ...policySteps(input),
-    ...(scope.kind === "none"
+    ...(scope.kind === "none" || !touchesTooling(scope)
       ? []
-      : [
-          ...(touchesTooling(scope) ? toolingSteps(input) : []),
-          ...(quick ? [] : testSteps(input)),
-        ]),
+      : toolingSteps(input)),
+    ...plannedTests(input),
     growthStep(root, base),
   ];
 };
@@ -493,6 +521,7 @@ export const planChange = ({
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,
+    ...(since === undefined ? {} : { since }),
     ...(concurrency === undefined
       ? {}
       : { toolingTestConcurrency: concurrency }),

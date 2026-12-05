@@ -49,7 +49,7 @@ export const authorizedClaudeExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any Claude Code or maia-process-host process left from before a crash, then run 'maia integration remove claude-code', 'plan' and 'apply'.",
+          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any leftover Claude Code or maia-process-host process, then run 'maia integration remove claude-code'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan claude-code' and 'apply'.",
         ),
       );
     if (shown?.authorization.state !== "active")

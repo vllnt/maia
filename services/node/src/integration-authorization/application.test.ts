@@ -271,7 +271,7 @@ it.effect(
       );
 
       expect(refused.message).toContain(
-        "run 'maia integration remove claude-code', then plan and apply.",
+        "run 'maia integration remove claude-code'. If it settles cleanup_unknown again, restart the Node and run it once more; then plan and apply.",
       );
       expect(removed.authorization.state).toBe("revoked");
       expect(reapplied.authorization.state).toBe("active");

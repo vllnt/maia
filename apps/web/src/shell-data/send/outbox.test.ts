@@ -65,6 +65,13 @@ const TURN_ENDED = {
     "The turn is completed, not running: send a turn to the Session instead of steering.",
 };
 
+/** The Node's words when a send names a revision the Session left. */
+const MOVED = {
+  code: "storage_conflict",
+  message:
+    "The session revision changed before the turn was accepted: it is now 9; retry at that revision with the same command id.",
+};
+
 /**
  * A Node in memory: it answers each method from `answers`, refuses a method
  * once per entry queued with `refuse`, refuses a steer once `endTurn` ended
@@ -301,6 +308,44 @@ describe("deliver", () => {
     expect(second?.commandId).toBe(first?.commandId);
     expect(second?.expectedRevision).toBe("9");
     expect(node.methods()).toContain("session.show");
+  });
+
+  // A restarted Node recovers the Session and moves its revision past the page's read.
+  it("sends once more, under the same command id, when the Node refused it at a revision that moved", async () => {
+    const node = makeNode();
+    node.refuse("turn.send", 1, MOVED);
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
+    expect(result).toMatchObject({ _tag: "Success", success: "started" });
+    const [first, second] = node.sent("turn.send");
+    expect(first?.expectedRevision).toBe("4");
+    expect(second).toMatchObject({
+      commandId: first?.commandId,
+      expectedRevision: "9",
+    });
+  });
+
+  it("shows the conflict when the revision did not move, or the send is refused again, and keeps Retry", async () => {
+    const still = makeNode();
+    still.refuse("turn.send", 1, MOVED);
+    const unmoved = await failureOf(
+      still,
+      deliver({ ...SESSION, revision: "9" }, { mode: "queue", text: "Fix" }),
+    );
+    expect(unmoved.text).toBe(MOVED.message);
+    expect(still.sent("turn.send")).toHaveLength(1);
+    const twice = makeNode();
+    twice.refuse("turn.send", 2, MOVED);
+    const again = await failureOf(
+      twice,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
+    expect(again.text).toBe(MOVED.message);
+    expect(twice.sent("turn.send")).toHaveLength(2);
+    const retried = await runOn(twice, again.again);
+    expect(retried._tag).toBe("Success");
   });
 
   it("says a message to a running turn queued behind it", async () => {
