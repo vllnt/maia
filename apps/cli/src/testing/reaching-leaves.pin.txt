@@ -193,6 +193,7 @@ session reconcile
 session rename
 session resume
 session search
+session set
 session setup apply
 session show
 session spawn

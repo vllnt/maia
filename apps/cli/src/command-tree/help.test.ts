@@ -46,10 +46,11 @@ import { findNode, treeNodes } from "./tree.js";
  * sets 5,312 (5.1875 KiB). `session unarchive` (UNARCHIVE-1) takes it to
  * 5,418 bytes; the budget becomes 5,440 (5.3125 KiB).
  * `session browser` (BROWSER-1) takes it to 5,575 bytes; this review
- * sets 5,632 (5.5 KiB).
+ * sets 5,632 (5.5 KiB). `session set` (MODEL-3) takes it to 5,704 bytes;
+ * the budget becomes 5,760 (5.625 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5632;
+const NODE_HELP_BUDGET_BYTES = 5760;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -183,8 +184,10 @@ const NODE_HELP_BUDGET_BYTES = 5632;
  * (tree help 129,196 B).
  * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help
  * 131,607 B).
+ * 5 Dec: +1 KiB for the `session set` leaf (MODEL-3; tree help 132,473 B).
  * 5 Dec: +1 KiB for the `node pair remove` leaf and the `--name` form of
  * `node pair redeem` (FED-1; tree help 132,333 B).
+ * 5 Dec: MODEL-3 and FED-1 together fit within it (tree help 132,720 B).
  */
 const TREE_HELP_BUDGET_BYTES = 130 * 1024;
 const ESCAPE = "\u001B";

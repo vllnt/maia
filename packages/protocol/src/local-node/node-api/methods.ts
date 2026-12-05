@@ -297,6 +297,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.rename",
   "session.resume",
   "session.search",
+  "session.settings.set",
   "session.setup.confirm",
   "session.setup.preview",
   "session.show",

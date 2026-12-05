@@ -18,6 +18,7 @@ import {
   MODEL_SHAPE,
   NEW_ONLY_NOTE,
   NEW_SESSION_WITH,
+  NEXT_TURN_NOTE,
   phaseOf,
   type PickerOffer,
   pickerSections,
@@ -427,11 +428,46 @@ describe("pickerSections in a started Session", () => {
     expect(
       section(sections, "effort")?.items.every((item) => !item.disabled),
     ).toBe(true);
-    expect(section(sections, "effort")?.note).toBeUndefined();
+    expect(section(sections, "effort")?.note).toBe(NEXT_TURN_NOTE);
     expect(
       section(sections, "model")?.items.every((item) => item.disabled),
     ).toBe(true);
     expect(section(sections, "model")?.note).toBe(FIXED_NOTE);
+  });
+
+  it("changes a running Session's model in place from its next turn, with no Default to pick", () => {
+    const model = section(
+      pickerSections({
+        changeable: { effort: true, model: true },
+        choice: { ...choice, executor: "exec-any", model: "model-a" },
+        options: {
+          executors: [
+            {
+              anyModel: true,
+              efforts: ["low", "high"],
+              glyph: "alpha",
+              id: "exec-any",
+              label: "Exec Any",
+              models: ["model-a", "model-b"],
+            },
+          ],
+        },
+        phase: "started",
+      }),
+      "model",
+    );
+    expect(model?.note).toBe(NEXT_TURN_NOTE);
+    expect(model?.switches).toBeUndefined();
+    expect(
+      model?.items.map(({ checked, disabled, value }) => [
+        value,
+        checked,
+        disabled,
+      ]),
+    ).toEqual([
+      ["model-a", true, false],
+      ["model-b", false, false],
+    ]);
   });
 
   it("names an executor missing from the options by its id", () => {

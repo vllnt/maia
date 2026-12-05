@@ -12,14 +12,12 @@ import type {
 } from "@maiaos/sdk";
 import {
   connectionModelIdSchema,
-  EXECUTOR_IDS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
-  SESSION_EFFORT_LEVELS,
   sessionAcceptsModel,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
@@ -84,6 +82,7 @@ import {
   type SessionTasksRequest,
 } from "./create-tasks.js";
 import { readFirstGoal } from "./creation/index.js";
+import { readEffort } from "./marks/index.js";
 import {
   formatMergedSessions,
   formatSessionResult,
@@ -263,20 +262,6 @@ const requireSupportedEffort = (
         ? `The ${executor} executor declares no effort levels.`
         : `Executor ${executor} supports effort ${levels.join(", ")}.`,
     );
-};
-
-/** `--effort` passes a level through unchanged; the executor decides which it supports. */
-const readEffort = (
-  value: string | undefined,
-): CreateSessionInput["effort"] => {
-  if (value === undefined) return;
-  const level = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find(
-    (candidate) => candidate === value,
-  );
-  if (level !== undefined) return level;
-  throw new CliArgumentError(
-    `Option '--effort' must be ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].slice(0, -1).join(", ")} or ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].at(-1) ?? "ultra"}.`,
-  );
 };
 
 /** What an Agent definition already fixes: its harness, Connection, model and effort. */

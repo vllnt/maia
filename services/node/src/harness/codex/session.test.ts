@@ -148,13 +148,24 @@ const launchArguments = async (
   ).argv;
 };
 
-/** The `turn/start` parameters of one prompt on a Session with this effort. */
-const turnStartParameters = (effort?: "ultra") =>
+/**
+ * The `turn/start` parameters of one prompt on a Session with this effort,
+ * with the settings the Session held when the turn dispatched.
+ */
+const turnStartParameters = (
+  effort?: "ultra",
+  settings?: { readonly effort?: "low"; readonly model?: string },
+) =>
   withConversation(
     "happy",
     (conversation) =>
       conversation
-        .prompt({ message: "hi", requestId: "codex.turn.1", turnId: "turn_1" })
+        .prompt({
+          message: "hi",
+          requestId: "codex.turn.1",
+          ...(settings === undefined ? {} : { settings }),
+          turnId: "turn_1",
+        })
         .pipe(Effect.flatMap((run) => run.settled)),
     effort === undefined ? {} : { effort },
   )
@@ -252,6 +263,18 @@ describe("Codex app-server Session conversation", () => {
     expect(withEffort?.params).toMatchObject({ effort: "ultra" });
     const without = await turnStartParameters();
     expect(without?.params).not.toHaveProperty("effort");
+    expect(without?.params).not.toHaveProperty("model");
+  });
+
+  it("starts a turn with the model and effort the Session holds now, which Codex keeps for the turns after", async () => {
+    const changed = await turnStartParameters("ultra", {
+      effort: "low",
+      model: "gpt-next",
+    });
+    expect(changed?.params).toMatchObject({ effort: "low", model: "gpt-next" });
+    const effortOnly = await turnStartParameters("ultra", { effort: "low" });
+    expect(effortOnly?.params).toMatchObject({ effort: "low" });
+    expect(effortOnly?.params).not.toHaveProperty("model");
   });
 
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
