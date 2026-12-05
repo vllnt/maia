@@ -121,6 +121,7 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
   }
   return {
     ...(attempt > 1 ? { attempt } : {}),
+    ...(activation.empty === true ? { empty: true as const } : {}),
     kind: "resume" as const,
     runtimeSessionId: activation.runtimeSessionId,
     runtimeThreadId: activation.runtimeThreadId,
