@@ -225,11 +225,15 @@ const successorProposals = (
   propose: resources.database.inbox.propose,
 });
 
-/** A Session's secret request cards, and the one-use references and requests that spend a set secret. */
+/** A Session's secret request cards, the store that decides whether a Session may post a request at all, and the one-use references and requests that spend a set secret. */
 const secretRequests = (
   resources: NodeApiResources,
-): Pick<SessionPrincipalServices, "secretRecords" | "secretUse"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "secretRecords" | "secretStore" | "secretUse"
+> => ({
   secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
   ...(resources.secretUse === undefined
     ? {}
     : { secretUse: resources.secretUse }),

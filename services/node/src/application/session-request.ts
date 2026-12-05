@@ -47,7 +47,12 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SecretRecords, SecretUseService } from "../secret/index.js";
+import {
+  requireNamedCustody,
+  type SecretRecords,
+  type SecretUseService,
+} from "../secret/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -158,6 +163,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
+  /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
+  readonly secretStore?: SecretStoreService;
   /** One-use references and the requests that use them; absent, both fail closed. */
   readonly secretUse?: SecretUseService;
   readonly sessions: SessionListServices;
@@ -562,7 +569,11 @@ const executeOwnSecret = (
     sessionId: principal.sessionId,
   };
   if (request.method === "secret.request")
-    return services.secretRecords.request(asker, request.parameters);
+    return requireNamedCustody(services.secretStore).pipe(
+      Effect.andThen(() =>
+        services.secretRecords.request(asker, request.parameters),
+      ),
+    );
   const use = services.secretUse;
   if (use === undefined) return noSecretUse();
   return request.method === "secret.reference"

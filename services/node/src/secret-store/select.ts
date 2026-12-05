@@ -111,8 +111,12 @@ const storeIdentity = Crypto.Crypto.pipe(
 );
 
 /** macOS keeps secrets in the Keychain and Linux in systemd-creds files; other hosts have no managed store. */
+/** Whether the host has a platform secret store: the Keychain on macOS, systemd-creds on Linux. */
+const hasManagedPlatform = (platform: NodeJS.Platform) =>
+  platform === "darwin" || platform === "linux";
+
 const requireManagedPlatform = (platform: NodeJS.Platform) =>
-  platform === "darwin" || platform === "linux"
+  hasManagedPlatform(platform)
     ? Effect.void
     : Effect.fail(
         invalid(
@@ -308,6 +312,7 @@ const withNamedStore = (
         ref.scope === "named"
           ? named("open").pipe(Effect.flatMap((held) => held.get(ref)))
           : input.local.get(ref),
+      holdsNamedSecrets: hasManagedPlatform(input.platform),
       maximumBytes: Math.min(input.local.maximumBytes, MAXIMUM_VALUE_BYTES),
       put: (ref, value) =>
         ref.scope === "named"

@@ -4,6 +4,7 @@ export {
   type SecretRequest,
   type SecretRequestServices,
 } from "./application.js";
+export { requireNamedCustody } from "./custody.js";
 export {
   makeSecretRecords,
   type SecretAsker,

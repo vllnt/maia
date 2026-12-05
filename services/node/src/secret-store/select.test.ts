@@ -471,8 +471,15 @@ describe("secrets set by name on a profile with local files", () => {
       expect(existsSync(namedMarker())).toBe(true);
       expect(existsSync(markerPath())).toBe(false);
       expect(store.maximumBytes).toBe(2048);
+      expect(store.holdsNamedSecrets).toBe(true);
     },
   );
+
+  it("say a host with no platform store holds no secret set by name, so a Session's request is refused before any card", async () => {
+    const store = await run(withLocalFiles("win32"));
+
+    expect(store.holdsNamedSecrets).toBe(false);
+  });
 
   it("route a Connection key to the local files and a name to the platform store", async () => {
     const { local, markers, select } = harness();
