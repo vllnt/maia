@@ -64,6 +64,7 @@ import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   listSessionsWithAttention,
+  type NotifyMessageRecipient,
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
@@ -146,6 +147,8 @@ export type SessionPrincipalServices = {
   /** The goals of the principal's own children, changed as the parent (X2b). */
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
+  /** Wakes a message's recipient; absent where the Node queues no wake. */
+  readonly notifyMessageRecipient?: NotifyMessageRecipient;
   readonly portLeases?: PortLeaseService;
   /** A fork or switch preview, run as the person to check it before a proposal stores it. */
   readonly previewSuccessor: (
@@ -574,7 +577,12 @@ const executeOwnMailbox = (
   request: Parameters<typeof executeSessionMailboxRequest>[2],
 ) =>
   executeSessionMailboxRequest(
-    services.mailbox,
+    {
+      mailbox: services.mailbox,
+      ...(services.notifyMessageRecipient === undefined
+        ? {}
+        : { notify: services.notifyMessageRecipient }),
+    },
     {
       actorId: sessionActorId(principal),
       sessionId: principal.sessionId,
