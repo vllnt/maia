@@ -599,7 +599,7 @@ const laterCommands = (node: string, done: Done): string[] | undefined => {
     return undefined;
   const maia = node === LOCAL_NODE ? "maia" : `maia --node ${node}`;
   return [
-    `${maia} session start ${String(sessionId)} --expected-revision ${revision} --wait`,
+    `${maia} session start ${String(sessionId)} --expected-revision ${revision}`,
     `${maia} --json project context show ${seedNoteId} | jq -r .result.result.note.body | ${maia} session turn send --session ${String(sessionId)} --prompt-stdin --wait`,
   ];
 };

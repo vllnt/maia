@@ -1079,38 +1079,44 @@ const parseSessionLifecycle = (
 
 const RUNNING_DEADLINE_MILLISECONDS = 120_000;
 
-/** What `session start` names: the Session, the revision when given, and how long `--wait` waits. */
-const readStartInput = (tokens: readonly string[]) => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--expected-revision", "--timeout"]),
-    new Set(["--wait"]),
-  );
-  requirePositionals(parsed.positionals, 1);
-  const target = readLifecycleTarget(parsed);
-  const named = readOptionalRevision(parsed.options);
-  const wait = parsed.flags.has("--wait");
+/** The flags of a wait: `--no-wait` turns it off; `--wait`, its old opt-in on `session start`, changes nothing. */
+const WAIT_FLAGS = new Set(["--no-wait", "--wait"]);
+
+/**
+ * Whether a start or resume waits for the Session to run, and how long: it
+ * waits unless `--no-wait`, for `--timeout` seconds, else two minutes.
+ */
+const readWait = (parsed: ParsedOptions) => {
+  const wait = !parsed.flags.has("--no-wait");
   const timeout = parsed.options.get("--timeout");
-  if (timeout !== undefined && !wait)
-    throw new CliArgumentError("Option '--timeout' needs '--wait'.");
+  const clash = timeout === undefined ? "--wait" : "--timeout";
+  if (!wait && (timeout !== undefined || parsed.flags.has("--wait")))
+    throw new CliArgumentError(`Option '${clash}' conflicts with '--no-wait'.`);
   return {
-    deadlineMilliseconds: readWaitDeadline(timeout),
-    named,
-    target,
+    deadlineMilliseconds:
+      timeout === undefined
+        ? RUNNING_DEADLINE_MILLISECONDS
+        : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000,
     wait,
   };
 };
 
-/** How long a wait for a running Session lasts: `--timeout` seconds, else two minutes. */
-const readWaitDeadline = (timeout: string | undefined): number =>
-  timeout === undefined
-    ? RUNNING_DEADLINE_MILLISECONDS
-    : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
+/** What `session start` names: the Session, the revision when given, and its wait. */
+const readStartInput = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--timeout"]),
+    WAIT_FLAGS,
+  );
+  requirePositionals(parsed.positionals, 1);
+  return {
+    ...readWait(parsed),
+    named: readOptionalRevision(parsed.options),
+    target: readLifecycleTarget(parsed),
+  };
+};
 
-/**
- * What `session resume` names: the Session at its revision, and how long it
- * waits for the Session to run, unless `--no-wait` returns at once.
- */
+/** What `session resume` names: the Session at its revision, and its wait. */
 const readResumeInput = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
@@ -1118,22 +1124,13 @@ const readResumeInput = (tokens: readonly string[]) => {
     new Set(["--no-wait"]),
   );
   requirePositionals(parsed.positionals, 1);
-  const wait = !parsed.flags.has("--no-wait");
-  const timeout = parsed.options.get("--timeout");
-  if (timeout !== undefined && !wait)
-    throw new CliArgumentError(
-      "Option '--timeout' conflicts with '--no-wait'.",
-    );
-  return {
-    deadlineMilliseconds: readWaitDeadline(timeout),
-    input: readLifecycleInput(parsed),
-    wait,
-  };
+  return { ...readWait(parsed), input: readLifecycleInput(parsed) };
 };
 
 /**
  * `maia session start <session-id>`: without `--expected-revision` it reads
- * the Session's revision, then starts at it.
+ * the Session's revision, then starts at it, and returns once the Session runs
+ * or stops, as `session resume` does; `--no-wait` returns while it starts.
  */
 export const runSessionStart = (
   tokens: readonly string[],
@@ -1142,7 +1139,10 @@ export const runSessionStart = (
   Effect.gen(function* () {
     const { deadlineMilliseconds, named, target, wait } =
       readStartInput(tokens);
-    const { showSession, startSession } = context.dependencies;
+    const { awaitSessionRunning, showSession, startSession } =
+      context.dependencies;
+    if (wait && awaitSessionRunning === undefined)
+      throw new CliArgumentError("Session start is unavailable.");
     const result = yield* changeAtRevision(named, {
       change: (expectedRevision) =>
         startSession({ ...target, expectedRevision }),

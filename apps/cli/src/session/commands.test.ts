@@ -423,7 +423,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
   );
   assert.equal(
     text.stdout.join(""),
-    `session: ${session.id}\naccount: connection_codex_2\naccess:  read-only (no worktree: create with --base to write)\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
+    `session: ${session.id}\naccount: connection_codex_2\naccess:  read-only (no worktree: create with --base to write)\nnext: maia session start ${session.id} --expected-revision 1\n`,
   );
   await Effect.runPromise(
     Effect.forEach(
@@ -1241,6 +1241,7 @@ void test("parses compact durable session commands", async () => {
         "1",
         "--command-id",
         "command_start_01",
+        "--no-wait",
         "--json",
       ],
       "0.0.0",
@@ -2052,6 +2053,11 @@ const runStart = async (
   const capture = createIo();
   const code = await makeTestCli(
     makeDependencies({
+      awaitSessionRunning: () =>
+        Effect.succeed({
+          ok: true,
+          value: { ...session, revision: "2", state: "running" },
+        }),
       showSession: (sessionId) => {
         const revision = calls.length === 0 ? session.revision : later;
         calls.push(["show", sessionId]);
