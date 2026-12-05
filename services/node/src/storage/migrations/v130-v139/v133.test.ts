@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 132;
+const VERSION = 133;
 const now = "2026-12-05T10:00:00.000Z";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const nil = JSON.parse("null") as null;

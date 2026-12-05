@@ -166,7 +166,7 @@ import {
 } from "../migrations/v120-v129/index.js";
 import {
   migrationOneHundredThirtySql,
-  migrationOneHundredThirtyTwoSql,
+  migrationOneHundredThirtyThreeSql,
 } from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1604,10 +1604,10 @@ const migrations: readonly Migration[] = [
     version: 130,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
     name: "session-goal-versions",
-    sql: migrationOneHundredThirtyTwoSql,
-    version: 132,
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
   },
 ];
 
