@@ -84,7 +84,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -147,7 +147,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -217,7 +217,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -258,7 +258,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -288,7 +288,7 @@ jobs:
           git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree"
           echo "tree=$(cat "$RUNNER_TEMP/tested-tree")" >> "$GITHUB_OUTPUT"
       - name: Upload the tested tree
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: error
           name: tested-tree-${{ steps.tree.outputs.tree }}
@@ -333,7 +333,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       # The merge queue can land several pull requests in one push to main,
@@ -424,7 +424,7 @@ jobs:
           set-safe-directory: false
       # The reader imports Node built-ins alone: no install.
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -512,7 +512,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -565,7 +565,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -620,7 +620,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -656,7 +656,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -679,14 +679,14 @@ jobs:
         run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts
       - name: Keep the primitives report
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: primitives-report
           path: .artifacts/playwright/primitives-report.json
           retention-days: 30
       - name: Keep the traces of a failed run
         if: ${{ failure() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-traces
           path: |
@@ -735,7 +735,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -792,7 +792,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -839,7 +839,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -902,7 +902,7 @@ jobs:
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
@@ -954,7 +954,7 @@ jobs:
           fi
       - name: Upload the metrics report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: ignore
           include-hidden-files: false
@@ -965,7 +965,7 @@ jobs:
       # of a commit main never holds.
       - name: Keep this snapshot as the next baseline
         if: ${{ github.event_name == 'push' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: error
           include-hidden-files: false
