@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
@@ -124,7 +125,7 @@ it.effect(
         yield* files.writeFileString(staged, "export {};\n", { mode: 0o600 });
         expect((yield* launch(both)).args[4]).toBe(staged);
         const none =
-          "Worker MCP cannot find this Node's own Maia CLI (maia.mjs beside its bundle, or @maiaos/cli beside @maiaos/node); reinstall Maia and restart the Node.";
+          "Worker MCP cannot find this Node's own Maia CLI (maia.mjs beside its bundle, or the @maiaos/cli package it depends on); reinstall Maia and restart the Node.";
         expect(yield* refusal()).toBe(none);
         yield* Effect.forEach([staged, entry], (path) => files.remove(path));
         expect(yield* refusal(both)).toBe(none);
@@ -222,4 +223,84 @@ it.effect(
       const files = yield* FileSystem.FileSystem;
       expect(yield* files.exists(packaged)).toBe(true);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+/** A package with an ES module entry and a `dist/bin/maia.mjs` bundle. */
+const writePackage = (
+  files: FileSystem.FileSystem,
+  directory: string,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    yield* files.makeDirectory(join(directory, "dist", "bin"), {
+      recursive: true,
+    });
+    yield* files.writeFileString(
+      join(directory, "package.json"),
+      JSON.stringify({
+        exports: { ".": "./dist/index.js" },
+        name,
+        type: "module",
+      }),
+    );
+    yield* files.writeFileString(
+      join(directory, "dist", "index.js"),
+      "export {};\n",
+    );
+    yield* files.writeFileString(
+      join(directory, "dist", "bin", "maia.mjs"),
+      "export {};\n",
+    );
+  });
+
+it.effect(
+  "launches the CLI the Node depends on when each global package has its own tree, as pnpm 11 installs them",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { cli, launch, root } = yield* layout;
+        const files = yield* FileSystem.FileSystem;
+        const manifest: unknown = JSON.parse(
+          yield* files.readFileString(
+            fileURLToPath(new URL("../../../package.json", import.meta.url)),
+          ),
+        );
+        const declared =
+          typeof manifest === "object" &&
+          manifest !== null &&
+          "dependencies" in manifest &&
+          typeof manifest.dependencies === "object" &&
+          manifest.dependencies !== null
+            ? Object.keys(manifest.dependencies)
+            : [];
+        const nodeTree = join(root, "store", "node", "node_modules");
+        const nodePackage = join(nodeTree, "@maiaos", "node");
+        const bundle = join(nodePackage, "dist", "bin", "maia-node.mjs");
+        yield* files.makeDirectory(dirname(bundle), { recursive: true });
+        yield* files.writeFileString(bundle, "export {};\n");
+        yield* Effect.forEach(
+          declared.filter((name) => name.startsWith("@maiaos/")),
+          (name) => writePackage(files, join(nodeTree, name), name),
+        );
+        yield* writePackage(
+          files,
+          join(root, "global", "cli", "node_modules", "@maiaos", "cli"),
+          "@maiaos/cli",
+        );
+        const own = ownWorkerCli(cli.node, pathToFileURL(bundle).href);
+        const packaged = join(
+          nodeTree,
+          "@maiaos",
+          "cli",
+          "dist",
+          "bin",
+          "maia.mjs",
+        );
+        expect(own.entries).toEqual([
+          join(nodePackage, "dist", "bin", "maia.mjs"),
+          packaged,
+        ]);
+        expect((yield* launch(own)).args[4]).toBe(packaged);
+      }),
+    ),
 );

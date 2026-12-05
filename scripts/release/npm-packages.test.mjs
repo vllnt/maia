@@ -536,9 +536,9 @@ void test("publishes the six public packages after their dependencies", () => {
       "@maiaos/protocol",
       "@maiaos/sdk",
       "@maiaos/agent",
-      "@maiaos/node",
       "@maiaos/client-core",
       "@maiaos/cli",
+      "@maiaos/node",
     ],
   );
 });

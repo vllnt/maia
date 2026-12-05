@@ -61,7 +61,7 @@ import {
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
-import { toolsFor } from "./policy.js";
+import { TOOL_SEARCH, toolsFor } from "./policy.js";
 import { PROC_ENVIRON_ALLOW } from "./sandbox/index.js";
 import { sdkNull } from "./sdk-values.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
@@ -328,11 +328,15 @@ const GUARD_TIMEOUT_SECONDS = APPROVAL_TTL_MILLISECONDS / 1000 + 60;
 
 /**
  * A coding worker with a person to answer also gets AskUserQuestion, and
- * the Skill tool when Maia injected its worker Skill plugin.
+ * the Skill tool when Maia injected its worker Skill plugin. A worker with
+ * Maia's MCP server gets tool search: mid-turn, Claude shows the tools a
+ * changed list adds as deferred ones, and fetching them lets the turn that
+ * loads a group call its tools.
  */
 const workerTools = (input: {
   readonly activation: Pick<ExecutorSessionActivationInput, "access">;
   readonly questions?: boolean;
+  readonly workerMcp?: WorkerMcpLaunch;
   readonly workerPlugin?: ClaudeWorkerPlugin;
 }): string[] => [
   ...toolsFor(input.activation.access),
@@ -340,6 +344,7 @@ const workerTools = (input: {
     ? [ASK_USER_QUESTION_TOOL]
     : []),
   ...(input.workerPlugin === undefined ? [] : ["Skill"]),
+  ...(input.workerMcp === undefined ? [] : [TOOL_SEARCH]),
 ];
 
 /** The worker Skill plugin and the Skills it carries, when Maia injected them. */
