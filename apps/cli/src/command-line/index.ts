@@ -1,3 +1,4 @@
+export { cliBuildCommit } from "./build-commit.js";
 export {
   type CliDependencies,
   type CliServices,

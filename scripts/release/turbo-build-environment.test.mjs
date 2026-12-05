@@ -140,11 +140,12 @@ void test("fails on a turbo.json that declares what the build needed before this
     },
   };
   assert.deepEqual(undeclaredReads(before), [
-    "@maiaos/cli#build: MAIA_CLI_BUILD_COMMIT",
     "@maiaos/cli#build: MAIA_RELEASE_VERSION",
+    "@maiaos/cli#build: MAIA_SOURCE_REVISION",
     "@maiaos/node#build: MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST",
     "@maiaos/node#build: MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
     "@maiaos/node#build: MAIA_RELEASE_VERSION",
+    "@maiaos/node#build: MAIA_SOURCE_REVISION",
     "@maiaos/node#build: MAIA_SOURCE_REVISION",
     "@maiaos/web#build: MAIA_SOURCE_REVISION",
     "@maiaos/web#build: MAIA_WEB_DIST_DIR",

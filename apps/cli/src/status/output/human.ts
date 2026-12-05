@@ -135,6 +135,8 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
     `profile: ${node.profile}`,
     `pid: ${String(node.pid)}`,
     `instance: ${node.instanceId}`,
+    ...(node.version === undefined ? [] : [`version: ${node.version}`]),
+    ...(node.commit === undefined ? [] : [`commit: ${node.commit}`]),
     `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
     ...(node.hostAuthority === undefined
       ? []
