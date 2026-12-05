@@ -8,6 +8,7 @@ import {
   type SecretHttpParameters,
   type SecretRequestParameters,
   type SecretSetConfirmParameters,
+  secretUsedSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -20,7 +21,6 @@ import {
 } from "../inbox/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
-  commitCommand,
   commitCommandWithMutation,
   findPersistedCommand,
   getAggregateRevision,
@@ -400,10 +400,11 @@ export const readSecretUser = (
 /**
  * How a request with a secret ended, as the `secret.used` event schema names
  * it: the origin answered, answered with a refused redirect, did not answer in
- * time, or the connection or the body read failed.
+ * time, the connection or the body read failed, or the Node stopped before it
+ * learned the end.
  */
 export type SecretUseOutcome =
-  "redirect_refused" | "responded" | "timeout" | "transport_failed";
+  "redirect_refused" | "responded" | "timeout" | "transport_failed" | "unknown";
 
 /** One request the Node sent with a secret, as its receipt records it. */
 export type SecretUseRecord = {
@@ -448,19 +449,57 @@ export type SecretUseWrite = {
   readonly record: SecretUseRecord;
 };
 
+/** A request about to leave: everything its record names but the end. */
+export type SecretUseStart = Omit<SecretUseRecord, "outcome" | "status">;
+
+/**
+ * Writes the intent of one request before it leaves (SECRET-USE-DURABLE), so
+ * a Node that stops before it records the end still knows the request went.
+ */
+export const startSecretUse = (
+  database: DatabaseSync,
+  {
+    command,
+    now,
+    start,
+  }: {
+    readonly command: SecretUseCommand;
+    readonly now: string;
+    readonly start: SecretUseStart;
+  },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO secret_use_intents(command_id, actor_id, reference_digest,
+         session_id, name, origin, method, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      command.commandId,
+      command.actorId,
+      command.referenceDigest,
+      start.sessionId,
+      start.name,
+      start.origin,
+      start.method,
+      now,
+    );
+};
+
 /**
  * Records one request the Node sent with a secret: one receipt on the secret
  * and one `secret.used` event, each naming the Session, the secret, the
  * origin, the method, the outcome and any status, never a value, a path or a
- * body.
+ * body. The same commit clears the request's intent; a use already recorded
+ * keeps its first receipt.
  */
 export const commitSecretUse = (
   database: DatabaseSync,
   { command, now, record }: SecretUseWrite,
 ): PersistedCommandResult =>
-  commitCommand(
+  commitCommandWithMutation({
     database,
-    {
+    input: {
       ...useCommand(command),
       aggregateId: command.referenceDigest,
       aggregateType: SECRET_USE_AGGREGATE_TYPE,
@@ -471,5 +510,52 @@ export const commitSecretUse = (
       targetId: record.name,
       targetType: SECRET_AGGREGATE_TYPE,
     },
-    now,
+    mutate: () => {
+      database
+        .prepare("DELETE FROM secret_use_intents WHERE command_id = ?")
+        .run(command.commandId);
+    },
+    recordedAt: now,
+  });
+
+const intentRows = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      actorId: Schema.String,
+      commandId: Schema.String,
+      method: Schema.String,
+      name: Schema.String,
+      origin: Schema.String,
+      referenceDigest: Schema.String,
+      sessionId: Schema.String,
+    }),
+  ),
+);
+
+/**
+ * Records every request a stopped Node left without an end as `unknown`:
+ * the value may have left, so each gets its one receipt.
+ */
+export const settleUnfinishedSecretUses = (
+  database: DatabaseSync,
+  now: string,
+): number => {
+  const rows = intentRows(
+    database
+      .prepare(
+        `SELECT command_id AS commandId, actor_id AS actorId,
+                reference_digest AS referenceDigest, session_id AS sessionId,
+                name, origin, method
+           FROM secret_use_intents ORDER BY started_at, command_id`,
+      )
+      .all(),
   );
+  rows.forEach(({ actorId, commandId, referenceDigest, ...start }) => {
+    commitSecretUse(database, {
+      command: { actorId, commandId, referenceDigest },
+      now,
+      record: secretUsedSchema.parse({ ...start, outcome: "unknown" }),
+    });
+  });
+  return rows.length;
+};

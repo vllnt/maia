@@ -12,6 +12,7 @@ import {
 import {
   Clock,
   Effect,
+  Exit,
   Layer,
   Option,
   Redacted,
@@ -37,7 +38,13 @@ import {
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
 import type { SecretAsker, SecretRecords } from "./records.js";
-import type { SecretBinding, SecretUseOutcome, SecretUser } from "./store.js";
+import type {
+  SecretBinding,
+  SecretUseCommand,
+  SecretUseOutcome,
+  SecretUser,
+  SecretUseStart,
+} from "./store.js";
 
 /** How long a reference stays usable; it works once. */
 export const SECRET_REFERENCE_TTL_MILLISECONDS = 10 * 60 * 1000;
@@ -363,6 +370,11 @@ const unanswered = (outcome: SecretUseOutcome, origin: string) => {
       "secret_origin_refused",
       `${origin} answered with a redirect; the Node never follows one with a secret.`,
     );
+  if (outcome === "unknown")
+    return refused(
+      "outcome_unknown",
+      `The Node stopped before it learned how the request to ${origin} ended; ask for a new reference to try again.`,
+    );
   return outcome === "timeout"
     ? refused(
         "deadline_exceeded",
@@ -440,6 +452,7 @@ const recordSchema = Schema.decodeUnknownSync(
         "responded",
         "timeout",
         "transport_failed",
+        "unknown",
       ]),
       status: Schema.optional(Schema.Number),
     }),
@@ -517,6 +530,33 @@ const prepare = Effect.fn("SecretUse.prepare")(function* (
   return { name, outgoing };
 });
 
+/**
+ * Writes the intent, sends and records the end, as one step an interruption
+ * cannot split: the send alone stays interruptible, so the deadline holds, and
+ * an interruption ends the send and records the use as `unknown`.
+ */
+const sendAndRecord = (
+  context: UseContext,
+  command: SecretUseCommand,
+  {
+    outgoing,
+    start,
+  }: { readonly outgoing: Outgoing; readonly start: SecretUseStart },
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    context.records.startUse(command, start).pipe(
+      Effect.andThen(Effect.exit(restore(exchange(context.client, outgoing)))),
+      Effect.flatMap((exit) => {
+        const { response, ...ending } = Exit.isSuccess(exit)
+          ? exit.value
+          : ended("unknown");
+        return context.records
+          .recordUse(command, { ...ending, ...start })
+          .pipe(Effect.map((persisted) => ({ persisted, response })));
+      }),
+    ),
+  );
+
 const send = Effect.fn("SecretUse.send")(function* (
   context: UseContext,
   { actorId, sessionId }: SecretAsker,
@@ -536,13 +576,14 @@ const send = Effect.fn("SecretUse.send")(function* (
     { ...user, sessionId },
     parameters,
   );
-  const { response, ...ending } = yield* exchange(context.client, outgoing);
-  const persisted = yield* context.records.recordUse(command, {
-    ...ending,
-    method: parameters.method,
-    name,
-    origin: outgoing.bound.origin,
-    sessionId,
+  const { persisted, response } = yield* sendAndRecord(context, command, {
+    outgoing,
+    start: {
+      method: parameters.method,
+      name,
+      origin: outgoing.bound.origin,
+      sessionId,
+    },
   });
   return yield* useResult(parameters.commandId, persisted, response);
 });
@@ -576,11 +617,16 @@ const reference = Effect.fn("SecretUse.reference")(function* (
   });
 });
 
-/** One registry of live references per Node; they live in memory and end with it. */
+/**
+ * One registry of live references per Node; they live in memory and end with
+ * it. It first records each request a stopped Node left without an end, as
+ * `unknown`, so every request that left has its receipt.
+ */
 export const makeSecretUse = (
   input: SecretUseInput,
-): Effect.Effect<SecretUseService> =>
-  Ref.make<ReadonlyMap<string, LiveReference>>(new Map()).pipe(
+): Effect.Effect<SecretUseService, NodeRuntimeError> =>
+  input.records.settleUnfinishedUses().pipe(
+    Effect.andThen(Ref.make<ReadonlyMap<string, LiveReference>>(new Map())),
     Effect.map((references): SecretUseService => {
       const context: UseContext = { ...input, references };
       return {
@@ -614,7 +660,7 @@ export type HostSecretUseInput = {
 export const makeHostSecretUse = ({
   secrets,
   storage,
-}: HostSecretUseInput): Effect.Effect<SecretUseService> =>
+}: HostSecretUseInput): Effect.Effect<SecretUseService, NodeRuntimeError> =>
   HttpClient.HttpClient.pipe(
     Effect.flatMap((client) =>
       makeSecretUse({

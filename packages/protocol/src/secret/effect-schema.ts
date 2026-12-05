@@ -314,13 +314,15 @@ export const secretSetEffectSchema = Schema.Struct({
 /**
  * How a request the Node sent with a secret ended: the origin answered, or
  * answered with a redirect the Node refused, or did not answer in time, or
- * the connection or the body read failed.
+ * the connection or the body read failed, or the Node stopped before it
+ * learned the end (`unknown`).
  */
 const SECRET_USE_OUTCOMES = [
   "redirect_refused",
   "responded",
   "timeout",
   "transport_failed",
+  "unknown",
 ] as const;
 
 /**

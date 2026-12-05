@@ -38,6 +38,9 @@ import {
   type SecretUseCommand,
   type SecretUser,
   type SecretUseRecord,
+  type SecretUseStart,
+  settleUnfinishedSecretUses,
+  startSecretUse,
   storedBinding,
 } from "./store.js";
 
@@ -71,7 +74,7 @@ export type SecretRecords = {
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult, NodeRuntimeError>;
-  /** Records one request the Node sent with a secret. */
+  /** Records one request the Node sent with a secret, and clears its intent. */
   readonly recordUse: (
     command: SecretUseCommand,
     record: SecretUseRecord,
@@ -87,6 +90,13 @@ export type SecretRecords = {
   ) => Effect.Effect<readonly SecretScope[], NodeRuntimeError>;
   /** `0` while the name holds no value, `1` once it does. */
   readonly revision: (name: string) => Effect.Effect<string, NodeRuntimeError>;
+  /** Records each request a stopped Node left without an end as `unknown`, and counts them. */
+  readonly settleUnfinishedUses: () => Effect.Effect<number, NodeRuntimeError>;
+  /** Writes the intent of one request before it leaves. */
+  readonly startUse: (
+    command: SecretUseCommand,
+    start: SecretUseStart,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** A Session's scope and host authority; undefined for an unknown Session. */
   readonly user: (
     sessionId: string,
@@ -134,7 +144,10 @@ const requestResultOf = (
 
 const secretReads = (
   database: DatabaseSync,
-): Omit<SecretRecords, "recordSet" | "recordUse" | "request"> => ({
+): Omit<
+  SecretRecords,
+  "recordSet" | "recordUse" | "request" | "settleUnfinishedUses" | "startUse"
+> => ({
   binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(
@@ -187,11 +200,22 @@ const secretWrites = ({
 const useWrites = ({
   database,
   semaphore,
-}: SecretRecordsInput): Pick<SecretRecords, "recordUse"> => ({
+}: SecretRecordsInput): Pick<
+  SecretRecords,
+  "recordUse" | "settleUnfinishedUses" | "startUse"
+> => ({
   recordUse: (command, record) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       commitSecretUse(database, { command, now, record }),
     ),
+  settleUnfinishedUses: () =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      settleUnfinishedSecretUses(database, now),
+    ),
+  startUse: (command, start) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      startSecretUse(database, { command, now, start });
+    }),
 });
 
 /** The secret journal over the Node database; writes serialize on the Node semaphore. */
