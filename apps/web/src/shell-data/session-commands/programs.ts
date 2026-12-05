@@ -23,20 +23,30 @@ export const readCommandList = (sessionId: string) =>
     client.call("session.command.list", { sessionId }, options),
   ).pipe(Effect.map(harnessOf));
 
-/** The command list of each Session, read side by side; a Session whose read fails lists nothing this time. */
+/** A Session whose executor takes no command, or a Node that does not list them: nothing to hold for. */
+export const NO_COMMANDS: HarnessCommands = { entries: [], executor: "" };
+
+/**
+ * The command list of each Session, read side by side, with an answer for
+ * every one: its list; none to run (`NO_COMMANDS`) when the Node says it
+ * has no command for it (`unavailable`: no executor, or an older Node); or
+ * `undefined` when the read failed for now, so a list read before stays.
+ */
 export const readCommandLists = (sessionIds: readonly string[]) =>
   Effect.forEach(
     sessionIds,
     (sessionId) =>
       readCommandList(sessionId).pipe(
-        Effect.map((list) => [[sessionId, list] as const]),
-        Effect.orElseSucceed(() => []),
+        Effect.catch((error) =>
+          Effect.succeed(error === "unavailable" ? NO_COMMANDS : undefined),
+        ),
+        Effect.map((list) => [sessionId, list] as const),
       ),
     { concurrency: "unbounded" },
   ).pipe(
     Effect.map(
-      (entries): ReadonlyMap<string, HarnessCommands> =>
-        new Map(entries.flat()),
+      (entries): ReadonlyMap<string, HarnessCommands | undefined> =>
+        new Map(entries),
     ),
   );
 
@@ -53,9 +63,10 @@ const freshRevision = (sessionId: string) =>
     Effect.mapError((fault): WriteFailure => ({ text: FAULT_MESSAGES[fault] })),
   );
 
-/** A failure as the person reads it: plain words, never an operation ID. */
+/** A failure as the person reads it: plain words, never an operation ID; one the Node never answered stays marked so. */
 const inWords = (failure: WriteFailure): WriteFailure => ({
   text: failureWordsOf(failure),
+  ...(failure.unanswered === true ? { unanswered: true } : {}),
 });
 
 /**
@@ -118,14 +129,34 @@ export const confirmCommand = (preview: CommandPreview) =>
     preview.commandId,
   );
 
-/** What a confirmation came to: the Node took the command, or its offer no longer held and nothing went. */
-export type Confirmed = "expired" | "sent";
+/**
+ * What a confirmation came to: the Node took the command; its offer no
+ * longer held and nothing went; or the Node never answered, so it may have
+ * run.
+ */
+export type Confirmed = "expired" | "sent" | "unanswered";
 
 /**
- * Confirms the offer while it holds. An offer that ran out sends nothing;
- * one the Node refused with a conflict (the Session moved on) comes back
- * `expired` too; any other refusal in plain words.
+ * Confirms the offer the person read, or confirms it again after no answer:
+ * under the same command ID the Node answers with the first outcome and
+ * never runs the command twice. A conflict (the offer ran out, or the
+ * Session moved on) comes back `expired`; no answer, `unanswered`; any
+ * other refusal in plain words.
  */
+export const confirmAgain = (
+  preview: CommandPreview,
+): Effect.Effect<Confirmed, WriteFailure, Connection> =>
+  confirmCommand(preview).pipe(
+    Effect.as("sent" as const),
+    Effect.catchIf(isConflict, () => Effect.succeed("expired" as const)),
+    Effect.catchIf(
+      ({ unanswered }) => unanswered === true,
+      () => Effect.succeed("unanswered" as const),
+    ),
+    Effect.mapError(inWords),
+  );
+
+/** Confirms the offer while it holds; one that ran out sends nothing and comes back `expired`. */
 export const sendOffer = (
   preview: CommandPreview,
 ): Effect.Effect<Confirmed, WriteFailure, Connection> =>
@@ -133,8 +164,6 @@ export const sendOffer = (
     Effect.flatMap((now) =>
       hasExpired(preview, now)
         ? Effect.succeed("expired" as const)
-        : confirmCommand(preview).pipe(Effect.as("sent" as const)),
+        : confirmAgain(preview),
     ),
-    Effect.catchIf(isConflict, () => Effect.succeed("expired" as const)),
-    Effect.mapError(inWords),
   );

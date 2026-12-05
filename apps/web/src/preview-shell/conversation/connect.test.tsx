@@ -168,6 +168,7 @@ describe("a new chat on a Node with no room", () => {
       cancel: IGNORE,
       confirm: IGNORE,
       lists: new Map(),
+      retry: IGNORE,
       run: { status: "idle" },
       start: IGNORE,
       watch: () => IGNORE,

@@ -156,21 +156,42 @@ const runnableNamesOf = (
           .map(({ name }) => name),
       );
 
+const CHECKING_WORDS = "Checking this Session's commands…";
+const ELSEWHERE_WORDS =
+  "A command on another Session is on its way. Send this once it answers.";
+
 /**
- * Whether Send holds the line for the Session's executor: a command is on
- * its way, or the line starts with a `/word` the Session's list (not read
- * yet) may declare, which never goes as text.
+ * Why Send waits on a line for the Session's executor, in words: the line
+ * starts with a `/word` the Session's list may declare and the list has
+ * not answered yet (a `/word` it declares never goes as text), or it
+ * starts a command while another Session's is on its way. None while it
+ * may go.
  */
+const waitHintOf = (
+  harness: HarnessTools | undefined,
+  outcome: Outcome,
+  text: string,
+): string | undefined => {
+  if (harness === undefined) return undefined;
+  if (
+    harness.list === undefined &&
+    outcome.kind === "text" &&
+    parseSessionCommandLine(text) !== undefined
+  )
+    return CHECKING_WORDS;
+  return harness.busyElsewhere === true && outcome.kind === "harness"
+    ? ELSEWHERE_WORDS
+    : undefined;
+};
+
+/** Whether Send holds the line: this Session's command is on its way (its bar says so), or the line waits (`waitHintOf`). */
 const holdsFor = (
   harness: HarnessTools | undefined,
   outcome: Outcome,
   text: string,
 ): boolean =>
   harness !== undefined &&
-  (isRunBusy(harness.run) ||
-    (harness.list === undefined &&
-      outcome.kind === "text" &&
-      parseSessionCommandLine(text) !== undefined));
+  (isRunBusy(harness.run) || waitHintOf(harness, outcome, text) !== undefined);
 
 const reachOf = ({
   onCommand,
@@ -225,7 +246,8 @@ const Top = ({
         runnableNamesOf(harness.list)?.has("compact") !== true
           ? {}
           : {
-              compactBusy: isRunBusy(harness.run),
+              compactBusy:
+                isRunBusy(harness.run) || harness.busyElsewhere === true,
               onCompact: () => {
                 harness.start({ name: "compact" });
               },
@@ -263,8 +285,8 @@ const stepFieldOn =
     onChoose(change);
   };
 
-/** Mod+Enter's start in the background: plain text alone; a command runs as Enter runs it. */
-const inBackgroundOf = (
+/** Mod+Enter's start in the background: plain text alone, unless Send holds it; a command runs as Enter runs it. */
+export const inBackgroundOf = (
   { harness, onSendInBackground }: ConversationViewProps,
   reach: Reach,
   send: (text: string) => void,
@@ -272,7 +294,8 @@ const inBackgroundOf = (
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
-        if (resolveCommand(text, reach, harness?.list).kind === "text")
+        const outcome = resolveCommand(text, reach, harness?.list);
+        if (outcome.kind === "text" && !holdsFor(harness, outcome, text))
           onSendInBackground(text);
         else send(text);
       };
@@ -280,22 +303,24 @@ const inBackgroundOf = (
 /**
  * What Send does with a line: plain text goes to `onSend`; Maia's command
  * runs or opens its tab; an executor command goes to its preview, and the
- * draft stays until the Node took it; a line that holds (`heldHintOf`,
- * `holdsFor`) sends nothing.
+ * draft stays until the Node took it, then settles as it read at Send (a
+ * menu pick sends `/clear` from a draft of `/cl`); a line that holds
+ * (`heldHintOf`, `holdsFor`) sends nothing.
  */
 export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
-    const { harness, onCommandSent, onDraftChange, onOpenPanel } = props;
+    const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
     const outcome = resolveCommand(text, reach, harness?.list);
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
+    const typed = draft.trim();
     if (outcome.kind === "text") props.onSend(text, mode);
     else if (outcome.kind === "harness")
       harness?.start({
         name: outcome.entry.name,
         onDone: () => {
-          onCommandSent?.(text);
+          onCommandSent?.(typed);
         },
         ...(outcome.args === undefined ? {} : { text: outcome.args }),
       });
@@ -319,11 +344,9 @@ const Foot = ({
   const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
   const line = draft.trim();
-  const holds = holdsFor(
-    harness,
-    resolveCommand(line, reach, harness?.list),
-    line,
-  );
+  const outcome = resolveCommand(line, reach, harness?.list);
+  const holds = holdsFor(harness, outcome, line);
+  const waitHint = waitHintOf(harness, outcome, line);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       {control === undefined ? null : <ControlBar {...control} />}
@@ -361,6 +384,7 @@ const Foot = ({
         }
         targetIsNew={subject.kind === "new"}
         turn={subject.turn}
+        {...(waitHint === undefined ? {} : { waitHint })}
       />
       <div className="mt-[var(--shell-composer-gap)]">
         <SessionPicker

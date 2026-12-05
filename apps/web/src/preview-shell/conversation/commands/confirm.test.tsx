@@ -15,6 +15,7 @@ const markup = (run: CommandRun) =>
       askAgain={ignore}
       cancel={ignore}
       confirm={ignore}
+      retry={ignore}
       run={run}
     />,
   );
@@ -63,6 +64,17 @@ describe("CommandConfirm", () => {
     expect(html).toContain(">Ask again<");
   });
 
+  it("says a command the Node never answered may have run, and offers the same run again", () => {
+    const html = markup({ ...AT, status: "unanswered" });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('aria-label="Run /compact"');
+    expect(words({ ...AT, status: "unanswered" })).toContain(
+      "The Node did not answer, so /compact may have run.",
+    );
+    expect(html).not.toContain("did not run");
+    expect(html.indexOf(">Try again<")).toBeLessThan(html.indexOf(">Dismiss<"));
+  });
+
   it("names no operation ID in any step", () => {
     const steps: CommandRun[] = [
       { ...AT, does: "It summarizes.", status: "ready" },
@@ -70,6 +82,7 @@ describe("CommandConfirm", () => {
       { ...AT, status: "confirming" },
       { ...AT, status: "done" },
       { ...AT, status: "expired" },
+      { ...AT, status: "unanswered" },
     ];
     const words = steps
       .map((step) => markup(step))

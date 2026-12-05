@@ -109,11 +109,15 @@ new run or a retry), `runningStep` (the step of an outcome) and `failureOf`
 In a Session's chat, a line that starts with `/` opens the command menu:
 Maia's own commands, then the commands the Session's executor declares
 (`session.command.list`) under its name, "Claude Code" or "Codex CLI". An
-executor command named like one of Maia's stays out of the menu, so `/goal`
-is Maia's. `src/shell-data/session-commands` reads each shown Session's list
+executor command named like one of Maia's in reach stays out of the menu,
+so `/goal` is Maia's where Maia can add a goal and the executor's elsewhere,
+as Send runs it. `src/shell-data/session-commands` reads each shown Session's list
 every 30 seconds while the page shows, when it shows again and after a
 confirmed command, and keeps the last good list when a read fails or the
-set of Sessions changes. A repository's own command is listed as read-only.
+set of Sessions changes. A Session the Node has no command for
+(`command_not_implemented`, `unsupported_method`), or whose first read
+fails, lists none, so Send never waits on a list that does not come. A
+repository's own command is listed as read-only.
 
 - **Runnable.** A typed or picked command goes to `session.command.preview`
   at the Session's revision, never as a message, since the Node refuses a
@@ -123,13 +127,16 @@ set of Sessions changes. A repository's own command is listed as read-only.
   preview names wins over the list's. Run sends `session.command.confirm`
   under the preview's command ID, once (the fork flow's latch), and an
   offer past its end, or a conflict on confirm, sends nothing and offers Ask
-  again. The draft empties when the Node took the command, if it still holds
-  that line. Run, Cancel and Esc hand the focus back to the field. Desktop
+  again. A confirm the Node never answered says the command may have run and
+  offers Try again, under the same command ID. The draft empties when the
+  Node took the command, if it still holds the line it held at Send. Run, Cancel and Esc hand the focus back to the field. Desktop
   shows its native confirmation for `session.command.confirm` too.
 - **Held.** A refused command's row is `aria-disabled` and says what to do in
   the app instead; Send waits. So does text after a command that runs alone,
-  a command on its way (the Compact context button waits too) and a `/word`
-  line before the Session's first list arrives.
+  a command on its way (the Compact context button waits too), a command
+  line while another Session's command is on its way, and a `/word` line
+  before the Session's first answer ("Checking this Session's commands…").
+  Mod+Enter's background start waits the same way.
 
 The header's Compact context button shows while the executor runs
 `/compact`, and asks the same way. In the transcript, a person's message that

@@ -43,11 +43,22 @@ const applyPick = (result: MenuPick, effects: MenuEffects) => {
   else effects.onDraftChange(result.draft);
 };
 
+/** Runs or completes a picked row, then tells `after` whether it ran; a refused row takes no pick. */
+const pickWith =
+  (effects: MenuEffects, after: (ran: boolean) => void) => (item: MenuItem) => {
+    const picked = pickOf(item);
+    if (picked === undefined) return;
+    applyPick(picked, effects);
+    after(picked.kind === "run");
+  };
+
 /**
  * The state of the command menu over the field: the highlighted row and
- * whether the person closed the menu. `onKey` takes the keys the menu owns and
- * reports whether it did, so the field keeps the rest. A refused executor
- * command's row takes the key and does nothing.
+ * whether the person closed it, or ran a row, at this draft (a run keeps
+ * its line until the Node takes it, and the shut menu never covers its
+ * Run). `onKey` takes the keys the menu owns and reports whether it did,
+ * so the field keeps the rest. A refused executor command's row takes the
+ * key and does nothing.
  */
 export const useCommandMenu = (
   draft: string,
@@ -58,12 +69,10 @@ export const useCommandMenu = (
   const [closedAt, setClosedAt] = useState<string>();
   const items = closedAt === draft ? NO_ITEMS : menuOf(draft, reach, harness);
   const row = rowOf(active, items.length);
-  const pick = (item: MenuItem) => {
-    const picked = pickOf(item);
-    if (picked === undefined) return;
-    applyPick(picked, effects);
+  const pick = pickWith(effects, (ran) => {
     setActive(0);
-  };
+    if (ran) setClosedAt(draft);
+  });
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     const step = menuStepOf(pressOf(event), items, row);
     if (step === undefined) return false;

@@ -75,8 +75,8 @@ export type CommandNode = {
   readonly classes?: Readonly<Record<string, "mutating" | "read-only">>;
   /** The Node refuses `session.command.confirm` with this code and message. */
   readonly confirmFails?: { readonly code: string; readonly message: string };
-  /** `session.command.list` answers with this failure. */
-  readonly listFails?: boolean;
+  /** The Node refuses `session.command.list` with this code and message. */
+  readonly listFails?: { readonly code: string; readonly message: string };
   /** The Node refuses `session.command.preview` with this code and message. */
   readonly previewFails?: { readonly code: string; readonly message: string };
 };
@@ -134,9 +134,9 @@ const answerOf = (sent: Sent, node: CommandNode): Response => {
       session: sessionRecord(SESSION, { revision: SESSION_REVISION }),
     });
   if (method === "session.command.list")
-    return node.listFails === true
-      ? failedWith(sent, { code: "storage_unavailable", message: "No." }, 503)
-      : succeeded(sent, CLAUDE_LIST);
+    return node.listFails === undefined
+      ? succeeded(sent, CLAUDE_LIST)
+      : failedWith(sent, node.listFails, 503);
   if (method === "session.command.preview")
     return node.previewFails === undefined
       ? preview(sent, node)

@@ -95,7 +95,10 @@ export type CommandTools = {
   readonly cancel: () => void;
   /** Runs the ready mutating command under its preview's command ID. */
   readonly confirm: () => void;
+  /** Each watched Session's list; one with no command to run lists none. */
   readonly lists: ReadonlyMap<string, HarnessCommands>;
+  /** Confirms the same offer again, under the same command ID, after the Node did not answer. */
+  readonly retry: () => void;
   /** For whichever Session started it. */
   readonly run: CommandRun;
   /** Previews a command on a Session; one that reads runs at once, a mutating one waits for Run. */
@@ -108,8 +111,9 @@ export type CommandTools = {
  * Where running one command stands, over the composer: asking the Node
  * (`previewing`), waiting for the person's Run (`ready`, a mutating
  * command, with what it does), sending (`confirming`), sent (`done`), an
- * offer that ran out before the Run (`expired`; nothing sent) or refused
- * in plain words (`failed`). `line` is the command as typed: `/compact`.
+ * offer that ran out before the Run (`expired`; nothing sent), no answer
+ * (`unanswered`; it may have run) or refused in plain words (`failed`).
+ * `line` is the command as typed: `/compact`.
  */
 export type CommandRun =
   | {
@@ -121,7 +125,8 @@ export type CommandRun =
   | {
       readonly line: string;
       readonly sessionId: string;
-      readonly status: "confirming" | "done" | "expired" | "previewing";
+      readonly status:
+        "confirming" | "done" | "expired" | "previewing" | "unanswered";
     }
   | {
       readonly line: string;
@@ -195,8 +200,10 @@ export const useSessionFiles = (
 /** A Session chat's executor commands: its last good list, its run and the presses that move the run. */
 export type HarnessTools = Pick<
   CommandTools,
-  "askAgain" | "cancel" | "confirm" | "run"
+  "askAgain" | "cancel" | "confirm" | "retry" | "run"
 > & {
+  /** A command on another Session is on its way: one run goes at a time, so this Session's waits. */
+  readonly busyElsewhere?: boolean;
   /** Absent before the first answer. */
   readonly list?: HarnessCommands;
   readonly start: (request: CommandRequest) => void;
@@ -207,7 +214,8 @@ const IDLE_RUN: CommandRun = { status: "idle" };
 /**
  * The executor commands of the Session a chat shows, its list read while it
  * shows; none without a Session or outside a Node's page. The run is idle
- * here while another Session's shows.
+ * here while another Session's shows, and `busyElsewhere` while that one
+ * is on its way.
  */
 export const useHarnessCommands = (
   sessionId: string | undefined,
@@ -224,10 +232,12 @@ export const useHarnessCommands = (
   if (commands === undefined || sessionId === undefined) return undefined;
   const { lists, run } = commands;
   const list = lists.get(sessionId);
+  const here = run.status !== "idle" && run.sessionId === sessionId;
   return {
     ...commands,
+    busyElsewhere: !here && isRunBusy(run),
     ...(list === undefined ? {} : { list }),
-    run: run.status !== "idle" && run.sessionId === sessionId ? run : IDLE_RUN,
+    run: here ? run : IDLE_RUN,
     start: (request) => {
       commands.start(sessionId, request);
     },

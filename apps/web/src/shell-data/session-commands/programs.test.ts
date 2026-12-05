@@ -13,7 +13,9 @@ import {
 
 import type { CommandPreview } from "./map";
 import {
+  confirmAgain,
   confirmCommand,
+  NO_COMMANDS,
   offerOf,
   readCommandList,
   readCommandLists,
@@ -58,17 +60,35 @@ describe("readCommandList", () => {
   });
 });
 
+/** The lists one read of the Session takes in. */
+const readLists = (page: Page) =>
+  Effect.runPromise(
+    readCommandLists([SESSION]).pipe(Effect.provide(layerOf(page))),
+  );
+
 describe("readCommandLists", () => {
-  it("lists each Session it read, and none whose read failed", async () => {
-    const read = (page: Page) =>
-      Effect.runPromise(
-        readCommandLists([SESSION]).pipe(Effect.provide(layerOf(page))),
-      );
-    const lists = await read(commandNodePage());
+  it("lists each Session it read", async () => {
+    const lists = await readLists(commandNodePage());
     expect(lists.get(SESSION)?.executor).toBe("Claude Code");
-    const failing = commandNodePage({ listFails: true });
-    const none = await read(failing);
-    expect(none.has(SESSION)).toBe(false);
+  });
+
+  it.each(["command_not_implemented", "unsupported_method"])(
+    "lists no command to run for a Session the Node refuses with %s",
+    async (code) => {
+      const lists = await readLists(
+        commandNodePage({ listFails: { code, message: "No." } }),
+      );
+      expect(lists.get(SESSION)).toBe(NO_COMMANDS);
+    },
+  );
+
+  it("answers `undefined` for a Session whose read failed for now", async () => {
+    const failing = commandNodePage({
+      listFails: { code: "storage_unavailable", message: "No." },
+    });
+    const lists = await readLists(failing);
+    expect(lists.has(SESSION)).toBe(true);
+    expect(lists.get(SESSION)).toBeUndefined();
     expect(sentOf(failing, "session.command.list")).toHaveLength(1);
   });
 });
@@ -174,6 +194,33 @@ describe("the words of a refusal", () => {
       });
     },
   );
+
+  it("takes no answer to a confirmation as one that may have run, and confirms again under the same command ID", async () => {
+    const page = commandNodePage({
+      confirmFails: { code: "outcome_unknown", message: "No answer." },
+    });
+    expect(await run(page, sendOffer(PREVIEW))).toMatchObject({
+      success: "unanswered",
+    });
+    expect(await run(page, confirmAgain(PREVIEW))).toMatchObject({
+      success: "unanswered",
+    });
+    expect(
+      sentOf(page, "session.command.confirm").map(({ commandId }) => commandId),
+    ).toEqual(["command_preview", "command_preview"]);
+    expect(await run(commandNodePage(), confirmAgain(PREVIEW))).toMatchObject({
+      success: "sent",
+    });
+  });
+
+  it("keeps a preview the Node never answered marked so", async () => {
+    const page = commandNodePage({
+      previewFails: { code: "outcome_unknown", message: "No answer." },
+    });
+    expect(
+      await run(page, offerOf({ name: "compact", sessionId: SESSION })),
+    ).toMatchObject({ failure: { unanswered: true } });
+  });
 
   it("says any other refusal of a confirmation in plain words", async () => {
     const page = commandNodePage({

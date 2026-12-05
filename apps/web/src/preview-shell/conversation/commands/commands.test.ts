@@ -346,6 +346,16 @@ describe("the executor's commands in the menu", () => {
     expect(namesOf("/co", NEITHER, HARNESS)).toEqual(["compact"]);
   });
 
+  it("lists the executor's /goal where Maia cannot add a goal, as Send runs it", () => {
+    expect(menuOf("/go", PANEL_ONLY, HARNESS)).toMatchObject([
+      { entry: { name: "goal" }, kind: "harness" },
+    ]);
+    expect(resolveCommand("/goal ship it", PANEL_ONLY, HARNESS)).toMatchObject({
+      entry: { name: "goal" },
+      kind: "harness",
+    });
+  });
+
   it("completes a command that takes text, runs one that runs alone, and never picks a refused one", () => {
     expect(pickOf({ entry: COMPACT, kind: "harness" })).toEqual({
       draft: "/compact ",

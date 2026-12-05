@@ -7,7 +7,7 @@ import { TONE_TEXT } from "../../settings";
 
 export type CommandConfirmProps = Pick<
   HarnessTools,
-  "askAgain" | "cancel" | "confirm" | "run"
+  "askAgain" | "cancel" | "confirm" | "retry" | "run"
 >;
 
 const BAR =
@@ -18,9 +18,8 @@ const BUTTON =
 
 const MONO = "font-mono text-[oklch(var(--shell-text-primary))]";
 
-/** What the bar shows for one step: its words, how they read out, and its buttons, the first of them focused when it asks. */
+/** What the bar shows for one step: its words, how they read out, and its buttons. */
 type Step = {
-  readonly asks?: true;
   readonly buttons: readonly (readonly [string, () => void])[];
   readonly role?: "alert" | "status";
   readonly words: ReactNode;
@@ -30,28 +29,36 @@ const Line = ({ line }: { readonly line: string }) => (
   <span className={MONO}>{line}</span>
 );
 
+/** What Run asks: the command, what it does, and when it runs. */
+const Question = ({
+  does,
+  line,
+}: {
+  readonly does: string;
+  readonly line: ReactNode;
+}) => (
+  <>
+    <span className="font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-primary))]">
+      Run {line}?
+    </span>{" "}
+    {does} It runs as the next turn, after any running one.
+  </>
+);
+
 /** The step of a run that shows; none while idle. */
 const stepOf = (
   run: Exclude<CommandRun, { status: "idle" }>,
-  { askAgain, cancel, confirm }: Omit<CommandConfirmProps, "run">,
+  { askAgain, cancel, confirm, retry }: Omit<CommandConfirmProps, "run">,
 ): Step => {
   const line = <Line line={run.line} />;
   switch (run.status) {
     case "ready":
       return {
-        asks: true,
         buttons: [
           ["Run", confirm],
           ["Cancel", cancel],
         ],
-        words: (
-          <>
-            <span className="font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-primary))]">
-              Run {line}?
-            </span>{" "}
-            {run.does} It runs as the next turn, after any running one.
-          </>
-        ),
+        words: <Question does={run.does} line={line} />,
       };
     case "expired":
       return {
@@ -77,6 +84,20 @@ const stepOf = (
           </span>
         ),
       };
+    case "unanswered":
+      return {
+        buttons: [
+          ["Try again", retry],
+          ["Dismiss", cancel],
+        ],
+        role: "alert",
+        words: (
+          <>
+            The Node did not answer, so {line} may have run. Try again asks for
+            the same run: the Node runs it once.
+          </>
+        ),
+      };
     case "previewing":
       return {
         buttons: [],
@@ -98,8 +119,9 @@ const stepOf = (
  * Over the composer, in the page and not in a dialog: where running one
  * executor command stands. A mutating command asks first, with Run (which
  * takes the focus) and Cancel; one that reads shows a status line while it
- * goes; an offer that ran out offers to ask again; a refusal says what
- * happened in plain words. Esc on any button cancels.
+ * goes; an offer that ran out offers to ask again; no answer says it may
+ * have run and offers the same run again; a refusal says what happened in
+ * plain words. Esc on any button cancels.
  */
 export const CommandConfirm = ({ run, ...presses }: CommandConfirmProps) => {
   const bar = useRef<HTMLDivElement>(null);
@@ -109,8 +131,9 @@ export const CommandConfirm = ({ run, ...presses }: CommandConfirmProps) => {
       bar.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [asking]);
   if (run.status === "idle") return null;
-  const { asks, buttons, role, words } = stepOf(run, presses);
-  const grouped = asks === true || run.status === "expired";
+  const { buttons, role, words } = stepOf(run, presses);
+  /** A step that offers a choice (Run, Ask again or Try again, and Cancel) reads as one group. */
+  const grouped = buttons.length > 1;
   /** A press, then the focus back in the message box under the bar. */
   const pressing = (press: () => void) => {
     const field = bar.current?.parentElement?.querySelector("textarea");

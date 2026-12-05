@@ -70,6 +70,8 @@ export type ComposerProps = {
   /** The target is the Project a new chat's first message starts a Session in: the line reads "New Session in". */
   readonly targetIsNew?: boolean;
   readonly turn: TurnState;
+  /** Why Send waits on this line, from the page (the Session's commands are not read yet): it says so in place of the line's own hint. */
+  readonly waitHint?: string;
 };
 
 const NO_QUEUE: readonly QueuedRow[] = [];
@@ -188,11 +190,13 @@ export const Composer = (props: ComposerProps) => {
     target,
     targetIsNew,
     turn,
+    waitHint,
   } = props;
   const menus = useMenus({ ...props, reach });
   const { commands, links, onCaret, onKey, placeAt } = menus;
   const { onChange } = commands;
-  const hint = heldHintOf(resolveCommand(textToSend(draft), reach, harness));
+  const hint =
+    waitHint ?? heldHintOf(resolveCommand(textToSend(draft), reach, harness));
   const running = turn.kind === "working";
   const mode = running ? sendMode : "queue";
   const held = hint !== undefined || sending || refusal !== undefined;

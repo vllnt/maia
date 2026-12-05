@@ -14,7 +14,12 @@ import { PREVIEW_DATA } from "../testing/workspace";
 import { type ConversationRef, subjectOf } from "./lookup";
 import { mentionSourceOf, presenceOf } from "./multiplayer";
 import { choiceOf } from "./picker";
-import { ConversationView, type ConversationViewProps, sendOf } from "./view";
+import {
+  ConversationView,
+  type ConversationViewProps,
+  inBackgroundOf,
+  sendOf,
+} from "./view";
 import { Waiting } from "./waiting";
 
 const ignore = () => {
@@ -681,6 +686,7 @@ const harnessWith = (
     cancel: ignore,
     confirm: ignore,
     ...(list === "unread" ? {} : { list }),
+    retry: ignore,
     run,
     start: (request) => {
       started.push(request);
@@ -689,13 +695,13 @@ const harnessWith = (
   return { started, tools };
 };
 
-/** The view's Send over `line`: what reached `onSend`, what started, and the lines the Node took. */
-const sendLine = (line: string, harness = harnessWith()) => {
+/** The view's Send over `line` from `draft`: what reached `onSend`, what started, and the drafts that settled once the Node took a command. */
+const sendLine = (line: string, harness = harnessWith(), draft = line) => {
   const { started, tools } = harness;
   const sent: string[] = [];
   const drafts: string[] = [];
   const props: Partial<ConversationViewProps> = {
-    draft: line,
+    draft,
     harness: tools,
     onCommandSent: (value: string) => {
       drafts.push(value);
@@ -738,7 +744,68 @@ describe("A typed or picked executor command", () => {
       sent: ["hello"],
     });
   });
-  it("holds a refused command: nothing goes", () => {
+});
+
+describe("Send while the executor's commands are not settled", () => {
+  it("sends a /path line as text once the Session's list read failed (no command to run)", () => {
+    const none = harnessWith({ entries: [], executor: "" });
+    expect(sendLine("/etc/hosts is wrong", none)).toMatchObject({
+      sent: ["/etc/hosts is wrong"],
+      started: [],
+    });
+  });
+  it("settles the draft as it read at Send: a picked /clear clears a draft of /cl", () => {
+    const clear = harnessWith({
+      ...LIST,
+      entries: [
+        ...LIST.entries,
+        {
+          class: "mutating",
+          name: "clear",
+          summary: "Asks before it runs",
+          takesArguments: false,
+        },
+      ],
+    });
+    const { drafts, started } = sendLine("/clear", clear, "/cl");
+    expect(started).toMatchObject([{ name: "clear" }]);
+    started[0]?.onDone?.();
+    expect(drafts).toEqual(["/cl"]);
+  });
+  it("holds a command while another Session's is on its way, and sends plain text", () => {
+    const elsewhere = harnessWith();
+    const tools = { ...elsewhere.tools, busyElsewhere: true };
+    const held = { started: elsewhere.started, tools };
+    expect(sendLine("/review", held)).toMatchObject({ sent: [], started: [] });
+    expect(sendLine("hello", held)).toMatchObject({ sent: ["hello"] });
+  });
+  it("starts in the background only what Send would send", () => {
+    const background: string[] = [];
+    const sent: string[] = [];
+    const props: Partial<ConversationViewProps> = {
+      draft: "/etc/hosts",
+      harness: harnessWith("unread").tools,
+      onDraftChange: ignore,
+      onSendInBackground: (text: string) => {
+        background.push(text);
+      },
+    };
+    const start = inBackgroundOf(
+      props as ConversationViewProps,
+      { command: true, panel: true },
+      (text) => {
+        sent.push(text);
+      },
+    );
+    start?.("/etc/hosts");
+    start?.("hello");
+    expect(background).toEqual(["hello"]);
+    expect(sent).toEqual(["/etc/hosts"]);
+  });
+});
+
+describe("A refused executor command", () => {
+  it("holds it: nothing goes", () => {
     const { sent, started } = sendLine("/login");
     expect(sent).toEqual([]);
     expect(started).toEqual([]);
@@ -784,6 +851,16 @@ describe("The composer and header with the executor's commands", () => {
     expect(html).toContain('aria-label="Run /compact"');
     expect(html).toContain(">Run<");
     expect(html).not.toContain('role="dialog"');
+  });
+  it("says why Send waits: the Session's commands are not read yet, or another Session's command is on its way", () => {
+    expect(
+      markup(SESSION_REF, { harness: harnessWith("unread").tools }, "/etc"),
+    ).toContain("Checking this Session&#x27;s commands…");
+    const elsewhere = { ...harnessWith().tools, busyElsewhere: true };
+    const html = markup(SESSION_REF, { harness: elsewhere }, "/review");
+    expect(html).toContain("A command on another Session is on its way.");
+    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+    expect(html).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
   });
   it("holds Send and Compact context while a command is on its way", () => {
     const busy = harnessWith(LIST, {

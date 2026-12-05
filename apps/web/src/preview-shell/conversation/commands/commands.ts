@@ -121,9 +121,6 @@ const NO_ITEMS: readonly MenuItem[] = [];
 const TEXT: Outcome = { kind: "text" };
 const NAMING = /^\/((?:[a-z][a-z0-9-]*)?)$/iu;
 const LINE = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/iu;
-const APP_NAMES: ReadonlySet<string> = new Set(
-  COMMANDS.map(({ name }) => name),
-);
 
 const isAvailable = (spec: CommandSpec, reach: Reach): boolean =>
   (spec.acts && reach.command) || (spec.opens !== undefined && reach.panel);
@@ -143,7 +140,8 @@ export const parseCommand = (
 /**
  * The rows the menu lists while the line is `/` and the start of a name:
  * Maia's own commands, then the executor's. An executor command named like
- * one of Maia's stays out, so `/goal` is Maia's alone.
+ * one of Maia's in reach stays out, as Send would run Maia's, so `/goal` is
+ * Maia's alone where Maia can add a goal, and the executor's elsewhere.
  */
 export const menuOf = (
   line: string,
@@ -152,13 +150,17 @@ export const menuOf = (
 ): readonly MenuItem[] => {
   const typed = NAMING.exec(line)?.[1]?.toLowerCase();
   if (typed === undefined) return NO_ITEMS;
-  const app = COMMANDS.filter(
+  const specs = COMMANDS.filter(
     (spec) => spec.name.startsWith(typed) && isAvailable(spec, reach),
-  ).map((spec): MenuItem => ({ kind: "app", spec }));
+  );
+  const mine: ReadonlySet<string> = new Set(specs.map(({ name }) => name));
   const executor = (harness?.entries ?? [])
-    .filter(({ name }) => name.startsWith(typed) && !APP_NAMES.has(name))
+    .filter(({ name }) => name.startsWith(typed) && !mine.has(name))
     .map((entry): MenuItem => ({ entry, kind: "harness" }));
-  return [...app, ...executor];
+  return [
+    ...specs.map((spec): MenuItem => ({ kind: "app", spec })),
+    ...executor,
+  ];
 };
 
 /** What a line naming an executor command does: preview it, or hold Send. */
