@@ -10,24 +10,22 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type { ClaudeSessionStore, CodexThreadStore } from "../sources/index.js";
-import type {
-  DiscoveryDatabaseOperations,
-  SessionTurnKey,
-} from "../storage/index.js";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
-import type { NativeExecutor } from "./native-session.js";
+import type { DiscoveryServices, NativeExecutor } from "./native-session.js";
 
 /** What a history read reads: the vendor transcripts and the Session's record. */
 export type HistoryServices = {
-  readonly claude: Pick<ClaudeSessionStore, "messages">;
-  readonly codex: Pick<CodexThreadStore, "items">;
+  readonly claude: Pick<DiscoveryServices["claude"], "messages">;
+  readonly codex: Pick<DiscoveryServices["codex"], "items">;
   readonly database: Pick<
-    DiscoveryDatabaseOperations,
+    DiscoveryServices["database"],
     "readSessionNativeIdentity" | "readSessionTurnKeys"
   >;
 };
+
+/** A Maia turn of the Session and the executor's own key for it, when it kept one. */
+type TurnKey = { readonly nativeTurnId?: string; readonly turnId: string };
 
 type Target = {
   readonly executor: NativeExecutor;
@@ -43,9 +41,7 @@ type Page = { readonly limit: number; readonly offset: number };
  * when the turn started: the UUID of the person message that started the
  * turn for Claude Code, the ID Codex gave the turn for Codex.
  */
-const turnsByKey = (
-  keys: readonly SessionTurnKey[],
-): ReadonlyMap<string, string> =>
+const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
   new Map(
     keys.flatMap(({ nativeTurnId, turnId }): [string, string][] =>
       nativeTurnId === undefined ? [] : [[nativeTurnId, turnId]],

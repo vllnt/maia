@@ -53,7 +53,6 @@ import {
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
-import type { TurnListEnd } from "../turn/storage/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
 
 import {
@@ -727,7 +726,9 @@ const successorOf = Effect.fn("Session.successor")(function* (
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
-    readonly end?: TurnListEnd;
+    readonly end?: Parameters<
+      SessionRequestServices["database"]["listCompletedTurns"]
+    >[0]["end"];
     readonly resend?: string;
   },
 ) {
