@@ -562,6 +562,54 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
+      "resumes on the answer after the start reactivated the Session, the note before the held message",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { paths, sessionId } = yield* scene;
+            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
+            yield* inNode(paths, (database) =>
+              queueFollowUp(database, sessionId),
+            );
+            const [asked] = yield* readApprovals(paths);
+            yield* minutes(2);
+
+            const claimed = yield* inNode(paths, (database) =>
+              Effect.gen(function* () {
+                yield* reconcileSessionActivations({
+                  database,
+                  inspector: healthyInspector,
+                  pi: makeRuntime(),
+                  runtime: {
+                    maiaVersion: "0.0.0-test",
+                    runtimeDirectory: paths.runtimeDirectory,
+                  },
+                });
+                yield* Effect.yieldNow;
+                yield* database.approvals.respond(actorId, {
+                  approvalId: asked?.approvalId ?? "",
+                  commandId: "command_answer_after_start",
+                  decision: "approve",
+                  requestDigest: asked?.requestDigest ?? "",
+                });
+                const first = yield* database.claimNextQueuedTurn(sessionId);
+                return first?.id;
+              }),
+            );
+
+            const rows = yield* readTurns(paths);
+            expect(rows.map(({ commandId }) => commandId)).toEqual([
+              "command_work_1",
+              `auto-resume.${cutId}`,
+              "command_follow_up",
+            ]);
+            expect(claimed).toBe(rows[1]?.turnId);
+            expect(rows[2]?.state).toBe("queued");
+          }),
+        ),
+    );
+
+    it.effect(
       "closes a kept request that expired before the start, though a message is queued behind its turn",
       () =>
         Effect.scoped(

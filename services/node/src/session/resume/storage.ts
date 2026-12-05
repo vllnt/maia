@@ -113,10 +113,17 @@ const listStillWaiting = (database: DatabaseSync, since: string, now: string) =>
 
 /**
  * Nobody wrote since the cut when the cut was the Session's last event and no
- * other command, such as an interrupt or a steer, named the turn.
+ * other command, such as an interrupt or a steer, named the turn. After an
+ * answer the start's own writes, such as the Session's activation, have moved
+ * the revision, so a command that named the turn is the one write that counts; a message
+ * sent meanwhile waits in the queue behind the turn.
  */
-const writtenSince = (database: DatabaseSync, cut: CutTurn): boolean =>
-  cut.sessionRevision !== cut.cutRevision ||
+const writtenSince = (
+  database: DatabaseSync,
+  cut: CutTurn,
+  answered: boolean,
+): boolean =>
+  (!answered && cut.sessionRevision !== cut.cutRevision) ||
   database
     .prepare(
       `SELECT 1 AS found FROM command_receipts
@@ -260,6 +267,8 @@ const queuedBehind = (
 ): AutoResumeOutcome => ({ ...skip, outcome: "queued_behind" });
 
 type ResumeContext = {
+  /** A person's answer resumes, after the start. */
+  readonly answered: boolean;
   readonly limit: number;
   readonly now: string;
   readonly send: ResumeSender;
@@ -270,8 +279,9 @@ type ResumeContext = {
 const blockedBy = (
   database: DatabaseSync,
   cut: CutTurn,
+  answered: boolean,
 ): AutoResumeSkip | undefined => {
-  if (writtenSince(database, cut)) return "written_since";
+  if (writtenSince(database, cut, answered)) return "written_since";
   if (cancelledRequest(database, cut.turnId)) return "waiting_on_person";
   return dispatchedByLedger(database, cut.turnId)
     ? "ledger_dispatch"
@@ -318,7 +328,7 @@ const resumeOne = (
   cut: CutTurn,
   context: ResumeContext,
 ): AutoResumeOutcome => {
-  const blocked = blockedBy(database, cut);
+  const blocked = blockedBy(database, cut, context.answered);
   if (blocked !== undefined) return skipped(cut, blocked);
   const earlier = resumesSince(database, cut.sessionId, context.windowStart);
   const held = heldBack(database, cut, { ...context, earlier });
@@ -349,7 +359,9 @@ const resumeOne = (
 const contextAt = (
   input: { readonly limit: number; readonly recordedAt: string },
   send: ResumeSender,
+  answered = false,
 ): ResumeContext => ({
+  answered,
   limit: input.limit,
   now: input.recordedAt,
   send,
@@ -426,5 +438,5 @@ export const resumeAfterAnswer = (
     .prepare("SELECT 1 AS found FROM command_receipts WHERE command_id = ?")
     .get(autoResumeCommandId(cut.turnId));
   if (resumed !== undefined) return undefined;
-  return resumeOrQueued(database, cut, contextAt(input, send));
+  return resumeOrQueued(database, cut, contextAt(input, send, true));
 };
