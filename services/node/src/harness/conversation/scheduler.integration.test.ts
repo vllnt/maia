@@ -1235,3 +1235,32 @@ describe("HTML pages of a turn", () => {
     ).toEqual(["turn.started", pageChange, "turn.completed"]);
   });
 });
+
+describe("the executor's own turn ID", () => {
+  it("reaches the turn's start, so the Node keeps it with the Maia turn", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  nativeTurnId: "codex-turn-1",
+                  requestId: input.requestId,
+                  settled: Effect.succeed({ responseText: "done" }),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession(activation(state, "turn.completed"));
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toContain(
+      "turn.started:executor.turn_executor:codex-turn-1",
+    );
+  });
+});

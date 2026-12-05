@@ -44,7 +44,7 @@ import {
   type Realpath,
   type ToolDecision,
 } from "./policy.js";
-import { PromptQueue } from "./prompt-queue.js";
+import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
 
 /** Claude's built-in question tool; Maia answers it with a person's reply. */
 export const ASK_USER_QUESTION_TOOL = "AskUserQuestion";
@@ -580,13 +580,20 @@ export class ClaudeTurns {
     return true;
   }
 
-  /** Sends one user message and returns the conversation's count of sent messages. */
+  /** Sends one user message, named by its turn when it starts one, and returns the conversation's count of sent messages. */
   private push(
     text: string,
-    attachments?: readonly ConversationAttachment[],
+    turn?: {
+      readonly attachments?: readonly ConversationAttachment[];
+      readonly turnId: string;
+    },
   ): number {
     this.#sent += 1;
-    this.prompts.push(text, attachments);
+    this.prompts.push(
+      text,
+      turn?.attachments,
+      turn === undefined ? undefined : claudeTurnMessageId(turn.turnId),
+    );
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -704,7 +711,10 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text, attachments);
+    this.push(text, {
+      ...(attachments === undefined ? {} : { attachments }),
+      turnId,
+    });
     return deferred;
   }
 
