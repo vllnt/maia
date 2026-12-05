@@ -64,14 +64,22 @@ const setup = (
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>;
 
-const previewOf = (fixture: Fixture, name = NAME) =>
+type PreviewParameters = Extract<
+  SecretRequest,
+  { method: "secret.set.preview" }
+>["parameters"];
+
+const previewWith = (fixture: Fixture, parameters: PreviewParameters) =>
   Effect.flatMap(
-    fixture.run({ method: "secret.set.preview", parameters: { name } }),
+    fixture.run({ method: "secret.set.preview", parameters }),
     (result) =>
       result.method === "secret.set.preview"
         ? Effect.succeed(result)
         : Effect.die("Expected a preview."),
   );
+
+const previewOf = (fixture: Fixture, name = NAME) =>
+  previewWith(fixture, { name });
 
 type Preview = Effect.Success<ReturnType<typeof previewOf>>;
 
@@ -548,6 +556,181 @@ describe("a retried confirmation", () => {
 
 const request = (fixture: Fixture, commandId: string, name = NAME) =>
   fixture.records.request(ASKER, { commandId, name });
+
+const ORIGIN = "https://api.example.com";
+
+/** One whole `maia secret set --command-id`: a fresh preview under the command, then its confirmation. */
+const setUnder = (
+  fixture: Fixture,
+  parameters: PreviewParameters & { readonly commandId: string },
+) =>
+  Effect.gen(function* () {
+    const preview = yield* previewWith(fixture, parameters);
+    const { header, origin, projectId, workspaceId } = preview;
+    return yield* fixture.run(
+      confirmationOf(preview, {
+        commandId: parameters.commandId,
+        secretValue: FAKE_VALUE,
+        ...(origin === undefined ? {} : { header, origin }),
+        ...(workspaceId === undefined ? {} : { projectId, workspaceId }),
+      }),
+    );
+  });
+
+describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => {
+  it.effect(
+    "previews the set its command made and replays the first receipt",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = { commandId: "command_whole", name: NAME };
+        const first = yield* setUnder(fixture, parameters);
+        yield* TestClock.adjust("1 minute");
+        const again = yield* previewWith(fixture, parameters);
+        const retried = yield* fixture.run(
+          confirmationOf(again, {
+            commandId: "command_whole",
+            secretValue: OTHER_VALUE,
+          }),
+        );
+        expect(first).toMatchObject({ delivery: "new" });
+        expect(retried).toMatchObject({
+          delivery: "duplicate",
+          receipt:
+            first.method === "secret.set.confirm" ? first.receipt : undefined,
+        });
+        expect(
+          Redacted.value(yield* fixture.store.get(namedSecretRef(NAME))),
+        ).toBe(FAKE_VALUE);
+        expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(1);
+        expect(recordsOf(fixture.database)).not.toContain(OTHER_VALUE);
+      }),
+  );
+
+  it.effect(
+    "replays a retry that names the same origin and refuses one that leaves it out",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = {
+          commandId: "command_origin",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        yield* setUnder(fixture, parameters);
+        const named = yield* setUnder(fixture, parameters);
+        const unnamed = yield* failure(
+          previewWith(fixture, { commandId: "command_origin", name: NAME }),
+        );
+        expect(named).toMatchObject({ delivery: "duplicate", origin: ORIGIN });
+        expect(unnamed.code).toBe("storage_conflict");
+      }),
+  );
+
+  it.effect(
+    "keeps the scope a Session's card gave, though the set settled the card",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* request(fixture, "command_ask");
+        const parameters = {
+          commandId: "command_card_set",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        const first = yield* setUnder(fixture, parameters);
+        const retried = yield* setUnder(fixture, parameters);
+        expect(first).toMatchObject({
+          delivery: "new",
+          projectId: "project_ports",
+          workspaceId: "workspace_ports",
+        });
+        expect(retried).toEqual({ ...first, delivery: "duplicate" });
+      }),
+  );
+
+  it.effect("replays before it checks the digest, and stores nothing new", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const preview = yield* previewOf(fixture);
+      const first = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      const replayed = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          inputDigest: `sha256:${"0".repeat(64)}`,
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      // The SDK checks that a result echoes the digest its request carried.
+      expect(replayed).toMatchObject({
+        delivery: "duplicate",
+        inputDigest: `sha256:${"0".repeat(64)}`,
+        receipt:
+          first.method === "secret.set.confirm" ? first.receipt : undefined,
+      });
+      expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(1);
+    }),
+  );
+
+  it.effect(
+    "refuses a command ID that set another name, holds another operation or names another origin",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* setUnder(fixture, {
+          commandId: "command_first",
+          name: NAME,
+          origin: ORIGIN,
+        });
+        yield* request(fixture, "command_card", "other_key");
+        const refused = yield* Effect.forEach(
+          [
+            { commandId: "command_first", name: "other_key" },
+            { commandId: "command_card", name: "other_key" },
+            {
+              commandId: "command_first",
+              name: NAME,
+              origin: "https://other.example.com",
+            },
+            {
+              commandId: "command_first",
+              header: "x-other",
+              name: NAME,
+              origin: ORIGIN,
+            },
+            {
+              commandId: "command_first",
+              name: NAME,
+              projectId: "project_ports",
+              workspaceId: "workspace_ports",
+            },
+          ],
+          (parameters) => failure(previewWith(fixture, parameters)),
+        );
+        expect(refused.map(({ code }) => code)).toEqual(
+          Array.from({ length: 5 }, () => "storage_conflict"),
+        );
+        expect(
+          yield* failure(
+            fixture.records.setOfCommand({
+              actorId: "actor_other",
+              commandId: "command_first",
+              name: NAME,
+            }),
+          ),
+        ).toMatchObject({ code: "storage_conflict" });
+        expect(
+          yield* failure(previewWith(fixture, { name: NAME })),
+        ).toMatchObject({ code: "secret_already_set" });
+        expect(yield* fixture.records.revision("other_key")).toBe("0");
+      }),
+  );
+});
 
 const openCards = (database: DatabaseSync): number =>
   Number(
