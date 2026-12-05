@@ -13,6 +13,12 @@
       "row": "DX-HOST-1"
     },
     {
+      "test": "scripts/release/publish-workflow.test.mjs > refuses a digest list that is not the one the build reported",
+      "host": "darwin",
+      "reason": "the digest list check exits 0 on macOS where the Linux runner refuses; the cause is not isolated yet",
+      "row": "DX-HOST-1"
+    },
+    {
       "test": "scripts/release/publish-workflow.test.mjs > refuses to replace a published asset whose bytes differ, and uploads nothing",
       "host": "darwin",
       "reason": "the release step's shell script exits 0 on macOS where the Linux runner refuses; the cause is not isolated yet",
@@ -28,12 +34,6 @@
       "test": "scripts/release/publish-workflow.test.mjs > refuses to replace a published web archive whose bytes differ",
       "host": "darwin",
       "reason": "the release step's shell script exits 0 on macOS where the Linux runner refuses; the cause is not isolated yet",
-      "row": "DX-HOST-1"
-    },
-    {
-      "test": "scripts/release/publish-workflow.test.mjs > refuses a digest list that is not the one the build reported",
-      "host": "darwin",
-      "reason": "the digest list check exits 0 on macOS where the Linux runner refuses; the cause is not isolated yet",
       "row": "DX-HOST-1"
     },
     {
@@ -55,15 +55,33 @@
       "row": "DX-HOST-1"
     },
     {
+      "test": "services/node/src/harness/claude/session.test.ts > Claude Code Session on a gateway Connection > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the environment)",
+      "host": "darwin",
+      "reason": "the Claude child environment gains SHLVL on macOS: a variable outside its allow list reaches the child",
+      "row": "DX-HOST-1"
+    },
+    {
       "test": "services/node/src/harness/claude/session.test.ts > Claude Code Session on a gateway Connection > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the store)",
       "host": "darwin",
       "reason": "the Claude child environment gains SHLVL on macOS: a variable outside its allow list reaches the child",
       "row": "DX-HOST-1"
     },
     {
-      "test": "services/node/src/harness/claude/session.test.ts > Claude Code Session on a gateway Connection > sends each turn to the gateway with its bearer token and keeps the key out of argv and files (key from the environment)",
+      "test": "services/node/src/remote/update/web.test.ts > web step > fails before it runs the swap when the group can write The swap program, and the Nodes still update",
       "host": "darwin",
-      "reason": "the Claude child environment gains SHLVL on macOS: a variable outside its allow list reaches the child",
+      "reason": "the refusal shortens a long path, and macOS's temporary folder under /var/folders is long enough to cut the chmod hint the test expects; it passes with TMPDIR=/tmp",
+      "row": "DX-HOST-1"
+    },
+    {
+      "test": "services/node/src/remote/update/web.test.ts > web step > fails before it runs the swap when the group can write The updater config, and the Nodes still update",
+      "host": "darwin",
+      "reason": "the refusal shortens a long path, and macOS's temporary folder under /var/folders is long enough to cut the chmod hint the test expects; it passes with TMPDIR=/tmp",
+      "row": "DX-HOST-1"
+    },
+    {
+      "test": "services/node/src/remote/update/web.test.ts > web step > fails before it runs the swap when the group can write The web releases folder, and the Nodes still update",
+      "host": "darwin",
+      "reason": "the refusal shortens a long path, and macOS's temporary folder under /var/folders is long enough to cut the chmod hint the test expects; it passes with TMPDIR=/tmp",
       "row": "DX-HOST-1"
     }
   ]
