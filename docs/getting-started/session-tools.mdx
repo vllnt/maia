@@ -29,24 +29,35 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `goals`    | The six `goal_*` tools, for a child's goal                                                                                      |
 | `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                     |
 | `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                            |
+| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                |
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
+
+## Changes a person confirms
+
+A Session never forks or switches a Session itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
+
+What a proposal binds, and what it does not:
+
+- The inputs and the fork's turn are fixed when the Session proposes. The Session's revision, its latest checkpoint and the switch's account are read again when you approve, so you confirm the Session as it stands then.
+- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too.
+- A proposal stays in your inbox after the proposing Session stops, until it expires (24 hours) or you decline it.
 
 ## From facts to the list
 
 Each group is **shown** (in the list from the start), **offered** (loaded on request) or **withheld** (not for this Session now).
 
-| Fact the Node owns                                                        | Effect                                                                              |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Every Session                                                             | `core` is shown. `board`, `mailbox`, `pulls`, `runtime` and `secrets` are offered.  |
-| The Session belongs to a Project                                          | `project` and `routines` are offered. With no Project both are withheld.            |
-| It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                                 |
-| Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                                 |
-| At least one of its children has not ended                                | `children` is shown; `goals` and `queue` are offered.                               |
-| It created children and all of them ended                                 | `children`, `goals` and `queue` are offered.                                        |
-| It never created a child                                                  | `children`, `goals` and `queue` are withheld.                                       |
-| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children`, `goals` or `queue`. |
-| Its executor lists tools once                                             | Every offered group is loaded at start. See below.                                  |
+| Fact the Node owns                                                        | Effect                                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Every Session                                                             | `core` is shown. `board`, `fork`, `mailbox`, `pulls`, `runtime` and `secrets` are offered. |
+| The Session belongs to a Project                                          | `project` and `routines` are offered. With no Project both are withheld.                   |
+| It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                                        |
+| Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                                        |
+| At least one of its children has not ended                                | `children` is shown; `goals` and `queue` are offered.                                      |
+| It created children and all of them ended                                 | `children`, `goals` and `queue` are offered.                                               |
+| It never created a child                                                  | `children`, `goals` and `queue` are withheld.                                              |
+| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children`, `goals` or `queue`.        |
+| Its executor lists tools once                                             | Every offered group is loaded at start. See below.                                         |
 
 A Session at either depth limit never sees child-creation tools, loaded or not: `session_tools_show` answers that `spawn` is unavailable. Two limits apply, and the lower one wins: the Project's depth guard (4 levels by default) and the Node's spawn depth cap (3 generations below a person's Session by default). Under the defaults a person's Session and the two generations below it see `spawn` when they are orchestrators; the third generation does not.
 

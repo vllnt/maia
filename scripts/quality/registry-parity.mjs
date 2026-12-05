@@ -301,6 +301,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mobile: string | false;
  *   nodeHandler: string;
  *   paired: boolean;
+ *   personConfirms: boolean;
  *   releaseQualified: boolean;
  *   revisionGuard: boolean;
  *   risk: string;
@@ -804,9 +805,12 @@ const parseFeatureFlag = (source, name) => {
   return value === undefined ? undefined : value === "true";
 };
 
+const AGENT_ACCESS = /\bagent:\s*\{\s*access:\s*"([a-z-]+)"/u;
+
 /**
+ * TypeScript requires the agent exposure; a fixture without one reads as unsupported.
  * @param {string} source
- * @returns {false | Pick<FeatureOperation, "agentAccess" | "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "sessionTool" | "voice">}
+ * @returns {false | Pick<FeatureOperation, "agentAccess" | "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "personConfirms" | "sessionTool" | "voice">}
  */
 const parseFeatureProjections = (source) => {
   const cli = parseFeatureFlag(source, "cli");
@@ -825,16 +829,14 @@ const parseFeatureProjections = (source) => {
   )
     return false;
   return {
-    // TypeScript requires the agent exposure; a fixture without one reads as unsupported.
-    agentAccess:
-      /\bagent:\s*\{\s*access:\s*"([a-z-]+)"/u.exec(source)?.[1] ??
-      "unsupported",
+    agentAccess: AGENT_ACCESS.exec(source)?.[1] ?? "unsupported",
     cli,
     coordinator,
     desktop,
     loopbackOnly: parseFeatureFlag(source, "loopbackOnly") === true,
     mobile,
     paired,
+    personConfirms: /\bconfirmedBy:\s*"person"/u.test(source),
     sessionTool: /\bsession:\s*\{/u.test(source),
     voice,
   };

@@ -179,7 +179,7 @@ void test("session create --base makes a coding Session in its own worktree", as
   ]);
   assert.equal(
     created.output,
-    "session:   session_coder\naccount:   connection_codex\naccess:    write (own worktree)\nworkspace: workspace_coder\nbranch:    maia/workspace_coder\nnext: maia session start session_coder --expected-revision 1 --wait\n",
+    "session:   session_coder\naccount:   connection_codex\naccess:    write (own worktree)\nworkspace: workspace_coder\nbranch:    maia/workspace_coder\nnext: maia session start session_coder --expected-revision 1\n",
   );
 });
 

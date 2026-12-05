@@ -119,7 +119,7 @@ A Session that stopped or failed continues on its own thread when you resume it:
 maia session resume <session-id> --expected-revision <revision>
 ```
 
-The command returns once the Session runs again, or stops, within 2 minutes; `--timeout` changes that, from 1 second to 1 hour. It exits 0 when the Session runs, 70 when it stopped or failed, or when the Node stopped retrying its launch, and 74 when it still recovers at the deadline. After the Node stops retrying, the result carries its reason under `recovery`. A resume the Node refuses exits with the refusal's code, which can also be 70, and prints `ok: false` under `--json`. `--no-wait` returns as soon as the Node accepts the resume, while the Session still recovers.
+The command returns once the Session runs again, or stops, within 2 minutes; `--timeout` changes that, from 1 second to 1 hour. It exits 0 when the Session runs, 70 when it stopped or failed, or when the Node stopped retrying its launch, and 74 when it still recovers at the deadline. After the Node stops retrying, the result carries its reason under `recovery`. A resume the Node refuses exits with the refusal's code, which can also be 70, and prints `ok: false` under `--json`. `--no-wait` returns as soon as the Node accepts the resume, while the Session still recovers. `maia session start <session-id>` waits for a new Session the same way, and its exit 74 means the Session still starts at the deadline; its `--wait`, which used to turn the wait on, changes nothing.
 
 To check that a Session really starts and answers, run the smoke on a Project and an executor:
 

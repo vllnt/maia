@@ -1235,6 +1235,7 @@ describe("the tools the Node shows a Session", () => {
         expect(start.tools).toEqual(CORE);
         expect(groups(start)).toEqual([
           "board",
+          "fork",
           "mailbox",
           "project",
           "pulls",

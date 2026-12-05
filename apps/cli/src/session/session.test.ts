@@ -634,7 +634,9 @@ void test("an answer the SDK's bridge built is never printed as the Node's words
   );
 });
 
-const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
+const lifecycleResult = <
+  TMethod extends "session.resume" | "session.start" | "session.stop",
+>(
   method: TMethod,
 ) => ({
   delivery: "new" as const,
@@ -658,10 +660,13 @@ const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
     projectId: "project_a",
     revision: "8",
     schemaVersion: 4 as const,
-    state:
-      method === "session.stop"
-        ? ("stopped" as const)
-        : ("recovering" as const),
+    state: (
+      {
+        "session.resume": "recovering",
+        "session.start": "starting",
+        "session.stop": "stopped",
+      } as const
+    )[method],
     updatedAt: "2026-09-30T08:00:00.000Z",
     workspaceId: "workspace_a",
     workspaceRevision: "1",
@@ -723,6 +728,14 @@ const runLifecycle = async (
               ok: false as const,
             }
           : { ok: true as const, value: lifecycleResult("session.resume") };
+      }),
+    startSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["start", input]);
+        return {
+          ok: true as const,
+          value: lifecycleResult("session.start"),
+        };
       }),
     stopSession: (input) =>
       Effect.sync(() => {
@@ -900,5 +913,94 @@ void test("session stop and resume require a Session and its revision", async ()
       [64, 0],
       [64, 0],
     ],
+  );
+});
+
+void test("session start waits for the Session to run as resume does; --wait changes nothing and --no-wait returns at once", async () => {
+  const start = ["--json", "session", "start", "session_a"];
+  const at = [...start, "--expected-revision", "8"];
+  const [waited, flagged, returned] = await Promise.all([
+    runLifecycle(at),
+    runLifecycle([...at, "--wait"]),
+    runLifecycle([...at, "--no-wait"]),
+  ]);
+  const sent = ["start", { expectedRevision: "8", sessionId: "session_a" }];
+  const wait = [
+    "wait",
+    { deadlineMilliseconds: 120_000, sessionId: "session_a" },
+  ];
+  assert.deepEqual(
+    [waited.calls, flagged.calls, returned.calls],
+    [[sent, wait], [sent, wait], [sent]],
+  );
+  assert.deepEqual(
+    [waited, returned].map(({ code, output }) => {
+      const printed = JSON.parse(output) as {
+        readonly result: { readonly result: { readonly state: string } };
+      };
+      return [code, printed.result.result.state];
+    }),
+    [
+      [0, "running"],
+      [0, "starting"],
+    ],
+  );
+  const [failed, starting] = await Promise.all([
+    runLifecycle(at, "failed"),
+    runLifecycle(at, "recovering"),
+  ]);
+  assert.deepEqual([failed.code, starting.code], [70, 74]);
+});
+
+void test("session start takes --timeout without --wait, and names how to wait for a Session it left starting", async () => {
+  const at = ["session", "start", "session_a", "--expected-revision", "8"];
+  const [timed, returned, resumeWait] = await Promise.all([
+    runLifecycle([...at, "--timeout", "5s"]),
+    runLifecycle([...at, "--no-wait"]),
+    runLifecycle([
+      "session",
+      "resume",
+      "session_a",
+      "--expected-revision",
+      "8",
+      "--wait",
+    ]),
+  ]);
+  assert.deepEqual(timed.calls[1], [
+    "wait",
+    { deadlineMilliseconds: 5000, sessionId: "session_a" },
+  ]);
+  assert.equal(
+    returned.output,
+    "session:  session_a\nstate:    starting\nrevision: 8\nnext: maia session wait session_a --until running returns once it runs\n",
+  );
+  assert.deepEqual([resumeWait.code, resumeWait.calls], [64, []]);
+});
+
+void test("session start refuses --no-wait with --wait or --timeout before it sends anything", async () => {
+  const runs = await Promise.all(
+    [["--wait"], ["--timeout", "5s"]].map((extra) =>
+      runLifecycle([
+        "session",
+        "start",
+        "session_a",
+        "--expected-revision",
+        "8",
+        "--no-wait",
+        ...extra,
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    runs.map(({ calls, code }) => [code, calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+  assert.match(runs[0]?.output ?? "", /'--wait' conflicts with '--no-wait'/u);
+  assert.match(
+    runs[1]?.output ?? "",
+    /'--timeout' conflicts with '--no-wait'/u,
   );
 });
