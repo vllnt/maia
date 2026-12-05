@@ -416,7 +416,7 @@ process.stdin.on("data", (chunk) => {
     const message = JSON.parse(line);
     if (message.method === "initialize") send({ id: message.id, result: responses[0].result });
     else if (message.method === "account/read") send({ id: message.id, result: { account: { type: "apiKey" }, requiresOpenaiAuth: false } });
-    else if (message.method === "mcpServerStatus/list") send({ id: message.id, result: { data: [], nextCursor: null } });
+    else if (message.method === "config/read") send({ id: message.id, result: { config: {}, origins: {} } });
     else if (message.method === "thread/start") send({ id: message.id, result: responses[1].result });
     else if (message.method === "turn/start") {
       send({ id: message.id, result: responses[2].result });
