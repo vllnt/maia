@@ -8,11 +8,11 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
 import {
+  developmentDirectories,
+  developmentNodeState,
   forgetProfile,
   isInside,
-  nodeState,
   orphanProfiles,
-  profileDirectories,
 } from "./isolation.mjs";
 import { busyLabNode } from "./lab/record.mjs";
 import { isWebRunning } from "./web.mjs";
@@ -380,7 +380,7 @@ const landing = ({ base, baseTip, branch, pullRequests, root }) => {
 };
 
 /** The runtime directory of a dev worktree's profile. @param {string} profile */
-const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
+const runtimeOf = (profile) => developmentDirectories(profile).runtime;
 
 /**
  * Why a worktree stays while something of it runs: its dev Node, which a dev
@@ -390,7 +390,9 @@ const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
  */
 const runningReason = ({ locate = runtimeOf, path, profile, webRunning }) => {
   const node =
-    profile === undefined ? "stopped" : nodeState(locate(profile)).state;
+    profile === undefined
+      ? "stopped"
+      : developmentNodeState(profile, locate(profile)).state;
   if (node !== "stopped") return `dev Node ${node}`;
   if (webRunning(path)) return "dev web app running";
   const lab = busyLabNode(path);
@@ -731,11 +733,11 @@ export const stripLanded = (root, strips, options = {}) =>
 export const removeOrphans = (
   root,
   profiles,
-  locate = (profile) => profileDirectories(profile, process.env),
+  locate = developmentDirectories,
 ) => {
   profiles.forEach((profile) => {
     const directories = locate(profile);
-    const node = nodeState(directories.runtime).state;
+    const node = developmentNodeState(profile, directories.runtime).state;
     if (node !== "stopped") {
       console.info(`  kept the dev Node data of ${profile}: dev Node ${node}`);
       return;
