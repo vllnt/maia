@@ -61,10 +61,40 @@ const OTHER = "sk-integration-other-9876543210";
 
 type TemporaryKeychain = { readonly path: string; readonly root: string };
 
+/** The paths in the user's keychain search list. */
+const userSearchList = async (): Promise<readonly string[]> => {
+  const { stdout } = await execFilePromise(SECURITY, [
+    "list-keychains",
+    "-d",
+    "user",
+  ]);
+  return stdout
+    .split("\n")
+    .map((line) => line.trim().replace(/^"(.*)"$/u, "$1"))
+    .filter((line) => line !== "");
+};
+
+/**
+ * Creates a keychain file and restores the user's search list unchanged.
+ * `create-keychain` adds the new keychain to that list; the store names its
+ * keychain by path, so the list never needs a test keychain.
+ */
+const createKeychainFile = async (path: string): Promise<void> => {
+  const searchList = await userSearchList();
+  await execFilePromise(SECURITY, ["create-keychain", "-p", PASSWORD, path]);
+  await execFilePromise(SECURITY, [
+    "list-keychains",
+    "-d",
+    "user",
+    "-s",
+    ...searchList,
+  ]);
+};
+
 const createKeychain = async (): Promise<TemporaryKeychain> => {
   const root = await mkdtemp(join(fixture.root, "keychain dir "));
   const path = join(root, "maia test.keychain-db");
-  await execFilePromise(SECURITY, ["create-keychain", "-p", PASSWORD, path]);
+  await createKeychainFile(path);
   await execFilePromise(SECURITY, ["set-keychain-settings", path]);
   await execFilePromise(SECURITY, ["unlock-keychain", "-p", PASSWORD, path]);
   return { path, root };
@@ -213,6 +243,8 @@ const noteProcess = (
  * that an unattended runner cannot answer, so the call lasts until the
  * runner's deadline. A background session, such as ssh or an agent without a
  * display, fails the call at once as locked. Each session gets its own test.
+ * The held-prompt test runs on the CI macOS job alone: it must never put an
+ * unlock prompt on a person's screen on their own Mac.
  */
 const guiSession =
   supportsDarwinHost &&
@@ -394,7 +426,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
     },
   );
 
-  it.runIf(guiSession)(
+  it.runIf(guiSession && process.env.GITHUB_ACTIONS === "true")(
     "ends a call held at an unlock prompt as a failure at the deadline, and exposes nothing",
     async () => {
       const failures = await scoped((manager, keychain) =>
@@ -674,12 +706,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
           const kept = Redacted.value(yield* restarted.get(A));
           yield* Effect.promise(async () => {
             await execFilePromise(SECURITY, ["delete-keychain", keychain.path]);
-            await execFilePromise(SECURITY, [
-              "create-keychain",
-              "-p",
-              PASSWORD,
-              keychain.path,
-            ]);
+            await createKeychainFile(keychain.path);
             await execFilePromise(SECURITY, [
               "unlock-keychain",
               "-p",
