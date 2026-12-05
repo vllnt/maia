@@ -18,4 +18,5 @@ export {
   SOURCE_KINDS,
   type SourceEvent,
 } from "./hook/index.js";
+export { appendNodeStarted, appendNodeStopping } from "./lifecycle.js";
 export { makePinnedFetch, signBody, verifyBody } from "./transport/index.js";

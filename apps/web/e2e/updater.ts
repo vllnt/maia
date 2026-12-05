@@ -1,6 +1,6 @@
 /**
  * TEST INFRASTRUCTURE. The Node reads the updater's records from files in
- * its machine's state home (`$HOME/.local/state/maia`): the pause flag,
+ * its profile's updater folder (`$HOME/.local/state/maia/profiles/<profile>`): the pause flag,
  * `update-state.json` and the policy word in `update-policy`. The test Node's
  * HOME is its temporary root, so a spec lays those files down and the Node
  * answers `node.update.*` from them, with no fake in the page's request path.
@@ -22,7 +22,8 @@ export const UPDATER_NODE = {
 /** When the seeded updater last checked its channel. */
 export const CHECKED_AT = "2026-11-25T06:00:00.000Z";
 
-const stateDirectory = (root: string) => join(root, ".local", "state", "maia");
+const stateDirectory = (root: string) =>
+  join(root, ".local", "state", "maia", "profiles", "web-e2e");
 
 /** The flag file whose existence pauses updates; its text is the reason. */
 export const pauseFileOf = (root: string) =>
