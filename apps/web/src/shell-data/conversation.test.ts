@@ -1,6 +1,10 @@
+import { createElement } from "react";
+
 import { EXECUTOR_IDS, type SessionHistoryMessage } from "@maiaos/sdk";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { Transcript } from "../preview-shell/conversation";
 import { entryOf } from "../testing/session-fixtures";
 
 import { conversationOf, turnOf } from "./conversation";
@@ -39,6 +43,43 @@ describe("conversationOf", () => {
       { id: "msg-0", kind: "receipt", text: "Context compacted" },
       { id: "msg-1", kind: "person", text: "/compact" },
     ]);
+  });
+
+  it("shows the handoff of a fork of a switched Session once, as a line, and the person's message alone in their bubble", () => {
+    const page: readonly SessionHistoryMessage[] = [
+      {
+        ...message(0, "user", "ask five"),
+        handoffFrom: "session_switched",
+        turnId: "turn_five",
+      },
+      message(1, "assistant", "Heard: ask five"),
+    ];
+    const titles = new Map([["session_switched", "Parser fix"]]);
+
+    const shown = conversationOf(page, [], (id) => titles.get(id));
+    expect(shown).toEqual([
+      {
+        id: "handoff-0",
+        kind: "receipt",
+        text: "Context handed off from “Parser fix”",
+      },
+      { id: "msg-0", kind: "person", text: "ask five", turnId: "turn_five" },
+      { id: "msg-1", kind: "assistant", text: "Heard: ask five" },
+    ]);
+    expect(conversationOf(page)[0]).toMatchObject({
+      text: "Context handed off from Session session_switched",
+    });
+
+    const markup = renderToStaticMarkup(
+      createElement(Transcript, { messages: shown, turn: { kind: "idle" } }),
+    );
+    const articles = markup.match(/<article[\s\S]*?<\/article>/gu) ?? [];
+    expect(markup.split("Context handed off").length - 1).toBe(1);
+    expect(articles).toHaveLength(2);
+    articles.forEach((article) => {
+      expect(article).not.toContain("Context handed off");
+    });
+    expect(articles[0]).toContain("ask five");
   });
 
   it("says when the Node cut a message short", () => {

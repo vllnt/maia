@@ -96,6 +96,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
   ],
   ["secret.set", '{"actorId":"person_1","name":"deploy_key"}'],
   [
+    "secret.used",
+    '{"method":"GET","name":"deploy_key","origin":"https://api.example.com","outcome":"responded","sessionId":"session_1","status":200}',
+  ],
+  [
     "session.attached",
     '{"holder":"external","nativeId":"native_1","reason":"attach","runtime":"claude-code","sessionId":"session_1"}',
   ],

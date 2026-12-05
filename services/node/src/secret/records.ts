@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   type SecretRequestParameters,
   type SecretRequestResult,
@@ -8,7 +9,7 @@ import {
   type SecretSetConfirmResult,
   secretSetConfirmResultSchema,
 } from "@maiaos/protocol";
-import { Effect, type Semaphore } from "effect";
+import { Crypto, Effect, type Semaphore } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
@@ -24,9 +25,24 @@ import {
 import {
   commitSecretRequest,
   commitSecretSet,
+  commitSecretUse,
   findSecretSet,
+  findSecretUse,
+  readRequestScopes,
+  readSecretBinding,
   readSecretRevision,
+  readSecretUser,
+  readUnfinishedSecretUses,
+  readWorkspaceProject,
+  type SecretBinding,
   type SecretRequestCommit,
+  type SecretScope,
+  type SecretUseCommand,
+  type SecretUser,
+  type SecretUseRecord,
+  type SecretUseStart,
+  startSecretUse,
+  storedBinding,
 } from "./store.js";
 
 /** The Session that asks, as its receipt names it. */
@@ -41,23 +57,55 @@ export type SecretAsker = {
  * the value goes to the secret store and nowhere else.
  */
 export type SecretRecords = {
+  /** Where a set secret may go; undefined while the name holds no value. */
+  readonly binding: (
+    name: string,
+  ) => Effect.Effect<SecretBinding | undefined, NodeRuntimeError>;
   /** The receipt of an earlier confirmation with this command ID, if any. */
   readonly findSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult | undefined, NodeRuntimeError>;
+  /** The receipt of an earlier use with this command ID and reference, if any. */
+  readonly findUse: (
+    command: SecretUseCommand,
+  ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
   /** Records a set once the secret store holds the value. */
   readonly recordSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult, NodeRuntimeError>;
+  /** Records one request the Node sent with a secret, and clears its intent. */
+  readonly recordUse: (
+    command: SecretUseCommand,
+    record: SecretUseRecord,
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
   /** Posts one card for a name a Session asks for. */
   readonly request: (
     asker: SecretAsker,
     parameters: SecretRequestParameters,
   ) => Effect.Effect<SecretRequestResult, NodeRuntimeError>;
+  /** The scopes of the Sessions whose open cards ask for the name. */
+  readonly requestScopes: (
+    name: string,
+  ) => Effect.Effect<readonly SecretScope[], NodeRuntimeError>;
   /** `0` while the name holds no value, `1` once it does. */
   readonly revision: (name: string) => Effect.Effect<string, NodeRuntimeError>;
+  /** Records each request a stopped Node left without an end as `unknown`, and counts them. */
+  readonly settleUnfinishedUses: () => Effect.Effect<number, NodeRuntimeError>;
+  /** Writes the intent of one request before it leaves. */
+  readonly startUse: (
+    command: SecretUseCommand,
+    start: SecretUseStart,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** A Session's scope and host authority; undefined for an unknown Session. */
+  readonly user: (
+    sessionId: string,
+  ) => Effect.Effect<SecretUser | undefined, NodeRuntimeError>;
+  /** The Project of a Workspace; undefined for an unknown Workspace. */
+  readonly workspaceProject: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
 
 export type SecretRecordsInput = {
@@ -73,6 +121,7 @@ const confirmResult = (
   persisted: PersistedCommandResult,
 ): SecretSetConfirmResult =>
   secretSetConfirmResultSchema.parse({
+    ...storedBinding(parameters),
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     inputDigest: parameters.inputDigest,
@@ -96,7 +145,11 @@ const requestResultOf = (
 
 const secretReads = (
   database: DatabaseSync,
-): Pick<SecretRecords, "findSet" | "revision"> => ({
+): Omit<
+  SecretRecords,
+  "recordSet" | "recordUse" | "request" | "settleUnfinishedUses" | "startUse"
+> => ({
+  binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(
       Effect.flatMap((persisted) =>
@@ -108,7 +161,13 @@ const secretReads = (
             }),
       ),
     ),
+  findUse: (command) => wrapStoreRead(() => findSecretUse(database, command)),
+  requestScopes: (name) =>
+    wrapStoreRead(() => readRequestScopes(database, name)),
   revision: (name) => wrapStoreRead(() => readSecretRevision(database, name)),
+  user: (sessionId) => wrapStoreRead(() => readSecretUser(database, sessionId)),
+  workspaceProject: (workspaceId) =>
+    wrapStoreRead(() => readWorkspaceProject(database, workspaceId)),
 });
 
 const secretWrites = ({
@@ -139,10 +198,67 @@ const secretWrites = ({
     ),
 });
 
+/** A command ID no Session can guess, for a use whose own ID another operation took. */
+const fallbackCommandId = Effect.gen(function* () {
+  const crypto = yield* Crypto.Crypto;
+  return `secret.used:${yield* Effect.orDie(crypto.randomUUIDv4)}`;
+}).pipe(Effect.provide(NodeCrypto.layer));
+
+const recordUseOf =
+  ({ database, semaphore }: SecretRecordsInput): SecretRecords["recordUse"] =>
+  (command, record) =>
+    Effect.flatMap(fallbackCommandId, (fallback) =>
+      wrapStoreWrite(semaphore, Effect.void, (now) =>
+        commitSecretUse(database, {
+          command,
+          fallbackCommandId: fallback,
+          now,
+          record,
+        }),
+      ),
+    );
+
+/** Records each use alone: one that fails waits for the next start and stops no other. */
+const settleEach = (
+  database: DatabaseSync,
+  recordUse: SecretRecords["recordUse"],
+) =>
+  wrapStoreRead(() => readUnfinishedSecretUses(database)).pipe(
+    Effect.flatMap((uses) =>
+      Effect.forEach(uses, ({ command, record }) =>
+        recordUse(command, record).pipe(
+          Effect.as(1),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logWarning("maia.secret.use_settle_failed", error.code),
+              0,
+            ),
+          ),
+        ),
+      ),
+    ),
+    Effect.map((settled) => settled.reduce((sum, one) => sum + one, 0)),
+  );
+
+const useWrites = (
+  input: SecretRecordsInput,
+): Pick<SecretRecords, "recordUse" | "settleUnfinishedUses" | "startUse"> => {
+  const recordUse = recordUseOf(input);
+  return {
+    recordUse,
+    settleUnfinishedUses: () => settleEach(input.database, recordUse),
+    startUse: (command, start) =>
+      wrapStoreWrite(input.semaphore, Effect.void, (now) => {
+        startSecretUse(input.database, { command, now, start });
+      }),
+  };
+};
+
 /** The secret journal over the Node database; writes serialize on the Node semaphore. */
 export const makeSecretRecords = (
   input: SecretRecordsInput,
 ): SecretRecords => ({
   ...secretReads(input.database),
   ...secretWrites(input),
+  ...useWrites(input),
 });

@@ -2,7 +2,11 @@ import console from "node:console";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { trailerValues } from "../lib/commit-message.mjs";
+import {
+  descriptionTrailerValues,
+  trailerValues,
+} from "../lib/commit-message.mjs";
+import { acceptingDescription } from "../lib/github-api.mjs";
 
 import { runGit } from "./change-scope.mjs";
 
@@ -12,7 +16,9 @@ import { runGit } from "./change-scope.mjs";
  * since their merge base with the base, without tests, fixtures,
  * documentation or generated files, and fails when the net growth passes
  * `failLines` unless a commit message has a `Growth-Accepted: <reason>`
- * trailer, in its last paragraph or wherever a squash merge put it.
+ * trailer, in its last paragraph or wherever a squash merge put it, or a pull
+ * request's description has one in its last paragraph, which the merge
+ * queue's squash message keeps.
  * Uncommitted work does not count: the line that accepts growth lives in a commit, and a push sends
  * commits. The 700 commits before October 2026 added 3.6 source lines for
  * each one they deleted; nine in ten stayed under +272 net lines.
@@ -89,10 +95,11 @@ const gitOutput = (root, arguments_) => {
 
 /**
  * The growth of the commits since their merge base with `base`, and the
- * reasons they give for accepting it.
- * @param {string} root @param {string} base @returns {Growth}
+ * reasons they and the last paragraph of `description` give for accepting it.
+ * @param {string} root @param {string} base @param {string} [description]
+ * @returns {Growth}
  */
-export const changeGrowth = (root, base) => {
+export const changeGrowth = (root, base, description = "") => {
   const mergeBase = gitOutput(root, ["merge-base", base, "HEAD"]).trim();
   const tracked = parseNumstat(
     gitOutput(root, [
@@ -104,11 +111,14 @@ export const changeGrowth = (root, base) => {
       "HEAD",
     ]),
   );
-  const accepted = trailerValues(
-    gitOutput(root, ["log", "-z", "--format=%B", `${mergeBase}..HEAD`]),
-    acceptedTrailer,
-  );
-  return measureGrowth(tracked, accepted);
+  const accepted = new Set([
+    ...trailerValues(
+      gitOutput(root, ["log", "-z", "--format=%B", `${mergeBase}..HEAD`]),
+      acceptedTrailer,
+    ),
+    ...descriptionTrailerValues(description, acceptedTrailer),
+  ]);
+  return measureGrowth(tracked, [...accepted]);
 };
 
 /** @param {Growth} growth */
@@ -121,7 +131,7 @@ export const describeGrowth = (growth) => {
   }
   return verdict === "warn"
     ? `${summary}\nConsider deleting or reusing code, or splitting the change.`
-    : `${summary}\nSplit the change, delete or reuse code, or accept it with a "${acceptedTrailer}: <reason>" commit trailer.`;
+    : `${summary}\nSplit the change, delete or reuse code, or accept it with a "${acceptedTrailer}: <reason>" commit trailer or line in the last paragraph of the pull request description.`;
 };
 
 const landedFormat = "--format=%h %s%n%B";
@@ -207,10 +217,13 @@ const parseArguments = (arguments_) => {
   );
 };
 
-/** @param {string} root @param {string} base @param {boolean} eachCommit */
-const checkGrowth = (root, base, eachCommit) => {
+/**
+ * @param {string} root
+ * @param {Readonly<{ base: string; description: string; eachCommit: boolean }>} options
+ */
+const checkGrowth = (root, { base, description, eachCommit }) => {
   if (eachCommit) return describeLanded(landedGrowth(root, base));
-  const growth = changeGrowth(root, base);
+  const growth = changeGrowth(root, base, description);
   return {
     fails: growthVerdict(growth) === "fail",
     text: describeGrowth(growth),
@@ -219,8 +232,14 @@ const checkGrowth = (root, base, eachCommit) => {
 
 if (isDirectRun(import.meta.url)) {
   try {
-    const { base, eachCommit } = parseArguments(process.argv.slice(2));
-    const { fails, text } = checkGrowth(repositoryRoot, base, eachCommit);
+    const options = parseArguments(process.argv.slice(2));
+    const description = options.eachCommit
+      ? ""
+      : await acceptingDescription(process.env);
+    const { fails, text } = checkGrowth(repositoryRoot, {
+      ...options,
+      description,
+    });
     (fails ? console.error : console.info)(text);
     process.exitCode = fails ? 1 : 0;
   } catch (error) {

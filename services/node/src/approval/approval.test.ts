@@ -817,6 +817,19 @@ describe("a request kept across a Node restart", () => {
   );
 });
 
+/** A person's answer to the kept question. */
+const answerKept = (
+  restarted: ReturnType<typeof makeApprovalService>,
+  kept: Approval,
+) =>
+  restarted.respond(OPERATOR, {
+    answer: "SQLite",
+    approvalId: kept.approvalId,
+    commandId: "command_answer_kept",
+    decision: "answer",
+    requestDigest: kept.requestDigest,
+  });
+
 /** Records each kept request the hook resumes, as the Node's resume would. */
 const recording = () => {
   const resumed: string[] = [];
@@ -864,6 +877,28 @@ describe("a decision on a kept request whose turn waits for a person", () => {
       });
 
       expect(resumed).toEqual([kept.approvalId]);
+    }),
+  );
+
+  it.effect("resumes before the answer is held for a kept-answer turn", () =>
+    Effect.gen(function* () {
+      const heldAtResume: number[] = [];
+      const service: { current?: ReturnType<typeof makeApprovalService> } = {};
+      const { kept, restarted } = yield* keptAcrossStop(question, () =>
+        Effect.suspend(
+          () => service.current?.heldAnswers ?? Effect.succeed([]),
+        ).pipe(
+          Effect.map((held) => {
+            heldAtResume.push(held.length);
+          }),
+        ),
+      );
+      service.current = restarted;
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* answerKept(restarted, kept);
+
+      expect(heldAtResume).toEqual([0]);
+      expect(yield* restarted.heldAnswers).toHaveLength(1);
     }),
   );
 
@@ -923,6 +958,80 @@ describe("a decision on a kept request whose turn waits for a person", () => {
       });
 
       expect(answer.approval.status).toBe("approved");
+    }),
+  );
+});
+
+describe("an answer to a kept question no ask claimed", () => {
+  it.effect(
+    "is held, past the question's expiry, until the Node hands it over",
+    () =>
+      Effect.gen(function* () {
+        const { kept, restarted } = yield* keptAcrossStop(question);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* Effect.forkChild(restarted.expireKept);
+        yield* Effect.yieldNow;
+        expect(yield* restarted.heldAnswers).toEqual([]);
+
+        yield* answerKept(restarted, kept);
+        const [held] = yield* restarted.heldAnswers;
+        expect(held).toMatchObject({
+          approvalId: kept.approvalId,
+          resolution: { answer: "SQLite" },
+          status: "answered",
+        });
+        yield* TestClock.adjust("11 minutes");
+        expect(yield* restarted.heldAnswers).toHaveLength(1);
+        expect((yield* restarted.show(kept.approvalId)).approval.status).toBe(
+          "answered",
+        );
+
+        yield* restarted.releaseHeld(kept.approvalId);
+        expect(yield* restarted.heldAnswers).toEqual([]);
+      }),
+  );
+
+  it.effect("is taken by an exact ask, and then no longer held", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop(question);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* answerKept(restarted, kept);
+
+      expect(yield* restarted.ask({ ...question, turnId: "turn_02" })).toEqual({
+        answer: "SQLite",
+        decision: "answer",
+      });
+      expect(yield* restarted.heldAnswers).toEqual([]);
+    }),
+  );
+
+  it.effect("is no longer claimed by an ask once the Node handed it over", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop(question);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* answerKept(restarted, kept);
+      yield* restarted.releaseHeld(kept.approvalId);
+
+      const again = yield* Effect.forkChild(
+        restarted.ask({ ...question, turnId: "turn_02" }),
+      );
+      const opened = yield* pendingOf(restarted);
+      expect(opened.approvalId).not.toBe(kept.approvalId);
+      yield* Fiber.interrupt(again);
+    }),
+  );
+
+  it.effect("holds no decision on a kept command approval", () =>
+    Effect.gen(function* () {
+      const { kept, restarted } = yield* keptAcrossStop();
+      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.respond(OPERATOR, {
+        approvalId: kept.approvalId,
+        commandId: "command_approve_kept",
+        decision: "approve",
+        requestDigest: kept.requestDigest,
+      });
+      expect(yield* restarted.heldAnswers).toEqual([]);
     }),
   );
 });

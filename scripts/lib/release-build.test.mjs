@@ -18,6 +18,7 @@ import {
   buildDefines,
   foldLibraryGates,
   releaseBuildFromEnvironment,
+  sourceCommitFromEnvironment,
 } from "./release-build.mjs";
 import { buildStandaloneExecutable } from "./standalone-executable.mjs";
 
@@ -150,4 +151,23 @@ void test("folds the gates of a library entry outside bin, and leaves other file
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("a build embeds the full commit the release pins, and none without a pin", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  assert.equal(
+    sourceCommitFromEnvironment({ ["MAIA_SOURCE_REVISION"]: commit }),
+    commit,
+  );
+  assert.equal(sourceCommitFromEnvironment({}), undefined);
+  assert.equal(
+    sourceCommitFromEnvironment({ ["MAIA_SOURCE_REVISION"]: "" }),
+    undefined,
+  );
+  ["0123456", "HEAD", `${commit}\n`].forEach((pin) => {
+    assert.throws(
+      () => sourceCommitFromEnvironment({ ["MAIA_SOURCE_REVISION"]: pin }),
+      /must be a full Git commit hash/u,
+    );
+  });
 });

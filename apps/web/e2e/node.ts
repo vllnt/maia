@@ -46,6 +46,11 @@ export type TestNode = {
   readonly environment: NodeJS.ProcessEnv;
   /** The Node's loopback origin, for example `http://127.0.0.1:41000`. */
   readonly origin: string;
+  /**
+   * Shuts the Node down and starts it again on the same root; it serves on
+   * the same port, so the front and every page reach it again.
+   */
+  readonly restart: () => Promise<void>;
   /** The fresh temporary root that holds the Node's whole state. */
   readonly root: string;
   /** Shuts the Node down with `node.shutdown` and removes the root. */
@@ -261,14 +266,45 @@ export const startNode = async (
     profile: PROFILE,
     runtimeRootOverride: root,
   });
+  const running = { child, client };
   return {
-    client,
+    get client() {
+      return running.client;
+    },
     environment,
     origin: descriptor.endpoint.origin,
+    ...lifecycleOf({ environment, remove, root, running }),
     root,
+  };
+};
+
+/** The Node process and the client a restart replaces. */
+type Running = { child: ChildProcess; client: LocalNodeClient };
+
+/** Restarts and stops the Node in `running`; each shutdown carries its own message id. */
+const lifecycleOf = (node: {
+  readonly environment: NodeJS.ProcessEnv;
+  readonly remove: () => void;
+  readonly root: string;
+  readonly running: Running;
+}): Pick<TestNode, "restart" | "stop"> => {
+  const { environment, remove, root, running } = node;
+  const shutdowns = { count: 0 };
+  const shutdown = async () => {
+    shutdowns.count += 1;
+    await running.client.shutdown({
+      messageId: `web_e2e_shutdown_${String(shutdowns.count)}`,
+    });
+    await waitForExit(running.child);
+  };
+  return {
+    restart: async () => {
+      await shutdown();
+      running.child = await launch(root, environment);
+      running.client = await nodeClientOf(root);
+    },
     stop: async () => {
-      await client.shutdown({ messageId: "web_e2e_shutdown" });
-      await waitForExit(child);
+      await shutdown();
       remove();
     },
   };

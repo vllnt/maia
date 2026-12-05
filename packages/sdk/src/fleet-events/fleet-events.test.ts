@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import {
   EVENT_KIND_REGISTRY,
@@ -454,4 +456,49 @@ void test("the fleet stream carries every public kind of its sources: a new one 
       exposure === "public" && FLEET_SOURCES.has(source),
   ).map(({ kind }) => kind);
   assert.deepEqual([...FLEET_EVENT_KINDS].sort(), publicKinds.sort());
+});
+
+const isCollector = (value: unknown): value is () => void =>
+  typeof value === "function";
+
+/** Heap in use after a full collection; the flag exposes `gc` to a new context. */
+const settledHeap = (): number => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  if (isCollector(collect)) collect();
+  return process.memoryUsage().heapUsed;
+};
+
+/** A relay that refuses every subscription. */
+const refusing: FleetNode["relay"] = () => Promise.reject(new Error("refused"));
+
+/** Before the fix each try nested one more stream and kept it: 1,000 tries kept about 1.3 MB. */
+void test("asking an unreachable Node again keeps no memory per try: a fleet view open all day holds the same heap", async () => {
+  const tries = (count: number) =>
+    Effect.forEach(
+      Array.from({ length: count }),
+      () => Effect.andThen(settle, TestClock.adjust("2 seconds")),
+      { discard: true },
+    );
+  const growth = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Stream.runDrain(
+          watchFleetEventsStream([{ node: "node-a", relay: refusing }], {
+            nextId: () => Effect.succeed("request_1"),
+          }),
+        ),
+      );
+      yield* tries(1000);
+      const before = settledHeap();
+      yield* tries(1000);
+      const after = settledHeap();
+      yield* Fiber.interrupt(fiber);
+      return after - before;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.ok(
+    growth < 1024 * 1024,
+    `1,000 tries kept ${String(Math.round(growth / 1024))} KiB`,
+  );
 });

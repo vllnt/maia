@@ -165,6 +165,7 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySql,
@@ -1629,6 +1630,12 @@ const migrations: readonly Migration[] = [
     name: "project-guard-browser-network",
     sql: migrationOneHundredThirtyFourSql,
     version: 134,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFiveSql),
+    name: "secret-use-intents",
+    sql: migrationOneHundredThirtyFiveSql,
+    version: 135,
   },
 ];
 

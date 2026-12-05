@@ -42,7 +42,7 @@ import {
   verifyReadyStatus,
   writeInstallProject,
 } from "./installed-lifecycle.mjs";
-import { RELEASE_PACKAGES } from "./npm-packages.mjs";
+import { RELEASE_PACKAGES, REQUIRED_PNPM_VERSION } from "./npm-packages.mjs";
 
 /**
  * @typedef {{ bin?: Record<string, string>; exports?: Record<string, { import?: string }> }} PackageManifest
@@ -369,6 +369,20 @@ void test("pins every release package, and their links, to its tarball", (contex
   const installedSdk = realpathSync(packageFile(root, "sdk", "."));
   assert.ok(
     existsSync(join(dirname(installedSdk), "protocol", "package.json")),
+  );
+});
+
+void test("names the release's pnpm in packageManager, so a newer pnpm runs it", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-pnpm-pin-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const root = join(work, "project");
+  writeInstallProject(root, { ["@maiaos/protocol"]: "file:/protocol.tgz" });
+  assert.ok(
+    readFileSync(join(root, "package.json"), "utf8").includes(
+      `"packageManager":"pnpm@${REQUIRED_PNPM_VERSION}"`,
+    ),
   );
 });
 

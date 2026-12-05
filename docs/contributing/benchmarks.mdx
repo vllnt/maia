@@ -77,11 +77,11 @@ a run measures more than 10% above the accepted value of
 
 | Metric                                    | Measures                                                                                           | Owner             | Unit  | Better | Noise               | Warn             | Fail            |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------- | ----- | ------ | ------------------- | ---------------- | --------------- |
-| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                                                  | apps/cli          | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                                                  | apps/cli          | bytes | lower  | exact               | +1 KiB           | over +2 KiB     |
 | `node.standalone.bytes`                   | Standalone Node, launcher plus bundle, services/node/dist/bin/maia-node.mjs and maia-node-main.mjs | services/node     | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.bytes` per package          | npm pack tarball of a public package                                                               | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                                                     | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.files` per package          | Files in the npm pack of a public package                                                          | release           | count | lower  | exact, per platform | +1               |                 |
+| `package.pack.bytes` per package          | npm pack tarball of a public package                                                               | release           | bytes | lower  | exact, per platform | +1 KiB           | over +2 KiB     |
+| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                                                     | release           | bytes | lower  | exact, per platform | +1 KiB           | over +2 KiB     |
+| `package.pack.files` per package          | Files in the npm pack of a public package                                                          | release           | count | lower  | exact, per platform | +1               | over +8         |
 | `client.web.js.bytes`                     | Every web JavaScript bundle of the client export                                                   | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
 | `client.web.js.gzip_bytes`                | The same bundles after gzip level 9                                                                | apps/client       | bytes | lower  | exact               | +2 KiB and +1%   | +32 KiB and +5% |
 | `client.web.entry.bytes`                  | The web entry bundle the browser loads first                                                       | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
@@ -274,6 +274,30 @@ count, concurrency, turns and injected failures. Another workload is refused.
 An unexpected outcome, an unresolved Session or create, a failed `ps` or
 `lsof`, or a leftover (a process or listening port the run did not start with)
 is not a metric: it fails the run itself.
+
+### Client memory runs
+
+Source candidate (CLIENT-EFFICIENCY). Three scripts measure whether a
+client keeps memory it no longer needs. Each runs against a fresh, seeded
+test Node with the stand-in Codex, so no run spends model usage, and each
+writes its samples as JSON with `--out`. `pnpm metrics` does not collect
+them yet: a run takes minutes and needs the built Node, CLI and web app.
+
+| Script                       | Drives                                                                                                                                                                                                                          | Samples                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/e2e/memory/web.ts` | One Chromium on the production web build for `--minutes` (10): open a Project, switch its panel's tabs, open and close the launcher, open two Sessions, switch Project, stream a 20-second turn; the Node restarts once halfway | After two collections at the end of each cycle, on the same page: JS heap, DOM nodes, event listeners, renderer RSS and CPU |
+| `apps/web/e2e/memory/sdk.ts` | The SDK in Node.js, `--cycles` (1,000) times: connect and read, then subscribe to the observation stream and leave                                                                                                              | Every tenth of the run, after a full collection: heap, external and ArrayBuffer memory, RSS, open handles and timers        |
+| `apps/web/e2e/memory/cli.ts` | The built CLI's long-running commands side by side (the dashboard under a pseudo-terminal, `session attach`, `session wait`, `session turn wait`): idle for `--minutes`, then as long with a turn every 30 seconds              | Every 30 seconds: each command's RSS and CPU time                                                                           |
+
+`apps/web/e2e/memory/snapshot-diff.ts` compares the heap snapshots the web
+run takes after its first and last cycle (`--snapshots <dir>`), by
+constructor, to name what grew.
+
+A leak is a heap, listener or handle count that keeps rising after
+collection across identical cycles; the first cycle warms caches and is the
+baseline. Every sample records the host's one-minute load: a run above load
+12 is marked `noisy`, which matters for CPU time and not for heap after a
+collection. Run them with `nice -n 10`, one browser at a time.
 
 ### Suite `agent`
 
@@ -805,10 +829,14 @@ A new field or meaning needs `maia.metrics/v2`.
 
 **Triage.** A failing `metrics` job fails the pull request, a merge group or
 a push to main (which turns main red) with an annotation per metric. The
-metric's owner (catalog) either fixes it or accepts it in a commit that
-explains why. A pull request counts the trailers of its own commits alone,
-past the base branch's tip; a merge group and a push count those of the
-commit they add, so the squash commit that lands must carry the trailer too:
+metric's owner (catalog) either fixes it or accepts it with a reason. A
+pull request counts the trailers of its own commits, past the base branch's
+tip, and the `Metrics-Accepted` lines in the last paragraph of its
+description, which the job reads from the GitHub API on each run: accepting
+a regression takes an edit of the description and a rerun of the job, no new
+commit. A merge group and a push count the trailers of the commit they add;
+the merge queue writes that squash commit from the description, so its last
+paragraph lands there too. The lines read the same in either place:
 
 ```text
 build(cli): bundle the coordinator MCP server
@@ -817,7 +845,8 @@ Metrics-Accepted: cli.standalone.bytes The MCP server loads on demand (S4c)
 Metrics-Accepted: dependencies.production[@maiaos/cli] Approved in the decision log
 ```
 
-A key without `[subject]` accepts every subject of that metric. The trailer
+A metric with subjects needs its exact `metric[subject]` key; a key
+without `[subject]` accepts none of them. The trailer
 counts in any paragraph of a commit message that holds nothing but
 `Key: value` lines, so a squash merge keeps it; a wrapped reason continues on
 an indented line. The next run

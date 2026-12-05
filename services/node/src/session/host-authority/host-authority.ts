@@ -82,6 +82,52 @@ type TurnReader = SessionReader & {
   >;
 };
 
+/**
+ * What the prompt check reads to admit a kept answer: the answers the Node
+ * holds for questions a Node stop cut off. A reader without them admits none.
+ */
+type PrompterReader = SessionReader & {
+  readonly approvals?: {
+    readonly heldAnswers: Effect.Effect<
+      readonly {
+        readonly approvalId: string;
+        readonly kind: string;
+        readonly sessionId: string;
+        readonly status: string;
+      }[]
+    >;
+  };
+};
+
+const KEPT_ANSWER_PREFIX = nodeAutomationActorId("kept-answer", "");
+
+/**
+ * Whether the actor is the Node handing this Session the answer to its own
+ * question, one a Node stop cut its turn off from, that a person answered
+ * through `approval.respond`: the Node still holds that answer, for this
+ * Session. After the hand-over the Node holds it no more, so no second
+ * turn passes.
+ */
+const isOwnKeptAnswer = (
+  database: PrompterReader,
+  sessionId: string,
+  actorId: string,
+): Effect.Effect<boolean> => {
+  const { approvals } = database;
+  if (!actorId.startsWith(KEPT_ANSWER_PREFIX) || approvals === undefined)
+    return Effect.succeed(false);
+  const approvalId = actorId.slice(KEPT_ANSWER_PREFIX.length);
+  return Effect.map(approvals.heldAnswers, (held) =>
+    held.some(
+      (approval) =>
+        approval.approvalId === approvalId &&
+        approval.sessionId === sessionId &&
+        approval.kind === "question" &&
+        approval.status === "answered",
+    ),
+  );
+};
+
 /** The persisted mode, not the caller's claim, decides whether a Session has host authority. */
 export const isHostAuthoritySession = (
   database: SessionReader,
@@ -114,27 +160,32 @@ export const requireOperatorForHostSession = (
  * nothing a child wrote. The Node's wake of the Session itself, when its
  * own background work ended, is the third: it acts for that Session alone,
  * and its text is the Node's report of the Session's own command, or no
- * text at all where the runtime already answers on its own.
+ * text at all where the runtime already answers on its own. The Node's
+ * hand-over of a kept answer is the fourth: in the Node's words, it carries
+ * nothing but the answer `approval.respond` accepted for this Session's own
+ * question, the one a Node stop cut off, which the worker would otherwise
+ * take by asking again. The check refuses every other Node prompt.
  */
 export const requirePrompterForHostSession = (
-  database: SessionReader,
+  database: PrompterReader,
   sessionId: string,
   actorId: string,
 ): Effect.Effect<void, NodeRuntimeError> =>
   actorId === OPERATOR_ACTOR_ID
     ? Effect.void
-    : database
-        .showSession(sessionId)
-        .pipe(
-          Effect.flatMap(({ session }) =>
-            session.containment !== "none" ||
-            actorId === nodeAutomationActorId("self-wake", sessionId) ||
-            (session.wakeOnChildSettle === true &&
-              isNodeAutomationActor("parent-wake", actorId))
-              ? Effect.void
-              : Effect.fail(hostSessionOperatorOnly()),
-          ),
-        );
+    : database.showSession(sessionId).pipe(
+        Effect.flatMap(({ session }) =>
+          session.containment !== "none" ||
+          actorId === nodeAutomationActorId("self-wake", sessionId) ||
+          (session.wakeOnChildSettle === true &&
+            isNodeAutomationActor("parent-wake", actorId))
+            ? Effect.succeed(true)
+            : isOwnKeptAnswer(database, sessionId, actorId),
+        ),
+        Effect.flatMap((admitted) =>
+          admitted ? Effect.void : Effect.fail(hostSessionOperatorOnly()),
+        ),
+      );
 
 /**
  * Refuses a caller that is not a person even though its actor is the operator's:

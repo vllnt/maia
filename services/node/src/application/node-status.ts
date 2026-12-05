@@ -54,16 +54,21 @@ const readHost = (stateDirectory: string | undefined) =>
         Effect.catch(() => Effect.undefined),
       );
 
+/** Which build runs: its release version and the source commit it embeds. */
+export type NodeBuild = {
+  readonly commit?: string;
+  readonly version?: string;
+};
+
 export type StatusInput = {
   readonly admissionCaps?: AdmissionCaps;
   readonly context: {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
   };
-  readonly options?: {
+  readonly options?: NodeBuild & {
     readonly headlessApprovals?: "off" | "on";
     readonly hostAuthority?: HostAuthoritySetting;
-    readonly version?: string;
   };
   /** With a `stateDirectory`, status reads the host's load, memory and disk there. */
   readonly paths: {
@@ -85,8 +90,10 @@ export const createStatus = (
     const { profile, stateDirectory } = input.paths;
     const host = yield* readHost(stateDirectory);
     const version = input.options?.version;
+    const commit = input.options?.commit;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
+      ...(commit === undefined ? {} : { commit }),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
       ...(host === undefined ? {} : { host }),

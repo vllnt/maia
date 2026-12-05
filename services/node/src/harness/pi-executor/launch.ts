@@ -42,8 +42,11 @@ const limits = {
   maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
 } as const;
 
+/** The most bytes the process host takes in one input or output chunk. */
+export const PI_EXECUTOR_CHUNK_BYTES = 16 * 1024;
+
 const streamLimits = {
-  maximumDataChunkBytes: 16 * 1024,
+  maximumDataChunkBytes: PI_EXECUTOR_CHUNK_BYTES,
   maximumPendingInputBytes: 64 * 1024,
   maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;

@@ -55,6 +55,8 @@ export const SURFACE_EXEMPT: Partial<
   ["run.question.cancel"]: COORDINATOR,
   ["run.question.open"]: COORDINATOR,
   ["runtime.probe"]: RELEASE_DISABLED,
+  ["secret.http"]: RELEASE_DISABLED,
+  ["secret.reference"]: RELEASE_DISABLED,
   ["secret.request"]: RELEASE_DISABLED,
   ["session.command.send"]: RELEASE_DISABLED,
   ["session.inbox.ack"]: OWN_INBOX,

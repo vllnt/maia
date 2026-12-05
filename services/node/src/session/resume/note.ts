@@ -69,6 +69,7 @@ const answeredLines = (
           "- and more answered requests in that turn",
         ),
         "If you still need one of them, request the same action again, unchanged, and Maia gives you the person's answer without asking again. Any change makes it a new request.",
+        "An answered question you do not ask again still reaches you: Maia sends you its answer as a message.",
       ];
 
 const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
