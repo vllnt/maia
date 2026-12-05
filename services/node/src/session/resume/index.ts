@@ -8,6 +8,6 @@ export type {
 export { AUTO_RESUME_ACTOR_ID, autoResumeCommandId } from "./policy.js";
 export {
   queueResumesAfterStop,
-  resumeAfterAnswer,
   type ResumeSender,
+  resumeWaitingTurn,
 } from "./storage.js";

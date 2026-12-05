@@ -39,8 +39,8 @@ import {
 import {
   type AutoResumeOutcome,
   queueResumesAfterStop,
-  resumeAfterAnswer,
   type ResumeSender,
+  resumeWaitingTurn,
 } from "./index.js";
 import { resumeNote } from "./note.js";
 import { AUTO_RESUME_ACTOR_ID, autoResumeCommandId } from "./policy.js";
@@ -343,7 +343,7 @@ const decide = (
 
 /** What the Node runs after the decision: the resume of the cut turn. */
 const resumeAt = (minute: number, turnId: string, limit = LIMIT) =>
-  resumeAfterAnswer(
+  resumeWaitingTurn(
     database,
     { limit, recordedAt: at(minute), turnId },
     sendAsNode(at(minute)),

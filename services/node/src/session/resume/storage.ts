@@ -143,7 +143,7 @@ const cancelledRequest = (database: DatabaseSync, turnId: string): boolean =>
 /**
  * The cut turn holds an open request, an approval or a question: the Node
  * keeps it, and the person's answer resumes the Session
- * ({@link resumeAfterAnswer}).
+ * ({@link resumeWaitingTurn}).
  */
 const openRequest = (
   database: DatabaseSync,
@@ -417,13 +417,14 @@ export const queueResumesAfterStop = (
 };
 
 /**
- * Resumes a Session whose cut turn waited for a person, once the person has
- * answered the turn's last open request: the same rules and cap as a start,
- * one resume per cut turn, with the answers listed in the note. The worker
- * asks again and gets each stored answer. It answers nothing when the turn is
- * not a cut turn, already resumed, or still has an open request.
+ * Resumes a Session whose cut turn waited for a person, once the turn's last
+ * open request settled: the person answered it, or it expired unanswered, as
+ * a request that expired while the Node was down. The same rules and cap as a
+ * start, one resume per cut turn, with the answers listed in the note. The
+ * worker asks again and gets each stored answer. It answers nothing when the
+ * turn is not a cut turn, already resumed, or still has an open request.
  */
-export const resumeAfterAnswer = (
+export const resumeWaitingTurn = (
   database: DatabaseSync,
   input: {
     readonly limit: number;

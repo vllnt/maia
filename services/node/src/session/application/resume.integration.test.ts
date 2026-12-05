@@ -562,6 +562,53 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
+      "resumes when the kept request expires unanswered after the start, the note before the held message",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { paths, sessionId } = yield* scene;
+            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
+            yield* inNode(paths, (database) =>
+              queueFollowUp(database, sessionId),
+            );
+            yield* minutes(2);
+
+            const claimed = yield* inNode(paths, (database) =>
+              Effect.gen(function* () {
+                yield* reconcileSessionActivations({
+                  database,
+                  inspector: healthyInspector,
+                  pi: makeRuntime(),
+                  runtime: {
+                    maiaVersion: "0.0.0-test",
+                    runtimeDirectory: paths.runtimeDirectory,
+                  },
+                });
+                yield* Effect.forkChild(database.approvals.expireKept);
+                yield* Effect.yieldNow;
+                yield* minutes(9);
+                const first = yield* database.claimNextQueuedTurn(sessionId);
+                return first?.id;
+              }),
+            );
+
+            const rows = yield* readTurns(paths);
+            expect(rows.map(({ commandId }) => commandId)).toEqual([
+              "command_work_1",
+              `auto-resume.${cutId}`,
+              "command_follow_up",
+            ]);
+            expect(claimed).toBe(rows[1]?.turnId);
+            expect(rows[1]?.text).toContain("Maia automatic resume 1 of");
+            expect(rows[2]?.state).toBe("queued");
+            expect(yield* readApprovals(paths)).toMatchObject([
+              { reason: "No person answered in time.", status: "expired" },
+            ]);
+          }),
+        ),
+    );
+
+    it.effect(
       "resumes on the answer after the start reactivated the Session, the note before the held message",
       () =>
         Effect.scoped(

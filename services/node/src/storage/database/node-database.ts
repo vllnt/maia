@@ -260,8 +260,8 @@ import {
   type AutoResumeOperation,
   logAutoResumeOutcome,
   queueResumesAfterStop,
-  resumeAfterAnswer,
   type ResumeSender,
+  resumeWaitingTurn,
 } from "../../session/resume/index.js";
 import {
   makeSpawnCapsDatabaseOperations,
@@ -2627,15 +2627,15 @@ const browserServiceOf =
       semaphore: input.semaphore,
     });
 
-/** A person's answer resumes the cut turn that waited for it, as a start would. */
-const resumeAnsweredTurn =
+/** A settled request, answered or expired, resumes the cut turn that waited for it, as a start would. */
+const resumeKeptTurn =
   (input: ResourceCoreInput, limit: number) =>
   ({ turnId }: { readonly turnId: string }) =>
     withSessionWrite(
       input.semaphore,
       "The automatic resume could not be persisted.",
       (recordedAt) =>
-        resumeAfterAnswer(
+        resumeWaitingTurn(
           input.database,
           { limit, recordedAt, turnId },
           sendResumeAsNode(input.database, recordedAt),
@@ -2646,10 +2646,10 @@ const resumeAnsweredTurn =
       ),
     );
 
-/** Worker requests a person answers; an answer to a request a cut turn waited on resumes it. */
+/** Worker requests a person answers; a cut turn that waited on one resumes once it settles. */
 const approvalStore = (input: ResourceCoreInput, autoResumeLimit: number) =>
   makeApprovalService({
-    afterKeptDecision: resumeAnsweredTurn(input, autoResumeLimit),
+    afterKeptSettled: resumeKeptTurn(input, autoResumeLimit),
     database: input.database,
     semaphore: input.semaphore,
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),

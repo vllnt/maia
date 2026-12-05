@@ -479,7 +479,7 @@ describe("worker approvals", () => {
  */
 const keptAcrossStop = (
   ask: WorkerApprovalAsk = command,
-  afterKeptDecision?: (
+  afterKeptSettled?: (
     approval: Approval,
   ) => Effect.Effect<void, NodeRuntimeError>,
 ) =>
@@ -496,7 +496,7 @@ const keptAcrossStop = (
     const kept = yield* pendingOf(stopped);
     yield* Fiber.interrupt(asked);
     const restarted = makeApprovalService({
-      ...(afterKeptDecision === undefined ? {} : { afterKeptDecision }),
+      ...(afterKeptSettled === undefined ? {} : { afterKeptSettled }),
       database,
       semaphore: yield* Semaphore.make(1),
     });
@@ -845,7 +845,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     Effect.gen(function* () {
       const { hook, resumed } = recording();
       const { kept, restarted } = yield* keptAcrossStop(command, hook);
-      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
       const decision = {
         approvalId: kept.approvalId,
         commandId: "command_answer_waiting",
@@ -867,7 +867,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     Effect.gen(function* () {
       const { hook, resumed } = recording();
       const { kept, restarted } = yield* keptAcrossStop(question, hook);
-      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
       yield* restarted.respond(OPERATOR, {
         answer: "SQLite",
         approvalId: kept.approvalId,
@@ -894,7 +894,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
         ),
       );
       service.current = restarted;
-      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
       yield* answerKept(restarted, kept);
 
       expect(heldAtResume).toEqual([0]);
@@ -906,7 +906,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     Effect.gen(function* () {
       const { hook, resumed } = recording();
       const { kept, restarted } = yield* keptAcrossStop(command, hook);
-      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
       const asked = yield* Effect.forkChild(restarted.ask(askAgain));
       yield* Effect.yieldNow;
       yield* restarted.respond(OPERATOR, {
@@ -921,7 +921,55 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     }),
   );
 
-  it.effect("resumes nothing when the answer comes after the expiry", () =>
+  it.effect(
+    "resumes the cut turn once at the expiry, and refuses a later answer",
+    () =>
+      Effect.gen(function* () {
+        const { hook, resumed } = recording();
+        const { kept, restarted } = yield* keptAcrossStop(command, hook);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
+        yield* Effect.forkChild(restarted.expireKept);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("10 minutes");
+
+        expect(resumed).toEqual([kept.approvalId]);
+        expect((yield* restarted.show(kept.approvalId)).approval.status).toBe(
+          "expired",
+        );
+        expect(
+          yield* failureCode(
+            restarted.respond(OPERATOR, {
+              approvalId: kept.approvalId,
+              commandId: "command_answer_late",
+              decision: "approve",
+              requestDigest: kept.requestDigest,
+            }),
+          ),
+        ).toBe("approval_closed");
+        expect(resumed).toEqual([kept.approvalId]);
+      }),
+  );
+
+  it.effect(
+    "resumes nothing for a kept request whose turn the start did not leave waiting, and still wakes its queue",
+    () =>
+      Effect.gen(function* () {
+        const { hook, resumed } = recording();
+        const { kept, restarted } = yield* keptAcrossStop(command, hook);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* restarted.respond(OPERATOR, {
+          approvalId: kept.approvalId,
+          commandId: "command_answer_not_waiting",
+          decision: "approve",
+          requestDigest: kept.requestDigest,
+        });
+
+        expect(resumed).toEqual([]);
+        expect(yield* restarted.nextKeptSettled).toEqual(["session_01"]);
+      }),
+  );
+
+  it.effect("refuses an answer after the expiry with no second resume", () =>
     Effect.gen(function* () {
       const { hook, resumed } = recording();
       const { kept, restarted } = yield* keptAcrossStop(command, hook);
@@ -949,7 +997,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
       const { kept, restarted } = yield* keptAcrossStop(command, () =>
         Effect.fail(makeNodeRuntimeError("internal_error", "Resume failed.")),
       );
-      yield* restarted.reconcileAtStart(CONTINUING_TURN);
+      yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
       const answer = yield* restarted.respond(OPERATOR, {
         approvalId: kept.approvalId,
         commandId: "command_answer_failed_resume",
@@ -967,7 +1015,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     () =>
       Effect.gen(function* () {
         const { kept, restarted } = yield* keptAcrossStop(command);
-        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
         const waiting = yield* Effect.forkChild(restarted.nextKeptSettled);
         yield* Effect.yieldNow;
         expect(waiting.pollUnsafe()).toBeUndefined();
@@ -988,7 +1036,7 @@ describe("a decision on a kept request whose turn waits for a person", () => {
     () =>
       Effect.gen(function* () {
         const { kept, restarted } = yield* keptAcrossStop(command);
-        yield* restarted.reconcileAtStart(CONTINUING_TURN);
+        yield* restarted.reconcileAtStart(CONTINUING_TURN, CONTINUING_TURN);
         yield* Effect.forkChild(restarted.expireKept);
         yield* Effect.yieldNow;
         const waiting = yield* Effect.forkChild(restarted.nextKeptSettled);

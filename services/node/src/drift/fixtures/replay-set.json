@@ -4875,6 +4875,28 @@
           "turn": "turn_c2"
         },
         {
+          "at": 18,
+          "by": "node",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b2"
+        },
+        {
+          "at": 18,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b2",
+          "type": "turn.started"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 18,
+          "do": "approval",
+          "session": "session_b",
+          "state": "expired"
+        },
+        {
           "at": 21,
           "do": "row",
           "session": "session_c",
