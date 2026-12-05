@@ -979,6 +979,27 @@ describe("Claude Code Session conversation", () => {
     expect(value.runtimeThreadId).toBe(recorded);
   });
 
+  it("opens a new conversation under the recorded id when no turn reached the last one", async () => {
+    const recorded = "8a1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const { log, value } = await run({
+      request: {
+        empty: true,
+        kind: "resume",
+        runtimeSessionId: recorded,
+        runtimeThreadId: recorded,
+      },
+      script: { subscriptionType: "Claude Pro" },
+      use: (conversation) =>
+        settle(conversation, "hi").pipe(Effect.as(conversation.binding)),
+    });
+    expect(value.runtimeThreadId).toBe(recorded);
+    const launch = JSON.parse(await readFile(log, "utf8")) as {
+      readonly argv: readonly string[];
+    };
+    expect(launch.argv).toContain(`--session-id=${recorded}`);
+    expect(launch.argv.join(" ")).not.toContain("--resume");
+  });
+
   it("fails closed without a subscription login or with a flag outside the profile", async () => {
     await expect(
       run({ script: {}, use: () => Effect.void }),

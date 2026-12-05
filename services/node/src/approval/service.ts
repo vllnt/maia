@@ -82,14 +82,23 @@ export type ApprovalService = WorkerApprovals & {
    */
   readonly nextHeld: Effect.Effect<Effect.Effect<void>>;
   /**
+   * Waits for, then takes, the Sessions whose kept request a person decided or
+   * the clock expired since the last take: their queue, held behind the cut
+   * turn while it waited, may run again.
+   */
+  readonly nextKeptSettled: Effect.Effect<readonly string[]>;
+  /**
    * Settles what a previous Node run left open, once the start has chosen the
    * Sessions that go on. A request on a cut turn in `continuingTurnIds`, whose
    * Session the start resumed or left a message queued behind that turn, stays
    * pending for its worker's next ask, or closes `expired` if its expiry has
-   * passed. The others close `cancelled`, as nobody waits on them.
+   * passed. The others close `cancelled`, as nobody waits on them. A turn in
+   * `waitingTurnIds` the start left for the person: a decision on its request,
+   * or the request's expiry, resumes it through `afterKeptSettled`.
    */
   readonly reconcileAtStart: (
     continuingTurnIds: ReadonlySet<string>,
+    waitingTurnIds?: ReadonlySet<string>,
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Forgets a held answer the Node handed over: no ask claims it after this. */
   readonly releaseHeld: (approvalId: string) => Effect.Effect<void>;
@@ -123,6 +132,14 @@ export type ApprovalService = WorkerApprovals & {
 };
 
 export type ApprovalServiceInput = {
+  /**
+   * Runs once a person decides, or the clock expires, a request kept at start
+   * on a turn the start left waiting for the person, while no worker has
+   * claimed it: a stop cut that turn, so it resumes now.
+   */
+  readonly afterKeptSettled?: (
+    approval: Approval,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: DatabaseSync;
   readonly semaphore: Semaphore.Semaphore;
   /** Reads the Node's stop request; a wait that ends during a stop leaves its request pending. */
@@ -133,6 +150,8 @@ export type ApprovalServiceInput = {
 /** A request a previous Node left pending, with the wait that decisions reach. */
 type Kept = {
   readonly approval: Approval;
+  /** The start left its turn waiting for the person: settling the request resumes it. */
+  readonly resumes: boolean;
   readonly waiter: Deferred.Deferred<Approval>;
 };
 
@@ -147,6 +166,11 @@ type Context = {
    * worker claims it or at expiry; a decision before the claim waits in `waiter`.
    */
   readonly kept: Map<string, Kept>;
+  /** Sessions whose kept request settled since the last take, and the signal that wakes the taker. */
+  readonly settled: {
+    readonly sessions: Set<string>;
+    signal: Deferred.Deferred<true>;
+  };
   readonly ttl: number;
   readonly waiters: Map<string, Deferred.Deferred<Approval>>;
 };
@@ -482,6 +506,58 @@ const wake = (context: Context, { approval }: ApprovalResolution) => {
     : Deferred.succeed(waiter, approval);
 };
 
+/** Names the Session whose kept request settled, and wakes the taker. */
+const markSettled = (context: Context, sessionId: string): void => {
+  context.settled.sessions.add(sessionId);
+  const { signal } = context.settled;
+  context.settled.signal = Deferred.makeUnsafe<true>();
+  Deferred.doneUnsafe(signal, Effect.succeed(true));
+};
+
+/**
+ * A person decided, or the clock expired, a kept request no worker claimed: the turn the start
+ * left waiting for the person resumes, and its Session's queue may run again.
+ * A failed resume leaves the Session cut for a person and fails nothing else.
+ */
+const settleKept = (
+  context: Context,
+  kept: Kept,
+  approval: Approval,
+): Effect.Effect<void> => {
+  const after = kept.resumes ? context.input.afterKeptSettled : undefined;
+  return (after === undefined ? Effect.void : after(approval)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.approval_resume_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", approval.sessionId],
+          ["turnId", approval.turnId],
+        ]),
+      ),
+    ),
+    Effect.ensuring(
+      Effect.sync(() => {
+        markSettled(context, approval.sessionId);
+      }),
+    ),
+  );
+};
+
+/**
+ * A new decision on a kept request no worker claimed settles it. The decision
+ * stays in the kept entry for the resumed worker's unchanged ask.
+ */
+const resumeKept = (
+  context: Context,
+  { approval, persisted }: ApprovalResolution,
+): Effect.Effect<void> => {
+  const kept = context.kept.get(approval.approvalId);
+  return persisted.duplicate || kept === undefined
+    ? Effect.void
+    : settleKept(context, kept, approval);
+};
+
 const resolve = (
   context: Context,
   { authorize, parameters, ...answering }: Resolving,
@@ -505,6 +581,9 @@ const resolve = (
         ),
       ),
     ),
+    // Resume first: the kept-answer delivery then finds the resume queued and
+    // leaves the answer to the resumed worker's unchanged ask.
+    Effect.tap((resolution) => resumeKept(context, resolution)),
     Effect.tap((resolution) => wake(context, resolution)),
     Effect.flatMap((resolution) => answerOf(parameters, resolution)),
   );
@@ -533,9 +612,26 @@ const RESTARTED = {
   status: "cancelled",
 } as const;
 
+/** Keeps each request for its worker's next ask, with the wait that decisions reach. */
+const keepAll = (
+  context: Context,
+  kept: readonly Approval[],
+  waitingTurnIds: ReadonlySet<string>,
+): void => {
+  kept.forEach((approval) => {
+    const waiter = Deferred.makeUnsafe<Approval>();
+    context.kept.set(approval.approvalId, {
+      approval,
+      resumes: waitingTurnIds.has(approval.turnId),
+      waiter,
+    });
+    context.waiters.set(approval.approvalId, waiter);
+  });
+};
+
 const reconcileAtStart =
   (context: Context): ApprovalService["reconcileAtStart"] =>
-  (continuingTurnIds) =>
+  (continuingTurnIds, waitingTurnIds = new Set()) =>
     write(context, (now) =>
       pendingApprovalIds(context.input.database).flatMap((approvalId) => {
         const approval = readApproval(context.input.database, approvalId);
@@ -552,11 +648,7 @@ const reconcileAtStart =
     ).pipe(
       Effect.tap((kept) =>
         Effect.sync(() => {
-          kept.forEach((approval) => {
-            const waiter = Deferred.makeUnsafe<Approval>();
-            context.kept.set(approval.approvalId, { approval, waiter });
-            context.waiters.set(approval.approvalId, waiter);
-          });
+          keepAll(context, kept, waitingTurnIds);
         }),
       ),
       Effect.asVoid,
@@ -575,10 +667,27 @@ const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
     Duration.millis(Math.max(0, Date.parse(approval.expiresAt) - now)),
   );
   if (context.held.has(approval.approvalId)) return;
-  if (!context.kept.delete(approval.approvalId)) return;
+  const kept = context.kept.get(approval.approvalId);
+  if (kept === undefined) return;
+  context.kept.delete(approval.approvalId);
   context.waiters.delete(approval.approvalId);
   yield* Effect.ignore(close(context, approval.approvalId, EXPIRED));
+  yield* settleKept(context, kept, approval);
 });
+
+/** Takes the Sessions named since the last take, once there is one. */
+const nextKeptSettled = (context: Context): Effect.Effect<readonly string[]> =>
+  Effect.suspend(() =>
+    context.settled.sessions.size > 0
+      ? Effect.void
+      : Deferred.await(context.settled.signal),
+  ).pipe(
+    Effect.map(() => {
+      const sessions = [...context.settled.sessions];
+      context.settled.sessions.clear();
+      return sessions;
+    }),
+  );
 
 /** The answers to kept questions no worker claimed, and their hand-over. */
 const heldOperations = (
@@ -609,6 +718,7 @@ const makeContext = (input: ApprovalServiceInput): Context => ({
   heldSignal: { current: Deferred.makeUnsafe<true>() },
   input,
   kept: new Map(),
+  settled: { sessions: new Set(), signal: Deferred.makeUnsafe<true>() },
   ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
   waiters: new Map(),
 });
@@ -632,6 +742,7 @@ export const makeApprovalService = (
         items: listApprovals(input.database, parameters),
         method: "approval.list" as const,
       })),
+    nextKeptSettled: nextKeptSettled(context),
     reconcileAtStart: reconcileAtStart(context),
     resolve: resolver(context),
     respond: respond(context),

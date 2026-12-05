@@ -114,7 +114,9 @@ integration status pi
 login
 login gateway
 mcp
+migrate apply
 migrate plan
+migrate verify
 node monitor
 node pair
 node pair list
