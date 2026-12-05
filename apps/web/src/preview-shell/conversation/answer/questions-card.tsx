@@ -64,7 +64,7 @@ const QuestionGroup = ({
             onPick(option.id);
           }}
           option={option}
-          recommended={false}
+          recommended={option.recommended === true}
           type={type}
         />
       ))}

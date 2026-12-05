@@ -29,6 +29,7 @@ import {
   type VerifiedSet,
   verifySet,
 } from "./manifest.js";
+import { readSessionSkills } from "./session-skills.js";
 import type {
   SkillsSyncConfirmation,
   SkillsSyncState,
@@ -263,6 +264,10 @@ export const makeSkillsSync = Effect.fn("SkillsSync.make")(function* (
       gate.withPermit(confirmChange(input, actorId, request)),
     preview: (actorId: string, parameters: SkillsSyncPreviewParameters) =>
       gate.withPermit(previewChange(input, actorId, parameters)),
+    /** The synced Skills a Session launching now gets, read between applies. */
+    sessionSkills: gate.withPermit(
+      readSessionSkills(input.fileSystem, input.root),
+    ),
     show: (workspace: string) =>
       gate.withPermit(showWorkspace(input, workspace)),
   };

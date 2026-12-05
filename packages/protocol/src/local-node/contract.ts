@@ -362,6 +362,22 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectPageArchiveParameters,
+  ProjectPageArchiveResult,
+  ProjectPageCreateParameters,
+  ProjectPageCreateResult,
+  ProjectPageHistoryParameters,
+  ProjectPageHistoryResult,
+  ProjectPageListParameters,
+  ProjectPageListResult,
+  ProjectPagePatchParameters,
+  ProjectPagePatchResult,
+  ProjectPageRestoreParameters,
+  ProjectPageRestoreResult,
+  ProjectPageShowParameters,
+  ProjectPageShowResult,
+} from "../project-page/index.js";
+import type {
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
@@ -386,6 +402,9 @@ import type {
   ProjectShowParameters,
   ProjectWorkspaceResult,
   WorkspaceBranchesListParameters,
+  WorkspaceCodeHostAccessShowParameters,
+  WorkspaceCodeHostIssuesListParameters,
+  WorkspaceCodeHostPullRequestsListParameters,
   WorkspaceCodeHostShowParameters,
   WorkspaceContextShowParameters,
   WorkspaceListParameters,
@@ -512,10 +531,12 @@ import type {
   SessionListParameters,
   SessionMessageSendParameters,
   SessionObserveParameters,
+  SessionPinParameters,
   SessionPlacementShowParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
+  SessionSearchParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -1117,6 +1138,13 @@ export type LocalNodeRequestPayload =
       ProjectKnowledgeSearchParameters
     >
   | LocalNodeRequest<"project.list", ProjectListParameters>
+  | LocalNodeRequest<"project.page.archive", ProjectPageArchiveParameters>
+  | LocalNodeRequest<"project.page.create", ProjectPageCreateParameters>
+  | LocalNodeRequest<"project.page.history", ProjectPageHistoryParameters>
+  | LocalNodeRequest<"project.page.list", ProjectPageListParameters>
+  | LocalNodeRequest<"project.page.patch", ProjectPagePatchParameters>
+  | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
+  | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
   | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
@@ -1213,9 +1241,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
   | LocalNodeRequest<"session.pause.confirm", SessionPauseConfirmParameters>
   | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
+  | LocalNodeRequest<"session.pin", SessionPinParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
+  | LocalNodeRequest<"session.search", SessionSearchParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
@@ -1337,6 +1367,18 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"webhooks.deliveries", WebhooksDeliveriesParameters>
   | LocalNodeRequest<"webhooks.list", WebhooksListParameters>
   | LocalNodeRequest<"workspace.branches.list", WorkspaceBranchesListParameters>
+  | LocalNodeRequest<
+      "workspace.code-host.access.show",
+      WorkspaceCodeHostAccessShowParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.issues.list",
+      WorkspaceCodeHostIssuesListParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.pull-requests.list",
+      WorkspaceCodeHostPullRequestsListParameters
+    >
   | LocalNodeRequest<
       "workspace.code-host.show",
       WorkspaceCodeHostShowParameters
@@ -1574,6 +1616,13 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectPageArchiveResult
+  | ProjectPageCreateResult
+  | ProjectPageHistoryResult
+  | ProjectPageListResult
+  | ProjectPagePatchResult
+  | ProjectPageRestoreResult
+  | ProjectPageShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult

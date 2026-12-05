@@ -39,3 +39,17 @@ export const createRuntimeSchema = <TValue>(
     }
   },
 });
+
+/**
+ * A runtime schema typed by a named composition, so a declaration names a
+ * type instead of expanding it again in every result. It compiles when the
+ * composition and the schema's own type accept each other, in both
+ * directions.
+ */
+export const namedRuntimeSchema =
+  <TNamed>() =>
+  <TInferred extends TNamed>(
+    schema: RuntimeSchema<TInferred>,
+    ..._exact: [TNamed] extends [TInferred] ? [] : [never]
+  ): RuntimeSchema<TNamed> =>
+    schema;

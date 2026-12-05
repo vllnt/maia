@@ -18,6 +18,7 @@ const attach = () =>
     ),
   }));
 const command = () => import("../command/index.js");
+const search = () => import("../search/index.js");
 const goal = () => import("../../goal/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
@@ -66,6 +67,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]",
+      1,
+      "session.search",
+      "Search Sessions by title and message text.",
+      {
+        example: "maia --json session search deploy node",
+        route: "--project",
+        run: [search, "runSessionSearch"],
+      },
+    ],
+    [
       "session show <session-id>",
       0,
       "session.show",
@@ -89,7 +101,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session fork (<session-id> [--turn <turn-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "session fork (<session-id> [--turn <turn-id> [--rerun [--text <text>]]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.fork.preview", "session.fork.confirm"],
       "Fork a Session at a turn into a new Session after a preview.",
@@ -225,6 +237,17 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [goal, "runSessionPause"],
+      },
+    ],
+    [
+      "session pin <session-id> --expected-revision <revision> [--off] [--command-id <id>]",
+      1,
+      "session.pin",
+      "Pin a Session; --off unpins it.",
+      {
+        example: "maia --json session pin session_1 --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionPin"],
       },
     ],
     [

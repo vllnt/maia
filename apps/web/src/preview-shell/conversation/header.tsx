@@ -1,3 +1,7 @@
+"use client";
+
+import { type ReactNode, useEffect, useState } from "react";
+
 import {
   Tooltip,
   TooltipContent,
@@ -5,9 +9,11 @@ import {
   TooltipTrigger,
 } from "@vllnt/ui";
 import { Archive, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
+
+import { isTextField, onWindowKeyDown } from "../frame";
 
 import { type HeaderMark, HeaderTile } from "./marks";
+import { NameField } from "./name-field";
 
 export type HeaderProps = {
   /** Set for an Agent's chat: adds a Profile button that stays inert until `onOpen` arrives. */
@@ -24,6 +30,12 @@ export type HeaderProps = {
   readonly name: string;
   /** Archives the Session, with Undo; absent shows no Archive button. */
   readonly onArchive?: () => void;
+  /**
+   * Renames the Session: the name turns into a field on a click or F2.
+   * `onFailed` puts the old name back when the Node refuses. Absent keeps
+   * the name plain.
+   */
+  readonly onRename?: (title: string, onFailed: () => void) => void;
   /** Who is here now, before the buttons: the "Here now" strip of a Project chat or a Session. */
   readonly presence?: ReactNode;
   /** An Agent's scope, shown as a quiet tag. */
@@ -75,6 +87,71 @@ const MetaLine = ({
   </>
 );
 
+const NAME =
+  "m-0 min-w-0 truncate text-[length:var(--shell-fs-body)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]";
+
+/**
+ * The name, and Rename where the page can: a click on the name or F2
+ * (outside a field) turns it into a field, and the new name shows until
+ * the Node's next read carries it.
+ */
+const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
+  const [editing, setEditing] = useState(false);
+  const [pending, setPending] = useState<string>();
+  if (pending !== undefined && pending === name) setPending(undefined);
+  const renamable = onRename !== undefined;
+  useEffect(
+    () =>
+      renamable
+        ? onWindowKeyDown((event) => {
+            if (event.key !== "F2" || event.defaultPrevented) return;
+            if (isTextField(event.target)) return;
+            event.preventDefault();
+            setEditing(true);
+          })
+        : undefined,
+    [renamable],
+  );
+  const shown = pending ?? name;
+  if (onRename === undefined)
+    return (
+      <h1 className={NAME} title={shown}>
+        {shown}
+      </h1>
+    );
+  if (editing)
+    return (
+      <NameField
+        className={`${NAME} min-w-[12rem] flex-1`}
+        name={shown}
+        onDone={(title) => {
+          setEditing(false);
+          if (title === undefined) return;
+          setPending(title);
+          onRename(title, () => {
+            setPending(undefined);
+          });
+        }}
+      />
+    );
+  return (
+    <h1 className={`${NAME} flex`}>
+      <button
+        aria-keyshortcuts="F2"
+        aria-label={`Rename ${shown}`}
+        className="min-w-0 truncate rounded-[var(--radius-control)] px-1 text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+        onClick={() => {
+          setEditing(true);
+        }}
+        title={`${shown} — click or F2 to rename`}
+        type="button"
+      >
+        {shown}
+      </button>
+    </h1>
+  );
+};
+
 /**
  * The pane header: the Project's or Agent's initial, or a Session's executor
  * glyph, then the name, and the buttons on the right: an Agent's Profile,
@@ -91,6 +168,7 @@ export const Header = ({
   metaMarks,
   name,
   onArchive,
+  onRename,
   presence,
   scope,
   start,
@@ -98,12 +176,7 @@ export const Header = ({
   <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 [container-type:inline-size] border-b border-[oklch(var(--shell-divider))] px-3 md:px-[var(--shell-header-pad-x)]">
     {start}
     <HeaderTile mark={mark} />
-    <h1
-      className="m-0 min-w-0 truncate text-[length:var(--shell-fs-body)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]"
-      title={name}
-    >
-      {name}
-    </h1>
+    <Name name={name} {...(onRename === undefined ? {} : { onRename })} />
     {scope === undefined ? null : (
       <span className="shrink-0 rounded-full border border-[oklch(var(--shell-divider))] px-2 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]">
         {scope}

@@ -17,7 +17,7 @@ maia session create --harness codex-cli --base HEAD --text 'Fix the build'
 
 A child never gets more access than its parent ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). A reading Session creates reading children; when it asks for a child with a worktree, the Node refuses with `session_spawn_wider` and names the next step. To have children that write, start a coding Session yourself with `--base` and let it create them. A coding or host-authority Session may create both kinds.
 
-Every sandboxed Session, reading or coding, gets Maia's worker tools, so it needs `maia` on the Node's `PATH`, and that `PATH` must pass the worker tools' checks: no relative or world-writable entry, and no `maia` or `node` that another user could replace. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the entry and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
+Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
 
 ## Name a setup script
 
@@ -139,3 +139,35 @@ Add `--json` before the command for the Node's result.
 - **`session git status`** (`session.git.status`) reads the coding Session's worktree: its branch (absent on a detached head), head revision, the number of changed files and whether the worktree is dirty, the commits ahead of and behind what the base ref names now, and, when the branch tracks one, its upstream with ahead and behind counts. A count the Node cannot read, such as against a base ref that no longer names a commit, is absent, never `0`. A Session without its own worktree is refused with `configuration_invalid`, which the Node API answers with HTTP `409`; `session diff` (`session.diff`) is refused the same way.
 - **`workspace branches list`** (`workspace.branches.list`) lists the local and remote-tracking branches of the Workspace's checkout, local ones first, each group sorted by name. Each branch shows its name, whether it is the checked-out one, its head revision, the upstream it tracks and the committer date of its tip. `--query` keeps the names that contain the text, ignoring case. A page holds at most 100 branches; pass its `nextCursor` back with `--after` for the next page.
 - **`workspace code-host show`** (`workspace.code-host.show`) names the code host of the remote the current branch's upstream uses, else `origin`: its kind, host, repository path and remote name. The kind is `github` for `github.com` and `unknown` for any other host, including a self-hosted one. The Node reads the host and path from the remote URL in the scp-like, `ssh://`, `https://` and `git://` forms, with or without `.git` and a port, and never returns the user name, password or token a URL holds. A checkout with neither remote answers `unknown` alone.
+
+## Read the repository's pull requests and issues
+
+When the Workspace's remote is on `github.com`, the Node reads its pull requests and issues through the `gh` CLI signed in on the Node's host. It uses `gh`'s own sign-in, never asks for a token and never prints one. These are reads too: the reader role, no receipt, nothing written to GitHub.
+
+```sh
+maia workspace code-host access show <workspace-id> [--refresh]
+maia workspace code-host pull-requests list --workspace <workspace-id> [--state <open|closed>] [--mine] [--draft <true|false>] [--limit <1..50>] [--after <cursor>] [--refresh]
+maia workspace code-host issues list --workspace <workspace-id> [--state <open|closed>] [--mine] [--limit <1..50>] [--after <cursor>] [--refresh]
+```
+
+- **`workspace code-host access show`** (`workspace.code-host.access.show`) answers one state. `connected` names the repository, the signed-in account and its permission: `read`, `triage`, `write`, `maintain` or `admin`. Otherwise the state says why Maia cannot read, with the command that fixes it where one exists:
+  - `gh_missing`: no `gh` on the Node's `PATH`.
+  - `gh_signed_out`: `gh` has no sign-in to the host. Run `gh auth login`.
+  - `no_access`: the account cannot see the repository (GitHub answers 404 or 403). Run `gh auth status` to see which account is signed in.
+  - `host_authority_off`: the Node runs without host authority, so it runs no `gh`.
+  - `rate_limited` or `unavailable`: GitHub refused for now; a later read can pass.
+  - `not_supported`: the remote is not on `github.com`. `no_remote`: the checkout has no remote.
+- **`workspace code-host pull-requests list`** (`workspace.code-host.pull-requests.list`) lists one page, the last updated first: number, title, author, state and draft, review decision, checks rollup, whether it merges cleanly, last update, link, and the Maia Session linked to it. `--mine` keeps the ones you opened and `--draft` keeps drafts or the others. GitHub's search index serves the list, so a pull request opened a moment ago can take a few seconds to appear.
+- **`workspace code-host issues list`** (`workspace.code-host.issues.list`) lists issues the same way: number, title, author, labels, assignees, comment count, last update and link.
+
+Each answer carries the access state, so a list that cannot be read says why instead of failing. A page holds at most 50 items; pass `nextCursor` back with `--after`.
+
+The Node keeps the answers in memory, never on disk, one entry per repository and filter. An answer younger than 30 seconds comes from memory. Up to 5 minutes old, the Node answers from memory at once with `refreshing` set and reads GitHub in the background; older, it waits for a new read. `--refresh` always waits for a new read. `observedAt` says when the Node read GitHub, and `refreshError` says why the last read failed while an older answer stands; a rate limit or an outage keeps the older answer, but `gh_signed_out`, `no_access` and the other refusals drop every answer the Node holds for the repository, so no list outlives the access it was read with. A key never has more than one read in flight. The Node runs at most 30 of these reads a minute, and the pull request watcher and these lists share one rest: after GitHub answers with a rate limit, every `gh` read of the Node waits 2, 4, 8, then 16 minutes, and the first read that passes ends it.
+
+### In the app
+
+A Project's page shows the same reads on its **GitHub** tab of the right panel, beside Home, Automation and Settings. The tab opens on the open pull requests, with no press. **Show** switches between pull requests and issues, **State** between open and closed, **Author** keeps the ones you opened (**Mine**), and **Draft** keeps drafts or the others on pull requests. Each row shows its number, title, author and age, and opens the item on GitHub in a new tab. A pull request row adds its draft mark, review decision, checks, whether it merges cleanly and the Maia Session that linked it, which opens inside the app. An issue row adds its labels, assignees and comment count. **Load more** adds the next page after the cursor.
+
+The tab says what the Node reads and as whom: the repository, the signed-in account and its permission. **Updated N s ago** counts from `observedAt`, **Refresh** reads GitHub now (`--refresh`), and **Refreshing** shows while the Node answers from memory and reads GitHub behind it; the tab asks again by itself until that read settles. When the last refresh failed, the tab says so quietly under the status and keeps the older list.
+
+When the Node cannot read the repository, the tab shows the reason and, where there is one, the fix as copyable text (`gh auth login`) in place of the lists. **Check again** asks GitHub now. A remote that is not on `github.com` and a checkout with no remote get a plain explanation. The tab is a source candidate: built and tested over a faked Node, not release-qualified.

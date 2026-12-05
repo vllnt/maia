@@ -25,7 +25,7 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/agents/parts.tsx", 2],
   ["preview-shell/attention/recap.tsx", 2],
   ["preview-shell/conversation/answer/rows.tsx", 1],
-  ["preview-shell/conversation/composer/parts.tsx", 2],
+  ["preview-shell/conversation/composer/parts.tsx", 1],
   ["preview-shell/conversation/goal-bar/goal-mark.tsx", 5],
   ["preview-shell/conversation/marks/machine-dot.tsx", 2],
   ["preview-shell/conversation/picker/picker.tsx", 3],

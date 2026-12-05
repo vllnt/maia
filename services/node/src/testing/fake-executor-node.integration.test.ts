@@ -13,8 +13,10 @@ import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import { makeCodexExecutorRuntime } from "../harness/codex/index.js";
-import { WORKER_MCP_SERVER } from "../harness/worker-mcp/index.js";
-import { serviceDefinition } from "../remote/host/index.js";
+import {
+  ownWorkerCli,
+  WORKER_MCP_SERVER,
+} from "../harness/worker-mcp/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import {
@@ -276,6 +278,7 @@ const codexOnPath =
               credentialFile: "/state/session-credentials/session/credential",
               origin: "http://127.0.0.1:41999",
             }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         { admission },
       );
@@ -338,7 +341,7 @@ const nativeHost =
   (process.platform === "darwin" && process.arch === "arm64");
 
 it.live.skipIf(!nativeHost)(
-  "a coding Session starts its worker MCP when the Node PATH names missing directories and a dangling node",
+  "a coding Session's worker MCP runs the Node's own runtime and CLI, whatever maia and node lead the Node's PATH",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -346,69 +349,25 @@ it.live.skipIf(!nativeHost)(
         directory: "/tmp",
         prefix: "maia-path-",
       });
-      const bin = join(root, "bin");
-      const owner = join(root, "owner-bin");
-      yield* fs.makeDirectory(bin);
-      yield* fs.makeDirectory(owner);
-      yield* fs.writeFileString(join(bin, "maia"), "#!/bin/sh\nexit 0\n", {
+      const stale = join(root, "stale-bin");
+      yield* fs.makeDirectory(stale);
+      // A stale development shim and a dangling node link ahead of
+      // everything, then macOS login entries that do not exist here.
+      yield* fs.writeFileString(join(stale, "maia"), "#!/bin/sh\nexit 126\n", {
         mode: 0o700,
       });
-      // The owner's PATH from the smoke run: a stale node link and macOS
-      // login entries that do not exist on this machine.
-      yield* fs.symlink(join(root, "removed", "node"), join(owner, "node"));
+      yield* fs.symlink(join(root, "removed", "node"), join(stale, "node"));
       const path = [
-        "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin",
+        stale,
         "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin",
         "/pkg/env/global/bin",
-        owner,
-        bin,
         "/usr/bin",
         "/bin",
       ].join(":");
+      const own = ownWorkerCli(process.execPath);
+      const entry = yield* fs.realPath(own.entries.at(-1) ?? "");
       expect(yield* workerMcpConfig(root, path)).toContain(
-        `${JSON.stringify(join(yield* fs.realPath(bin), "maia"))},"mcp","--worker","--credential-file",`,
-      );
-    }).pipe(Effect.provide(interactionTestPlatform)),
-  90_000,
-);
-
-it.live.skipIf(!nativeHost)(
-  "a remote install's unit PATH supplies the release's maia to worker MCP with no other CLI installed",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({
-        directory: "/tmp",
-        prefix: "maia-unit-path-",
-      });
-      const releaseId = "0.0.0-0123456789ab";
-      const runtimeId = "node-0123456789ab";
-      const service = serviceDefinition({
-        home: root,
-        profile: "dogfood",
-        releaseId,
-        root,
-        runtimeId,
-      });
-      const path =
-        service.environment.find(([name]) => name === "PATH")?.[1] ?? "";
-      const release = join(root, "versions", releaseId, "bin");
-      yield* fs.makeDirectory(release, { recursive: true });
-      yield* fs.makeDirectory(join(root, "runtime", runtimeId, "bin"), {
-        recursive: true,
-      });
-      yield* fs.writeFileString(join(release, "maia"), "#!/bin/sh\nexit 0\n", {
-        mode: 0o700,
-      });
-      expect(path.split(":")).toEqual([
-        release,
-        join(root, "runtime", runtimeId, "bin"),
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-      ]);
-      expect(yield* workerMcpConfig(root, path)).toContain(
-        `${JSON.stringify(join(yield* fs.realPath(release), "maia"))},"mcp","--worker","--credential-file",`,
+        `${JSON.stringify(yield* fs.realPath(process.execPath))},${JSON.stringify(entry)},"mcp","--worker","--credential-file",`,
       );
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,

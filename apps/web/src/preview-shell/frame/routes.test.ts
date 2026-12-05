@@ -144,6 +144,16 @@ describe("routeOfSegments and pathOf", () => {
     ).toBe("/preview/w/home/p/pantry?panel=settings");
   });
 
+  it("writes a Project's GitHub tab as a search param and reads it back", () => {
+    const path = pathOf({
+      ...W,
+      kind: "project",
+      projectId: "pantry",
+      view: "github",
+    });
+    expect(path).toBe("/preview/w/home/p/pantry?panel=github");
+  });
+
   it("reads a settings sub-page as settings with its section, and writes it back", () => {
     const route = routeOfSegments(["settings", "account"]);
     expect(route).toEqual({ kind: "settings", section: "account" });
@@ -561,6 +571,7 @@ describe("draftRouteOf", () => {
 describe("projectViewOf", () => {
   it("reads the panel tab, Home by default", () => {
     expect(projectViewOf("settings")).toBe("settings");
+    expect(projectViewOf("github")).toBe("github");
     expect(projectViewOf("agents")).toBe("home");
     expect(projectViewOf()).toBe("home");
   });

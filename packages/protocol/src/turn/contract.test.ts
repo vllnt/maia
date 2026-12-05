@@ -718,7 +718,7 @@ describe("turn.queue.promote", () => {
         { ...parameters, sessionId: "session_01" },
         { ...parameters, expectedRevision: "01" },
         { ...parameters, turnId: "" },
-        { ...parameters, commandId: "c".repeat(119) },
+        { ...parameters, commandId: "c".repeat(115) },
       ].map(
         (input) => turnQueuePromoteParametersSchema.safeParse(input).success,
       ),
@@ -726,7 +726,7 @@ describe("turn.queue.promote", () => {
     expect(
       turnQueuePromoteParametersSchema.safeParse({
         ...parameters,
-        commandId: "c".repeat(118),
+        commandId: "c".repeat(114),
       }).success,
     ).toBe(true);
   });
@@ -744,6 +744,13 @@ describe("turn.queue.promote", () => {
       turnQueuePromoteResultSchema.safeParse({
         ...promoted,
         path: "native",
+        sourceTurnId: "turn_01",
+      }).success,
+    ).toBe(true);
+    expect(
+      turnQueuePromoteResultSchema.safeParse({
+        ...promoted,
+        path: "steer",
         sourceTurnId: "turn_01",
       }).success,
     ).toBe(false);

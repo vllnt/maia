@@ -94,6 +94,8 @@ export const approvalQuestionOptionEffectSchema = Schema.Struct({
   description: Schema.optional(text(MAX_APPROVAL_QUESTION_BYTES)),
   label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: approvalOptionEffectSchema.fields.optionId,
+  /** The answer the worker recommends: a question's first option, and no other. */
+  recommended: Schema.optional(Schema.Literal(true)),
 });
 
 /**
@@ -109,6 +111,13 @@ export const approvalQuestionEffectSchema = Schema.Struct({
   options: Schema.optional(
     Schema.Array(approvalQuestionOptionEffectSchema).check(
       Schema.isBetweenLength(2, 8),
+      Schema.makeFilter(
+        (options) =>
+          options.every(
+            (option, index) => option.recommended === undefined || index === 0,
+          ),
+        { expected: "the recommended option first, and no other" },
+      ),
     ),
   ),
   question: text(MAX_APPROVAL_SUMMARY_BYTES),

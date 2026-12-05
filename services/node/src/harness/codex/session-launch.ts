@@ -270,6 +270,26 @@ export const codexInstructions = (
   return present.length === 0 ? {} : { instructions: present.join("\n\n") };
 };
 
+/**
+ * Names a coding worker's synced Skills in its instructions, since Codex's
+ * own Skills list stays off: that list would also show the person's own
+ * Skills. None without synced Skills (D-234).
+ */
+export const codexSyncedSkillsInstructions = (
+  skills: readonly { readonly description?: string; readonly name: string }[],
+): string | undefined =>
+  skills.length === 0
+    ? undefined
+    : [
+        "# Synced Skills",
+        "",
+        "Your Maia Node synced these Skills into this worktree. Before a task one of them fits, read its `.agents/skills/<name>/SKILL.md` and follow it.",
+        "",
+        ...skills.map(({ description, name }) =>
+          description === undefined ? `- ${name}` : `- ${name}: ${description}`,
+        ),
+      ].join("\n");
+
 /** The profile's instructions as developer instructions, replacing the user's own. */
 const instructionArguments = (
   profile: Pick<CodexWorkerProfile, "instructions">,
@@ -428,11 +448,7 @@ type LaunchInput = {
   readonly workerMcp?: WorkerMcpLaunch;
 };
 
-/**
- * The exact launch allow-list plus `MAIA_PORTS`. The Session's credential is
- * never here: the worker MCP server reads it from its file, so the agent's
- * commands never inherit it.
- */
+/** The exact launch allow-list plus `MAIA_PORTS`; never a Session credential (G1). */
 const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...codexSessionEnvironment({
     base: input.base,
@@ -458,7 +474,13 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
 const codexModelArguments = (model: string | undefined): readonly string[] =>
   model === undefined ? [] : ["-c", `model=${JSON.stringify(model)}`];
 
-/** The reserved worker server as one `-c` override: a path and an origin in its arguments, no secret. */
+/**
+ * Maia's worker MCP server, required, reading the Session's credential file
+ * named in its arguments; no variable passes to it (G1). Codex approves its
+ * tools without asking: the Node
+ * authorizes each call, and Codex asking too refuses a destructive tool such
+ * as `session_stop` under `approval_policy="never"`.
+ */
 const workerMcpArguments = (
   workerMcp: undefined | WorkerMcpLaunch,
 ): readonly string[] =>
@@ -466,7 +488,7 @@ const workerMcpArguments = (
     ? []
     : [
         "-c",
-        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}}`,
+        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
       ];
 
 const appServerArguments = (input: LaunchInput): readonly string[] => [
@@ -515,39 +537,44 @@ export const codexHostApprovalPolicy = (
     : SESSION_PERMISSION_MODES["codex-cli"].find((mode) => mode === permission);
 };
 
-/** The Project's instructions ahead of the Agent's, as developer instructions. */
-const hostInstructionArguments = (activation: ExecutorSessionActivationInput) =>
-  instructionArguments(
-    codexInstructions([
-      activation.projectInstructions,
-      activation.executor.instruction,
-    ]),
-  );
-
-/**
- * A host-authority app-server: no profile, feature, prompt or worker
- * override, so Codex runs with the user's own configuration plus the model
- * the Session names, Maia's reserved worker MCP server (G1), which
- * replaces any user server of that name, and, as developer instructions,
- * its Project's instructions ahead of its Agent's, as every Codex Session
- * gets them. The thread's sandbox and approval policy ride `thread/start`
- * and `thread/resume`.
- */
-export const codexHostLaunch = (input: {
+type CodexHostLaunchInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   readonly prefixArguments: readonly string[];
-  readonly workerMcp: WorkerMcpLaunch;
-}): CodexSessionLaunch => ({
-  arguments_: [
-    ...input.prefixArguments,
-    "app-server",
-    "--stdio",
-    ...codexModelArguments(input.activation.executor.model),
-    ...hostInstructionArguments(input.activation),
-    ...workerMcpArguments(input.workerMcp),
-  ],
+  readonly workerMcp?: WorkerMcpLaunch;
+};
+
+const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
+  ...input.prefixArguments,
+  "app-server",
+  "--stdio",
+  ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
+  ...codexModelArguments(input.activation.executor.model),
+  ...instructionArguments(
+    codexInstructions([
+      input.activation.projectInstructions,
+      input.activation.executor.instruction,
+    ]),
+  ),
+  ...workerMcpArguments(input.workerMcp),
+];
+
+/**
+ * A host-authority app-server: no profile, prompt or worker override, so
+ * Codex runs with the user's own configuration plus the model the Session
+ * names and the question tool outside Plan mode, whose questions reach a
+ * person; as developer instructions, its Project's instructions
+ * ahead of its Agent's, as every Codex Session gets them; and, when the
+ * launch has one, Maia's worker MCP server reading the Session's own
+ * credential file, as a sandboxed Session gets it (G1). Its environment is
+ * the host allow-list, which never carries the credential. The thread's
+ * sandbox and approval policy ride `thread/start` and `thread/resume`.
+ */
+export const codexHostLaunch = (
+  input: CodexHostLaunchInput,
+): CodexSessionLaunch => ({
+  arguments_: codexHostArguments(input),
   environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
   maximumMemoryBytes: executorSessionMemoryBytes(input.activation),

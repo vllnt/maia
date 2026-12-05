@@ -198,11 +198,16 @@ describe("ConversationView while a turn runs", () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
-  it("lists the queued messages over the composer, each with Remove", () => {
+  it("lists the queued messages over the composer, each with Send now, Edit and Remove", () => {
     const html = markup(
       { kind: "session", sessionId: "sample-app-time-line" },
       {
-        onRemoveQueued: ignore,
+        queueActions: {
+          onEdit: ignore,
+          onPromote: ignore,
+          onReadText: ignore,
+          onRemove: ignore,
+        },
         queued: [
           { id: "turn_q1", revision: "1", text: "Then the month view" },
           {
@@ -215,9 +220,12 @@ describe("ConversationView while a turn runs", () => {
       },
     );
     expect(html).toContain('aria-label="2 queued"');
-    expect(html).toContain(
-      'aria-label="Remove queued message: Then the month view"',
-    );
+    expect(
+      ["Send now", "Edit queued message", "Remove queued message"].filter(
+        (action) =>
+          !html.includes(`aria-label="${action}: Then the month view"`),
+      ),
+    ).toEqual([]);
     expect(html).toContain(
       "That message already started, so it was not removed.",
     );

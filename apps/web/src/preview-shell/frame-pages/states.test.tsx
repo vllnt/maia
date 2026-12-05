@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { BootPanel } from "./boot";
 import { ViewPlaceholder } from "./placeholders";
 import { CentreSkeleton, skeletonShapeOf } from "./skeletons";
 import { ErrorPanel, NotFoundPanel, NotOffered, SignInPrompt } from "./states";
@@ -80,5 +81,55 @@ describe("route states and placeholders", () => {
     );
     expect(html).toContain('href="/a"');
     expect(html).toContain("Workspace");
+  });
+});
+
+describe("the boot panel of a shell that pairs", () => {
+  const pairing = { onPair: ignore, pending: false };
+
+  it("asks for the Node's address and a hidden code instead of Try again", () => {
+    const html = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          details: "On the Node's computer, run: maia node pair",
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing,
+        }}
+      />,
+    );
+    expect(html).toContain('data-testid="pair-form"');
+    expect(html).toContain("Node address");
+    expect(html).toContain('type="password"');
+    expect(html).toContain(">Pair<");
+    expect(html).not.toContain("Try again");
+    expect(html).toContain("maia node pair");
+  });
+
+  it("says why the last pairing failed, and holds the button while one runs", () => {
+    const failed = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          details: "On the Node's computer, run: maia node pair",
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing: { ...pairing, failure: "The pairing code expired." },
+        }}
+      />,
+    );
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain("The pairing code expired.");
+    const pending = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          details: "On the Node's computer, run: maia node pair",
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing: { ...pairing, pending: true },
+        }}
+      />,
+    );
+    expect(pending).toContain("Pairing…");
+    expect(pending).toContain("disabled");
   });
 });

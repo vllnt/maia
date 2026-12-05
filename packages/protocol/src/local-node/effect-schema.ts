@@ -116,6 +116,10 @@ import {
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
 import {
+  projectPageRequestEffectSchema,
+  projectPageResultEffectSchema,
+} from "../project-page/effect-schema.js";
+import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
 } from "../project-workspace/effect-schema.js";
@@ -172,6 +176,10 @@ import {
   sessionPlacementShowRequestEffectSchema,
   sessionPlacementShowResultEffectSchema,
 } from "../session/placement/effect-schema.js";
+import {
+  sessionSearchRequestEffectSchema,
+  sessionSearchResultEffectSchema,
+} from "../session/search/effect-schema.js";
 import {
   sessionCommandRequestEffectSchema,
   sessionCommandResultEffectSchema,
@@ -295,12 +303,14 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   runLedgerRequestEffectSchema,
   projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
+  projectPageRequestEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
   sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
+  sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
@@ -657,12 +667,14 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof runLedgerResultEffectSchema,
   typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
+  typeof projectPageResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
   typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
+  typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
@@ -718,12 +730,14 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     runLedgerResultEffectSchema,
     projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
+    projectPageResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
     sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
+    sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,

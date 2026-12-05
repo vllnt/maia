@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Schedule, Stream } from "effect";
 
 import { copyText } from "./clipboard";
 
@@ -16,6 +16,14 @@ export class PageAnchor extends Context.Service<
 
 const hashNow = () => globalThis.location.hash;
 
+/**
+ * A windowed transcript renders the message a new hash names once the hash
+ * reaches it, a frame or two after this sees the hash: reveal looks again
+ * for about half a second before it gives up.
+ */
+const REVEAL_SCHEDULE = Schedule.spaced("50 millis");
+const REVEAL_TRIES = 10;
+
 /** The browser's location and document. */
 export const browserPageAnchor = Layer.sync(PageAnchor, () => ({
   changes: Stream.concat(
@@ -26,13 +34,21 @@ export const browserPageAnchor = Layer.sync(PageAnchor, () => ({
   ),
   href: Effect.sync(() => globalThis.location.href),
   reveal: (elementId: string) =>
-    Effect.sync(() => {
-      const element = globalThis.document.querySelector<HTMLElement>(
+    Effect.sync(() =>
+      globalThis.document.querySelector<HTMLElement>(
         `#${globalThis.CSS.escape(elementId)}`,
-      );
-      element?.scrollIntoView({ block: "center" });
-      element?.focus({ preventScroll: true });
-    }),
+      ),
+    ).pipe(
+      Effect.flatMap((element) =>
+        element === null ? Effect.fail("absent") : Effect.succeed(element),
+      ),
+      Effect.retry({ schedule: REVEAL_SCHEDULE, times: REVEAL_TRIES }),
+      Effect.map((element) => {
+        element.scrollIntoView({ block: "center" });
+        element.focus({ preventScroll: true });
+      }),
+      Effect.ignore,
+    ),
 }));
 
 const PREFIX = "m-";
@@ -45,6 +61,23 @@ export const anchoredOf = (hash: string): string | undefined => {
   const id = hash.startsWith("#") ? hash.slice(1) : hash;
   return id.startsWith(PREFIX) && id.length > PREFIX.length ? id : undefined;
 };
+
+/** The message id a hash names; absent when it names none. */
+export const anchoredMessageOf = (hash: string): string | undefined =>
+  anchoredOf(hash)?.slice(PREFIX.length);
+
+/** Each message id the page's hash names, now and on every change: absent when it names none. */
+export const followAnchoredMessage = (
+  report: (messageId: string | undefined) => void,
+) =>
+  Effect.gen(function* () {
+    const { changes } = yield* PageAnchor;
+    yield* Stream.runForEach(changes, (hash) =>
+      Effect.sync(() => {
+        report(anchoredMessageOf(hash));
+      }),
+    );
+  });
 
 /** The page's address with the message's hash in place of any other. */
 export const permalinkOf = (pageHref: string, messageId: string) => {

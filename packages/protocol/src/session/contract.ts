@@ -27,6 +27,8 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionPinParametersEffectSchema,
+  sessionPinResultEffectSchema,
   sessionRenameParametersEffectSchema,
   sessionRenameResultEffectSchema,
   sessionSetupConfirmParametersEffectSchema,
@@ -59,6 +61,7 @@ import {
 } from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
+import type { SessionSearchResult } from "./search/index.js";
 import type {
   SessionResumeResult,
   SessionStopResult,
@@ -247,9 +250,11 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionPinResult
   | SessionPlacementShowResult
   | SessionRenameResult
   | SessionResumeResult
+  | SessionSearchResult
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
@@ -431,6 +436,22 @@ export const sessionSwitchConfirmResultSchema = makeEffectRuntimeSchema(
 );
 export type SessionSwitchConfirmResult = InferRuntimeSchema<
   typeof sessionSwitchConfirmResultSchema
+>;
+
+export const sessionPinParametersSchema = makeEffectRuntimeSchema(
+  sessionPinParametersEffectSchema,
+);
+
+export type SessionPinParameters = InferRuntimeSchema<
+  typeof sessionPinParametersSchema
+>;
+
+export const sessionPinResultSchema = makeEffectRuntimeSchema(
+  sessionPinResultEffectSchema,
+);
+
+export type SessionPinResult = InferRuntimeSchema<
+  typeof sessionPinResultSchema
 >;
 
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(

@@ -9,24 +9,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
-import { makeMcpBinDirectory } from "./testing/session-fixture.js";
 
 let root = "";
 let driver = "";
-let mcpBin = "";
 
 beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "maia-codex-posture-")));
   driver = join(root, "driver.mjs");
   await writeFile(driver, FAKE_CODEX_APP_SERVER_SOURCE, { mode: 0o600 });
-  mcpBin = await makeMcpBinDirectory();
 });
 
 afterAll(async () => {
   await rm(root, { force: true, recursive: true });
-  await rm(mcpBin, { force: true, recursive: true });
 });
 
 /** Opens a sandboxed Codex Session on a fake app-server that reports a posture. */
@@ -61,9 +58,7 @@ const open = (
             workspaceId: "workspace_codex",
           },
           dependencies: {
-            environment: Object.fromEntries([
-              ["PATH", `${mcpBin}:/usr/bin:/bin`],
-            ]),
+            environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
             fileSystem: Effect.runSync(
               FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
             ),
@@ -97,6 +92,7 @@ const open = (
                 credentialFile: "/state/session-credentials/session/credential",
                 origin: "http://127.0.0.1:41999",
               }),
+            workerCli: ownWorkerCli(process.execPath),
           },
         }),
       ),

@@ -5,6 +5,7 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexHostLaunch,
   codexInstructions,
+  codexSyncedSkillsInstructions,
   codexWorkerArguments,
 } from "./session-launch.js";
 
@@ -18,6 +19,18 @@ const developerInstructions = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
 
 describe("Codex worker instructions", () => {
+  it("names each synced Skill, with its description when it has one, and nothing without synced Skills (D-234)", () => {
+    const text = codexSyncedSkillsInstructions([
+      { description: "Writes team notes.", name: "team-notes" },
+      { name: "review" },
+    ]);
+    expect(text?.startsWith("# Synced Skills\n\n")).toBe(true);
+    expect(
+      text?.endsWith("\n\n- team-notes: Writes team notes.\n- review"),
+    ).toBe(true);
+    expect(codexSyncedSkillsInstructions([])).toBeUndefined();
+  });
+
   it("joins the injected Skill's instructions, the Project's and the Agent's in that order, and omits absent ones", () => {
     expect(codexInstructions(["Skill.", "Project.", "Agent."])).toEqual({
       instructions: "Skill.\n\nProject.\n\nAgent.",
@@ -58,6 +71,61 @@ describe("Codex worker instructions", () => {
         codexWorkerArguments([], { access: "read", sandbox }),
       ),
     ).toEqual([]);
+  });
+
+  it("gives a host-authority app-server Maia's worker MCP server reading its credential file, no Session credential in its environment, and no server without one (G1)", () => {
+    const activation = {
+      commandId: "command_codex_host",
+      executor: { connectionId: "connection_codex", kind: "codex-cli" },
+      hostAuthority: {},
+      sessionId: "session_codex_host",
+      workingDirectory: "/home/user/checkout",
+      workspaceId: "workspace_codex",
+    } as ExecutorSessionActivationInput;
+    const base = {
+      ["HOME"]: "/home/user",
+      ["MAIA_TOKEN"]: "operator",
+      ["PATH"]: "/usr/bin",
+    };
+    const workerMcp = {
+      args: [
+        "-c",
+        "exec maia mcp --worker",
+        "--credential-file",
+        "/state/session-credentials/session_codex_host/credential",
+        "--origin",
+        "http://127.0.0.1:41999",
+      ],
+      command: "/bin/sh",
+    };
+    const launch = (extra: object) =>
+      codexHostLaunch({
+        activation,
+        base,
+        executable: "/usr/bin/codex",
+        prefixArguments: [],
+        ...extra,
+      });
+    const served = launch({ workerMcp });
+    const servers = served.arguments_.filter((value) =>
+      value.startsWith("mcp_servers.maia_worker="),
+    );
+    expect(servers).toHaveLength(1);
+    expect(servers[0]).toContain('default_tools_approval_mode="approve"');
+    expect(servers[0]).toContain(
+      '"--credential-file","/state/session-credentials/session_codex_host/credential"',
+    );
+    expect(servers[0]).not.toContain("env_vars");
+    expect(served.environment).toEqual({
+      ["HOME"]: "/home/user",
+      ["PATH"]: "/usr/bin",
+    });
+    const bare = launch({});
+    expect(bare.arguments_.join(" ")).not.toContain("mcp_servers");
+    expect(bare.environment).toEqual({
+      ["HOME"]: "/home/user",
+      ["PATH"]: "/usr/bin",
+    });
   });
 
   it("gives a host-authority app-server the Project's instructions ahead of the Agent's as developer instructions", () => {

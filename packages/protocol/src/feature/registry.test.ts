@@ -107,6 +107,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "skills-sync",
       "secret",
       "session-command",
+      "project-page",
       "session-tool",
     ],
   );
@@ -118,7 +119,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 347);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 359);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -329,7 +330,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 145);
+  assert.equal(desktopOperations.length, 147);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -799,7 +800,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "harness.update.preview",
       "hold.list",
       "inbox.list",
+      "inbox.settle",
       "inbox.show",
+      "inbox.snooze",
       "integration.status.antigravity",
       "integration.status.claude-code",
       "integration.status.codex",
@@ -854,6 +857,13 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.knowledge.remove.confirm",
       "project.knowledge.remove.preview",
       "project.list",
+      "project.page.archive",
+      "project.page.create",
+      "project.page.history",
+      "project.page.list",
+      "project.page.patch",
+      "project.page.restore",
+      "project.page.show",
       "project.register",
       "project.show",
       "provider.pool.list",
@@ -905,9 +915,11 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.observe",
       "session.pause.confirm",
       "session.pause.preview",
+      "session.pin",
       "session.placement.show",
       "session.rename",
       "session.resume",
+      "session.search",
       "session.show",
       "session.spawn-caps.show",
       "session.spawn.confirm",
@@ -959,6 +971,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "webhooks.deliveries",
       "webhooks.list",
       "workspace.branches.list",
+      "workspace.code-host.access.show",
+      "workspace.code-host.issues.list",
+      "workspace.code-host.pull-requests.list",
       "workspace.code-host.show",
       "workspace.context.show",
       "workspace.execution.show",

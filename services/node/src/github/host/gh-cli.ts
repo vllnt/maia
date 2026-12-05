@@ -1,5 +1,17 @@
 import { HOST_AUTHORITY_DISABLED_ERROR_CODE } from "@maiaos/protocol";
-import { Context, Duration, Effect, Layer, Option, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  type PlatformError,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
@@ -11,13 +23,40 @@ import type { HostAuthoritySetting } from "../../session/host-authority/index.js
 import {
   type GithubClient,
   GithubReadFailure,
+  MAX_BACKOFF_INTERVALS,
   MAX_RESPONSE_BYTES,
+  POLL_INTERVAL_SECONDS,
   readPullRequestWith,
   REQUEST_DEADLINE,
 } from "../index.js";
 
+/** Why a GraphQL read through `gh` failed, each with its own fix. */
+export type GhReadReason =
+  | "forbidden"
+  | "gh_missing"
+  | "host_authority_off"
+  | "not_found"
+  | "rate_limited"
+  | "signed_out"
+  | "unavailable";
+
+export class GhReadFailure extends Data.TaggedError("GhReadFailure")<{
+  readonly reason: GhReadReason;
+}> {}
+
+/** A GraphQL variable: text passes raw, a number as a number. */
+export type GhVariables = Readonly<Record<string, number | string>>;
+
 /** Reads pull requests through the host's own signed-in `gh` CLI (D-461). */
 export type GithubHostReader = GithubClient & {
+  /**
+   * One GraphQL query through `gh api graphql`, bounded like every read: the
+   * response body, or why `gh` refused it.
+   */
+  readonly graphql: (
+    query: string,
+    variables: GhVariables,
+  ) => Effect.Effect<string, GhReadFailure>;
   /**
    * Succeeds when the Node may read through `gh`: host authority is on, and
    * `gh auth status` succeeds. Fails naming what is missing.
@@ -259,6 +298,192 @@ const apiText = (
     Effect.flatMap(bodyOf),
   );
 
+const ghRead = (reason: GhReadReason) => new GhReadFailure({ reason });
+
+const graphqlErrorsBody = Schema.fromJsonString(
+  Schema.Struct({
+    errors: Schema.Array(
+      Schema.Struct({ type: Schema.optional(Schema.String) }),
+    ),
+  }),
+);
+
+/** The `type` of each GraphQL error the body names; none when the body names none. */
+const graphqlErrorTypes = (body: string): readonly string[] =>
+  Option.match(Schema.decodeUnknownOption(graphqlErrorsBody)(body), {
+    onNone: () => [],
+    onSome: ({ errors }) =>
+      errors.flatMap(({ type }) => (type === undefined ? [] : [type])),
+  });
+
+/** Maps, so a type or status GitHub sends never reads an object's own members. */
+const BY_ERROR_TYPE: ReadonlyMap<string, GhReadReason> = new Map([
+  ["FORBIDDEN", "forbidden"],
+  ["NOT_FOUND", "not_found"],
+  ["RATE_LIMITED", "rate_limited"],
+]);
+const BY_STATUS: ReadonlyMap<string, GhReadReason> = new Map([
+  ["401", "signed_out"],
+  ["403", "forbidden"],
+  ["404", "not_found"],
+  ["429", "rate_limited"],
+]);
+
+/**
+ * Why `gh api graphql` refused: exit 4 is a missing sign-in; then the error
+ * types its body names, a rate limit on standard error, and the `(HTTP nnn)`
+ * it names there. Neither text goes anywhere.
+ */
+export const failureOfGraphql = (
+  exitCode: number,
+  body: string,
+  stderr: string,
+): GhReadFailure => {
+  if (exitCode === SIGN_IN_REQUIRED_EXIT) return ghRead("signed_out");
+  const types = graphqlErrorTypes(body);
+  if (types.includes("RATE_LIMITED") || /rate limit/iu.test(stderr))
+    return ghRead("rate_limited");
+  const typed = types.map((type) => BY_ERROR_TYPE.get(type)).find(Boolean);
+  const status = /\(HTTP (\d{3})\)/u.exec(stderr)?.[1] ?? "";
+  return ghRead(typed ?? BY_STATUS.get(status) ?? "unavailable");
+};
+
+const graphqlArguments = (query: string, variables: GhVariables) => [
+  "api",
+  "graphql",
+  "-f",
+  `query=${query}`,
+  ...Object.entries(variables).flatMap(([name, value]) =>
+    typeof value === "number"
+      ? ["-F", `${name}=${String(value)}`]
+      : ["-f", `${name}=${value}`],
+  ),
+];
+
+const spawnFailure = (error: PlatformError.PlatformError) =>
+  ghRead(error.reason._tag === "NotFound" ? "gh_missing" : "unavailable");
+
+/** Both streams of a `gh api graphql` run to their bounds, and its exit code. */
+const runGraphql = (
+  { environment, spawner }: Runner,
+  query: string,
+  variables: GhVariables,
+): Effect.Effect<ApiOutput, GhReadFailure> =>
+  spawner
+    .spawn(ghCommand(environment, graphqlArguments(query, variables), "pipe"))
+    .pipe(
+      Effect.mapError(spawnFailure),
+      Effect.flatMap((handle) =>
+        Effect.all(
+          [
+            collect(handle.stdout, MAX_RESPONSE_BYTES),
+            collect(handle.stderr, MAX_ERROR_BYTES),
+            Effect.map(handle.exitCode, Number),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.mapError(() => ghRead("unavailable"))),
+      ),
+      Effect.scoped,
+    );
+
+/** The body of a run that succeeded within the bounds, else why it did not. */
+const graphqlBodyOf = ([stdout, stderr, exitCode]: ApiOutput) => {
+  if (exitCode === 0)
+    return Option.match(stdout, {
+      onNone: () => Effect.fail(ghRead("unavailable")),
+      onSome: Effect.succeed,
+    });
+  return Effect.fail(
+    failureOfGraphql(
+      exitCode,
+      Option.getOrElse(stdout, () => ""),
+      Option.getOrElse(stderr, () => ""),
+    ),
+  );
+};
+
+/** `gh api graphql`: the body when it succeeds within the bounds and the time limit, else why not. */
+const graphqlText = (
+  runner: Runner,
+  query: string,
+  variables: GhVariables,
+): Effect.Effect<string, GhReadFailure> =>
+  runGraphql(runner, query, variables).pipe(
+    Effect.timeoutOrElse({
+      duration: runner.deadline,
+      orElse: () => Effect.fail(ghRead("unavailable")),
+    }),
+    Effect.flatMap(graphqlBodyOf),
+  );
+
+/**
+ * How long `gh`'s sign-in rests after a rate limit, the limits GitHub set in a
+ * row, and a count of every change, so a read that started before another
+ * read moved the rest leaves it unchanged.
+ */
+type Rest = {
+  readonly changes: number;
+  readonly strikes: number;
+  readonly untilMilliseconds: number;
+};
+
+const restAfterLimit =
+  (started: number, now: number) =>
+  (rest: Rest): Rest =>
+    rest.changes === started
+      ? {
+          changes: rest.changes + 1,
+          strikes: rest.strikes + 1,
+          untilMilliseconds:
+            now +
+            Math.min(2 ** (rest.strikes + 1), MAX_BACKOFF_INTERVALS) *
+              POLL_INTERVAL_SECONDS *
+              1000,
+        }
+      : rest;
+
+const restAfterAnswer =
+  (started: number) =>
+  (rest: Rest): Rest =>
+    rest.changes === started && rest.strikes > 0
+      ? { changes: rest.changes + 1, strikes: 0, untilMilliseconds: 0 }
+      : rest;
+
+/**
+ * One rest for every read through `gh`, the watcher's and the code host
+ * lists', since they spend the same sign-in's rate limit. While it rests a
+ * read fails at once as rate limited and runs no `gh`; a limited read doubles
+ * the rest (2, 4, 8 and at most 16 poll intervals), and a read that answers
+ * ends it. Reads that ran together count as one limit.
+ */
+const makeRateGate = Effect.gen(function* () {
+  const rest = yield* Ref.make<Rest>({
+    changes: 0,
+    strikes: 0,
+    untilMilliseconds: 0,
+  });
+  return <TValue, TError>(
+    read: Effect.Effect<TValue, TError>,
+    limited: () => TError,
+    isLimited: (error: TError) => boolean,
+  ): Effect.Effect<TValue, TError> =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const { changes, untilMilliseconds } = yield* Ref.get(rest);
+      if (now < untilMilliseconds) return yield* Effect.fail(limited());
+      return yield* read.pipe(
+        Effect.tap(() => Ref.update(rest, restAfterAnswer(changes))),
+        Effect.tapError((error) =>
+          isLimited(error)
+            ? Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                Ref.update(rest, restAfterLimit(changes, at)),
+              )
+            : Effect.void,
+        ),
+      );
+    });
+});
+
 /**
  * Reads through the host's `gh` as a subprocess of the Node's spawner, each
  * command bounded in bytes and time, and refuses while host authority is
@@ -272,10 +497,25 @@ export const makeGithubHostClient = Effect.fn("Github.makeHostClient")(
       spawner: yield* ChildProcessSpawner,
     };
     const enabled = input.hostAuthority === "enabled";
+    const gated = yield* makeRateGate;
+    const gatedApi = (path: string) =>
+      gated(
+        apiText(runner, path),
+        () => new GithubReadFailure({ reason: "rate_limited" }),
+        ({ reason }) => reason === "rate_limited",
+      );
     return GithubHostClient.of({
+      graphql: (query, variables) =>
+        enabled
+          ? gated(
+              graphqlText(runner, query, variables),
+              () => ghRead("rate_limited"),
+              ({ reason }) => reason === "rate_limited",
+            )
+          : Effect.fail(ghRead("host_authority_off")),
       readPullRequest: (target) =>
         enabled
-          ? readPullRequestWith((path) => apiText(runner, path), target)
+          ? readPullRequestWith(gatedApi, target)
           : Effect.fail(new GithubReadFailure({ reason: "unauthorized" })),
       ready: enabled ? signInStatus(runner) : Effect.fail(hostAuthorityOff()),
     });

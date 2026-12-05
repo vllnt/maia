@@ -34,6 +34,7 @@ import {
 } from "../frame";
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
 import { useNavigate } from "../navigation";
+import { ProjectGithub } from "../project-github";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import { LiveChangesPane, LivePullRequestPane, useReviewBook } from "../review";
@@ -122,14 +123,17 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
   );
 };
 
+/** Where a Session opens inside the open page's Workspace; none for a Session the page does not hold. */
+const sessionHrefOf = (store: PreviewStore, sessionId: string) => {
+  const next = sessionRouteOf(store.data, store.route, sessionId);
+  return next === undefined ? undefined : pathOf(next);
+};
+
 /** The Sessions at the top of the right dock's Home: the open Project's, or the open Agent's. */
 const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
   const navigate = useNavigate();
   const panel = panelOf(store.data, store.route);
-  const hrefOf = (sessionId: string) => {
-    const next = sessionRouteOf(store.data, store.route, sessionId);
-    return next === undefined ? undefined : pathOf(next);
-  };
+  const hrefOf = (sessionId: string) => sessionHrefOf(store, sessionId);
   return (
     <SessionsGroups
       executors={(store.data.pickerOptions?.executors ?? []).map(
@@ -201,7 +205,7 @@ const homeRoutinesOf = (
 const onAutomation = (route: Route): Route =>
   route.kind === "project" ? { ...route, view: "automation" } : route;
 
-/** One dock with the frame's content for the Project panes (Home and Settings) and Usage. */
+/** One dock with the frame's content for the Project panes (Home, GitHub and Settings) and Usage. */
 export const FrameDock = ({
   className,
   dock,
@@ -243,6 +247,12 @@ export const FrameDock = ({
       {...(projectId === undefined
         ? {}
         : {
+            github: (
+              <ProjectGithub
+                projectId={projectId}
+                sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
+              />
+            ),
             goals: (
               <ProjectGoalsLine
                 projectId={projectId}

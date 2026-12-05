@@ -13,7 +13,13 @@ import {
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
 } from "@maiaos/protocol";
-import { Effect, type FileSystem, Option, Schema } from "effect";
+import {
+  Effect,
+  type FileSystem,
+  Option,
+  type PlatformError,
+  Schema,
+} from "effect";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
@@ -31,6 +37,10 @@ import {
   sessionTemporaryRoot,
   UNIX_SOCKET_PATH_BYTES,
 } from "../../runtime/session-temporary/index.js";
+import {
+  readSessionSkillFiles,
+  type SessionSkill,
+} from "../../skills-sync/index.js";
 import {
   MAIA_WORKER_SKILL,
   workerSkillInjected,
@@ -915,34 +925,168 @@ export type ClaudeWorkerPlugin = {
 };
 
 /**
+ * A Session's own plugin folder, when its launch carries synced Skills:
+ * written afresh each launch, beside the shared worker Skill folder.
+ */
+export const claudeSessionPluginDirectory = (
+  nodePrivateRoot: string,
+  sessionId: string,
+): string =>
+  join(nodePrivateRoot, "harness", "claude", "session-skills", sessionId);
+
+/** Writes one file of the plugin, its folders first. */
+const writePluginFile = (
+  files: FileSystem.FileSystem,
+  path: string,
+  bytes: Uint8Array,
+) =>
+  files
+    .makeDirectory(dirname(path), { mode: 0o700, recursive: true })
+    .pipe(Effect.andThen(files.writeFile(path, bytes, { mode: 0o600 })));
+
+/** The plugin's files: its manifest, the worker Skill when given, and each synced Skill's files. */
+const sessionPluginFiles = (
+  files: FileSystem.FileSystem,
+  worker: boolean,
+  synced: readonly SessionSkill[],
+) =>
+  Effect.forEach(synced, (skill) =>
+    readSessionSkillFiles(files, skill).pipe(
+      Effect.map((read) =>
+        read.map((file) => ({
+          bytes: file.bytes,
+          path: join("skills", skill.name, file.path),
+        })),
+      ),
+    ),
+  ).pipe(
+    Effect.map((skills) => [
+      { bytes: encode(manifest), path: join(".claude-plugin", "plugin.json") },
+      ...(worker
+        ? [
+            {
+              bytes: encode(MAIA_WORKER_SKILL.markdown),
+              path: join("skills", MAIA_WORKER_SKILL.name, "SKILL.md"),
+            },
+          ]
+        : []),
+      ...skills.flat(),
+    ]),
+  );
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+/** Writes the Session's plugin folder afresh; nothing of an earlier launch stays. */
+const writeSessionPlugin = Effect.fn("ClaudeSession.writeSessionPlugin")(
+  function* (
+    files: FileSystem.FileSystem,
+    directory: string,
+    content: {
+      readonly synced: readonly SessionSkill[];
+      readonly worker: boolean;
+    },
+  ) {
+    const planned = yield* sessionPluginFiles(
+      files,
+      content.worker,
+      content.synced,
+    );
+    yield* files.remove(directory, { force: true, recursive: true });
+    yield* Effect.forEach(
+      planned,
+      (file) => writePluginFile(files, join(directory, file.path), file.bytes),
+      { discard: true },
+    );
+  },
+);
+
+/** The shared worker Skill folder, or none; the Session's own folder goes. */
+const sharedWorkerPlugin = (
+  files: FileSystem.FileSystem,
+  directories: { readonly nodePrivateRoot: string; readonly own: string },
+  worker: boolean,
+) => {
+  const shared = claudeWorkerPluginDirectory(directories.nodePrivateRoot);
+  return files
+    .remove(directories.own, { force: true, recursive: true })
+    .pipe(
+      Effect.andThen(worker ? writePlugin(files, shared) : Effect.void),
+      Effect.as(
+        worker
+          ? { directory: shared, skills: [CLAUDE_WORKER_SKILL] }
+          : undefined,
+      ),
+    );
+};
+
+const pluginUnwritten = () =>
+  makeNodeRuntimeError(
+    "storage_failed",
+    "The Claude worker Skill plugin could not be written.",
+  );
+
+/** The Session's own plugin and the Skills Claude names in it. */
+const sessionPlugin = (
+  files: FileSystem.FileSystem,
+  directory: string,
+  content: {
+    readonly synced: readonly SessionSkill[];
+    readonly worker: boolean;
+  },
+) =>
+  writeSessionPlugin(files, directory, content).pipe(
+    Effect.as({
+      directory,
+      skills: [
+        ...(content.worker ? [CLAUDE_WORKER_SKILL] : []),
+        ...content.synced.map((skill) => `${PLUGIN_NAME}:${skill.name}`),
+      ],
+    }),
+  );
+
+/**
  * The plugin carrying the `maia-worker` Skill when this launch's
- * preparation injected that exact Skill, written or repaired first; none
- * otherwise.
+ * preparation injected that exact Skill, and the synced Skills it gives;
+ * none when it gives neither. A host-authority Session never gets the
+ * worker Skill. A launch with synced Skills writes the Session's own
+ * plugin folder; one without removes it and uses the shared worker folder.
  */
 export const claudeWorkerPlugin = (
   files: FileSystem.FileSystem,
-  nodePrivateRoot: string,
-  preparation?: ActivationPreparation,
+  preparation: ActivationPreparation | undefined,
+  launch: {
+    readonly host: boolean;
+    readonly nodePrivateRoot: string;
+    readonly sessionId: string;
+  },
 ): Effect.Effect<ClaudeWorkerPlugin | undefined, NodeRuntimeError> => {
-  if (!workerSkillInjected(preparation?.skills ?? [])) return Effect.undefined;
-  const directory = claudeWorkerPluginDirectory(nodePrivateRoot);
-  return writePlugin(files, directory).pipe(
-    Effect.as({ directory, skills: [CLAUDE_WORKER_SKILL] }),
-    Effect.mapError(() =>
-      makeNodeRuntimeError(
-        "storage_failed",
-        "The Claude worker Skill plugin could not be written.",
-      ),
-    ),
+  const worker = !launch.host && workerSkillInjected(preparation?.skills ?? []);
+  const synced = preparation?.syncedSkills ?? [];
+  const own = claudeSessionPluginDirectory(
+    launch.nodePrivateRoot,
+    launch.sessionId,
   );
+  const written: Effect.Effect<
+    ClaudeWorkerPlugin | undefined,
+    NodeRuntimeError | PlatformError.PlatformError
+  > =
+    synced.length === 0
+      ? sharedWorkerPlugin(
+          files,
+          { nodePrivateRoot: launch.nodePrivateRoot, own },
+          worker,
+        )
+      : sessionPlugin(files, own, { synced, worker });
+  return written.pipe(Effect.mapError(() => pluginUnwritten()));
 };
 
 /**
  * A host-authority Claude Session runs as the user: the user's own Claude
- * settings sources and config folder, no Maia sandbox, hook guard or plugin.
- * Maia adds its worker MCP server, beside the user's own, with the
- * Session's credential file (G1), and allows that server's tools alone; the
- * caller's permission mode decides every other tool.
+ * settings sources and config folder, no Maia sandbox, hook guard or tool
+ * allow-list. It gets Maia's worker MCP server beside the user's own, with
+ * its own Session credential, and the synced Skills in Maia's plugin beside
+ * the user's own Skills. The caller's permission mode is the sole policy
+ * Maia passes.
  */
 export const claudeHostPermission = (
   permission: string | undefined,
@@ -961,25 +1105,56 @@ export const hostPermissionValid = (
 
 const HOST_SETTING_SOURCES = ["user", "project", "local"] as const;
 
-const WORKER_MCP_TOOL_NAMES = WORKER_MCP_TOOLS.map(
-  (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
-);
+/** Maia's worker MCP server as SDK options, beside the user's own servers. */
+const hostMcpOptions = (workerMcp: undefined | WorkerMcpLaunch) =>
+  workerMcp === undefined ? {} : { mcpServers: workerMcpServers(workerMcp) };
 
-/** The worker server and its tools, never strict: the user's own MCP servers still load. */
-const hostWorkerMcp = (
-  workerMcp: undefined | WorkerMcpLaunch,
-): Pick<Options, "allowedTools" | "mcpServers"> =>
-  workerMcp === undefined
+/**
+ * Maia's plugin as SDK options, without a Skills filter: the user's own
+ * Skills stay listed beside it.
+ */
+const hostPluginOptions = (plugin: ClaudeWorkerPlugin | undefined) =>
+  plugin === undefined
     ? {}
     : {
-        allowedTools: [...WORKER_MCP_TOOL_NAMES],
-        mcpServers: workerMcpServers(workerMcp),
+        plugins: [
+          {
+            path: plugin.directory,
+            skipMcpDiscovery: true,
+            type: "local" as const,
+          },
+        ],
       };
 
-/** The stored permission mode; a bypass also needs the SDK's explicit opt-in. */
+/** The flags the SDK writes for {@link hostPermissionOptions} and the permission callback. */
+const hostPermissionFlags = (
+  permission: ReturnType<typeof claudeHostPermission>,
+): readonly string[] => [
+  `--permission-mode ${permission ?? "default"}`,
+  "--permission-prompt-tool stdio",
+  ...(permission === "bypassPermissions"
+    ? ["--allow-dangerously-skip-permissions"]
+    : []),
+];
+
+/** The flag the SDK writes for {@link hostPluginOptions}. */
+const hostPluginFlags = (
+  plugin: ClaudeWorkerPlugin | undefined,
+): readonly string[] =>
+  plugin === undefined ? [] : [`--plugin-dir-no-mcp ${plugin.directory}`];
+
+/** The flag the SDK writes for {@link hostMcpOptions}. */
+const hostMcpFlags = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): readonly string[] =>
+  workerMcp === undefined
+    ? []
+    : [`--mcp-config ${JSON.stringify(hostMcpOptions(workerMcp))}`];
+
+/** The permission mode a host Session asked for, with bypass acknowledged for that mode alone. */
 const hostPermissionOptions = (
-  permission: Options["permissionMode"],
-): Pick<Options, "allowDangerouslySkipPermissions" | "permissionMode"> => ({
+  permission: ReturnType<typeof claudeHostPermission>,
+) => ({
   ...(permission === undefined ? {} : { permissionMode: permission }),
   ...(permission === "bypassPermissions"
     ? { allowDangerouslySkipPermissions: true }
@@ -991,8 +1166,11 @@ export const claudeHostOptions = (input: {
   readonly canUseTool: CanUseTool;
   readonly environment: Record<string, string>;
   readonly executable: string;
+  /** Maia's plugin with the synced Skills, beside the user's own Skills. */
+  readonly plugin?: ClaudeWorkerPlugin;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** Maia's worker MCP server, added beside the user's own servers. */
   readonly workerMcp?: WorkerMcpLaunch;
 }): Options => {
   const permission = claudeHostPermission(
@@ -1003,10 +1181,11 @@ export const claudeHostOptions = (input: {
     cwd: launchDirectory(input.activation),
     ...executorOptions(input.activation),
     env: input.environment,
+    ...hostMcpOptions(input.workerMcp),
     ...streamOptions,
-    ...hostWorkerMcp(input.workerMcp),
     pathToClaudeCodeExecutable: input.executable,
     ...hostPermissionOptions(permission),
+    ...hostPluginOptions(input.plugin),
     settingSources: [...HOST_SETTING_SOURCES],
     spawnClaudeCodeProcess: input.spawn,
     ...(input.activation.request.kind === "resume"
@@ -1017,7 +1196,6 @@ export const claudeHostOptions = (input: {
 
 const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--allow-dangerously-skip-permissions", "none"],
-  ["--allowedTools", "next"],
   ["--effort", "next"],
   ["--include-partial-messages", "none"],
   ["--input-format", "next"],
@@ -1026,6 +1204,7 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--output-format", "next"],
   ["--permission-mode", "next"],
   ["--permission-prompt-tool", "next"],
+  ["--plugin-dir-no-mcp", "next"],
   ["--replay-user-messages", "none"],
   ["--resume", "inline"],
   ["--session-id", "inline"],
@@ -1037,23 +1216,14 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
  * Every flag the SDK writes for the host options, as `name` or `name value`.
  * Without a permission mode the SDK passes `default` explicitly, as the
  * installed SDK does. The permission callback adds `--permission-prompt-tool
- * stdio`, which answers through Maia's approval path. The worker server
- * adds the exact generated MCP config and its tools' allow-list.
+ * stdio`, which answers through Maia's approval path.
  */
-/** The worker server's flags the SDK writes: its tools' allow-list and the exact generated MCP config. */
-const hostWorkerFlags = (
-  workerMcp: undefined | WorkerMcpLaunch,
-): readonly string[] =>
-  workerMcp === undefined
-    ? []
-    : [
-        `--allowedTools ${WORKER_MCP_TOOL_NAMES.join(",")}`,
-        `--mcp-config ${JSON.stringify({ mcpServers: workerMcpServers(workerMcp) })}`,
-      ];
-
-const plannedHostFlags = (
-  input: ExpectedClaudeHostSpawn,
-): readonly string[] => {
+const plannedHostFlags = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly plugin?: ClaudeWorkerPlugin;
+  readonly sessionUuid: string;
+  readonly workerMcp?: WorkerMcpLaunch;
+}): readonly string[] => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
   );
@@ -1071,12 +1241,9 @@ const plannedHostFlags = (
       : `--session-id ${input.sessionUuid}`,
     ...(model === undefined ? [] : [`--model ${model}`]),
     ...(effort === undefined ? [] : [`--effort ${effort}`]),
-    `--permission-mode ${permission ?? "default"}`,
-    "--permission-prompt-tool stdio",
-    ...(permission === "bypassPermissions"
-      ? ["--allow-dangerously-skip-permissions"]
-      : []),
-    ...hostWorkerFlags(input.workerMcp),
+    ...hostPermissionFlags(permission),
+    ...hostMcpFlags(input.workerMcp),
+    ...hostPluginFlags(input.plugin),
   ];
 };
 
@@ -1084,11 +1251,13 @@ const plannedHostFlags = (
  * What the host launch expects: the approved executable in the Session's
  * start directory, and a command line of the planned flags,
  * each once. A flag the host profile does not name, such as a settings
- * override, another MCP config, tool list or plugin, fails the launch.
+ * override or tool list, a plugin other than Maia's, or an MCP config other
+ * than Maia's worker server, fails the launch.
  */
 export type ExpectedClaudeHostSpawn = {
   readonly activation: ExecutorSessionActivationInput;
   readonly executable: string;
+  readonly plugin?: ClaudeWorkerPlugin;
   readonly sessionUuid: string;
   readonly workerMcp?: WorkerMcpLaunch;
 };

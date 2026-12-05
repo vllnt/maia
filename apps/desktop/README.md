@@ -63,12 +63,13 @@ text works and microphone startup fails closed.
   `microphone_permission`, the three [dictation](#dictation) commands,
   [`folder_pick`](#folder-chooser), the three [update](#updates) commands
   `shell_update_status`, `page_busy_set` and `shell_update_apply`, and
-  `desktop_ready`, which only writes a ready record when a self-update
+  `shell_ready`, which only writes a ready record when a self-update
   follower launched the app) and no plugins. The web renderer calls fourteen
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
-  dictation, which it does not use yet.
-  `node_request` admits only the 152 operations whose protocol feature
+  dictation, which it does not use yet. The SDK also names `shell_pair`,
+  which only a shell that pairs with its Node (the phone) offers.
+  `node_request` admits only the 154 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -353,7 +354,7 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.desktop-shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
 exists, and an older shell that sends no such field reads false.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
@@ -483,7 +484,7 @@ Each pass:
    nothing. Only a build that exits with an error inside its deadline marks the
    tree bad.
 3. Starts the release directly with `MAIA_DESKTOP_READY_FILE=<state>/ready.json`.
-   The renderer calls `desktop_ready` once the boot gate has rendered, and
+   The renderer calls `shell_ready` once the boot gate has rendered, and
    Rust writes `{commit, tree, pid, readyAt}`. Only a record that matches the
    release's commit, tree and process counts.
 4. Rolls back when no record arrives within `--ready-timeout`, or the same

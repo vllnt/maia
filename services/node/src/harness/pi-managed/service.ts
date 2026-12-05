@@ -49,6 +49,8 @@ export type PiManagedTurnOperations = {
     input: TurnSignalChange & { readonly turnId: string },
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onStarted: (input: {
+    /** The executor's own ID of the turn, when it names one. */
+    readonly nativeTurnId?: string;
     readonly runtimeTurnId: string;
     readonly turnId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;

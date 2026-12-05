@@ -167,6 +167,26 @@ describe("a rejection", () => {
     expect(debugging.logged.map((entry) => entry.level)).toEqual(["Debug"]);
   });
 
+  it("names Maia's worker MCP server when Codex could not start it, with what to check", async () => {
+    const worker =
+      "Codex rejected thread/start because Maia's worker MCP server did not start: run 'maia doctor' to check this Maia install.";
+    expect(
+      await hintFor(
+        "error creating thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: maia_worker: handshaking with MCP server failed: connection closed: initialize response",
+      ),
+    ).toBe(worker);
+    expect(
+      await hintFor(
+        "required MCP servers failed to initialize: user_server: connection closed",
+      ),
+    ).not.toBe(worker);
+    const { logged } = await rejection({
+      code: -32_603,
+      message: "required MCP servers failed to initialize: maia_worker: boom",
+    });
+    expect(logged[0]?.message).toContain('"cause":"worker_mcp"');
+  });
+
   it("names the sandbox helper only for bwrap or a sandbox exec failure, with what to check", async () => {
     const sandbox =
       "Codex rejected thread/start. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.";

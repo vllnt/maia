@@ -57,9 +57,10 @@ void test("gives the Node's idle base alone a ceiling, and no other rule (D-177)
 void test("parses suite lists and rejects unknown ones", () => {
   assert.deepEqual(
     parseSuites("all"),
-    suites.filter((suite) => suite !== "terminal"),
+    suites.filter((suite) => suite !== "terminal" && suite !== "lists"),
   );
   assert.deepEqual(parseSuites("terminal"), ["terminal"]);
+  assert.deepEqual(parseSuites("lists"), ["lists"]);
   assert.deepEqual(parseSuites("size,health"), ["size", "health"]);
   assert.deepEqual(parseSuites("size,size"), ["size"]);
   assert.throws(() => parseSuites("size,speed"), /Unknown suite speed/u);

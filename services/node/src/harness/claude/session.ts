@@ -40,6 +40,7 @@ import {
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
+  type ConversationWakeSink,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
   type SessionConversation,
@@ -54,6 +55,7 @@ import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
+  type WorkerCli,
   type WorkerMcpCredential,
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
@@ -66,6 +68,7 @@ import {
   connectClaudeProcess,
   failClaudeInitialization,
 } from "./process-connection.js";
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ExecutableVersionReader,
   procEnvironMitigation,
@@ -160,6 +163,8 @@ export type ClaudeExecutorDependencies = {
   readonly sessionCredential?: (
     sessionId: string,
   ) => Effect.Effect<WorkerMcpCredential, NodeRuntimeError, Scope.Scope>;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -171,6 +176,8 @@ type OpenInput = {
   readonly preparation?: ActivationPreparation;
   /** Where the conversation reports what Claude says about the running turn. */
   readonly signals?: TurnSignalSink;
+  /** Where the conversation reports a loop Claude started on its own after its background work ended. */
+  readonly wakes?: ConversationWakeSink;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -609,11 +616,10 @@ const optionsFor = (
         canUseTool: launch.turns.permissionPrompt(launch.approvals),
         environment: launch.environment,
         executable: launch.executable,
+        ...(workerPlugin === undefined ? {} : { plugin: workerPlugin }),
         sessionUuid: launch.sessionUuid,
         spawn: (request) => launch.bridge.capture(request),
-        ...(launch.workerMcp === undefined
-          ? {}
-          : { workerMcp: launch.workerMcp }),
+        ...withMcp(launch.workerMcp),
       });
 
 /**
@@ -645,11 +651,11 @@ const personApprovals = Effect.fn("ClaudeSession.personApprovals")(function* (
 });
 
 const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
-  claudeWorkerPlugin(
-    files,
-    input.activation.nodePrivateRoot,
-    input.preparation,
-  );
+  claudeWorkerPlugin(files, input.preparation, {
+    host: input.activation.hostAuthority !== undefined,
+    nodePrivateRoot: input.activation.nodePrivateRoot,
+    sessionId: input.activation.sessionId,
+  });
 
 const turnsFor = (input: OpenInput) =>
   new ClaudeTurns(
@@ -657,40 +663,67 @@ const turnsFor = (input: OpenInput) =>
       ? undefined
       : new ClaudeItemStream(input.items, input.activation.executor.model),
     input.signals,
+    input.wakes,
   );
+
+const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
+  workerMcp === undefined ? {} : { workerMcp };
 
 /** The launch's credential file and origin; none when the Node composes no credentials. */
 const launchCredential = (input: OpenInput) =>
   input.dependencies.sessionCredential?.(input.activation.sessionId) ??
   Effect.undefined;
 
+/** Maia's worker MCP server, reading the Session's own credential file (G1). */
+const workerMcpOf = (
+  input: OpenInput,
+  credential: undefined | WorkerMcpCredential,
+) =>
+  prepareWorkerMcp({
+    credential,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
+    temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
+    worktree: input.activation.workingDirectory,
+  });
+
+/** Maia's worker MCP server for a host Session, when the Node issues credentials. */
+const hostWorkerMcp = Effect.fn("ClaudeSession.hostWorkerMcp")(function* (
+  input: OpenInput,
+) {
+  if (input.dependencies.sessionCredential === undefined) return;
+  const credential = yield* launchCredential(input);
+  yield* sessionTemporaryFolder(
+    claudeSessionTemporaryDirectory(input.activation),
+  );
+  return yield* workerMcpOf(input, credential);
+});
+
 /**
- * A host-authority launch: no gateway key, worker plugin or temp folder, and
- * the worker MCP server with the Session's own credential file (G1). Its
- * environment is the host one, which never carries the credential. The
- * request path already passed the shared headroom gate before this launch.
+ * A host-authority launch: Maia's worker MCP server, reading the Session's
+ * own credential file, beside the user's own settings, but no gateway key or
+ * worker plugin. Its environment is the host one, which never carries the
+ * credential (G1). The request path already passed the shared headroom gate
+ * before this launch.
  */
 const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
   input: OpenInput,
 ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
   const { connection } = yield* requireClaudeConnection(input);
   const approvals = yield* personApprovals(input);
-  const workerMcp = yield* prepareWorkerMcp({
-    credential: yield* launchCredential(input),
-    environment: input.dependencies.environment,
-    worktree: input.activation.workingDirectory,
-  });
+  const workerMcp = yield* hostWorkerMcp(input);
   return {
     ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     connection,
     environment: hostAuthorityEnvironment(input.dependencies.environment),
+    ...withMcp(workerMcp),
     executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
     readDenials: [],
     sessionUuid: sessionUuidFor(input.activation),
     turns: turnsFor(input),
-    workerMcp,
   };
 });
 
@@ -744,13 +777,8 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),
     };
-    const workerMcp = yield* prepareWorkerMcp({
-      credential: yield* launchCredential(input),
-      environment: input.dependencies.environment,
-      temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
-      worktree: input.activation.workingDirectory,
-    });
-    return { ...launch, ...account, workerMcp };
+    const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
+    return { ...launch, ...account, ...withMcp(workerMcp) };
   },
 );
 
@@ -882,10 +910,7 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
   const prepared = yield* prepareQuery(input);
-  const workerPlugin =
-    input.activation.hostAuthority === undefined
-      ? yield* workerPluginFor(input, prepared.files)
-      : undefined;
+  const workerPlugin = yield* workerPluginFor(input, prepared.files);
   const settings = yield* endpointSettingsFile(input, prepared);
   const launch =
     settings === undefined
@@ -968,10 +993,11 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
       : requireExpectedClaudeHostSpawn(started.bridge.spawnRequest, {
           activation: input.activation,
           executable: started.executable,
-          sessionUuid: started.sessionUuid,
-          ...(started.workerMcp === undefined
+          ...(started.workerPlugin === undefined
             ? {}
-            : { workerMcp: started.workerMcp }),
+            : { plugin: started.workerPlugin }),
+          sessionUuid: started.sessionUuid,
+          ...withMcp(started.workerMcp),
         });
   if ("code" in spawn) return yield* Effect.fail(spawn);
   yield* confirmLaunchDirectory(input.activation);
@@ -1174,6 +1200,7 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
   );
 
 type PromptRequest = {
+  readonly adopt?: string;
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
@@ -1182,9 +1209,10 @@ type PromptRequest = {
 
 const startClaudeTurn = (
   started: Started,
-  { attachments, message: text, requestId, turnId }: PromptRequest,
+  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
 ) =>
   started.turns.start({
+    ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
     text,
@@ -1209,11 +1237,23 @@ const steerTurn = (
         ),
   );
 
+/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
+const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
+  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+
+/**
+ * Runs one turn. A loop Claude started itself runs to its end before another
+ * prompt: its own wake turn adopts it, and Claude takes this prompt after
+ * it.
+ */
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
   request: PromptRequest,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const { requestId } = request;
+  const { adopt, requestId } = request;
+  const unadopted = context.started.turns.unadoptedLoop();
+  if (adopt === undefined && unadopted !== undefined)
+    yield* Deferred.await(unadopted).pipe(Effect.ignore);
   const deferred = startClaudeTurn(context.started, request);
   if (deferred === undefined)
     return yield* Effect.fail(
@@ -1224,6 +1264,7 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     );
   return {
     interrupt: interruptTurn(context, requestId),
+    ...nativeTurn(request),
     requestId,
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),

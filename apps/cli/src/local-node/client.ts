@@ -400,10 +400,10 @@ export const operationError = (error: unknown): ProtocolError => {
       ? { ...answer, message: builtAnswerMessage(answer.code) }
       : answer;
   const clientErrorCode = maiaClientErrorCode(error);
-  if (clientErrorCode === "invalid_request") {
+  if (clientErrorCode === "invalid_request" && error instanceof Error) {
     return {
       code: "invalid_argument",
-      message: "Command input is invalid.",
+      message: error.message,
       retryable: false,
     };
   }

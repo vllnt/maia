@@ -1,14 +1,6 @@
-import {
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
@@ -21,6 +13,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../../conversation/index.js";
+import { ownWorkerCli } from "../../worker-mcp/index.js";
 import type { CodexExecutorDependencies } from "../session.js";
 
 const fileSystem = Effect.runSync(
@@ -33,9 +26,6 @@ const DRIVER_FILE = "driver.mjs";
 export const CREDENTIAL_FILE =
   "/state/session-credentials/session_codex/credential";
 
-/** The folder with the `maia` link, once `useSessionFixture` has made it; a live binding. */
-export let mcpBinDirectory = "";
-
 /**
  * The folder every Session of a test file runs in and keeps its drivers and
  * logs under. It exists once `useSessionFixture` has registered its hooks and
@@ -46,18 +36,6 @@ export let directory = "";
 /** The path of a driver file `useSessionFixture` wrote into `directory`. */
 export const driverPath = (file: string): string => join(directory, file);
 
-/** A folder with a `maia` link to the built CLI, which the fake Codex finds on its PATH. */
-export const makeMcpBinDirectory = async (): Promise<string> => {
-  const bin = await realpath(await mkdtemp(join(tmpdir(), "maia-mcp-bin-")));
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(bin, "maia"),
-  );
-  return bin;
-};
-
 /**
  * Creates the fixture folders and the fake app-server driver before the
  * file's tests and removes them after. `drivers` adds stand-ins of the file's
@@ -67,7 +45,6 @@ export const useSessionFixture = (
   drivers: Readonly<Record<string, string>> = {},
 ): void => {
   beforeAll(async () => {
-    mcpBinDirectory = await makeMcpBinDirectory();
     directory = await realpath(
       await mkdtemp(join(tmpdir(), "maia-codex-session-")),
     );
@@ -82,7 +59,6 @@ export const useSessionFixture = (
   });
 
   afterAll(async () => {
-    await rm(mcpBinDirectory, { force: true, recursive: true });
     await rm(directory, { force: true, recursive: true });
   });
 };
@@ -160,6 +136,11 @@ export type Harness = {
   readonly root: string;
 };
 
+const SESSION_CREDENTIAL = {
+  credentialFile: CREDENTIAL_FILE,
+  origin: "http://127.0.0.1:41999",
+};
+
 export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
   const root = await mkdtemp(join(directory, `${mode}-`));
   const harness: Harness = { limits: [], log: join(root, "driver.log"), root };
@@ -167,7 +148,7 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
     environment: Object.fromEntries([
       ...Object.entries(process.env),
       ["CODEX_HOME", "/must/not/leak"],
-      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
+      ["PATH", "/usr/bin:/bin"],
     ]),
     fileSystem,
     maiaVersion: "0.0.0",
@@ -182,11 +163,8 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
         executable: process.execPath,
         prefixArguments: [driverPath(driverFile), harness.log, mode],
       }),
-    sessionCredential: () =>
-      Effect.succeed({
-        credentialFile: CREDENTIAL_FILE,
-        origin: "http://127.0.0.1:41999",
-      }),
+    sessionCredential: () => Effect.succeed(SESSION_CREDENTIAL),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, harness };
 };

@@ -15,6 +15,7 @@ import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeClaudeExecutorRuntime } from "./executor-runtime.js";
 import type {
@@ -22,14 +23,10 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
-import {
-  makeMcpBinDirectory,
-  sdkArguments,
-} from "./testing/session-fixture.js";
+import { sdkArguments } from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
-let mcpBin = "";
 
 beforeAll(async () => {
   directory = await realpath(
@@ -37,12 +34,10 @@ beforeAll(async () => {
   );
   driverPath = join(directory, "claude-driver.mjs");
   await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
-  mcpBin = await makeMcpBinDirectory();
 });
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
-  await rm(mcpBin, { force: true, recursive: true });
 });
 
 /** SDK messages use snake_case fields, so these fixtures come from entries. */
@@ -201,7 +196,7 @@ const setup = async (received: string[]) => {
     environment: Object.fromEntries([
       ["ANTHROPIC_API_KEY", "ambient-key"],
       ["HOME", "/home/maia"],
-      ["PATH", `${mcpBin}:/usr/bin:/bin`],
+      ["PATH", "/usr/bin:/bin"],
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
@@ -214,6 +209,7 @@ const setup = async (received: string[]) => {
         credentialFile: join(root, "state", sessionId, "credential"),
         origin: "http://127.0.0.1:41999",
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, root };
 };

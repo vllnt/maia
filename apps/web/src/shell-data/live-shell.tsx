@@ -23,6 +23,7 @@ import {
   FAULT_MESSAGES,
   followChanges,
   followSession,
+  type WriteFailure,
 } from "../connection";
 import {
   type Command,
@@ -41,6 +42,7 @@ import {
 import {
   type AttachmentPort,
   pathOf,
+  type QueuePort,
   type Route,
   routeOfSegments,
   type ShellBoot,
@@ -51,7 +53,7 @@ import {
   type StartedSession,
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
-import type { SendOptions, WriteOutcome } from "../preview-shell/conversation";
+import type { SendOptions } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
   type GoalSource,
@@ -78,7 +80,7 @@ import {
   SettingsSourceProvider,
 } from "../preview-shell/settings";
 import { hasHistory } from "../stream";
-import { archiveCurrent } from "../threads";
+import { archiveCurrent, pinCurrent, renameCurrent } from "../threads";
 
 import {
   agentEntriesOf,
@@ -91,7 +93,7 @@ import {
 import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
-import { startGoal, stopTurn } from "./commands";
+import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
 import { controlPortOf, type Fork } from "./control";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
@@ -107,9 +109,10 @@ import {
 } from "./read";
 import { resultLineOf } from "./rows";
 import {
-  cancelQueued,
+  changeQueued,
   type Delivery,
   messageTo,
+  queuedText,
   type Retriable,
   type Sent,
   tellingFailure,
@@ -469,25 +472,50 @@ type SourceParts = {
   readonly unreachable: boolean;
 };
 
-/** Removes a queued message (`turn.cancel`), and says whether the Node removed it. */
-const removeQueued = (
-  { command, refresh }: Pick<SourceParts, "command" | "refresh">,
-  queued: { readonly id: string; readonly revision: string },
-  onOutcome?: (outcome: WriteOutcome) => void,
-) => {
-  command.run(
-    tellingFailure(
-      cancelQueued({ revision: queued.revision, turnId: queued.id }),
-      ({ text }) => {
-        onOutcome?.({ status: "failed", text });
-      },
-    ),
-    () => {
-      onOutcome?.({ status: "done" });
-      refresh();
-    },
-  );
-};
+/** The queue over the composer: each change says whether the Node made it, then the page reads again; an edit first reads the whole text. */
+const queuePortOf = ({
+  command,
+  refresh,
+}: Pick<SourceParts, "command" | "refresh">): QueuePort => ({
+  change: (_on, { change, queued }, onOutcome) => {
+    // The program tells both outcomes itself: `command.run` answers its
+    // last run alone, and a later run must not leave this row waiting.
+    command.run(
+      tellingFailure(
+        changeQueued(
+          { revision: queued.revision, turnId: queued.id },
+          change,
+        ).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              onOutcome?.({ status: "done" });
+              refresh();
+            }),
+          ),
+        ),
+        ({ text }) => {
+          onOutcome?.({ status: "failed", text });
+        },
+      ),
+    );
+  },
+  text: (_on, turnId, onText) => {
+    command.run(
+      tellingFailure(
+        queuedText(turnId).pipe(
+          Effect.tap((read) =>
+            Effect.sync(() => {
+              onText({ status: "done", ...read });
+            }),
+          ),
+        ),
+        ({ text }) => {
+          onText({ status: "failed", text });
+        },
+      ),
+    );
+  },
+});
 
 type SendParts = Pick<
   SourceParts,
@@ -591,6 +619,25 @@ const stopOf =
     );
   };
 
+/** Runs one command; a refusal tells `onFailed` the Node's words, and the page reads the Node again either way. */
+const runTelling =
+  ({ command, refresh }: Pick<SourceParts, "command" | "refresh">) =>
+  (
+    program: Effect.Effect<unknown, WriteFailure, Connection>,
+    onFailed: (text: string) => void,
+  ) => {
+    command.run(
+      program.pipe(
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+          }),
+        ),
+      ),
+      refresh,
+    );
+  };
+
 const sourceOf = ({
   command,
   fork,
@@ -603,21 +650,10 @@ const sourceOf = ({
   unreachable,
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
+  const run = runTelling({ command, refresh });
   return {
     archive: (sessionId, onFailed) => {
-      command.run(
-        archiveCurrent(sessionId).pipe(
-          Effect.tapError(({ text }) =>
-            Effect.sync(() => {
-              onFailed(text);
-            }),
-          ),
-        ),
-        refresh,
-      );
-    },
-    cancelQueued: (_on, queued, onOutcome) => {
-      removeQueued({ command, refresh }, queued, onOutcome);
+      run(archiveCurrent(sessionId), onFailed);
     },
     control: controlPortOf({
       fork,
@@ -632,7 +668,16 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
+    inbox: {
+      settle: (item, onFailed) => {
+        run(settleInbox(item), onFailed);
+      },
+      snooze: (item, until, onFailed) => {
+        run(snoozeInbox(item, until), onFailed);
+      },
+    },
     now: new Date(live.readAt).toISOString(),
+    queue: queuePortOf({ command, refresh }),
     refresh,
     ...(unreachable ? { unreachable } : {}),
     ...(command.state.status === "failed" && command.state.text !== ""
@@ -646,6 +691,14 @@ const sourceOf = ({
       replace,
       started,
     }),
+    sessions: {
+      pin: (sessionId, pinned, onFailed) => {
+        run(pinCurrent(sessionId, pinned), onFailed);
+      },
+      rename: (sessionId, title, onFailed) => {
+        run(renameCurrent(sessionId, title), onFailed);
+      },
+    },
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),

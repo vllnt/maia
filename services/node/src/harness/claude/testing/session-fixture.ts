@@ -1,8 +1,7 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 
 import type {
   Query,
@@ -16,6 +15,7 @@ import { afterAll, beforeAll } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import { ownWorkerCli } from "../../worker-mcp/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -35,7 +35,6 @@ import { promptEcho } from "./sdk-frames.js";
  * They exist once `useSessionFixture` has registered its hooks and the file's
  * tests start; importers read them as live bindings.
  */
-export let mcpBinDirectory = "";
 export let directory = "";
 let driverPath = "";
 export let gatewayDriverPath = "";
@@ -49,20 +48,7 @@ const writeDriver = async (name: string, source: string): Promise<string> => {
   return path;
 };
 
-/** A folder with a `maia` link to the built CLI, which the worker MCP launch finds on its PATH. */
-export const makeMcpBinDirectory = async (): Promise<string> => {
-  const bin = await realpath(await mkdtemp(join(tmpdir(), "maia-mcp-bin-")));
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(bin, "maia"),
-  );
-  return bin;
-};
-
 const createFolders = async (): Promise<void> => {
-  mcpBinDirectory = await makeMcpBinDirectory();
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
 };
 
@@ -86,7 +72,6 @@ export const useSessionFixture = (): void => {
   });
 
   afterAll(async () => {
-    await rm(mcpBinDirectory, { force: true, recursive: true });
     await rm(directory, { force: true, recursive: true });
   });
 };
@@ -406,7 +391,7 @@ export const setup = async (script: Script) => {
     environment: Object.fromEntries([
       ["ANTHROPIC_API_KEY", "ambient-key"],
       ["HOME", "/home/maia"],
-      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
+      ["PATH", "/usr/bin:/bin"],
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
@@ -422,6 +407,7 @@ export const setup = async (script: Script) => {
         credentialFile: join(root, "state", sessionId, "credential"),
         origin: "http://127.0.0.1:41999",
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, limits, log, root };
 };

@@ -5,7 +5,6 @@ import {
   readFile,
   realpath,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,6 +46,7 @@ import {
   type NativeProcessHostProcess,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
 } from "../../runtime/process/resource/native-host/index.js";
+import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
@@ -54,7 +54,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -72,19 +72,9 @@ const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 const noQueuedTurns: Turn[] = [];
-let binDirectory = "";
 let directory = "";
 
 beforeAll(async () => {
-  binDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-orchestrator-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(binDirectory, "maia"),
-  );
   directory = await realpath(
     await mkdtemp(join(tmpdir(), "maia-codex-orchestrator-")),
   );
@@ -95,7 +85,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(binDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -113,11 +102,23 @@ const connection = (): Connection => ({
   updatedAt: "2026-09-29T20:00:00.000Z",
 });
 
+/** A launch's credential file and the Node origin, as the Node's credential service names them (G1). */
+const launchCredential = (sessionId: string) =>
+  Effect.succeed({
+    credentialFile: `/state/session-credentials/${sessionId}/credential`,
+    origin: "http://127.0.0.1:41999",
+  });
+
+type Launch = {
+  readonly role?: ExecutorSessionActivationInput["role"];
+  readonly syncedSkills?: readonly SessionSkill[];
+};
+
 /** Opens a read-access Session on the fake app-server in `mode`, with the worker Skill. */
 const open = (
   name: string,
   mode: string,
-  role?: ExecutorSessionActivationInput["role"],
+  { role, syncedSkills }: Launch = {},
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -147,7 +148,7 @@ const open = (
         },
         dependencies: {
           environment: {
-            ["PATH"]: `${binDirectory}:/usr/bin:/bin`,
+            ["PATH"]: "/usr/bin:/bin",
           },
           fileSystem,
           maiaVersion: "0.0.0",
@@ -163,14 +164,12 @@ const open = (
                 mode,
               ],
             }),
-          sessionCredential: () =>
-            Effect.succeed({
-              credentialFile: "/state/session-credentials/session/credential",
-              origin: "http://127.0.0.1:41999",
-            }),
+          sessionCredential: (sessionId) => launchCredential(sessionId),
+          workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+          ...(syncedSkills === undefined ? {} : { syncedSkills }),
         },
       }),
     ),
@@ -179,16 +178,16 @@ const open = (
 /** The app-server arguments of a read-access launch that got the worker Skill. */
 const launchArguments = async (
   name: string,
-  role?: ExecutorSessionActivationInput["role"],
+  launch: Launch = {},
 ): Promise<string[]> => {
-  await open(name, "mcp-worker", role);
+  await open(name, "mcp-worker", launch);
   const log = join(directory, `${name}.log.launch`);
   return (JSON.parse(await readFile(log, "utf8")) as { argv: string[] }).argv;
 };
 
 it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
   const [orchestrator, worker] = await Promise.all([
-    launchArguments("orchestrator", "orchestrator"),
+    launchArguments("orchestrator", { role: "orchestrator" }),
     launchArguments("worker"),
   ]);
   const server = `mcp_servers.${WORKER_MCP_SERVER}=`;
@@ -223,6 +222,34 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   );
   expect(worker).toContain('default_permissions="maia-read"');
   expect(worker).toContain(launched);
+});
+
+it("names the synced Skills in the instructions and keeps Codex's Skills list off (D-234)", async () => {
+  const skill = {
+    digest: `sha256:${"a".repeat(64)}`,
+    directory: join(directory, "synced"),
+    files: [],
+    key: "team",
+  };
+  const argv = await launchArguments("synced", {
+    syncedSkills: [
+      { ...skill, description: "Writes team notes.", name: "team-notes" },
+      { ...skill, name: "review" },
+    ],
+  });
+  const launched = argv.find((value) =>
+    value.startsWith("developer_instructions="),
+  );
+  const instructions = JSON.parse(
+    launched?.slice("developer_instructions=".length) ?? "null",
+  ) as string;
+  expect(instructions).toContain(
+    `${MAIA_WORKER_SKILL.instructions}\n\n# Synced Skills\n`,
+  );
+  expect(instructions).toContain(
+    "read its `.agents/skills/<name>/SKILL.md` and follow it.\n\n- team-notes: Writes team notes.\n- review",
+  );
+  expect(argv).toContain("skills.include_instructions=false");
 });
 
 it("says how the app-server ended when it exits before it answers", async () => {
@@ -262,8 +289,8 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-/** The Node's environment; PATH finds the test's `maia` link, which the worker MCP entry runs. */
-const hostNodeEnvironment = () =>
+/** The Node's environment; its PATH leads to the stand-in `maia`, as an installed Node's does. */
+const hostNodeEnvironment = (): Record<string, string> =>
   Object.fromEntries([
     ["CODEX_HOME", "/home/user/other-codex"],
     ["GH_TOKEN", "gh-token"],
@@ -271,17 +298,10 @@ const hostNodeEnvironment = () =>
     ["MAIA_NODE_TOKEN", "operator-bearer"],
     ["MAIA_PORTS", "41003"],
     ["OPENAI_API_KEY", "openai-key"],
-    ["PATH", `${binDirectory}:/usr/bin:/bin`],
+    ["PATH", "/usr/bin:/bin"],
     ["TMPDIR", "/tmp/user"],
     ["USER", "user"],
   ]);
-
-/** The host command line past `app-server --stdio`: the worker MCP override alone (G1). */
-const hostWorkerOverride = (argv: readonly string[]) => {
-  expect(argv.slice(0, 3)).toEqual(["app-server", "--stdio", "-c"]);
-  expect(argv).toHaveLength(4);
-  return argv[3] ?? "";
-};
 
 type HostRun = {
   readonly activation?: Partial<ExecutorSessionActivationInput>;
@@ -361,13 +381,11 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                 ],
               }),
             sessionCredential: (sessionId) =>
-              Effect.sync(() => {
-                hostCredentialCalls.push(sessionId);
-                return {
-                  credentialFile: `/state/session-credentials/${sessionId}/credential`,
-                  origin: "http://127.0.0.1:41999",
-                };
-              }),
+              Effect.andThen(
+                Effect.sync(() => hostCredentialCalls.push(sessionId)),
+                launchCredential(sessionId),
+              ),
+            workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
         }),
@@ -497,7 +515,6 @@ const plannedRequest = async (): Promise<ProcessResourceLaunchRequest> => {
             ]),
             executable: helperExecutable,
             prefixArguments: [],
-            workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
           }),
         ),
       ),
@@ -619,19 +636,21 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
 };
 
 describe("host-authority Codex launch", () => {
-  it("starts the app-server with the user's configuration plus the maia_worker server reading its credential file, a thread at full access (G1)", async () => {
+  it("starts the app-server with the user's configuration plus Maia's worker MCP server, and a thread at full access", async () => {
     const { argv, requests } = await launchHost();
-    const override = hostWorkerOverride(argv);
-    expect(override).toMatch(
-      new RegExp(
-        `^mcp_servers\\.${WORKER_MCP_SERVER}=\\{command="/bin/sh"`,
-        "u",
-      ),
+    expect(argv).toEqual([
+      "app-server",
+      "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
+      "-c",
+      expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
+    ]);
+    const server = argv.at(-1) ?? "";
+    expect(server).toContain(
+      '"mcp","--worker","--credential-file","/state/session-credentials/session_codex_host/credential","--origin","http://127.0.0.1:41999"]',
     );
-    expect(override).toContain(
-      ',"mcp","--worker","--credential-file","/state/session-credentials/session_codex_host/credential","--origin","http://127.0.0.1:41999"]',
-    );
-    expect(override).not.toContain("env_vars");
+    expect(server).not.toContain("env_vars");
     expect(requests.map((request) => request.method)).not.toContain(
       "mcpServerStatus/list",
     );
@@ -646,7 +665,7 @@ describe("host-authority Codex launch", () => {
     expect(hostCredentialCalls).toContain("session_codex_host");
   });
 
-  it("gives the child the allow-list only, never a Maia variable, credential or ambient account folder", async () => {
+  it("gives the child the allow-list and no Maia variable, never a Session credential, the operator's bearer or an ambient account folder (G1)", async () => {
     const { env } = await launchHost();
     expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
       [],
@@ -655,7 +674,7 @@ describe("host-authority Codex launch", () => {
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
-        ["PATH", `${binDirectory}:/usr/bin:/bin`],
+        ["PATH", "/usr/bin:/bin"],
         ["TMPDIR", "/tmp/user"],
         ["USER", "user"],
       ]),
@@ -684,7 +703,7 @@ describe("host-authority Codex launch", () => {
       endpoint: { credential: "cli-config", host: "proxy.example.test" },
     });
     expect(launch.config).toBe(config);
-    hostWorkerOverride(launch.argv);
+    expect(launch.argv.slice(0, 2)).toEqual(["app-server", "--stdio"]);
     expect(launch.env.HOME).toBe(home);
     expect(
       Object.keys(launch.env).filter((key) =>
@@ -833,9 +852,12 @@ describe("host-authority Codex launch", () => {
     expect(launches).toHaveLength(1);
     expect(launch?.request).not.toHaveProperty("readDenials");
     expect(launch?.request).not.toHaveProperty("filesystem");
-    const { arguments_ } = launch?.request ?? { arguments_: [] };
-    expect(arguments_.slice(-4, -2)).toEqual(["app-server", "--stdio"]);
-    expect(arguments_.at(-1)).toMatch(/^mcp_servers\.maia_worker=/u);
+    expect(launch?.request.arguments_.slice(-4)).toEqual([
+      "app-server",
+      "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
+    ]);
     expect(launch?.request.owner).toMatchObject({ kind: "codex-session" });
     expect(
       helperEnvironment(

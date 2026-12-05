@@ -64,6 +64,10 @@ export {
   sessionMessageSendParametersSchema,
   type SessionMessageSendResult,
   sessionMessageSendResultSchema,
+  type SessionPinParameters,
+  sessionPinParametersSchema,
+  type SessionPinResult,
+  sessionPinResultSchema,
   type SessionRenameParameters,
   sessionRenameParametersSchema,
   type SessionRenameResult,
@@ -182,6 +186,20 @@ export {
   sessionGrantWithin,
   sessionPermissionModes,
 } from "./policy.js";
+export {
+  DEFAULT_SESSION_SEARCH_PAGE_SIZE,
+  MAX_SESSION_SEARCH_CURSOR_LENGTH,
+  MAX_SESSION_SEARCH_PAGE_SIZE,
+  MAX_SESSION_SEARCH_QUERY_BYTES,
+  MAX_SESSION_SEARCH_SNIPPET_LENGTH,
+  MAX_SESSION_SEARCH_SNIPPET_RANGES,
+  type SessionSearchHit,
+  sessionSearchHitSchema,
+  type SessionSearchParameters,
+  sessionSearchParametersSchema,
+  type SessionSearchResult,
+  sessionSearchResultSchema,
+} from "./search/index.js";
 export {
   type SessionRemoteChild,
   sessionRemoteChildSchema,

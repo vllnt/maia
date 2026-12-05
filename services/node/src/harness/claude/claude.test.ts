@@ -22,10 +22,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
+  ActivationPreparation,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import {
   claudeCodeRegistration,
@@ -58,8 +62,6 @@ process.stdin.resume();
 
 let directory = "";
 let driverPath = "";
-/** A folder outside the checkout with the `maia` the worker MCP entry runs. */
-let maiaBin = "";
 
 beforeAll(async () => {
   directory = await realpath(
@@ -67,15 +69,10 @@ beforeAll(async () => {
   );
   driverPath = join(directory, "claude-driver.mjs");
   await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
-  maiaBin = await realpath(await mkdtemp(join(tmpdir(), "maia-host-bin-")));
-  await writeFile(join(maiaBin, "maia"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o700,
-  });
 });
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
-  await rm(maiaBin, { force: true, recursive: true });
 });
 
 /** The flags the Agent SDK writes for a host-authority Session's options. */
@@ -132,9 +129,10 @@ const workerFlags = (options: Options): readonly string[] => {
       ? []
       : ["--mcp-config", JSON.stringify({ mcpServers: servers })]),
     ...(options.strictMcpConfig === true ? ["--strict-mcp-config"] : []),
-    ...((options.allowedTools ?? []).length === 0
-      ? []
-      : ["--allowedTools", (options.allowedTools ?? []).join(",")]),
+    ...(options.plugins ?? []).flatMap((plugin) => [
+      plugin.skipMcpDiscovery === true ? "--plugin-dir-no-mcp" : "--plugin-dir",
+      plugin.path,
+    ]),
   ];
 };
 
@@ -214,28 +212,20 @@ const activation = (
 });
 
 /** The Node's own environment: allow-listed variables beside Maia's and unrelated ones. */
-const nodeEnvironment = () =>
-  Object.fromEntries([
-    ["ANTHROPIC_API_KEY", "ambient-key"],
-    ["CLAUDE_CONFIG_DIR", "/home/user/other-claude"],
-    ["GH_TOKEN", "gh-token"],
-    ["HOME", "/home/user"],
-    ["LC_ALL", "C.UTF-8"],
-    ["MAIA_NODE_TOKEN", "operator-bearer"],
-    ["MAIA_PORTS", "41003"],
-    ["OPENAI_API_KEY", "openai-key"],
-    ["PATH", `${maiaBin}:/usr/bin:/bin`],
-    ["SSH_AUTH_SOCK", "/run/user/1000/agent"],
-    ["TMPDIR", "/tmp/user"],
-    ["USER", "user"],
-  ]);
-
-/** The worker MCP credential a host or worker launch names; no test writes the file. */
-const launchCredential = (sessionId: string) =>
-  Effect.succeed({
-    credentialFile: `/state/session-credentials/${sessionId}/credential`,
-    origin: "http://127.0.0.1:41999",
-  });
+const nodeEnvironment = Object.fromEntries([
+  ["ANTHROPIC_API_KEY", "ambient-key"],
+  ["CLAUDE_CONFIG_DIR", "/home/user/other-claude"],
+  ["GH_TOKEN", "gh-token"],
+  ["HOME", "/home/user"],
+  ["LC_ALL", "C.UTF-8"],
+  ["MAIA_NODE_TOKEN", "operator-bearer"],
+  ["MAIA_PORTS", "41003"],
+  ["OPENAI_API_KEY", "openai-key"],
+  ["PATH", "/usr/bin:/bin"],
+  ["SSH_AUTH_SOCK", "/run/user/1000/agent"],
+  ["TMPDIR", "/tmp/user"],
+  ["USER", "user"],
+]);
 
 type LaunchLog = {
   readonly argv: readonly string[];
@@ -258,6 +248,8 @@ type HostRun = {
   readonly endpoint?: NonNullable<Connection["endpoint"]>;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
+  /** What the launch's preparation gave it. */
+  readonly preparation?: ActivationPreparation;
   /** Launches a worker Session with this access instead of a host-authority one. */
   readonly worker?: ExecutorSessionActivationInput["access"];
 };
@@ -285,7 +277,7 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
     { encoding: "utf8", mode: 0o700 },
   );
   const dependencies: ClaudeExecutorDependencies = {
-    environment: nodeEnvironment(),
+    environment: nodeEnvironment,
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
     query: quietQuery(input.arguments_ ?? [], input.initialization),
@@ -296,7 +288,6 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
       }),
     recordLimit: () => Effect.void,
     resolveExecutable: () => Effect.succeed({ executable: claude }),
-    sessionCredential: launchCredential,
     ...input.dependencies,
   };
   return Effect.runPromise(
@@ -304,6 +295,9 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
       openClaudeConversation({
         activation: runActivation(root, input),
         dependencies,
+        ...(input.preparation === undefined
+          ? {}
+          : { preparation: input.preparation }),
       }).pipe(
         Effect.flatMap(() =>
           Effect.promise(() =>
@@ -324,24 +318,27 @@ const refusalCode = (input: HostRun) =>
     (error: unknown) => (error as NodeRuntimeError).code,
   );
 
+/** A launch's credential file and the Node origin, as the Node's credential service names them (G1). */
+const launchCredential = (sessionId: string) =>
+  Effect.succeed({
+    credentialFile: `/state/session-credentials/${sessionId}/credential`,
+    origin: "http://127.0.0.1:41999",
+  });
+
 describe("Claude Code host-authority Session", () => {
-  it("runs as the user: the allow-listed environment, the user's own Claude config, no Maia secret, and the maia_worker server reading its credential file (G1)", async () => {
+  it("runs as the user: the allow-listed environment, the user's own Claude config, no Maia secret, and Maia's worker MCP server reading its credential file (G1)", async () => {
     const credentialCalls: string[] = [];
     const launch = await launchHost({
       dependencies: {
+        environment: nodeEnvironment,
         sessionCredential: (sessionId) =>
           Effect.andThen(
             Effect.sync(() => credentialCalls.push(sessionId)),
             launchCredential(sessionId),
           ),
+        workerCli: ownWorkerCli(process.execPath),
       },
     });
-    const config = launch.argv[launch.argv.indexOf("--mcp-config") + 1] ?? "";
-    expect(config).toContain(
-      `"mcp","--worker","--credential-file","/state/session-credentials/${credentialCalls[0] ?? ""}/credential","--origin","http://127.0.0.1:41999"]`,
-    );
-    expect(launch.argv).not.toContain("--strict-mcp-config");
-    expect(launch.argv).toContain("--allowedTools");
     expect(Object.keys(launch.env).toSorted()).toEqual(
       [
         "GH_TOKEN",
@@ -361,7 +358,13 @@ describe("Claude Code host-authority Session", () => {
       ]),
     );
     expect(JSON.stringify(launch)).not.toContain("operator-bearer");
-    expect(credentialCalls).toHaveLength(1);
+    const config = launch.argv[launch.argv.indexOf("--mcp-config") + 1];
+    expect(config).toMatch(/^\{"mcpServers":\{"maia_worker":\{/u);
+    expect(config).toContain(
+      `"mcp","--worker","--credential-file","/state/session-credentials/session_claude/credential","--origin","http://127.0.0.1:41999"]`,
+    );
+    expect(launch.argv).not.toContain("--strict-mcp-config");
+    expect(credentialCalls).toEqual(["session_claude"]);
   });
 
   it("runs on the user's own Claude config, settings endpoint included, with no key copied into Maia", async () => {
@@ -381,7 +384,7 @@ describe("Claude Code host-authority Session", () => {
     const launch = await launchHost({
       dependencies: {
         environment: Object.fromEntries([
-          ...Object.entries(nodeEnvironment()),
+          ...Object.entries(nodeEnvironment),
           ["HOME", home],
         ]),
       },
@@ -416,7 +419,7 @@ describe("Claude Code host-authority Session", () => {
     const launch = await launchHost({
       dependencies: {
         environment: Object.fromEntries([
-          ...Object.entries(nodeEnvironment()),
+          ...Object.entries(nodeEnvironment),
           ["HOME", home],
         ]),
       },
@@ -456,7 +459,7 @@ describe("Claude Code host-authority Session", () => {
     ).not.toBe("launched");
   });
 
-  it("loads the user's settings sources and passes the caller's permission mode, with no Maia profile flag beyond the worker server", async () => {
+  it("loads the user's settings sources and passes the caller's permission mode, with no Maia profile flag", async () => {
     const { argv, cwd } = await launchHost();
     expect(cwd).toBe(directory);
     expect(argv).toContain("--setting-sources=user,project,local");
@@ -465,26 +468,14 @@ describe("Claude Code host-authority Session", () => {
     expect(
       [
         "--settings",
+        "--mcp-config",
         "--strict-mcp-config",
         "--tools",
+        "--allowedTools",
         "--disallowedTools",
         "--plugin-dir-no-mcp",
       ].filter((forbidden) => argv.includes(forbidden)),
     ).toEqual([]);
-    // G1: one MCP config, the worker server alone, and its tools allowed.
-    expect(argv.filter((flag) => flag === "--mcp-config")).toHaveLength(1);
-    expect(
-      Object.keys(
-        (
-          JSON.parse(argv[argv.indexOf("--mcp-config") + 1] ?? "{}") as {
-            readonly mcpServers?: Record<string, unknown>;
-          }
-        ).mcpServers ?? {},
-      ),
-    ).toEqual(["maia_worker"]);
-    expect(argv[argv.indexOf("--allowedTools") + 1]).toMatch(
-      /^mcp__maia_worker__/u,
-    );
   });
 
   it("refuses a Maia-managed Connection: a host Session runs on the user's own Claude configuration", async () => {
@@ -550,7 +541,7 @@ describe("Claude Code host-authority Session", () => {
                   return { decision: "approve" as const, forSession: false };
                 }),
             },
-            environment: nodeEnvironment(),
+            environment: nodeEnvironment,
             maiaVersion: "0.0.0",
             manager: makeTestProcessResourceManager().manager,
             query: (request) => {
@@ -561,7 +552,6 @@ describe("Claude Code host-authority Session", () => {
               Effect.succeed(connection({ kind: "system-default" })),
             recordLimit: () => Effect.void,
             resolveExecutable: () => Effect.succeed({ executable: claude }),
-            sessionCredential: launchCredential,
           },
         }).pipe(
           Effect.tap((conversation) =>
@@ -698,6 +688,63 @@ const presence = (path: string) =>
     () => "removed",
   );
 
+/** The one plugin folder the launch passed, and a file in it. */
+const pluginOf = (argv: readonly string[]) =>
+  argv[argv.indexOf("--plugin-dir-no-mcp") + 1] ?? "";
+const inPlugin = (argv: readonly string[], path: string) =>
+  readFile(join(pluginOf(argv), path), "utf8");
+const OWN_PLUGIN = /\/harness\/claude\/session-skills\/session_claude$/u;
+
+describe("Claude Code synced Skills (D-234)", () => {
+  const notes = skillFolder("# notes\n", ["refs/guide.md", "guide\n"]);
+  const prepared = async (): Promise<ActivationPreparation> => {
+    const root = await mkdtemp(join(directory, "sync-"));
+    return {
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+      syncedSkills: [
+        await syncedSkillAt(
+          join(root, "skills-sync"),
+          ["team", "team-notes"],
+          notes,
+        ),
+      ],
+    };
+  };
+
+  it("gives a sandboxed Session each synced Skill in its own launch plugin, beside the worker Skill", async () => {
+    const { argv } = await launchHost({
+      dependencies: {
+        sessionCredential: launchCredential,
+        workerCli: ownWorkerCli(process.execPath),
+      },
+      preparation: await prepared(),
+      worker: "read",
+    });
+    expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
+    expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
+      "# notes\n",
+    );
+    expect(await inPlugin(argv, "skills/team-notes/refs/guide.md")).toBe(
+      "guide\n",
+    );
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
+  });
+
+  it("gives a host Session each synced Skill in Maia's plugin beside the user's own, and no worker Skill", async () => {
+    const { argv } = await launchHost({ preparation: await prepared() });
+    expect(argv).toContain("--setting-sources=user,project,local");
+    expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
+    expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
+      "# notes\n",
+    );
+    await expect(
+      inPlugin(argv, "skills/maia-worker/SKILL.md"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
 describe("Claude Code worker on an account adopted from the CLI's settings", () => {
   const endpoint = "https://proxy.example.test:8317/v1";
   const recorded = {
@@ -743,7 +790,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       });
     await writeFile(join(home, ".claude", "settings.json"), text);
     const environment = Object.fromEntries([
-      ...Object.entries(nodeEnvironment()),
+      ...Object.entries(nodeEnvironment),
       ["HOME", home],
       ["PATH", `${bin}:/usr/bin:/bin`],
     ]);
@@ -759,6 +806,8 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         activation: { runtimeDirectory: join(socketRoom, "r") },
         dependencies: {
           environment,
+          sessionCredential: launchCredential,
+          workerCli: ownWorkerCli(process.execPath),
         },
         endpoint: recorded,
         initialization: () => Promise.resolve({ account: {} }),
@@ -994,6 +1043,8 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       ...run,
       dependencies: {
         environment,
+        sessionCredential: launchCredential,
+        workerCli: ownWorkerCli(process.execPath),
         ...dependencies,
       },
     });
@@ -1146,7 +1197,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     await Effect.runPromise(
       Effect.scoped(
         makeClaudeExecutorRuntime({
-          environment: nodeEnvironment(),
+          environment: nodeEnvironment,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
           nodePrivateRoot: state,

@@ -60,6 +60,16 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
   readonly startDirectory?: LaunchDirectory;
 };
 
+/**
+ * Maia's worker MCP server goes to every executor Session, host-authority
+ * ones included, with the Session's own credential, whatever its access or
+ * role (D-480): the role table bounds the tools it lists. The worker Skill
+ * describes the sandbox, so it goes to sandboxed Sessions alone.
+ */
+export const injectsWorkerSkill = (
+  activation: Pick<ExecutorSessionActivationInput, "hostAuthority">,
+): boolean => activation.hostAuthority === undefined;
+
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;
 

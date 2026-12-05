@@ -16,7 +16,6 @@ import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import type { GatewayLaunch } from "../gateway/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
@@ -288,14 +287,12 @@ describe("Claude host-authority launch", () => {
     expect(decisions).toEqual(profiles.map(() => "admitted"));
   });
 
-  it("adds the maia_worker server with its credential file, and admits only that entry (G1)", () => {
+  it("gives a host-authority Session Maia's worker MCP server, reading its credential file, beside the user's own and admits exactly that config (G1)", () => {
     const workerMcp = {
       args: [
         "-c",
-        "cd / && exec maia",
+        "exec maia mcp --worker",
         "maia-worker-mcp",
-        "mcp",
-        "--worker",
         "--credential-file",
         "/state/session-credentials/session_claude/credential",
         "--origin",
@@ -303,59 +300,57 @@ describe("Claude host-authority launch", () => {
       ],
       command: "/bin/sh",
     };
-    const input = activation();
+    const input = activation({ hostAuthority: {} });
     const captured: SpawnOptions[] = [];
-    expect(() =>
-      query({
-        options: claudeHostOptions({
-          activation: input,
-          canUseTool: () =>
-            Promise.resolve({ behavior: "deny", message: "no" }),
-          environment: {},
-          executable: "/usr/bin/claude",
-          sessionUuid: SESSION,
-          spawn: (request) => {
-            captured.push(request);
-            throw new Error("captured");
-          },
-          workerMcp,
-        }),
-        prompt: "",
-      }),
-    ).toThrow("captured");
-    const [request] = captured;
-    if (request === undefined) throw new Error("No spawn was captured.");
-    const configAt = request.args.indexOf("--mcp-config") + 1;
-    expect(JSON.parse(request.args[configAt] ?? "{}")).toEqual({
-      mcpServers: { [WORKER_MCP_SERVER]: workerMcp },
+    const options = claudeHostOptions({
+      activation: input,
+      canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+      environment: {},
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+      spawn: (request) => {
+        captured.push(request);
+        throw new Error("captured");
+      },
+      workerMcp,
     });
-    expect(request.args).not.toContain("--strict-mcp-config");
-    const bare = {
+    expect(options.mcpServers).toEqual({ ["maia_worker"]: workerMcp });
+    expect(options.settingSources).toEqual(["user", "project", "local"]);
+    expect("strictMcpConfig" in options).toBe(false);
+    expect(() => query({ options, prompt: "" })).toThrow("captured");
+    const [request] = captured;
+    if (request === undefined) throw new Error("No spawn was requested.");
+    expect(request.env).not.toHaveProperty("MAIA_SESSION_CREDENTIAL");
+    const expected = {
       activation: input,
       executable: "/usr/bin/claude",
       sessionUuid: SESSION,
     };
-    const expected = { ...bare, workerMcp };
-    const decision = (arguments_: readonly string[]) => {
-      const outcome = requireExpectedClaudeHostSpawn(
-        { ...request, args: [...arguments_] },
-        expected,
-      );
-      return "code" in outcome ? outcome.code : "admitted";
+    const verdict = (
+      given: SpawnOptions,
+      planned: { readonly workerMcp?: typeof workerMcp },
+    ) => {
+      const decision = requireExpectedClaudeHostSpawn(given, {
+        ...expected,
+        ...planned,
+      });
+      return "code" in decision ? decision.code : "admitted";
     };
-    expect(decision(request.args)).toBe("admitted");
+    expect(verdict(request, { workerMcp })).toBe("admitted");
+    expect(verdict(request, {})).toBe("configuration_invalid");
     expect(
-      decision(
-        request.args.map((argument, index) =>
-          index === configAt
-            ? argument.replace("--credential-file", "--other")
-            : argument,
-        ),
-      ),
+      verdict(request, { workerMcp: { ...workerMcp, command: "/bin/bash" } }),
     ).toBe("configuration_invalid");
-    expect(requireExpectedClaudeHostSpawn(request, bare)).toMatchObject({
-      code: "configuration_invalid",
-    });
+    expect(
+      verdict(request, {
+        workerMcp: {
+          ...workerMcp,
+          args: workerMcp.args.map((argument) =>
+            argument.replace("session_claude", "session_other"),
+          ),
+        },
+      }),
+    ).toBe("configuration_invalid");
   });
 
   it("asks the process host for the vendor-sandbox mode with no read denials and keeps the tree's limits", () => {
@@ -862,9 +857,11 @@ describe("Claude worker Skill plugin", () => {
       Effect.runPromise(
         FileSystem.FileSystem.pipe(
           Effect.flatMap((files) =>
-            claudeWorkerPlugin(files, root, {
-              skills: [{ digest, name: MAIA_WORKER_SKILL.name }],
-            }),
+            claudeWorkerPlugin(
+              files,
+              { skills: [{ digest, name: MAIA_WORKER_SKILL.name }] },
+              { host: false, nodePrivateRoot: root, sessionId: "session_a" },
+            ),
           ),
           Effect.provide(NodeFileSystem.layer),
         ),
