@@ -62,6 +62,18 @@ A turn that is already running keeps the instructions it started with, and the c
 
 A Session of another Project never receives them. A Session that is activated anew, for example after a Node restart, starts again from what it is given at that opening. When a stopped Claude Code or Codex Session resumes, its first turn carries the block again: the Node cannot see what the executor kept from the earlier launch, so it repeats the block rather than risk a Session that lacks it.
 
+## The repository's own files
+
+A Codex Session reads the repository's `AGENTS.md` itself. A Claude Code worker Session loads none of the repository's settings, so the Node reads its instruction files for it when the Session opens: `AGENTS.md` and `CLAUDE.md` in each folder from the working directory's root down to the folder the Session starts in, root first, as Codex does. They follow the Project instructions in the system instructions, each under its path:
+
+```text
+Instructions from the repository's AGENTS.md:
+
+…the file's text…
+```
+
+A host-authority Claude Code Session loads `CLAUDE.md` through its own project settings, so the Node adds `AGENTS.md` alone there. The files carry at most 32 KiB in all; the Node cuts the last one short at that budget. It skips a file that is empty, larger than 1 MiB, not a regular file or a link that leads out of the repository, and reads a file two links reach once. The repository's settings, permissions, hooks and MCP servers stay out of a worker: the Node reads the text of these files and nothing else. A change to a file reaches a Session the next time it opens.
+
 ## Receipts and events
 
 Each change prints a receipt and emits a `project.instructions.changed` event with the revision and digest, never the text. A client reads the text with `maia project instructions show` or the SDK's `showProjectInstructions`.
