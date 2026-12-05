@@ -83,9 +83,9 @@
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
       "env": [
-        "MAIA_CLI_BUILD_COMMIT",
         "MAIA_RELEASE_BUILD",
-        "MAIA_RELEASE_VERSION"
+        "MAIA_RELEASE_VERSION",
+        "MAIA_SOURCE_REVISION"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",

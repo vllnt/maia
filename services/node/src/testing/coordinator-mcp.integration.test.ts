@@ -58,12 +58,14 @@ import { idleHostCapacity } from "./host-capacity.js";
  * The turn_queue_promote tool and turn_send's delivery mode (DLV-1) take it
  * to 45,340 bytes; this review sets 45 KiB. The six browser tools
  * (BROWSER-1) take it to 50,220 bytes; this review sets 49.5 KiB. The
- * session_settings_set tool (MODEL-3) takes it to 51,597 bytes; this review
- * sets 50.5 KiB.
+ * session_search tool (SEARCH-ALL-NODES), its description trimmed first,
+ * takes it to the measured 51,185 bytes, which this review sets. The
+ * session_settings_set tool (MODEL-3) takes it to the measured 52,200 bytes,
+ * which this review sets.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 51_712;
+const MAX_TOOL_LIST_BYTES = 52_200;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

@@ -188,6 +188,42 @@ void test("human status reports storage a failed rollback retired as unavailable
   assert.match(text, /storage: unavailable \(wal\)\n/u);
 });
 
+void test("status names the Node's version and source commit, for humans and JSON, and neither when the Node sends none", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const built = { ...NODE_STATUS, commit, version: "0.1.0-canary.1" };
+  const text = formatHumanStatus({ command: "status", node: built });
+  assert.match(
+    text,
+    /\n {2}version: 0\.1\.0-canary\.1\n {2}commit: 0123456789abcdef0123456789abcdef01234567\n/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /version:|commit:/u,
+  );
+
+  const json = createIo();
+  assert.equal(
+    await runWithCliServices(
+      runNodeStatus([], {
+        dependencies: makeDependencies(() => Effect.succeed(built)),
+        io: json.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
+    0,
+  );
+  const parsed = JSON.parse(json.stdout.join("")) as {
+    result: ReturnType<typeof projectStatusResult>;
+  };
+  assert.deepEqual(
+    [parsed.result.version, parsed.result.commit],
+    ["0.1.0-canary.1", commit],
+  );
+  const bare = projectStatusResult(NODE_STATUS);
+  assert.equal("commit" in bare || "version" in bare, false);
+});
+
 void test("status names missing cgroup delegation instead of hard limits, for humans and JSON", async () => {
   const undelegated = {
     ...NODE_STATUS,

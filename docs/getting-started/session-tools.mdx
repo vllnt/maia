@@ -21,7 +21,7 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `board`    | The 12 `board_*` tools: tasks and threads                                                                                       |
 | `browser`  | The six `browser_*` tools: your own headless browser                                                                            |
 | `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                              |
-| `project`  | `session_list`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                       |
+| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                     |
 | `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                     |
 | `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                 |
 | `secrets`  | `secret_request`                                                                                                                |
@@ -90,12 +90,12 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 | A Session with no Project                      | 2     | 1,210  | 1,280  |
 | An orchestrator at the depth limit             | 2     | 1,210  | 1,280  |
 | An orchestrator with no Project                | 3     | 4,365  | 4,608  |
-| A Project's main Session                       | 6     | 6,926  | 7,168  |
-| A main Session with a live child               | 14    | 13,586 | 14,336 |
-| A worker whose executor lists tools once       | 39    | 33,117 | 33,792 |
-| A main Session whose executor lists tools once | 59    | 52,706 | 53,248 |
+| A Project's main Session                       | 7     | 7,467  | 7,709  |
+| A main Session with a live child               | 15    | 14,127 | 14,336 |
+| A worker whose executor lists tools once       | 42    | 35,206 | 35,206 |
+| A main Session whose executor lists tools once | 62    | 54,795 | 54,795 |
 
-A test per row pins the exact tools and fails above the budget. One tool with its schema stays within 3,072 bytes and its description within 768.
+A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. One tool with its schema stays within 3,072 bytes and its description within 768.
 
 ## Add a tool
 
