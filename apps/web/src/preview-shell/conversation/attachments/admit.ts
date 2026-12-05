@@ -58,12 +58,14 @@ export const withPolicy = (
   return waiting === undefined ? answered : admit(answered, waiting);
 };
 
-/** The plain names of the image types a Node takes. */
+/** The plain names of the file types a Node takes. */
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   ["image/gif"]: "GIF",
   ["image/jpeg"]: "JPEG",
   ["image/png"]: "PNG",
+  ["image/svg+xml"]: "SVG",
   ["image/webp"]: "WebP",
+  ["text/html"]: "HTML",
 };
 
 /** "PNG, JPEG and GIF": the types in a sentence. */
@@ -102,7 +104,7 @@ const refusalOf = (
   if (file.name === "" || !isPlainTurnAttachmentName(file.name))
     return `"${file.name}" has a name a message cannot carry: no path separator or control character. Rename it, then add it again.`;
   if (!mediaTypes.includes(file.mediaType))
-    return `"${file.name}" is not a file this Session takes. It takes ${typesText(mediaTypes)} images.`;
+    return `"${file.name}" is not a file this Session takes. It takes ${typesText(mediaTypes)} files.`;
   if (held.length >= MAX_TURN_ATTACHMENTS)
     return `A message takes at most ${String(MAX_TURN_ATTACHMENTS)} files. Remove one to add another.`;
   const total = held.reduce((sum, { byteLength }) => sum + byteLength, 0);

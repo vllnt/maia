@@ -1,5 +1,6 @@
 import type {
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnAttachmentUpload,
   TurnCancelResult,
   TurnInterruptResult,
@@ -14,6 +15,7 @@ import type {
 import {
   MAX_TURN_WAIT_MILLISECONDS,
   turnAttachmentPolicyParametersSchema,
+  turnAttachmentReadParametersSchema,
   turnCancelParametersSchema,
   turnInterruptParametersSchema,
   turnQueueEditParametersSchema,
@@ -172,6 +174,17 @@ export const makeTurnClient = (node: CliNodeOperations) => {
         client.showTurnAttachmentPolicy(parameters, options),
     );
 
+  const readTurnAttachment = (
+    sessionId: string,
+    sha256: string,
+  ): CliNodeEffect<TurnAttachmentReadResult> =>
+    node.runValidatedNodeOperation(
+      { sessionId, sha256 },
+      turnAttachmentReadParametersSchema,
+      (client, parameters, options) =>
+        client.readTurnAttachment(parameters, options),
+    );
+
   const showTurn = (turnId: string): CliNodeEffect<TurnShowResult> =>
     node.runValidatedNodeOperation(
       { turnId },
@@ -208,6 +221,7 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     interruptTurn,
     listTurnQueue,
     promoteQueuedTurn,
+    readTurnAttachment,
     sendTurn,
     showTurn,
     showTurnAttachmentPolicy,

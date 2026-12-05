@@ -114,6 +114,13 @@ export type ChildSessionRef = {
   readonly title: string;
 };
 
+/** A page or drawing a person's message carried, as the transcript names it. */
+export type AttachedFileRef = {
+  readonly mediaType: "image/svg+xml" | "text/html";
+  readonly name: string;
+  readonly sha256: string;
+};
+
 /**
  * Where a fork starts: the turn it stops at and, for a rerun, that it stops
  * before the turn and sends the turn's prompt again (a retry) or `text` in
@@ -150,6 +157,8 @@ export type ConversationMessage =
             readonly unanswered?: true;
           }
         | { readonly status: "sending" };
+      /** The pages and drawings the message carried, each by the digest of its bytes; absent when none. */
+      readonly files?: readonly AttachedFileRef[];
       readonly id: string;
       /** The images the message carried, such as files sent with it; absent when none. */
       readonly images?: number;

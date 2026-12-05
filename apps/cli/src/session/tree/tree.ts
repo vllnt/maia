@@ -481,6 +481,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session turn read <session-id> --attachment <sha256>",
+      1,
+      "turn.attachment.read",
+      "Read a file a turn carried, by its digest; --json has its bytes.",
+      {
+        example: `maia --json session turn read session_1 --attachment ${"0".repeat(64)}`,
+        route: "<session-id>",
+        run: [turn, "runTurnAttachmentRead"],
+      },
+    ],
+    [
       "session turn queue <session-id>",
       1,
       "turn.queue.list",

@@ -80,8 +80,10 @@ describe("followFrame", () => {
     const frame = windowOf();
     const events: FrameEvent[] = [];
     await run(
-      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-        events.push(event),
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>page</p>" },
+        (event) => events.push(event),
       ),
       pageOf({
         events: heard({ data: ready, origin: "null", source: frame.target }),
@@ -97,13 +99,35 @@ describe("followFrame", () => {
     expect(events).toEqual([{ kind: "ready" }]);
   });
 
+  it("tells the frame a page runs no script when the preview says so", async () => {
+    const frame = windowOf();
+    const events: FrameEvent[] = [];
+    await run(
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>file</p>", scripts: false },
+        (event) => events.push(event),
+      ),
+      pageOf({
+        events: heard({ data: ready, origin: "null", source: frame.target }),
+      }),
+    );
+    expect(frame.posts.at(-1)).toEqual({
+      message: { html: "<p>file</p>", scripts: false, type: MESSAGE.render },
+      targetOrigin: "*",
+    });
+    expect(events).toEqual([{ kind: "ready" }]);
+  });
+
   it("sends it once, however often the page inside says it is ready", async () => {
     const frame = windowOf();
     const events: FrameEvent[] = [];
     const again = { data: ready, origin: "null", source: frame.target };
     await run(
-      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-        events.push(event),
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>page</p>" },
+        (event) => events.push(event),
       ),
       pageOf({ events: heard(again, again, again) }),
     );
@@ -120,8 +144,10 @@ describe("followFrame", () => {
       source: frame.target,
     });
     await run(
-      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-        events.push(event),
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>page</p>" },
+        (event) => events.push(event),
       ),
       pageOf({
         events: heard(
@@ -142,8 +168,10 @@ describe("followFrame", () => {
     const frame = windowOf();
     const events: FrameEvent[] = [];
     await run(
-      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-        events.push(event),
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>page</p>" },
+        (event) => events.push(event),
       ),
       pageOf({
         events: heard(
@@ -164,8 +192,10 @@ describe("followFrame", () => {
     const stranger = windowOf();
     const events: FrameEvent[] = [];
     await run(
-      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-        events.push(event),
+      followFrame(
+        { contentWindow: frame.target },
+        { html: "<p>page</p>" },
+        (event) => events.push(event),
       ),
       pageOf({
         events: heard(
@@ -196,8 +226,10 @@ describe("followFrame", () => {
     await run(
       Effect.gen(function* () {
         yield* Effect.forkChild(
-          followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
-            events.push(event),
+          followFrame(
+            { contentWindow: frame.target },
+            { html: "<p>page</p>" },
+            (event) => events.push(event),
           ),
           { startImmediately: true },
         );

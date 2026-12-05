@@ -11,7 +11,7 @@ const LINE =
   "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
 
 /**
- * The "+" on the left: a file chooser for the images the Session takes.
+ * The "+" on the left: a file chooser for the files the Session takes.
  * Off, it says why in its name and title; with no attach at all it says
  * attaching is not available here.
  */
@@ -20,7 +20,7 @@ const AttachButton = ({ attach }: { readonly attach?: ComposerAttach }) => {
     return (
       <label
         className={`${SIDE} cursor-pointer text-[oklch(var(--shell-text-secondary))] focus-within:ring-2 focus-within:ring-[oklch(var(--shell-text-primary))] hover:bg-[oklch(var(--shell-row-hover))]`}
-        title="Attach images"
+        title="Attach files"
       >
         <input
           accept={attach.accept}

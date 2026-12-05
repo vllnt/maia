@@ -362,6 +362,7 @@ const inventoryRows = [
   [4, "terminal.session.delete"],
   [4, "terminal.session.restart"],
   [1, "turn.attachment.policy", "showTurnAttachmentPolicy"],
+  [1, "turn.attachment.read", "readTurnAttachment"],
   [1, "turn.cancel", "cancelTurn"],
   [1, "turn.interrupt", "interruptTurn"],
   [1, "turn.queue.edit", "editQueuedTurn"],

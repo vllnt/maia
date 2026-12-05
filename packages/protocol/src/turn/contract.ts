@@ -9,6 +9,8 @@ import {
   turnAttachmentEffectSchema,
   turnAttachmentPolicyParametersEffectSchema,
   turnAttachmentPolicyResultEffectSchema,
+  turnAttachmentReadParametersEffectSchema,
+  turnAttachmentReadResultEffectSchema,
   turnAttachmentUploadEffectSchema,
   turnCancelParametersEffectSchema,
   turnCancelResultEffectSchema,
@@ -74,6 +76,20 @@ export const turnAttachmentPolicyResultSchema = makeEffectRuntimeSchema(
 );
 export type TurnAttachmentPolicyResult = InferRuntimeSchema<
   typeof turnAttachmentPolicyResultSchema
+>;
+
+export const turnAttachmentReadParametersSchema = makeEffectRuntimeSchema(
+  turnAttachmentReadParametersEffectSchema,
+);
+export type TurnAttachmentReadParameters = InferRuntimeSchema<
+  typeof turnAttachmentReadParametersSchema
+>;
+
+export const turnAttachmentReadResultSchema = makeEffectRuntimeSchema(
+  turnAttachmentReadResultEffectSchema,
+);
+export type TurnAttachmentReadResult = InferRuntimeSchema<
+  typeof turnAttachmentReadResultSchema
 >;
 
 export const turnCancelParametersSchema = makeEffectRuntimeSchema(
@@ -246,6 +262,7 @@ export const turnSteerConfirmResultSchema: RuntimeSchema<TurnSteerConfirmResult>
 
 export type TurnResult =
   | TurnAttachmentPolicyResult
+  | TurnAttachmentReadResult
   | TurnCancelResult
   | TurnInterruptResult
   | TurnQueueEditResult

@@ -42,6 +42,7 @@ import {
 import { readTurnAttachments } from "./attachments.js";
 import type { WaitTurnsInput } from "./client.js";
 import type {
+  CliTurnAttachmentRead,
   CliTurnAttachments,
   CliTurnMutation,
   CliTurnQueue,
@@ -51,6 +52,7 @@ import type {
   CliTurnWait,
 } from "./output.js";
 import {
+  formatTurnAttachmentRead,
   formatTurnAttachments,
   formatTurnMutation,
   formatTurnQueue,
@@ -465,6 +467,33 @@ export const runTurnAttachments = (
         result: value,
       }),
       toText: formatTurnAttachments,
+    });
+  });
+
+/** `maia session turn read <session-id> --attachment <sha256>`: one file a turn of the Session carried. */
+export const runTurnAttachmentRead = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--attachment"]));
+    requirePositionals(parsed.positionals, 1);
+    const sessionId = parsed.positionals[0];
+    const sha256 = parsed.options.get("--attachment");
+    if (sessionId === undefined || sha256 === undefined)
+      throw new CliArgumentError(
+        "Name the Session and the file's digest with '--attachment'.",
+      );
+    const { readTurnAttachment } = context.dependencies;
+    if (readTurnAttachment === undefined)
+      throw new CliArgumentError("Turn attachments are unavailable.");
+    const result = yield* readTurnAttachment(sessionId, sha256);
+    return writeNodeResult(result, context, {
+      toResult: (value): CliTurnAttachmentRead => ({
+        command: "turn.attachment.read",
+        result: value,
+      }),
+      toText: formatTurnAttachmentRead,
     });
   });
 

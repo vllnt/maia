@@ -588,6 +588,9 @@ const Live = (props: LiveProps) => {
       {...rest}
       {...sending.props}
       {...(files === undefined ? {} : { attach: files.attach })}
+      {...(attachments?.file === undefined
+        ? {}
+        : { readFile: attachments.file })}
       choice={choice}
       {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
