@@ -93,3 +93,7 @@ export const turnInterruptRequestDigest = (parameters: {
       ]),
     )
     .digest("hex");
+
+/** The digest a promote's handed-over text carries: the promoted turn's, whatever path delivers it. */
+export const turnPromoteDeliveryDigest = (turnId: string): string =>
+  sha256(JSON.stringify(["turn.queue.promote.now", turnId]));

@@ -624,6 +624,24 @@ void test("turn queue promote maps the turn's own revision and reports how it re
   });
 });
 
+void test("turn queue promote reports a turn the running turn took as completed on the native path", async () => {
+  const steered: TurnQueuePromoteResult = {
+    ...promoted,
+    path: "native",
+    turn: { ...promoted.turn, responseText: "", state: "completed" },
+  };
+  const text = await runQueueCli(
+    queueGroup("promote", ...atRevision),
+    cancelled,
+    steered,
+  );
+  assert.equal(text.code, 0);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\noutcome:  promoted\nstate:    completed\nrevision: 2\npath:     native\nsource:   turn_1\n",
+  );
+});
+
 void test("turn queue promote names a turn that left the queue as already dispatched and exits 0", async () => {
   const argv = queueGroup("promote", ...atRevision);
   const lost: TurnQueuePromoteResult = {
