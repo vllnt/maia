@@ -70,7 +70,7 @@
     "test:tooling": "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 \"scripts/**/*.test.mjs\"",
     "typecheck": "pnpm typecheck:tooling && turbo run typecheck",
     "typecheck:tooling": "tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/tooling.tsbuildinfo",
-    "pins:write": "pnpm --filter @maiaos/protocol exec vitest run src/feature/registry.test.ts --update && pnpm --filter @maiaos/cli pins:write"
+    "pins:write": "pnpm --filter @maiaos/protocol exec vitest run --maxWorkers=1 src/feature/registry.test.ts --update && pnpm --filter @maiaos/cli pins:write"
   },
   "devDependencies": {
     "@types/node": "catalog:",
