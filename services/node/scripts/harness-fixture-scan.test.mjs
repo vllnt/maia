@@ -162,7 +162,10 @@ describe("harness fixture scan names", () => {
 
 describe("harness fixture scan files", () => {
   it("reports a recording host's own name and user name", () => {
-    const names = [`${hostname()}-private`, "someone-else"];
+    // The short name: a macOS host name ends in .local, which the hostname
+    // rule reports too, and this test is about the host's own name.
+    const short = hostname().split(".")[0] ?? "";
+    const names = [`${short}-private`, "someone-else"];
     expect(
       scanFixtureText("f.jsonl", `{"host":"${names[0] ?? ""}"}`, names),
     ).toEqual([{ file: "f.jsonl", kind: "name", line: 1 }]);
