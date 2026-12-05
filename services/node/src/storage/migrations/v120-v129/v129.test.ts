@@ -1,124 +1,65 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 129;
-const sqlNull = Option.getOrNull(Option.none());
 const now = "2026-12-04T10:00:00.000Z";
 
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
+  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-/** Rows a Node that predates the index already holds; the foreign keys are off, as in the other migration tests. */
-const seed = (database: DatabaseSync): void => {
-  database.exec("PRAGMA foreign_keys = OFF");
-  const insertSession = database.prepare(
-    `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile,
-       state, revision, created_at, updated_at, title)
-     VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?, ?)`,
-  );
-  insertSession.run("session_titled", now, now, "Deploy the node");
-  insertSession.run("session_untitled", now, now, sqlNull);
-  const insertTurn = database.prepare(
-    `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
-       runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
-  );
-  insertTurn.run(
-    "turn_done",
-    "session_untitled",
-    "command_done",
-    "completed",
-    "please run the staging rollout",
-    "runtime_done",
-    "The rollout finished.",
-    now,
-    now,
-  );
-  insertTurn.run(
-    "turn_queued",
-    "session_untitled",
-    "command_queued",
-    "queued",
-    "then archive the logs",
-    sqlNull,
-    sqlNull,
-    now,
-    now,
-  );
-};
-
-const titleHits = (database: DatabaseSync, word: string) =>
+const insertTurn = (database: DatabaseSync, id: string, sequence: number) =>
   database
     .prepare(
-      `SELECT sessions.session_id AS id FROM session_title_index
-         JOIN sessions ON sessions.sequence = session_title_index.rowid
-        WHERE session_title_index MATCH ? ORDER BY sessions.sequence`,
+      `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
+        state, input_text, revision, session_revision, created_at, updated_at)
+        VALUES (?, 'session_1', ?, ?, 'queued', 'ask', 1, 1, ?, ?)`,
     )
-    .all(word);
+    .run(id, sequence, `command_${id}`, now, now);
 
-const turnHits = (database: DatabaseSync, word: string) =>
+const setNative = (database: DatabaseSync, id: string, nativeId: string) =>
   database
-    .prepare(
-      `SELECT session_turns.turn_id AS id FROM session_turn_index
-         JOIN session_turns ON session_turns.sequence = session_turn_index.rowid
-        WHERE session_turn_index MATCH ? ORDER BY session_turns.sequence`,
-    )
-    .all(word);
+    .prepare("UPDATE session_turns SET native_turn_id = ? WHERE turn_id = ?")
+    .run(nativeId, id);
 
 describe(`migration v${String(VERSION)}`, () => {
-  it("indexes the titles and turns a Node already holds, so a search finds them", () => {
+  it("keeps every turn without a native turn ID and takes one later", () => {
     const database = openAt(VERSION - 1);
-    seed(database);
+    insertTurn(database, "turn_1", 1);
     applyMigrations(database, VERSION, now);
-    expect(titleHits(database, "deploy")).toEqual([{ id: "session_titled" }]);
-    expect(turnHits(database, "staging")).toEqual([{ id: "turn_done" }]);
-    expect(turnHits(database, "finished")).toEqual([{ id: "turn_done" }]);
-    expect(turnHits(database, "logs")).toEqual([{ id: "turn_queued" }]);
-    database.exec(
-      "INSERT INTO session_title_index(session_title_index, rank) VALUES('integrity-check', 1)",
-    );
-    database.exec(
-      "INSERT INTO session_turn_index(session_turn_index, rank) VALUES('integrity-check', 1)",
+    insertTurn(database, "turn_2", 2);
+    setNative(database, "turn_2", "native-turn-2");
+
+    expect(
+      database
+        .prepare(
+          "SELECT turn_id AS id, native_turn_id AS native FROM session_turns ORDER BY sequence",
+        )
+        .all(),
+    ).toEqual([
+      { id: "turn_1", native: JSON.parse("null") },
+      { id: "turn_2", native: "native-turn-2" },
+    ]);
+    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      VERSION,
     );
   });
 
-  it("keeps the index in step with each insert, update and delete after it", () => {
+  it("refuses an empty or oversized native turn ID", () => {
     const database = openAt(VERSION);
-    seed(database);
-    expect(titleHits(database, "deploy")).toEqual([{ id: "session_titled" }]);
-    database.exec(
-      "UPDATE sessions SET title = 'Ship the docs' WHERE session_id = 'session_titled'",
-    );
-    expect(titleHits(database, "deploy")).toEqual([]);
-    expect(titleHits(database, "docs")).toEqual([{ id: "session_titled" }]);
-    database.exec(
-      "UPDATE sessions SET title = 'Named later' WHERE session_id = 'session_untitled'",
-    );
-    expect(titleHits(database, "later")).toEqual([{ id: "session_untitled" }]);
-    database.exec(
-      "UPDATE session_turns SET input_text = 'run production', sequence = -sequence WHERE turn_id = 'turn_done'",
-    );
-    expect(turnHits(database, "staging")).toEqual([]);
-    expect(turnHits(database, "production")).toEqual([{ id: "turn_done" }]);
-    database.exec("DELETE FROM session_turns WHERE turn_id = 'turn_done'");
-    expect(turnHits(database, "production")).toEqual([]);
-    expect(turnHits(database, "finished")).toEqual([]);
-    database.exec("DELETE FROM sessions WHERE session_id = 'session_titled'");
-    expect(titleHits(database, "docs")).toEqual([]);
-    database.exec(
-      "INSERT INTO session_title_index(session_title_index, rank) VALUES('integrity-check', 1)",
-    );
-    database.exec(
-      "INSERT INTO session_turn_index(session_turn_index, rank) VALUES('integrity-check', 1)",
+    insertTurn(database, "turn_1", 1);
+
+    expect(() => setNative(database, "turn_1", "")).toThrow(/CHECK/u);
+    expect(() => setNative(database, "turn_1", "x".repeat(257))).toThrow(
+      /CHECK/u,
     );
   });
 });

@@ -324,6 +324,7 @@ import {
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
+  readRerunTurn,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -749,6 +750,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       input: LiveTerminalMutationIdentity,
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
     readonly markTurnRunning: (input: {
+      readonly nativeTurnId?: string;
       readonly runtimeTurnId: string;
       readonly turnId: string;
     }) => Effect.Effect<Turn, NodeRuntimeError>;
@@ -813,6 +815,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** The settled turn a fork reruns, with its prompt; none when the Session has no such turn. */
+    readonly readRerunTurn: (
+      input: Parameters<typeof readRerunTurn>[1],
+    ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -1821,6 +1827,7 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readRerunTurn"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1849,18 +1856,24 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
+  readRerunTurn: (input: Parameters<typeof readRerunTurn>[1]) =>
+    wrapSessionRead(() => readRerunTurn(database, input)),
   readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
     wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),
     ),
-  searchSessions: (input: SessionSearchParameters) =>
-    wrapSessionRead(() => searchSessions(database, input)),
   showSession: (sessionId: string) =>
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** The full-text search over Session titles and turn text (THREAD-SEARCH). */
+const makeSessionSearchOperations = (database: DatabaseSync) => ({
+  searchSessions: (input: SessionSearchParameters) =>
+    wrapSessionRead(() => searchSessions(database, input)),
 });
 
 /** What the Node reads once at acquisition and the Session operations apply. */
@@ -1943,6 +1956,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
     withSessionWrite(

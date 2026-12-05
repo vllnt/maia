@@ -49,6 +49,7 @@ import type {
 } from "../conversation/index.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -185,6 +186,21 @@ describe("Claude Code Session conversation", () => {
       ]),
     );
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("names the turn by the UUID its person message carries, which the Node keeps", async () => {
+    const { value } = await run({
+      script: { subscriptionType: "Claude Max" },
+      use: (conversation) =>
+        conversation
+          .prompt({
+            message: "hi",
+            requestId: "claude.turn.1",
+            turnId: "turn_1",
+          })
+          .pipe(Effect.tap(({ settled }) => settled)),
+    });
+    expect(value.nativeTurnId).toBe(claudeTurnMessageId("turn_1"));
   });
 
   it("announces the Session's leased ports as MAIA_PORTS and leaves PORT alone", async () => {

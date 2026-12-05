@@ -40,11 +40,17 @@ export type CodexThreadListing = {
   readonly threads: readonly CodexThread[];
 };
 
+/** One raw thread item and the ID of the Codex turn it belongs to, when Codex names one. */
+export type CodexThreadItem = {
+  readonly item: unknown;
+  readonly turnId?: string;
+};
+
 export type CodexThreadStore = {
-  /** Raw thread items in order, for one bounded history page. */
+  /** Raw thread items in order, each with its turn, for one bounded history page. */
   readonly items: (
     threadId: string,
-  ) => Effect.Effect<readonly unknown[], NodeRuntimeError>;
+  ) => Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError>;
   /**
    * User threads updated at or after `since` and, when resuming a page, at or
    * before `before` (epoch milliseconds); the listing drops newer threads.
@@ -133,12 +139,24 @@ const decodeRead = Schema.decodeUnknownEffect(
   Schema.Struct({ thread: threadSchema }),
   decodeOptions,
 );
+/** A Codex turn: its ID, which a legacy thread may lack, and its items. */
+const turnSchema = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  items: Schema.Array(Schema.Unknown),
+});
+
+/** Each turn's items in order, each with the turn's ID. */
+const turnItems = (
+  turns: readonly (typeof turnSchema.Type)[],
+): readonly CodexThreadItem[] =>
+  turns.flatMap(({ id, items }) =>
+    items.map((item) => (id === undefined ? { item } : { item, turnId: id })),
+  );
+
 const decodeTurns = Schema.decodeUnknownEffect(
   Schema.Struct({
     thread: Schema.Struct({
-      turns: Schema.Array(
-        Schema.Struct({ items: Schema.Array(Schema.Unknown) }),
-      ),
+      turns: Schema.Array(turnSchema),
     }),
   }),
   decodeOptions,
@@ -154,7 +172,7 @@ const decodeMode = Schema.decodeUnknownEffect(
 );
 const decodeTurnPage = Schema.decodeUnknownEffect(
   Schema.Struct({
-    data: Schema.Array(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
+    data: Schema.Array(turnSchema),
     nextCursor: nullable(Schema.String),
   }),
   decodeOptions,
@@ -408,7 +426,7 @@ const turnPage = (
 
 type TurnPages = {
   readonly cursor?: string;
-  readonly items: readonly unknown[];
+  readonly items: readonly CodexThreadItem[];
   readonly page: number;
 };
 
@@ -417,13 +435,10 @@ const turnPages = (
   channel: CodexSessionChannel,
   threadId: string,
   state: TurnPages,
-): Effect.Effect<readonly unknown[], NodeRuntimeError> =>
+): Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError> =>
   turnPage(channel, threadId, state.cursor).pipe(
     Effect.flatMap((answer) => {
-      const items = [
-        ...state.items,
-        ...answer.data.flatMap((turn) => turn.items),
-      ];
+      const items = [...state.items, ...turnItems(answer.data)];
       const cursor = answer.nextCursor ?? undefined;
       const page = state.page + 1;
       return cursor === undefined || page >= MAXIMUM_TURN_PAGES
@@ -445,9 +460,7 @@ const threadItems = (channel: CodexSessionChannel, threadId: string) =>
         ? turnPages(channel, threadId, { items: [], page: 0 })
         : readThread(channel, threadId, true).pipe(
             Effect.flatMap(decodeTurns),
-            Effect.map((answer) =>
-              answer.thread.turns.flatMap((turn) => turn.items),
-            ),
+            Effect.map((answer) => turnItems(answer.thread.turns)),
             Effect.mapError(schemaFailure),
           ),
     ),

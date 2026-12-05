@@ -67,6 +67,7 @@ import {
   connectClaudeProcess,
   failClaudeInitialization,
 } from "./process-connection.js";
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ExecutableVersionReader,
   procEnvironMitigation,
@@ -1245,6 +1246,10 @@ const steerTurn = (
         ),
   );
 
+/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
+const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
+  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+
 /**
  * Runs one turn. A loop Claude started itself runs to its end before another
  * prompt: its own wake turn adopts it, and Claude takes this prompt after
@@ -1268,6 +1273,7 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     );
   return {
     interrupt: interruptTurn(context, requestId),
+    ...nativeTurn(request),
     requestId,
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),

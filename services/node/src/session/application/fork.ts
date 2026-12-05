@@ -9,7 +9,7 @@ type ForkConfirmation = Extract<
   { readonly method: "session.fork.confirm" }
 >["parameters"];
 
-/** What a preview binds: the operation, the actor, the command, the Session at its revision, the turn and the checkpoint. */
+/** What a preview binds: the operation, the actor, the command, the Session at its revision, the turn, the checkpoint and any rerun of the turn. */
 export const forkDigest = (
   actorId: string,
   input: Omit<ForkConfirmation, "inputDigest" | "proof" | "validUntil">,
@@ -23,10 +23,17 @@ export const forkDigest = (
       commandId: input.commandId,
       expectedRevision: input.expectedRevision,
       method: "session.fork.confirm",
+      ...(input.rerun === undefined ? {} : { rerun: input.rerun }),
       sessionId: input.sessionId,
       turnId: input.turnId,
     }),
   );
+
+export type ForkRerun = NonNullable<ForkConfirmation["rerun"]>;
+
+/** The label a rerunning fork carries: a retry, or an edit with a digest of its text, so the same command ID with other text is another create. */
+export const rerunLabel = (rerun: ForkRerun): string =>
+  rerun.text === undefined ? "retry" : `edit:${hash(rerun.text).slice(0, 16)}`;
 
 export type HandoffTurn = {
   readonly inputText: string;
@@ -40,28 +47,53 @@ const SEPARATOR = "\n\n";
 const TRUNCATION = "[Truncated to fit 16 KiB: older text is left out.]";
 const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
-/**
- * The first turn of a forked Session: the source's completed turns, oldest
- * first, clipped to one turn input with a marker. It holds prompts, response
- * texts and the source's ID, never an environment value or credential.
- */
-export const forkHandoff = (
-  sourceSessionId: string,
-  turns: readonly HandoffTurn[],
-): string => {
-  const header = `Context handoff from Session ${sourceSessionId}. Its completed turns follow, oldest first. Continue from them.`;
-  const body = turns
+const turnBlocks = (turns: readonly HandoffTurn[]): string =>
+  turns
     .slice(-FORK_HANDOFF_TURN_LIMIT)
     .map(
       ({ inputText, responseText }) =>
         `User:\n${inputText}${SEPARATOR}Assistant:\n${responseText ?? ""}`,
     )
     .join(SEPARATOR);
-  const reserved = bytes([header, TRUNCATION, ""].join(SEPARATOR));
-  const room = MAX_TURN_INPUT_BYTES - reserved;
+
+/** The header, a marker when it leaves older text out, and the newest text of the turns that fits in `room` bytes. */
+const clipped = (
+  header: string,
+  turns: readonly HandoffTurn[],
+  room: number,
+): string => {
+  const body = turnBlocks(turns);
   const truncated =
     turns.length > FORK_HANDOFF_TURN_LIMIT || bytes(body) > room;
   return [header, ...(truncated ? [TRUNCATION] : []), utf8Suffix(body, room)]
     .filter((part) => part !== "")
     .join(SEPARATOR);
+};
+
+/** Bytes a handoff keeps for its turns beside the header, the marker and `tail`. */
+const roomFor = (...parts: readonly string[]): number =>
+  MAX_TURN_INPUT_BYTES - bytes([...parts, TRUNCATION, ""].join(SEPARATOR));
+
+/**
+ * The first turn of a forked Session: the source's completed turns, oldest
+ * first, clipped to one turn input with a marker. It holds prompts, response
+ * texts and the source's ID, never an environment value or credential. A
+ * fork that reruns a turn ends with that turn's prompt, kept whole: with no
+ * earlier turn, or no room for one, the prompt alone.
+ */
+export const forkHandoff = (
+  sourceSessionId: string,
+  turns: readonly HandoffTurn[],
+  rerun?: string,
+): string => {
+  const source = `Context handoff from Session ${sourceSessionId}.`;
+  if (rerun === undefined) {
+    const header = `${source} Its completed turns follow, oldest first. Continue from them.`;
+    return clipped(header, turns, roomFor(header));
+  }
+  const header = `${source} Its earlier turns follow, oldest first, then the message to answer.`;
+  const tail = `User:\n${rerun}`;
+  const room = roomFor(header, tail);
+  if (turns.length === 0 || room <= 0) return rerun;
+  return [clipped(header, turns, room), tail].join(SEPARATOR);
 };
