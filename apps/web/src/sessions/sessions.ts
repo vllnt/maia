@@ -2,10 +2,10 @@ import {
   APPROVAL_AGGREGATE_TYPE,
   SESSION_STATUS_SUBJECT_TYPE,
 } from "@maiaos/protocol";
-import type { SessionListResult } from "@maiaos/sdk";
+import { readEveryPage, type SessionListResult } from "@maiaos/sdk";
 import { Clock, Effect } from "effect";
 
-import { type Interest, readEveryPage, readNode } from "../connection";
+import { type Interest, readNode } from "../connection";
 import type { SessionEntry } from "../session-state";
 
 /**
