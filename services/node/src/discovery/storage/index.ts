@@ -4,6 +4,7 @@ export {
   type MaiaKnowledge,
   nativeKey,
   type PreviewKind,
+  type SessionAccount,
   type SessionNativeIdentity,
   type SessionTurnKey,
   type StoredPreview,

@@ -78,6 +78,8 @@ typedef struct {
   uint8_t *pending_input;
   size_t pending_input_offset;
   size_t pending_input_length;
+  /* A stdin chunk waits in the parser for room in the pending input. */
+  bool input_held;
   bool input_close_requested;
   /* The target closed its input; later input frames are discarded. */
   bool input_dropped;
@@ -1788,6 +1790,36 @@ static int maia_protocol_failure(maia_host *host) {
   return -1;
 }
 
+/*
+ * The Node sends stdin chunks without waiting for the target to read them. A
+ * chunk the pending input has no room for stays in the parser, and the frames
+ * after it wait behind it, until the target drains the input.
+ */
+static bool maia_input_waits(const maia_host *host, const maia_frame *frame) {
+  return host->phase == MAIA_PHASE_RUNNING &&
+         frame->type == MAIA_MESSAGE_STDIN_DATA &&
+         !host->launch.interactive_terminal && !host->input_close_requested &&
+         host->target_stdin >= 0 &&
+         frame->payload_length <= host->launch.maximum_data_chunk_bytes &&
+         host->pending_input_length + frame->payload_length >
+             host->launch.maximum_pending_input_bytes;
+}
+
+static int maia_handle_control_frames(maia_host *host) {
+  maia_frame frame;
+  for (;;) {
+    const int parsed = maia_parser_next(&host->parser, &frame);
+    host->input_held = parsed > 0 && maia_input_waits(host, &frame);
+    if (parsed == 0 || host->input_held) {
+      return 0;
+    }
+    if (parsed < 0 || maia_handle_frame(host, &frame) != 0) {
+      return maia_protocol_failure(host);
+    }
+    maia_parser_consume(&host->parser, &frame);
+  }
+}
+
 static int maia_read_control(maia_host *host, bool *control_eof,
                              bool *output_eof) {
   bool eof = false;
@@ -1810,17 +1842,7 @@ static int maia_read_control(maia_host *host, bool *control_eof,
     }
     return 0;
   }
-  maia_frame frame;
-  for (;;) {
-    const int parsed = maia_parser_next(&host->parser, &frame);
-    if (parsed < 0 || (parsed > 0 && maia_handle_frame(host, &frame) != 0)) {
-      return maia_protocol_failure(host);
-    }
-    if (parsed == 0) {
-      return 0;
-    }
-    maia_parser_consume(&host->parser, &frame);
-  }
+  return maia_handle_control_frames(host);
 }
 
 static int maia_event_loop(maia_host *host) {
@@ -1829,10 +1851,14 @@ static int maia_event_loop(maia_host *host) {
   for (;;) {
     struct pollfd descriptors[5];
     nfds_t count = 0U;
+    /* A chunk held for room in the pending input goes once the target read. */
+    if (!control_eof && host->input_held &&
+        maia_handle_control_frames(host) != 0) {
+      return -1;
+    }
+    /* A full parser stops the reads, so the Node's writes wait in the pipe. */
     if (!control_eof && host->phase != MAIA_PHASE_FINISHING &&
-        (host->phase != MAIA_PHASE_RUNNING ||
-         host->pending_input_length <
-             host->launch.maximum_pending_input_bytes)) {
+        host->parser.length < sizeof(host->parser.bytes)) {
       descriptors[count++] =
           (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
     }

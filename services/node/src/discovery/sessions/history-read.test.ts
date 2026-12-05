@@ -3,17 +3,22 @@ import type { SessionHistoryReadParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { CodexThreadItem } from "../sources/index.js";
-import type { SessionTurnKey } from "../storage/index.js";
+import type { CodexConfigRoot, CodexThreadItem } from "../sources/index.js";
+import type { SessionAccount, SessionTurnKey } from "../storage/index.js";
 
 import { readSessionHistory } from "./history-read.js";
 
 const text = (content: string) => ({ content, role: "user" });
 
-/** A Node whose Session `session_1` runs on `executor` with these turns, and the native history it reads. */
+/**
+ * A Node whose Session `session_1` runs on `executor` with these turns, on
+ * `account` (the user's own by default), and the native history it reads.
+ * `roots` collects the account folder each vendor read names.
+ */
 const services = (
   executor: "claude-code" | "codex-cli",
   history: {
+    readonly account?: SessionAccount;
     readonly entries?: readonly {
       readonly message: unknown;
       readonly type: "assistant" | "user";
@@ -22,25 +27,44 @@ const services = (
     readonly items?: readonly CodexThreadItem[];
     readonly turns: readonly SessionTurnKey[];
   },
-) => ({
-  claude: {
-    messages: () =>
-      Effect.succeed(
-        (history.entries ?? []).map((entry) => ({
-          ...entry,
-          ["parent_agent_id"]: JSON.parse("null"),
-          ["parent_tool_use_id"]: JSON.parse("null"),
-          ["session_id"]: "native_1",
-        })),
-      ),
-  },
-  codex: { items: () => Effect.succeed(history.items ?? []) },
-  database: {
-    readSessionNativeIdentity: () =>
-      Effect.succeed({ executor, nativeId: "native_1", systemDefault: true }),
-    readSessionTurnKeys: () => Effect.succeed(history.turns),
-  },
-});
+) => {
+  const roots: CodexConfigRoot[] = [];
+  return {
+    claude: {
+      messages: (
+        _sessionId: string,
+        _page: unknown,
+        configRoot: CodexConfigRoot,
+      ) => {
+        roots.push(configRoot);
+        return Effect.succeed(
+          (history.entries ?? []).map((entry) => ({
+            ...entry,
+            ["parent_agent_id"]: JSON.parse("null"),
+            ["parent_tool_use_id"]: JSON.parse("null"),
+            ["session_id"]: "native_1",
+          })),
+        );
+      },
+    },
+    codex: {
+      items: (_threadId: string, configRoot: CodexConfigRoot) => {
+        roots.push(configRoot);
+        return Effect.succeed(history.items ?? []);
+      },
+    },
+    database: {
+      readSessionNativeIdentity: () =>
+        Effect.succeed({
+          account: history.account ?? { kind: "system-default" as const },
+          executor,
+          nativeId: "native_1",
+        }),
+      readSessionTurnKeys: () => Effect.succeed(history.turns),
+    },
+    roots,
+  };
+};
 
 const read = (
   target: SessionHistoryReadParameters["target"],
@@ -150,5 +174,52 @@ describe("the Maia turn of a history message", () => {
         ),
       ).toEqual([undefined]);
     }),
+  );
+});
+
+const managed = { kind: "maia-managed" as const, path: "/accounts/work" };
+const executors = ["claude-code", "codex-cli"] as const;
+
+describe("the account a Session's history is read from", () => {
+  it.effect.each(executors)(
+    "reads a %s Session on a Maia-managed account from that account's folder alone",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, { account: managed, turns: [] });
+        yield* read(session, node);
+        expect(node.roots).toEqual([managed]);
+      }),
+  );
+
+  it.effect.each(executors)(
+    "reads a %s Session on the user's own account, and a native session, from the user's own folder",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, { turns: [] });
+        yield* read(session, node);
+        yield* read({ executor, kind: "native", nativeId: "native_1" }, node);
+        expect(node.roots).toEqual([
+          { kind: "system-default" },
+          { kind: "system-default" },
+        ]);
+      }),
+  );
+
+  it.effect.each(executors)(
+    "refuses a %s Session on a gateway account and reads nothing",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, {
+          account: { kind: "gateway" },
+          turns: [],
+        });
+        const refused = yield* Effect.flip(read(session, node));
+        expect(refused).toMatchObject({
+          code: "configuration_invalid",
+          message:
+            "History reads do not support a Session on a gateway account.",
+        });
+        expect(node.roots).toEqual([]);
+      }),
   );
 });
