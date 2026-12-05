@@ -9,6 +9,7 @@ export {
   sessionCredentialFile,
   type SessionCredentialLaunch,
   type SessionCredentialOptions,
+  sessionCredentialRoot,
   type SessionCredentials,
 } from "./service.js";
 export type { SessionPrincipal } from "./store.js";

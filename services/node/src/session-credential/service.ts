@@ -34,12 +34,16 @@ const ROTATION_INTERVAL = "12 hours";
 /** The folder under the Node's private root that holds every launch's credential file. */
 export const SESSION_CREDENTIAL_ROOT = "session-credentials";
 
+/** The folder that holds every Session's credential file. */
+export const sessionCredentialRoot = (nodePrivateRoot: string): string =>
+  join(nodePrivateRoot, SESSION_CREDENTIAL_ROOT);
+
 /** The file a Session's worker MCP server reads its credential from, per request. */
 export const sessionCredentialFile = (
   nodePrivateRoot: string,
   sessionId: string,
 ): string =>
-  join(nodePrivateRoot, SESSION_CREDENTIAL_ROOT, sessionId, "credential");
+  join(sessionCredentialRoot(nodePrivateRoot), sessionId, "credential");
 
 /**
  * What a launch hands its worker MCP server: the path of the 0600 file that
@@ -301,7 +305,7 @@ const revokeAtStart = (
   database.revokeAllSessionCredentials.pipe(
     Effect.andThen(
       options.files
-        .remove(join(options.nodePrivateRoot, SESSION_CREDENTIAL_ROOT), {
+        .remove(sessionCredentialRoot(options.nodePrivateRoot), {
           force: true,
           recursive: true,
         })

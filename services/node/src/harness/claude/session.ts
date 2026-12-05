@@ -40,6 +40,7 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
+import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
   type ConversationAttachment,
@@ -783,7 +784,12 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.gateway,
       ),
       ...(yield* executableLaunch(input, account.gateway)),
-      readDenials: deniedLocations(input.dependencies.readDenials ?? []),
+      // Each Session's credential file too: the guard refuses a Read of
+      // another Session's file outright and asks no person (G1).
+      readDenials: deniedLocations([
+        ...(input.dependencies.readDenials ?? []),
+        sessionCredentialRoot(input.activation.nodePrivateRoot),
+      ]),
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),
     };
