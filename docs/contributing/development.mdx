@@ -222,22 +222,28 @@ lists the old spelling.
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
 `node scripts/quality/environment-variables.mjs`. A person runs Maia with no
-environment variable, and at most 5 `MAIA_` variables are ever theirs to set;
-every other setting is a `config.toml` key. The check reads every quoted
-`MAIA_` name in shipped source (the `src` of each app, package and service,
+environment variable, and at most 4 `MAIA_` variables are ever theirs to set;
+every other setting is a `config.toml` key. The check reads shipped source (the
+`src` of each app, package and service, the Node's `native` C sources,
 Desktop's `src-tauri/src` and the Node launcher; not test files, `testing` or
-`fixtures` folders) and compares it with the list in the script. A finding
-names the file, the line and the rule.
+`fixtures` folders): every quoted `MAIA_` name, and every environment read of
+any name (`process.env.X`, `process.env["X"]`, `Config.*("X")`, Rust
+`env::var("X")` and C `getenv("X")`). It compares each with the lists in the
+script. A finding names the file, the line and the rule, and an unclassified
+read names the fix: add a config key in `packages/agent/src/config/schema.ts`
+and read it with `readMaiaConfig`.
 
-| Rule                | What the check requires                                                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unclassified`      | A shipped source reads no `MAIA_` name that the list lacks. List one as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook. |
-| `user-facing-limit` | At most 5 names are `user`. Move a sixth into a `config.toml` key or a command option.                                                                          |
-| `listed-twice`      | A name has one kind.                                                                                                                                            |
-| `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                              |
+| Rule                | What the check requires                                                                                                                                                                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unclassified`      | A shipped source reads no name the lists lack. A new setting is a config key. List a `MAIA_` name as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook; a name of the platform goes in `PLATFORM_VARIABLES` with its reason. |
+| `user-facing-limit` | At most 4 names are `user`. Move a fifth into a `config.toml` key or a command option.                                                                                                                                                                            |
+| `listed-twice`      | A name has one kind.                                                                                                                                                                                                                                              |
+| `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                                                                                                                                |
 
-The standard network variables and the platform's own (`HOME`, `PATH`,
-`XDG_STATE_HOME`) belong to the platform and are not counted. A dev or lab
+The platform's own variables (`HOME`, `PATH`, `LOCALAPPDATA`, the XDG folders,
+`GH_TOKEN`) are listed with the reason Maia reads them and are not counted.
+The standard network variables are read through one helper the check does not
+see, and are not counted either. A dev or lab
 Node, and the built Node a test starts, gets its settings from the
 `config.toml` of its own Maia home: the dev and lab scripts write the Session
 `port_range` there, and the test helpers turn the compile cache and host
