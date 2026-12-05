@@ -287,6 +287,42 @@ void test("parses the stress scenario with its flags", () => {
   );
 });
 
+void test("parses the soak scenario with its flags", () => {
+  const parsed = parseLabArguments([
+    "scenario",
+    "soak",
+    "--minutes",
+    "10",
+    "--faults",
+    "restart@4:2",
+  ]);
+  assert.equal(parsed.command, "soak");
+  assert.deepEqual("options" in parsed ? parsed.options : undefined, {
+    faults: [{ kind: "restart", minute: 4, node: "2" }],
+    growthSamples: 15,
+    minutes: 10,
+    pace: 20,
+    projects: [],
+    seed: 1,
+    stuckMinutes: 5,
+  });
+});
+
+void test("refuses a soak fault outside the run", () => {
+  assert.throws(
+    () =>
+      parseLabArguments([
+        "scenario",
+        "soak",
+        "--faults",
+        "kill@11:1",
+        "--minutes",
+        "10",
+      ]),
+    RangeError,
+  );
+});
+
 void test("scenario refuses to run without --live", () => {
   assert.throws(() => parseLabArguments(["scenario"]), Error);
   assert.throws(() => parseLabArguments(["scenario", "smoke"]), /pass --live/u);

@@ -44,13 +44,24 @@ export const requireIsolation = (root) => {
   return ensureMaiaHome(isolation);
 };
 
+/** The cached turbo build of the Node and what it depends on. @param {string} root */
+export const nodeBuildCommand = (root) => ({
+  arguments_: [
+    "run",
+    "build",
+    "--filter=@maiaos/node",
+    "--output-logs=errors-only",
+  ],
+  command: join(root, "node_modules", ".bin", "turbo"),
+});
+
 /** @param {string} root */
 export const buildNode = (root) => {
-  const result = spawnSync(
-    join(root, "node_modules", ".bin", "turbo"),
-    ["run", "build", "--filter=@maiaos/node", "--output-logs=errors-only"],
-    { cwd: root, stdio: "inherit" },
-  );
+  const { arguments_, command } = nodeBuildCommand(root);
+  const result = spawnSync(command, arguments_, {
+    cwd: root,
+    stdio: "inherit",
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(

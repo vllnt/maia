@@ -21,6 +21,7 @@ import {
 import { userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   nodeState,
@@ -31,6 +32,14 @@ import {
 import { portBlock } from "../ports.mjs";
 
 import { parseJson, pick } from "./json.mjs";
+
+/** Polls until the condition holds or the deadline passes. @param {() => boolean | Promise<boolean>} condition @param {number} timeoutMilliseconds @returns {Promise<boolean>} */
+export const until = async (condition, timeoutMilliseconds) => {
+  if (await condition()) return true;
+  if (timeoutMilliseconds <= 0) return false;
+  await delay(200);
+  return until(condition, timeoutMilliseconds - 200);
+};
 
 /**
  * The dogfood lab's record (`.cache/dev/lab/lab.json`): the temporary
