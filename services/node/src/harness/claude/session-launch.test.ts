@@ -473,6 +473,14 @@ describe("Claude coding worker permission callback", () => {
     expect(worker({})).not.toHaveProperty("canUseTool");
   });
 
+  it("gives a worker with Maia's MCP server ToolSearch, so a group's tools are callable in the turn that loads them", () => {
+    const workerMcp = { args: ["mcp", "--worker"], command: "/usr/bin/maia" };
+    const withMcp = worker({ workerMcp });
+    expect(withMcp.tools).toContain("ToolSearch");
+    expect(withMcp.allowedTools).toContain("ToolSearch");
+    expect(worker({}).tools).not.toContain("ToolSearch");
+  });
+
   it("gives a reading worker no callback even when an approvals service exists", () => {
     const reading = worker({
       activation: {
