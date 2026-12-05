@@ -1,9 +1,4 @@
-export { receiptLineOf, SecretAnswer, secretCommandOf } from "./answer";
+export { SecretAnswer } from "./answer";
 export { SecretAsks } from "./asks";
-export {
-  type SecretAsk,
-  type SecretEntry,
-  SecretEntryProvider,
-  type SecretSet,
-  type SecretState,
-} from "./slot";
+export { SecretEntryProvider } from "./provider";
+export type { SecretAsk, SecretEntry, SecretSet, SecretState } from "./slot";

@@ -39,7 +39,11 @@ const runSecret = () => {
 
 const ITEM_ID = `inbox_${"e".repeat(32)}`;
 
-/** Adds one open request for `name` from `sessionId` to every `inbox.list` answer the page reads. */
+/**
+ * Adds one open request for `name` from `sessionId` to every `inbox.list`
+ * answer the page reads, until the shell sends a confirmation: then the
+ * card leaves, as the Node settles it once the name holds a value.
+ */
 const withSecretRequest = async (
   page: Page,
   sessionId: string,
@@ -64,7 +68,10 @@ const withSecretRequest = async (
       typeof sent === "object" && sent !== null
         ? Reflect.get(Reflect.get(sent, "payload") as object, "method")
         : undefined;
-    if (method !== "inbox.list") {
+    const settled = secretRequestsOf(page).some(
+      ({ method }) => method === "secret.set.confirm",
+    );
+    if (method !== "inbox.list" || settled) {
       await route.continue();
       return;
     }
@@ -145,6 +152,9 @@ test.describe(
         ),
       );
       await expect(receipt).toBeVisible({ timeout: 20_000 });
+      // The Node settled the request: its card leaves, the receipt stays.
+      await expect(secretRow(page, name)).toHaveCount(0, { timeout: 20_000 });
+      await expect(receipt).toBeVisible();
       // The value went to this machine's Node alone, through the two steps.
       const sent = await sentOf(page);
       expect(

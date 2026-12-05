@@ -6,7 +6,7 @@ import { cn } from "@vllnt/ui";
 
 import { TONE_TEXT } from "../settings";
 
-import { type SecretEntry, type SecretSet, useSecretEntryHook } from "./slot";
+import { type SecretEntry, useSecretEntry } from "./slot";
 
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
@@ -20,10 +20,6 @@ const SUBMIT =
 export const secretCommandOf = (name: string): string =>
   `maia secret set ${name} --origin <https origin>`;
 
-/** The Node's receipt in the words `maia secret set` prints. */
-export const receiptLineOf = ({ delivery, name, receiptId }: SecretSet) =>
-  `${name} set. Receipt ${receiptId} (${delivery}).`;
-
 /** Where this page may not take the value: the Desktop app, or the exact command. */
 const ElsewhereHint = ({ name }: { readonly name: string }) => (
   <p className={META}>
@@ -34,9 +30,6 @@ const ElsewhereHint = ({ name }: { readonly name: string }) => (
     on the Node&apos;s machine.
   </p>
 );
-
-/** The value field's `name`, which the submit reads it by. */
-const VALUE_FIELD = "secret-value";
 
 /** A field of the form at submit, by its `name`; none when the form has no such text field. */
 const inputOf = (form: HTMLFormElement, name: string) => {
@@ -51,12 +44,21 @@ const textOf = (form: HTMLFormElement, name: string): string | undefined => {
 };
 
 /**
+ * The masked field. It has no `name`, so a submit the page did not handle
+ * would carry no value anywhere.
+ */
+const valueFieldOf = (form: HTMLFormElement) => {
+  const field = form.querySelector('input[type="password"]');
+  return field instanceof HTMLInputElement ? field : undefined;
+};
+
+/**
  * Reads the request and the value from the form, and empties the value
  * field at once: the value leaves the page's hands as an argument alone.
  * None while a required field is empty.
  */
 const takeFrom = (form: HTMLFormElement, name: string) => {
-  const field = inputOf(form, VALUE_FIELD);
+  const field = valueFieldOf(form);
   const origin = textOf(form, "origin");
   const header = textOf(form, "header");
   if (field === undefined || origin === undefined || field.value === "") return;
@@ -84,19 +86,27 @@ const Field = ({
   </>
 );
 
-/** The masked value, the one origin it may reach, and the header it goes in. */
+/**
+ * The masked value, the one origin it may reach, and the header it goes in.
+ * A masked field holds one line and no length cap: the Node refuses a
+ * value over its limit rather than the browser cutting it short.
+ */
 const Fields = ({ name }: { readonly name: string }) => {
   const id = useId();
   return (
     <>
       <Field
+        aria-describedby={`${id}-value-hint`}
+        autoComplete="new-password"
         id={`${id}-value`}
         label={`Value of ${name}`}
-        maxLength={2048}
-        name={VALUE_FIELD}
         required
         type="password"
       />
+      <p className={META} id={`${id}-value-hint`}>
+        One line, up to 2,048 characters. A key file of several lines takes{" "}
+        <code className="font-mono">maia secret set</code> at a terminal.
+      </p>
       <Field
         id={`${id}-origin`}
         inputMode="url"
@@ -117,23 +127,29 @@ const Fields = ({ name }: { readonly name: string }) => {
   );
 };
 
+/** This form's part of the page's one entry: another name's set leaves it idle, though no two run at once. */
+const stateFor = ({ name, state }: SecretEntry, asked: string) =>
+  name === asked || state.status === "running" ? state : undefined;
+
 /**
  * The form, with a masked value field the page never holds: React does not
  * control it, a submit reads it once and empties it at once, and the set's
- * program alone gets the value. The origin and header are not secret.
+ * program alone gets the value. The origin and header are not secret. The
+ * receipt shows apart from the form, since the request leaves once set.
  */
 const EntryForm = ({
+  entry,
   name,
-  useEntry,
 }: {
+  readonly entry: SecretEntry;
   readonly name: string;
-  readonly useEntry: () => SecretEntry;
 }) => {
-  const { reset, set, state } = useEntry();
+  const { reset, set } = entry;
+  const state = stateFor(entry, name) ?? { status: "idle" };
   if (state.status === "done")
     return (
       <p className={META} role="status">
-        {receiptLineOf(state.value)}
+        {name} is set.
       </p>
     );
   return (
@@ -152,9 +168,16 @@ const EntryForm = ({
     >
       <Fields name={name} />
       {state.status === "failed" ? (
-        <p className={cn(META, TONE_TEXT.broken)} role="alert">
-          {state.text}
-        </p>
+        <>
+          <p className={cn(META, TONE_TEXT.broken)} role="alert">
+            {state.text}
+          </p>
+          <p className={META}>
+            Or set it at a terminal, with <code>--workspace</code> and{" "}
+            <code>--project</code> to name the Sessions that may use it:{" "}
+            <code className="break-all font-mono">{secretCommandOf(name)}</code>
+          </p>
+        </>
       ) : null}
       <button
         className={SUBMIT}
@@ -173,10 +196,10 @@ const EntryForm = ({
  * the CLI command everywhere else.
  */
 export const SecretAnswer = ({ name }: { readonly name: string }) => {
-  const useEntry = useSecretEntryHook();
-  return useEntry === undefined ? (
+  const entry = useSecretEntry();
+  return entry === undefined ? (
     <ElsewhereHint name={name} />
   ) : (
-    <EntryForm name={name} useEntry={useEntry} />
+    <EntryForm entry={entry} name={name} />
   );
 };

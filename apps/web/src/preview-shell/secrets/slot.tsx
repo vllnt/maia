@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, use } from "react";
+import { createContext, use } from "react";
 
 /**
  * Where a person lets a secret go, without its value: the one HTTPS origin
@@ -34,30 +34,22 @@ export type SecretState =
 /**
  * Setting a secret through the Node on this machine (`secret.set.preview`,
  * then `secret.set.confirm`, which the Desktop confirms in its own sheet).
+ * One set runs at a time; `name` is the secret the last one set or tried.
  * `set` takes the value as an argument and keeps it nowhere: no state,
  * draft or storage holds it.
  */
 export type SecretEntry = {
+  readonly name?: string;
   readonly reset: () => void;
   readonly set: (ask: SecretAsk, value: string) => void;
   readonly state: SecretState;
 };
 
-const Context = createContext<(() => SecretEntry) | undefined>(undefined);
+/** The page's one secret entry, or none where this page may not take a secret's value. */
+export const SecretEntryContext = createContext<SecretEntry | undefined>(
+  undefined,
+);
 
-/**
- * Gives the views a way to set a secret. The live shell passes `hook` on
- * the Desktop's page of its own machine's Node alone (D-356); everywhere
- * else the views name the CLI command instead.
- */
-export const SecretEntryProvider = ({
-  children,
-  hook,
-}: {
-  readonly children: ReactNode;
-  readonly hook?: () => SecretEntry;
-}) => <Context value={hook}>{children}</Context>;
-
-/** The nearest provider's hook, or none where this page may not take a secret's value. */
-export const useSecretEntryHook = (): (() => SecretEntry) | undefined =>
-  use(Context);
+/** The nearest provider's entry, or none where this page may not take a secret's value. */
+export const useSecretEntry = (): SecretEntry | undefined =>
+  use(SecretEntryContext);

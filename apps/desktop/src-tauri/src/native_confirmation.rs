@@ -408,6 +408,13 @@ pub(crate) fn confirmation_prompt(
         ),
         None => "Preview expiry: none recorded for this request.".to_owned(),
     };
+    // A secret's own lines name the expiry the request carries.
+    let expiry = secrets.is_empty().then_some(expiry);
+    let digest_label = if secrets.is_empty() {
+        "Request digest"
+    } else {
+        "Request digest (of the request without its value)"
+    };
     let applies = preview
         .filter(|preview| !preview.lines.is_empty())
         .map(|preview| format!("Node preview:\n  {}", preview.lines.join("\n  ")));
@@ -429,8 +436,8 @@ pub(crate) fn confirmation_prompt(
     .chain([
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
-        expiry,
     ])
+    .chain(expiry)
     .chain(applies)
     .chain(secrets)
     .chain([
@@ -438,7 +445,7 @@ pub(crate) fn confirmation_prompt(
             "This request declines itself if you do not answer within {} minutes.",
             CONFIRMATION_WINDOW_SECONDS / 60
         ),
-        format!("Request digest: sha256:{digest}"),
+        format!("{digest_label}: sha256:{digest}"),
     ])
     .collect::<Vec<_>>()
     .join("\n");
@@ -1026,6 +1033,7 @@ mod tests {
             "Used by: Sessions of Workspace workspace_1 in Project project_1",
             "Preview expires: 2026-12-05T20:00:00.000Z (named in this request).",
             "this sheet never shows it",
+            "Request digest (of the request without its value): sha256:",
         ] {
             assert!(
                 prompt.summary.contains(expected),
@@ -1039,6 +1047,12 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert!(!prompt.summary.contains(&raw), "a digest of the value");
+        // One expiry line: the request's own, not a second "none recorded".
+        assert!(
+            !prompt.summary.contains("Preview expiry"),
+            "{}",
+            prompt.summary
+        );
     }
 
     #[test]

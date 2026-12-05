@@ -68,9 +68,10 @@ const confirmSet = (
  * Sets the secret a Session asked for, as `maia secret set` does: the Node
  * previews the name and where the value goes, taking its scope from the
  * open requests for that name, then takes the value under that exact
- * preview. One command ID names both steps, so a retry replays the first
- * receipt. `value` is an argument alone: the program keeps it in no state,
- * and no failure or result carries it.
+ * preview. One command ID names both steps of this set; a new submit is a
+ * new command, which the Node refuses once the name holds a value. `value`
+ * is an argument alone: the program keeps it in no state, and no failure
+ * or result carries it.
  */
 export const setSecret = (
   ask: SecretAsk,
