@@ -758,9 +758,47 @@ jobs:
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: pnpm --filter @maiaos/node... build
+      # The app is signed with the Developer ID certificate and notarized only
+      # when the repository holds every Apple secret; otherwise it is signed
+      # ad hoc, as before. The step tests that each value is set and prints
+      # none of them.
+      - id: signature
+        name: Choose how to sign the app
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_ID" ] &&
+            [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+            echo "Signing with the Developer ID certificate and notarizing."
+          else
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            echo "Not every Apple signing value is set: signing ad hoc, without notarization."
+          fi
+      # Tauri imports the certificate into a temporary keychain, signs with
+      # the hardened runtime and the app's entitlements, notarizes and
+      # staples the ticket.
+      - name: Build the Nightly app, signed and notarized
+        if: steps.signature.outputs.notarized == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MAIA_DESKTOP_NODE_RELEASE: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || 'canary' }}
+          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
+        run: pnpm --filter @maiaos/desktop build:nightly
       # "-" signs the app ad hoc: Apple silicon refuses to open a downloaded
       # app that has no signature at all. It is not notarized.
       - name: Build the Nightly app
+        if: steps.signature.outputs.notarized != 'true'
         env:
           APPLE_SIGNING_IDENTITY: "-"
           MAIA_DESKTOP_NODE_RELEASE: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || 'canary' }}
@@ -774,13 +812,21 @@ jobs:
           [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one disk image, found: $*" >&2; exit 1; }
           mkdir -p "$DESKTOP"
           cp "$1" "$DMG"
+      # A notarized app must also pass Gatekeeper's own assessment and carry
+      # its stapled ticket.
       - name: Check that the app in the disk image is signed
+        env:
+          NOTARIZED: ${{ steps.signature.outputs.notarized }}
         run: |
           mount="$RUNNER_TEMP/dmg"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$DMG"
           set -- "$mount"/*.app
           [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "Expected one app in the disk image, found: $*" >&2; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$1"
+          if [ "$NOTARIZED" = "true" ]; then
+            spctl --assess --type execute --verbose=2 "$1"
+            xcrun stapler validate "$1"
+          fi
           hdiutil detach "$mount"
       # A browser marks what it downloads; the smoke test opens the disk image
       # the way a visitor does, with Gatekeeper's quarantine set.

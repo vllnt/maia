@@ -777,14 +777,23 @@ void test("tags canary versions only", () => {
   assert.match(command, /--prerelease/u);
 });
 
-void test("stores no npm credential: the workflow reads one secret, the denylist", () => {
+void test("stores no npm credential: the workflow reads the denylist and, for the macOS app alone, the Apple signing secrets", () => {
   // The denylist secret (GEN) holds terms to refuse, no authority to publish.
   // npm takes the two OIDC jobs' identity instead of a token (D-276), and
   // provenance stays off: npm makes none for a private repository.
   assert.doesNotMatch(
     source,
-    /\bsecrets\b(?!\.MAIA_GEN_DENYLIST\b)|NPM_TOKEN|NODE_AUTH_TOKEN|_authToken|NPM_CONFIG_USERCONFIG|registry-url|--provenance(?!=false)/u,
+    /\bsecrets\b(?!\.(?:MAIA_GEN_DENYLIST|APPLE_(?:CERTIFICATE|CERTIFICATE_PASSWORD|ID|PASSWORD|SIGNING_IDENTITY|TEAM_ID))\b)|NPM_TOKEN|NODE_AUTH_TOKEN|_authToken|NPM_CONFIG_USERCONFIG|registry-url|--provenance(?!=false)/u,
   );
+  Object.keys(requireRecord(workflow.jobs))
+    .filter((name) => name !== "desktop")
+    .forEach((name) => {
+      assert.doesNotMatch(
+        JSON.stringify(workflowJob(name)),
+        /secrets\.APPLE_/u,
+        name,
+      );
+    });
 });
 
 const OIDC_JOBS = new Set(["publish", "latest"]);
@@ -1469,7 +1478,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
   assert.doesNotMatch(
     uncommented,
-    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b|APPLE_)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
@@ -1939,11 +1948,62 @@ void test("builds the Nightly macOS app on a hosted macOS runner once the releas
   );
 });
 
-void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests the disk image before it records its digest", () => {
-  const build = stepRunning(
-    "desktop",
-    /^pnpm --filter @maiaos\/desktop build:nightly$/u,
+/** The step of the macOS job named `name`. @param {string} name */
+const desktopStep = (name) => {
+  const step = stepsOf("desktop").find((candidate) => candidate.name === name);
+  assert.ok(step, `desktop has the step ${name}`);
+  return step;
+};
+
+const APPLE_SECRETS = [
+  "APPLE_CERTIFICATE",
+  "APPLE_CERTIFICATE_PASSWORD",
+  "APPLE_ID",
+  "APPLE_PASSWORD",
+  "APPLE_SIGNING_IDENTITY",
+  "APPLE_TEAM_ID",
+];
+
+void test("signs and notarizes the macOS app only when every Apple secret is set, and prints none", () => {
+  const choose = desktopStep("Choose how to sign the app");
+  const secrets = Object.fromEntries(
+    APPLE_SECRETS.map((name) => [name, `\${{ secrets.${name} }}`]),
   );
+  assert.deepEqual(choose.env, secrets);
+  APPLE_SECRETS.forEach((name) => {
+    assert.match(
+      String(choose.run),
+      new RegExp(`\\[ -n "\\$${name}" \\]`, "u"),
+    );
+  });
+  // A command names a secret to test for an empty value, and for nothing else.
+  commandsOf("desktop").forEach((run) => {
+    assert.doesNotMatch(
+      run.replaceAll(/\[ -n "\$APPLE_[A-Z_]+" \]/gu, ""),
+      /\$\{?APPLE_|secrets\./u,
+    );
+  });
+});
+
+void test("builds the macOS app in one of two steps: signed and notarized, or ad hoc", () => {
+  const signed = desktopStep("Build the Nightly app, signed and notarized");
+  assert.equal(signed.if, "steps.signature.outputs.notarized == 'true'");
+  assert.deepEqual(
+    Object.keys(requireRecord(signed.env)).toSorted(),
+    [
+      ...APPLE_SECRETS,
+      "MAIA_DESKTOP_NODE_RELEASE",
+      "MAIA_SOURCE_REVISION",
+    ].toSorted(),
+  );
+  assert.equal(
+    desktopStep("Build the Nightly app").if,
+    "steps.signature.outputs.notarized != 'true'",
+  );
+});
+
+void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests the disk image before it records its digest", () => {
+  const build = desktopStep("Build the Nightly app");
   assert.deepEqual(build.env, {
     ["APPLE_SIGNING_IDENTITY"]: "-",
     ["MAIA_DESKTOP_NODE_RELEASE"]:
