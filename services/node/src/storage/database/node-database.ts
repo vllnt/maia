@@ -73,7 +73,15 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
 } from "@maiaos/protocol";
-import { Context, DateTime, Effect, Layer, Option, Semaphore } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  type Scope,
+  Semaphore,
+} from "effect";
 
 import {
   type AgentPermissionDatabaseOperations,
@@ -88,6 +96,11 @@ import {
   makeApprovalService,
 } from "../../approval/index.js";
 import { type BoardStore, makeBoardStore } from "../../board/index.js";
+import {
+  type BrowserService,
+  type BrowserServiceInput,
+  makeBrowserService,
+} from "../../browser/index.js";
 import {
   listPersistedReceipts,
   receiptNotFound,
@@ -744,6 +757,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly listTerminals: (
       input: TerminalListParameters,
     ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
+    /** The Node's browsers for the life of the caller's scope, receipted in this database. */
+    readonly makeBrowserService: (
+      input: Omit<BrowserServiceInput, "database" | "semaphore">,
+    ) => Effect.Effect<BrowserService, never, Scope.Scope>;
     readonly makePortLeaseStore: (nodeEpoch: string) => PortLeaseStore;
     readonly makeProviderCredentialLeaseAuthority: (
       store: ProviderPoolStore,
@@ -2595,6 +2612,16 @@ const boardStore = (input: ResourceCoreInput): BoardStore =>
     readLedgerRun: (runId) => readRunTaskStates(input.database, runId),
   });
 
+/** The Node's browsers, receipted in this database on the Node semaphore. */
+const browserServiceOf =
+  (input: ResourceCoreInput) =>
+  (browser: Omit<BrowserServiceInput, "database" | "semaphore">) =>
+    makeBrowserService({
+      ...browser,
+      database: input.database,
+      semaphore: input.semaphore,
+    });
+
 /** Stores that own a domain's tables and serialize writes on the Node semaphore. */
 const resourceStores = (input: ResourceCoreInput) => ({
   approvals: makeApprovalService({
@@ -2603,6 +2630,7 @@ const resourceStores = (input: ResourceCoreInput) => ({
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   }),
   board: boardStore(input),
+  makeBrowserService: browserServiceOf(input),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,

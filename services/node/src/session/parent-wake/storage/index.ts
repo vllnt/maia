@@ -22,8 +22,10 @@ export {
   recordChildWake,
   recordRemoteChildWake,
   refuseArchivedParentWakes,
+  refuseResumedTurnWakes,
   refuseSettledApprovalWakes,
   type RemoteChildWakeEvent,
   settleChildWake,
+  TURN_RESUMED_CODE,
 } from "./storage.js";
 export { ensureDefaultSubscription } from "./subscriptions.js";
