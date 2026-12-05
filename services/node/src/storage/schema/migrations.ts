@@ -157,6 +157,7 @@ import {
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
   migrationOneHundredTwentyThreeSql,
@@ -1572,6 +1573,12 @@ const migrations: readonly Migration[] = [
     name: "event-subscriptions",
     sql: migrationOneHundredTwentySixSql,
     version: 126,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySevenSql),
+    name: "session-synced-skills",
+    sql: migrationOneHundredTwentySevenSql,
+    version: 127,
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentyEightSql),

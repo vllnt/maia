@@ -5,6 +5,7 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexHostLaunch,
   codexInstructions,
+  codexSyncedSkillsInstructions,
   codexWorkerArguments,
 } from "./session-launch.js";
 
@@ -18,6 +19,18 @@ const developerInstructions = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
 
 describe("Codex worker instructions", () => {
+  it("names each synced Skill, with its description when it has one, and nothing without synced Skills (D-234)", () => {
+    const text = codexSyncedSkillsInstructions([
+      { description: "Writes team notes.", name: "team-notes" },
+      { name: "review" },
+    ]);
+    expect(text?.startsWith("# Synced Skills\n\n")).toBe(true);
+    expect(
+      text?.endsWith("\n\n- team-notes: Writes team notes.\n- review"),
+    ).toBe(true);
+    expect(codexSyncedSkillsInstructions([])).toBeUndefined();
+  });
+
   it("joins the injected Skill's instructions, the Project's and the Agent's in that order, and omits absent ones", () => {
     expect(codexInstructions(["Skill.", "Project.", "Agent."])).toEqual({
       instructions: "Skill.\n\nProject.\n\nAgent.",

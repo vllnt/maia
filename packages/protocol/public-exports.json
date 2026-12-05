@@ -1891,6 +1891,7 @@
     "SESSION_ROLE_OPERATIONS": "value",
     "SESSION_ROLES": "value",
     "SESSION_SCHEMA_VERSION": "value",
+    "SESSION_SKILL_SKIP_REASONS": "value",
     "SESSION_SPAWN_CAP_BOUNDS": "value",
     "SESSION_SPAWN_CAP_ERROR_CODES": "value",
     "SESSION_SPAWN_CAPS_TARGET": "value",

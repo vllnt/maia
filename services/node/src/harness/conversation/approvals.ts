@@ -41,26 +41,56 @@ export type WorkerApprovals = {
   ) => Effect.Effect<WorkerApprovalOutcome>;
 };
 
+/** How Claude Code and Codex mark the option they recommend: a label suffix. */
+const RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/iu;
+
+type WorkerOption = {
+  readonly description?: string | undefined;
+  readonly label: string;
+};
+
+/** The first option whose label carries the suffix, moved first and marked, its label without it. */
+const recommendedFirst = (
+  options: readonly WorkerOption[],
+): readonly (WorkerOption & { readonly recommended?: true })[] => {
+  const at = options.findIndex(
+    ({ label }) =>
+      RECOMMENDED_SUFFIX.test(label) &&
+      label.replace(RECOMMENDED_SUFFIX, "") !== "",
+  );
+  const picked = options[at];
+  if (picked === undefined) return options;
+  return [
+    {
+      ...picked,
+      label: picked.label.replace(RECOMMENDED_SUFFIX, ""),
+      recommended: true,
+    },
+    ...options.filter((_, index) => index !== at),
+  ];
+};
+
 /**
  * A question's options as a request names them, numbered from 1, with each
- * description the worker gave; none when it offers fewer than 2 or more
- * than 8, so the person answers in their own words.
+ * description the worker gave and the one it recommends first; none when it
+ * offers fewer than 2 or more than 8, so the person answers in their own
+ * words.
  */
 export const questionOptionsOf = (
-  options: readonly {
-    readonly description?: string | undefined;
-    readonly label: string;
-  }[],
+  options: readonly WorkerOption[],
 ): Pick<ApprovalQuestion, "options"> =>
   options.length >= 2 && options.length <= 8
     ? {
-        options: options.map(({ description, label }, index) => ({
-          ...(description === undefined || description.trim() === ""
-            ? {}
-            : { description }),
-          label,
-          optionId: `option_${String(index + 1)}`,
-        })),
+        options: recommendedFirst(options).map(
+          ({ description, label, recommended }, index) => ({
+            ...(description === undefined || description.trim() === ""
+              ? {}
+              : { description }),
+            label,
+            optionId: `option_${String(index + 1)}`,
+            ...(recommended === undefined ? {} : { recommended }),
+          }),
+        ),
       }
     : {};
 

@@ -22,7 +22,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
+  ActivationPreparation,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
@@ -126,6 +129,10 @@ const workerFlags = (options: Options): readonly string[] => {
       ? []
       : ["--mcp-config", JSON.stringify({ mcpServers: servers })]),
     ...(options.strictMcpConfig === true ? ["--strict-mcp-config"] : []),
+    ...(options.plugins ?? []).flatMap((plugin) => [
+      plugin.skipMcpDiscovery === true ? "--plugin-dir-no-mcp" : "--plugin-dir",
+      plugin.path,
+    ]),
   ];
 };
 
@@ -241,6 +248,8 @@ type HostRun = {
   readonly endpoint?: NonNullable<Connection["endpoint"]>;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
+  /** What the launch's preparation gave it. */
+  readonly preparation?: ActivationPreparation;
   /** Launches a worker Session with this access instead of a host-authority one. */
   readonly worker?: ExecutorSessionActivationInput["access"];
 };
@@ -286,6 +295,9 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
       openClaudeConversation({
         activation: runActivation(root, input),
         dependencies,
+        ...(input.preparation === undefined
+          ? {}
+          : { preparation: input.preparation }),
       }).pipe(
         Effect.flatMap(() =>
           Effect.promise(() =>
@@ -671,6 +683,69 @@ const presence = (path: string) =>
     () => "kept",
     () => "removed",
   );
+
+/** The one plugin folder the launch passed, and a file in it. */
+const pluginOf = (argv: readonly string[]) =>
+  argv[argv.indexOf("--plugin-dir-no-mcp") + 1] ?? "";
+const inPlugin = (argv: readonly string[], path: string) =>
+  readFile(join(pluginOf(argv), path), "utf8");
+const OWN_PLUGIN = /\/harness\/claude\/session-skills\/session_claude$/u;
+
+describe("Claude Code synced Skills (D-234)", () => {
+  const notes = skillFolder("# notes\n", ["refs/guide.md", "guide\n"]);
+  const prepared = async (): Promise<ActivationPreparation> => {
+    const root = await mkdtemp(join(directory, "sync-"));
+    return {
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+      syncedSkills: [
+        await syncedSkillAt(
+          join(root, "skills-sync"),
+          ["team", "team-notes"],
+          notes,
+        ),
+      ],
+    };
+  };
+
+  it("gives a sandboxed Session each synced Skill in its own launch plugin, beside the worker Skill", async () => {
+    const { argv } = await launchHost({
+      dependencies: {
+        sessionCredential: () =>
+          Effect.succeed(
+            Object.fromEntries([
+              ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+              ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
+            ]),
+          ),
+        workerCli: ownWorkerCli(process.execPath),
+      },
+      preparation: await prepared(),
+      worker: "read",
+    });
+    expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
+    expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
+      "# notes\n",
+    );
+    expect(await inPlugin(argv, "skills/team-notes/refs/guide.md")).toBe(
+      "guide\n",
+    );
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
+  });
+
+  it("gives a host Session each synced Skill in Maia's plugin beside the user's own, and no worker Skill", async () => {
+    const { argv } = await launchHost({ preparation: await prepared() });
+    expect(argv).toContain("--setting-sources=user,project,local");
+    expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
+    expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
+      "# notes\n",
+    );
+    await expect(
+      inPlugin(argv, "skills/maia-worker/SKILL.md"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
 
 describe("Claude Code worker on an account adopted from the CLI's settings", () => {
   const endpoint = "https://proxy.example.test:8317/v1";

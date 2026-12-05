@@ -256,6 +256,52 @@ describe("Claude coding worker approvals", () => {
     });
   });
 
+  it("shows the option Claude recommends first and marked, and answers in the same turn", async () => {
+    const { approvals, call, pending } = setup();
+    const input = {
+      questions: [
+        {
+          header: "Database",
+          multiSelect: false,
+          options: [
+            { description: "A file.", label: "SQLite" },
+            { description: "A server.", label: "Postgres (Recommended)" },
+          ],
+          question: "Which one?",
+        },
+      ],
+    };
+    const decided = call("AskUserQuestion", input);
+    const approval = await pending();
+    expect(approval.questions?.[0]?.options).toEqual([
+      {
+        description: "A server.",
+        label: "Postgres",
+        optionId: "option_1",
+        recommended: true,
+      },
+      { description: "A file.", label: "SQLite", optionId: "option_2" },
+    ]);
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        answer: "Which one? Postgres",
+        answers: [["Postgres"]],
+        approvalId: approval.approvalId,
+        commandId: "command_answer_recommended",
+        decision: "answer",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "allow",
+        updatedInput: {
+          answers: Object.fromEntries([["Which one?", "Postgres"]]),
+        },
+      },
+    });
+  });
+
   it("denies and cancels the request when Claude abandons the call", async () => {
     const { approvals, call, pending } = setup();
     const aborted = new AbortController();
@@ -494,6 +540,88 @@ describe("Claude host-authority permission prompts", () => {
       }),
     ).toMatchObject({ behavior: "deny" });
   });
+});
+
+/** A question's options, each with an empty description as Claude sends it. */
+const options = (...labels: readonly string[]) =>
+  labels.map((label) => ({ description: "", label }));
+
+/** The input Claude runs AskUserQuestion with, from the guard's hook output or the permission callback. */
+const updatedInputOf = (decided: unknown) =>
+  (
+    decided as {
+      hookSpecificOutput?: { updatedInput?: unknown };
+      updatedInput?: unknown;
+    }
+  ).hookSpecificOutput?.updatedInput ??
+  (decided as { updatedInput?: unknown }).updatedInput;
+
+describe("Claude questions on either path", () => {
+  const input = {
+    questions: [
+      {
+        header: "Database",
+        multiSelect: false,
+        options: options("Postgres", "SQLite"),
+        question: "Which one?",
+      },
+      {
+        header: "Port",
+        multiSelect: false,
+        options: options("3000", "4000"),
+        question: "Which port?",
+      },
+      {
+        header: "Checks",
+        multiSelect: true,
+        options: options("Lint", "Tests"),
+        question: "Which checks run?",
+      },
+    ],
+  };
+
+  it.each([
+    [
+      "a coding worker",
+      (ask: ReturnType<typeof setup>) => ask.call("AskUserQuestion", input),
+    ],
+    [
+      "a host-authority Session",
+      (ask: ReturnType<typeof setup>) =>
+        prompt(ask.turns, ask.person, { input, tool: "AskUserQuestion" }),
+    ],
+  ])(
+    "answers each question of one request, in a person's own words or with several options, on %s",
+    async (_, ask) => {
+      const asking = setup();
+      const decided = ask(asking);
+      const approval = await asking.pending();
+      expect(approval.questions).toMatchObject([
+        { header: "Database" },
+        { header: "Port" },
+        { header: "Checks", multiSelect: true },
+      ]);
+      await Effect.runPromise(
+        asking.approvals.respond("actor_local_user", {
+          answer:
+            "Which one?\nSQLite\n\nWhich port?\n8080\n\nWhich checks run?\nTests, Fuzz",
+          answers: [["SQLite"], ["8080"], ["Tests", "Fuzz"]],
+          approvalId: approval.approvalId,
+          commandId: "command_answers",
+          decision: "answer",
+          requestDigest: approval.requestDigest,
+        }),
+      );
+      expect(updatedInputOf(await decided)).toEqual({
+        ...input,
+        answers: Object.fromEntries([
+          ["Which one?", "SQLite"],
+          ["Which port?", "8080"],
+          ["Which checks run?", "Tests, Fuzz"],
+        ]),
+      });
+    },
+  );
 });
 
 const REQUEST = "claude.turn.1";

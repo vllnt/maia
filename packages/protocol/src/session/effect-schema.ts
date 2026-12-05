@@ -26,6 +26,7 @@ import { EXECUTOR_IDS } from "../executor/index.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { sessionSyncedSkillsEffectSchema } from "../skills-sync/effect-schema.js";
 import { turnStateEffectSchema } from "../turn/effect-schema.js";
 
 import {
@@ -292,6 +293,11 @@ export const sessionEffectSchema = Schema.Struct({
   ),
   /** What the Session is doing; present on `session.list` and `session.show`. */
   status: Schema.optional(sessionStatusEffectSchema),
+  /**
+   * The synced Skills its latest launch got and skipped (D-234); absent
+   * before a launch and while the Node holds no synced set.
+   */
+  syncedSkills: Schema.optional(sessionSyncedSkillsEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
   /**

@@ -7,6 +7,7 @@ export {
   isStaleActivationAttempt,
   listSessionActivations,
   readSessionActivation,
+  recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
