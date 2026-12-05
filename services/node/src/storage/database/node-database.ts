@@ -1566,9 +1566,11 @@ const makeTurnDispatchOperations = (
 /** An automatic resume is a turn the Node sends as itself. */
 const sendResumeAsNode =
   (database: DatabaseSync, recordedAt: string): ResumeSender =>
-  ({ commandId, expectedRevision, sessionId, text }) => {
+  ({ commandId, expectedRevision, first, sessionId, text }) => {
     const parameters = {
       commandId,
+      // `now` puts the note first in the queue; with no turn running it interrupts nothing.
+      ...(first ? { delivery: "now" as const } : {}),
       expectedRevision,
       input: { text, type: "text" as const },
       sessionId,

@@ -9,7 +9,7 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schedule, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
@@ -276,6 +276,22 @@ export const openRequests = (root: string, sessionId: string) =>
     (result) => approvalListResultSchema.parse(result).items,
   );
 
+/**
+ * The first open request of a Session within 30 seconds, or none: a wait that
+ * runs out is a fact for the assertion, not a failure of the test.
+ */
+export const nextOpenRequest = (root: string, sessionId: string) =>
+  openRequests(root, sessionId).pipe(
+    Effect.flatMap(([first]) =>
+      first === undefined
+        ? Effect.fail("none open yet")
+        : Effect.succeed(first),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 60 }),
+    Effect.option,
+    Effect.map(Option.getOrUndefined),
+  );
+
 const sessionShown = Schema.Struct({
   session: Schema.Struct({ revision: Schema.String }),
 });
@@ -362,6 +378,7 @@ export const startAskingSession = (root: string) =>
 /**
  * A person's answer as Desktop sends it, through the SDK with the operator's
  * credential: the CLI asks a person at a terminal, which a test has none of.
+ * Each request gets its own command, so a person can answer two.
  */
 export const answerAsPerson = (
   root: string,
@@ -369,6 +386,7 @@ export const answerAsPerson = (
   answer: string,
 ) =>
   call(async (signal) => {
+    const commandId = `command_answer_${asked.approvalId}`;
     const { client } = await connectNodeApi({
       profile: interactionTestProfile,
       runtimeRootOverride: root,
@@ -378,10 +396,10 @@ export const answerAsPerson = (
       {
         answer,
         approvalId: asked.approvalId,
-        commandId: "command_answer_kept",
+        commandId,
         decision: "answer",
         requestDigest: asked.requestDigest,
       },
-      { messageId: "message_answer_kept", signal },
+      { messageId: `message_${commandId}`, signal },
     );
   });

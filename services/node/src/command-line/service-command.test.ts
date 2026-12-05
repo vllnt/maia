@@ -378,7 +378,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect(preview.stdout).not.toContain("Applying restarts the Node");
         const stopping = yield* cli(made, manager, ["service", "remove"]);
         expect(stopping.stdout).toContain(
-          "\n  Applying stops the Node: a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, unless a message is queued behind the turn (that message runs instead) or a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume.\nApply it with '--yes'",
+          "\n  Applying stops the Node: a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume. In each case that sends no note, a message queued behind the turn still runs as written.\nApply it with '--yes'",
         );
         const removed = yield* cli(made, manager, [
           "service",

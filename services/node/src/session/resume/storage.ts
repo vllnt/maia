@@ -17,12 +17,14 @@ import {
 } from "./policy.js";
 
 /**
- * Queues one text turn behind a Session and answers its turn id. Turn storage
- * owns the send, so the Node passes it in. A refusal throws the Node's error.
+ * Queues one text turn behind a Session, or first in its queue with `first`,
+ * and answers its turn id. Turn storage owns the send, so the Node passes it
+ * in. A refusal throws the Node's error.
  */
 export type ResumeSender = (resume: {
   readonly commandId: string;
   readonly expectedRevision: string;
+  readonly first: boolean;
   readonly sessionId: string;
   readonly text: string;
 }) => string;
@@ -211,12 +213,10 @@ const skipped = (
   turnId: cut.turnId,
 });
 
-/** A turn queued behind the cut one carries the Session on; it needs no note. */
-const queuedBehind = (cut: CutTurn): AutoResumeOutcome => ({
-  outcome: "queued_behind",
-  sessionId: cut.sessionId,
-  turnId: cut.turnId,
-});
+/** A turn queued behind the cut one carries the Session on when no note may go first, for the reason the skip gives. */
+const queuedBehind = (
+  skip: Extract<AutoResumeOutcome, { outcome: "skipped" }>,
+): AutoResumeOutcome => ({ ...skip, outcome: "queued_behind" });
 
 type ResumeContext = {
   readonly limit: number;
@@ -245,6 +245,8 @@ const resumeRequest = (
 ): Parameters<ResumeSender>[0] => ({
   commandId: autoResumeCommandId(cut.turnId),
   expectedRevision: cut.sessionRevision.toString(),
+  // The note runs before a message a person queued behind the cut turn.
+  first: cut.laterTurns > 0n,
   sessionId: cut.sessionId,
   text: resumeNote({
     actions: approvedActions(database, cut.turnId),
@@ -288,9 +290,10 @@ const resumeOne = (
  * changed at or after `since`), when nobody wrote since, the Node cancelled no
  * request on the turn and the Session has had fewer than `limit` automatic
  * resumes in the rolling hour. A request still pending on the turn goes into
- * the note. A Session with a turn queued behind the cut one gets no note: the
- * person's message runs as written, and the outcome says so. It reads durable
- * state alone, so it needs no surviving helper.
+ * the note. When a person queued a turn behind the cut one, the note goes
+ * first and their message runs after it, unchanged; when no note may go, the
+ * message runs as written, and the outcome says so. It reads durable state
+ * alone, so it needs no surviving helper.
  */
 export const queueResumesAfterStop = (
   database: DatabaseSync,
@@ -304,14 +307,15 @@ export const queueResumesAfterStop = (
   const windowStart = new Date(
     Date.parse(input.recordedAt) - AUTO_RESUME_WINDOW_MILLISECONDS,
   ).toISOString();
-  return listCutTurns(database, input.since).map((cut) =>
-    cut.laterTurns > 0n
-      ? queuedBehind(cut)
-      : resumeOne(database, cut, {
-          limit: input.limit,
-          now: input.recordedAt,
-          send,
-          windowStart,
-        }),
-  );
+  return listCutTurns(database, input.since).map((cut) => {
+    const outcome = resumeOne(database, cut, {
+      limit: input.limit,
+      now: input.recordedAt,
+      send,
+      windowStart,
+    });
+    return outcome.outcome === "skipped" && cut.laterTurns > 0n
+      ? queuedBehind(outcome)
+      : outcome;
+  });
 };
