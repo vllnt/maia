@@ -3,10 +3,8 @@ import { createHash, type UUID } from "node:crypto";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isTextTurnAttachment } from "@maiaos/protocol";
 
-import {
-  attachmentText,
-  type ConversationAttachment,
-} from "../conversation/index.js";
+import { attachmentText } from "../../attachment-text/index.js";
+import type { ConversationAttachment } from "../conversation/index.js";
 
 import { sdkNull } from "./sdk-values.js";
 

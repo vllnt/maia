@@ -2,13 +2,13 @@ import { type FailureDetail, isTextTurnAttachment } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import {
+  type AttachedFile,
+  attachmentText,
+} from "../../attachment-text/index.js";
+import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import {
-  attachmentText,
-  type ConversationAttachment,
-} from "../conversation/index.js";
 
 /** The oldest app-server release whose thread/turn protocol Maia qualified. */
 export const MINIMUM_CODEX_SESSION_VERSION = [0, 153, 0] as const;
@@ -178,7 +178,7 @@ export const codexHostThreadId = (
 };
 
 /** One attached file as Codex input: an image as a data URL, a page or drawing as its text under a header. */
-const codexAttachmentInput = (attachment: ConversationAttachment) =>
+const codexAttachmentInput = (attachment: AttachedFile) =>
   isTextTurnAttachment(attachment.mediaType)
     ? { text: attachmentText(attachment), type: "text" }
     : {
@@ -192,7 +192,7 @@ const codexAttachmentInput = (attachment: ConversationAttachment) =>
  */
 export const codexTurnInput = (
   message: string,
-  attachments: readonly ConversationAttachment[] = [],
+  attachments: readonly AttachedFile[] = [],
 ) => [
   { text: message, type: "text" },
   ...attachments.map(codexAttachmentInput),

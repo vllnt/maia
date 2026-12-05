@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { attachmentText } from "../../harness/conversation/index.js";
+import { attachmentText } from "../../attachment-text/index.js";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 

@@ -5,7 +5,7 @@ import {
   type SessionHistoryMessage,
 } from "@maiaos/protocol";
 
-import { attachmentTextReference } from "../../harness/conversation/index.js";
+import { attachmentTextReference } from "../../attachment-text/index.js";
 
 /**
  * Maps native transcript entries to the history the caller sees: user and

@@ -8,7 +8,12 @@ import {
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import type { ConversationAttachment } from "./scheduler.js";
+/** A file a turn carried: its bytes, its media type and its name. */
+export type AttachedFile = {
+  readonly content: Uint8Array;
+  readonly mediaType: string;
+  readonly name: string;
+};
 
 /** A page or drawing a person's message carried, as its history names it. */
 export type AttachmentTextReference = {
@@ -31,7 +36,7 @@ export const attachmentText = ({
   content,
   mediaType,
   name,
-}: ConversationAttachment): string => {
+}: AttachedFile): string => {
   const sha256 = createHash("sha256").update(content).digest("hex");
   const text = new TextDecoder().decode(content);
   return `Attached file ${JSON.stringify(name)} (${mediaType}, sha256 ${sha256}):\n${text}`;
