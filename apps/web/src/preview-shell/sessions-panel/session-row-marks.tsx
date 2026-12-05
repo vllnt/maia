@@ -1,3 +1,5 @@
+import { Badge } from "@vllnt/ui";
+
 import { STATE_WORDS } from "../../words";
 import { AsciiSpinner } from "../ascii";
 import { TONE_TEXT } from "../settings";
@@ -66,9 +68,14 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
   }
 };
 
-/** The red word beside the cause of a failed Session: the list says "Failed" in words, not by colour alone. */
+/**
+ * The word beside the cause of a failed Session, on @vllnt/ui's danger
+ * tint: the list says "Failed" in words, not by colour alone. The text
+ * keeps the foreground role, since red text on its own red tint falls
+ * below 4.5:1 at this size.
+ */
 export const ErrorPill = () => (
-  <span className="inline-flex h-4 shrink-0 items-center rounded-[var(--radius-control)] border border-[oklch(var(--status-failed)/0.5)] bg-[oklch(var(--status-failed)/0.12)] px-1.5 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-medium)] leading-none text-[oklch(var(--status-failed-text))]">
+  <Badge className="shrink-0" size="inline" tone="danger-tint">
     {STATE_WORDS.failed}
-  </span>
+  </Badge>
 );

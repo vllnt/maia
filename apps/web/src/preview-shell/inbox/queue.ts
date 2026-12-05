@@ -11,6 +11,7 @@ import { FAILED_VERB } from "../../words";
 import type { InboxItem, InboxKind } from "./model";
 
 import {
+  groupOf,
   type NodeInboxEntry,
   nodeOnlyOf,
   type PreviewData,
@@ -133,6 +134,27 @@ const nodeItemOf = (
     unread: true,
   };
 };
+
+/** Whether a Session's turn runs: an archived Session runs no turn. */
+const runs = ({ archived, status }: SessionRow) =>
+  archived !== true && groupOf(status) === "working";
+
+/**
+ * The Sessions a turn runs in, for the Inbox's Working section: each Project's,
+ * then those in no Project. They wait on no one, so no counter takes them.
+ */
+export const runningOf = (
+  data: Pick<PreviewData, "looseSessions" | "projects">,
+): readonly Waiting[] => [
+  ...data.projects.flatMap(({ id, sessions }) =>
+    sessions
+      .filter(runs)
+      .map((session): Waiting => ({ projectId: id, session })),
+  ),
+  ...(data.looseSessions ?? [])
+    .filter(runs)
+    .map((session): Waiting => ({ session })),
+];
 
 /** The items the viewer may see in a Workspace: each Session that waits on them, then the Node's own items. */
 export const inboxItemsOf = (

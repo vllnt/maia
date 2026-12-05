@@ -13,6 +13,7 @@ import {
   inputKindOf,
   markOf,
   reasonOf,
+  recoveryOf,
   relativeAge,
   type SessionEntry,
   statusOf,
@@ -48,6 +49,9 @@ export const viewStatusOf = (entry: SessionEntry): ViewStatus => {
   }
 };
 
+/** What a Session the Node relaunches after a restart, a crash or an update says. */
+export const RECOVERING = "Recovering";
+
 const WORKING_LINES: Readonly<Record<string, string>> = {
   compacting: "Compacting context",
   ["rate_limited"]: PAUSED_REASON,
@@ -60,7 +64,9 @@ export const statusLineOf = (entry: SessionEntry): string => {
   if (reason !== undefined) return reason;
   switch (viewStatusOf(entry)) {
     case "running":
-      return WORKING_LINES[statusOf(entry.session)] ?? "Working";
+      return recoveryOf(entry.session) === "recovering"
+        ? RECOVERING
+        : (WORKING_LINES[statusOf(entry.session)] ?? "Working");
     case "done":
       return "";
     case "failed":
