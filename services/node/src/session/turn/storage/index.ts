@@ -11,6 +11,7 @@ export {
   checkTurnText,
   confirmedCommandText,
 } from "./checked-text.js";
+export { listCompletedTurns, type TurnListEnd } from "./completed.js";
 export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
@@ -42,12 +43,10 @@ export {
   type TurnFailureState,
 } from "./lifecycle.js";
 export {
-  listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
   readRerunTurn,
   showTurn,
-  type TurnListEnd,
 } from "./queries.js";
 export {
   cancelQueuedTurn,

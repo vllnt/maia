@@ -280,20 +280,20 @@ const parametersOf = (sent: Sent): Record<string, unknown> =>
   ) as Record<string, unknown>;
 
 /**
- * A Node that confirms a fork or switch with `session_new`, idle, then
- * starts it, shows it running at revision 3 and takes the handoff as
- * `turn_new`.
+ * A Node that confirms a fork or switch with `session_new`, idle, with a
+ * handoff for a fork that reruns a turn alone, then starts it, shows it
+ * running at revision 3 and takes the handoff as `turn_new`.
  */
 const successorNode = (sent: Sent): Response => {
   const method = methodOf(sent);
-  const { commandId } = parametersOf(sent);
+  const { commandId, rerun } = parametersOf(sent);
   const command = String(commandId);
   switch (method) {
     case "session.fork.confirm":
     case "session.switch.confirm":
       return succeeded(sent, {
         delivery: "new",
-        handoff: HANDOFF,
+        ...(rerun === undefined ? {} : { handoff: HANDOFF }),
         method,
         path: "context-handoff",
         receipt: receiptOf("session.create", command, "session_new"),
@@ -353,7 +353,7 @@ const stepsOf = (page: ReturnType<typeof fakePage>) =>
     });
 
 describe("a confirmed fork or switch", () => {
-  it("starts the new Session and sends the handoff as its first turn, as the CLI does", async () => {
+  it("starts the new Session idle and sends no turn, as the CLI does", async () => {
     const page = fakePage(successorNode);
     const [forked, switched] = await Effect.runPromise(
       Effect.all([confirmFork(PREVIEW), confirmSwitch(SWITCH)]).pipe(
@@ -362,15 +362,26 @@ describe("a confirmed fork or switch", () => {
     );
     expect(stepsOf(page)).toEqual([
       ["session.start", "command_one.start", "1", undefined],
-      ["turn.send", "command_one.send", "3", HANDOFF],
       ["session.start", "command_two.start", "1", undefined],
-      ["turn.send", "command_two.send", "3", HANDOFF],
     ]);
     expect(forked.session.id).toBe("session_new");
     expect(switched.session.id).toBe("session_new");
   });
 
-  it("says the new Session did not take the conversation when it fails to run, and sends no handoff", async () => {
+  it("sends a rerunning fork's handoff as its first turn", async () => {
+    const page = fakePage(successorNode);
+    await Effect.runPromise(
+      confirmFork({ ...PREVIEW, rerun: {} }).pipe(
+        Effect.provide(layerOf(page)),
+      ),
+    );
+    expect(stepsOf(page)).toEqual([
+      ["session.start", "command_one.start", "1", undefined],
+      ["turn.send", "command_one.send", "3", HANDOFF],
+    ]);
+  });
+
+  it("says the new Session did not take the conversation when it fails to run, and sends nothing", async () => {
     const page = fakePage((sent) =>
       methodOf(sent) === "session.show"
         ? succeeded(sent, {

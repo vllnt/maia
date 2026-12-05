@@ -939,6 +939,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly interruptRunning?: boolean;
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
+      /** A declared command line: a successor keeps its source's turns for the next message. */
+      readonly runsCommand?: boolean;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
     /** Coding Session worktrees: source, setup, archive and pruning. */
     readonly sessionWorktrees: SessionWorktreeStore;

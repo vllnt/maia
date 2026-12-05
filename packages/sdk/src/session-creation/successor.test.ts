@@ -128,6 +128,22 @@ void test("a successor starts, runs and takes the handoff as its first turn unde
   assert.equal(handed.session.state, "running");
 });
 
+void test("a successor without a handoff starts and runs idle, and sends no turn", async () => {
+  const { client, log } = makeNode({});
+  const handed = await Effect.runPromise(
+    handOffToSuccessor(client, "fork_1", {
+      delivery: "new",
+      session: session("idle", "1"),
+    }),
+  );
+  assert.deepEqual(log, [
+    ["start", "fork_1.start", "1"],
+    ["await", "session_new"],
+  ]);
+  assert.equal(handed.turnId, undefined);
+  assert.equal(handed.session.state, "running");
+});
+
 void test("a replayed confirmation finds the handoff's receipt and sends it no second time", async () => {
   const { client, log } = makeNode({ sent: true });
   const handed = await Effect.runPromise(
