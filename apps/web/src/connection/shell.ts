@@ -1,3 +1,4 @@
+import { CONFIRMATION_DEADLINE_MILLISECONDS } from "@maiaos/client-core/cockpit";
 import { nextCompactId } from "@maiaos/client-core/id-generator";
 import {
   createLocalNodeClient,
@@ -179,5 +180,6 @@ export const makeShellConnection = (
     start: Effect.void,
     status,
     unconfirmedSignOut: ALWAYS_FALSE,
+    writeDeadlineMillis: CONFIRMATION_DEADLINE_MILLISECONDS,
   };
 };
