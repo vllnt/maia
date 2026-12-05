@@ -8,6 +8,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
 import {
+  developmentRuntime,
   forgetProfile,
   isInside,
   nodeState,
@@ -380,7 +381,8 @@ const landing = ({ base, baseTip, branch, pullRequests, root }) => {
 };
 
 /** The runtime directory of a dev worktree's profile. @param {string} profile */
-const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
+const runtimeOf = (profile) =>
+  profileDirectories(profile, developmentRuntime()).runtime;
 
 /**
  * Why a worktree stays while something of it runs: its dev Node, which a dev
@@ -731,7 +733,7 @@ export const stripLanded = (root, strips, options = {}) =>
 export const removeOrphans = (
   root,
   profiles,
-  locate = (profile) => profileDirectories(profile, process.env),
+  locate = (profile) => profileDirectories(profile, developmentRuntime()),
 ) => {
   profiles.forEach((profile) => {
     const directories = locate(profile);

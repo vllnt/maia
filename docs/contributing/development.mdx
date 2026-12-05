@@ -985,6 +985,17 @@ The profile gives the Node its own runtime directory and database. The
 worktree's `MAIA_HOME` is a disposable development home, like the temporary
 one tests use, not a second user home: yours stays `~/.maia`.
 
+A Node keeps its instance lock in the runtime directory, which its
+environment names: `XDG_RUNTIME_DIR` on Linux, otherwise `TMPDIR`. Two shells
+that differ in it would start two Nodes of one profile on one database. These
+commands, `pnpm dev:worktree` and `pnpm dev:clean` therefore start and look
+up a worktree's Node under the folder the OS gives you, whatever the shell
+names: `/run/user/<uid>` on Linux when systemd-logind made it, and the
+per-user temporary folder on macOS (`getconf DARWIN_USER_TEMP_DIR`). A Linux
+host without `/run/user/<uid>` keeps the shell's value. A dev Node that a
+shell with another value started before this behavior is not found: stop it
+from that shell.
+
 ### Ports
 
 Every checkout owns a block of 100 loopback ports in 20000–29999, below the

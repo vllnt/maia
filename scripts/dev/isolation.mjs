@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -295,7 +296,10 @@ export const orphanProfiles = (root) => {
 export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
-    : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
+    : {
+        ...developmentRuntime(environment),
+        ["MAIA_HOME"]: isolation.maiaHome,
+      };
 
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node
@@ -318,6 +322,43 @@ const effectiveUserIdentity = () =>
   typeof process.getuid === "function"
     ? String(process.getuid())
     : userInfo().username;
+
+/**
+ * The folder the OS gives this user for runtime files, whatever the shell
+ * names: the one systemd-logind makes on Linux, the per-user temporary folder
+ * on macOS; undefined where the OS has none. Tests stand in their own.
+ */
+export const userRuntime = {
+  /** @returns {string | undefined} */
+  anchor: () => {
+    if (process.platform === "linux") {
+      const folder = `/run/user/${effectiveUserIdentity()}`;
+      return isOwnRealDirectory(folder) ? folder : undefined;
+    }
+    const answer = spawnSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], {
+      encoding: "utf8",
+    });
+    const folder = answer.status === 0 ? answer.stdout.trim() : "";
+    return isAbsolute(folder) ? folder : undefined;
+  },
+};
+
+/**
+ * A Node keeps its instance lock under the runtime folder its environment
+ * names (XDG_RUNTIME_DIR on Linux, else TMPDIR), so two shells that differ in
+ * it would run two Nodes of one profile on one database, and a command in one
+ * would take the other's Node for stopped. Dev tooling starts and looks up a
+ * dev profile's Node under the user's own folder instead.
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export const developmentRuntime = (environment = process.env) => {
+  const anchor = userRuntime.anchor();
+  const variable = process.platform === "linux" ? "XDG_RUNTIME_DIR" : "TMPDIR";
+  return anchor === undefined
+    ? { ...environment }
+    : { ...environment, [variable]: anchor };
+};
 
 /**
  * The folder that holds the Node's runtime root: XDG_RUNTIME_DIR on Linux,

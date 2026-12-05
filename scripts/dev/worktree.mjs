@@ -29,6 +29,7 @@ import {
   assertWorktreeName,
   createProfileName,
   developmentProfilePattern,
+  developmentRuntime,
   ensureIsolation,
   forgetProfile,
   isInside,
@@ -476,7 +477,7 @@ const assertVerified = (path, verify) => {
  */
 export const removeWorktree = ({
   force,
-  locate = (profile) => profileDirectories(profile, process.env),
+  locate = (profile) => profileDirectories(profile, developmentRuntime()),
   name,
   root,
   verify,
@@ -567,7 +568,7 @@ const printList = (root) => {
   }
   entries.forEach(({ branch, isolation, path }) => {
     const node = nodeState(
-      profileDirectories(isolation.profile, process.env).runtime,
+      profileDirectories(isolation.profile, developmentRuntime()).runtime,
     );
     const ports = portBlock(isolation.portSlot);
     console.info(

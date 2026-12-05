@@ -10,6 +10,7 @@ import {
   supportsNodeVersion,
 } from "./environment.mjs";
 import {
+  developmentRuntime,
   ensureIsolation,
   isolatedEnvironment,
   nodeState,
@@ -87,7 +88,10 @@ export const runDevelopmentNode = async (root) => {
     throw new Error("Node 24.22.1 is required.");
   }
   const isolation = requireIsolation(root);
-  const directories = profileDirectories(isolation.profile, process.env);
+  const directories = profileDirectories(
+    isolation.profile,
+    developmentRuntime(),
+  );
   const current = nodeState(directories.runtime);
   if (current.state === "running") {
     throw new Error(
