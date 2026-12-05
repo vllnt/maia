@@ -21,7 +21,7 @@ import {
   rosterOf,
 } from "../people";
 
-import { Crumbs, InboxDetail } from "./detail";
+import { type Change, Crumbs, InboxDetail, useChange } from "./detail";
 import type { InboxFilter, InboxItem, InboxKind } from "./model";
 import { inboxItemsOf } from "./queue";
 import {
@@ -49,11 +49,14 @@ const Age = ({ at }: { readonly at: string }) => (
 const KIND_LABEL: Readonly<Record<InboxKind, string>> = {
   approval: "Approval",
   assignment: "Assigned",
+  drift: "Goal",
   failure: "Failed",
+  finished: "Finished",
   mention: "Mention",
   proposal: "Proposal",
   question: "Question",
   review: "Review",
+  secret: "Secret",
 };
 
 const EMPTY: Readonly<Record<InboxFilter, string>> = {
@@ -97,7 +100,10 @@ const Row = ({
       </span>
       {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
       <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
-        <span className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]">
+        <span
+          className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
+          title={`${actor?.name ?? item.actorId} ${item.summary}`}
+        >
           <span
             className={
               item.unread
@@ -243,7 +249,10 @@ type Inbox = ReturnType<typeof useInbox>;
 const runKey = (
   inbox: Inbox,
   action: NonNullable<ReturnType<typeof inboxKeyOf>>,
-  open: (item: InboxItem) => void,
+  {
+    change,
+    open,
+  }: { readonly change: Change; readonly open: (item: InboxItem) => void },
 ) => {
   const { current, index, view } = inbox;
   if (current === undefined) return;
@@ -261,6 +270,11 @@ const runKey = (
     case "toggle-unread":
       inbox.act(current.id, "toggle-unread");
       return;
+
+    case "done":
+    case "snooze":
+      change(current, action);
+      return;
   }
 };
 
@@ -270,8 +284,12 @@ const onControl = (target: EventTarget | null) =>
   target.closest("a, button, [role=menuitem]") !== null &&
   target.closest("[data-inbox-row]") === null;
 
-/** j/k move, u unread, Enter opens: outside text fields, without modifiers. */
-const useTriageKeys = (inbox: Inbox, open: (item: InboxItem) => void) => {
+/** j/k move, u unread, Enter opens, d done, h snooze: outside text fields, without modifiers. */
+const useTriageKeys = (
+  inbox: Inbox,
+  open: (item: InboxItem) => void,
+  change: Change,
+) => {
   useEffect(
     () =>
       onWindowKeyDown((event) => {
@@ -285,9 +303,9 @@ const useTriageKeys = (inbox: Inbox, open: (item: InboxItem) => void) => {
         if (action === undefined || inbox.current === undefined) return;
         if (action === "open" && onControl(event.target)) return;
         event.preventDefault();
-        runKey(inbox, action, open);
+        runKey(inbox, action, { change, open });
       }),
-    [inbox, open],
+    [change, inbox, open],
   );
 };
 
@@ -393,7 +411,7 @@ export const InboxView = ({
     inbox.act(item.id, "open");
     navigate(targetOf(item.place));
   };
-  useTriageKeys(inbox, open);
+  useTriageKeys(inbox, open, useChange());
   const { choose: handleFilter, filter, items } = inbox;
   return (
     <section

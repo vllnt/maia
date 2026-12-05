@@ -13,11 +13,14 @@ import type { NotificationItem, NotificationKind } from "./model";
 export const KIND_LABEL: Readonly<Record<NotificationKind, string>> = {
   approval: "Approval",
   assignment: "Assignment",
+  drift: "Goal",
   failure: "Failure",
+  finished: "Finished",
   mention: "Mention",
   proposal: "Proposal",
   question: "Question",
   review: "Review",
+  secret: "Secret",
 };
 
 /** The age as the bell prints it: `40m ago`, or `now` inside the first minute. */

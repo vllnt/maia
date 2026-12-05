@@ -65,7 +65,20 @@ maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
 
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
 
+In the app, the Inbox lists the same items. Open one and press **Done** (D) to settle it, or **Snooze** (H) to hide it until 9:00 tomorrow; each leaves the list at once, with **Undo** for 5 seconds. An item whose Session waits on you is answered in the Session instead.
+
 `session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.
+
+## Act on a Session from its row in the app
+
+Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle and H to snooze its Inbox item. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+
+A pinned Session shows under **Pinned**, after what needs you. An archived Session leaves every list for **Archived**, folded at the end of the panel, with **Undo** for 5 seconds. The same pin from the CLI, at the revision `maia session show` printed:
+
+```sh
+maia session pin session_0123456789abcdef0123456789abcdef --expected-revision 2
+maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revision 3
+```
 
 ## Fold the Sessions groups in the app
 

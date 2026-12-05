@@ -92,6 +92,8 @@ export type ConversationViewProps = {
   readonly onReload?: () => void;
   /** Removes a queued message by its turn id; absent shows the queue without Remove. */
   readonly onRemoveQueued?: (id: string) => void;
+  /** Renames the Session the view shows (the header's name); absent keeps the name plain. */
+  readonly onRename?: (title: string, onFailed: () => void) => void;
   /** Sends a message the Node refused again, by its id; absent shows no Retry. */
   readonly onRetry?: (messageId: string) => void;
   /** Sends plain text to the conversation, queued or steering while a turn runs; a command goes to `onCommand` or `onOpenPanel` instead. */
@@ -141,6 +143,7 @@ const Top = ({
   onArchive,
   onEditGoal,
   onOpenProfile,
+  onRename,
   pickerOptions,
   presence,
   subject,
@@ -172,6 +175,7 @@ const Top = ({
         }
         name={subject.title}
         {...(onArchive === undefined ? {} : { onArchive })}
+        {...(onRename === undefined ? {} : { onRename })}
         presence={
           presence === undefined ? undefined : (
             <HereNowStrip principals={presence} />

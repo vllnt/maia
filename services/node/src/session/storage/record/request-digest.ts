@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type {
   SessionArchiveParameters,
   SessionCreateParameters,
+  SessionPinParameters,
   SessionRenameParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
@@ -190,6 +191,21 @@ export const sessionRenameRequestDigest = (
         parameters.expectedRevision,
         parameters.sessionId,
         parameters.title,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionPinRequestDigest = (
+  parameters: SessionPinParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.pin",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
+        parameters.pinned,
       ]),
     )
     .digest("hex");

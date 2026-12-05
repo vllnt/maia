@@ -35,6 +35,36 @@ const write = envelope({
   },
 });
 const shutdown = envelope({ method: "node.shutdown", parameters: {} });
+const INBOX_ITEM = `inbox_${"a".repeat(32)}`;
+/** The person's own row changes a browser makes: Done, Snooze and a Session's pin. */
+const rowChanges = [
+  envelope({
+    method: "inbox.settle",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      itemId: INBOX_ITEM,
+    },
+  }),
+  envelope({
+    method: "inbox.snooze",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      itemId: INBOX_ITEM,
+      until: "2027-02-18T09:00:00.000Z",
+    },
+  }),
+  envelope({
+    method: "session.pin",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      pinned: true,
+      sessionId: "session_01",
+    },
+  }),
+];
 const redeem = envelope({
   method: "node.pairing.redeem",
   parameters: { clientId: "laptop", commandId: "command_02" },
@@ -235,6 +265,22 @@ describe("pairing credential request executor", () => {
       "The reader role of this pairing credential does not allow turn.cancel.",
     );
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
+  });
+
+  it("lets an operator mark an Inbox item done, snooze it and pin a Session, and refuses each to a reader", async () => {
+    const operatorRun = fixture(operator);
+    await Promise.all(rowChanges.map(operatorRun.run));
+    expect(operatorRun.calls.delegate).toEqual([
+      "inbox.settle",
+      "inbox.snooze",
+      "session.pin",
+    ]);
+    const readerRun = fixture(reader);
+    const errors = await Promise.all(rowChanges.map(readerRun.refused));
+    errors.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
   });
 
   it("keeps a read about the host's folders from a reader, a bot's included, and lets an operator run it", async () => {
