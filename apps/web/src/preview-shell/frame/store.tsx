@@ -68,6 +68,10 @@ export const PreviewStoreProvider = ({
 export const useFrameReload = (): (() => void) | undefined =>
   useContext(StoreContext)?.reload;
 
+/** The frame's data, for a part that also draws alone (a row in a test); none outside the frame. */
+export const useFrameData = (): PreviewStore["data"] | undefined =>
+  useContext(StoreContext)?.data;
+
 /** The frame's store; a page outside the frame is a wiring mistake. */
 export const usePreviewStore = (): PreviewStore => {
   const store = useContext(StoreContext);
