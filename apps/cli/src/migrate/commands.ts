@@ -230,19 +230,30 @@ const formatVerify = ({ result }: CliMigrationVerify): string =>
     "",
   ].join("\n");
 
-/** The first item an apply left undone, as the error `--json` carries beside `ok: false`. */
+const UNDONE = ["refused", "unknown", "not-attempted"] as const;
+
+/** The count of each undone outcome of an apply, as `refused 2, not-attempted 1`. */
+const undoneCounts = (items: readonly AppliedItem[]): string =>
+  UNDONE.flatMap((outcome) => {
+    const count = items.filter((item) => item.outcome === outcome).length;
+    return count === 0 ? [] : [`${outcome} ${String(count)}`];
+  }).join(", ");
+
+/**
+ * The items an apply left undone, as the error `--json` carries beside
+ * `ok: false`: their counts, and the first refused or unknown item. Each item
+ * of the result carries its own `code` and `reason`.
+ */
 const undoneOf = (items: readonly AppliedItem[]): ProtocolError | undefined => {
   const first = items.find(
     ({ outcome }) => outcome === "refused" || outcome === "unknown",
   );
   if (first === undefined) return undefined;
-  const left = items.filter(
-    ({ outcome }) => outcome === "not-attempted",
-  ).length;
+  const unknown = items.some(({ outcome }) => outcome === "unknown");
   return {
-    code: first.outcome === "unknown" ? "outcome_unknown" : "invalid_argument",
-    message: `${first.class} ${first.sourceId}: ${first.reason ?? ""} ${String(left)} later items were not attempted; apply again to resume.`,
-    retryable: first.outcome === "unknown",
+    code: unknown ? "outcome_unknown" : "invalid_argument",
+    message: `${undoneCounts(items)}; first ${first.class} ${first.sourceId}: ${first.reason ?? ""} The apply went on with every other item; fix these and apply again.`,
+    retryable: unknown,
   };
 };
 
