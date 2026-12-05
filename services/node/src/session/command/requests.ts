@@ -220,6 +220,7 @@ const commandDigest = (
       class: resolved.class,
       executor: resolved.executor,
       method: "session.command.confirm",
+      ...(resolved.repository ? { repository: true } : {}),
     }),
   );
 
