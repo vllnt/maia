@@ -203,12 +203,42 @@ describe("native history mapping", () => {
     ).toMatchObject({ role: "user", text: "/release-notes" });
     expect(
       user("<local-command-stdout>Compacted </local-command-stdout>"),
-    ).toMatchObject({ role: "assistant", text: "Compacted" });
+    ).toStrictEqual({
+      index: 0,
+      role: "tool",
+      text: "Compacted",
+      toolName: "command",
+      truncated: false,
+    });
+    expect(
+      user("<local-command-stderr>Failed</local-command-stderr>"),
+    ).toMatchObject({ role: "tool", text: "Failed", toolName: "command" });
     expect(
       user("<local-command-stdout></local-command-stdout>"),
     ).toBeUndefined();
     const quoted =
       "Why does <command-name>/compact</command-name> show up here?";
     expect(user(quoted)).toMatchObject({ role: "user", text: quoted });
+  });
+
+  it.each([
+    "<command-name>/a</command-name><command-name>/b</command-name>",
+    "<command-name>/x <command-args>y</command-args></command-name>",
+    "<command-message>compact</command-message>",
+    "<command-name></command-name>",
+    "<local-command-stdout>a</local-command-stdout>\n<local-command-stdout>b</local-command-stdout>",
+    "Before <local-command-stdout>a</local-command-stdout>",
+  ])("keeps %j as written: it is not one plain command record", (text) => {
+    expect(user(text)).toMatchObject({ role: "user", text });
+  });
+
+  it("keeps a long compaction summary in blocks, cut and marked", () => {
+    expect(
+      claudeHistoryMessage(0, {
+        isCompactSummary: true,
+        message: { content: [{ text: "s".repeat(5000), type: "text" }] },
+        type: "user",
+      }),
+    ).toMatchObject({ role: "compaction", truncated: true });
   });
 });

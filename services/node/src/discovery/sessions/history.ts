@@ -113,19 +113,26 @@ const COMMAND_TAG =
 const COMMAND_OUTPUT =
   /^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/u;
 
+/** A record tag inside a tag's value: the text is not one plain record. */
+const NESTED_TAG = /<\/?(command-|local-command-)/u;
+
 /**
  * The command line a Claude Code command record stands for, such as
  * `/compact keep the test plan`; none for text that holds anything besides
- * the record's tags.
+ * the record's tags, one tag twice, or a tag inside another.
  */
 const commandLine = (text: string): string | undefined => {
   if (text.replaceAll(COMMAND_TAG, "").trim() !== "") return undefined;
-  const tags = new Map(
-    Array.from(text.matchAll(COMMAND_TAG), ([, tag = "", value = ""]) => [
-      tag,
-      value.trim(),
-    ]),
+  const found = Array.from(
+    text.matchAll(COMMAND_TAG),
+    ([, tag = "", value = ""]) => [tag, value.trim()] as const,
   );
+  const tags = new Map(found);
+  if (
+    tags.size !== found.length ||
+    found.some(([, value]) => NESTED_TAG.test(value))
+  )
+    return undefined;
   const name = tags.get("command-name");
   if (name === undefined || name === "") return undefined;
   const line = name.startsWith("/") ? name : `/${name}`;
@@ -134,15 +141,26 @@ const commandLine = (text: string): string | undefined => {
 };
 
 /**
+ * What a command printed, as the output of a `command` tool: never as the
+ * agent's words, since a person's message can hold the same tags.
+ */
+const commandOutput = (printed: string): Entry | undefined => {
+  const output = printed.trim();
+  return output === ""
+    ? undefined
+    : { role: "tool", text: output, toolName: "command" };
+};
+
+/**
  * A Claude user entry: the person's text, a command they ran as its
- * command line, or what the command printed as a reply.
+ * command line, or what the command printed.
  */
 const claudeUser = (blocks: readonly unknown[]): Entry | undefined => {
   const text = blockText(blocks);
   const printed = COMMAND_OUTPUT.exec(text)?.[2];
-  return printed === undefined
+  return printed === undefined || NESTED_TAG.test(printed)
     ? userEntry(commandLine(text) ?? text, imagesOf(blocks))
-    : textEntry("assistant", printed.trim());
+    : commandOutput(printed);
 };
 
 /**
