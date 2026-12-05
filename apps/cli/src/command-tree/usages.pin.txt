@@ -131,7 +131,8 @@ node list [--all]
 node monitor
 node pair (--role <operator|reader> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 node pair list
-node pair redeem <origin> --client <id> --credential-file <path> --code-stdin [--command-id <id>]
+node pair redeem <origin> --client <id> (--credential-file <path> | --name <name>) --code-stdin [--command-id <id>]
+node pair remove <name>
 node pair revoke (<pairing-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 node reach disable ([--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 node reach enable (<address:port> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
