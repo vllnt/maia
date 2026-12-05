@@ -62,6 +62,7 @@ void test("documentation changes run the format and policy checks", () => {
       "environment variables",
       "add harness",
       "test quarantine",
+      "known test failures",
       "growth budget",
     ],
   );
@@ -100,7 +101,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-2);
-  assert.deepEqual(steps.map(({ name }) => name).slice(11), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "growth budget",
@@ -149,7 +150,7 @@ void test("the quick checks never hand Prettier or ESLint an empty or too narrow
   assert.ok(quick(everything, ["eslint.config.mjs"]).includes("tooling lint"));
 });
 
-void test("the quick checks build no package and run no test", () => {
+void test("the quick checks build no package and run the related tests alone", () => {
   const policies = plan({ kind: "none", reason: "docs" }).map(
     ({ name }) => name,
   );
@@ -158,7 +159,7 @@ void test("the quick checks build no package and run no test", () => {
   assert.equal(plan({ kind: "all", reason: "turbo.json" })[0]?.name, "format");
   assert.deepEqual(
     quick({ kind: "packages", names: ["@maiaos/node"], reason: "node" }),
-    [format, ...policies.slice(1)],
+    [format, ...policies.slice(1, -1), "related tests", "growth budget"],
   );
   // ESLint reads the changed scripts here; CI lints them all.
   assert.deepEqual(quick({ kind: "all", reason: "turbo.json" }), [
@@ -166,8 +167,30 @@ void test("the quick checks build no package and run no test", () => {
     ...policies.slice(1, -1),
     "tooling lint (1 changed file(s))",
     "tooling typecheck",
+    "related tests",
     "growth budget",
   ]);
+  // A documentation change runs them too: a test can read a README.
+  assert.ok(quick({ kind: "none", reason: "docs" }).includes("related tests"));
+});
+
+/** The related tests' base, as the quick checks plan it. @param {string} [since] */
+const relatedBase = (since) =>
+  planGate({
+    base: "origin/main",
+    changedPaths: threeFiles,
+    environment,
+    quick: true,
+    root: repositoryRoot,
+    scope: { kind: "none", reason: "docs" },
+    ...(since === undefined ? {} : { since }),
+  })
+    .find(({ name }) => name === "related tests")
+    ?.arguments.slice(-2);
+
+void test("the related tests start from the commit the push checks since", () => {
+  assert.deepEqual(relatedBase(), ["--base", "origin/main"]);
+  assert.deepEqual(relatedBase("abc123"), ["--base", "abc123"]);
 });
 
 void test("only a run that builds or tests takes the host lock and reads the memory floor", () => {
@@ -192,6 +215,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "environment variables",
       "add harness",
       "test quarantine",
+      "known test failures",
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
@@ -207,7 +231,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     reason: "scripts",
     tooling: true,
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(11), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
@@ -346,7 +370,7 @@ void test("the tooling tests step refuses a test:tooling script without the conc
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(11), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",

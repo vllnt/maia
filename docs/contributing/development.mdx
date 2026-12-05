@@ -88,10 +88,11 @@ lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
 and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
 
-`pnpm check:changed --quick` runs the checks that build no package and run no
-test: Prettier on the changed files, ESLint on the changed scripts, the
-policy checks, the tooling typecheck when a script changed, and the growth
-budget. The pre-push hook runs it. It takes no host lock and reads no memory
+`pnpm check:changed --quick` runs the checks that build no package:
+Prettier on the changed files, ESLint on the changed scripts, the policy
+checks, the tooling typecheck when a script changed, the
+[related tests](#git-hooks) from source, and the growth budget. The pre-push
+hook runs it. It takes no host lock and reads no memory
 floor, so a push never waits for another gate. Run the tests of the package
 you changed while you work (`pnpm --filter <package> test`, and `lint` and
 `typecheck` the same way); CI runs every check the change can affect and is the gate a pull request must pass to merge
@@ -483,11 +484,10 @@ directory that predates the hand-over (for example a bare clone's leftover
   staged files from the index. Typed rules need the workspace packages a file
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; CI lints them.
-- **pre-push** runs the quick checks alone: nothing that builds a package or
-  runs a test, no host lock and no memory floor, so pushes never queue behind
-  one another. Lint, typecheck, build and
-  test of the affected packages run in CI, which a pull request must pass to
-  merge. The hook checks the working tree, not only the pushed commits, so
+- **pre-push** runs the quick checks alone: nothing that builds a package,
+  no host lock and no memory floor, so pushes never queue behind one another.
+  Lint, typecheck, build and every test of the affected packages run in CI,
+  which a pull request must pass to merge. The hook checks the working tree, not only the pushed commits, so
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
   counts commits only. A follow-up push to a branch the remote already has
   passes `--since <remote commit>`, so a documentation commit on a large
@@ -498,6 +498,32 @@ directory that predates the hand-over (for example a bare clone's leftover
   on main to the formatter or to its configuration is not run against the
   branch's older files here: CI formats everything. A new branch, a force
   push, a tag, or a push of two or more refs checks the whole change.
+- **Related tests:** the quick checks run the tests the change relates to,
+  from source, so a failing test shows at the push and not in CI
+  (`scripts/quality/related-tests.mjs`). A test relates to a change when it
+  changed, imports a changed module however far, or names a changed file in a
+  string literal: a path from the repository root or from its package, or,
+  in a module the test imports, a folder of two segments or more
+  (`join(root, "packages/protocol")`) or a glob's folder. A module that names
+  a changed file reaches the tests that import it and no further. The nearest
+  run first, at most 30 files per runner (the tooling `node --test` suites,
+  and each Vitest package); the hook prints the rest with the command that
+  runs them. They run in a clean environment, as on a CI runner: `HOME`,
+  `PATH`, `TMPDIR`, the locale, the user, the shell and a throwaway
+  `MAIA_HOME`, so no variable of the shell or agent that pushes decides a
+  test. A Vitest package whose workspace dependencies' `dist` is older than
+  their source runs none of them and names the build to run
+  (`pnpm --filter <package> build`). Integration tests, tests that name
+  `../dist/`, and the packages that compile their tests first (agent,
+  client-core, sdk, cli) run in CI.
+- **Known host failures:** `scripts/quality/known-test-failures.json` lists
+  the tests that fail on one kind of host and pass in CI. Each entry names
+  the test (`<file> > <name>`), the host (a `process.platform` value such as
+  `darwin`), the reason and the `ROADMAP.md` row that fixes it. A listed test
+  that fails on its host prints as known and does not stop the push; any
+  other failure does. `node scripts/quality/known-test-failures.mjs`, which
+  `pnpm check:static` and the quick checks run, fails on an entry the base
+  does not list: the list only shrinks, so fix a new host failure instead.
 - **Nothing to check:** a push of branch deletions alone runs no check, since
   a delete carries no objects. Every other push gets them: a tag can carry
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
@@ -864,20 +890,23 @@ gains a check that no CI job runs, or when this table lacks one.
 | CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
 | Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
+| Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
 | Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
+| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 30 per runner | test jobs (every test)                                                             |
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
-`pnpm check:changed` runs the pre-push column plus the tooling tests and the
-affected packages' lint, typecheck, build and tests, on demand. The `CI result`
+`pnpm check:changed` runs the pre-push column, with every tooling test in
+place of the related tests, plus the affected packages' lint, typecheck,
+build and tests, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
 check run nowhere yet: both are planned ([agent gates](#agent-gates-planned)),
