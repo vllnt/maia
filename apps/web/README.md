@@ -104,6 +104,35 @@ The pure functions of `src/new-session/form.ts` decide all of it:
 new run or a retry), `runningStep` (the step of an outcome) and `failureOf`
 (the failed step, the Node's words and the Session that exists).
 
+## Session commands
+
+In a Session's chat, a line that starts with `/` opens the command menu:
+Maia's own commands, then the commands the Session's executor declares
+(`session.command.list`) under its name, "Claude Code" or "Codex". An
+executor command named like one of Maia's stays out of the menu, so `/goal`
+is Maia's. `src/shell-data/session-commands` reads each shown Session's list
+every 30 seconds while the page shows, when it shows again and after a
+confirmed command, and keeps the last good list when a read fails.
+
+- **Runnable.** A typed or picked command goes to `session.command.preview`
+  at the Session's revision, never as a message, since the Node refuses a
+  `turn.send` whose first word is a declared command. A mutating one asks
+  over the composer, in the page: what it does, Run (focused) and Cancel
+  (or Esc). One that reads runs at once with a status line. The class the
+  preview names wins over the list's. Run sends `session.command.confirm`
+  under the preview's command ID, once (the fork flow's latch), and an
+  offer past its end sends nothing and offers Ask again. The draft empties
+  when the Node took the command.
+- **Held.** A refused command's row is `aria-disabled` and says what to do in
+  the app instead; Send waits. So does text after a command that runs alone.
+- **Custom.** A Project's own command goes as a message.
+
+The header's Compact context button shows while the executor runs
+`/compact`, and asks the same way. In the transcript, a person's message that
+starts with a declared command the Session runs shows the command as a mono
+chip, then the rest of its text. The words a person reads never name an
+operation ID (`src/shell-data/session-commands/map.ts`).
+
 ## Updates
 
 `/updates` opens from the sidebar's Node row. For each Node the updater
