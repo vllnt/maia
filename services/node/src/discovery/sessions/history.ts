@@ -6,7 +6,8 @@ import {
 
 /**
  * Maps native transcript entries to the history the caller sees: user and
- * assistant text, and each tool call as its name with a short argument.
+ * assistant text, each tool call as its name with a short argument, and
+ * where the executor compacted the conversation.
  * This module keeps nothing: no storage, no logs, no telemetry.
  */
 const TOOL_SUMMARY_CHARACTERS = 200;
@@ -104,18 +105,66 @@ const claudeAssistant = (blocks: readonly unknown[]): Entry | undefined => {
   };
 };
 
+/** The tags of Claude Code's record of a command the person ran, such as `/compact`. */
+const COMMAND_TAG =
+  /<(command-name|command-message|command-args)>([\s\S]*?)<\/\1>/gu;
+
+/** Claude Code's record of what such a command printed. */
+const COMMAND_OUTPUT =
+  /^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/u;
+
+/**
+ * The command line a Claude Code command record stands for, such as
+ * `/compact keep the test plan`; none for text that holds anything besides
+ * the record's tags.
+ */
+const commandLine = (text: string): string | undefined => {
+  if (text.replaceAll(COMMAND_TAG, "").trim() !== "") return undefined;
+  const tags = new Map(
+    Array.from(text.matchAll(COMMAND_TAG), ([, tag = "", value = ""]) => [
+      tag,
+      value.trim(),
+    ]),
+  );
+  const name = tags.get("command-name");
+  if (name === undefined || name === "") return undefined;
+  const line = name.startsWith("/") ? name : `/${name}`;
+  const instructions = tags.get("command-args") ?? "";
+  return instructions === "" ? line : `${line} ${instructions}`;
+};
+
+/**
+ * A Claude user entry: the person's text, a command they ran as its
+ * command line, or what the command printed as a reply.
+ */
+const claudeUser = (blocks: readonly unknown[]): Entry | undefined => {
+  const text = blockText(blocks);
+  const printed = COMMAND_OUTPUT.exec(text)?.[2];
+  return printed === undefined
+    ? userEntry(commandLine(text) ?? text, imagesOf(blocks))
+    : textEntry("assistant", printed.trim());
+};
+
 /**
  * One Claude Agent SDK `SessionMessage`: user text, assistant text, or the
- * tool calls an assistant turn made. Tool results and system entries stay out.
+ * tool calls an assistant turn made. A compaction's summary marks the
+ * compaction, and a command the person ran shows as its command line and
+ * what it printed. Tool results and system entries stay out.
  */
 export const claudeHistoryMessage = (
   index: number,
-  entry: { readonly message: unknown; readonly type: string },
+  entry: {
+    /** Set on the summary Claude Code writes when it compacts; the SDK's type leaves it out. */
+    readonly isCompactSummary?: unknown;
+    readonly message: unknown;
+    readonly type: string;
+  },
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(entry.message)) return undefined;
   const blocks = claudeBlocks(entry.message.content);
-  if (entry.type === "user")
-    return finish(index, userEntry(blockText(blocks), imagesOf(blocks)));
+  if (entry.isCompactSummary === true)
+    return finish(index, { role: "compaction", text: blockText(blocks) });
+  if (entry.type === "user") return finish(index, claudeUser(blocks));
   return entry.type === "assistant"
     ? finish(index, claudeAssistant(blocks))
     : undefined;
@@ -165,6 +214,8 @@ const CODEX_ITEMS: Readonly<
     text: summary(stringField(item, "command")),
     toolName: "command",
   }),
+  /** Codex's thread read keeps the compaction's place, not its summary. */
+  contextCompaction: () => ({ role: "compaction", text: "" }),
   dynamicToolCall: toolCall,
   fileChange: (item) => ({
     role: "tool",
@@ -184,9 +235,9 @@ const CODEX_ITEMS: Readonly<
 };
 
 /**
- * One Codex thread item: user and agent messages, and commands, file
- * changes, MCP and web tools as summaries. Reasoning and bookkeeping items
- * keep their index and show nothing.
+ * One Codex thread item: user and agent messages, compactions, and
+ * commands, file changes, MCP and web tools as summaries. Reasoning and
+ * bookkeeping items keep their index and show nothing.
  */
 export const codexHistoryMessage = (
   index: number,
