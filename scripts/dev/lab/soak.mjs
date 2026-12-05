@@ -43,7 +43,7 @@ import * as stress from "./stress.mjs";
 /** @typedef {Readonly<{ count: number; failures: Record<string, number>; faults: number; ok: number; p50?: number; p95?: number; refusals: Record<string, number> }>} Stats */
 /** @typedef {Readonly<{ actions: Stats; alerts: Record<string, number>; name: string; readings: Readonly<Record<string, ReadonlyArray<number>>>; turnEnds: Record<string, number> }>} NodeSummary */
 /** @typedef {Readonly<{ directory: string; failed: boolean; summary: Readonly<{ alerts: Record<string, number>; interrupted: boolean; leftovers?: unknown; nodes: ReadonlyArray<NodeSummary>; run: string; unresolved: ReadonlyArray<string> }> }>} SoakResult */
-/** @typedef {{ baseline: Holdings; cap: number; connectionId: string; ended: Set<string>; heldAt: number; history: Array<Readonly<Record<string, unknown>>>; inFlight: number; lock: Promise<unknown>; node: LabNode; ordinal: number; pid?: number | undefined; projects: ReadonlyArray<Project>; random: () => number; recovery?: ((at: number) => void) | undefined; routineId?: string | undefined; sessions: Map<string, Tracked>; started?: string | undefined; turnEnds: Record<string, number>; turns: Map<string, Turn> }} Actor `heldAt`: when a fault last held the Node. */
+/** @typedef {{ baseline: Holdings; cap: number; connectionId: string; ended: Set<string>; heldAt: number; history: Array<Readonly<Record<string, unknown>>>; inFlight: number; lock: Promise<unknown>; node: LabNode; ordinal: number; pending?: (() => Promise<void>) | undefined; pid?: number | undefined; projects: ReadonlyArray<Project>; random: () => number; recovery?: ((at: number) => void) | undefined; routineId?: string | undefined; sessions: Map<string, Tracked>; started?: string | undefined; turnEnds: Record<string, number>; turns: Map<string, Turn> }} Actor `heldAt`: when a fault last held the Node. */
 /** @typedef {{ actors: Array<Actor>; alerts: Array<Readonly<Record<string, unknown>>>; directory: string; faultActive: Set<string>; faultsHalted: boolean; formerRoots: Set<number>; halt: AbortSignal; input: SoakInput; noticed: Set<string>; plannedPids: Set<number>; records: Array<ActionRecord>; run: string; seenBelow: Set<string>; startedAt: number; suspects: Set<string>; unresolved: Array<string> }} Soak */
 /** @typedef {Readonly<{ code?: string | undefined; ok: boolean; value: unknown }>} Answer */
 /** @typedef {(line: string | ReadonlyArray<string>, input?: string) => Promise<Answer>} Run Runs one logged CLI call; a line splits on spaces. */
@@ -254,12 +254,13 @@ const noteTurn = (soak, actor, { sessionId, state = "queued", turnId }) => {
   else endTurn(soak, actor, { ...turn, since, turnId });
 };
 
-/** Reads a Project's Sessions, page by page, and books each one this run created: its state, archive time and latest turn. @param {Context} context @param {string} projectId @param {string} [after] @returns {Promise<void>} */
+/** Reads a Project's Sessions, page by page, and books each one this run created: its state, archive time and latest turn. Answers false when the Node did not answer a page. @param {Context} context @param {string} projectId @param {string} [after] @returns {Promise<boolean>} */
 const listSessions = async (context, projectId, after) => {
   const { actor, run, soak } = context;
   const page = after === undefined ? "" : ` --after ${after}`;
   const line = `session list --project ${projectId} --limit 100${page}`;
   const listed = await run(line);
+  if (!listed.ok) return false;
   listAt(listed.value, "items").forEach((item) => {
     const id = text(pick(item, "id"));
     const at = Date.parse(String(pick(item, "createdAt")));
@@ -275,7 +276,7 @@ const listSessions = async (context, projectId, after) => {
     noteTurn(soak, actor, { sessionId: id, state, turnId });
   });
   const next = text(pick(listed.value, "nextCursor"));
-  if (next !== undefined) await listSessions(context, projectId, next);
+  return next === undefined || listSessions(context, projectId, next);
 };
 
 /** Runs a mutation of a Session at the revision read right before it; answers whether it went through. @param {Run} run @param {string} sessionId @param {string} line It ends with its revision flag. */
@@ -572,7 +573,8 @@ const recovered = async (soak, actor, { begun, ...fault }) => {
   const success = new Promise((done) => {
     actor.recovery = done;
   });
-  const waited = await Promise.race([success, rest(180_000, soak.halt)]);
+  const window = Math.max(180_000, soak.input.options.pace * 1200 + 60_000);
+  const waited = await Promise.race([success, rest(window, soak.halt)]);
   actor.recovery = undefined;
   const firstSuccessMilliseconds =
     typeof waited === "number" ? Math.round(waited - begun) : undefined;
@@ -655,11 +657,19 @@ const runFault = async (soak, fault) => {
   await run.catch(harnessError(soak, `fault ${kind}@${String(minute)}`));
 };
 
-/** Brings back a Node that went down outside any fault; its caller holds the actor's lock or the actors stopped. @param {Soak} soak @param {Actor} actor */
+/** Brings back a Node that went down outside any fault; its caller holds the actor's lock or the actors stopped. It puts the wait for the actor's first success in `actor.pending`, for the caller to await once it releases the lock the actor needs. @param {Soak} soak @param {Actor} actor */
 const recoverCrash = async (soak, actor) => {
   const begun = performance.now();
   const started = await hold(soak, [actor], () => startAndWait(soak, actor));
-  await recovered(soak, actor, { begun, kind: "crash-recovery", ...started });
+  actor.pending = () =>
+    recovered(soak, actor, { begun, kind: "crash-recovery", ...started });
+};
+
+/** Awaits the recovery a crash left, outside the actor's lock. @param {Actor} actor */
+const awaitPending = async (actor) => {
+  const pending = actor.pending;
+  actor.pending = undefined;
+  await pending?.();
 };
 
 /** Notes a change of a Node's process: planned by a fault, else a crash, which the soak recovers. @param {Soak} soak @param {Actor} actor */
@@ -824,7 +834,9 @@ const suspectsOf = async (soak) => {
   const strays = rules.strayProcesses(commands ?? "", { markers, roots });
   const orphans = rules.orphansOf(rows, soak.seenBelow, roots);
   const shown = (/** @type {string} */ command) =>
-    command.replaceAll(root, "<checkout>").slice(0, 200);
+    rules
+      .redactMessage(command.replaceAll(root, "<checkout>"), home)
+      .slice(0, 200);
   return new Map([
     ...orphans.map((identity) => entry(`orphan:${identity}`, identity)),
     ...strays.map(({ command, pid }) =>
@@ -839,8 +851,11 @@ const runSampler = async (soak) => {
   await rest(60_000, soak.halt);
   if (soak.halt.aborted) return;
   const sample = async () => {
-    await inTurn(soak.actors, (actor) =>
-      locked(actor, () => sampleNode(soak, actor, since)),
+    await Promise.all(
+      soak.actors.map(async (actor) => {
+        await locked(actor, () => sampleNode(soak, actor, since));
+        await awaitPending(actor);
+      }),
     );
     const suspects = await suspectsOf(soak);
     const keys = [...suspects.keys()];
@@ -939,16 +954,21 @@ const setUp = async (soak, gatewayUrl) => {
 const cleanUp = async (soak, actor) => {
   const { node, projects, routineId } = actor;
   await noteProcess(soak, actor);
+  await awaitPending(actor);
   const context = contextOf(soak, actor, "cleanup");
-  await inTurn(projects, ({ id }) => listSessions(context, id));
+  if (routineId !== undefined)
+    await context.run(`routine disable ${routineId} --yes`);
+  const listed = await inTurn(projects, ({ id }) => listSessions(context, id));
+  if (listed.includes(false))
+    soak.unresolved.push(
+      `Lab Node ${node.name}: a Session list failed, so a Session of the run may still run.`,
+    );
   await inTurn(sessionsIn(actor, ["live", "stopped"]), async (session) => {
     const missed = await stopAndArchive(context, session);
     const where = `Session ${session.id} on Lab Node ${node.name}`;
     if (missed !== undefined)
       soak.unresolved.push(`${where} was not ${missed}.`);
   });
-  if (routineId === undefined) return;
-  await context.run(`routine disable ${routineId} --yes`);
 };
 
 /** @param {Leftover} left */
@@ -1018,10 +1038,16 @@ const load = async (soak, ending) => {
         soak.unresolved.push(`${failed}: ${message}`);
       }),
     );
-  await Promise.all([...actors, runSampler(soak), scheduled]).finally(() => {
-    globalThis.clearTimeout(timer);
-    return cleanAll();
-  });
+  const ended = await Promise.allSettled([
+    ...actors,
+    runSampler(soak),
+    scheduled,
+  ]);
+  globalThis.clearTimeout(timer);
+  ending.abort();
+  await cleanAll();
+  const thrown = ended.find((each) => each.status === "rejected");
+  if (thrown !== undefined) throw thrown.reason;
 };
 
 /** @param {Soak} soak @param {string} [node] */
