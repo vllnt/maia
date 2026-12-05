@@ -51,15 +51,15 @@ Without `--expected-revision`, `send` reads the Session's revision before the pr
 
 A paired client and Desktop's renderer may call `session.command.list`, `session.command.preview` and `session.command.confirm`; Desktop asks for its native confirmation before a confirm, as for every consequential request.
 
-In a Session's chat, type `/` in the message box. The menu lists Maia's own commands first, then the executor's under its name, "Claude Code" or "Codex". An executor command named like one of Maia's stays out, so `/goal` is Maia's. The app reads the list when the chat opens, about every 30 seconds while it shows, when the page shows again and after a command runs; a read that fails keeps the last list.
+In a Session's chat, type `/` in the message box. The menu lists Maia's own commands first, then the executor's under its name, "Claude Code" or "Codex CLI". An executor command named like one of Maia's stays out, so `/goal` is Maia's. A repository's own command, such as one in `.claude/commands`, is listed as read-only. The app reads the list when the chat opens, about every 30 seconds while it shows, when the page shows again and after a command runs; a read that fails keeps the last list. Until the first list arrives, Send waits on a line that starts with `/` and a word.
 
-- A mutating command, such as `/compact`, asks over the message box: what it does, and that it runs as the next turn, after any turn that runs. Run sends it; Cancel or Esc drops it. An offer left past its 30 seconds sends nothing and offers Ask again.
-- A read-only command, such as Codex's `/review`, runs at once, with a status line. The app follows the class the preview names, not the list's.
+- A mutating command, such as `/compact`, asks over the message box: what it does, and that it runs as the next turn, after any turn that runs. Run sends it; Cancel or Esc drops it, and the focus goes back to the message box. An offer left past its 30 seconds, or one the Session moved past, sends nothing and offers Ask again.
+- A read-only command, such as Codex's `/review` or a repository's own command, runs at once, with a status line. The app follows the class the preview names, not the list's.
+- In Desktop, every confirmation also shows Desktop's own confirmation sheet, so a mutating command asks there too after Run, and a read-only one asks there once.
 - A refused command shows greyed out with what to do instead, such as "Sign in from Settings › CLIs and accounts.", and Send waits.
 - A command that runs alone, with text after it, holds Send and says to send it alone.
-- A Project's own command goes as a message.
 
-A command line typed by hand takes the same path as one chosen from the menu, since the Node refuses a message whose first word is a declared command. The message box keeps the text until the Node takes the command. While the executor runs `/compact`, the Session's header shows a Compact context button that asks the same way. In the conversation, a message that starts with a command the Session runs shows the command as a small chip.
+A command line typed by hand takes the same path as one chosen from the menu, since the Node refuses a message whose first word is a declared command. While a command is on its way, Send and the Compact context button wait, so a second press sends nothing. The message box keeps the text until the Node takes the command, and then empties unless you changed it meanwhile. While the executor runs `/compact`, the Session's header shows a Compact context button that asks the same way. In the conversation, a message that starts with a command the Session runs shows the command as a small chip.
 
 ## From a coordinator
 
