@@ -505,6 +505,16 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F6",
   }),
   shell({
+    hosts: ["browser", "desktop"],
+    id: "secret-answer",
+    operations: ["inbox.list", "secret.set.confirm", "secret.set.preview"],
+    routeKinds: ["inbox", "session"],
+    title:
+      "A Session's request for a secret: the Desktop app sets it in a masked field and shows the receipt, a browser names the CLI command",
+    userFlow: "F6",
+    viewports: ["desktop", "mobile"],
+  }),
+  shell({
     id: "session-row-actions",
     operations: [
       "session.archive",
