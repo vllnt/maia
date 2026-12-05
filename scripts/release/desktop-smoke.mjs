@@ -241,7 +241,6 @@ const realHomeFolders = (channel, profile) => {
       join(support, "observability", name),
       join(temporary, `maia-${String(uid)}`, name),
     ],
-    temporary,
     web: ["WebKit", "Caches", "HTTPStorages"].map((library) =>
       join(homedir(), "Library", library, channel.identifier),
     ),
@@ -274,6 +273,16 @@ const refuseLoadedService = (profile) => {
   }
 };
 
+/**
+ * The environment `open` passes on to the app: this one without any Maia
+ * setting, as on a visitor's Mac, so the app picks its channel's own
+ * profile and home, the ones the run checked.
+ */
+const visitorEnvironment = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("MAIA_")),
+  );
+
 /** Opens the app as LaunchServices does and waits for its page's ready record. @param {Options} options @param {Run} state @param {string} work */
 const openApp = async (options, state, work) => {
   const ready = join(work, "ready.json");
@@ -286,7 +295,7 @@ const openApp = async (options, state, work) => {
   ].flatMap((pair) => ["--env", pair]);
   state.launch = ["-n", "-g", ...environment, state.app ?? ""];
   state.launched = true;
-  run("open", state.launch);
+  run("open", state.launch, { environment: visitorEnvironment() });
   const record = await waitFor(
     () =>
       existsSync(ready)
@@ -336,7 +345,7 @@ const appProcesses = (state) =>
 
 /** Opens the same app again: it must bring the first window forward and exit, never stay as a second copy. @param {Run} state */
 const checkSingleInstance = async (state) => {
-  run("open", state.launch ?? []);
+  run("open", state.launch ?? [], { environment: visitorEnvironment() });
   await delay(5000);
   const running = appProcesses(state);
   if (running.length !== 1 || running[0] !== String(state.pid)) {
@@ -479,7 +488,7 @@ const prepareHome = (options, state, { channel, work }) => {
     ["MAIA_HOME"]: state.maiaHome,
   };
   state.socket = join(
-    folders.temporary,
+    tmpdir(),
     wakeSocketName(
       join(work, "home/Library/Application Support", channel.identifier),
       profile,
