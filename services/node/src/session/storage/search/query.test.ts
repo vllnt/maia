@@ -29,10 +29,13 @@ describe("Session search match expression", () => {
     expect(matchExpressionOf("")).toBeUndefined();
   });
 
-  it("keeps at most eight distinct words", () => {
+  it("keeps at most eight distinct words, the last typed one last as the prefix", () => {
     const words = Array.from({ length: 20 }, (_, index) => `w${String(index)}`);
     expect(matchExpressionOf([...words, "w0", "w1"].join(" "))).toBe(
-      '"w0" "w1" "w2" "w3" "w4" "w5" "w6" "w7"*',
+      '"w0" "w2" "w3" "w4" "w5" "w6" "w7" "w1"*',
+    );
+    expect(matchExpressionOf("a b c d e f g h i")).toBe(
+      '"a" "b" "c" "d" "e" "f" "g" "i"*',
     );
     expect(matchExpressionOf("a a b")).toBe('"a" "b"*');
   });
