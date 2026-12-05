@@ -55,7 +55,6 @@ import {
   resolveChannelVersion,
 } from "./fetch.js";
 import {
-  crashesOnMac,
   installOnMac,
   type MacNode,
   readyOnMac,
@@ -298,21 +297,34 @@ const webStep =
       Effect.provide(webSource),
     );
 
-/** The Maia home of a `local` Node on macOS as an absolute path: `~/` is the user's home. */
+/** The signed-in user a macOS Node runs as; `uid` is absent where the system names none. */
+type MacUser = { readonly home: string; readonly uid?: number };
+
+/**
+ * The Maia home of a `local` Node on macOS as an absolute path (`~/` is the
+ * user's home) and the user's launchd domain. Without a user id there is no
+ * domain to reach, so the updater refuses the Node.
+ */
 const macNodeOf = (
   node: UpdaterNode,
-  user: { readonly home: string; readonly uid: number },
+  { home, uid }: MacUser,
 ): Effect.Effect<MacNode, RemoteInstallError> =>
-  Effect.map(rootOf(node), (root) => ({
-    layout: layoutOf(
-      root.kind === "home"
-        ? [user.home, ...root.segments].join("/")
-        : root.path,
-    ),
-    profile: nodeProfile(node),
-    uid: user.uid,
-    userHome: user.home,
-  }));
+  uid === undefined || uid < 0
+    ? Effect.fail(
+        new RemoteInstallError({
+          code: "blocked",
+          message:
+            "The system names no id for the signed-in user, so the updater cannot reach the profile's launchd service.",
+        }),
+      )
+    : Effect.map(rootOf(node), (root) => ({
+        layout: layoutOf(
+          root.kind === "home" ? [home, ...root.segments].join("/") : root.path,
+        ),
+        profile: nodeProfile(node),
+        uid,
+        userHome: home,
+      }));
 
 /** What the updater asks of one Node; the machine and the Node decide how. */
 type NodeOperations = Pick<
@@ -340,11 +352,13 @@ const linuxOperations = (
  * The Node operations of a `local` Node on macOS: `release install` and
  * `release update` through the home's launcher and the launchd service of
  * the profile (see `installOnMac`), in place of the Linux install. An SSH Node
- * keeps the Linux operations whatever machine runs the updater.
+ * keeps the Linux operations whatever machine runs the updater. The crash
+ * watch does not run on macOS yet: it reports no crash, and the ready check
+ * after an install rolls back a release that never gets ready.
  */
 const macOperations = (
   environment: Readonly<Record<string, string>>,
-  user: { readonly home: string; readonly uid: number },
+  user: MacUser,
 ): NodeOperations => {
   const onMac =
     <TValue>(
@@ -363,7 +377,7 @@ const macOperations = (
         Effect.provide(serviceManagerLayer),
       );
   return {
-    crashes: onMac(crashesOnMac),
+    crashes: () => Effect.succeed([]),
     install: (node: UpdaterNode, release: StagedInstall) =>
       onMac((mac) => installOnMac(mac, release))(node),
     installedVersion: onMac(selectedOnMac),
@@ -389,22 +403,43 @@ const byKind = (
   };
 };
 
-/** The signed-in user, whose home and launchd domain a macOS Node lives in. */
-const currentUser = Effect.map(
-  Config.String("HOME").pipe(Effect.orDie),
-  (home) => ({ home, uid: process.getuid?.() ?? -1 }),
-);
+/** The machine the updater runs on, read here alone: its platform and the signed-in user's id. */
+const thisMachine = Effect.sync(() => {
+  const uid = process.getuid?.();
+  return {
+    platform: process.platform,
+    ...(uid === undefined ? {} : { uid }),
+  };
+});
+
+/** The operations of each Node: through launchd for a `local` Node on macOS, else the Linux install. */
+const nodeOperations = (
+  environment: Readonly<Record<string, string>>,
+  platform?: string,
+) =>
+  Effect.gen(function* () {
+    const { platform: own, ...user } = yield* thisMachine;
+    const home = yield* Config.String("HOME").pipe(Effect.orDie);
+    return byKind(
+      (node) => (platform ?? own) === "darwin" && "local" in node,
+      macOperations(environment, { home, ...user }),
+      linuxOperations(environment),
+    );
+  });
 
 /**
  * The operations on a real machine and the real registry, for the config read
- * from `configFile`. `pauseFile` is the kill switch of the profile whose files
- * the tick uses; `platform` is the machine's (this one's when absent), whose
- * `local` Node on macOS updates through its launchd service.
+ * from `configFile`. `pauseFiles` are the kill switches of the profile whose
+ * files the tick uses; `platform` is the machine's (this one's when absent),
+ * whose `local` Node on macOS updates through its launchd service.
  */
 export const liveOperations = (
   config: UpdaterConfig,
   configFile: string,
-  options: { readonly pauseFile: string; readonly platform?: string },
+  options: {
+    readonly pauseFiles: readonly string[];
+    readonly platform?: string;
+  },
 ): Effect.Effect<
   UpdateOperations<LivePlatform>,
   never,
@@ -415,15 +450,10 @@ export const liveOperations = (
     const registry = config.registry ?? NPM_REGISTRY;
     const stage = (version: string) =>
       stageRelease(registry, version).pipe(onlyManualRedirects);
-    const platform = options.platform ?? process.platform;
-    const nodes = byKind(
-      (node) => platform === "darwin" && "local" in node,
-      macOperations(environment, yield* currentUser),
-      linuxOperations(environment),
-    );
+    const nodes = yield* nodeOperations(environment, options.platform);
     return {
       ...nodes,
-      assertNotPaused: assertNotPaused(options.pauseFile),
+      assertNotPaused: assertNotPaused(options.pauseFiles),
       resolve: (channel) =>
         resolveChannelVersion(registry, channel).pipe(onlyManualRedirects),
       stage,

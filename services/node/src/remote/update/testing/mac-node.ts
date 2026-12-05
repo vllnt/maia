@@ -4,6 +4,7 @@ import { Effect, FileSystem, Layer, type Scope } from "effect";
 
 import {
   encodeSelection,
+  MIGRATES_REFUSAL,
   readSelection,
   type ReleaseLayout,
 } from "../../../release/index.js";
@@ -16,7 +17,6 @@ import { RemoteCommand } from "../../command/index.js";
 import { assertNotPaused } from "../../install/index.js";
 import type { UpdaterNode } from "../config.js";
 import {
-  crashesOnMac,
   installOnMac,
   type MacNode,
   type MacNodeAccess,
@@ -36,7 +36,13 @@ export const MAC_TO = "0.1.0-canary.3";
 const SERVICE_PID = 4242;
 
 export type MacWorldOptions = {
-  /** `release update` refuses, as it does for a release that migrates data. */
+  /**
+   * The step that fails: `release install`, the launchd stop, `release
+   * update` before it changes the selection (a busy install lock) or after
+   * (an unfinished update), or `release use`.
+   */
+  readonly fail?: "install" | "stop" | "update" | "updateAfterSwitch" | "use";
+  /** `release update` refuses, as it does for a release that migrates the profile's data. */
   readonly refuseUpdate?: true;
   /** The version whose Node never answers ready. */
   readonly unready?: string;
@@ -66,6 +72,41 @@ const selectionOf = (layout: ReleaseLayout) => {
 const answer = (exitCode: number, stderr = "") =>
   Effect.succeed({ exitCode, stderr, stdout: "" });
 
+const refusal = (exitCode: number, message: string) =>
+  answer(exitCode, JSON.stringify({ error: { message }, ok: false }));
+
+/** `release update <version>` as the real command answers it, or as `options` makes it fail. */
+const playUpdate = (
+  selection: ReturnType<typeof selectionOf>,
+  options: MacWorldOptions,
+  version: string,
+) => {
+  const select = selection.change(({ current }) => ({
+    current: version,
+    previous: current,
+  }));
+  if (options.refuseUpdate === true) {
+    return refusal(
+      69,
+      `Profile default is migrates for ${version}: ${MIGRATES_REFUSAL}. Nothing was changed.`,
+    );
+  }
+  if (options.fail === "update") {
+    return refusal(75, "Another release command holds the install lock.");
+  }
+  if (options.fail === "updateAfterSwitch") {
+    return select.pipe(
+      Effect.andThen(
+        refusal(
+          70,
+          `The record could not be written. Update u1 to ${version} is unfinished; run the same command again to finish it.`,
+        ),
+      ),
+    );
+  }
+  return select.pipe(Effect.andThen(answer(0)));
+};
+
 /** What `maia-node release <words>` does to the home's selection, as the real command would. */
 const playRelease = (
   selection: ReturnType<typeof selectionOf>,
@@ -73,16 +114,14 @@ const playRelease = (
   words: readonly string[],
 ) => {
   const [verb, version] = words;
-  if (verb === "update" && options.refuseUpdate === true) {
-    return answer(
-      69,
-      '{"error":{"message":"The target migrates the profile\'s data; use release use."},"ok":false}',
-    );
+  if (verb === "install" && options.fail === "install") {
+    return refusal(70, "The download of the release failed.");
   }
   if (verb === "update" && version !== undefined) {
-    return selection
-      .change(({ current }) => ({ current: version, previous: current }))
-      .pipe(Effect.andThen(answer(0)));
+    return playUpdate(selection, options, version);
+  }
+  if (verb === "use" && options.fail === "use") {
+    return refusal(70, "The launcher could not be replaced.");
   }
   if (verb === "use") {
     return selection
@@ -116,8 +155,8 @@ const fakeLauncher = (
     target: "--local",
   });
 
-/** What a test reads after a run: the commands and launchd changes in order, and the Node's unclean starts. */
-type MacRecord = { readonly steps: string[]; readonly unclean: number[] };
+/** What a test reads after a run: the commands and launchd changes in order. */
+type MacRecord = { readonly steps: string[] };
 
 /** A Node that answers ready on the version its home selects, unless that is `unready`. */
 const fakeAccess = (
@@ -138,19 +177,21 @@ const fakeAccess = (
       },
       version: current,
     })),
-  uncleanStarts: () => Effect.succeed([...record.unclean]),
 });
 
-/** The fake service manager, recording in `steps` each change a run asks of it. */
+/** The fake service manager, recording in `steps` each change a run asks of it; `failStop` fails each stop. */
 const recordingManager = (
   inner: ServiceManager["Service"],
   steps: string[],
+  failStop: boolean,
 ): ServiceManager["Service"] =>
   ServiceManager.of({
     run: (arguments_) => {
       if (arguments_[0] !== "print")
         steps.push(`launchctl ${arguments_.join(" ")}`);
-      return inner.run(arguments_);
+      return failStop && arguments_[0] === "bootout"
+        ? answer(5, "Boot-out failed: 5: Input/output error")
+        : inner.run(arguments_);
     },
     temporaryDirectory: inner.temporaryDirectory,
   });
@@ -165,7 +206,7 @@ const macOperations =
   ) =>
   (pauseFile: string): UpdateOperations<FileSystem.FileSystem> => ({
     assertNotPaused: assertNotPaused(pauseFile),
-    crashes: () => onMac(crashesOnMac(node)),
+    crashes: () => Effect.succeed([]),
     install: (_node, release) => onMac(installOnMac(node, release)),
     installedVersion: () => onMac(selectedOnMac(node)),
     ready: (_node, version) => onMac(readyOnMac(node, version)),
@@ -209,7 +250,7 @@ const fakeMac = (
   const ports = Layer.mergeAll(
     Layer.succeed(
       ServiceManager,
-      recordingManager(machine.inner, record.steps),
+      recordingManager(machine.inner, record.steps, options.fail === "stop"),
     ),
     Layer.succeed(RemoteCommand, fakeLauncher(play, record.steps)),
   );
@@ -236,7 +277,7 @@ export const macWorld = (options: MacWorldOptions = {}) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const { inner, node } = yield* installedHome;
-    const record: MacRecord = { steps: [], unclean: [] };
+    const record: MacRecord = { steps: [] };
     const onMac = fakeMac({ fileSystem, inner, node }, options, record);
     return {
       node,
@@ -244,15 +285,6 @@ export const macWorld = (options: MacWorldOptions = {}) =>
       /** The updater's operations on this machine, with `pauseFile` its kill switch. */
       operations: macOperations(node, onMac),
       steps: record.steps,
-      /** When the home last switched version, in epoch milliseconds. */
-      switchedAt: fileSystem.stat(node.layout.pointer).pipe(
-        Effect.map(({ mtime }) =>
-          mtime._tag === "Some" ? mtime.value.getTime() : 0,
-        ),
-        Effect.orDie,
-      ),
-      /** Unclean starts the profile's journal holds, in epoch milliseconds. */
-      unclean: record.unclean,
       updaterNode: {
         local: true,
         name: "mac",

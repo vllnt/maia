@@ -47,7 +47,7 @@ const TWO_PHASE = "[--dry-run | --confirm-digest <digest> | --yes]";
 export const SERVICE_USAGE = [
   "maia-node service show [--profile <name>] [--json]",
   "maia-node service start [--profile <name>] [--json]",
-  `maia-node service install [--profile <name>] ${TWO_PHASE} [--json]`,
+  `maia-node service install [--profile <name>] [--updater] ${TWO_PHASE} [--json]`,
   `maia-node service remove [--profile <name>] ${TWO_PHASE} [--json]`,
 ] as const;
 
@@ -58,6 +58,8 @@ export type ServiceCommandLine = {
   readonly confirmation: ServiceConfirmation;
   readonly json: boolean;
   readonly profile: string;
+  /** `install --updater`: also write the profile's updater agent. */
+  readonly updater?: true;
 };
 
 export type ServiceServices =
@@ -83,7 +85,7 @@ type Options = {
   readonly values: Readonly<Record<string, string>>;
 };
 
-const FLAGS = new Set(["--dry-run", "--json", "--yes"]);
+const FLAGS = new Set(["--dry-run", "--json", "--updater", "--yes"]);
 const VALUES = new Set(["--confirm-digest", "--profile"]);
 
 const parseOptions = (
@@ -155,12 +157,17 @@ export const parseServiceCommandLine = (
   const confirmation = confirmationOf(options, command);
   if (typeof confirmation === "string") return confirmation;
   const profile = options.values["--profile"] ?? "default";
+  const updater = options.flags.includes("--updater");
+  if (updater && command !== "install") {
+    return "Option '--updater' belongs to 'service install' alone.";
+  }
   return isProfileName(profile)
     ? {
         command,
         confirmation,
         json: options.flags.includes("--json"),
         profile,
+        ...(updater ? { updater } : {}),
       }
     : INVALID_PROFILE_MESSAGE;
 };
@@ -264,7 +271,9 @@ const formatPlan = (plan: ServicePlan): string =>
     row("definition", plan.definitionPath),
     row("executable", plan.executable),
     row("log", plan.logPath),
-    row("updater", plan.updaterDefinitionPath),
+    ...(plan.actions.some((action) => action.endsWith("Updater"))
+      ? [row("updater", plan.updaterDefinitionPath)]
+      : []),
     ...formatPins(plan),
     row("actions", plan.actions.join(", ")),
     row("digest", plan.digest),

@@ -72,7 +72,7 @@ afterEach(async () => {
 
 /** The Linux operations, whatever machine runs the test, with a pause flag no test sets. */
 const LINUX = {
-  pauseFile: join(tmpdir(), "maia-live-unpaused", "update-paused"),
+  pauseFiles: [join(tmpdir(), "maia-live-unpaused", "update-paused")],
   platform: "linux",
 } as const;
 const node = { local: true, name: "a" } as const;
@@ -775,27 +775,24 @@ const filesIn = (base: string) => ({
   state: join(base, "updater", "update-state.json"),
 });
 
-/** One run on a Mac, a run after it, and `crashes` unclean starts of the Node between them. */
-const crashTick = (crashes: number) =>
+/** One run on a Mac whose `release update` fails as `options` says, and the state it leaves. */
+const failedTick = (options: Parameters<typeof macWorld>[0]) =>
   Effect.gen(function* () {
-    const mac = yield* macWorld();
+    const mac = yield* macWorld(options);
     const files = filesIn(mac.node.userHome);
     const tick = runUpdate({
       config: { nodes: [mac.updaterNode] },
       operations: mac.operations(files.pause),
       stateFile: files.state,
     });
-    yield* tick;
-    const switched = yield* mac.switchedAt;
-    mac.unclean.push(
-      switched - 60_000,
-      ...Array.from(
-        { length: crashes },
-        (_, index) => switched + (index + 1) * 120_000,
-      ),
-    );
-    mac.steps.length = 0;
-    return { mac, report: yield* tick };
+    const report = yield* tick;
+    const state = yield* readState(files.state);
+    return {
+      mac,
+      record: state.nodes[stateKey(mac.updaterNode)],
+      report,
+      tick,
+    };
   });
 
 layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
@@ -910,33 +907,36 @@ layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
     );
 
     it.effect(
-      "rolls back after 3 unclean starts within 600 seconds of the switch",
+      "holds a release that migrates the profile's data, so the next run does not try it again",
       () =>
         Effect.gen(function* () {
-          const { mac, report } = yield* crashTick(3);
-          expect(report.nodes).toEqual([
-            {
-              detail: `Rolled back ${MAC_TO} to ${MAC_FROM} after 3 crashes in 10 min.`,
-              name: "mac",
-              outcome: "failed",
-            },
+          const { mac, record, report, tick } = yield* failedTick({
+            refuseUpdate: true,
+          });
+          expect(report.nodes).toMatchObject([
+            { name: "mac", outcome: "failed" },
           ]);
-          expect(mac.steps).toEqual([
-            `launchctl bootout ${MAC_LABEL}`,
-            "maia-node release use previous --profile default --yes",
-            `launchctl enable ${MAC_LABEL}`,
-            `launchctl bootstrap gui/501 ${mac.node.userHome}/Library/LaunchAgents/dev.maia.node.default.plist`,
-          ]);
+          expect(record).toMatchObject({ failed: MAC_TO });
+          mac.steps.length = 0;
+          yield* tick;
+          expect(mac.steps).toEqual([]);
         }),
     );
 
     it.effect(
-      "keeps the release after 2 unclean starts, and counts none from before the switch",
+      "takes the selection back and records no rollback after an update that failed for another reason",
       () =>
         Effect.gen(function* () {
-          const { mac, report } = yield* crashTick(2);
-          expect(report.nodes).toEqual([{ name: "mac", outcome: "current" }]);
-          expect(mac.steps).toEqual([]);
+          const { mac, record, report } = yield* failedTick({
+            fail: "updateAfterSwitch",
+          });
+          expect(report.nodes).toMatchObject([
+            { name: "mac", outcome: "failed" },
+          ]);
+          expect(record?.failed).toBeUndefined();
+          expect(mac.steps).toContain(
+            "maia-node release use previous --profile default --yes",
+          );
         }),
     );
   });

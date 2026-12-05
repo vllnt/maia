@@ -6,17 +6,19 @@ import { PROFILE_PATTERN } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
 
-/** The files a release before per-profile state kept in the machine's state home, and every profile now keeps in its own folder. */
+/** The files of one profile's updater, in its own folder. */
 export const UPDATER_FILES = {
   pause: "update-paused",
   policy: "update-policy",
   state: "update-state.json",
 } as const;
 
-/** The file a request creates beside the state to wake the updater; it never moves between folders. */
+/** The file a request creates beside the state to wake the updater. */
 export const DOORBELL_FILE = "update-requested";
 
 const DIRECTORY_MODE = 0o700;
+const REASON_LIMIT = 256;
+const PAUSE_COMMAND = "maia-node remote resume";
 
 /**
  * The machine's updater state home, `~/.local/state/maia`, where a release
@@ -32,8 +34,46 @@ const stateHomeOf = (userHome: string): string =>
 export const updaterFolderOf = (userHome: string, profile: string): string =>
   join(stateHomeOf(userHome), "profiles", profile);
 
+const userHome = Config.String("HOME").pipe(Effect.orDie);
+
 const blocked = (message: string) =>
   new RemoteInstallError({ code: "blocked", message });
+
+/**
+ * The folder of one profile's updater files. Finding it reads and changes
+ * nothing; the steps that write a file create the folder.
+ */
+export const updaterDirectoryOf = (
+  profile: string,
+): Effect.Effect<string, RemoteInstallError> =>
+  PROFILE_PATTERN.test(profile)
+    ? Effect.map(userHome, (home) => updaterFolderOf(home, profile))
+    : Effect.fail(blocked("The profile name is invalid."));
+
+/**
+ * The machine-wide pause, `~/.local/state/maia/update-paused`: the flag of a
+ * release before per-profile state. `maia-node remote pause` without
+ * `--profile` sets it, and it stops every profile's updater and every install
+ * job on this machine until `maia-node remote resume` removes it.
+ */
+export const machinePauseFile: Effect.Effect<string> = Effect.map(
+  userHome,
+  (home) => join(stateHomeOf(home), UPDATER_FILES.pause),
+);
+
+/** The flag file that pauses one profile's updates, beside that profile's update state. */
+export const pauseFileOf = (
+  profile: string,
+): Effect.Effect<string, RemoteInstallError> =>
+  Effect.map(updaterDirectoryOf(profile), (folder) =>
+    join(folder, UPDATER_FILES.pause),
+  );
+
+/** Every flag that pauses one profile's updates: the machine's, then the profile's own. */
+export const pauseFilesOf = (
+  profile: string,
+): Effect.Effect<readonly string[], RemoteInstallError> =>
+  Effect.all([machinePauseFile, pauseFileOf(profile)]);
 
 const isAlreadyThere = (error: PlatformError.PlatformError): boolean =>
   error.reason._tag === "AlreadyExists";
@@ -42,10 +82,8 @@ const isGone = (error: PlatformError.PlatformError): boolean =>
   error.reason._tag === "NotFound";
 
 /**
- * Moves one file of the old shared folder into the profile's folder, unless
- * the profile has its own: a hard link that fails on an existing name, then
- * the removal of the old name. So a profile's own file is never overwritten,
- * and a file moves once, to the first profile that asks for it.
+ * Moves one file into the profile's folder unless the profile has its own: a
+ * hard link that fails on an existing name, then the removal of the old name.
  */
 const moveOnce = (from: string, to: string) =>
   FileSystem.FileSystem.use((fileSystem) =>
@@ -59,69 +97,56 @@ const moveOnce = (from: string, to: string) =>
   );
 
 /**
- * The folder of one profile's updater files, created private on first use.
- * The first time a profile asks for it, the update state, pause flag and
- * policy a release before this one kept in the machine's state home move into
- * it, each unless the profile has its own, so a pause or a `manual` policy
- * still holds after the upgrade. A move that breaks fails the caller, so an
- * old pause never reads as absent.
+ * Moves the update state and policy a release before per-profile state kept
+ * in the machine's state home into the folder of `profile`, each unless the
+ * profile has its own, so a `manual` policy still holds after the upgrade.
+ * `maia-node remote update` alone calls it, for the profile it updates; a
+ * read never moves a file. The pause flag stays in place, as the
+ * machine-wide pause. A move that breaks fails the run.
  */
-export const updaterDirectoryOf = (
+export const migrateUpdaterFiles = (
   profile: string,
-): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
+): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    if (!PROFILE_PATTERN.test(profile)) {
-      return yield* Effect.fail(blocked("The profile name is invalid."));
-    }
     const fileSystem = yield* FileSystem.FileSystem;
-    const userHome = yield* Config.String("HOME").pipe(Effect.orDie);
-    const home = stateHomeOf(userHome);
-    const folder = updaterFolderOf(userHome, profile);
+    const shared = stateHomeOf(yield* userHome);
+    const folder = yield* updaterDirectoryOf(profile);
     yield* fileSystem.makeDirectory(folder, {
       mode: DIRECTORY_MODE,
       recursive: true,
     });
     yield* Effect.forEach(
-      Object.values(UPDATER_FILES),
-      (name) => moveOnce(join(home, name), join(folder, name)),
+      [UPDATER_FILES.policy, UPDATER_FILES.state],
+      (name) => moveOnce(join(shared, name), join(folder, name)),
       { discard: true },
     );
-    return folder;
   }).pipe(
     Effect.catchTag("PlatformError", () =>
       Effect.fail(
         blocked(
-          `The updater files of profile ${profile} could not be prepared in the Maia state folder (~/.local/state/maia/profiles).`,
+          `The updater files of a release before this one could not move into the folder of profile ${profile} (~/.local/state/maia/profiles).`,
         ),
       ),
     ),
-  );
-
-const REASON_LIMIT = 256;
-const PAUSE_COMMAND = "maia-node remote resume";
-
-/**
- * The flag file that pauses updates for one profile:
- * `~/.local/state/maia/profiles/<profile>/update-paused`, beside that
- * profile's update state.
- */
-export const pauseFileOf = (
-  profile: string,
-): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
-  Effect.map(updaterDirectoryOf(profile), (folder) =>
-    join(folder, UPDATER_FILES.pause),
   );
 
 const failure = (message: string): RemoteInstallError =>
   new RemoteInstallError({ code: "step_failed", message });
 
 /**
- * Fails with `paused` while the flag file exists. A flag the machine cannot
- * read also pauses: the switch fails closed.
+ * Fails with `paused` while any of the flag files exists. A flag the machine
+ * cannot read also pauses: the switch fails closed.
  */
 export const assertNotPaused = (
-  file: string,
+  files: readonly string[] | string,
 ): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.forEach(
+    typeof files === "string" ? [files] : files,
+    assertFlagAbsent,
+    { discard: true },
+  );
+
+const assertFlagAbsent = (file: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const paused = yield* fileSystem
@@ -147,7 +172,10 @@ export const pauseUpdates = (
 ): Effect.Effect<void, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    yield* fileSystem.makeDirectory(dirname(file), { recursive: true });
+    yield* fileSystem.makeDirectory(dirname(file), {
+      mode: DIRECTORY_MODE,
+      recursive: true,
+    });
     yield* fileSystem.writeFileString(file, reason.slice(0, REASON_LIMIT));
   }).pipe(
     Effect.mapError(() => failure("The pause flag could not be written.")),

@@ -223,7 +223,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           );
           expect(applied).toBe(false);
           expect(plan).toMatchObject({
-            actions: ["write", "load", "writeUpdater", "loadUpdater"],
+            actions: ["write", "load"],
             definitionPath: definitionPathOf(made),
             executable: join(made.request.layout.binDirectory, "maia-node"),
             label: LABEL,
@@ -260,8 +260,6 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           expect(manager.writes()).toEqual([
             ["enable", `gui/501/${LABEL}`],
             ["bootstrap", "gui/501", definitionPathOf(made)],
-            ["enable", `gui/501/${UPDATER_LABEL}`],
-            ["bootstrap", "gui/501", updaterPathOf(made)],
           ]);
           expect(manager.calls.flat().join(" ")).not.toMatch(/system|sudo/u);
         }),
@@ -395,14 +393,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           yield* writeTool(localBinOf(made), "claude");
           const second = yield* install;
           expect(second.applied).toBe(true);
-          expect(second.plan.actions).toEqual([
-            "unload",
-            "write",
-            "load",
-            "unloadUpdater",
-            "writeUpdater",
-            "loadUpdater",
-          ]);
+          expect(second.plan.actions).toEqual(["unload", "write", "load"]);
           expect(second.plan.digest).not.toBe(first.plan.digest);
           expect("notice" in first.plan).toBe(false);
           expect(second.plan.notice).toMatch(
@@ -413,13 +404,10 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           expect(yield* fileSystem.readFileString(definitionPathOf(made))).toBe(
             second.plan.definition,
           );
-          expect(manager.writes().slice(4)).toEqual([
+          expect(manager.writes().slice(2)).toEqual([
             ["bootout", `gui/501/${LABEL}`],
             ["enable", `gui/501/${LABEL}`],
             ["bootstrap", "gui/501", definitionPathOf(made)],
-            ["bootout", `gui/501/${UPDATER_LABEL}`],
-            ["enable", `gui/501/${UPDATER_LABEL}`],
-            ["bootstrap", "gui/501", updaterPathOf(made)],
           ]);
           expect((yield* install).plan.actions).toEqual([]);
         }),
@@ -456,7 +444,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           manager.loaded.clear();
           const { applied, plan } = yield* install;
           expect(applied).toBe(true);
-          expect(plan.actions).toEqual(["load", "loadUpdater"]);
+          expect(plan.actions).toEqual(["load"]);
         }),
     );
 
@@ -468,13 +456,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
         const { plan } = yield* installService(made.request).pipe(
           Effect.provide(manager.layer),
         );
-        expect(plan.actions).toEqual([
-          "unload",
-          "write",
-          "load",
-          "writeUpdater",
-          "loadUpdater",
-        ]);
+        expect(plan.actions).toEqual(["unload", "write", "load"]);
         expect(manager.loaded.has(LABEL)).toBe(true);
       }),
     );
@@ -511,7 +493,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           const { plan } = yield* installService(made.request).pipe(
             Effect.provide(fakeManager().layer),
           );
-          expect(plan.actions).toEqual(["load", "writeUpdater", "loadUpdater"]);
+          expect(plan.actions).toEqual(["load"]);
         }),
     );
 
@@ -540,7 +522,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
             Effect.provide(repaired.layer),
           );
           expect(applied).toBe(true);
-          expect(plan.actions).toEqual(["load", "writeUpdater", "loadUpdater"]);
+          expect(plan.actions).toEqual(["load"]);
           expect(repaired.loaded.has(LABEL)).toBe(true);
         }),
     );
@@ -562,12 +544,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           yield* fileSystem.makeDirectory(dirname(path), { recursive: true });
           yield* edit("edited by hand");
           const { plan } = yield* run(made.request);
-          expect(plan.actions).toEqual([
-            "write",
-            "load",
-            "writeUpdater",
-            "loadUpdater",
-          ]);
+          expect(plan.actions).toEqual(["write", "load"]);
           expect(plan.replaces).toMatch(/^[0-9a-f]{64}$/u);
           expect(plan.digest).not.toBe(first.plan.digest);
           const confirmed: ServiceRequest = {
@@ -776,7 +753,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           expect(preview).toMatchObject({
             applied: false,
             plan: {
-              actions: ["unloadUpdater", "deleteUpdater", "unload", "delete"],
+              actions: ["unload", "delete"],
               notice: expect.stringMatching(/^Applying stops the Node: /u),
               operation: "remove",
             },
@@ -824,7 +801,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
             ...made.request,
             confirmation: { kind: "none" },
           }).pipe(Effect.provide(manager.layer));
-          expect(plan.actions).toEqual(["deleteUpdater", "delete"]);
+          expect(plan.actions).toEqual(["delete"]);
           expect("notice" in plan).toBe(false);
         }),
     );
@@ -1161,10 +1138,16 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           const manager = fakeManager();
           const made = yield* world();
           const fileSystem = yield* FileSystem.FileSystem;
-          const { plan } = yield* installService(made.request).pipe(
-            Effect.provide(manager.layer),
-          );
+          const { plan } = yield* installService({
+            ...made.request,
+            updater: true,
+          }).pipe(Effect.provide(manager.layer));
           const text = yield* fileSystem.readFileString(updaterPathOf(made));
+          expect(
+            yield* modeOf(
+              join(made.request.userHome, ".local/state/maia/profiles/default"),
+            ),
+          ).toBe(0o700);
           expect(text).toBe(plan.updaterDefinition);
           expect(yield* modeOf(updaterPathOf(made))).toBe(0o600);
           expect(plan).toMatchObject({
@@ -1208,7 +1191,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
         Effect.gen(function* () {
           const manager = fakeManager();
           const made = yield* world();
-          yield* installService(made.request).pipe(
+          yield* installService({ ...made.request, updater: true }).pipe(
             Effect.provide(manager.layer),
           );
           const before = manager.writes().length;
@@ -1225,25 +1208,53 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
         }),
     );
 
-    it.effect("refuses to overwrite an updater agent another hand wrote", () =>
-      Effect.gen(function* () {
-        const manager = fakeManager();
-        const made = yield* world();
-        const fileSystem = yield* FileSystem.FileSystem;
-        yield* fileSystem.makeDirectory(dirname(updaterPathOf(made)), {
-          recursive: true,
-        });
-        yield* fileSystem.writeFileString(updaterPathOf(made), "<plist/>\n");
-        expect(
-          yield* reasonOf(
-            installService(made.request).pipe(Effect.provide(manager.layer)),
-          ),
-        ).toBe("definition_differs");
-        expect(manager.writes()).toEqual([]);
-        expect(yield* fileSystem.readFileString(updaterPathOf(made))).toBe(
-          "<plist/>\n",
-        );
-      }),
+    it.effect(
+      "refuses to overwrite an updater agent another hand wrote, and removes the Node beside it",
+      () =>
+        Effect.gen(function* () {
+          const manager = fakeManager();
+          const made = yield* world();
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.makeDirectory(dirname(updaterPathOf(made)), {
+            recursive: true,
+          });
+          yield* fileSystem.writeFileString(updaterPathOf(made), "<plist/>\n");
+          expect(
+            yield* reasonOf(
+              installService({ ...made.request, updater: true }).pipe(
+                Effect.provide(manager.layer),
+              ),
+            ),
+          ).toBe("definition_differs");
+          expect(manager.writes()).toEqual([]);
+          yield* installService(made.request).pipe(
+            Effect.provide(manager.layer),
+          );
+          const removed = yield* removeService(made.request).pipe(
+            Effect.provide(manager.layer),
+          );
+          expect(removed.plan.actions).toEqual(["unload", "delete"]);
+          expect(yield* existing(definitionPathOf(made))).toBe(false);
+          expect(yield* fileSystem.readFileString(updaterPathOf(made))).toBe(
+            "<plist/>\n",
+          );
+        }),
+    );
+
+    it.effect(
+      "writes no agent without --updater, as the Desktop app installs the service",
+      () =>
+        Effect.gen(function* () {
+          const manager = fakeManager();
+          const made = yield* world();
+          const { plan } = yield* installService(made.request).pipe(
+            Effect.provide(manager.layer),
+          );
+          expect(plan.actions).toEqual(["write", "load"]);
+          expect("updaterDefinition" in plan).toBe(false);
+          expect(yield* existing(updaterPathOf(made))).toBe(false);
+          expect(manager.loaded.has(UPDATER_LABEL)).toBe(false);
+        }),
     );
   });
 

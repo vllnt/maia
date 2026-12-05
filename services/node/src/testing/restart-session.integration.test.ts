@@ -1022,7 +1022,7 @@ const packedRig = (planText: string) =>
       config,
       join(plan.home, "updater.json"),
       {
-        pauseFile: join(plan.home, "update-paused"),
+        pauseFiles: [join(plan.home, "update-paused")],
       },
     );
     const hosts = yield* Effect.forEach(config.nodes, (node) =>

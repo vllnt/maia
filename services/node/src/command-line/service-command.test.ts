@@ -82,6 +82,17 @@ describe("parsing service commands", () => {
       },
     ],
     [
+      "install --updater",
+      ["service", "install", "--updater", "--yes"],
+      {
+        command: "install",
+        confirmation: { kind: "yes" },
+        json: false,
+        profile: "default",
+        updater: true,
+      },
+    ],
+    [
       "remove with a previewed digest",
       ["service", "remove", "--confirm-digest", DIGEST],
       {
@@ -115,6 +126,7 @@ describe("parsing service commands", () => {
     ],
     ["a confirmation for show", ["service", "show", "--yes"]],
     ["a preview flag for show", ["service", "show", "--dry-run"]],
+    ["--updater for remove", ["service", "remove", "--updater", "--yes"]],
   ])("refuses %s", (_name, arguments_) => {
     expect(typeof parseServiceCommandLine(arguments_)).toBe("string");
   });
@@ -289,7 +301,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
           applied: false,
           command: "service.install",
           plan: {
-            actions: ["write", "load", "writeUpdater", "loadUpdater"],
+            actions: ["write", "load"],
             definitionPath,
             digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
             executors: [
@@ -301,11 +313,6 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
             pinnedPath,
             profile: "default",
             temporaryDirectory: SERVICE_TEMPORARY,
-            updaterDefinitionPath: join(
-              made.request.userHome,
-              "Library/LaunchAgents/dev.maia.update.default.plist",
-            ),
-            updaterLabel: "dev.maia.update.default",
           },
           schema: "maia.user-service/v1",
         },
@@ -333,10 +340,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         result: {
           applied: true,
           command: "service.remove",
-          plan: {
-            actions: ["unloadUpdater", "deleteUpdater", "unload", "delete"],
-            operation: "remove",
-          },
+          plan: { actions: ["unload", "delete"], operation: "remove" },
         },
       });
       expect((yield* run(["show"])).output).toEqual({

@@ -306,7 +306,7 @@ describe("remote install jobs", () => {
   );
 
   it.live(
-    "refuse an install job after the shell paused updates of its profile, whatever XDG_STATE_HOME the job sees",
+    "refuse an install job after the shell paused updates, whatever XDG_STATE_HOME the job sees",
     () =>
       Effect.gen(function* () {
         // Its own HOME: the pause flag it writes must not reach the other tests.
@@ -323,8 +323,6 @@ describe("remote install jobs", () => {
         const command = parseRemoteCommandLine([
           "remote",
           "pause",
-          "--profile",
-          "dev-test",
           "--reason",
           "bad canary",
         ]);

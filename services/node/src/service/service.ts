@@ -87,6 +87,8 @@ export type ServiceConfirmation =
 export type ServiceRequest = ServiceHost & {
   readonly confirmation: ServiceConfirmation;
   readonly profile: string;
+  /** Install also writes the profile's updater agent (`--updater`); without it, install leaves that agent alone. */
+  readonly updater?: boolean;
 };
 
 /** One step of a plan: on the Node's definition, or on its updater agent's (`...Updater`). */
@@ -426,15 +428,14 @@ const describeInstall = (request: ServiceRequest) =>
  * the log or one of their two folders would send the definition or the Node's
  * output to wherever it points. A preview refuses like an apply.
  */
-const requireNoLink = ({ agent, service }: Parts) =>
+const requireNoLink = ({ agent, service }: Parts, withAgent: boolean) =>
   Effect.forEach(
     [
       dirname(service.unitPath),
       service.unitPath,
       dirname(service.logPath),
       service.logPath,
-      agent.unitPath,
-      agent.logPath,
+      ...(withAgent ? [agent.unitPath, agent.logPath] : []),
     ],
     (path) =>
       isSymlink(path).pipe(
@@ -502,99 +503,140 @@ const updaterActions = (current: boolean, loaded: boolean) => {
   ] as const;
 };
 
-type Held = {
-  readonly agentLoaded: boolean;
-  readonly existing?: string;
-  readonly existingAgent?: string;
+/** The Node's definition at its path, when there is one, and whether the manager holds the service. */
+type HeldNode = { readonly existing?: string; readonly loaded: boolean };
+
+/** The updater agent at its path: its text when Maia wrote it, whether another hand did, and whether the manager holds it. */
+type HeldAgent = {
+  readonly foreign: boolean;
   readonly loaded: boolean;
+  readonly text?: string;
 };
 
-/**
- * What the machine holds of a profile's two agents: the text of each
- * definition and whether the manager holds each one. A definition Maia did
- * not write fails with `foreign(path)`.
- */
-const readHeld = (
+/** The Node's definition and its state; a definition Maia did not write fails with `foreign`. */
+const readNode = (
   request: ServiceRequest,
-  { agent, service }: Parts,
-  foreign: (path: string) => ServiceError,
+  service: UserService,
+  foreign: ServiceError,
 ) =>
   Effect.gen(function* () {
-    const existing = yield* requireOwnDefinition(
-      service.unitPath,
-      foreign(service.unitPath),
-    );
-    const existingAgent = yield* requireOwnDefinition(
-      agent.unitPath,
-      foreign(agent.unitPath),
-    );
+    const existing = yield* requireOwnDefinition(service.unitPath, foreign);
     const { loaded } = yield* readState(targetOf(service, request.uid));
-    const agentState = yield* readState(agentTargetOf(agent, request.uid));
-    const held: Held = {
-      agentLoaded: agentState.loaded,
+    const held: HeldNode = {
       ...(existing === undefined ? {} : { existing }),
-      ...(existingAgent === undefined ? {} : { existingAgent }),
       loaded,
     };
     return held;
   });
 
-/** The steps and texts of an install over what the machine holds. */
+/** The updater agent as the machine holds it; a link at its path counts as another hand's. */
+const readAgent = (request: ServiceRequest, agent: UpdaterAgent) =>
+  Effect.gen(function* () {
+    const linked = yield* isSymlink(agent.unitPath).pipe(
+      Effect.mapError(asFileFailure),
+    );
+    const text = linked
+      ? undefined
+      : Option.getOrUndefined(yield* readIfPresent(agent.unitPath));
+    const foreign =
+      linked || (text !== undefined && !text.includes(MANAGED_COMMENT));
+    const { loaded } = yield* readState(agentTargetOf(agent, request.uid));
+    const held: HeldAgent = {
+      foreign,
+      loaded,
+      ...(text === undefined || foreign ? {} : { text }),
+    };
+    return held;
+  });
+
+/** The steps and texts of an install over what the machine holds; `agent` is absent without `--updater`. */
 const installChange = (
   parts: Parts,
-  { agentLoaded, existing, existingAgent, loaded }: Held,
+  { existing, loaded }: HeldNode,
+  agent: HeldAgent | undefined,
 ): PlanChange => {
   const definition = renderDefinition(parts.service);
-  const updaterDefinition = renderUpdaterDefinition(parts.agent);
+  const updaterDefinition =
+    agent === undefined ? undefined : renderUpdaterDefinition(parts.agent);
   return {
     actions: [
       ...installActions(existing === definition, loaded),
-      ...updaterActions(existingAgent === updaterDefinition, agentLoaded),
+      ...(agent === undefined
+        ? []
+        : updaterActions(agent.text === updaterDefinition, agent.loaded)),
     ],
     definition,
     operation: "install",
     ...(existing === undefined || existing === definition
       ? {}
       : { replaces: sha256Hex(existing) }),
-    updaterDefinition,
+    ...(updaterDefinition === undefined ? {} : { updaterDefinition }),
   };
 };
+
+const differs = (path: string, profile: string) =>
+  refusal(
+    "definition_differs",
+    `${path} holds a definition Maia did not write. Move the file, then run 'maia-node service install --profile ${profile}' again.`,
+  );
+
+/** The updater agent an install with `--updater` writes over: none of another hand's. */
+const agentToWrite = (request: ServiceRequest, agent: UpdaterAgent) =>
+  readAgent(request, agent).pipe(
+    Effect.filterOrFail(
+      ({ foreign }) => !foreign,
+      () => differs(agent.unitPath, request.profile),
+    ),
+  );
 
 const planInstall = (request: ServiceRequest) =>
   Effect.gen(function* () {
     yield* requireSupported(request.platform);
     const { pins, service } = yield* describeInstall(request);
     const parts = partsOf(request, service);
-    yield* requireNoLink(parts);
-    const held = yield* readHeld(request, parts, (path) =>
-      refusal(
-        "definition_differs",
-        `${path} holds a definition Maia did not write. Move the file, then run 'maia-node service install --profile ${request.profile}' again.`,
-      ),
+    const withAgent = request.updater === true;
+    yield* requireNoLink(parts, withAgent);
+    const node = yield* readNode(
+      request,
+      service,
+      differs(service.unitPath, request.profile),
     );
+    const agent = withAgent
+      ? yield* agentToWrite(request, parts.agent)
+      : undefined;
     return {
       parts,
-      plan: planOf(request, parts, { ...installChange(parts, held), ...pins }),
+      plan: planOf(request, parts, {
+        ...installChange(parts, node, agent),
+        ...pins,
+      }),
     };
   });
+
+/** The agent's steps of a remove: Maia's agent goes first, another hand's stays untouched. */
+const removeAgentActions = ({ foreign, loaded, text }: HeldAgent) =>
+  foreign
+    ? []
+    : [
+        ...(loaded ? (["unloadUpdater"] as const) : []),
+        ...(text === undefined ? [] : (["deleteUpdater"] as const)),
+      ];
 
 const planRemove = (request: ServiceRequest) =>
   Effect.gen(function* () {
     yield* requireSupported(request.platform);
     const parts = partsOf(request, userService(request));
-    yield* requireNoLink(parts);
-    const { agentLoaded, existing, existingAgent, loaded } = yield* readHeld(
+    yield* requireNoLink(parts, false);
+    const { existing, loaded } = yield* readNode(
       request,
-      parts,
-      (path) =>
-        refusal(
-          "definition_foreign",
-          `Maia did not write ${path}, so it does not remove it.`,
-        ),
+      parts.service,
+      refusal(
+        "definition_foreign",
+        `Maia did not write ${parts.service.unitPath}, so it does not remove it.`,
+      ),
     );
     const actions = [
-      ...(agentLoaded ? (["unloadUpdater"] as const) : []),
-      ...(existingAgent === undefined ? [] : (["deleteUpdater"] as const)),
+      ...removeAgentActions(yield* readAgent(request, parts.agent)),
       ...(loaded ? (["unload"] as const) : []),
       ...(existing === undefined ? [] : (["delete"] as const)),
     ];
@@ -652,7 +694,11 @@ const STEPS = {
   write: ({ service }: Parts) =>
     writeDefinition(service.unitPath, renderDefinition(service)),
   writeUpdater: ({ agent }: Parts) =>
-    writeDefinition(agent.unitPath, renderUpdaterDefinition(agent)),
+    makePrivateDirectory(dirname(agent.doorbellPath)).pipe(
+      Effect.andThen(
+        writeDefinition(agent.unitPath, renderUpdaterDefinition(agent)),
+      ),
+    ),
 } as const satisfies Record<
   ServiceAction,
   (parts: Parts, uid: number) => Effect.Effect<void, ServiceError, unknown>

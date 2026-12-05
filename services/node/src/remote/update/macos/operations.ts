@@ -2,19 +2,16 @@ import { openNodeBridge, shellQuote } from "@maiaos/sdk/node/effect";
 import {
   Context,
   Data,
-  DateTime,
   Duration,
   Effect,
-  FileSystem,
+  type FileSystem,
   Option,
   Ref,
   Schedule,
   Schema,
 } from "effect";
 
-import { listAggregateEvents } from "../../../events/index.js";
-import { readSelection } from "../../../release/index.js";
-import { ProfilePaths } from "../../../runtime/index.js";
+import { MIGRATES_REFUSAL, readSelection } from "../../../release/index.js";
 import {
   readServiceState,
   readTemporaryDirectory,
@@ -25,7 +22,6 @@ import {
   type ServiceNode,
   stopService,
 } from "../../../service/index.js";
-import { getAggregateRevision } from "../../../storage/journal/index.js";
 import { RemoteCommand } from "../../command/index.js";
 import {
   type CrashRollback,
@@ -53,10 +49,7 @@ const RELEASE_DEADLINE = Duration.minutes(30);
 /** How long a restarted Node gets to answer ready on its version, as on Linux. */
 const READY_DEADLINE = Duration.minutes(2);
 const READY_POLL = Duration.seconds(1);
-/** The Node's newest journal events the crash watch reads: enough for 50 restarts. */
-const JOURNAL_EVENTS = 100;
 const MESSAGE_LIMIT = 512;
-const NODE_SUBJECT = { aggregateId: "node", aggregateType: "node" } as const;
 
 /** The Node that answered ready after a start: the run's `ProcessInfo`. */
 type ProcessInfo = { readonly instanceId: string };
@@ -81,7 +74,7 @@ export type MacNodeHello = {
   readonly version: string;
 };
 
-/** How the updater reaches a macOS Node: its bridge for its hello and its drain, its journal for crashes. A test replaces it. */
+/** How the updater reaches a macOS Node: its bridge, for its hello and its drain. A test replaces it. */
 export type MacNodeAccess = {
   readonly drain: (
     node: MacNode,
@@ -92,10 +85,6 @@ export type MacNodeAccess = {
     node: MacNode,
     temporary: string,
   ) => Effect.Effect<MacNodeHello, RemoteInstallError, RemoteCommand>;
-  /** When the Node came up after a run that ended without a clean stop, in epoch milliseconds. */
-  readonly uncleanStarts: (
-    profile: string,
-  ) => Effect.Effect<readonly number[], RemoteInstallError>;
 };
 
 class NotReadyYet extends Data.TaggedError("NotReadyYet")<{
@@ -319,35 +308,6 @@ const rollBackUnready = (
     ),
   );
 
-/**
- * A selection `release update` refused or left unmade: the Node starts again
- * on the version it ran, and the updater holds the release, because `release
- * update` refuses a release that migrates the profile's data every time.
- */
-const selectRefused = (
-  node: MacNode,
-  version: string,
-  cause: RemoteInstallError,
-) =>
-  restartService(node).pipe(
-    Effect.mapError(fromService),
-    Effect.mapError((error) =>
-      unvouched(
-        node,
-        `${version} was not selected and the Node did not start again`,
-        error,
-      ),
-    ),
-    Effect.flatMap(() =>
-      Effect.fail(
-        new RemoteInstallError({
-          code: "rolled_back",
-          message: `${version} was not selected (${cause.message}); the Node runs its version before.`,
-        }),
-      ),
-    ),
-  );
-
 /** Drains a Node launchd runs; a stopped Node has no Session to drain. */
 const drainRunning = (
   { node, temporary }: MacStep,
@@ -361,32 +321,101 @@ const drainRunning = (
     if (running) yield* access.drain(node, temporary, options);
   });
 
-/** Stops the Node, then selects `version` for its profile with `release update`. */
-const selectStopped = ({ node, temporary }: MacStep, version: string) =>
-  stopService(node).pipe(
-    Effect.mapError(fromService),
-    Effect.andThen(
-      releaseStep(node, temporary, [
-        "update",
-        version,
-        "--profile",
-        node.profile,
-        "--yes",
-      ]),
-    ),
-    Effect.andThen(selectedOnMac(node)),
-    Effect.filterOrFail(
-      (selected) => selected === version,
-      () =>
-        failure(
-          "step_failed",
-          `The home does not select ${version} after the update.`,
+/** What a selection moves between: the version the Node ran and the release. */
+type MacSwitch = { readonly previous?: string; readonly version: string };
+
+/**
+ * `release use previous` when the selection moved away from `previous`
+ * although `release update` failed; a failed way back starts the Node anyway
+ * and opens a repair.
+ */
+const selectPrevious = (step: MacStep, { previous, version }: MacSwitch) =>
+  Effect.gen(function* () {
+    const { node, temporary } = step;
+    const now = yield* Effect.option(selectedOnMac(node));
+    if (previous === undefined || Option.getOrUndefined(now) === previous) {
+      return;
+    }
+    yield* releaseStep(node, temporary, [
+      "use",
+      "previous",
+      "--profile",
+      node.profile,
+      "--yes",
+    ]).pipe(
+      Effect.tapError(() => restartService(node).pipe(Effect.ignore)),
+      Effect.mapError((error) =>
+        unvouched(
+          node,
+          `${version} was not selected and the way back failed`,
+          error,
         ),
-    ),
-    Effect.catchTag("RemoteInstallError", (error) =>
-      selectRefused(node, version, error),
-    ),
-  );
+      ),
+    );
+  });
+
+/**
+ * Brings the Node back after `release update` failed on the stopped profile:
+ * the previous selection when it moved anyway, then a start. The release
+ * counts as rolled back (`rolled_back`) when `release update` refused it
+ * because it migrates the profile's data, which every later run meets again.
+ * Any other failure, such as a busy install lock or an unfinished update,
+ * fails the step (`step_failed`), and the run keeps its record of the attempt.
+ */
+const selectFailed = (
+  step: MacStep,
+  change: MacSwitch,
+  cause: RemoteInstallError,
+) =>
+  Effect.gen(function* () {
+    const { node } = step;
+    const { previous, version } = change;
+    yield* selectPrevious(step, change);
+    yield* restartService(node).pipe(
+      Effect.mapError(fromService),
+      Effect.mapError((error) =>
+        unvouched(
+          node,
+          `${version} was not selected and the Node did not start again`,
+          error,
+        ),
+      ),
+    );
+    const migrates = cause.message.includes(MIGRATES_REFUSAL);
+    return yield* Effect.fail(
+      failure(
+        migrates ? "rolled_back" : "step_failed",
+        `${version} was not selected (${cause.message}); the Node runs ${previous ?? "its version before"} again.`,
+      ),
+    );
+  });
+
+/** Stops the Node, then selects `version` for its profile with `release update`. */
+const selectStopped = (step: MacStep, change: MacSwitch) =>
+  Effect.gen(function* () {
+    const { node, temporary } = step;
+    yield* stopService(node).pipe(Effect.mapError(fromService));
+    yield* releaseStep(node, temporary, [
+      "update",
+      change.version,
+      "--profile",
+      node.profile,
+      "--yes",
+    ]).pipe(
+      Effect.andThen(selectedOnMac(node)),
+      Effect.filterOrFail(
+        (selected) => selected === change.version,
+        () =>
+          failure(
+            "step_failed",
+            `The home does not select ${change.version} after the update.`,
+          ),
+      ),
+      Effect.catchTag("RemoteInstallError", (error) =>
+        selectFailed(step, change, error),
+      ),
+    );
+  });
 
 /** Starts the Node on the selected `version`; a Node that never gets ready goes back to `previous`. */
 const startSelected = (
@@ -431,7 +460,10 @@ export const installOnMac = (
       idleWait,
       ...(restartBusy ? { busyRestart: { cut } } : {}),
     });
-    yield* selectStopped(step, version);
+    yield* selectStopped(step, {
+      ...(previous === undefined ? {} : { previous }),
+      version,
+    });
     const ready = yield* startSelected(step, version, previous);
     return {
       ...ready,
@@ -475,39 +507,6 @@ export const rollBackOnMac = (
     return { from: current, to: previous };
   });
 
-/** When the home last switched its version, in epoch milliseconds: the time of its selection file. */
-const switchedAt = (node: MacNode) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.stat(node.layout.pointer),
-  ).pipe(
-    Effect.map(({ mtime }) =>
-      Option.match(mtime, {
-        onNone: () => 0,
-        onSome: (date) => date.getTime(),
-      }),
-    ),
-    Effect.mapError(() =>
-      failure("not_installed", `${node.layout.root} selects no version.`),
-    ),
-  );
-
-/**
- * The crashes of the Node since its home last switched version, as epoch
- * seconds: each start after a run that ended without a clean stop, as the
- * profile's journal records it.
- */
-export const crashesOnMac = (
-  node: MacNode,
-): Effect.Effect<readonly number[], RemoteInstallError, MacPlatform> =>
-  Effect.gen(function* () {
-    const access = yield* Effect.service(MacNodeAccessReference);
-    const since = yield* switchedAt(node);
-    const starts = yield* access.uncleanStarts(node.profile);
-    return starts
-      .filter((time) => time >= since)
-      .map((time) => Math.floor(time / 1000));
-  });
-
 /** The bridge of the profile's Node, opened through the home's launcher for each call. */
 const openBridge =
   (command: RemoteCommand["Service"], node: MacNode, temporary: string) =>
@@ -528,76 +527,6 @@ const bridgeFailure = (error: unknown) =>
     `The Node's bridge did not answer: ${error instanceof Error ? error.message : "unknown failure"}`,
   );
 
-const startedSchema = Schema.fromJsonString(
-  Schema.Struct({ previousShutdown: Schema.String }),
-);
-const decodeStarted = Schema.decodeUnknownOption(startedSchema);
-
-/** Opens the profile's database to read: it writes nothing and takes no Node lock. */
-const openReadOnly = (path: string) =>
-  Effect.acquireRelease(
-    Effect.tryPromise(() => import("node:sqlite")).pipe(
-      Effect.flatMap((sqlite) =>
-        Effect.try(
-          () =>
-            new sqlite.DatabaseSync(path, {
-              allowExtension: false,
-              enableDoubleQuotedStringLiterals: false,
-              readOnly: true,
-            }),
-        ),
-      ),
-    ),
-    (database) =>
-      Effect.sync(() => {
-        database.close();
-      }).pipe(Effect.ignore),
-  );
-
-/** The Node's newest journal events, `node.started` with an unclean end among them. */
-const uncleanStartsIn = (path: string) =>
-  Effect.scoped(
-    Effect.flatMap(openReadOnly(path), (database) =>
-      Effect.try(() => {
-        const revision = getAggregateRevision(database, NODE_SUBJECT);
-        if (revision === undefined) return [];
-        const after = BigInt(revision) - BigInt(JOURNAL_EVENTS);
-        return listAggregateEvents(database, {
-          ...NODE_SUBJECT,
-          afterAggregateSequence: String(after > 0n ? after : 0n),
-          limit: JOURNAL_EVENTS,
-        });
-      }),
-    ),
-  ).pipe(
-    Effect.map((events) =>
-      events.flatMap(({ eventType, payloadJson, recordedAt }) =>
-        eventType === "node.started" &&
-        Option.getOrUndefined(decodeStarted(payloadJson))?.previousShutdown ===
-          "unclean"
-          ? Option.toArray(
-              Option.map(DateTime.make(recordedAt), DateTime.toEpochMillis),
-            )
-          : [],
-      ),
-    ),
-  );
-
-const liveUncleanStarts = (profile: string) =>
-  Effect.gen(function* () {
-    const paths = yield* ProfilePaths;
-    const database = yield* paths.locateDatabase({ profile });
-    return yield* uncleanStartsIn(database);
-  }).pipe(
-    Effect.provide(ProfilePaths.layer),
-    Effect.mapError(() =>
-      failure(
-        "step_failed",
-        `The journal of profile ${profile} could not be read for crashes.`,
-      ),
-    ),
-  );
-
 const liveAccess: MacNodeAccess = {
   drain: (node, temporary, options) =>
     Effect.gen(function* () {
@@ -616,10 +545,9 @@ const liveAccess: MacNodeAccess = {
         temporary,
       )((bridge) => Effect.succeed(bridge.hello)),
     ).pipe(Effect.mapError(bridgeFailure)),
-  uncleanStarts: liveUncleanStarts,
 };
 
-/** How the updater reaches a macOS Node; the live bridge and journal unless a test replaces them. */
+/** How the updater reaches a macOS Node; the live bridge unless a test replaces it. */
 export class MacNodeAccessReference extends Context.Reference<MacNodeAccess>(
   "@maiaos/node/remote/update/MacNodeAccess",
   { defaultValue: () => liveAccess },

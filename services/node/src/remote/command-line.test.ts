@@ -36,7 +36,7 @@ import {
 
 /** The Linux operations, whatever machine runs the test, with a pause flag no test sets. */
 const LINUX = {
-  pauseFile: join(tmpdir(), "maia-live-unpaused", "update-paused"),
+  pauseFiles: [join(tmpdir(), "maia-live-unpaused", "update-paused")],
   platform: "linux",
 } as const;
 
@@ -157,16 +157,10 @@ describe("remote command line", () => {
   it("parses the update kill switch without a host", () => {
     expect(
       parseRemoteCommandLine(["remote", "pause", "--reason", "bad canary"]),
-    ).toEqual({
-      command: "pause",
-      json: false,
-      profile: "default",
-      reason: "bad canary",
-    });
+    ).toEqual({ command: "pause", json: false, reason: "bad canary" });
     expect(parseRemoteCommandLine(["remote", "resume", "--json"])).toEqual({
       command: "resume",
       json: true,
-      profile: "default",
     });
     expect(
       parseRemoteCommandLine(["remote", "pause", "--profile", "nightly"]),

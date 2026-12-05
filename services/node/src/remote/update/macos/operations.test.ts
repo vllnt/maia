@@ -7,9 +7,14 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { RemoteInstallError } from "../../install/index.js";
-import { MAC_FROM, MAC_TO, macWorld } from "../testing/mac-node.js";
+import {
+  MAC_FROM,
+  MAC_TO,
+  macWorld,
+  type MacWorldOptions,
+} from "../testing/mac-node.js";
 
-import { installOnMac, rollBackOnMac } from "./operations.js";
+import { installOnMac, rollBackOnMac, selectedOnMac } from "./operations.js";
 
 const LABEL = "gui/501/dev.maia.node.default";
 const RELEASE = { idleWait: Duration.zero, restartBusy: false };
@@ -24,6 +29,10 @@ const joinMovingTime = <TValue, TError>(fiber: Fiber.Fiber<TValue, TError>) =>
     Effect.repeat({ until: () => fiber.pollUnsafe() !== undefined }),
     Effect.andThen(Fiber.join(fiber)),
   );
+
+/** The launchd start of the profile's service, from its definition under `home`. */
+const BOOTSTRAP = (home: string) =>
+  `launchctl bootstrap gui/501 ${home}/Library/LaunchAgents/dev.maia.node.default.plist`;
 
 layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
   describe("an install", () => {
@@ -48,7 +57,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
     );
 
     it.effect(
-      "starts the Node again on its version and holds the release when release update refuses it",
+      "starts the Node again on its version and holds the release when release update refuses it for migrating the profile's data",
       () =>
         Effect.gen(function* () {
           const mac = yield* macWorld({ refuseUpdate: true });
@@ -57,7 +66,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
             .pipe(Effect.flip);
           expect(failure).toMatchObject({
             code: "rolled_back",
-            message: expect.stringContaining("migrates the profile's data"),
+            message: expect.stringContaining("the target would migrate it"),
           });
           expect(mac.steps.slice(-3)).toEqual([
             `maia-node release update ${MAC_TO} --profile default --yes`,
@@ -111,6 +120,96 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           expect(failure).toMatchObject({ code: "blocked" });
           expect(failure.message).toContain("maia-node service install");
           expect(mac.steps).toEqual([]);
+        }),
+    );
+  });
+
+  describe("a failed step", () => {
+    const UPDATE = `maia-node release update ${MAC_TO} --profile default --yes`;
+    const USE = "maia-node release use previous --profile default --yes";
+    const installed = (fail: MacWorldOptions["fail"]) =>
+      Effect.gen(function* () {
+        const mac = yield* macWorld({ fail });
+        const fiber = yield* mac
+          .onMac(installOnMac(mac.node, { ...RELEASE, version: MAC_TO }))
+          .pipe(Effect.flip, Effect.forkChild);
+        const failure = yield* joinMovingTime(fiber);
+        const selected = yield* mac.onMac(selectedOnMac(mac.node));
+        return { failure, mac, selected };
+      });
+
+    it.effect(
+      "stops at a release install that fails, before the Node changes",
+      () =>
+        Effect.gen(function* () {
+          const { failure, mac, selected } = yield* installed("install");
+          expect(failure.code).toBe("artifacts_invalid");
+          expect(mac.steps).toEqual([`maia-node release install ${MAC_TO}`]);
+          expect(selected).toBe(MAC_FROM);
+        }),
+    );
+
+    it.effect("fails a stop launchd refuses without holding the release", () =>
+      Effect.gen(function* () {
+        const { failure, mac, selected } = yield* installed("stop");
+        expect(failure.code).toBe("step_failed");
+        expect(mac.steps.at(-1)).toBe(`launchctl bootout ${LABEL}`);
+        expect(selected).toBe(MAC_FROM);
+      }),
+    );
+
+    it.effect(
+      "starts the Node again without holding the release when release update fails before it selects",
+      () =>
+        Effect.gen(function* () {
+          const { failure, mac, selected } = yield* installed("update");
+          expect(failure.code).toBe("step_failed");
+          expect(mac.steps.slice(3)).toEqual([
+            UPDATE,
+            `launchctl enable ${LABEL}`,
+            BOOTSTRAP(mac.node.userHome),
+          ]);
+          expect(selected).toBe(MAC_FROM);
+        }),
+    );
+
+    it.effect(
+      "runs release use previous before the start when release update fails after it switched",
+      () =>
+        Effect.gen(function* () {
+          const { failure, mac, selected } =
+            yield* installed("updateAfterSwitch");
+          expect(failure.code).toBe("step_failed");
+          expect(failure.message).toContain("unfinished");
+          expect(mac.steps.slice(3)).toEqual([
+            UPDATE,
+            USE,
+            `launchctl enable ${LABEL}`,
+            BOOTSTRAP(mac.node.userHome),
+          ]);
+          expect(selected).toBe(MAC_FROM);
+        }),
+    );
+
+    it.effect(
+      "opens a repair when release use previous fails on the way back from an unready release",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld({ fail: "use", unready: MAC_TO });
+          const fiber = yield* Effect.forkChild(
+            mac
+              .onMac(installOnMac(mac.node, { ...RELEASE, version: MAC_TO }))
+              .pipe(Effect.flip),
+          );
+          const failure = yield* joinMovingTime(fiber);
+          expect(failure).toMatchObject({ code: "step_failed" });
+          expect(failure.message).toContain("the way back");
+          expect(failure.remedy).toContain("release use previous");
+          expect(mac.steps.slice(-3)).toEqual([
+            USE,
+            `launchctl enable ${LABEL}`,
+            BOOTSTRAP(mac.node.userHome),
+          ]);
         }),
     );
   });

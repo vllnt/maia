@@ -1,4 +1,4 @@
-import { Effect, FileSystem } from "effect";
+import { Effect, type FileSystem } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { LOCAL_HOST, type RemoteCommand } from "./command/index.js";
@@ -17,7 +17,10 @@ import {
 import {
   installRemoteNode,
   type InstallReport,
+  machinePauseFile,
+  migrateUpdaterFiles,
   pauseFileOf,
+  pauseFilesOf,
   pauseUpdates,
   probeHost,
   readReleaseArtifacts,
@@ -34,7 +37,6 @@ import { factsSummary, planSummary } from "./registry/index.js";
 import {
   clearRepair,
   contractAnswer,
-  doorbellPathOf,
   installForUpdate,
   liveOperations,
   type LivePlatform,
@@ -273,33 +275,47 @@ export const installReply = (
     })),
   );
 
-/** `remote pause` and `remote resume`: set or clear the update kill switch of one profile on this machine. */
+/**
+ * `remote pause` and `remote resume`: set or clear one profile's kill switch,
+ * or without `--profile` the machine-wide one, which stops every profile's
+ * updater and every install job on this machine.
+ */
 export const switchReply = (
   command:
     | {
         readonly command: "pause";
-        readonly profile: string;
+        readonly profile?: string;
         readonly reason: string;
       }
-    | { readonly command: "resume"; readonly profile: string },
+    | { readonly command: "resume"; readonly profile?: string },
 ): Effect.Effect<Reply, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const file = yield* pauseFileOf(command.profile);
+    const file = yield* switchFileOf(command.profile);
     const paused = command.command === "pause";
     yield* paused ? pauseUpdates(file, command.reason) : resumeUpdates(file);
     return {
       code: EXIT_OK,
-      human: paused
-        ? `Updates of profile ${command.profile} are paused on this machine (${file}).\n`
-        : `Updates of profile ${command.profile} are running again on this machine.\n`,
+      human: switchLine(paused, file, command.profile),
       result: {
         command: `remote.${command.command}`,
         file,
         paused,
-        profile: command.profile,
+        ...(command.profile === undefined ? {} : { profile: command.profile }),
       },
     };
   });
+
+/** The flag a switch sets or clears: the profile's, else the machine-wide one. */
+const switchFileOf = (profile?: string) =>
+  profile === undefined ? machinePauseFile : pauseFileOf(profile);
+
+const switchLine = (paused: boolean, file: string, profile?: string) => {
+  const whose =
+    profile === undefined ? "Updates" : `Updates of profile ${profile}`;
+  return paused
+    ? `${whose} are paused on this machine (${file}).\n`
+    : `${whose} are running again on this machine.\n`;
+};
 
 const updateLines = (report: UpdateReport): string => {
   if (report.paused)
@@ -384,14 +400,14 @@ export const updateReply = (
 > =>
   Effect.gen(function* () {
     const config = yield* readUpdaterConfig(command.config);
-    const profile = updaterProfileOf(config, command.profile);
+    const profile = yield* updaterProfileOf(config, command.profile);
+    yield* migrateUpdaterFiles(profile);
     const stateFile = yield* stateFileOf(profile);
     if (command.repaired !== undefined) {
       return yield* repairedReply(config, stateFile, command.repaired);
     }
-    yield* ringOff(stateFile);
     const operations = yield* operationsFor(config, command.config, {
-      pauseFile: yield* pauseFileOf(profile),
+      pauseFiles: yield* pauseFilesOf(profile),
     });
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
@@ -403,16 +419,6 @@ export const updateReply = (
       result: { command: "remote.update", ...report },
     };
   });
-
-/**
- * Removes the doorbell as the tick starts, so the next request creates it
- * again and wakes the next tick: the launchd agent watches for a change, and
- * the systemd unit removes it as well before it starts the tick.
- */
-const ringOff = (stateFile: string) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.remove(doorbellPathOf(stateFile), { force: true }),
-  ).pipe(Effect.ignore);
 
 /** The sentence for a manual rollback: the release switch, and that the database stays as found. */
 export const rollbackSentence = (

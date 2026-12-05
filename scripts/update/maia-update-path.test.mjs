@@ -41,6 +41,11 @@ void test("the service removes the doorbell as it starts, so one request starts 
   ]);
 });
 
+void test("the service updates the profile whose doorbell the path unit watches", () => {
+  const [command] = service.get("ExecStart") ?? [];
+  assert.ok(command?.endsWith(" --profile default"), command);
+});
+
 void test("is wanted by the paths target", () => {
   assert.deepEqual(installed.get("WantedBy"), ["paths.target"]);
 });

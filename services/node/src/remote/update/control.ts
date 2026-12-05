@@ -4,6 +4,7 @@ import { Clock, DateTime, Effect, FileSystem } from "effect";
 
 import {
   DOORBELL_FILE,
+  machinePauseFile,
   pauseUpdates,
   RemoteInstallError,
   resumeUpdates,
@@ -36,8 +37,12 @@ const REPAIR_LIMIT = 2048;
 /** The most Nodes an overview lists, as the protocol bounds it. */
 const NODE_LIMIT = 64;
 
-/** The files of one profile's updater on this machine: its pause flag and its state. */
+/**
+ * The files of one profile's updater on this machine: its pause flag and its
+ * state, and the machine-wide pause that also stops it.
+ */
 export type UpdaterFiles = {
+  readonly machinePause?: string;
   readonly pause: string;
   readonly state: string;
 };
@@ -45,11 +50,16 @@ export type UpdaterFiles = {
 /** The updater files of `profile`, in its own folder (see `updaterDirectoryOf`). */
 export const updaterFilesOf = (
   profile: string,
-): Effect.Effect<UpdaterFiles, RemoteInstallError, FileSystem.FileSystem> =>
-  Effect.map(updaterDirectoryOf(profile), (folder) => ({
-    pause: join(folder, UPDATER_FILES.pause),
-    state: join(folder, UPDATER_FILES.state),
-  }));
+): Effect.Effect<UpdaterFiles, RemoteInstallError> =>
+  Effect.zipWith(
+    updaterDirectoryOf(profile),
+    machinePauseFile,
+    (folder, machinePause) => ({
+      machinePause,
+      pause: join(folder, UPDATER_FILES.pause),
+      state: join(folder, UPDATER_FILES.state),
+    }),
+  );
 
 /** What the updater remembers about one Node it maintains. */
 export type UpdaterNodeView = {
@@ -131,6 +141,14 @@ const readPause = (file: string) =>
     return text === "" ? { paused } : { paused, reason: text };
   });
 
+/** The profile's pause, else the machine-wide one: either stops the profile's updates. */
+const readPaused = ({ machinePause, pause }: UpdaterFiles) =>
+  Effect.gen(function* () {
+    const own = yield* readPause(pause);
+    if (own.paused || machinePause === undefined) return own;
+    return yield* readPause(machinePause);
+  });
+
 const nameOf = (key: string): string => key.split("|", 1)[0] ?? key;
 
 const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
@@ -207,7 +225,7 @@ export const readListing = (
 ): Effect.Effect<UpdaterListing, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const [pause, state] = yield* Effect.all([
-      readPause(files.pause),
+      readPaused(files),
       readState(files.state),
     ]);
     const keys = [
@@ -490,7 +508,7 @@ const applyTargetOf = (
   name: string,
 ) =>
   Effect.gen(function* () {
-    if ((yield* readPause(files.pause)).paused)
+    if ((yield* readPaused(files)).paused)
       return yield* refused("Updates are paused; resume updates first.");
     if ((yield* readPolicyWith(files)).unreadable === true)
       return yield* refused(

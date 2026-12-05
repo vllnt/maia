@@ -1,5 +1,4 @@
 export {
-  crashesOnMac,
   installOnMac,
   type MacNode,
   type MacNodeAccess,

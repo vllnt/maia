@@ -70,13 +70,15 @@ export type RemoteCommandLine =
   | {
       readonly command: "pause";
       readonly json: boolean;
-      readonly profile: string;
+      /** The profile whose updates pause; absent, every profile on this machine. */
+      readonly profile?: string;
       readonly reason: string;
     }
   | {
       readonly command: "resume";
       readonly json: boolean;
-      readonly profile: string;
+      /** The profile whose pause lifts; absent, the machine-wide pause. */
+      readonly profile?: string;
     }
   | {
       readonly command: "update";
@@ -332,17 +334,21 @@ const parseSwitch = (
   if (unexpected !== undefined || read.positional.length > 0) {
     return `remote ${subcommand} takes ${allowed.join(", ")} only.`;
   }
-  const profile = text(read.options, "--profile") ?? DEFAULT_PROFILE;
-  if (!PROFILE_PATTERN.test(profile)) return "The profile name is invalid.";
-  const json = read.options.has("--json");
+  const profile = text(read.options, "--profile");
+  if (profile !== undefined && !PROFILE_PATTERN.test(profile)) {
+    return "The profile name is invalid.";
+  }
+  const scope = {
+    json: read.options.has("--json"),
+    ...(profile === undefined ? {} : { profile }),
+  };
   return subcommand === "pause"
     ? {
         command: "pause",
-        json,
-        profile,
+        ...scope,
         reason: text(read.options, "--reason") ?? "",
       }
-    : { command: "resume", json, profile };
+    : { command: "resume", ...scope };
 };
 
 const parseUpdate = (tokens: readonly string[]): RemoteCommandLine | string => {
