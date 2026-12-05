@@ -49,7 +49,7 @@ import {
   prepareTurnAttachments,
 } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
-import { listCompletedTurns } from "./queries.js";
+import { listCompletedTurns } from "./completed.js";
 import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
 import { nowDeliveryResultJson } from "./steer.js";
 
