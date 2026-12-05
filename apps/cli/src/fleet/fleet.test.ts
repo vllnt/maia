@@ -85,6 +85,39 @@ void test("a request addresses this machine's Node and every registered one in r
   assert.deepEqual([chosen.reads.count, session.reads.count], [0, 0]);
 });
 
+/** `fleetOf` with a store that pairs `paired`; `reads` counts its reads. */
+const withPaired = (
+  registry: readonly string[] | string,
+  paired: readonly string[],
+  chosen = false,
+) => {
+  const { fleet } = fleetOf(registry, chosen);
+  const reads = { count: 0 };
+  const listPairedNodes = () =>
+    Effect.sync((): CliNodeResult<readonly { readonly name: string }[]> => {
+      reads.count += 1;
+      return { ok: true, value: paired.map((name) => ({ name })) };
+    });
+  return { fleet: { ...fleet, listPairedNodes }, reads };
+};
+
+void test("paired Nodes follow the registered ones; a name both registered and paired refuses, and --node leaves the store unread", async () => {
+  const chosen = withPaired(["alpha"], ["studio"], true);
+  const answers = [
+    await run(fleetNodes(withPaired(["alpha"], ["studio"]).fleet)),
+    await run(fleetNodes(withPaired("unsupported_method", ["studio"]).fleet)),
+    await run(fleetNodes(withPaired(["studio"], ["studio"]).fleet)),
+    await run(fleetNodes(chosen.fleet)),
+  ];
+  assert.deepEqual(answers.map(namesOf), [
+    ["local", "alpha", "studio"],
+    ["local", "studio"],
+    "invalid_argument",
+    ["local"],
+  ]);
+  assert.equal(chosen.reads.count, 0);
+});
+
 void test("the one holder takes the ID; two holders, a silent Node or none refuse, with each Node's holding", async () => {
   const nodes = ["local", "alpha", "beta"].map((node) => ({
     node,

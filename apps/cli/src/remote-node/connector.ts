@@ -86,6 +86,27 @@ export const readRemoteNode = (
     return node;
   });
 
+/**
+ * Whether a Node registered over SSH holds `name`. A registry this machine
+ * cannot read counts as none, so a paired Node stays reachable while the
+ * local Node is down.
+ */
+export const isRegisteredNode = (input: {
+  readonly local?: CliNodeConnector;
+  readonly name: string;
+  readonly options: NodeApiEffectDiscoveryOptions;
+}) => {
+  const { principal: _mark, ...operator } = input.options;
+  return readRemoteNode(
+    input.local ?? connectLocalNode,
+    operator,
+    input.name,
+  ).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+};
+
 export type RemoteBridge = {
   readonly attachSession: NodeBridge["attachSession"];
   readonly client: LocalNodeEffectClient;

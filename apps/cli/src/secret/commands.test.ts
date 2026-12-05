@@ -256,11 +256,22 @@ void test("set --yes names the command ID a retry reuses, and prints a line a pe
     ]),
     0,
   );
-  assert.equal(
-    textField(confirmOf(output.requests), "commandId"),
-    "command_secret1",
+  assert.deepEqual(
+    output.requests.map((payload) =>
+      textField(field(payload, "parameters"), "commandId"),
+    ),
+    ["command_secret1", "command_secret1"],
   );
   assert.equal(output.stdout(), `${NAME}\tset\treceipt_secret1\tnew\n`);
+});
+
+void test("set without --command-id previews with no command, so the preview refuses a set name", async () => {
+  const output = fixture(secretNode(), { stdinIsTerminal: false });
+  assert.equal(await output.run([...SET, "--yes", "--value-stdin"]), 0);
+  assert.equal(
+    field(field(output.requests[0], "parameters"), "commandId"),
+    undefined,
+  );
 });
 
 void test("set drops one trailing line break from a piped value and keeps the rest, so a key file's lines stay", async () => {

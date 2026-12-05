@@ -235,13 +235,14 @@ describe("Codex app-server Session conversation", () => {
       "initialize",
       "initialized",
       "account/read",
-      "mcpServerStatus/list",
+      "config/read",
       "initialize",
       "initialized",
       "account/read",
       "thread/start",
       "turn/start",
     ]);
+    expect(methods[3]?.params).toEqual({ cwd: directory });
     expect(methods[7]?.params).toEqual({ cwd: directory });
     expect(launch.argv).toContain('approval_policy="never"');
   });
@@ -268,6 +269,25 @@ describe("Codex app-server Session conversation", () => {
       ]),
     );
     expect(launch.argv[launch.argv.indexOf("hooks") - 1]).toBe("--disable");
+  });
+
+  it("opens a Session on an account whose MCP server has a tool catalog larger than any exchange's bound, and disables it", async () => {
+    const { harness, value } = await withConversation(
+      "mcp-large",
+      (conversation) => Effect.succeed(conversation.binding),
+    );
+    expect(value).toEqual({
+      runtimeSessionId: "thread_01",
+      runtimeThreadId: "thread_01",
+    });
+    const launch = JSON.parse(
+      await readFile(`${harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toContain("mcp_servers.big.enabled=false");
+    const requests = await received(harness.log);
+    expect(requests.map(({ method }) => method)).not.toContain(
+      "mcpServerStatus/list",
+    );
   });
 
   it("runs a reading worker on maia-read and a coding worker on maia-write", async () => {

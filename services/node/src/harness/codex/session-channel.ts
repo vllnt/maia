@@ -62,6 +62,11 @@ export const codexTurnBudget: CodexRouteBudget = {
  * thread's history outgrows one exchange's bound, so it gets a turn's.
  */
 export const codexThreadHistoryBudget: CodexRouteBudget = codexTurnBudget;
+/**
+ * A `config/read` answer: the account's effective configuration, which grows
+ * with each project it lists and can outgrow one exchange's bound.
+ */
+export const codexConfigBudget: CodexRouteBudget = codexTurnBudget;
 /** Notifications between turns; renewed for every idle period. */
 const codexIdleBudget: CodexRouteBudget = {
   maximumBytes: 1024 * 1024,

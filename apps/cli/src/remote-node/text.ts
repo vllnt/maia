@@ -284,15 +284,42 @@ const localRow = ({ name, reading, update }: LocalListing): string =>
     .map(cell)
     .join("\t");
 
-const NO_REMOTE_NODES =
-  "No remote Nodes. Add one with: maia node install <host>\n";
+/** A Node this client paired with: its origin stands where a host would. */
+export type PairedListing = {
+  readonly name: string;
+  readonly origin: string;
+  readonly reading: NodeReading;
+  readonly role: string;
+};
 
-/** This machine's row first, then a row for each remote Node; a hint when the registry holds none. */
+const pairedRow = ({ name, origin, reading, role }: PairedListing): string =>
+  [
+    name,
+    origin,
+    reading.state === "unknown" ? "unreachable" : "ready",
+    reading.state === "unknown" ? "-" : (reading.version ?? "-"),
+    "-",
+    reading.state === "unknown" ? "-" : reading.lifecycle,
+    "-",
+    ...readingCells(reading),
+    reading.state === "unknown"
+      ? `unknown: ${reading.reason}`
+      : `paired (${role})`,
+  ]
+    .map(cell)
+    .join("\t");
+
+const NO_REMOTE_NODES =
+  "No remote Nodes. Add one with: maia node install <host>, or pair one: maia node pair redeem <origin> --name <name>\n";
+
+/** This machine's row first, a row for each remote Node, then one for each paired Node; a hint when there is none. */
 export const listText = (
   nodes: readonly ListedRemoteNode[],
   local: LocalListing,
+  paired: readonly PairedListing[] = [],
 ): string =>
-  `${formatRows([localRow(local), ...nodes.map(listRow)], (row) => row, {
-    empty: "",
-    headers: LIST_HEADERS,
-  })}${updateNotes([local, ...nodes])}${nodes.length === 0 ? NO_REMOTE_NODES : ""}`;
+  `${formatRows(
+    [localRow(local), ...nodes.map(listRow), ...paired.map(pairedRow)],
+    (row) => row,
+    { empty: "", headers: LIST_HEADERS },
+  )}${updateNotes([local, ...nodes])}${nodes.length + paired.length === 0 ? NO_REMOTE_NODES : ""}`;
