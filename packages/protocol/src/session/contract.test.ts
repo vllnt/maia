@@ -2110,21 +2110,44 @@ describe("host-authority Session creation", () => {
     ).toEqual([false, false, false, false]);
   });
 
-  it("takes the orchestrator role only with an owner label", () => {
+  it("takes the worker role, the Node's default for it, or the orchestrator role only with an owner label", () => {
     const manager = {
       ...parameters,
       labels: { owner: "ana" },
       role: "orchestrator",
     };
-    expect(accepts(manager)).toBe(true);
+    expect(
+      [
+        manager,
+        { ...parameters, role: "worker" },
+        { ...manager, role: "worker" },
+        {
+          ...parameters,
+          executor: "claude-code",
+          permission: "default",
+          role: "worker",
+          wakeOnChildSettle: true,
+        },
+      ].map(accepts),
+    ).toEqual([true, true, true, true]);
     expect(
       [
         { ...manager, labels: undefined },
         { ...manager, labels: { team: "core" } },
-        { ...manager, role: "worker" },
         { ...manager, role: "reviewer" },
       ].map(accepts),
-    ).toEqual([false, false, false, false]);
+    ).toEqual([false, false, false]);
+  });
+
+  it("names the host-authority rule when it refuses an orchestrator without an owner label", () => {
+    expect(() =>
+      sessionCreateParametersSchema.parse({
+        ...parameters,
+        role: "orchestrator",
+      }),
+    ).toThrow(
+      /^Expected host authority only for an executor Session .* in the worker role or as an orchestrator with an owner label;/u,
+    );
   });
 
   it("requires an executor or an account so a Session never guesses its launcher", () => {

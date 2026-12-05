@@ -605,6 +605,33 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "admits a host-authority session.create in the worker role, its default, and refuses an orchestrator without an owner label",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const create = {
+        commandId: "command_host_worker",
+        executor: "claude-code",
+        expectedRevision: "0",
+        hostAuthority: true,
+        permission: "default",
+        workspaceId: "workspace_01",
+      };
+      const refused = yield* postFor(origin, [bearer], {
+        method: "session.create",
+        parameters: { ...create, role: "orchestrator" },
+      });
+      expect(refused.status).toBe(400);
+      expect(reached).toEqual([]);
+      yield* postFor(origin, [bearer], {
+        method: "session.create",
+        parameters: { ...create, role: "worker", wakeOnChildSettle: true },
+      });
+      expect(reached).toEqual(["session.create"]);
+    }).pipe(Effect.scoped),
+);
+
 const serveGuarded = Effect.gen(function* () {
   const fixture = yield* sessionPrincipalFixture;
   const reached: string[] = [];
