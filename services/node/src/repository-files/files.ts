@@ -15,19 +15,20 @@ export const within = (root: string, path: string): boolean => {
 
 /**
  * The bytes of a regular file of the repository: none for a file that is
- * missing, unreadable, larger than 1 MiB, not a regular file, or a link
- * that leads out of the repository's real root.
+ * missing, unreadable, larger than 1 MiB or not a regular file, and for a
+ * link whose real path `accepts` refuses, so a link reaches another file
+ * the Node reads there and nothing else.
  */
 export const readRepositoryFile = (
   files: FileSystem.FileSystem,
-  realRoot: string,
+  accepts: (real: string) => boolean,
   path: string,
 ): Effect.Effect<
   Option.Option<{ readonly bytes: Uint8Array; readonly real: string }>
 > =>
   Effect.gen(function* () {
     const real = yield* files.realPath(path);
-    if (!within(realRoot, real)) return Option.none();
+    if (!accepts(real)) return Option.none();
     const info = yield* files.stat(real);
     if (info.type !== "File" || Number(info.size) > MAX_FILE_BYTES)
       return Option.none();

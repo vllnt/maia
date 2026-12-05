@@ -72,7 +72,7 @@ Instructions from the repository's AGENTS.md:
 …the file's text…
 ```
 
-A host-authority Claude Code Session loads `CLAUDE.md` through its own project settings, so the Node adds `AGENTS.md` alone there. The files carry at most 32 KiB in all; the Node cuts the last one short at that budget. It skips a file that is empty, larger than 1 MiB, not a regular file or a link that leads out of the repository, and reads a file two links reach once. The repository's settings, permissions, hooks and MCP servers stay out of a worker: the Node reads the text of these files and nothing else. A change to a file reaches a Session the next time it opens.
+A host-authority Claude Code Session loads `CLAUDE.md` through its own project settings, so the Node adds `AGENTS.md` alone there. The files carry at most 32 KiB in all; the Node cuts the last one short at that budget. It skips a file that is empty, larger than 1 MiB or not a regular file. It follows a link only to another `AGENTS.md` or `CLAUDE.md` in the repository, and reads a file two links reach once. The repository's settings, permissions, hooks and MCP servers stay out of a worker: the Node reads the text of these files and nothing else. A change to a file reaches a Session the next time it opens.
 
 ## Receipts and events
 

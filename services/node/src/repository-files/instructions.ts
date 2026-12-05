@@ -1,4 +1,4 @@
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 
 import { Effect, type FileSystem, Option } from "effect";
 
@@ -38,8 +38,6 @@ const distinct = (found: readonly Found[]): readonly Found[] =>
       found.findIndex((file) => file.real === real) === index,
   );
 
-const decoder = new TextDecoder();
-
 /** Each file's text under its name, until the byte budget ends; the last one cut short. */
 const joined = (
   root: string,
@@ -50,7 +48,10 @@ const joined = (
     readonly parts: readonly string[];
   }>(
     ({ left, parts: kept }, { bytes, path }) => {
-      const text = decoder.decode(bytes.subarray(0, Math.max(left, 0))).trim();
+      // A fresh streaming decoder drops a character the budget cuts in two.
+      const text = new TextDecoder()
+        .decode(bytes.subarray(0, Math.max(left, 0)), { stream: true })
+        .trim();
       return {
         left: left - bytes.byteLength,
         parts:
@@ -67,23 +68,29 @@ const joined = (
   return parts.length === 0 ? Option.none() : Option.some(parts.join("\n\n"));
 };
 
-/** Every one of `names` in every folder from the root down to `start`, as read. */
+/** Every one of `names` in every folder from the root down to `start`, as read; a link reaches another of `names` in the root alone. */
 const readEach = (
   files: FileSystem.FileSystem,
-  realRoot: string,
+  {
+    names,
+    realRoot,
+  }: { readonly names: readonly string[]; readonly realRoot: string },
   paths: readonly string[],
 ): Effect.Effect<readonly Found[]> =>
   Effect.forEach(paths, (path) =>
-    readRepositoryFile(files, realRoot, path).pipe(
-      Effect.map(Option.map((file) => ({ ...file, path }))),
-    ),
+    readRepositoryFile(
+      files,
+      (real) => within(realRoot, real) && names.includes(basename(real)),
+      path,
+    ).pipe(Effect.map(Option.map((file) => ({ ...file, path })))),
   ).pipe(Effect.map((read) => read.flatMap((file) => Option.toArray(file))));
 
 /**
  * The repository's own instruction files for a Session that starts in
  * `start` inside `root`: each of `names` in each folder from the root down
  * to the start folder, as Codex reads `AGENTS.md`, at most 32 KiB in all. A
- * file a link leads to twice comes once. None when no file holds text.
+ * link counts when it leads to another of `names` in the root, and a file
+ * two links reach comes once. None when no file holds text.
  */
 export const readRepositoryInstructions = (
   files: FileSystem.FileSystem,
@@ -104,7 +111,7 @@ export const readRepositoryInstructions = (
         onSome: (realRoot) =>
           readEach(
             files,
-            realRoot,
+            { names, realRoot },
             foldersDown(root, start).flatMap((folder) =>
               names.map((name) => join(folder, name)),
             ),

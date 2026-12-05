@@ -90,6 +90,25 @@ describe("a repository's own instruction files", () => {
     expect(await instructions()).toBeUndefined();
   });
 
+  it("never follows a link to a file inside the repository that is no instruction file", async () => {
+    write(join(held.root, ".maia", "runtime", "token"), "A private token.");
+    symlinkSync(
+      join(held.root, ".maia", "runtime", "token"),
+      join(held.root, "AGENTS.md"),
+    );
+    expect(await instructions()).toBeUndefined();
+  });
+
+  it("cuts the budget at a whole character", async () => {
+    write(
+      join(held.root, "AGENTS.md"),
+      `${"a".repeat(MAX_REPOSITORY_INSTRUCTION_BYTES - 1)}é`,
+    );
+    const text = await instructions();
+    expect(text?.endsWith("a")).toBe(true);
+    expect(text).not.toContain("\uFFFD");
+  });
+
   it("carries at most 32 KiB in all", async () => {
     write(join(held.root, "AGENTS.md"), "a".repeat(40 * 1024));
     write(join(held.root, "CLAUDE.md"), "Never seen.");
@@ -148,6 +167,29 @@ describe("a repository's own commands", () => {
         ),
       ),
     ).toBeUndefined();
+  });
+
+  it("lists and reads no link to a file outside the commands folder, and strips empty frontmatter", async () => {
+    write(join(held.root, ".maia", "runtime", "token"), "A private token.");
+    write(
+      join(held.root, ".claude", "commands", "plain.md"),
+      "---\n---\nSay hi.",
+    );
+    symlinkSync(
+      join(held.root, ".maia", "runtime", "token"),
+      join(held.root, ".claude", "commands", "token.md"),
+    );
+    symlinkSync("plain.md", join(held.root, ".claude", "commands", "alias.md"));
+    expect(
+      await run((files) => listRepositoryCommands(files, held.root)),
+    ).toEqual(["alias", "plain"]);
+    expect(
+      await run((files) =>
+        readRepositoryCommand(files, held.root, "alias").pipe(
+          Effect.map(Option.getOrUndefined),
+        ),
+      ),
+    ).toBe("Say hi.");
   });
 
   it("puts the arguments in place of $ARGUMENTS, or after a prompt that names none", () => {
