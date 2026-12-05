@@ -1,6 +1,5 @@
 import type {
   Approval,
-  ConnectionDetectResult,
   ConnectionListResult,
   InboxItem,
   InstalledHarnessListResult,
@@ -129,16 +128,6 @@ export const CONNECTION_STATE_TONE: ToneOf<
 > = {
   disabled: "off",
   enabled: "ok",
-};
-
-/** How an installed vendor CLI reaches a model (`connection.detect`). */
-export const EXECUTOR_AUTH_TONE: ToneOf<
-  ConnectionDetectResult["executors"][number]["auth"]
-> = {
-  "custom-endpoint": "needs-you",
-  none: "broken",
-  unknown: "off",
-  "vendor-login": "ok",
 };
 
 /**

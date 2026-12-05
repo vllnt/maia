@@ -107,6 +107,15 @@ export const requireSandboxSocketRoom = (
       );
 };
 
+/**
+ * Whether Claude reopens a recorded conversation. A resume that no turn ever
+ * reached has none on disk, so Claude opens a new one under the same id.
+ */
+export const reopensConversation = ({
+  request,
+}: Pick<ExecutorSessionActivationInput, "request">): boolean =>
+  request.kind === "resume" && request.empty !== true;
+
 /** A gateway Session keeps Claude's state in its own Maia-managed root. */
 export const claudeSessionConfigDirectory = (
   activation: Pick<
@@ -532,7 +541,7 @@ export const claudeSessionOptions = (
   ...workerSkillOptions(input.workerPlugin),
   spawnClaudeCodeProcess: input.spawn,
   tools: workerTools(input),
-  ...(input.activation.request.kind === "resume"
+  ...(reopensConversation(input.activation)
     ? { resume: input.sessionUuid }
     : { sessionId: input.sessionUuid }),
 });
@@ -1214,7 +1223,7 @@ export const claudeHostOptions = (input: ClaudeHostOptionsInput): Options => {
     ...hostPluginOptions(input.plugin),
     settingSources: [...HOST_SETTING_SOURCES],
     spawnClaudeCodeProcess: input.spawn,
-    ...(input.activation.request.kind === "resume"
+    ...(reopensConversation(input.activation)
       ? { resume: input.sessionUuid }
       : { sessionId: input.sessionUuid }),
   };
@@ -1262,7 +1271,7 @@ const plannedHostFlags = (input: {
     "--include-partial-messages",
     "--replay-user-messages",
     `--setting-sources user,project,local`,
-    input.activation.request.kind === "resume"
+    reopensConversation(input.activation)
       ? `--resume ${input.sessionUuid}`
       : `--session-id ${input.sessionUuid}`,
     ...(model === undefined ? [] : [`--model ${model}`]),

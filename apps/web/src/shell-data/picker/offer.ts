@@ -1,6 +1,8 @@
 import {
   detectedReadinessOf,
   EXECUTOR_READINESS,
+  executorAccountOf,
+  type ExecutorReadiness,
 } from "@maiaos/client-core/status-tone";
 import {
   sessionAcceptsModel,
@@ -67,46 +69,18 @@ const connectionBlock = (
   return until > now ? `Usage limit until ${clockTime(until)}` : undefined;
 };
 
-/** Why the vendor CLI cannot run here, from `connection.detect`; absent when it can. */
-const detectedBlock = (found: Detected | undefined): string | undefined => {
-  if (found === undefined) return undefined;
-  if (!found.binary.found) return "Not installed on this Node";
-  if (found.auth === "none") return "Signed out";
-  return found.executableApproved ? undefined : "Not approved on this Node";
-};
+/** The statuses a new Session starts under: an update on offer does not stop one. */
+const STARTABLE: ReadonlySet<ExecutorReadiness> = new Set([
+  "ready",
+  "update-available",
+]);
 
-/** The Connection a new Session of an executor uses: the system default when there is one, else the first enabled. */
-const connectionFor = (
-  id: string,
-  sources: PickerSources,
-  found: Detected | undefined,
-): ConnectionRecord | undefined => {
-  const own = sources.connections.filter(({ executor }) => executor === id);
-  const system = own.find(
-    ({ connectionId }) => connectionId === found?.connection?.connectionId,
-  );
-  return system ?? own.find(({ state }) => state === "enabled") ?? own[0];
-};
-
-/** Where the CLI stands with Maia, in the words and tone the CLI and Settings show. */
-const statusOf = (
-  found: Detected,
-  connection: ConnectionRecord | undefined,
-  blocked: string | undefined,
-) =>
-  EXECUTOR_READINESS[
-    detectedReadinessOf(
-      found,
-      connection === undefined
-        ? undefined
-        : {
-            signedOut: connection.usage?.unavailable?.reason === "signed_out",
-            usable: blocked === undefined,
-          },
-    )
-  ];
-
-/** Where the executor's CLI stands, and why no new Session can start on it now. */
+/**
+ * Where the executor's CLI stands, in the words and tone Settings and the
+ * CLI show, and why no new Session can start on it now. An account that is
+ * off says why: disabled, or until when its usage limit holds. Without
+ * `connection.detect`, the account alone decides.
+ */
 const standingOf = (
   found: Detected | undefined,
   connection: ConnectionRecord | undefined,
@@ -114,14 +88,20 @@ const standingOf = (
 ): Pick<PickerExecutorOffer, "status" | "unavailable"> => {
   const blocked =
     connection === undefined ? undefined : connectionBlock(connection, now);
-  const unavailable =
-    detectedBlock(found) ??
-    (connection === undefined ? "No account set up" : blocked);
+  if (found === undefined) {
+    const unavailable =
+      connection === undefined
+        ? EXECUTOR_READINESS["no-account"].label
+        : blocked;
+    return unavailable === undefined ? {} : { unavailable };
+  }
+  const readiness = detectedReadinessOf(found, connection, now);
+  const status = EXECUTOR_READINESS[readiness];
+  if (STARTABLE.has(readiness)) return { status };
   return {
-    ...(found === undefined
-      ? {}
-      : { status: statusOf(found, connection, blocked) }),
-    ...(unavailable === undefined ? {} : { unavailable }),
+    status,
+    unavailable:
+      (readiness === "account-off" ? blocked : undefined) ?? status.label,
   };
 };
 
@@ -132,7 +112,10 @@ const vendorOffer = (
   const found = sources.detected?.executors.find(
     ({ executor }) => executor === id,
   );
-  const connection = connectionFor(id, sources, found);
+  const connection = executorAccountOf(
+    found ?? { executor: id },
+    sources.connections,
+  );
   return {
     ...(sessionAcceptsModel(id) ? { anyModel: true as const } : {}),
     efforts: sessionEffortLevels(id),

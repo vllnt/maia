@@ -707,6 +707,7 @@ describe("session activation application recovery", () => {
     expect(activations.map(({ request }) => request)).toEqual([
       { kind: "start" },
       {
+        empty: true,
         kind: "resume",
         runtimeSessionId: created.session.id,
         runtimeThreadId: created.session.id,
@@ -858,6 +859,61 @@ describe("session activation application recovery", () => {
     exhaust = false;
     await reconcile();
     expect(await show()).not.toHaveProperty("recovery");
+  });
+
+  it("reopens a Session no turn reached as a new conversation, and keeps one a turn reached", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const node = database;
+    const workspaceId = await registerWorkspace(node);
+    const idle = await createReadySession(node, workspaceId, "idle");
+    const used = await createReadySession(node, workspaceId, "used");
+    const ran = await queueTurn(node, used.sessionId);
+    await Effect.runPromise(node.claimNextQueuedTurn(used.sessionId));
+    await Effect.runPromise(
+      node.markTurnRunning({ runtimeTurnId: "runtime_turn_used", turnId: ran }),
+    );
+    const requests = new Map<string, unknown>();
+    const pi: PiManagedRuntimeService = {
+      // The executor holds no conversation for the idle Session, so it opens
+      // a new one under a new identity, as Codex's thread/start does.
+      activateSession: (input) => {
+        requests.set(input.sessionId, input.request);
+        return input.sessionId === idle.sessionId
+          ? input.onStarted({
+              executableVersion: "0.147.0",
+              runtimeSessionId: "runtime_session_reopened",
+              runtimeThreadId: "runtime_thread_reopened",
+            })
+          : Effect.void;
+      },
+      interruptRunningTurn: () => Effect.die("No turn is live."),
+      wakeSession: () => Effect.void,
+    };
+
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database: node,
+        inspector: healthyInspector,
+        pi,
+        runtime: runtime(paths),
+      }),
+    );
+
+    expect(requests.get(idle.sessionId)).toEqual({
+      empty: true,
+      kind: "resume",
+      runtimeSessionId: "runtime_session_idle",
+      runtimeThreadId: "runtime_thread_idle",
+    });
+    expect(requests.get(used.sessionId)).toEqual({
+      kind: "resume",
+      runtimeSessionId: "runtime_session_used",
+      runtimeThreadId: "runtime_thread_used",
+    });
+    const { session } = await Effect.runPromise(
+      node.showSession(idle.sessionId),
+    );
+    expect(session.state).toBe("running");
   });
 
   it("keeps a Session recovering after a transient scheduling failure and resumes the next session", async () => {
