@@ -73,6 +73,7 @@ void test("development in a linked worktree serves that worktree's profile, neve
     mkdirSync(join(sandbox, "admin"));
     mkdirSync(join(sandbox, "main", ".git"), { recursive: true });
     mkdirSync(root);
+    writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
     writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
     const environment = developmentEnvironment(inherited, root);
     assert.match(

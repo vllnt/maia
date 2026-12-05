@@ -19,6 +19,7 @@ void test("runs a dev Node under its own profile in a worktree another tool made
   try {
     mkdirSync(join(sandbox, "admin"));
     mkdirSync(root);
+    writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
     writeFileSync(join(root, ".git"), `gitdir: ${join(sandbox, "admin")}\n`);
     const isolation = requireIsolation(root);
     assert.match(isolation.profile, /^dev-worktree-[0-9a-f]{6}$/u);
@@ -28,7 +29,7 @@ void test("runs a dev Node under its own profile in a worktree another tool made
     mkdirSync(join(sandbox, "main", ".git"), { recursive: true });
     assert.throws(
       () => requireIsolation(join(sandbox, "main")),
-      /main checkout has no dev isolation/u,
+      /not a linked worktree/u,
     );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
@@ -43,8 +44,9 @@ void test("refuses to run a dev Node outside a linked worktree", () => {
     mkdirSync(root);
     assert.throws(
       () => requireIsolation(root),
-      /no dev isolation.*pnpm dev:worktree create <name>/su,
+      /not a linked worktree.*pnpm dev:worktree create <name>/su,
     );
+    writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
     writeFileSync(join(root, ".git"), `gitdir: ${join(sandbox, "admin")}\n`);
     const isolation = writeIsolation(root, {
       name: "alpha",

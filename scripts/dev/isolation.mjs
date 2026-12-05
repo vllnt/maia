@@ -33,11 +33,13 @@ import {
  * `pnpm dev:worktree create` writes it. In a worktree another tool made, the
  * first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop` or
  * `pnpm dev:worktree adopt` writes it (`ensureIsolation`), marked `adopted`:
- * that tool owns the checkout, so this tooling never removes it. A main
- * checkout has no record and keeps the normal behavior.
+ * that tool owns the checkout, so this tooling never removes it. An adopted
+ * record carries schema version 2, which tooling older than adoption rejects
+ * instead of taking the checkout for its own. A main checkout has no record
+ * and keeps the normal behavior.
  */
 
-/** @typedef {Readonly<{ adopted?: true; maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 }>} Isolation */
+/** @typedef {Readonly<{ adopted?: true; maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 | 2 }>} Isolation */
 /**
  * `anchors` are the folders the user or system configured, which hold the
  * profile's folders below them: the state home (XDG_STATE_HOME, or HOME on
@@ -121,7 +123,8 @@ const validateIsolation = (value, root) => {
   const { adopted, maiaHome, name, profile, schemaVersion } = record;
   const portSlot = record.portSlot ?? hashedPortSlot(root);
   if (
-    schemaVersion !== 1 ||
+    (schemaVersion !== 1 && schemaVersion !== 2) ||
+    (schemaVersion === 2) !== (adopted === true) ||
     !isPortSlot(portSlot) ||
     typeof name !== "string" ||
     !worktreeNamePattern.test(name) ||
@@ -130,7 +133,7 @@ const validateIsolation = (value, root) => {
     !isOwnMaiaHome(maiaHome, root)
   ) {
     throw new Error(
-      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree.`,
+      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree, or, in a worktree another tool made, delete ${String(isolationPath(root))} and run the command again.`,
     );
   }
   return {
@@ -190,16 +193,18 @@ export const writeIsolation = (root, identity) => {
     throw new Error(`${root} is not a linked Git worktree.`);
   }
   const { own, shared } = directories;
+  const schemaVersion = identity.adopted === true ? 2 : 1;
   const isolation = ensureMaiaHome(
     validateIsolation(
-      { ...identity, maiaHome: isolatedMaiaHome(root), schemaVersion: 1 },
+      { ...identity, maiaHome: isolatedMaiaHome(root), schemaVersion },
       root,
     ),
   );
   const path = join(own, isolationRecord);
+  const draft = `${path}.${String(process.pid)}`;
   const record = `${JSON.stringify(isolation, undefined, 2)}\n`;
-  writeFileSync(`${path}.draft`, record, { mode: 0o600 });
-  renameSync(`${path}.draft`, path);
+  writeFileSync(draft, record, { mode: 0o600 });
+  renameSync(draft, path);
   mkdirSync(join(shared, profileRegistry), { recursive: true });
   writeFileSync(
     join(shared, profileRegistry, isolation.profile),
@@ -256,7 +261,8 @@ export const forgetProfile = (root, profile) => {
  * The dev profiles this clone registered that no worktree names any more: Git
  * deleted the worktree's own folder with it, or the folder's record names
  * another profile. Their Node data lies outside the worktree, so nothing else
- * removes it. An entry that names no place inside the shared folder stays.
+ * removes it. An entry that names no place inside the shared folder, or that
+ * this cannot read, stays.
  * @param {string} root @returns {ReadonlyArray<string>}
  */
 export const orphanProfiles = (root) => {
@@ -265,13 +271,17 @@ export const orphanProfiles = (root) => {
   if (shared === undefined || !existsSync(registry)) return [];
   return readdirSync(registry).filter((profile) => {
     if (!developmentProfilePattern.test(profile)) return false;
-    const place = readFileSync(join(registry, profile), "utf8").trim();
-    if (isAbsolute(place) || place.startsWith("..")) return false;
-    const record = join(shared, place, isolationRecord);
-    return !(
-      existsSync(record) &&
-      readFileSync(record, "utf8").includes(`"${profile}"`)
-    );
+    try {
+      const place = readFileSync(join(registry, profile), "utf8").trim();
+      if (isAbsolute(place) || place.startsWith("..")) return false;
+      const record = join(shared, place, isolationRecord);
+      return !(
+        existsSync(record) &&
+        readFileSync(record, "utf8").includes(`"${profile}"`)
+      );
+    } catch {
+      return false;
+    }
   });
 };
 

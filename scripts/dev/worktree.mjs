@@ -491,12 +491,9 @@ export const removeWorktree = ({
     assertVerified(path, verify);
     const forced = force ? ["--force"] : [];
     gitChecked(root, ["worktree", "remove", ...forced, path]);
+    const removed = removeProfileState([directories, ...labRuntimes]);
     forgetProfile(root, isolation.profile);
-    return {
-      branch,
-      path,
-      removed: removeProfileState([directories, ...labRuntimes]),
-    };
+    return { branch, path, removed };
   } finally {
     release();
   }

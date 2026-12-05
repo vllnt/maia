@@ -30,7 +30,10 @@ const run = (arguments_, environment) => {
 
 /**
  * Another checkout builds and runs its own CLI through its own launcher, which
- * knows that checkout's layout; the variable pins it so it runs itself.
+ * knows that checkout's layout; the variable pins it so it runs itself. That
+ * launcher also owns the checkout's isolation: one older than first-use
+ * isolation cannot read a record this would write, and keeps its own behavior
+ * until a rebase brings it this one.
  * @param {string} root
  */
 const delegate = (root) =>

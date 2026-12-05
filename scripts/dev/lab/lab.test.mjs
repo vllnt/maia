@@ -1755,6 +1755,7 @@ const stoppedDevelopmentLab = (t, checkout = "checkout") => {
   const { root } = stagedLab(t, checkout);
   const administrative = join(root, "admin");
   mkdirSync(administrative);
+  writeFileSync(join(administrative, "commondir"), ".\n");
   writeFileSync(join(root, ".git"), `gitdir: ${administrative}\n`);
   writeIsolation(root, { name: "alpha", profile: "dev-alpha-0a1b2c" });
   mock.method(console, "info", mock.fn());

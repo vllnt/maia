@@ -37,7 +37,7 @@ export const requireIsolation = (root) => {
   const isolation = ensureIsolation(root);
   if (isolation === undefined) {
     throw new Error(
-      "The main checkout has no dev isolation, so a dev Node here would share your real ~/.maia. Run `pnpm dev:node` in a worktree: `pnpm dev:worktree create <name>`, or one from `git worktree add`.",
+      "This checkout is not a linked worktree, so a dev Node here would share your real ~/.maia. Run `pnpm dev:node` in a worktree: `pnpm dev:worktree create <name>`, or one from `git worktree add`.",
     );
   }
   return isolation;

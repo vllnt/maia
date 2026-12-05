@@ -950,8 +950,9 @@ program's listener only shrinks the Session range.
 
 A checkout needs no step to get its block. The first dev command it runs
 (`pnpm dev:web`, the web app's `dev` and end-to-end runs, `pnpm dev:doctor`,
-`pnpm dev:ports`, `pnpm dev:worktree create`) records a slot in the checkout's
-own Git folder: `.git/maia-dev-ports.json` in the main checkout,
+`pnpm dev:ports`, `pnpm dev:worktree create`, and in a linked worktree
+`pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop`) records a slot in the
+checkout's own Git folder: `.git/maia-dev-ports.json` in the main checkout,
 `.git/worktrees/<id>/maia-dev-ports.json` in a worktree, whichever tool made
 it. The command picks the slot under a lock in the clone's shared Git folder,
 against the slots every other checkout recorded, so two worktrees never get
@@ -1012,6 +1013,15 @@ names another profile. The record is marked `adopted`: the tool that made the
 worktree owns its checkout and branch, so `pnpm dev:worktree remove` and
 `pnpm dev:clean` never remove it. The main checkout has no record and keeps
 your profile and home.
+
+Three limits apply. Inside a Maia Session the CLI acts as that Session on the
+Node that launched it (`MAIA_SESSION_CREDENTIAL` and `MAIA_NODE_ORIGIN`),
+whatever the record says. Where you cannot write the worktree's Git folder,
+these commands fail with the write error instead of using your default Node.
+And a worktree on a commit older than this behavior keeps the older one until
+you rebase it: it writes no record, and it rejects an adopted record (schema
+version 2) with "The dev isolation of … is invalid", so it never takes an
+adopted worktree for one it may remove.
 
 Its Turborepo cache is still private and empty, so its first build repeats
 what other worktrees already built, and under a umask of 0002 the Node build

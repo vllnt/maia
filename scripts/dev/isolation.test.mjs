@@ -59,13 +59,14 @@ void test("names a fresh dev profile per worktree and rejects unsafe names", () 
 
 /**
  * A directory laid out like a linked worktree: a `.git` file naming a
- * relative administrative directory.
+ * relative administrative directory, which holds Git's `commondir`.
  */
 const createLinkedWorktree = () => {
   const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
   const root = join(sandbox, "worktree");
   mkdirSync(join(sandbox, "admin"), { recursive: true });
   mkdirSync(root);
+  writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
   writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
   return { root, sandbox };
 };
@@ -243,6 +244,27 @@ void test("gives a worktree another tool made its own profile on first use, and 
   }
 });
 
+void test("marks an adopted record so tooling older than adoption rejects it, and takes a Git folder elsewhere for a main checkout", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const record = join(sandbox, "admin", "maia-dev-isolation.json");
+    const adopted = ensureIsolation(root);
+    assert.equal(adopted?.schemaVersion, 2);
+    writeFileSync(record, JSON.stringify({ ...adopted, schemaVersion: 1 }));
+    assert.throws(() => readIsolation(root), /is invalid.*delete .*admin/su);
+    const made = writeIsolation(root, { name: "alpha", profile });
+    assert.equal(made.schemaVersion, 1);
+    writeFileSync(record, JSON.stringify({ ...made, schemaVersion: 2 }));
+    assert.throws(() => readIsolation(root), /is invalid/u);
+    rmSync(record);
+    rmSync(join(sandbox, "admin", "commondir"));
+    assert.equal(ensureIsolation(root), undefined, "--separate-git-dir");
+    assert.equal(statSync(record, { throwIfNoEntry: false }), undefined);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
 /**
  * A process that loads the module, says so, spins until the `start` directory
  * exists, and prints the profile of the isolation it gets for `root`.
@@ -296,6 +318,7 @@ void test("names the registered profiles that no worktree's record names any mor
     assert.deepEqual(orphanProfiles(root), []);
     writeFileSync(join(registry, "dev-outside-0a1b2c"), "../elsewhere\n");
     writeFileSync(join(registry, "not-a-profile"), "\n");
+    mkdirSync(join(registry, "dev-unreadable-0a1b2c"));
     rmSync(join(sandbox, "admin", "maia-dev-isolation.json"));
     assert.deepEqual(orphanProfiles(root), [profile]);
     forgetProfile(root, profile);
