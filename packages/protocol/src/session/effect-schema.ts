@@ -465,6 +465,15 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ pinned: Schema.Boolean }),
 );
 
+/**
+ * A person restored an archived Session; `worktree` says its coding worktree
+ * became active again.
+ */
+const sessionUnarchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.unarchived",
+  Schema.Struct({ worktree: Schema.optional(Schema.Literal("active")) }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -485,6 +494,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);

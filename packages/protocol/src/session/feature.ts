@@ -476,6 +476,34 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "call" },
   },
   {
+    method: "session.unarchive",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.diff",
     nodeHandler: "session",
     policy: {

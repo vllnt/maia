@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
@@ -1585,6 +1586,12 @@ const migrations: readonly Migration[] = [
     name: "session-pins",
     sql: migrationOneHundredTwentyEightSql,
     version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
   },
 ];
 

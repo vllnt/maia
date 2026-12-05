@@ -148,6 +148,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.spawn.record",
   "session.start",
   "session.stop",
+  "session.unarchive",
   "skills.sync.confirm",
   "team-workspace.bootstrap.apply",
   "terminal.controller.acquire",

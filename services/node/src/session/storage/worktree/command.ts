@@ -5,6 +5,9 @@ import {
   type SessionArchiveParameters,
   type SessionArchiveResult,
   sessionArchiveResultSchema,
+  type SessionUnarchiveParameters,
+  type SessionUnarchiveResult,
+  sessionUnarchiveResultSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -13,6 +16,11 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
+import {
+  MANAGER_OWNER_LABEL,
+  readSessionLineage,
+  requireManagerSlot,
+} from "../../../session-guard/index.js";
 import {
   appendFollowUpEventWithMutation,
   commitCommandInCurrentTransaction,
@@ -63,7 +71,7 @@ const conflict = (message: string) =>
 
 const withWorktreeState = (
   session: StoredSession,
-  state: "archived" | "removed",
+  state: "active" | "archived" | "removed",
 ): StoredSession =>
   session.worktree === undefined
     ? session
@@ -349,3 +357,160 @@ export const recordSessionWorktreeRemoved = (
     recordedAt,
   });
 };
+
+export type UnarchiveSessionInput = {
+  readonly actorId: string;
+  readonly parameters: SessionUnarchiveParameters;
+  readonly requestDigest: string;
+};
+
+const decodeJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+/** Decodes a stored or replayed unarchive with its receipt. */
+const unarchiveResultFromCommand = (
+  commandId: string,
+  result: PersistedCommandResult,
+): SessionUnarchiveResult => {
+  try {
+    return sessionUnarchiveResultSchema.parse({
+      delivery: result.duplicate ? "duplicate" : "new",
+      method: "session.unarchive",
+      receipt: commandReceiptFromPersisted(commandId, result),
+      session: projectPersistedSession(decodeJson(result.resultJson)),
+    });
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session unarchive result is invalid.",
+    );
+  }
+};
+
+/**
+ * An archived Session at the revision the caller read. A manager (an
+ * orchestrator with an `owner` label) comes back while no other manager holds
+ * its Project's slot (D-201), never beside one.
+ */
+const requireUnarchivable = (
+  database: DatabaseSync,
+  parameters: SessionUnarchiveParameters,
+): StoredSession => {
+  const current = readSession(database, parameters.sessionId);
+  if (current.archivedAt === undefined)
+    throw conflict("The Session is not archived.");
+  if (current.revision !== parameters.expectedRevision)
+    throw conflict(
+      `The session revision changed before the unarchive: it is now ${current.revision}; retry at that revision with the same command id.`,
+    );
+  if (current.labels?.[MANAGER_OWNER_LABEL] !== undefined)
+    requireManagerSlot(database, {
+      labels: current.labels,
+      lineage: readSessionLineage(database, current.id),
+      projectId: current.projectId,
+    });
+  return current;
+};
+
+/**
+ * Makes an archived worktree active again while its prune time is ahead;
+ * the archive's snapshot stays in its `session.archived` event.
+ * The pruning sweep takes an archived worktree once past that time, so a
+ * worktree this restores is never removed under it.
+ */
+const markWorktreeActive = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): void => {
+  const { changes } = database
+    .prepare(
+      `UPDATE session_worktrees SET state = 'active', snapshot = NULL,
+       branch_revision = NULL, prune_after = NULL, updated_at = ?
+       WHERE session_id = ? AND state = 'archived' AND prune_after > ?`,
+    )
+    .run(recordedAt, sessionId, recordedAt);
+  if (changes !== 1 && changes !== 1n)
+    throw conflict(
+      "The Node pruned this coding Session's worktree, or its prune time has passed; create a new Session from its branch.",
+    );
+};
+
+/** The Session takes the Project's manager slot back, if it held one. */
+const markSessionUnarchived = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  database
+    .prepare("UPDATE sessions SET archived_at = NULL WHERE session_id = ?")
+    .run(sessionId);
+};
+
+const unarchiveCommand = (input: {
+  readonly command: UnarchiveSessionInput;
+  readonly hasWorktree: boolean;
+  readonly next: StoredSession;
+}): Omit<PersistedCommand, "expectedRevision"> => ({
+  actorId: input.command.actorId,
+  aggregateId: input.next.id,
+  aggregateType: SESSION_AGGREGATE_TYPE,
+  commandId: input.command.parameters.commandId,
+  eventPayloadJson: JSON.stringify({
+    ...sessionRuntimeProfile(input.next),
+    ...(input.hasWorktree ? { worktree: "active" } : {}),
+  }),
+  eventType: "session.unarchived",
+  method: "session.unarchive",
+  requestDigest: input.command.requestDigest,
+  resultJson: JSON.stringify(projectStoredSession(input.next)),
+  targetId: input.next.id,
+  targetType: SESSION_AGGREGATE_TYPE,
+});
+
+const commitUnarchive = (
+  database: DatabaseSync,
+  input: UnarchiveSessionInput,
+  recordedAt: string,
+): PersistedCommandResult => {
+  const current = requireUnarchivable(database, input.parameters);
+  const hasWorktree = readSessionWorktree(database, current.id) !== undefined;
+  const { archivedAt: _archivedAt, ...next } = withWorktreeState(
+    nextSession(current, { recordedAt, state: current.state }),
+    "active",
+  );
+  updateSessionState(database, next, recordedAt);
+  markSessionUnarchived(database, current.id);
+  if (hasWorktree) markWorktreeActive(database, current.id, recordedAt);
+  return commitCommandInCurrentTransaction(
+    database,
+    unarchiveCommand({ command: input, hasWorktree, next }),
+    recordedAt,
+  );
+};
+
+/**
+ * Restores an archived Session at the revision the caller read, with a
+ * receipt and a `session.unarchived` event: it comes back stopped, and a
+ * coding Session's worktree becomes active again while the Node has not
+ * pruned it. A retry under the same command ID replays it.
+ */
+export const unarchiveSession = (
+  database: DatabaseSync,
+  input: UnarchiveSessionInput,
+  recordedAt: string,
+): SessionUnarchiveResult =>
+  unarchiveResultFromCommand(
+    input.parameters.commandId,
+    inTransaction(
+      database,
+      () =>
+        findPersistedCommand(database, {
+          actorId: input.actorId,
+          commandId: input.parameters.commandId,
+          method: "session.unarchive",
+          requestDigest: input.requestDigest,
+        }) ?? commitUnarchive(database, input, recordedAt),
+    ),
+  );
