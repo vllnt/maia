@@ -52,6 +52,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "mailbox",
       "project",
+      "pulls",
       "runtime",
       "secrets",
     ]);
@@ -60,7 +61,13 @@ describe("the tools the Node shows each kind of Session", () => {
   it("offers no Project tools to a Session that belongs to no Project", () => {
     const facts = { ...worker, project: false };
     expect(shown(facts)).toEqual(CORE);
-    expect(offered(facts)).toEqual(["board", "mailbox", "runtime", "secrets"]);
+    expect(offered(facts)).toEqual([
+      "board",
+      "mailbox",
+      "pulls",
+      "runtime",
+      "secrets",
+    ]);
     expect(showSessionTools(facts, ["project"]).unavailable).toEqual([
       "project",
     ]);
@@ -73,6 +80,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(manager)).toEqual([
       "board",
       "mailbox",
+      "pulls",
       "runtime",
       "secrets",
     ]);
@@ -113,6 +121,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "children",
       "goals",
       "mailbox",
+      "pulls",
       "queue",
       "runtime",
       "secrets",
@@ -126,6 +135,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "mailbox",
       "project",
+      "pulls",
       "runtime",
       "secrets",
     ]);
@@ -148,6 +158,7 @@ describe("loading a group", () => {
     expect(loaded.offered.map(({ group }) => group)).toEqual([
       "mailbox",
       "project",
+      "pulls",
       "runtime",
     ]);
     expect(loaded.tools).toHaveLength(CORE.length + 12 + 1);
@@ -170,6 +181,11 @@ describe("loading a group", () => {
     expect(groups.find(({ group }) => group === "project")?.tools).toEqual(
       PROJECT,
     );
+    expect(groups.find(({ group }) => group === "pulls")?.tools).toEqual([
+      "pr_link",
+      "pr_status",
+      "pr_unlink",
+    ]);
   });
 
   it("answers within the result schema for every role and standing", () => {
