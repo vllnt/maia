@@ -39,7 +39,7 @@ import type {
   LocalNodeEffectClient,
   SessionCreationEffectClient,
 } from "@maiaos/sdk/node/effect";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import { makeRelocateClient } from "../execution/index.js";
@@ -391,18 +391,18 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     });
   };
 
-  /** Runs an SDK Effect operation that draws IDs from the command's Crypto service. */
+  /** Runs an SDK Effect operation that draws IDs from the command's SecureRandom service. */
   const withSdk = <TValue>(
     operation: (
       sdk: typeof NodeEffect,
       client: LocalNodeEffectClient,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   ): CliNodeEffect<TValue> =>
-    Effect.flatMap(Crypto.Crypto, (crypto) =>
+    Effect.flatMap(SecureRandom.SecureRandom, (crypto) =>
       node.runNodeClientOperation((client) =>
         Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
           Effect.flatMap((sdk) => operation(sdk, client)),
-          Effect.provideService(Crypto.Crypto, crypto),
+          Effect.provideService(SecureRandom.SecureRandom, crypto),
         ),
       ),
     );

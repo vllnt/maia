@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
-import { Effect } from "effect";
+import { Effect, FileSystem } from "effect";
 
 import {
   FIXTURE_PATTERNS,
@@ -12,6 +12,7 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { ECHO_EXECUTOR_ID } from "../../../testing/echo-executor.js";
 
 import { runScenario } from "./drive.js";
+import { launchesPath, withLaunches } from "./launches.js";
 import { type Scenario, SCENARIOS } from "./scenarios.js";
 import type { TraceEvent } from "./trace.js";
 import {
@@ -65,6 +66,41 @@ export const fixturePath = (
   executorId: string,
   scenario: string,
 ): string => join(directory, executorId, `${scenario}.jsonl`);
+
+/** The command that records an executor's fixtures anew. */
+const RECORD = "node services/node/scripts/record-harness-fixtures.mjs";
+
+/**
+ * The committed fixture of one pair as a replay compares it: each launch it
+ * names written out whole from the executor's launches file.
+ */
+export const readFixture = (
+  directory: string,
+  executorId: string,
+  scenario: string,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const read = (path: string) =>
+      fileSystem
+        .readFileString(path)
+        .pipe(
+          Effect.mapError(() =>
+            makeNodeRuntimeError(
+              "configuration_invalid",
+              `No fixture for ${executorId} ${scenario}: record it with ${RECORD} ${executorId}`,
+            ),
+          ),
+        );
+    const text = yield* read(fixturePath(directory, executorId, scenario));
+    const launches = launchesPath(directory, executorId);
+    const shared = (yield* fileSystem
+      .exists(launches)
+      .pipe(Effect.orElseSucceed(() => false)))
+      ? yield* read(launches)
+      : "";
+    return yield* withLaunches(`${executorId} ${scenario}`, text, shared);
+  });
 
 /** The recording host's own home directory, hostname and user name, which a fixture must not hold. */
 export type RecordingHost = {
@@ -123,6 +159,24 @@ const fixtureText = (
     wire,
   ).join("\n")}\n`;
 
+/** The fixture text of a vendor replay; see `replayVendorScenario`. */
+const replayVendor = (input: {
+  readonly committed: string;
+  readonly executorId: string;
+  readonly relaunch: boolean;
+  readonly scenario: Scenario;
+}) =>
+  replayVendorScenario({
+    executorId: input.executorId,
+    fixture: input.committed,
+    redact: (text) => redactLine(text),
+    relaunch: input.relaunch,
+    scenario: input.scenario,
+  }).pipe(
+    Effect.scoped,
+    Effect.map(({ events, wire }) => fixtureText(events, wire)),
+  );
+
 /**
  * The fixture text a scenario produces on an executor now; a replay compares
  * it with the committed text. A vendor executor takes its wire from
@@ -134,18 +188,20 @@ export const replayScenario = (
   committed: string,
 ) =>
   VENDOR_EXECUTORS.includes(executorId)
-    ? replayVendorScenario({
-        executorId,
-        fixture: committed,
-        redact: (text) => redactLine(text),
-        scenario,
-      }).pipe(
-        Effect.scoped,
-        Effect.map(({ events, wire }) => fixtureText(events, wire)),
-      )
+    ? replayVendor({ committed, executorId, relaunch: false, scenario })
     : Effect.scoped(runScenario(executorId, scenario)).pipe(
         Effect.map((events) => fixtureText(events, [])),
       );
+
+/**
+ * The fixture text of a vendor executor's replay that takes each launch its
+ * adapter makes now in place of the committed one.
+ */
+export const relaunchScenario = (
+  executorId: string,
+  scenario: Scenario,
+  committed: string,
+) => replayVendor({ committed, executorId, relaunch: true, scenario });
 
 /** How much of a line a failed recording shows. */
 const SHOWN = 400;
@@ -154,7 +210,11 @@ const SHOWN = 400;
  * The failure of a recording whose replay leaves it, with the first line at
  * which the two fixture texts differ, both already redacted.
  */
-const unreplayed = (label: string, recorded: string, replayed: string) => {
+export const unreplayed = (
+  label: string,
+  recorded: string,
+  replayed: string,
+) => {
   const [left, right] = [recorded.split("\n"), replayed.split("\n")];
   const at = left.findIndex((line, index) => line !== right[index]);
   const line = at === -1 ? left.length : at;

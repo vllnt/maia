@@ -205,6 +205,15 @@ export type SwitchTarget =
   { readonly executor: string } | { readonly model: string };
 
 /**
+ * What a started Claude Code or Codex Session takes in place from its next
+ * turn (`session.settings.set`): a model, an effort level, or both.
+ */
+export type SettingsChange = {
+  readonly effort?: string;
+  readonly model?: string;
+};
+
+/**
  * What a Session runs on, as its picker shows it. `executor` and `effort` hold
  * protocol values (an executor id, an effort level); the picker writes the
  * friendly labels.

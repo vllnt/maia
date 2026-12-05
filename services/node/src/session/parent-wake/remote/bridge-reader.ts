@@ -6,7 +6,6 @@ import {
   openNodeBridge,
 } from "@maiaos/sdk/node/effect";
 import {
-  Crypto,
   Duration,
   Effect,
   type Layer,
@@ -14,6 +13,7 @@ import {
   type Scope,
   Stream,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { RemoteCommand } from "../../../remote/command/index.js";
 import type { RemotePlatform } from "../../../remote/index.js";
@@ -73,8 +73,8 @@ const openBridge =
     });
 
 const messageId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return `request_${yield* Effect.orDie(crypto.randomUUIDv4)}`;
+  const crypto = yield* SecureRandom.SecureRandom;
+  return `request_${yield* Effect.orDie(crypto.uuidV4())}`;
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 const makeBridges = (input: BridgeReaderInput) =>

@@ -164,7 +164,7 @@ const ownTranscript = (fileSystem: FileSystem.FileSystem, path: string) =>
   Effect.gen(function* () {
     if ((yield* fileSystem.realPath(path)) !== path) return [];
     const info = yield* fileSystem.stat(path);
-    const single = Option.getOrElse(info.nlink, () => 0) === 1;
+    const single = Option.exists(info.nlink, (links) => links === 1n);
     return info.type === "File" && single && Number(info.size) > 0
       ? [path]
       : [];

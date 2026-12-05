@@ -7,7 +7,7 @@ import test from "node:test";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { ADOPTION_REFUSED_ERROR_CODE } from "@maiaos/sdk";
 import { Effect } from "effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   type ConfirmAdopt,
@@ -40,8 +40,9 @@ const entry = (index: number, extra: object = {}) => ({
 const manifestOf = (entries: readonly object[]) =>
   Effect.runSync(parseManifest(JSON.stringify({ entries })));
 
-const run = <T>(program: Effect.Effect<T, unknown, Crypto.Crypto>) =>
-  Effect.runPromise(program.pipe(Effect.provide(NodeCrypto.layer)));
+const run = <T>(
+  program: Effect.Effect<T, unknown, SecureRandom.SecureRandom>,
+) => Effect.runPromise(program.pipe(Effect.provide(NodeCrypto.layer)));
 
 const previewing =
   (answers: Record<string, unknown>, seen: string[] = []): PreviewAdopt =>

@@ -15,7 +15,7 @@ import type {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -51,22 +51,22 @@ export type CliNodeConnection = Pick<
 /** Opens the Node a command addresses; the SDK's Effect discovery by default. */
 export type CliNodeConnector = (
   options: NodeApiEffectDiscoveryOptions,
-) => Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>;
+) => Effect.Effect<CliNodeConnection, unknown, SecureRandom.SecureRandom>;
 
-/** A CLI identifier from the Crypto service: `<prefix>_` and 32 hexadecimal digits. */
+/** A CLI identifier from the SecureRandom service: `<prefix>_` and 32 hexadecimal digits. */
 export const newCliIdentifier = (
   prefix: "command" | "request",
-): Effect.Effect<string, never, Crypto.Crypto> =>
+): Effect.Effect<string, never, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const uuid = yield* Effect.orDie(crypto.randomUUIDv4);
+    const crypto = yield* SecureRandom.SecureRandom;
+    const uuid = yield* Effect.orDie(crypto.uuidV4());
     return `${prefix}_${uuid.replaceAll("-", "")}`;
   });
 
 /** The caller's command ID, or a fresh one that a retry must reuse. */
 export const commandIdentifier = (
   commandId: string | undefined,
-): Effect.Effect<string, never, Crypto.Crypto> =>
+): Effect.Effect<string, never, SecureRandom.SecureRandom> =>
   commandId === undefined
     ? newCliIdentifier("command")
     : Effect.succeed(commandId);
@@ -77,7 +77,7 @@ export const commandIdentifier = (
  */
 export const fillCommandIdentifier = (
   input: unknown,
-): Effect.Effect<unknown, never, Crypto.Crypto> =>
+): Effect.Effect<unknown, never, SecureRandom.SecureRandom> =>
   typeof input === "object" &&
   input !== null &&
   "commandId" in input &&
@@ -461,7 +461,7 @@ export type ParameterSchema<TParameters> = {
 export type CliNodeEffect<TValue> = Effect.Effect<
   CliNodeResult<TValue>,
   never,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 >;
 
 /**
@@ -528,7 +528,7 @@ export type CliNodeOperations = {
   readonly readStatus: Effect.Effect<
     LocalNodeStatusResult,
     unknown,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   >;
   /** The connector reaches a remote Node, whose bridge carries a Session's stream. */
   readonly remote: boolean;
@@ -536,12 +536,12 @@ export type CliNodeOperations = {
   readonly runConnectionOperation: <TValue>(
     operation: (
       connection: CliNodeConnection,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   ) => CliNodeEffect<TValue>;
   readonly runDiscoveryOperation: <TValue>(
     operation: (
       options: NodeApiEffectDiscoveryOptions,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
     recovery?: CliMutationRecovery,
   ) => CliNodeEffect<TValue>;
   readonly runNodeClientOperation: <TValue>(
@@ -604,7 +604,7 @@ const failedOperation = <TValue>(
 
 /** Any failure or defect becomes the result's error; interruption stays interruption. */
 const completeOperation = <TValue>(
-  program: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  program: Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   recovery?: CliMutationRecovery,
 ): CliNodeEffect<TValue> =>
   program.pipe(
@@ -692,7 +692,11 @@ export const retryBriefSaturation = <TValue, TError, TServices>(
 /** Runs an SDK operation on the connected client under a fresh request ID. */
 const nodeClientOperation =
   (
-    connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>,
+    connect: Effect.Effect<
+      CliNodeConnection,
+      unknown,
+      SecureRandom.SecureRandom
+    >,
   ): CliNodeOperations["runNodeClientOperation"] =>
   (operation, recovery) =>
     completeOperation(
@@ -727,12 +731,12 @@ const validatedNodeOperation =
 
 /** The Session's own program when its credential file or launch environment has a credential, else the operator's. */
 const asSessionOr = <TValue>(
-  operator: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  operator: Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   session: (
     launch: SessionNodeApiEffectOptions,
-  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   options: Pick<CliNodeOperationsOptions, "requireSession" | "sessionFile">,
-): Effect.Effect<TValue, unknown, Crypto.Crypto> => {
+): Effect.Effect<TValue, unknown, SecureRandom.SecureRandom> => {
   const required = options.requireSession === true;
   return Effect.flatMap(
     sessionLaunchOf(options.sessionFile),
@@ -765,8 +769,8 @@ const discoveryOperation = <TValue>(
   discoveryOptions: Effect.Effect<NodeApiEffectDiscoveryOptions, unknown>,
   operation: (
     discovered: NodeApiEffectDiscoveryOptions,
-  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
-): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
+  ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
+): Effect.Effect<TValue, unknown, SecureRandom.SecureRandom> =>
   options.remote === true
     ? Effect.fail(remoteDiscoveryDenied())
     : asSessionOr(
@@ -800,12 +804,15 @@ export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
-    asSessionOr(
-      Effect.flatMap(discoveryOptions, connectorOf(options)),
-      boundSession(options),
-      options,
-    );
+  const connect: Effect.Effect<
+    CliNodeConnection,
+    unknown,
+    SecureRandom.SecureRandom
+  > = asSessionOr(
+    Effect.flatMap(discoveryOptions, connectorOf(options)),
+    boundSession(options),
+    options,
+  );
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
     asCoordinator: () => makeCliNodeOperations(coordinatorOptions(options)),
@@ -836,7 +843,7 @@ export const discoveryOptionsFor = (
 /** Loads a command module on first use and runs one of its Node operations. */
 export const runLazyNodeDependency = <TModule, TClient>(
   input: LazyNodeDependencyInput<TModule, TClient>,
-): Effect.Effect<unknown, unknown, Crypto.Crypto> =>
+): Effect.Effect<unknown, unknown, SecureRandom.SecureRandom> =>
   Effect.promise(input.loadClient).pipe(
     Effect.flatMap((clientModule) => {
       const { connector, profile, remote } = input.binding;
@@ -850,7 +857,7 @@ export const runLazyNodeDependency = <TModule, TClient>(
       );
       const operation = client[input.name] as (
         ...arguments_: readonly unknown[]
-      ) => Effect.Effect<unknown, unknown, Crypto.Crypto>;
+      ) => Effect.Effect<unknown, unknown, SecureRandom.SecureRandom>;
       return operation(...input.arguments_);
     }),
   );

@@ -324,6 +324,13 @@ export {
   watchFleetEvents,
 } from "./fleet-events/index.js";
 export {
+  askEveryNode,
+  FLEET_ASK_CONCURRENCY,
+  type ListedNode,
+  mergeNodePages,
+  type NodeAnswer,
+} from "./fleet-read/index.js";
+export {
   type ConnectionGithubCreateParameters,
   connectionGithubCreateParametersSchema,
   type ConnectionGithubCreateResult,
@@ -731,6 +738,7 @@ export {
 } from "./reach/index.js";
 export {
   makeRemoteNodeClient,
+  REMOTE_NODE_NAME_PATTERN,
   type RemoteNodeClient,
   type RemoteNodeExecutor,
   type RemoteNodeInstallConfirmParameters,
@@ -1620,6 +1628,7 @@ export {
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionSchema,
+  sessionSettingsChangeInPlace,
   sessionSetupConfirmParametersSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,

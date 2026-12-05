@@ -74,6 +74,10 @@ export {
   sessionRenameResultSchema,
   type SessionResult,
   sessionSchema,
+  type SessionSettingsSetParameters,
+  sessionSettingsSetParametersSchema,
+  type SessionSettingsSetResult,
+  sessionSettingsSetResultSchema,
   type SessionSetupConfirmParameters,
   sessionSetupConfirmParametersSchema,
   type SessionSetupConfirmResult,
@@ -176,6 +180,7 @@ export {
   SESSION_EFFORT_LEVELS,
   SESSION_MODEL_PASSING,
   SESSION_PERMISSION_MODES,
+  SESSION_SETTINGS_IN_PLACE,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_CAPS_TARGET,
@@ -185,6 +190,7 @@ export {
   type SessionGrant,
   sessionGrantWithin,
   sessionPermissionModes,
+  sessionSettingsChangeInPlace,
 } from "./policy.js";
 export {
   DEFAULT_SESSION_SEARCH_PAGE_SIZE,

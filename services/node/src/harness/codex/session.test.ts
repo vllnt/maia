@@ -148,13 +148,24 @@ const launchArguments = async (
   ).argv;
 };
 
-/** The `turn/start` parameters of one prompt on a Session with this effort. */
-const turnStartParameters = (effort?: "ultra") =>
+/**
+ * The `turn/start` parameters of one prompt on a Session with this effort,
+ * with the settings the Session held when the turn dispatched.
+ */
+const turnStartParameters = (
+  effort?: "ultra",
+  settings?: { readonly effort?: "low"; readonly model?: string },
+) =>
   withConversation(
     "happy",
     (conversation) =>
       conversation
-        .prompt({ message: "hi", requestId: "codex.turn.1", turnId: "turn_1" })
+        .prompt({
+          message: "hi",
+          requestId: "codex.turn.1",
+          ...(settings === undefined ? {} : { settings }),
+          turnId: "turn_1",
+        })
         .pipe(Effect.flatMap((run) => run.settled)),
     effort === undefined ? {} : { effort },
   )
@@ -235,13 +246,14 @@ describe("Codex app-server Session conversation", () => {
       "initialize",
       "initialized",
       "account/read",
-      "mcpServerStatus/list",
+      "config/read",
       "initialize",
       "initialized",
       "account/read",
       "thread/start",
       "turn/start",
     ]);
+    expect(methods[3]?.params).toEqual({ cwd: directory });
     expect(methods[7]?.params).toEqual({ cwd: directory });
     expect(launch.argv).toContain('approval_policy="never"');
   });
@@ -251,6 +263,18 @@ describe("Codex app-server Session conversation", () => {
     expect(withEffort?.params).toMatchObject({ effort: "ultra" });
     const without = await turnStartParameters();
     expect(without?.params).not.toHaveProperty("effort");
+    expect(without?.params).not.toHaveProperty("model");
+  });
+
+  it("starts a turn with the model and effort the Session holds now, which Codex keeps for the turns after", async () => {
+    const changed = await turnStartParameters("ultra", {
+      effort: "low",
+      model: "gpt-next",
+    });
+    expect(changed?.params).toMatchObject({ effort: "low", model: "gpt-next" });
+    const effortOnly = await turnStartParameters("ultra", { effort: "low" });
+    expect(effortOnly?.params).toMatchObject({ effort: "low" });
+    expect(effortOnly?.params).not.toHaveProperty("model");
   });
 
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
@@ -268,6 +292,25 @@ describe("Codex app-server Session conversation", () => {
       ]),
     );
     expect(launch.argv[launch.argv.indexOf("hooks") - 1]).toBe("--disable");
+  });
+
+  it("opens a Session on an account whose MCP server has a tool catalog larger than any exchange's bound, and disables it", async () => {
+    const { harness, value } = await withConversation(
+      "mcp-large",
+      (conversation) => Effect.succeed(conversation.binding),
+    );
+    expect(value).toEqual({
+      runtimeSessionId: "thread_01",
+      runtimeThreadId: "thread_01",
+    });
+    const launch = JSON.parse(
+      await readFile(`${harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toContain("mcp_servers.big.enabled=false");
+    const requests = await received(harness.log);
+    expect(requests.map(({ method }) => method)).not.toContain(
+      "mcpServerStatus/list",
+    );
   });
 
   it("runs a reading worker on maia-read and a coding worker on maia-write", async () => {

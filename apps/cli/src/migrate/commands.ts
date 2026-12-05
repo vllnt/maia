@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import { cell, reportError, writeSuccess } from "../command-line/emit/index.js";
@@ -15,7 +15,11 @@ import { MAX_MIGRATION_BYTES, parseMigrationFile } from "./format.js";
 import type { PlanContext, PlanItem } from "./item.js";
 import { type MigrationPlan, PLAN_CLASSES, planMigration } from "./plan.js";
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** What `maia migrate plan` reports. */
 export type CliMigrationPlan = {

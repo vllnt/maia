@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -9,7 +10,7 @@ import {
   type SessionCreationOutcome,
   type SessionCreationPlan,
 } from "@maiaos/sdk";
-import { Crypto, Data, Effect } from "effect";
+import { Data, Effect } from "effect";
 
 import {
   decodeJsonText,
@@ -300,9 +301,6 @@ const archiveCommandId = (commandId: string) => `${commandId}.archive`;
 const finishing = (route: Route, sessionId: string) =>
   archivedBefore(archiveCommandId(route.commandId), route, sessionId);
 
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 /**
  * The person's command ID, else one that every run of this same move
  * derives: a run the process dies in prints nothing, so a plain retry has to
@@ -318,11 +316,8 @@ const moveCommandId = ({ request, sourceNode }: Intent) => {
     scope,
     noStart,
   ]);
-  return Effect.flatMap(Crypto.Crypto, (crypto) =>
-    Effect.map(
-      Effect.orDie(crypto.digest("SHA-256", utf8.encode(identity))),
-      (digest) => `move-${hex(digest).slice(0, 32)}`,
-    ),
+  return Effect.succeed(
+    `move-${createHash("sha256").update(identity).digest("hex").slice(0, 32)}`,
   );
 };
 

@@ -86,8 +86,14 @@ export const secretRequestParametersEffectSchema = Schema.Struct({
   commandId: id,
   name: secretNameEffectSchema,
 });
+/**
+ * `commandId` names the confirmation that follows: when that command already
+ * set the name for this actor, the preview names the stored binding and its
+ * confirmation replays the first receipt.
+ */
 export const secretSetPreviewParametersEffectSchema = Schema.Struct({
   ...binding,
+  commandId: Schema.optional(id),
   name: secretNameEffectSchema,
 });
 /**
@@ -314,13 +320,15 @@ export const secretSetEffectSchema = Schema.Struct({
 /**
  * How a request the Node sent with a secret ended: the origin answered, or
  * answered with a redirect the Node refused, or did not answer in time, or
- * the connection or the body read failed.
+ * the connection or the body read failed, or the Node stopped before it
+ * learned the end (`unknown`).
  */
 const SECRET_USE_OUTCOMES = [
   "redirect_refused",
   "responded",
   "timeout",
   "transport_failed",
+  "unknown",
 ] as const;
 
 /**

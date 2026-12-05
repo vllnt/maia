@@ -2,7 +2,7 @@ import {
   connectionGrantSetConfirmParametersSchema,
   connectionPoolSetConfirmParametersSchema,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -93,7 +93,7 @@ type SetSpec<TPreviewInput, TConfirmInput> = {
   readonly preview: Step<TPreviewInput, ConnectionAccessResult>;
   readonly read: (
     parsed: ParsedOptions,
-  ) => Effect.Effect<TPreviewInput, never, Crypto.Crypto>;
+  ) => Effect.Effect<TPreviewInput, never, SecureRandom.SecureRandom>;
 };
 
 /** The Node previews a change, then a person confirms, or `--confirm-stdin` confirms a piped preview. */

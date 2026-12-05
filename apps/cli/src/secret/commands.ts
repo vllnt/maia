@@ -3,7 +3,7 @@ import {
   secretSetConfirmParametersSchema,
   type SecretSetPreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -39,7 +39,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: SecretCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** A value in bytes a stdin read allows: the schema's own limit is lower, and it names the field. */
 const VALUE_READ = {
@@ -190,6 +194,13 @@ const confirmTyped =
       return yield* confirm(yield* confirmation(previewed, commandId, value));
     });
 
+/** The preview names the command, so a retry of a set it confirmed replays instead of refusing the name. */
+const previewParameters = (input: ReturnType<typeof readSecretSet>) => ({
+  ...input.binding,
+  ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+  name: input.name,
+});
+
 /**
  * `maia secret set <name>`: the Node previews the name, then a person types
  * the value at a terminal, or `--yes --value-stdin` previews and confirms with
@@ -217,7 +228,7 @@ export const runSecretSet = (
       confirm: confirmTyped(context, input, confirm),
       context,
       mode,
-      preview: () => preview({ ...input.binding, name: input.name }),
+      preview: () => preview(previewParameters(input)),
       prompt: PROMPT,
       writeConfirm: writeResult,
       writePreview: writeResult,

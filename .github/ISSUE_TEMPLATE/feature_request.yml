@@ -42,4 +42,4 @@ body:
     id: roadmap
     attributes:
       label: Roadmap row
-      description: The ROADMAP.md row that covers it, if one does.
+      description: The roadmap row that covers it, if one does.

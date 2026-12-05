@@ -112,6 +112,54 @@ describe("pickerOfferOf", () => {
     ]);
   });
 
+  it("gives each detected executor its status: green ready, yellow update, red missing or signed out", () => {
+    const update = {
+      policy: "notify" as const,
+      proposal: {
+        command: "maia connection update codex-cli",
+        kind: "update-available" as const,
+      },
+    };
+    const statuses = (sources: PickerSources) =>
+      pickerOfferOf(sources).executors.map(({ status }) =>
+        status === undefined ? undefined : [status.label, status.tone],
+      );
+    expect(statuses(sourcesOf())).toEqual([
+      ["Ready", "ok"],
+      ["Ready", "ok"],
+    ]);
+    expect(
+      statuses(
+        sourcesOf({
+          detected: detection(
+            detected(EXECUTOR_IDS.claudeCode, { auth: "none" }),
+            detected(EXECUTOR_IDS.codex, { upkeep: update }),
+          ),
+        }),
+      ),
+    ).toEqual([
+      ["Signed out", "broken"],
+      ["Update available", "needs-you"],
+    ]);
+    expect(
+      statuses(
+        sourcesOf({
+          detected: detection(
+            detected(EXECUTOR_IDS.claudeCode, {
+              binary: { found: false },
+              executableApproved: false,
+            }),
+            detected(EXECUTOR_IDS.codex),
+          ),
+        }),
+      )[0],
+    ).toEqual(["Not installed", "broken"]);
+    expect(statuses(sourcesOf({ detected: undefined }))).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("says why an executor cannot start: signed out, not approved, no account, disabled, usage limit", () => {
     expect(
       reasons(

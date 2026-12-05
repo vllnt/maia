@@ -1,10 +1,11 @@
-import type {
-  AgentRecord,
-  ConnectionUsageShowResult,
-  InboxItem,
-  Routine,
-  RoutineFire,
-  SessionHistoryMessage,
+import {
+  type AgentRecord,
+  type ConnectionUsageShowResult,
+  type InboxItem,
+  type Routine,
+  type RoutineFire,
+  type SessionHistoryMessage,
+  sessionSettingsChangeInPlace,
 } from "@maiaos/sdk";
 
 import type { Fault } from "../connection";
@@ -131,7 +132,14 @@ const projectsIn = (live: LiveSnapshot, workspaceId: string) => {
 };
 
 /** What a Session runs on, with the containment and permission mode the Node fixed at its creation. */
+/** A Claude Code or Codex Session takes a new model and effort from its next turn (`session.settings.set`). */
+const changeableOf = ({ executor }: SessionEntry["session"]) =>
+  executor !== undefined && sessionSettingsChangeInPlace(executor.kind)
+    ? { changeable: { effort: true, model: true } }
+    : {};
+
 const pickerOf = ({ session }: SessionEntry): Picker => ({
+  ...changeableOf(session),
   ...(session.containment === undefined
     ? {}
     : { containment: session.containment }),

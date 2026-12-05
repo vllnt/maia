@@ -25,9 +25,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * The browser scope (BROWSER-1) takes it to 2,222,985 B. The two secret use
  * operations (a one-use reference and the request that spends it) add their
  * schemas and registry descriptors: 2,237,233 B.
+ * `session.settings.set` (EFFORT-SWITCH) takes it to 2,245,412 B: its result
+ * expands the Session as every Session result does, and its event joins the
+ * Session event union.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_237_233 + 8 * 1024;
+const maximumGraphBytes = 2_245_412 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

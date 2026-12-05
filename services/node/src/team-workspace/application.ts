@@ -14,7 +14,6 @@ import {
   teamWorkspaceBootstrapPreviewResultSchema,
 } from "@maiaos/protocol";
 import {
-  Crypto,
   DateTime,
   Effect,
   FiberHandle,
@@ -23,6 +22,7 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -412,16 +412,16 @@ export const makeTeamWorkspaceBootstrap = Effect.fn(
 ): Effect.fn.Return<
   TeamWorkspaceBootstrapService,
   NodeRuntimeError,
-  Crypto.Crypto | Scope.Scope
+  Scope.Scope | SecureRandom.SecureRandom
 > {
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const session = yield* openSession(input);
   const exclusive = refuseConcurrent(yield* Semaphore.make(1));
   return {
     apply: (parameters) => exclusive(apply(session, parameters)),
     preview: (parameters) =>
       exclusive(preview(session, parameters)).pipe(
-        Effect.provideService(Crypto.Crypto, crypto),
+        Effect.provideService(SecureRandom.SecureRandom, crypto),
       ),
   };
 });

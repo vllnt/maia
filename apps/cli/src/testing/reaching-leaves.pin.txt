@@ -1,0 +1,245 @@
+agents create
+agents detect
+agents list
+agents show
+board post
+board read
+board reply
+board show
+board tasks cancel
+board tasks claim
+board tasks create
+board tasks list
+board tasks needs
+board tasks plan
+board tasks reopen
+board tasks show
+connection capacity set
+connection create
+connection detect
+connection disable
+connection enable
+connection github revoke
+connection github show
+connection grant list
+connection grant set
+connection install
+connection list
+connection login start
+connection models list
+connection pool list
+connection pool set
+connection show
+connection update
+connection update-policy set
+connection usage show
+container index list
+container list
+container show
+context show
+doctor
+events read
+execution catalog show
+execution checkpoint create
+execution checkpoint show
+execution command run
+execution file read
+execution placement create
+execution placement show
+execution relocation apply
+execution relocation plan
+execution relocation reconcile
+execution relocation show
+execution worktree create
+execution worktree import
+execution worktree reconcile
+execution worktree remove apply
+execution worktree remove plan
+execution worktree status
+executors detect
+executors list
+executors show
+goal clear
+goal mark
+goal set
+goal show
+goal transition
+goal update
+hold list
+import scan
+inbox list
+inbox settle
+inbox show
+inbox snooze
+integration apply antigravity
+integration apply claude-code
+integration apply codex
+integration apply grok-cli
+integration apply maia-agent
+integration apply pi
+integration plan antigravity
+integration plan claude-code
+integration plan codex
+integration plan grok-cli
+integration plan maia-agent
+integration plan pi
+integration remove antigravity
+integration remove claude-code
+integration remove codex
+integration remove grok-cli
+integration remove maia-agent
+integration remove pi
+integration status antigravity
+integration status claude-code
+integration status codex
+integration status grok-cli
+integration status maia-agent
+integration status pi
+node monitor
+node pair list
+node reach show
+node update check
+node update pause
+node update policy set
+node update policy show
+node update resume
+node update show
+node update status
+port lease acquire
+port lease list
+port lease release
+port lease renew
+pr link
+pr status
+pr unlink
+pr watch
+presentation catalog show
+principal list
+project context list
+project context record
+project context show
+project discover
+project guard set
+project guard show
+project instructions set
+project instructions show
+project knowledge add
+project knowledge list
+project knowledge rm
+project list
+project register
+project show
+provider pool list
+receipt list
+receipt show
+reference resolve
+routine import
+routine list
+routine move
+routine pause
+routine resume
+routine runs
+routine show
+routine trigger add
+routine trigger disable
+routine trigger list
+run create
+run dispatch settle-terminal
+run dispatch show
+run inbox ack
+run inbox check
+run ledger create
+run ledger list
+run ledger task dispatch
+run ledger task list
+run ledger task settle
+run ledger task show
+run list
+run question cancel
+run show
+run task list
+run task show
+session adopt
+session answer
+session approval list
+session approval show
+session archive
+session attach
+session browser act
+session browser close
+session browser navigate
+session browser open
+session browser screenshot
+session browser snapshot
+session command list
+session command send
+session create
+session defaults show
+session detach
+session diff
+session events list
+session fork
+session git status
+session history read
+session interaction list
+session interaction show
+session list
+session move
+session observe
+session pause
+session pin
+session placement show
+session reconcile
+session rename
+session resume
+session search
+session set
+session setup apply
+session show
+session spawn
+session spawn-caps show
+session start
+session stop
+session switch
+session turn cancel
+session turn check
+session turn interrupt
+session turn queue
+session turn queue cancel
+session turn queue list
+session turn queue promote
+session turn read
+session turn send
+session turn show
+session turn wait
+session unarchive
+session wait
+setup
+terminal close
+terminal controller acquire
+terminal controller release
+terminal controller request create
+terminal controller request show
+terminal create
+terminal events list
+terminal list
+terminal read
+terminal resize
+terminal show
+terminal signal
+webhooks deliveries
+webhooks list
+workspace branches list
+workspace code-host access show
+workspace code-host issues list
+workspace code-host pull-requests list
+workspace code-host show
+workspace context show
+workspace execution clear
+workspace execution set
+workspace execution show
+workspace list
+workspace membership attach
+workspace repository attach
+workspace select
+workspace show

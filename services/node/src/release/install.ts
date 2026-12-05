@@ -262,7 +262,7 @@ const requireUnlinkedHelper = (staging: string) =>
         fileSystem.stat(join(directory, name)).pipe(
           Effect.mapError(failedTo("inspect the process host")),
           Effect.filterOrFail(
-            (info) => Option.getOrUndefined(info.nlink) === 1,
+            (info) => Option.getOrUndefined(info.nlink) === 1n,
             () =>
               refuse(
                 "The installed process host is hard-linked, which the Node refuses at start; the install was discarded.",

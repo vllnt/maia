@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Crypto, Effect, FileSystem, Layer, Option } from "effect";
+import { Effect, FileSystem, Layer, Option } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -53,10 +54,10 @@ const write = Effect.fn("Browser.storeArtifact")(function* (
   png: Uint8Array,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const directory = join(root, sessionId);
   yield* fileSystem.makeDirectory(directory, { mode: 0o700, recursive: true });
-  const artifactId = `artifact_${yield* crypto.randomUUIDv4}`;
+  const artifactId = `artifact_${yield* crypto.uuidV4()}`;
   yield* fileSystem.writeFile(join(directory, `${artifactId}.png`), png, {
     flag: "wx",
     mode: 0o600,

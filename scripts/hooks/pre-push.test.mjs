@@ -822,6 +822,26 @@ void test("notes the description paragraph a change's acceptance trailers need, 
   assert.match(unknown.notes?.[0] ?? "", /^not checked: /u);
 });
 
+void test("names the change set's Loop-Time line when the pushed tree's stamp timed the gate, and nothing without it", async (context) => {
+  const { initial, root } = pushRepository(context);
+  /** @type {import("../quality/gate-stamp.mjs").Stamp} */
+  const stamp = {
+    at: "2026-12-05T18:00:00.000Z",
+    base: initial,
+    environment: "e".repeat(64),
+    node: "v24.0.0@0000000000000000",
+    tree: "f".repeat(40),
+  };
+  const timed = await trailersStep(root, initial, { ...stamp, seconds: "181" });
+  assert.deepEqual(timed.problems, []);
+  assert.match(
+    timed.notes?.at(-1) ?? "",
+    /records this change set's local loop time: Loop-Time: 181 s$/u,
+  );
+  const quick = await trailersStep(root, initial, stamp);
+  assert.deepEqual(quick.notes, []);
+});
+
 void test("adds the trailer note after the gate when the hook is given it", async (context) => {
   const { imitation, root, tip } = signedRepository(context);
   /** @type {Array<string>} */

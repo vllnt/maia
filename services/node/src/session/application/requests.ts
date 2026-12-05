@@ -58,6 +58,7 @@ import {
   sessionLifecycleRequestDigest,
   sessionPinRequestDigest,
   sessionRenameRequestDigest,
+  sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
   sessionUnarchiveRequestDigest,
 } from "../storage/record/index.js";
@@ -111,6 +112,7 @@ type SessionRequest = Extract<
       | "session.rename"
       | "session.resume"
       | "session.search"
+      | "session.settings.set"
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
@@ -584,16 +586,18 @@ const forkSource = (
   source: Session,
   switching: boolean,
 ) => {
-  const { containment, executor, worktree } = source;
+  const { containment, executor, id, worktree } = source;
   if (executor === undefined || executors === undefined)
     return forkRefused("This node forks a Session that has an executor.");
   if (containment !== undefined)
     return forkRefused(
       "A host-authority Session cannot be forked or switched.",
     );
+  // A switch starts a new Session, and the worktree stays with this one; its
+  // model and effort still change in place, from its next turn (MODEL-3).
   if (switching && worktree !== undefined)
     return forkRefused(
-      "A coding Session cannot be switched: fork it to continue its work in a new worktree.",
+      `A coding Session cannot be switched: change its model or effort from its next turn with 'maia session set ${id} --model <id> --effort <level> --expected-revision <revision>', or fork it to continue its work in a new worktree.`,
     );
   return Effect.succeed({ executor, executors });
 };
@@ -1827,6 +1831,37 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
+const setSessionSettingsRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.settings.set" }>,
+) =>
+  services.database.setSessionSettings({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+  });
+
+/** An edit of the Session's own row: its pin, its title, its model and effort. */
+const editSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    {
+      readonly method:
+        "session.pin" | "session.rename" | "session.settings.set";
+    }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "session.pin":
+      return pinSessionRequest(services, request);
+    case "session.rename":
+      return renameSessionRequest(services, request);
+    case "session.settings.set":
+      return setSessionSettingsRequest(services, request);
+  }
+};
+
 export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   function* (
     services: SessionRequestServices,
@@ -1844,9 +1879,9 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       case "session.create":
         return yield* createSessionRequest(services, request);
       case "session.pin":
-        return yield* pinSessionRequest(services, request);
       case "session.rename":
-        return yield* renameSessionRequest(services, request);
+      case "session.settings.set":
+        return yield* editSessionRequest(services, request);
       case "session.unarchive":
         return yield* unarchiveSessionRequest(services, request);
       case "session.resume":

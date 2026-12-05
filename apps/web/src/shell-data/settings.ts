@@ -3,6 +3,7 @@ import {
   WEBHOOK_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
 import type {
+  ConnectionDetectResult,
   ConnectionListResult,
   ConnectionUsageShowResult,
   InvocationContextShowResult,
@@ -32,6 +33,7 @@ import type {
   WebhookEntry,
 } from "../preview-shell/settings";
 
+import { executorRowsOf } from "./onboarding";
 import { glyphOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
@@ -68,6 +70,7 @@ export type SettingsReading = {
   readonly check: Option.Option<NodeUpdateCheckResult>;
   readonly connections: Option.Option<ConnectionListResult["items"]>;
   readonly context: Option.Option<InvocationContextShowResult>;
+  readonly detected: Option.Option<ConnectionDetectResult>;
   readonly node: Option.Option<LocalNodeStatusResult>;
   readonly pairings: Option.Option<PairingShowResult["pairings"]>;
   readonly policy: Option.Option<NodeUpdatePolicyGetResult>;
@@ -99,6 +102,11 @@ export const readSettings = Effect.all(
     ),
     context: optional(
       readNode((client, options) => client.showCurrentContext({}, options)),
+    ),
+    detected: optional(
+      readNode((client, options) =>
+        client.detectConnections({ upkeep: true }, options),
+      ),
     ),
     node: optional(readNode((client, options) => client.status(options))),
     pairings: optional(
@@ -290,11 +298,34 @@ const webhooksOf = (
       url: spec.url,
     }));
 
-/** The lists Settings shows: the provider accounts with their last usage, and the webhooks. */
+/** Each CLI the Node detected, with its status read against the account its Sessions run on. */
+const clisOf = (
+  detected: ConnectionDetectResult,
+  connections: ConnectionListResult["items"],
+  now: number,
+): NonNullable<SettingsData["clis"]> =>
+  executorRowsOf(detected, connections, now).map(
+    ({ executorId, label, readiness, version }) => ({
+      executorId,
+      kind: glyphOf(executorId),
+      name: label,
+      readiness,
+      ...(version === undefined ? {} : { version }),
+    }),
+  );
+
+/** The lists Settings shows: the CLIs, the provider accounts with their last usage, and the webhooks. */
 const listsOf = (
-  { connections, webhooks }: SettingsReading,
+  { connections, detected, webhooks }: SettingsReading,
   usage: readonly ConnectionUsageShowResult[],
+  now: number,
 ) => ({
+  ...part(
+    "clis",
+    Option.zipWith(detected, connections, (found, all) =>
+      clisOf(found, all, now),
+    ),
+  ),
   ...part(
     "connections",
     connections.pipe(
@@ -316,7 +347,7 @@ export const settingsDataOf = (
   const { check, context, node, pairings, policy, reach } = reading;
   return {
     ...base,
-    ...listsOf(reading, usage),
+    ...listsOf(reading, usage, base.now),
     ...part("context", context.pipe(Option.map(contextOf))),
     ...part("node", node.pipe(Option.map(nodeOf))),
     ...part("pairings", pairings),

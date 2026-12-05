@@ -458,11 +458,14 @@ void test("a successful scope job with no base skips the push guard, and an unkn
   });
 });
 
-void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope and growth jobs may read pull requests", () => {
+void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope, growth and metrics jobs may read pull requests", () => {
   const granted = new Map([
-    // It reads the description of the pull request under test.
+    // Both read the description of the pull request under test.
     ["growth", { contents: "read", ["pull-requests"]: "read" }],
-    ["metrics", { actions: "read", contents: "read" }],
+    [
+      "metrics",
+      { actions: "read", contents: "read", ["pull-requests"]: "read" },
+    ],
     // It also reads the pull request a pushed commit came from.
     ["scope", { actions: "read", contents: "read", ["pull-requests"]: "read" }],
   ]);
@@ -1133,6 +1136,8 @@ void test("the static, lint and quality jobs together run exactly pnpm check:qua
 
 /** A push to main can land two changes at once: it alone measures each commit. */
 const growthStepEnvironment = {
+  // A pull request's description can accept growth.
+  ["GITHUB_TOKEN"]: "${{ github.token }}",
   ["GROWTH_BASE"]:
     "${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
   ["GROWTH_EACH_COMMIT"]:
@@ -1534,7 +1539,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
-    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
+    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
 
@@ -1661,15 +1666,16 @@ const linuxHostTestFiles = [
   "src/agents/skills-list.integration.test.ts",
   "src/runtime/process/resource/native-host/lease/attach.integration.test.ts",
   "src/runtime/process/resource/native-host/lease/lease.integration.test.ts",
+  "src/session/worktree/setup.integration.test.ts",
   "src/terminal/live/adoption.integration.test.ts",
   "src/testing/restart-session.integration.test.ts",
 ];
 
-void test("the Linux process host job requires the real host for exactly its five suites, and a change to any of them or to Session, approval or storage code runs it", () => {
+void test("the Linux process host job requires the real host for exactly its six suites, and a change to any of them or to Session, approval or storage code runs it", () => {
   const run = String(
     workflowStep(
       workflowJob("native-host-linux"),
-      "Run the Skills listing, the lease re-attach, the Terminal restart and the upgrade suite through the real process host",
+      "Run the Skills listing, the lease re-attach, the Terminal restart, the Project setup and the upgrade suite through the real process host",
     ).run,
   ).trim();
   // Set, the flag makes a suite that cannot run fail instead of skip; after
@@ -1738,12 +1744,12 @@ void test("the macOS job runs for every event, a pull request from a fork includ
   });
 });
 
-void test("a pull request from a fork skips the two steps that can use sudo; every other event runs them", () => {
-  // One step names sudo, the other runs the script that does.
+void test("a pull request from a fork skips the three steps that can use sudo; every other event runs them", () => {
+  // Two steps name sudo (the bubblewrap install among them), the third runs the script that does.
   const privileged = workflowSteps(workflowJob("native-host-linux")).filter(
     ({ run }) => /\bsudo\b|run-linux-host-checks\.sh/u.test(String(run)),
   );
-  assert.equal(privileged.length, 2);
+  assert.equal(privileged.length, 3);
   privileged.forEach((step) => {
     const name = String(step.name);
     assert.equal(step.if, `\${{ ${sameRepository} }}`, name);
@@ -1995,6 +2001,8 @@ void test("compares with the downloaded snapshot of the baseline", () => {
   assert.equal(download.path, `${metricsDirectory}/baseline`);
   assert.deepEqual(workflowStep(metrics, "Measure and compare").env, {
     ["BASELINE_SHA"]: "${{ steps.baseline.outputs.sha }}",
+    // A pull request's description can accept a metric.
+    ["GITHUB_TOKEN"]: "${{ github.token }}",
   });
 });
 

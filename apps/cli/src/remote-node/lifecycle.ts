@@ -1,5 +1,5 @@
 import type { LocalNodeStatusResult, ProtocolError } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -18,7 +18,7 @@ export type LocalLifecycle = {
   readonly readStatus: () => Effect.Effect<
     LocalNodeStatusResult,
     unknown,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   >;
   readonly startLocalNode: StartLocalNode;
   /** This CLI's version: a start launches no `maia-node` of another. */
@@ -161,7 +161,7 @@ const exitedEarly = (profile: string | undefined, code: number) =>
 const startUntilReady = (
   lifecycle: LocalLifecycle,
   launches = 0,
-): Effect.Effect<Started, LifecycleError, Crypto.Crypto> =>
+): Effect.Effect<Started, LifecycleError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const presence = yield* settled(lifecycle);
     if (presence.tag === "ready")

@@ -290,6 +290,22 @@ export const SESSION_MODEL_PASSING: Readonly<
 export const sessionAcceptsModel = (kind: string): boolean =>
   Object.hasOwn(SESSION_MODEL_PASSING, kind);
 
+/**
+ * The executor kinds whose running Session takes a new model and effort at
+ * its next turn, coding Sessions included: Claude Code through the Agent
+ * SDK's `setModel` and `applyFlagSettings`, Codex through `turn/start`'s
+ * `model` and `effort`. Any other kind changes them by a switch to a new
+ * Session.
+ */
+export const SESSION_SETTINGS_IN_PLACE: readonly string[] = [
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+];
+
+/** Whether `session.settings.set` may change this executor kind's Session. */
+export const sessionSettingsChangeInPlace = (kind: string): boolean =>
+  SESSION_SETTINGS_IN_PLACE.includes(kind);
+
 const levelsOf = (
   table: Readonly<Record<string, readonly string[]>>,
   kind: string,

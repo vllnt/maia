@@ -40,6 +40,7 @@ import {
   migrationOneHundredTwentySevenSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
+import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -107,6 +108,10 @@ export const dropSessionWakeOptInSql =
 /** Removes migration 128's pin time, for fixtures that restore an older shape. */
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
+
+/** Removes migration 136's executor settings, for fixtures that restore an older shape. */
+export const dropSessionExecutorSettingsSql =
+  "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -206,7 +211,8 @@ const writerRelationsSql =
   sessionWakeOnChildSettleColumnSql +
   migrationOneHundredTwentyFourSql +
   migrationOneHundredTwentySevenSql +
-  migrationOneHundredTwentyEightSql;
+  migrationOneHundredTwentyEightSql +
+  migrationOneHundredThirtySixSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -245,7 +251,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
-    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql}
+    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
   `,
   );
 

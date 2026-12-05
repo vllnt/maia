@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
@@ -339,7 +340,7 @@ describe("Claude Code host-authority Session", () => {
         workerCli: ownWorkerCli(process.execPath),
       },
     });
-    expect(Object.keys(launch.env).toSorted()).toEqual(
+    expect(passedVariables(Object.keys(launch.env))).toEqual(
       [
         "GH_TOKEN",
         "HOME",

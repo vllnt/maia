@@ -8,7 +8,6 @@ import {
 import {
   Cause,
   Context,
-  Crypto,
   Data,
   Effect,
   Exit,
@@ -20,6 +19,7 @@ import {
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { Stdio } from "effect/Stdio";
 
 import type { Fleet } from "../fleet/index.js";
@@ -138,7 +138,11 @@ const CREDENTIAL_FAILURES: ReadonlySet<string> = new Set([
  */
 const sessionRole = (
   node: CliNodeOperations,
-): Effect.Effect<SessionRole, SessionRoleUnreadable, Crypto.Crypto> => {
+): Effect.Effect<
+  SessionRole,
+  SessionRoleUnreadable,
+  SecureRandom.SecureRandom
+> => {
   const show = WORKER_CALLS.get("context.show");
   return show === undefined
     ? Effect.succeed("worker")
@@ -164,15 +168,15 @@ const sessionRole = (
 
 type ToolHandler = (
   payload: unknown,
-) => Effect.Effect<ToolAnswer, never, Crypto.Crypto>;
+) => Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom>;
 
 /** A worker's tool list, read with the Session's own credential. */
-type ShownTools = SessionToolList<ToolAnswer, Crypto.Crypto>;
+type ShownTools = SessionToolList<ToolAnswer, SecureRandom.SecureRandom>;
 
 /** The list the Node shows this worker, read once before the server starts. */
 const shownTools = (
   node: CliNodeOperations,
-): Effect.Effect<ShownTools | undefined, never, Crypto.Crypto> => {
+): Effect.Effect<ShownTools | undefined, never, SecureRandom.SecureRandom> => {
   const show = WORKER_CALLS.get("session.tools.show");
   return show === undefined
     ? Effect.die(new Error("No SDK call for session.tools.show."))
@@ -249,7 +253,7 @@ const registerTools = (
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* SecureRandom.SecureRandom;
     const following =
       shown === undefined ? undefined : answerShown(server, shown);
     yield* Effect.forEach(
@@ -262,7 +266,7 @@ const registerTools = (
             annotations: listedWhile(shown, definition.name),
             handle: (payload: unknown) =>
               handler(payload).pipe(
-                Effect.provideService(Crypto.Crypto, crypto),
+                Effect.provideService(SecureRandom.SecureRandom, crypto),
                 Effect.map(toolResult),
               ),
             tool: toolFor(definition),
@@ -287,7 +291,7 @@ export const coordinatorMcpLayer = (
     fleet,
     worker = false,
   }: { readonly fleet?: ToolFleet; readonly worker?: boolean } = {},
-): Layer.Layer<never, McpStartError, Crypto.Crypto | Stdio> =>
+): Layer.Layer<never, McpStartError, SecureRandom.SecureRandom | Stdio> =>
   Layer.unwrap(
     Effect.map(
       worker
@@ -323,7 +327,7 @@ export const serveCoordinatorMcp = (
     readonly stdio?: Layer.Layer<Stdio>;
     readonly worker?: boolean;
   } = {},
-): Effect.Effect<number, never, Crypto.Crypto> =>
+): Effect.Effect<number, never, SecureRandom.SecureRandom> =>
   Layer.launch(coordinatorMcpLayer(node, version, options)).pipe(
     Effect.provide(options.stdio ?? NodeStdio.layer),
     Effect.provideService(Logger.LogToStderr, true),

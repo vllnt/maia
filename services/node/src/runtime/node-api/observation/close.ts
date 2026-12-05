@@ -1,4 +1,4 @@
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import { Effect, Metric } from "effect";
 
 import type { NodeRuntimeError } from "../../errors/index.js";

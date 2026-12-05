@@ -658,12 +658,13 @@ jobs:
         run: |
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
+            # cmp compares the bytes and fails on any error, so a missing tool refuses rather than matching.
             published="$(mktemp -d)"
             missing=""
             for file in "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* "$WEB"/*; do
               name="$(basename "$file")"
               if gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$published" > /dev/null 2>&1; then
-                [ "$(sha256sum < "$file")" = "$(sha256sum < "$published/$name")" ] || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
+                cmp -s "$file" "$published/$name" || { echo "Refusing to replace $name of v$VERSION: the published asset differs from this build." >&2; exit 1; }
               else
                 missing="$missing $file"
               fi

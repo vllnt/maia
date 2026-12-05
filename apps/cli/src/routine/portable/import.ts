@@ -11,7 +11,7 @@ import {
   type RoutineListParameters,
   type RoutineListResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -52,7 +52,7 @@ const LIVE_STATES = ["active", "paused"] as const;
 
 const missing = () => Effect.die(new Error("Missing routine client."));
 
-type CliServices = Crypto.Crypto;
+type CliServices = SecureRandom.SecureRandom;
 
 type CommandEffect = Effect.Effect<number, CliArgumentError, CliServices>;
 

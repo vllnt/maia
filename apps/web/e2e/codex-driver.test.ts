@@ -43,6 +43,12 @@ describe("the Codex stand-in", () => {
     ).toEqual(['{"id":1,"result":{"data":[],"nextCursor":null}}']);
   });
 
+  it("answers the configuration read with no MCP server, as a Session start reads it", () => {
+    expect(
+      exchange([{ id: 1, method: "config/read", params: { cwd: "/work" } }]),
+    ).toEqual(['{"id":1,"result":{"config":{},"origins":{}}}']);
+  });
+
   it("lists its models with one hidden, as Codex's model/list does", () => {
     const [line = ""] = exchange([{ id: 3, method: "model/list", params: {} }]);
     CODEX_DRIVER_MODELS.forEach((model) => {
