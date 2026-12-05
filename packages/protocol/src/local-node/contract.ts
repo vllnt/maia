@@ -548,6 +548,7 @@ import type {
   SessionResult,
   SessionResumeParameters,
   SessionSearchParameters,
+  SessionSettingsSetParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -1260,6 +1261,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.search", SessionSearchParameters>
+  | LocalNodeRequest<"session.settings.set", SessionSettingsSetParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>

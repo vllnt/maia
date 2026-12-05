@@ -23,9 +23,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * the Session as every Session result does. The goal's versions and history
  * and the first goal of `session.create` bring it to 2,194,474 B.
  * The browser scope (BROWSER-1) takes it to 2,222,985 B.
+ * `session.settings.set` (EFFORT-SWITCH) takes it to 2,237,759 B: its result
+ * expands the Session as every Session result does, and its event joins the
+ * Session event union.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_222_985 + 8 * 1024;
+const maximumGraphBytes = 2_237_759 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

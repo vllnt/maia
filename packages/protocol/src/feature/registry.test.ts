@@ -120,7 +120,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 368);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 369);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -333,7 +333,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 153);
+  assert.equal(desktopOperations.length, 154);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -703,6 +703,7 @@ test("names the Session each coordinator tool that changes one targets", () => {
       "session.command.send sessionId",
       "session.rename sessionId",
       "session.resume sessionId",
+      "session.settings.set sessionId",
       "session.start sessionId",
       "session.stop sessionId",
       "turn.cancel turnId",
@@ -939,6 +940,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.rename",
       "session.resume",
       "session.search",
+      "session.settings.set",
       "session.show",
       "session.spawn-caps.show",
       "session.spawn.confirm",

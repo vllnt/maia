@@ -31,6 +31,8 @@ import {
   sessionPinResultEffectSchema,
   sessionRenameParametersEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionSettingsSetParametersEffectSchema,
+  sessionSettingsSetResultEffectSchema,
   sessionSetupConfirmParametersEffectSchema,
   sessionSetupConfirmResultEffectSchema,
   sessionSetupPreviewParametersEffectSchema,
@@ -256,6 +258,7 @@ export type SessionResult =
   | SessionRenameResult
   | SessionResumeResult
   | SessionSearchResult
+  | SessionSettingsSetResult
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
@@ -470,6 +473,22 @@ export const sessionRenameResultSchema = makeEffectRuntimeSchema(
 
 export type SessionRenameResult = InferRuntimeSchema<
   typeof sessionRenameResultSchema
+>;
+
+export const sessionSettingsSetParametersSchema = makeEffectRuntimeSchema(
+  sessionSettingsSetParametersEffectSchema,
+);
+
+export type SessionSettingsSetParameters = InferRuntimeSchema<
+  typeof sessionSettingsSetParametersSchema
+>;
+
+export const sessionSettingsSetResultSchema = makeEffectRuntimeSchema(
+  sessionSettingsSetResultEffectSchema,
+);
+
+export type SessionSettingsSetResult = InferRuntimeSchema<
+  typeof sessionSettingsSetResultSchema
 >;
 
 export const sessionSpawnCapsRecordSchema = makeEffectRuntimeSchema(

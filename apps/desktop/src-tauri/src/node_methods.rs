@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 161] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -152,6 +152,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
     ("session.search", DesktopRisk::Read),
+    ("session.settings.set", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
@@ -433,6 +434,7 @@ mod tests {
             "session.pin",
             "session.unarchive",
             "session.rename",
+            "session.settings.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",
