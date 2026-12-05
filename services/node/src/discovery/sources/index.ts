@@ -9,6 +9,7 @@ export {
   sdkClaudeSessionStore,
 } from "./claude.js";
 export {
+  type CodexConfigRoot,
   type CodexDiscoveryDependencies,
   type CodexThread,
   type CodexThreadItem,
