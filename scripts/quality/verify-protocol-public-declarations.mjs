@@ -16,9 +16,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * expanding them in every result (73 KB down to 15 KB), and the code host
  * results name their access, item and freshness types the same way;
  * `session.pin`'s result expands the Session as every Session result does.
+ * With Session search, the goal's versions and history and the first goal of
+ * `session.create`, the entry measured 2,180,068 B; the ceiling keeps 8 KiB
+ * above it.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_170_544 + 8 * 1024;
+const maximumGraphBytes = 2_180_068 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -122,20 +125,22 @@ const maximumGraphBytes = 2_170_544 + 8 * 1024;
  * three more to both, measured (233 and 200). The Project page scope (entry,
  * contract and descriptor) adds three more to both (236 and 203); its contract
  * names a Page and a block in every result instead of expanding the six block
- * types again. The Session mailbox scope (entry and policy) adds two more to
- * both, measured (238 and 205): its schemas left the Session schema file at
- * its size limit.
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206).
+ * The Session mailbox scope (entry and policy) adds two more to both,
+ * measured (241 and 208): its schemas left the Session schema file at its
+ * size limit.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 238,
+      ["."]: 241,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 205,
+      ["./feature-registry"]: 208,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

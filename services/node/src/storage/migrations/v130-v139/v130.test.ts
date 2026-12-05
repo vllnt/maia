@@ -1,102 +1,124 @@
 import { DatabaseSync } from "node:sqlite";
 
+import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 130;
-const now = "2026-12-05T10:00:00.000Z";
-const DIGEST = `sha256:${"a".repeat(64)}`;
-const nil = JSON.parse("null") as null;
+const sqlNull = Option.getOrNull(Option.none());
+const now = "2026-12-04T10:00:00.000Z";
 
-/** A store at `version`, foreign keys off so a row needs no Session. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
-  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertGoal = (
-  database: DatabaseSync,
-  sessionId: string,
-  text: string | typeof nil,
-) =>
+/** Rows a Node that predates the index already holds; the foreign keys are off, as in the other migration tests. */
+const seed = (database: DatabaseSync): void => {
+  database.exec("PRAGMA foreign_keys = OFF");
+  const insertSession = database.prepare(
+    `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile,
+       state, revision, created_at, updated_at, title)
+     VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?, ?)`,
+  );
+  insertSession.run("session_titled", now, now, "Deploy the node");
+  insertSession.run("session_untitled", now, now, sqlNull);
+  const insertTurn = database.prepare(
+    `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+       runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
+  );
+  insertTurn.run(
+    "turn_done",
+    "session_untitled",
+    "command_done",
+    "completed",
+    "please run the staging rollout",
+    "runtime_done",
+    "The rollout finished.",
+    now,
+    now,
+  );
+  insertTurn.run(
+    "turn_queued",
+    "session_untitled",
+    "command_queued",
+    "queued",
+    "then archive the logs",
+    sqlNull,
+    sqlNull,
+    now,
+    now,
+  );
+};
+
+const titleHits = (database: DatabaseSync, word: string) =>
   database
     .prepare(
-      `INSERT INTO session_goals(session_id, revision, text, digest, set_at, updated_at, dod_json)
-       VALUES (?, 3, ?, ?, ?, ?, ?)`,
+      `SELECT sessions.session_id AS id FROM session_title_index
+         JOIN sessions ON sessions.sequence = session_title_index.rowid
+        WHERE session_title_index MATCH ? ORDER BY sessions.sequence`,
     )
-    .run(
-      sessionId,
-      text,
-      text === nil ? nil : DIGEST,
-      text === nil ? nil : now,
-      now,
-      text === nil
-        ? "[]"
-        : JSON.stringify([
-            {
-              done: { at: now, by: "actor_a", evidence: "ci" },
-              line: 1,
-              text: "Tests pass.",
-            },
-            { done: nil, line: 2, text: "Docs updated." },
-          ]),
-    );
+    .all(word);
 
-describe(`migration ${String(VERSION)} goal versions`, () => {
-  it("makes each goal version 1 and keeps it, its lines without their marks and no actor", () => {
+const turnHits = (database: DatabaseSync, word: string) =>
+  database
+    .prepare(
+      `SELECT session_turns.turn_id AS id FROM session_turn_index
+         JOIN session_turns ON session_turns.sequence = session_turn_index.rowid
+        WHERE session_turn_index MATCH ? ORDER BY session_turns.sequence`,
+    )
+    .all(word);
+
+describe(`migration v${String(VERSION)}`, () => {
+  it("indexes the titles and turns a Node already holds, so a search finds them", () => {
     const database = openAt(VERSION - 1);
-    insertGoal(database, "session_a", "Ship the slice.");
-    insertGoal(database, "session_b", nil);
+    seed(database);
     applyMigrations(database, VERSION, now);
-    expect(
-      database
-        .prepare(
-          "SELECT session_id AS sessionId, version FROM session_goals ORDER BY session_id",
-        )
-        .all(),
-    ).toEqual([
-      { sessionId: "session_a", version: 1 },
-      { sessionId: "session_b", version: 1 },
-    ]);
-    expect(
-      database
-        .prepare(
-          `SELECT session_id AS sessionId, version, text, digest, dod_json AS dod,
-             set_at AS setAt, set_by AS setBy FROM session_goal_versions`,
-        )
-        .all(),
-    ).toEqual([
-      {
-        digest: DIGEST,
-        dod: '[{"text":"Tests pass."},{"text":"Docs updated."}]',
-        sessionId: "session_a",
-        setAt: now,
-        setBy: nil,
-        text: "Ship the slice.",
-        version: 1,
-      },
-    ]);
-    database.close();
+    expect(titleHits(database, "deploy")).toEqual([{ id: "session_titled" }]);
+    expect(turnHits(database, "staging")).toEqual([{ id: "turn_done" }]);
+    expect(turnHits(database, "finished")).toEqual([{ id: "turn_done" }]);
+    expect(turnHits(database, "logs")).toEqual([{ id: "turn_queued" }]);
+    database.exec(
+      "INSERT INTO session_title_index(session_title_index, rank) VALUES('integrity-check', 1)",
+    );
+    database.exec(
+      "INSERT INTO session_turn_index(session_turn_index, rank) VALUES('integrity-check', 1)",
+    );
   });
 
-  it("refuses a version below 1, a second row of one version and an empty actor", () => {
+  it("keeps the index in step with each insert, update and delete after it", () => {
     const database = openAt(VERSION);
-    const insert = (version: number, setBy: string | typeof nil) => () =>
-      database
-        .prepare(
-          `INSERT INTO session_goal_versions(session_id, version, text, digest, dod_json, set_at, set_by)
-           VALUES ('session_a', ?, 'Ship.', ?, '[]', ?, ?)`,
-        )
-        .run(version, DIGEST, now, setBy);
-    expect(insert(0, "actor_a")).toThrow(/constraint failed/u);
-    expect(insert(1, "")).toThrow(/constraint failed/u);
-    insert(1, "actor_a")();
-    expect(insert(1, "actor_a")).toThrow(/constraint failed/u);
-    database.close();
+    seed(database);
+    expect(titleHits(database, "deploy")).toEqual([{ id: "session_titled" }]);
+    database.exec(
+      "UPDATE sessions SET title = 'Ship the docs' WHERE session_id = 'session_titled'",
+    );
+    expect(titleHits(database, "deploy")).toEqual([]);
+    expect(titleHits(database, "docs")).toEqual([{ id: "session_titled" }]);
+    database.exec(
+      "UPDATE sessions SET title = 'Named later' WHERE session_id = 'session_untitled'",
+    );
+    expect(titleHits(database, "later")).toEqual([{ id: "session_untitled" }]);
+    database.exec(
+      "UPDATE session_turns SET input_text = 'run production', sequence = -sequence WHERE turn_id = 'turn_done'",
+    );
+    expect(turnHits(database, "staging")).toEqual([]);
+    expect(turnHits(database, "production")).toEqual([{ id: "turn_done" }]);
+    database.exec("DELETE FROM session_turns WHERE turn_id = 'turn_done'");
+    expect(turnHits(database, "production")).toEqual([]);
+    expect(turnHits(database, "finished")).toEqual([]);
+    database.exec("DELETE FROM sessions WHERE session_id = 'session_titled'");
+    expect(titleHits(database, "docs")).toEqual([]);
+    database.exec(
+      "INSERT INTO session_title_index(session_title_index, rank) VALUES('integrity-check', 1)",
+    );
+    database.exec(
+      "INSERT INTO session_turn_index(session_turn_index, rank) VALUES('integrity-check', 1)",
+    );
   });
 });

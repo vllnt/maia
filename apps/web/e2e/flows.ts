@@ -173,7 +173,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "launcher",
-    operations: ["agents.list", "project.list", "session.list"],
+    operations: [
+      "agents.list",
+      "project.list",
+      "session.list",
+      "session.search",
+    ],
     routeKinds: ["workspace", "project", "session", "agent"],
     title:
       "The Cmd+K launcher searches and jumps to a Project, Session or Agent",

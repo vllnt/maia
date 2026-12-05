@@ -164,7 +164,10 @@ import {
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySql } from "../migrations/v130-v139/index.js";
+import {
+  migrationOneHundredThirtySql,
+  migrationOneHundredThirtyTwoSql,
+} from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1596,9 +1599,15 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredThirtySql),
-    name: "session-goal-versions",
+    name: "session-search-index",
     sql: migrationOneHundredThirtySql,
     version: 130,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
   },
 ];
 
