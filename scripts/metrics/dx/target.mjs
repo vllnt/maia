@@ -5,7 +5,7 @@ import { nearestRank, summarize } from "../statistics/index.mjs";
 import { isRecord } from "./report.mjs";
 
 /**
- * The Phase 1 exit target for pull request CI time (roadmap DX-IMPROVE-1),
+ * The Phase 1 exit target for pull request CI time (DX-IMPROVE-1),
  * judged over recent `ci.yml` pull request runs with their jobs. A run's time
  * is its job work (D-446): the critical path through the workflow's `needs:`
  * graph, where each job counts its start to its completion and never the time

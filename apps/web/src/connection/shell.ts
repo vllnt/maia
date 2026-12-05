@@ -1,3 +1,4 @@
+import { CONFIRMATION_DEADLINE_MILLISECONDS } from "@maiaos/client-core/cockpit";
 import { nextCompactId } from "@maiaos/client-core/id-generator";
 import {
   createLocalNodeClient,
@@ -141,7 +142,7 @@ const ALWAYS_FALSE: ConnectionService["reconnecting"] = {
 /**
  * A shell's page holds no session of its own, and no sign-out reaches the
  * Node from here yet, so the Node never confirms one: the page stays signed
- * in. A real shell sign-out is its own roadmap row.
+ * in. A real shell sign-out is not built yet.
  */
 const NOT_REVOKED: Revocation = "unconfirmed";
 
@@ -179,5 +180,6 @@ export const makeShellConnection = (
     start: Effect.void,
     status,
     unconfirmedSignOut: ALWAYS_FALSE,
+    writeDeadlineMillis: CONFIRMATION_DEADLINE_MILLISECONDS,
   };
 };

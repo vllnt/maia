@@ -28,7 +28,6 @@ Delete this comment and every section that does not apply.
 - [ ] Conventional Commits, one atomic change, no secrets.
 - [ ] Tests at the lowest useful boundary.
 - [ ] Pages in `docs/` updated when user-facing text changes.
-- [ ] The slice's row file under `roadmap/` updated when its status changes.
 
 ### Not observed
 

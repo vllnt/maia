@@ -4,7 +4,6 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { renderRoadmap } from "../lib/roadmap.mjs";
 
 /**
  * Add-a-harness check (H7): each registered executor holds every point that
@@ -36,10 +35,10 @@ import { renderRoadmap } from "../lib/roadmap.mjs";
  * shape it cannot parse fails the check: it never passes on nothing.
  *
  * A point missing today may sit in `add-harness-gaps.json`. Each entry names
- * the executor, the point, the roadmap row that closes it and why. An entry
+ * the executor, the point, the work that closes it and why. An entry
  * that excuses nothing fails, so a point that lands forces its entry out: an
  * entry fails when its point exists, when its executor has no registration,
- * when its row has no place in the roadmap, or when it repeats another. A new
+ * or when it repeats another. A new
  * entry shows in the diff of the data file. Each open gap prints on every run,
  * so a pass never hides one. A `fixtures` entry may name the `scenarios` it
  * excuses: every other scenario then needs its fixture, and a named scenario
@@ -62,7 +61,6 @@ import { renderRoadmap } from "../lib/roadmap.mjs";
  * @typedef {Readonly<{
  *   executors: ReadonlyArray<Executor>;
  *   missing: ReadonlyMap<string, ReadonlyArray<string>>;
- *   rows: ReadonlySet<string>;
  *   scenarios: ReadonlyArray<string>;
  * }>} Judgment
  * @typedef {Readonly<{ executors: number; findings: ReadonlyArray<string>; notices: ReadonlyArray<string>; points: number }>} Result
@@ -84,7 +82,6 @@ const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
 const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
 const DOCS = "docs/executors";
 export const GAPS = "scripts/quality/add-harness-gaps.json";
-const ROADMAP = "ROADMAP.md";
 
 /** @param {string} root @param {string} path */
 const readText = (root, path) =>
@@ -195,28 +192,16 @@ const readFacts = (root) => {
   };
 };
 
-/** The ids in the first column of the roadmap's tables. @param {string} root */
-const roadmapRows = (root) =>
-  new Set(
-    [
-      ...(existsSync(join(root, ROADMAP))
-        ? renderRoadmap(root).text
-        : ""
-      ).matchAll(/^\| ([A-Z][\w-]*) \|/gmu),
-    ].map((match) => match[1] ?? ""),
-  );
-
 /**
  * One finding for each source whose shape the check could not parse.
- * @param {Facts} facts @param {ReadonlySet<string>} rows @returns {ReadonlyArray<string>}
+ * @param {Facts} facts @returns {ReadonlyArray<string>}
  */
-const unreadable = (facts, rows) =>
+const unreadable = (facts) =>
   /** @type {ReadonlyArray<readonly [string, boolean, string]>} */ ([
     [POLICY, facts.ids.size === 0, "the ids of EXECUTOR_IDS"],
     [SCENARIOS, facts.scenarios.length === 0, "the scenario names"],
     [TEST_EXECUTOR, facts.testExecutor === undefined, "ECHO_EXECUTOR_ID"],
     [ACP_REGISTRY, facts.acp === undefined, "ACP_ENTRIES"],
-    [ROADMAP, rows.size === 0, "the roadmap rows"],
   ])
     .filter(([, failed]) => failed)
     .map(
@@ -372,7 +357,7 @@ const scenariosProblem = (gap, lacking, known) => {
 };
 
 /** What stops a gap entry from excusing a point, or undefined when it excuses it. @param {Gap} gap @param {boolean} repeated @param {Judgment} context */
-const gapProblem = (gap, repeated, { executors, missing, rows, scenarios }) => {
+const gapProblem = (gap, repeated, { executors, missing, scenarios }) => {
   const lacking = missing.get(`${gap.executor} ${gap.point}`);
   /** @type {ReadonlyArray<string>} */
   const points = executors.find(({ id }) => id === gap.executor)?.points ?? [];
@@ -389,10 +374,6 @@ const gapProblem = (gap, repeated, { executors, missing, rows, scenarios }) => {
       `the check holds no ${gap.point} point for it`,
     ],
     [repeated, "it repeats an earlier entry"],
-    [
-      !rows.has(gap.closedBy),
-      `row ${gap.closedBy} has no place in the roadmap`,
-    ],
     [
       lacking === undefined,
       "the point exists, so remove this entry; the list only shrinks",
@@ -466,21 +447,19 @@ export const checkAddHarness = ({ root }) => {
   const facts = readFacts(root);
   const executors = executorsOf(facts);
   const absent = absentPoints(root, facts, executors);
-  const rows = roadmapRows(root);
   const { entries, problem } = readGaps(root);
   const judged = judgeGaps(entries, {
     executors,
     missing: new Map(
       absent.map(({ id, lacking, point }) => [`${id} ${point}`, lacking ?? []]),
     ),
-    rows,
     scenarios: facts.scenarios,
   });
   const accepted = judged.filter((item) => typeof item !== "string");
   return {
     executors: executors.length,
     findings: [
-      ...unreadable(facts, rows),
+      ...unreadable(facts),
       ...acpAdapterNames(root, facts),
       ...(problem === undefined ? [] : [problem]),
       ...judged.filter((item) => typeof item === "string"),

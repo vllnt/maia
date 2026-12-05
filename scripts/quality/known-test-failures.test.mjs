@@ -8,7 +8,6 @@ import {
   checkKnownFailures,
   comparisonBase,
   parseKnownFailures,
-  roadmapRows,
 } from "./known-test-failures.mjs";
 
 const entry = {
@@ -23,7 +22,6 @@ const check = (input) =>
   checkKnownFailures({
     entries: [entry],
     exists: (path) => path === "scripts/dev/lab/lab.test.mjs",
-    rows: new Set(["DX-HOST-1"]),
     ...input,
   });
 
@@ -42,13 +40,13 @@ void test("the list only shrinks: an entry the base lacks fails, a removed one p
   assert.equal(check({ baseEntries: [{ ...entry, host: "linux" }] }).length, 1);
 });
 
-void test("every entry names a tracked test, a platform, a reason and a roadmap row", () => {
+void test("every entry names a tracked test, a platform, a reason and the work that fixes it", () => {
   const findings = check({
     entries: [
       {
         host: "macos",
         reason: "",
-        row: "NOPE-1",
+        row: "",
         test: "scripts/gone.test.mjs > name",
       },
     ],
@@ -61,7 +59,7 @@ void test("every entry names a tracked test, a platform, a reason and a roadmap 
       'test must be "<tracked file> > <test name>"',
       "host must be a process.platform value",
       "reason is missing",
-      'row "NOPE-1" is not a row of the roadmap',
+      "row is missing",
     ],
   );
   assert.equal(
@@ -69,13 +67,6 @@ void test("every entry names a tracked test, a platform, a reason and a roadmap 
       .length,
     1,
   );
-});
-
-void test("the rows are the IDs of the roadmap's tables", () => {
-  const rows = roadmapRows(
-    "| ID | Slice |\n|---|---|\n| DX-HOST-1 | text |\n| PREPUSH-CONTRACT | text |\n| CICD-2 | x |\n",
-  );
-  assert.deepEqual([...rows], ["DX-HOST-1", "PREPUSH-CONTRACT", "CICD-2"]);
 });
 
 void test("a file without an entries list is refused", () => {

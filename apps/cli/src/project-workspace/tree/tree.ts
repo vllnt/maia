@@ -4,6 +4,7 @@ const project = () => import("../index.js");
 const guard = () => import("../../project-guard/index.js");
 const instructions = () => import("../../project-instructions/index.js");
 const knowledge = () => import("../../project-knowledge/index.js");
+const page = () => import("../../project-page/index.js");
 const container = () => import("../../container/index.js");
 
 /** Projects, their Workspaces and containers. */
@@ -13,6 +14,8 @@ export const PROJECT_TREE: TreeFragment = {
     ["project guard", "A Project's guards."],
     ["project instructions", "A Project's instructions."],
     ["project knowledge", "A Project's knowledge files."],
+    ["project page", "A Project's pages."],
+    ["project page history", "A page's revisions."],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
     ["workspace branches", "A Workspace's branches."],
@@ -121,6 +124,27 @@ export const PROJECT_TREE: TreeFragment = {
         route: "--project",
         run: [instructions, "runProjectInstructionsSet"],
       },
+    ],
+    [
+      "project page list --project <project-id> [--state <active|all>]",
+      1,
+      "project.page.list",
+      "List a Project's pages.",
+      { route: "--project", run: [page, "runProjectPageList"] },
+    ],
+    [
+      "project page show --project <project-id> [--page <page-id> | --slug <slug>]",
+      1,
+      "project.page.show",
+      "Show a Project's page, the Home unless another is named.",
+      { route: "--project", run: [page, "runProjectPageShow"] },
+    ],
+    [
+      "project page history read --project <project-id> [--page <page-id>] [--before <revision>] [--limit <1..50>]",
+      1,
+      "project.page.history",
+      "List a page's revisions, newest first.",
+      { route: "--project", run: [page, "runProjectPageHistory"] },
     ],
     [
       "project knowledge list --project <project-id>",
