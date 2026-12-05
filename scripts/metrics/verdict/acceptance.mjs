@@ -1,10 +1,14 @@
-import { trailerValues } from "../../lib/commit-message.mjs";
+import {
+  descriptionTrailerValues,
+  trailerValues,
+} from "../../lib/commit-message.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**
  * A developer accepts a regression in Git, not by raising a threshold: a
  * commit in the compared range carries a trailer that names the metric and
- * the reason.
+ * the reason, or a pull request's description does in its last paragraph,
+ * which the merge queue's squash message keeps.
  *
  *     Metrics-Accepted: cli.standalone.bytes The hold command adds 2 KiB (S20)
  *     Metrics-Accepted: dependencies.production[@maiaos/cli] The owner approved it (D-064)
@@ -38,22 +42,27 @@ export const parseAcceptances = (trailers) =>
 
 /**
  * The acceptances in the commits after `base`, up to HEAD, in the last
- * paragraph of a message or wherever a squash merge put them. None when the base is not in the fetched
- * history.
- * @param {string} root @param {string} base
+ * paragraph of a message or wherever a squash merge put them, and in the last
+ * paragraph of `description`. The commits give none when the base is not in
+ * the fetched history.
+ * @param {string} root @param {string} base @param {string} [description]
  * @returns {ReadonlyMap<string, string>}
  */
-export const readAcceptances = (root, base) => {
+export const readAcceptances = (root, base, description = "") => {
   const result = runRepositoryGit({
     arguments: ["log", "-z", "--format=%B", `${base}..HEAD`],
     cwd: root,
     maximumBufferBytes: 16 * 1024 * 1024,
   });
-  return result.status === 0
-    ? parseAcceptances(
-        trailerValues(result.stdout, acceptanceTrailer).join("\n"),
-      )
-    : new Map();
+  return parseAcceptances(
+    [
+      ...trailerValues(
+        result.status === 0 ? result.stdout : "",
+        acceptanceTrailer,
+      ),
+      ...descriptionTrailerValues(description, acceptanceTrailer),
+    ].join("\n"),
+  );
 };
 
 /**
@@ -61,10 +70,10 @@ export const readAcceptances = (root, base) => {
  * one change. A shallow checkout can hide the shared ancestry of an old
  * branch, which would pull older commits (and their trailers) into the
  * range, so this fails instead of reading one.
- * @param {string} root @param {string} since
+ * @param {string} root @param {string} since @param {string} [description]
  * @returns {ReadonlyMap<string, string>}
  */
-export const readOwnAcceptances = (root, since) => {
+export const readOwnAcceptances = (root, since, description = "") => {
   const shallow = runRepositoryGit({
     arguments: ["rev-parse", "--is-shallow-repository"],
     cwd: root,
@@ -74,5 +83,5 @@ export const readOwnAcceptances = (root, since) => {
       `Cannot tell which commits belong to this change in a shallow checkout; fetch the full history to count trailers after ${since}.`,
     );
   }
-  return readAcceptances(root, since);
+  return readAcceptances(root, since, description);
 };

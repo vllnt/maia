@@ -458,11 +458,14 @@ void test("a successful scope job with no base skips the push guard, and an unkn
   });
 });
 
-void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope and growth jobs may read pull requests", () => {
+void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope, growth and metrics jobs may read pull requests", () => {
   const granted = new Map([
-    // It reads the description of the pull request under test.
+    // Both read the description of the pull request under test.
     ["growth", { contents: "read", ["pull-requests"]: "read" }],
-    ["metrics", { actions: "read", contents: "read" }],
+    [
+      "metrics",
+      { actions: "read", contents: "read", ["pull-requests"]: "read" },
+    ],
     // It also reads the pull request a pushed commit came from.
     ["scope", { actions: "read", contents: "read", ["pull-requests"]: "read" }],
   ]);
@@ -1133,6 +1136,8 @@ void test("the static, lint and quality jobs together run exactly pnpm check:qua
 
 /** A push to main can land two changes at once: it alone measures each commit. */
 const growthStepEnvironment = {
+  // A pull request's description can accept growth.
+  ["GITHUB_TOKEN"]: "${{ github.token }}",
   ["GROWTH_BASE"]:
     "${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
   ["GROWTH_EACH_COMMIT"]:
@@ -1995,6 +2000,8 @@ void test("compares with the downloaded snapshot of the baseline", () => {
   assert.equal(download.path, `${metricsDirectory}/baseline`);
   assert.deepEqual(workflowStep(metrics, "Measure and compare").env, {
     ["BASELINE_SHA"]: "${{ steps.baseline.outputs.sha }}",
+    // A pull request's description can accept a metric.
+    ["GITHUB_TOKEN"]: "${{ github.token }}",
   });
 });
 

@@ -2,8 +2,14 @@ import console from "node:console";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { trailerValues } from "../lib/commit-message.mjs";
-import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
+import {
+  descriptionTrailerValues,
+  trailerValues,
+} from "../lib/commit-message.mjs";
+import {
+  fetchGitHubJson,
+  readPullRequestDescription,
+} from "../lib/github-api.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 
 /**
@@ -22,15 +28,9 @@ import { runRepositoryGit } from "../lib/process.mjs";
 /** @typedef {Readonly<{ failed: boolean; message: string }>} Verdict */
 
 const acceptanceKeys = ["Growth-Accepted", "Metrics-Accepted"];
-const paragraphBreak = /\n(?:[\t ]*\n)+/u;
 
 /** @param {string} value */
 const collapse = (value) => value.trim().replaceAll(/\s+/gu, " ");
-
-/** @param {string} description */
-const lastParagraph = (description) =>
-  description.replaceAll("\r\n", "\n").trimEnd().split(paragraphBreak).at(-1) ??
-  "";
 
 /**
  * The trailer lines the commits carry and the last paragraph of the
@@ -40,9 +40,10 @@ const lastParagraph = (description) =>
  * @returns {ReadonlyArray<string>}
  */
 export const missingTrailers = (log, description) => {
-  const paragraph = lastParagraph(description);
   return acceptanceKeys.flatMap((key) => {
-    const kept = new Set(trailerValues(paragraph, key).map(collapse));
+    const kept = new Set(
+      descriptionTrailerValues(description, key).map(collapse),
+    );
     return [...new Set(trailerValues(log, key).map(collapse))]
       .filter((value) => !kept.has(value))
       .map((value) => `${key}: ${value}`);
@@ -57,35 +58,6 @@ export const missingTrailers = (log, description) => {
  * @returns {string}
  */
 export const trailerParagraph = (log) => missingTrailers(log, "").join("\n");
-
-/**
- * @param {Readonly<NodeJS.ProcessEnv>} environment
- * @param {import("../lib/github-api.mjs").FetchJson} fetchJson
- * @returns {Promise<string>}
- */
-const readDescription = async (environment, fetchJson) => {
-  const number = /^refs\/pull\/(\d+)\/merge$/u.exec(
-    environment.GITHUB_REF ?? "",
-  )?.[1];
-  if (number === undefined) {
-    throw new Error("GITHUB_REF is not refs/pull/<number>/merge");
-  }
-  const token = environment.GITHUB_TOKEN ?? "";
-  if (token === "") throw new Error("GITHUB_TOKEN is not set");
-  const pull = await fetchJson(
-    repositoryApiUrl(environment, `pulls/${number}`),
-    token,
-  );
-  const body =
-    typeof pull === "object" && pull !== null && "body" in pull
-      ? pull.body
-      : undefined;
-  if (body === null) return "";
-  if (typeof body !== "string") {
-    throw new TypeError("the answer has no text in its body field");
-  }
-  return body;
-};
 
 /** @param {string} message @returns {Verdict} */
 const pass = (message) => ({ failed: false, message });
@@ -126,7 +98,7 @@ export const checkDescriptionTrailers = async ({
   /** @type {string} */
   let description;
   try {
-    description = await readDescription(environment, fetchJson);
+    description = await readPullRequestDescription(environment, fetchJson);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return fail(`Cannot read the pull request description: ${reason}.`);
