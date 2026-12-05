@@ -1,12 +1,21 @@
 export {
+  DEFAULT_SECRET_HEADER,
   MAX_SECRET_VALUE_LENGTH,
   SECRET_AGGREGATE_TYPE,
   SECRET_ERROR_CODES,
   SECRET_PREVIEW_TTL_MILLISECONDS,
   SECRET_SCHEMA_VERSION,
   type SecretErrorCode,
+  type SecretHttpParameters,
+  secretHttpParametersSchema,
+  type SecretHttpResult,
+  secretHttpResultSchema,
   type SecretName,
   secretNameSchema,
+  type SecretReferenceParameters,
+  secretReferenceParametersSchema,
+  type SecretReferenceResult,
+  secretReferenceResultSchema,
   secretRequestedSchema,
   type SecretRequestParameters,
   secretRequestParametersSchema,
@@ -21,5 +30,6 @@ export {
   type SecretSetPreviewResult,
   secretSetPreviewResultSchema,
   secretSetSchema,
+  secretUsedSchema,
 } from "./contract.js";
 export { SECRET_FEATURE } from "./feature.js";

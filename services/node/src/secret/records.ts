@@ -24,9 +24,21 @@ import {
 import {
   commitSecretRequest,
   commitSecretSet,
+  commitSecretUse,
   findSecretSet,
+  findSecretUse,
+  readRequestScopes,
+  readSecretBinding,
   readSecretRevision,
+  readSecretUser,
+  readWorkspaceProject,
+  type SecretBinding,
   type SecretRequestCommit,
+  type SecretScope,
+  type SecretUseCommand,
+  type SecretUser,
+  type SecretUseRecord,
+  storedBinding,
 } from "./store.js";
 
 /** The Session that asks, as its receipt names it. */
@@ -41,23 +53,48 @@ export type SecretAsker = {
  * the value goes to the secret store and nowhere else.
  */
 export type SecretRecords = {
+  /** Where a set secret may go; undefined while the name holds no value. */
+  readonly binding: (
+    name: string,
+  ) => Effect.Effect<SecretBinding | undefined, NodeRuntimeError>;
   /** The receipt of an earlier confirmation with this command ID, if any. */
   readonly findSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult | undefined, NodeRuntimeError>;
+  /** The receipt of an earlier use with this command ID and reference, if any. */
+  readonly findUse: (
+    command: SecretUseCommand,
+  ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
   /** Records a set once the secret store holds the value. */
   readonly recordSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult, NodeRuntimeError>;
+  /** Records one request the Node sent with a secret. */
+  readonly recordUse: (
+    command: SecretUseCommand,
+    record: SecretUseRecord,
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
   /** Posts one card for a name a Session asks for. */
   readonly request: (
     asker: SecretAsker,
     parameters: SecretRequestParameters,
   ) => Effect.Effect<SecretRequestResult, NodeRuntimeError>;
+  /** The scopes of the Sessions whose open cards ask for the name. */
+  readonly requestScopes: (
+    name: string,
+  ) => Effect.Effect<readonly SecretScope[], NodeRuntimeError>;
   /** `0` while the name holds no value, `1` once it does. */
   readonly revision: (name: string) => Effect.Effect<string, NodeRuntimeError>;
+  /** A Session's scope and host authority; undefined for an unknown Session. */
+  readonly user: (
+    sessionId: string,
+  ) => Effect.Effect<SecretUser | undefined, NodeRuntimeError>;
+  /** The Project of a Workspace; undefined for an unknown Workspace. */
+  readonly workspaceProject: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
 
 export type SecretRecordsInput = {
@@ -73,6 +110,7 @@ const confirmResult = (
   persisted: PersistedCommandResult,
 ): SecretSetConfirmResult =>
   secretSetConfirmResultSchema.parse({
+    ...storedBinding(parameters),
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     inputDigest: parameters.inputDigest,
@@ -96,7 +134,8 @@ const requestResultOf = (
 
 const secretReads = (
   database: DatabaseSync,
-): Pick<SecretRecords, "findSet" | "revision"> => ({
+): Omit<SecretRecords, "recordSet" | "recordUse" | "request"> => ({
+  binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(
       Effect.flatMap((persisted) =>
@@ -108,7 +147,13 @@ const secretReads = (
             }),
       ),
     ),
+  findUse: (command) => wrapStoreRead(() => findSecretUse(database, command)),
+  requestScopes: (name) =>
+    wrapStoreRead(() => readRequestScopes(database, name)),
   revision: (name) => wrapStoreRead(() => readSecretRevision(database, name)),
+  user: (sessionId) => wrapStoreRead(() => readSecretUser(database, sessionId)),
+  workspaceProject: (workspaceId) =>
+    wrapStoreRead(() => readWorkspaceProject(database, workspaceId)),
 });
 
 const secretWrites = ({
@@ -139,10 +184,21 @@ const secretWrites = ({
     ),
 });
 
+const useWrites = ({
+  database,
+  semaphore,
+}: SecretRecordsInput): Pick<SecretRecords, "recordUse"> => ({
+  recordUse: (command, record) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      commitSecretUse(database, { command, now, record }),
+    ),
+});
+
 /** The secret journal over the Node database; writes serialize on the Node semaphore. */
 export const makeSecretRecords = (
   input: SecretRecordsInput,
 ): SecretRecords => ({
   ...secretReads(input.database),
   ...secretWrites(input),
+  ...useWrites(input),
 });
