@@ -1,4 +1,8 @@
 export {
+  BUBBLEWRAP_PATH,
+  BUBBLEWRAP_SANDBOX_FLAGS,
+} from "./bubblewrap-launch.js";
+export {
   type CodexLaunchAuthorization,
   type ManagedAdoptedTerminalProcess,
   type ManagedInteractiveTerminalProcess,
@@ -61,7 +65,6 @@ export {
   type ProcessResourceManagerWithPiRpcRevocation,
 } from "./internal-spawn.js";
 export {
-  BUBBLEWRAP_PATH,
   normalizeProcessLaunch,
   processResourcePolicy,
   validateProcessLaunch,

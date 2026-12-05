@@ -9,6 +9,7 @@ export {
 } from "./service.js";
 export {
   bubblewrapContainment,
+  bubblewrapReady,
   type ContainedScriptRunner,
   makeBubblewrapScriptRunner,
   makeContainedScriptRunner,

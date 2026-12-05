@@ -7,6 +7,10 @@ import {
   type NodeRuntimeError,
 } from "../../../errors/index.js";
 
+import {
+  BUBBLEWRAP_PATH,
+  validBubblewrapArguments,
+} from "./bubblewrap-launch.js";
 import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
@@ -806,21 +810,21 @@ const validateReadDenials = (
     : invalidLaunch("The managed process read denials are invalid.");
 
 /**
- * The one bubblewrap a Node runs a Project's setup script or a routine's
- * precheck in. The Node never looks it up on PATH, so no folder there can
- * stand in for it.
- */
-export const BUBBLEWRAP_PATH = "/usr/bin/bwrap";
-
-/**
  * Who may run its own filesystem sandbox: a coding Claude Code tree, and a
- * Project command that is bubblewrap at its one path. The launch still fails
- * unless the vouch policy admits that file as root's bubblewrap.
+ * Project command that is bubblewrap at its one path with the argument vector
+ * a contained script runs under. The launch still fails unless the vouch
+ * policy admits that file as root's bubblewrap.
  */
-const runsOwnSandbox = (request: ProcessResourceLaunchRequest): boolean =>
-  request.owner.kind === "claude-code-session" ||
-  (request.owner.kind === "execution-command" &&
-    request.executable === BUBBLEWRAP_PATH);
+const runsOwnSandbox = (request: ProcessResourceLaunchRequest): boolean => {
+  if (request.owner.kind === "claude-code-session") return true;
+  const authority = request.repositoryAuthority;
+  return (
+    request.owner.kind === "execution-command" &&
+    request.executable === BUBBLEWRAP_PATH &&
+    authority !== undefined &&
+    validBubblewrapArguments(request.arguments_, authority)
+  );
+};
 
 /** A tree asks for its own sandbox where it runs one, never elsewhere and never beside read denials. */
 const validateFilesystemMode = (

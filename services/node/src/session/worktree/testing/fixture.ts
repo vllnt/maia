@@ -277,7 +277,6 @@ const makeService = (input: {
   readonly inspector: RepositoryInspector["Service"];
   readonly manager: ProcessResourceManagerService;
   readonly root: string;
-  readonly setup?: boolean;
 }) =>
   makeSessionWorktreeService({
     database: input.database,
@@ -286,7 +285,7 @@ const makeService = (input: {
     manager: input.manager,
     nodePrivateRoot: join(input.root, "state"),
     pruneDelayMilliseconds: 0,
-    ...(input.setup === false ? {} : { setup: setupRunner(input) }),
+    setup: setupRunner(input),
     worktrees: makeExecutionWorktreeGitAdapter(input),
   });
 
@@ -300,7 +299,6 @@ type CodingFixtureInput = {
   /** The process manager every launch goes through; the default admits each one. */
   readonly manager?: ProcessResourceManagerService;
   readonly root: string;
-  readonly setup?: boolean;
 };
 
 const testManager = (input: CodingFixtureInput) =>

@@ -2,8 +2,18 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Clock, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -18,8 +28,10 @@ import {
   makeTestProcessResourceManager,
   ProcessResourceManager,
 } from "../../runtime/process/resource/index.js";
+import { bubblewrapReady } from "../../session/index.js";
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
+  interactionCliError,
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
@@ -421,14 +433,35 @@ describe("a Node composed as it ships (PROJECT-SETUP-SHIPPED)", () => {
         yield* Effect.promise(() =>
           writeFile(join(root, "repository", "check.sh"), "exit 0\n"),
         );
-        yield* createRoutine(root, {
-          precheck: ["/bin/sh", "check.sh"],
-          prompt: "Run when the check passes.",
-        });
-        expect(
-          idOf(yield* cli(root, ["routine", "list"])).items,
-          "the preview read the precheck's files instead of refusing it",
-        ).toHaveLength(1);
+        const [project] = idOf(yield* cli(root, ["project", "list"])).items;
+        const preview = yield* pumped(
+          runInteractionTestCli(root, ["routine", "create", "--dry-run"], {
+            commandId: "command_checked_job",
+            name: "checked-job",
+            precheck: { command: ["/bin/sh", "check.sh"], timeoutSeconds: 30 },
+            schedule: QUARTER_HOUR,
+            template: {
+              executor: "claude-code",
+              projectId: project?.id ?? "",
+              prompt: "Run when the check passes.",
+            },
+          }),
+        );
+        const host = yield* Effect.result(
+          bubblewrapReady({
+            fileSystem: yield* FileSystem.FileSystem.pipe(
+              Effect.provide(NodeFileSystem.layer),
+            ),
+          }),
+        );
+        // A host that can run the runner previews the create; one that cannot,
+        // such as macOS, refuses it at once with the cause, never as a Node
+        // that has no runner.
+        if (host._tag === "Success")
+          expect(interactionCliResult(preview)).toMatchObject({
+            method: "routine.create.preview",
+          });
+        else expect(interactionCliError(preview)).toBe(host.failure.code);
         yield* node.stop;
       }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
     TIMEOUT_MILLISECONDS,
