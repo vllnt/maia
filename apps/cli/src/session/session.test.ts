@@ -633,3 +633,189 @@ void test("an answer the SDK's bridge built is never printed as the Node's words
     [],
   );
 });
+
+const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
+  method: TMethod,
+) => ({
+  delivery: "new" as const,
+  method,
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "8",
+    commandId: "command_lifecycle",
+    createdAt: "2026-09-30T08:00:00.000Z",
+    eventCursor: "40",
+    method,
+    receiptId: "receipt_lifecycle",
+    schemaVersion: 1 as const,
+    state: "succeeded" as const,
+    target: { id: "session_a", type: "session" },
+    updatedAt: "2026-09-30T08:00:00.000Z",
+  },
+  session: {
+    createdAt: "2026-09-30T07:00:00.000Z",
+    id: "session_a",
+    projectId: "project_a",
+    revision: "8",
+    schemaVersion: 4 as const,
+    state:
+      method === "session.stop"
+        ? ("stopped" as const)
+        : ("recovering" as const),
+    updatedAt: "2026-09-30T08:00:00.000Z",
+    workspaceId: "workspace_a",
+    workspaceRevision: "1",
+  },
+});
+
+/** Runs a stop or resume whose wait for the Session finds it `awaited`. */
+const runLifecycle = async (
+  argv: readonly string[],
+  awaited: "failed" | "recovering" | "running" = "running",
+) => {
+  const calls: (readonly [string, unknown])[] = [];
+  const output: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
+    awaitSessionRunning: (input) =>
+      Effect.sync(() => {
+        calls.push(["wait", input]);
+        const { session: resumed } = lifecycleResult("session.resume");
+        return {
+          ok: true as const,
+          value: { ...resumed, revision: "9", state: awaited },
+        };
+      }),
+    resumeSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["resume", input]);
+        return {
+          ok: true as const,
+          value: lifecycleResult("session.resume"),
+        };
+      }),
+    stopSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["stop", input]);
+        return {
+          ok: true as const,
+          value: lifecycleResult("session.stop"),
+        };
+      }),
+  });
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: output.join("") };
+};
+
+void test("session stop and resume send the exact compare-and-set input", async () => {
+  const stopped = await runLifecycle([
+    "session",
+    "stop",
+    "session_a",
+    "--expected-revision",
+    "7",
+    "--command-id",
+    "command_stop",
+  ]);
+  const resumed = await runLifecycle([
+    "--json",
+    "session",
+    "resume",
+    "session_a",
+    "--expected-revision",
+    "8",
+    "--no-wait",
+  ]);
+  assert.equal(stopped.code, 0);
+  assert.deepEqual(stopped.calls, [
+    [
+      "stop",
+      {
+        commandId: "command_stop",
+        expectedRevision: "7",
+        sessionId: "session_a",
+      },
+    ],
+  ]);
+  assert.equal(
+    stopped.output,
+    "session:  session_a\nstate:    stopped\nrevision: 8\n",
+  );
+  assert.equal(resumed.code, 0);
+  assert.deepEqual(resumed.calls, [
+    ["resume", { expectedRevision: "8", sessionId: "session_a" }],
+  ]);
+  assert.deepEqual(JSON.parse(resumed.output).result, {
+    command: "session.resume",
+    result: {
+      delivery: "new",
+      receipt: lifecycleResult("session.resume").receipt,
+      revision: "8",
+      sessionId: "session_a",
+      state: "recovering",
+    },
+  });
+});
+
+void test("session resume returns once the Session runs, with start --wait's deadline and exit codes", async () => {
+  const resume = ["--json", "session", "resume", "session_a"] as const;
+  const running = await runLifecycle([...resume, "--expected-revision", "8"]);
+  assert.equal(running.code, 0);
+  assert.deepEqual(running.calls, [
+    ["resume", { expectedRevision: "8", sessionId: "session_a" }],
+    ["wait", { deadlineMilliseconds: 120_000, sessionId: "session_a" }],
+  ]);
+  assert.deepEqual(JSON.parse(running.output).result, {
+    command: "session.resume",
+    result: {
+      delivery: "new",
+      receipt: lifecycleResult("session.resume").receipt,
+      revision: "9",
+      sessionId: "session_a",
+      state: "running",
+    },
+  });
+  const [timed, failed, recovering] = await Promise.all([
+    runLifecycle([...resume, "--expected-revision", "8", "--timeout", "5s"]),
+    runLifecycle([...resume, "--expected-revision", "8"], "failed"),
+    runLifecycle([...resume, "--expected-revision", "8"], "recovering"),
+  ]);
+  assert.deepEqual(timed.calls[1], [
+    "wait",
+    { deadlineMilliseconds: 5000, sessionId: "session_a" },
+  ]);
+  assert.deepEqual([failed.code, recovering.code], [70, 74]);
+});
+
+void test("session resume refuses --timeout with --no-wait before it sends anything", async () => {
+  const refused = await runLifecycle([
+    "session",
+    "resume",
+    "session_a",
+    "--expected-revision",
+    "8",
+    "--no-wait",
+    "--timeout",
+    "5s",
+  ]);
+  assert.deepEqual([refused.code, refused.calls], [64, []]);
+  assert.match(refused.output, /'--timeout' conflicts with '--no-wait'/u);
+});
+
+void test("session stop and resume require a Session and its revision", async () => {
+  const results = await Promise.all([
+    runLifecycle(["session", "stop", "session_a"]),
+    runLifecycle(["session", "resume", "--expected-revision", "3"]),
+  ]);
+  assert.deepEqual(
+    results.map((result) => [result.code, result.calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});

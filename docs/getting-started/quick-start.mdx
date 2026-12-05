@@ -113,6 +113,14 @@ maia doctor
 
 `maia doctor` checks this installation, the Node and the accounts, and names the next command for each failure.
 
+A Session that stopped or failed continues on its own thread when you resume it:
+
+```sh
+maia session resume <session-id> --expected-revision <revision>
+```
+
+The command returns once the Session runs again, or stops, within 2 minutes; `--timeout` changes that, from 1 second to 1 hour. It exits 0 when the Session runs, 70 when it stopped or failed, and 74 when it still recovers at the deadline. `--no-wait` returns as soon as the Node accepts the resume, while the Session still recovers.
+
 To check that a Session really starts and answers, run the smoke on a Project and an executor:
 
 ```sh
