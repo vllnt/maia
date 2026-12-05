@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -40,6 +42,8 @@ const repositoryWithStagedFile = (root, name) => {
  */
 const sentinel = `
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import process from "node:process";
 import test from "node:test";
 import { readStagedFiles } from ${JSON.stringify(stagedFiles.href)};
@@ -111,20 +115,35 @@ void test("drops every GIT_ variable and keeps the rest", () => {
   assert.deepEqual(environment, { ["PATH"]: "/bin" });
 });
 
-void test("gives each process a new MAIA_HOME and removes it on exit", () => {
+void test("gives each process a new MAIA_HOME and removes it", () => {
   /** @type {NodeJS.ProcessEnv} */
   const environment = { ["MAIA_HOME"]: "/Users/someone/.maia" };
-  /** @type {Array<() => void>} */
-  const cleanups = [];
-  const home = useThrowawayMaiaHome(environment, (cleanup) => {
-    cleanups.push(cleanup);
-  });
-  assert.equal(environment.MAIA_HOME, home);
-  assert.ok(home.startsWith(tmpdir()));
-  assert.equal(existsSync(home), true);
-  cleanups.forEach((cleanup) => {
-    cleanup();
-  });
-  assert.equal(existsSync(home), false);
+  const home = useThrowawayMaiaHome(environment);
+  assert.equal(environment.MAIA_HOME, home.path);
+  assert.ok(home.path.startsWith(tmpdir()));
+  assert.equal(existsSync(home.path), true);
+  home.remove();
+  assert.equal(existsSync(home.path), false);
   assert.match(process.env.MAIA_HOME ?? "", /maia-test-home-/u);
+});
+
+void test("removes the throwaway MAIA_HOME when SIGTERM ends a test process mid-run", async () => {
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      preload,
+      "-e",
+      "process.stdout.write(process.env.MAIA_HOME + '\\n'); setInterval(() => {}, 1000);",
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const [chunk] = await once(child.stdout, "data");
+  const home = String(chunk).trim();
+  assert.match(home, /maia-test-home-/u);
+  assert.equal(existsSync(home), true);
+  const exited = once(child, "exit");
+  child.kill("SIGTERM");
+  await exited;
+  assert.equal(existsSync(home), false, "a killed run leaves no MAIA_HOME");
 });

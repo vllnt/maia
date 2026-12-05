@@ -6,6 +6,7 @@ import type {
   PrLink,
   PrLinkResult,
   PrStatusResult,
+  PrUnlinkResult,
   PrWatchResult,
 } from "@maiaos/sdk";
 
@@ -17,6 +18,7 @@ export type GithubResult =
   | ConnectionGithubShowResult
   | PrLinkResult
   | PrStatusResult
+  | PrUnlinkResult
   | PrWatchResult;
 
 /** JSON output is the lossless SDK result; text is one line per record. */
@@ -61,26 +63,39 @@ const STATUS_HEADERS = [
   "SKIPPED",
   "POLL",
   "ADDRESS",
+  "REVIEW",
+  "READ",
+  "TITLE",
 ];
 
-const statusLine = ({
-  link,
-  observation,
-  pollError,
-  wakes,
-}: PrStatusResult["statuses"][number]): string => {
-  const { checks } = observation ?? {};
+type PrStatus = PrStatusResult["statuses"][number];
+
+/** The last poll's check counts on a watched link, else the head commit's rolled-up checks the Node read. */
+const checksOf = ({ observation, summary }: PrStatus): string => {
+  const checks = observation?.checks;
+  return checks === undefined
+    ? (summary?.checks ?? "-")
+    : `failed=${String(checks.failed)},passed=${String(checks.passed)},pending=${String(checks.pending)}`;
+};
+
+/**
+ * A watched link shows what its last poll read; any host link shows what the
+ * Node read of it now. `READ` says whether that read succeeded.
+ */
+const statusLine = (status: PrStatus): string => {
+  const { link, observation, pollError, summary, summaryError, wakes } = status;
   return [
     linkLine(link),
-    observation?.state ?? "-",
-    checks === undefined
-      ? "-"
-      : `failed=${String(checks.failed)},passed=${String(checks.passed)},pending=${String(checks.pending)}`,
-    observation?.mergeable ?? "-",
+    observation?.state ?? summary?.state ?? "-",
+    checksOf(status),
+    observation?.mergeable ?? summary?.mergeable ?? "-",
     String(wakes.delivered),
     String(wakes.skipped),
     pollError ?? "ok",
-    observation?.webUrl ?? "-",
+    observation?.webUrl ?? summary?.url ?? "-",
+    summary?.review ?? "-",
+    summaryError ?? (summary === undefined ? "-" : "ok"),
+    summary?.title ?? "-",
   ].join("\t");
 };
 
@@ -108,6 +123,7 @@ export const formatGithubResult = ({ result }: CliGithubResult): string => {
         ],
       });
     case "pr.link":
+    case "pr.unlink":
     case "pr.watch":
       return `${tab([linkLine(result.link), result.receipt.receiptId, result.delivery])}\n`;
     case "pr.status":

@@ -1849,8 +1849,9 @@ void test("the macOS host installs exactly the cone it builds", () => {
 });
 
 /** The steps the release tarball job shares with the publish workflow's build job, in order. */
+const RELEASE_BUILD_STEP = "Build the public packages and the web app";
 const releaseTarballSteps = [
-  "Build the public packages",
+  RELEASE_BUILD_STEP,
   "Set the release version in every manifest",
   "Pack and verify the tarballs",
   "Check that no test switch reaches the tarballs",
@@ -1884,7 +1885,7 @@ void test("a pull request builds, packs and scans the release tarballs with the 
   });
   // Every test hook compiled out, as in the release; the version is a canary
   // that `prepare` and `verify` accept and that never publishes.
-  assert.deepEqual(workflowStep(job, "Build the public packages").env, {
+  assert.deepEqual(workflowStep(job, RELEASE_BUILD_STEP).env, {
     ["MAIA_RELEASE_BUILD"]: "1",
     ["MAIA_RELEASE_VERSION"]: "${{ env.VERSION }}",
   });

@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 153] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 155] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -89,6 +89,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 153] = [
     ("node.update.status", DesktopRisk::Read),
     ("pr.link", DesktopRisk::Reversible),
     ("pr.status", DesktopRisk::Read),
+    ("pr.unlink", DesktopRisk::Reversible),
     ("pr.watch", DesktopRisk::Reversible),
     ("presentation.catalog.show", DesktopRisk::Read),
     ("presentation.project-list.show", DesktopRisk::Read),
@@ -146,6 +147,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 153] = [
     ("session.placement.show", DesktopRisk::Read),
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
+    ("session.search", DesktopRisk::Read),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
@@ -341,6 +343,7 @@ mod tests {
             "routine.show",
             "session.history.read",
             "session.placement.show",
+            "session.search",
             "skills.sync.show",
             "webhooks.list",
         ] {
@@ -410,6 +413,7 @@ mod tests {
             "node.update.resume",
             "node.update.rollback.preview",
             "pr.link",
+            "pr.unlink",
             "pr.watch",
             "project.instructions.change.preview",
             "project.knowledge.remove.preview",

@@ -16,9 +16,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * expanding them in every result (73 KB down to 15 KB), and the code host
  * results name their access, item and freshness types the same way;
  * `session.pin`'s result expands the Session as every Session result does.
+ * With `session.search`, linking and unlinking a Session's pull requests
+ * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
+ * Session tool projections and the address and summary contract types.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_170_544 + 8 * 1024;
+const maximumGraphBytes = 2_184_011 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -122,18 +125,19 @@ const maximumGraphBytes = 2_170_544 + 8 * 1024;
  * three more to both, measured (233 and 200). The Project page scope (entry,
  * contract and descriptor) adds three more to both (236 and 203); its contract
  * names a Page and a block in every result instead of expanding the six block
- * types again.
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 236,
+      ["."]: 239,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 203,
+      ["./feature-registry"]: 206,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

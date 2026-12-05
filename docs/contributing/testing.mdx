@@ -68,7 +68,10 @@ guards only a test under 0.5 s idle, and a gate at load 25 to 40 stretches a
 The `node:test` preload (`scripts/lib/test-environment.mjs`) points
 `MAIA_HOME` at a throwaway directory and drops every `GIT_*` variable. Tests
 own their temporary directories and never touch `~/.maia`, the developer's
-repository or a non-loopback network. `pnpm test` puts a relative
+repository or a non-loopback network. A directory under `/tmp`, which is
+memory on many Linux hosts, comes from `makeTemporaryDirectory`
+(`scripts/lib/temporary-directory.mjs`): it goes on exit, SIGINT and SIGTERM
+as well as on the test's own cleanup, so a stopped run leaves nothing. `pnpm test` puts a relative
 `./node_modules/.bin` first on `PATH`; code that fails closed on a relative
 `PATH` entry (the vendor CLI detector) needs a test that passes it absolute
 entries only.
