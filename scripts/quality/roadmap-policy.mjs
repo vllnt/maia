@@ -1,14 +1,15 @@
 import console from "node:console";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { renderRoadmap } from "../lib/roadmap.mjs";
 
 /**
- * Every slice row in ROADMAP.md is a definition of done: this check fails on a
- * row that misses its check, KPI target, failure path, dependencies, mutation
- * class, lane or state. `documentation-policy.mjs` runs it with the other
+ * Every slice row of the roadmap is a definition of done: this check fails on
+ * a row that misses its check, KPI target, failure path, dependencies,
+ * mutation class, lane or state. It reads the whole roadmap that
+ * `renderRoadmap` joins from its parts, and names each finding by the part
+ * and line it comes from. `documentation-policy.mjs` runs it with the other
  * documentation checks.
  */
 
@@ -42,12 +43,16 @@ const cellsOf = (line) =>
     .map((cell) => cell.trim());
 
 /** @typedef {Readonly<{ cells: ReadonlyArray<string>; line: number }>} SliceRow */
+/** @typedef {(line: number) => string} Locate */
+
+/** @type {Locate} */
+const inRoadmapFile = (line) => `ROADMAP.md:${String(line)}`;
 
 /**
  * Slice rows and the findings about table shape, in document order.
- * @param {string} content
+ * @param {string} content @param {Locate} locate
  */
-const readSliceRows = (content) => {
+const readSliceRows = (content, locate) => {
   const lines = content.split(/\r?\n/u);
   /** @type {Array<SliceRow>} */
   const rows = [];
@@ -66,7 +71,7 @@ const readSliceRows = (content) => {
     }
     if (text.trim().startsWith("| ID | Slice |")) {
       findings.push(
-        `ROADMAP.md:${String(line)}: a slice table needs the columns ${sliceHeader}`,
+        `${locate(line)}: a slice table needs the columns ${sliceHeader}`,
       );
       return;
     }
@@ -111,9 +116,9 @@ const inspectClasses = (cells, at, id) => {
   ];
 };
 
-/** @param {SliceRow} row @param {ReadonlySet<string>} ids */
-const inspectRow = ({ cells, line }, ids) => {
-  const at = `ROADMAP.md:${String(line)}`;
+/** @param {SliceRow} row @param {ReadonlySet<string>} ids @param {Locate} locate */
+const inspectRow = ({ cells, line }, ids, locate) => {
+  const at = locate(line);
   if (cells.length !== sliceColumns.length) {
     return [
       `${at}: has ${String(cells.length)} cells; a slice row needs ${String(sliceColumns.length)}`,
@@ -144,15 +149,19 @@ const inspectRow = ({ cells, line }, ids) => {
  */
 export const sliceStates = (content) =>
   new Map(
-    readSliceRows(content).rows.map(({ cells }) => [
+    readSliceRows(content, inRoadmapFile).rows.map(({ cells }) => [
       cells[0] ?? "",
       cell(cells, "State"),
     ]),
   );
 
-/** @param {string} content @returns {ReadonlyArray<string>} */
-export const checkRoadmap = (content) => {
-  const { findings, rows } = readSliceRows(content);
+/**
+ * @param {string} content the whole roadmap
+ * @param {Locate} [locate] the part and line a line of `content` comes from
+ * @returns {ReadonlyArray<string>}
+ */
+export const checkRoadmap = (content, locate = inRoadmapFile) => {
+  const { findings, rows } = readSliceRows(content, locate);
   /** @type {Map<string, number>} */
   const seen = new Map();
   const duplicates = rows.flatMap(({ cells: [id = ""], line }) => {
@@ -161,23 +170,20 @@ export const checkRoadmap = (content) => {
       seen.set(id, line);
       return [];
     }
-    return [
-      `ROADMAP.md:${String(line)}: ${id} repeats the slice on line ${String(first)}`,
-    ];
+    return [`${locate(line)}: ${id} repeats the slice of ${locate(first)}`];
   });
   const ids = new Set(seen.keys());
   return [
-    ...(rows.length === 0 ? ["ROADMAP.md: no slice table found"] : []),
+    ...(rows.length === 0 ? ["roadmap: no slice table found"] : []),
     ...findings,
     ...duplicates,
-    ...rows.flatMap((row) => inspectRow(row, ids)),
+    ...rows.flatMap((row) => inspectRow(row, ids, locate)),
   ];
 };
 
 if (isDirectRun(import.meta.url)) {
-  const findings = checkRoadmap(
-    readFileSync(join(repositoryRoot, "ROADMAP.md"), "utf8"),
-  );
+  const roadmap = renderRoadmap(repositoryRoot);
+  const findings = checkRoadmap(roadmap.text, roadmap.locate);
   findings.forEach((message) => {
     console.error(message);
   });

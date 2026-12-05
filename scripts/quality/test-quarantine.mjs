@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { renderRoadmap } from "../lib/roadmap.mjs";
 import {
   activeEntries,
   currentDate,
@@ -16,7 +17,7 @@ import { sliceStates } from "./roadmap-policy.mjs";
 /**
  * Flaky test quarantine check (docs/contributing/testing.mdx#flaky-tests): each
  * entry of test-quarantine.json is well formed, names a test that a runner
- * with the quarantine runs, points at the ROADMAP.md row that fixes it and is
+ * with the quarantine runs, points at the roadmap row that fixes it and is
  * not past its expiry. A finding names the fix, and any finding exits 1.
  * `--active <file>` prints the test names a file's entries still excuse, one
  * per line, for a shell runner.
@@ -38,7 +39,7 @@ export const SHELL_RUNNERS = new Set([
 const MILLISECONDS_PER_DAY = 86_400_000;
 const SELF = "scripts/quality/test-quarantine.json";
 const HINT =
-  "package, file, test, reason and owner are text, fix is the ID of the ROADMAP.md row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
+  "package, file, test, reason and owner are text, fix is the ID of the roadmap row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
 /** The day number of a real `YYYY-MM-DD` date, or NaN. @param {string} date */
 const dayNumber = (date) => {
@@ -159,12 +160,12 @@ const rulesFor = (entry, context) => {
     [
       field("fix") !== "" && !context.roadmapRows.has(field("fix")),
       "fix",
-      `ROADMAP.md has no row ${field("fix")}; add the row that fixes the test, or name it`,
+      `the roadmap has no row ${field("fix")}; add the row that fixes the test under roadmap/, or name it`,
     ],
     [
       context.roadmapRows.get(field("fix"))?.startsWith("On main") === true,
       "fix",
-      `ROADMAP.md row ${field("fix")} is on main already; name the open row that fixes the test`,
+      `roadmap row ${field("fix")} is on main already; name the open row that fixes the test`,
     ],
     ...dateRules(field, context.today),
     ...fileRules(field("file"), field("test"), context),
@@ -201,7 +202,7 @@ if (isDirectRun(import.meta.url)) {
       entries,
       exists: (path) => existsSync(join(repositoryRoot, path)),
       read: readRepositoryFile,
-      roadmapRows: sliceStates(readRepositoryFile("ROADMAP.md")),
+      roadmapRows: sliceStates(renderRoadmap(repositoryRoot).text),
       today: currentDate(),
     });
     findings.forEach((finding) => {

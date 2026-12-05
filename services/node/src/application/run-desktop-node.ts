@@ -1105,28 +1105,24 @@ const acquireExecutionCandidates = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
   });
-  const scripts =
-    executionCommand === undefined
-      ? undefined
-      : yield* acquireContainedScripts(input, base);
+  const scripts = yield* acquireContainedScripts(input, base);
   const sessionWorktrees = yield* acquireSessionWorktrees(input, base, {
     executionWorktree,
-    ...(scripts === undefined ? {} : { setup: scripts.setup }),
+    setup: scripts.setup,
   });
   return {
     ...(executionCommand === undefined ? {} : { executionCommand }),
     ...(executionFileReader === undefined ? {} : { executionFileReader }),
     executionWorktree,
-    ...(scripts === undefined
-      ? {}
-      : { routinePrecheck: scripts.routinePrecheck }),
+    routinePrecheck: scripts.routinePrecheck,
     sessionWorktrees,
   };
 });
 
 /**
- * The Node's one contained script runner, where it admits Project commands at
- * all: Project setup and routine prechecks both run in it, inside bubblewrap.
+ * The Node's one contained script runner: Project setup and routine prechecks
+ * both run in it, inside bubblewrap, on every Node. A host without bwrap
+ * refuses each run with the reason; nothing runs unconfined.
  */
 const acquireContainedScripts = Effect.fn(
   "DesktopNode.acquireContainedScripts",
@@ -1159,7 +1155,7 @@ const acquireSessionWorktrees = Effect.fn(
   base: LocalPrerequisites,
   options: {
     readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-    readonly setup?: SessionWorktreeSetupRunner;
+    readonly setup: SessionWorktreeSetupRunner;
   },
 ) {
   const fileSystem = yield* FileSystem.FileSystem.pipe(
@@ -1171,7 +1167,7 @@ const acquireSessionWorktrees = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
     nodePrivateRoot: input.paths.stateDirectory,
-    ...(options.setup === undefined ? {} : { setup: options.setup }),
+    setup: options.setup,
     worktrees: options.executionWorktree,
   });
   yield* Effect.forkScoped(service.runPruning);

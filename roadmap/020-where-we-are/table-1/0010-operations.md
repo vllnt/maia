@@ -1,0 +1,1 @@
+| Operations | 315 request methods, each with a feature entry (41 features) that carries its per-surface projections: CLI 291, MCP 59, Desktop 141, mobile 0, voice 1. Agent access rates 5 eligible, 134 human-only, 176 unsupported | no mobile exposure |

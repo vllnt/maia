@@ -38,6 +38,7 @@ const POSIX_EXECUTABLE = 0o100;
 const POSIX_PERMISSIONS = 0o7777;
 
 export type DarwinVouchedAdapter =
+  | "bubblewrap"
   | "codex"
   | "git"
   | "pi-rpc"
@@ -88,6 +89,7 @@ const authorizationOwnerKinds = (
       return ["pi-rpc-probe", "pi-rpc-session"];
     case "skills":
       return ["skills-listing"];
+    case "bubblewrap":
     case "git":
     case "security":
     case "systemd-creds":
@@ -212,7 +214,9 @@ const metadataProblem = (
 ): string | undefined => {
   const shape = shapeProblem(target, metadata);
   if (shape !== undefined) return shape;
-  const { path } = target;
+  const { adapter, path } = target;
+  if (adapter === "bubblewrap" && metadata.uid !== 0n)
+    return `${path}: owner uid ${metadata.uid.toString()}, not root; fix: install bubblewrap from the system's packages.`;
   const mode = octalMode(metadata);
   const problem = ownershipProblem(
     {
@@ -260,6 +264,8 @@ const ownerMatchesExpectation = (
   ownerKind: ProcessOwnerKind,
 ): boolean => {
   switch (expectation.adapter) {
+    case "bubblewrap":
+      return ownerKind === "execution-command";
     case "git":
       return ownerKind === "git-inspection";
     case "security":
@@ -301,6 +307,7 @@ const tierMatchesExpectation = (
       );
     case "security":
       return request.selectedTier === "vouched_runtime";
+    case "bubblewrap":
     case "skills":
     case "systemd-creds":
       return request.selectedTier === "hard_containment";

@@ -18,6 +18,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  BUBBLEWRAP_PATH,
   type ManagedProcess,
   type ManagedProcessExit,
   type ProcessResourceLaunchRequest,
@@ -67,6 +68,8 @@ export type SessionWorktreeSetupInput = {
 export type SetupLaunch = {
   readonly arguments_: readonly string[];
   readonly executable: string;
+  /** Bubblewrap at its one path runs its own sandbox, which Landlock's write rules would break. */
+  readonly filesystem?: "vendor-sandbox";
 };
 
 /**
@@ -260,6 +263,7 @@ const launchRequest = (
   arguments_: launch.arguments_,
   environment,
   executable: launch.executable,
+  ...(launch.filesystem === undefined ? {} : { filesystem: launch.filesystem }),
   limits: setupLimits(input),
   owner: {
     commandId: input.commandId,
@@ -359,7 +363,7 @@ const foldersToHide = (
     }),
   );
 
-/** Namespaces and lifetime: the command ends with the Node and shares no user, process, IPC or host name. */
+/** Namespaces and lifetime: the command ends with the Node and shares no user, process, IPC, host name or cgroup view. */
 const ISOLATION_FLAGS = [
   "--die-with-parent",
   "--new-session",
@@ -367,6 +371,7 @@ const ISOLATION_FLAGS = [
   "--unshare-pid",
   "--unshare-ipc",
   "--unshare-uts",
+  "--unshare-cgroup",
 ] as const;
 
 /**
@@ -437,19 +442,24 @@ const bubblewrapFlags = (
   "--",
 ];
 
-const bubblewrapMissing = () =>
+const bubblewrapMissing = (path: string) =>
   makeNodeRuntimeError(
     EXECUTOR_HOST_ERROR_CODES.bubblewrap,
-    "The Project setup command runs in a bubblewrap sandbox, and no bwrap is on the Node's PATH: install the bubblewrap package, then retry.",
+    `The Project setup command runs in a bubblewrap sandbox, and ${path} is not a regular executable file: install the bubblewrap package, then retry.`,
   );
 
 type BubblewrapInput = {
-  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /** Where bubblewrap is; a test names a stand-in, a Node never does. */
+  readonly bwrapPath?: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly hidden: readonly string[];
 };
 
-/** The launch that runs the command under the `bwrap` executable. */
+/**
+ * The launch that runs the command under the `bwrap` executable. Bubblewrap
+ * at its one path asks for its own filesystem sandbox; a stand-in a test
+ * names keeps the process host's rules.
+ */
 const bubblewrapLaunch = (
   executable: string,
   launch: Parameters<SetupContainment>[0],
@@ -461,28 +471,32 @@ const bubblewrapLaunch = (
     ...launch.arguments_,
   ],
   executable,
+  ...(executable === BUBBLEWRAP_PATH
+    ? { filesystem: "vendor-sandbox" as const }
+    : {}),
 });
 
 /**
- * Runs the setup command inside bubblewrap. A Node without `bwrap` on its
- * PATH refuses to run the command, and so does a host whose user namespaces
- * bubblewrap cannot use, where the command never starts. `hidden` names the
- * folders the command cannot see.
+ * Runs the setup command inside the bubblewrap at `/usr/bin/bwrap`, a file
+ * there and not a link. A Node without it refuses to run the command, and so
+ * does a host whose user namespaces bubblewrap cannot use, where the command
+ * never starts. `hidden` names the folders the command cannot see.
  */
 export const bubblewrapContainment =
-  (input: BubblewrapInput): SetupContainment =>
+  ({
+    bwrapPath = BUBBLEWRAP_PATH,
+    ...input
+  }: BubblewrapInput): SetupContainment =>
   (launch) =>
     Effect.all([
-      resolveSetupExecutable(input.fileSystem, {
-        name: "bwrap",
-        pathValue: input.environment.PATH ?? "",
-        worktreeRoot: launch.worktreeRoot,
-      }),
+      realExecutable(input.fileSystem, bwrapPath).pipe(
+        Effect.map(Option.filter((real) => real === bwrapPath)),
+      ),
       foldersToHide(input.fileSystem, input.hidden),
     ]).pipe(
       Effect.flatMap(([bwrap, hidden]) =>
         Option.match(bwrap, {
-          onNone: () => Effect.fail(bubblewrapMissing()),
+          onNone: () => Effect.fail(bubblewrapMissing(bwrapPath)),
           onSome: (executable) =>
             Effect.succeed(bubblewrapLaunch(executable, launch, hidden)),
         }),

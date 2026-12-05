@@ -37,10 +37,7 @@ const launch = {
   worktreeRoot: "/work/tree",
 };
 
-/** An environment with a PATH and nothing else. */
-const pathOf = (folder: string) => Object.fromEntries([["PATH", folder]]);
-
-/** A folder on the Node's PATH, with a stand-in `bwrap` when asked, and folders to hide beside it. */
+/** A folder with a stand-in `bwrap` when asked, and folders to hide beside it. */
 const pathFolder = (withBwrap: boolean) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
@@ -63,13 +60,16 @@ it.effect(
     Effect.gen(function* () {
       const folder = yield* pathFolder(true);
 
-      const { arguments_, executable } = yield* bubblewrapContainment({
-        environment: pathOf(folder),
-        fileSystem,
-        hidden: [join(folder, "home"), join(folder, "state")],
-      })(launch);
+      const { arguments_, executable, filesystem } =
+        yield* bubblewrapContainment({
+          bwrapPath: join(folder, "bwrap"),
+          fileSystem,
+          hidden: [join(folder, "home"), join(folder, "state")],
+        })(launch);
 
       expect(executable).toBe(join(folder, "bwrap"));
+      // A stand-in is not bubblewrap at its one path, so it keeps the process host's rules.
+      expect(filesystem).toBeUndefined();
       expect(arguments_).toEqual([
         "--die-with-parent",
         "--new-session",
@@ -77,6 +77,7 @@ it.effect(
         "--unshare-pid",
         "--unshare-ipc",
         "--unshare-uts",
+        "--unshare-cgroup",
         "--ro-bind",
         "/",
         "/",
@@ -120,7 +121,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        environment: pathOf(folder),
+        bwrapPath: join(folder, "bwrap"),
         fileSystem,
         hidden: [],
       })({ ...launch, gitCommonReadable: false, readOnlyWorktree: true });
@@ -148,7 +149,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        environment: pathOf(folder),
+        bwrapPath: join(folder, "bwrap"),
         fileSystem,
         hidden: [
           join(folder, "home", "nested"),
@@ -178,7 +179,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        environment: pathOf(folder),
+        bwrapPath: join(folder, "bwrap"),
         fileSystem,
         hidden: [],
       })({ ...launch, gitCommonReadable: false });
@@ -222,21 +223,33 @@ it("hides the OS user's home and the Node's state, runtime and observability roo
   expect(hidden).toContain("/xdg/maia/observability/h1");
 });
 
-it.effect("refuses to run the command where no bubblewrap is on the PATH", () =>
-  Effect.gen(function* () {
-    const folder = yield* pathFolder(false);
+it.effect(
+  "refuses to run the command where no bubblewrap is at its path, or a link stands there",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* pathFolder(false);
+      const linked = yield* pathFolder(true);
+      yield* Effect.promise(() =>
+        symlink(join(linked, "bwrap"), join(folder, "linked-bwrap")),
+      );
 
-    const refused = yield* Effect.flip(
-      bubblewrapContainment({
-        environment: pathOf(folder),
-        fileSystem,
-        hidden: [],
-      })(launch),
-    );
+      const refused = yield* Effect.forEach(["bwrap", "linked-bwrap"], (name) =>
+        Effect.flip(
+          bubblewrapContainment({
+            bwrapPath: join(folder, name),
+            fileSystem,
+            hidden: [],
+          })(launch),
+        ),
+      );
 
-    expect(refused.code).toBe(EXECUTOR_HOST_ERROR_CODES.bubblewrap);
-    expect(refused.message).toContain("install the bubblewrap package");
-  }),
+      expect(refused.map(({ code }) => code)).toEqual([
+        EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+        EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+      ]);
+      expect(refused[0]?.message).toContain(join(folder, "bwrap"));
+      expect(refused[0]?.message).toContain("install the bubblewrap package");
+    }),
 );
 
 const sha256 = (content: string): string =>

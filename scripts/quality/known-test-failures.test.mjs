@@ -42,7 +42,7 @@ void test("the list only shrinks: an entry the base lacks fails, a removed one p
   assert.equal(check({ baseEntries: [{ ...entry, host: "linux" }] }).length, 1);
 });
 
-void test("every entry names a tracked test, a platform, a reason and a ROADMAP.md row", () => {
+void test("every entry names a tracked test, a platform, a reason and a roadmap row", () => {
   const findings = check({
     entries: [
       {
@@ -61,7 +61,7 @@ void test("every entry names a tracked test, a platform, a reason and a ROADMAP.
       'test must be "<tracked file> > <test name>"',
       "host must be a process.platform value",
       "reason is missing",
-      'row "NOPE-1" is not a row of ROADMAP.md',
+      'row "NOPE-1" is not a row of the roadmap',
     ],
   );
   assert.equal(
@@ -71,7 +71,7 @@ void test("every entry names a tracked test, a platform, a reason and a ROADMAP.
   );
 });
 
-void test("the rows are the IDs of ROADMAP.md's tables", () => {
+void test("the rows are the IDs of the roadmap's tables", () => {
   const rows = roadmapRows(
     "| ID | Slice |\n|---|---|\n| DX-HOST-1 | text |\n| PREPUSH-CONTRACT | text |\n| CICD-2 | x |\n",
   );
