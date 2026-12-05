@@ -1,0 +1,440 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { it } from "@effect/vitest";
+import type { SecretHttpParameters } from "@maiaos/protocol";
+import { Effect, Semaphore } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import {
+  insertSession,
+  openPortLeaseDatabase,
+} from "../testing/port-lease-database.js";
+
+import { executeSecretRequest } from "./application.js";
+import { makeSecretRecords } from "./records.js";
+import {
+  makeSecretUse,
+  maskSecret,
+  MAX_LIVE_SECRET_REFERENCES_PER_SESSION,
+  MAX_SECRET_HTTP_RESPONSE_BYTES,
+} from "./use.js";
+
+const FAKE_VALUE = "not-a-real-secret-0000";
+const NAME = "deploy_key";
+const ORIGIN = "https://api.example.com";
+const ASKER = { actorId: "actor_session_01", sessionId: "session_01" };
+const OTHER = { actorId: "actor_session_02", sessionId: "session_02" };
+
+type Answer = (
+  request: HttpClientRequest.HttpClientRequest,
+) => "network-error" | Response;
+
+/** Answers with the headers that may carry the value, as a careless API would. */
+const echo: Answer = ({ headers }) =>
+  new Response(
+    `seen ${headers.authorization ?? ""} ${headers["x-api-key"] ?? ""}`,
+    {
+      headers: { "content-type": "text/plain" },
+    },
+  );
+
+/** A client that answers as `answer` says and keeps every request it saw. */
+const fakeClient = (answer: Answer) => {
+  const seen: HttpClientRequest.HttpClientRequest[] = [];
+  const client = HttpClient.make((request) => {
+    seen.push(request);
+    const response = answer(request);
+    return response === "network-error"
+      ? Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request }),
+          }),
+        )
+      : Effect.succeed(HttpClientResponse.fromWeb(request, response));
+  });
+  return { client, seen };
+};
+
+type Binding = { readonly header?: string; readonly origin?: string };
+
+/** A person sets `name` to the fake value, bound as `binding` says. */
+const setSecret = (
+  services: Parameters<typeof executeSecretRequest>[0],
+  name: string,
+  binding: Binding,
+) =>
+  Effect.gen(function* () {
+    const preview = yield* executeSecretRequest(services, {
+      method: "secret.set.preview",
+      parameters: { ...binding, name },
+    });
+    if (preview.method !== "secret.set.preview")
+      return yield* Effect.die("Expected a preview.");
+    yield* executeSecretRequest(services, {
+      method: "secret.set.confirm",
+      parameters: {
+        ...binding,
+        commandId: `command_set_${name}`,
+        expectedRevision: preview.expectedRevision,
+        expiresAt: preview.expiresAt,
+        inputDigest: preview.inputDigest,
+        name,
+        secretValue: FAKE_VALUE,
+      },
+    });
+  });
+
+const BOUND: Binding = { origin: ORIGIN };
+
+const setup = (answer: Answer = echo, binding = BOUND) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-05T10:00:00.000Z"));
+    const database = openPortLeaseDatabase();
+    insertSession(database, ASKER.sessionId);
+    const records = makeSecretRecords({
+      database,
+      semaphore: yield* Semaphore.make(1),
+    });
+    const store = makeMemorySecretStore();
+    const services = {
+      client: showAuthenticatedClientContext("fixture"),
+      records,
+      store,
+    };
+    yield* setSecret(services, NAME, binding);
+    const { client, seen } = fakeClient(answer);
+    const use = yield* makeSecretUse({ client, records, store });
+    return { database, seen, services, use };
+  });
+
+type Fixture = Effect.Success<ReturnType<typeof setup>>;
+
+const referenceOf = (fixture: Fixture, sessionId = ASKER.sessionId) =>
+  Effect.map(
+    fixture.use.reference(sessionId, { name: NAME }),
+    ({ reference }) => reference,
+  );
+
+const request = (
+  reference: string,
+  change: Partial<SecretHttpParameters> = {},
+): SecretHttpParameters => ({
+  commandId: "command_use_01",
+  method: "GET",
+  reference,
+  url: `${ORIGIN}/v1/me`,
+  ...change,
+});
+
+const failure = <TValue>(effect: Effect.Effect<TValue, NodeRuntimeError>) =>
+  Effect.map(Effect.flip(effect), ({ code, message }) => ({ code, message }));
+
+/** Every row of every table, as one text a scan reads. */
+const everythingStored = (database: DatabaseSync): string =>
+  database
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .all()
+    .map((table) =>
+      JSON.stringify(
+        database.prepare(`SELECT * FROM "${String(table.name)}"`).all(),
+        (_key, value: unknown) =>
+          typeof value === "bigint" ? value.toString() : value,
+      ),
+    )
+    .join("\n");
+
+const usedEvents = (database: DatabaseSync) =>
+  database
+    .prepare(
+      "SELECT payload_json AS payload FROM domain_events WHERE event_type = 'secret.used'",
+    )
+    .all()
+    .map(({ payload }) => JSON.parse(String(payload)) as unknown);
+
+describe("a reference", () => {
+  it.effect("names the secret's origin and header and holds no value", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const result = yield* fixture.use.reference(ASKER.sessionId, {
+        name: NAME,
+      });
+      expect(result).toMatchObject({
+        expiresAt: "2026-12-05T10:10:00.000Z",
+        header: "authorization",
+        method: "secret.reference",
+        name: NAME,
+        origin: ORIGIN,
+      });
+      expect(result.reference).toMatch(/^secretref_[a-f0-9]{64}$/u);
+      expect(JSON.stringify(result)).not.toContain(FAKE_VALUE);
+    }),
+  );
+
+  it.effect("is refused for a name with no value", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      expect(
+        yield* failure(
+          fixture.use.reference(ASKER.sessionId, { name: "other_key" }),
+        ),
+      ).toMatchObject({ code: "secret_not_set" });
+    }),
+  );
+
+  it.effect("is refused for a secret set without an origin", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(echo, {});
+      expect(yield* failure(referenceOf(fixture))).toMatchObject({
+        code: "secret_unbound",
+      });
+    }),
+  );
+
+  it.effect("stops at the per-Session limit of live references", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.forEach(
+        Array.from({ length: MAX_LIVE_SECRET_REFERENCES_PER_SESSION }),
+        () => referenceOf(fixture),
+      );
+      expect(yield* failure(referenceOf(fixture))).toMatchObject({
+        code: "secret_request_limit",
+      });
+      yield* referenceOf(fixture, OTHER.sessionId);
+    }),
+  );
+});
+
+describe("a request with a secret", () => {
+  it.effect(
+    "carries the value as a bearer token to the bound origin and returns it masked",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const result = yield* fixture.use.send(
+          ASKER,
+          request(yield* referenceOf(fixture)),
+        );
+        expect(fixture.seen).toHaveLength(1);
+        expect(fixture.seen[0]?.url).toBe(`${ORIGIN}/v1/me`);
+        expect(fixture.seen[0]?.headers.authorization).toBe(
+          `Bearer ${FAKE_VALUE}`,
+        );
+        expect(result).toMatchObject({
+          contentType: "text/plain",
+          delivery: "new",
+          method: "secret.http",
+          name: NAME,
+          origin: ORIGIN,
+          status: 200,
+          truncated: false,
+        });
+        expect(result.body).toContain("Bearer [secret]");
+        expect(JSON.stringify(result)).not.toContain(FAKE_VALUE);
+        expect(usedEvents(fixture.database)).toEqual([
+          {
+            method: "GET",
+            name: NAME,
+            origin: ORIGIN,
+            sessionId: ASKER.sessionId,
+            status: 200,
+          },
+        ]);
+        expect(everythingStored(fixture.database)).not.toContain(FAKE_VALUE);
+      }),
+  );
+
+  it.effect("puts the value as it is in the header a person named", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(echo, {
+        header: "x-api-key",
+        origin: ORIGIN,
+      });
+      yield* fixture.use.send(ASKER, request(yield* referenceOf(fixture)));
+      expect(fixture.seen[0]?.headers["x-api-key"]).toBe(FAKE_VALUE);
+      expect(fixture.seen[0]?.headers.authorization).toBeUndefined();
+    }),
+  );
+
+  it.effect("refuses another origin and sends nothing", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const reference = yield* referenceOf(fixture);
+      const refusals = yield* Effect.forEach(
+        [
+          "https://evil.example.net/v1/me",
+          "http://api.example.com/v1/me",
+          "https://api.example.com:8443/v1/me",
+          "https://user@api.example.com/v1/me",
+        ],
+        (url, index) =>
+          Effect.flatMap(referenceOf(fixture), (fresh) =>
+            failure(
+              fixture.use.send(
+                ASKER,
+                request(index === 0 ? reference : fresh, { url }),
+              ),
+            ),
+          ),
+      );
+      expect(refusals.map(({ code }) => code)).toEqual(
+        Array.from({ length: 4 }, () => "secret_origin_refused"),
+      );
+      expect(fixture.seen).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses a redirect and records no use", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(
+        () =>
+          new Response(undefined, {
+            headers: { location: "https://evil.example.net/" },
+            status: 302,
+          }),
+      );
+      expect(
+        yield* failure(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        ),
+      ).toMatchObject({ code: "secret_origin_refused" });
+      expect(fixture.seen).toHaveLength(1);
+      expect(usedEvents(fixture.database)).toEqual([]);
+    }),
+  );
+
+  it.effect("names the origin and never the value when the request fails", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(() => "network-error");
+      const refused = yield* failure(
+        fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+      );
+      expect(refused).toEqual({
+        code: "transport_failed",
+        message: `The request to ${ORIGIN} failed before a response.`,
+      });
+    }),
+  );
+
+  it.effect("refuses a reference that ran out", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const reference = yield* referenceOf(fixture);
+      yield* TestClock.adjust("10 minutes");
+      expect(
+        yield* failure(fixture.use.send(ASKER, request(reference))),
+      ).toMatchObject({ code: "secret_reference_invalid" });
+      expect(fixture.seen).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses a reference used once already", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const reference = yield* referenceOf(fixture);
+      yield* fixture.use.send(ASKER, request(reference));
+      expect(
+        yield* failure(
+          fixture.use.send(
+            ASKER,
+            request(reference, { commandId: "command_use_02" }),
+          ),
+        ),
+      ).toMatchObject({ code: "secret_reference_invalid" });
+      expect(fixture.seen).toHaveLength(1);
+    }),
+  );
+
+  it.effect("refuses another Session's reference and spends it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const reference = yield* referenceOf(fixture);
+      expect(
+        yield* failure(fixture.use.send(OTHER, request(reference))),
+      ).toMatchObject({ code: "secret_reference_invalid" });
+      expect(
+        yield* failure(fixture.use.send(ASKER, request(reference))),
+      ).toMatchObject({ code: "secret_reference_invalid" });
+      expect(fixture.seen).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses the secret's own header and a body on a GET", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const ownHeader = yield* failure(
+        fixture.use.send(
+          ASKER,
+          request(yield* referenceOf(fixture), {
+            headers: { authorization: "Bearer guess" },
+          }),
+        ),
+      );
+      const getBody = yield* failure(
+        fixture.use.send(
+          ASKER,
+          request(yield* referenceOf(fixture), { body: "{}" }),
+        ),
+      );
+      expect([ownHeader.code, getBody.code]).toEqual([
+        "configuration_invalid",
+        "configuration_invalid",
+      ]);
+      expect(fixture.seen).toEqual([]);
+    }),
+  );
+
+  it.effect("cuts a long body at the cap and says so", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(
+        () => new Response("a".repeat(MAX_SECRET_HTTP_RESPONSE_BYTES + 10)),
+      );
+      const result = yield* fixture.use.send(
+        ASKER,
+        request(yield* referenceOf(fixture)),
+      );
+      expect(result.truncated).toBe(true);
+      expect(result.body).toHaveLength(MAX_SECRET_HTTP_RESPONSE_BYTES);
+    }),
+  );
+
+  it.effect(
+    "replays a retry with the same command ID from its receipt, without a body or a second request",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = request(yield* referenceOf(fixture));
+        const first = yield* fixture.use.send(ASKER, parameters);
+        const retry = yield* fixture.use.send(ASKER, parameters);
+        expect(fixture.seen).toHaveLength(1);
+        expect(retry).toMatchObject({
+          delivery: "duplicate",
+          receipt: first.receipt,
+          status: 200,
+        });
+        expect(retry.body).toBeUndefined();
+      }),
+  );
+});
+
+describe("maskSecret", () => {
+  it("masks every copy and a cut copy at the end", () => {
+    expect(maskSecret(`a ${FAKE_VALUE} b ${FAKE_VALUE}`, FAKE_VALUE)).toBe(
+      "a [secret] b [secret]",
+    );
+    expect(maskSecret(`cut ${FAKE_VALUE.slice(0, 5)}`, FAKE_VALUE)).toBe(
+      "cut [secret]",
+    );
+    expect(maskSecret("nothing here", FAKE_VALUE)).toBe("nothing here");
+  });
+});

@@ -53,6 +53,7 @@ import {
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
@@ -106,6 +107,8 @@ export type NodeApiResources = {
   readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
+  /** A Session's one-use secret references and the requests that use them. */
+  readonly secretUse?: SecretUseService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
@@ -224,6 +227,9 @@ const sessionPrincipalServices = (
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,
+  ...(resources.secretUse === undefined
+    ? {}
+    : { secretUse: resources.secretUse }),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,

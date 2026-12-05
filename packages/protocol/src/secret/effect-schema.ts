@@ -34,11 +34,54 @@ const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
 );
 
+/** The most bytes of a request body `secret.http` sends. */
+const MAX_SECRET_HTTP_REQUEST_BYTES = 64 * 1024;
+/** The header a secret goes in when the person names none. */
+export const DEFAULT_SECRET_HEADER = "authorization";
+
+const isHttpsOrigin = (value: string): boolean => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" && url.origin === value;
+};
+
+/**
+ * The one place a secret may go: an HTTPS origin, scheme, host and port
+ * as `URL.origin` prints it, with no path, user or trailing slash.
+ */
+export const secretOriginEffectSchema = Schema.String.check(
+  Schema.isMaxLength(256),
+  Schema.makeFilter(isHttpsOrigin, { expected: "an https origin" }),
+);
+
+const FORBIDDEN_SECRET_HEADERS = new Set([
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+  "transfer-encoding",
+]);
+
+/** A request header name, lower case; never one the transport owns. */
+export const secretHeaderEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u),
+  Schema.makeFilter((value) => !FORBIDDEN_SECRET_HEADERS.has(value), {
+    expected: "a header the transport does not own",
+  }),
+);
+
+/** Where a stored secret may go: set with the value, never changed by an agent. */
+const binding = {
+  header: Schema.optional(secretHeaderEffectSchema),
+  origin: Schema.optional(secretOriginEffectSchema),
+};
+
 export const secretRequestParametersEffectSchema = Schema.Struct({
   commandId: id,
   name: secretNameEffectSchema,
 });
 export const secretSetPreviewParametersEffectSchema = Schema.Struct({
+  ...binding,
   name: secretNameEffectSchema,
 });
 /**
@@ -47,6 +90,7 @@ export const secretSetPreviewParametersEffectSchema = Schema.Struct({
  * that masks sensitive keys masks it.
  */
 export const secretSetConfirmParametersEffectSchema = Schema.Struct({
+  ...binding,
   commandId: id,
   expectedRevision: revision,
   expiresAt: at,
@@ -78,6 +122,7 @@ export const secretRequestResultEffectSchema = Schema.Struct({
 
 /** What a confirmation binds: the exact operation, the actor, the secret's revision and the expiry. */
 export const secretSetPreviewResultEffectSchema = Schema.Struct({
+  ...binding,
   actorId: id,
   expectedRevision: Schema.Literal("0"),
   expiresAt: at,
@@ -94,6 +139,7 @@ export const secretSetPreviewResultEffectSchema = Schema.Struct({
 
 /** One receipt names the secret the person set, never its value. */
 export const secretSetConfirmResultEffectSchema = Schema.Struct({
+  ...binding,
   commandId: id,
   delivery,
   inputDigest: digestEffectSchema,
@@ -112,7 +158,103 @@ export const secretSetConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+/** An opaque, one-use handle on a stored secret, bound to the Session that asked. */
+const secretReferenceEffectSchema = Schema.String.check(
+  Schema.isPattern(/^secretref_[a-f0-9]{64}$/u),
+);
+
+/** A Session asks for a reference to a secret a person set with an origin. */
+export const secretReferenceParametersEffectSchema = Schema.Struct({
+  name: secretNameEffectSchema,
+});
+
+/** The reference and where it may go; never the value. */
+export const secretReferenceResultEffectSchema = Schema.Struct({
+  expiresAt: at,
+  header: secretHeaderEffectSchema,
+  method: Schema.Literal("secret.reference"),
+  name: secretNameEffectSchema,
+  origin: secretOriginEffectSchema,
+  reference: secretReferenceEffectSchema,
+});
+
+const SECRET_HTTP_METHODS = [
+  "DELETE",
+  "GET",
+  "HEAD",
+  "PATCH",
+  "POST",
+  "PUT",
+] as const;
+
+const httpHeaderValue = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.isPattern(/^[^\p{Cc}]*$/u),
+);
+
+/**
+ * One HTTPS request the Node sends with the secret in its bound header. The
+ * URL's origin must equal the bound origin; the Session never names the
+ * secret's header, so it cannot move the value elsewhere.
+ */
+export const secretHttpParametersEffectSchema = Schema.Struct({
+  body: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(MAX_SECRET_HTTP_REQUEST_BYTES)),
+  ),
+  commandId: id,
+  headers: Schema.optional(
+    Schema.Record(secretHeaderEffectSchema, httpHeaderValue).check(
+      Schema.makeFilter((value) => Object.keys(value).length <= 16, {
+        expected: "at most 16 headers",
+      }),
+    ),
+  ),
+  method: Schema.Literals(SECRET_HTTP_METHODS),
+  reference: secretReferenceEffectSchema,
+  url: Schema.String.check(
+    Schema.isMaxLength(2048),
+    Schema.makeFilter((value) => URL.canParse(value), {
+      expected: "an absolute URL",
+    }),
+  ),
+});
+
+/**
+ * The response with the secret masked, and one receipt that names the
+ * Session, the secret, the origin, the method and the status. A replay
+ * returns the receipt and no body.
+ */
+export const secretHttpResultEffectSchema = Schema.Struct({
+  body: Schema.optional(Schema.String),
+  commandId: id,
+  contentType: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  delivery,
+  method: Schema.Literal("secret.http"),
+  name: secretNameEffectSchema,
+  origin: secretOriginEffectSchema,
+  receipt: commandReceiptEffectSchema,
+  status: Schema.Int.check(Schema.isBetween({ maximum: 599, minimum: 100 })),
+  truncated: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.commandId === value.commandId &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === SECRET_AGGREGATE_TYPE &&
+      value.receipt.target.id === value.name,
+    { expected: "a secret use bound to its receipt" },
+  ),
+);
+
 export const secretOperationRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("secret.http"),
+    parameters: secretHttpParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("secret.reference"),
+    parameters: secretReferenceParametersEffectSchema,
+  }),
   Schema.Struct({
     method: Schema.Literal("secret.request"),
     parameters: secretRequestParametersEffectSchema,
@@ -126,7 +268,18 @@ export const secretOperationRequestEffectSchema = Schema.Union([
     parameters: secretSetPreviewParametersEffectSchema,
   }),
 ]);
-export const secretOperationResultEffectSchema = Schema.Union([
+/** Typed by reference, so the public declarations name each result once. */
+export const secretOperationResultEffectSchema: Schema.Union<
+  readonly [
+    typeof secretHttpResultEffectSchema,
+    typeof secretReferenceResultEffectSchema,
+    typeof secretRequestResultEffectSchema,
+    typeof secretSetConfirmResultEffectSchema,
+    typeof secretSetPreviewResultEffectSchema,
+  ]
+> = Schema.Union([
+  secretHttpResultEffectSchema,
+  secretReferenceResultEffectSchema,
   secretRequestResultEffectSchema,
   secretSetConfirmResultEffectSchema,
   secretSetPreviewResultEffectSchema,
@@ -150,4 +303,17 @@ export const secretRequestedEffectSchema = Schema.Struct({
 export const secretSetEffectSchema = Schema.Struct({
   actorId: id,
   name: secretNameEffectSchema,
+});
+
+/**
+ * `secret.used`: the Node sent one request with a secret. The payload names
+ * the Session, the secret, the origin, the method and the status, and never
+ * a value, a URL path or a body.
+ */
+export const secretUsedEffectSchema = Schema.Struct({
+  method: Schema.Literals(SECRET_HTTP_METHODS),
+  name: secretNameEffectSchema,
+  origin: secretOriginEffectSchema,
+  sessionId: id,
+  status: Schema.Int.check(Schema.isBetween({ maximum: 599, minimum: 100 })),
 });

@@ -5,7 +5,6 @@ import {
   invocationContextShowResultSchema,
   type LocalNodeSuccessResult,
   type ProjectGuardShowResult,
-  type SecretRequestParameters,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
@@ -39,7 +38,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SecretRecords } from "../secret/index.js";
+import type { SecretRecords, SecretUseService } from "../secret/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -111,6 +110,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
+  /** One-use references and the requests that use them; absent, both fail closed. */
+  readonly secretUse?: SecretUseService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -449,16 +450,50 @@ const executeOwnMailbox = (
     request,
   );
 
-/** A card that asks a person for a secret by name, posted as the Session. */
-const requestOwnSecret = (
+type SessionSecretRequest = Extract<
+  SessionControlRequest,
+  {
+    readonly method: "secret.http" | "secret.reference" | "secret.request";
+  }
+>;
+
+const isSecretRequest = (
+  request: SessionControlRequest,
+): request is SessionSecretRequest =>
+  request.method === "secret.http" ||
+  request.method === "secret.reference" ||
+  request.method === "secret.request";
+
+const noSecretUse = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node sends no request with a secret.",
+    ),
+  );
+
+/**
+ * A Session's own secret work, always as the Session: a card that asks a
+ * person for a secret by name, a one-use reference to one a person set, or
+ * a request that spends that reference.
+ */
+const executeOwnSecret = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
-  parameters: SecretRequestParameters,
-) =>
-  services.secretRecords.request(
-    { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-    parameters,
-  );
+  request: SessionSecretRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  const asker = {
+    actorId: sessionActorId(principal),
+    sessionId: principal.sessionId,
+  };
+  if (request.method === "secret.request")
+    return services.secretRecords.request(asker, request.parameters);
+  const use = services.secretUse;
+  if (use === undefined) return noSecretUse();
+  return request.method === "secret.reference"
+    ? use.reference(principal.sessionId, request.parameters)
+    : use.send(asker, request.parameters);
+};
 
 /**
  * The executors that list tools again when Maia's server says its list
@@ -553,8 +588,8 @@ export const executeSessionPrincipalRequest = (
     return executePortLease(services, principal, request);
   if (isBoardRequest(request))
     return executeOwnBoard(services, principal, request);
-  if (request.method === "secret.request")
-    return requestOwnSecret(services, principal, request.parameters);
+  if (isSecretRequest(request))
+    return executeOwnSecret(services, principal, request);
   if (request.method === "project.guard.show")
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "project.knowledge.search")

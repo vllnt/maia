@@ -130,6 +130,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "run.question.cancel",
   "run.question.open",
   "run.question.reply",
+  "secret.http",
   "secret.request",
   "secret.set.confirm",
   "session.adopt.confirm",

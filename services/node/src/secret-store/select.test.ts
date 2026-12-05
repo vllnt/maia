@@ -15,6 +15,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { type Crypto, Effect, type FileSystem, Layer, Redacted } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { makeGatewayFileSecretStore } from "../connection/gateway/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -31,6 +32,7 @@ import {
 } from "./select.js";
 import {
   gatewayKeyRef,
+  namedSecretRef,
   SecretStore,
   type SecretStoreService,
 } from "./service.js";
@@ -135,16 +137,20 @@ const run = <TValue, TError>(
   effect: Effect.Effect<TValue, TError, Platform>,
 ): Promise<TValue> => Effect.runPromise(Effect.provide(effect, platformLayer));
 
-const refusal = (
-  effect: Effect.Effect<SecretStoreService, NodeRuntimeError, Platform>,
+const refusal = <TValue>(
+  effect: Effect.Effect<TValue, NodeRuntimeError, Platform>,
 ): Promise<NodeRuntimeError> => run(Effect.flip(effect));
 
 describe("secret store selection", () => {
   it("keeps today's owner-private files when nothing asks for managed storage", async () => {
-    const { local, select } = harness();
+    const { local, markers, select } = harness();
 
-    expect(await run(select())).toBe(local);
-    expect(await run(select({ mode: "local" }))).toBe(local);
+    const store = await run(select());
+    await run(store.put(gatewayKeyRef("connection_a"), KEY));
+    await run(select({ mode: "local" }));
+
+    expect(await run(local.get(gatewayKeyRef("connection_a")))).toBe(KEY);
+    expect(markers).toEqual([]);
     expect(existsSync(markerPath())).toBe(false);
   });
 
@@ -260,7 +266,10 @@ describe("secret store selection", () => {
     it("provides local files until managed storage is chosen", async () => {
       const { local, markers, provided } = harness();
 
-      expect(await run(provided())).toBe(local);
+      const store = await run(provided());
+      await run(store.put(gatewayKeyRef("connection_a"), KEY));
+
+      expect(await run(local.get(gatewayKeyRef("connection_a")))).toBe(KEY);
       expect(markers).toEqual([]);
     });
 
@@ -423,5 +432,97 @@ describe("secret store selection", () => {
       expect(error.message).toContain("fresh");
       expect(existsSync(markerPath())).toBe(false);
     });
+  });
+});
+
+const namedMarker = (): string =>
+  join(stateDirectory, "named-secrets", SECRET_STORE_MARKER_FILE);
+
+/** The selection over the Node's own local store (the owner-private Connection key files) and memory platform stores. */
+const withLocalFiles = (platform: NodeJS.Platform) =>
+  Effect.gen(function* () {
+    const local = yield* makeGatewayFileSecretStore(accountsDirectory());
+    return yield* selectSecretStore({
+      accountsDirectory: accountsDirectory(),
+      keychainPath: KEYCHAIN,
+      local,
+      managed: {
+        keychain: () => Effect.succeed(makeMemorySecretStore()),
+        systemdCreds: () => Effect.succeed(makeMemorySecretStore()),
+      },
+      platform,
+      stateDirectory,
+    }).pipe(withMode());
+  });
+
+describe("secrets set by name on a profile with local files", () => {
+  const NAMED = namedSecretRef("deploy_key");
+  const VALUE = Redacted.make("not-a-real-secret-0000");
+
+  it.each(["darwin", "linux"] as const)(
+    "go to the platform store on %s, which the local file store refused before",
+    async (platform) => {
+      const store = await run(withLocalFiles(platform));
+
+      expect(await run(store.put(NAMED, VALUE))).toBe("stored");
+      expect(Redacted.value(await run(store.get(NAMED)))).toBe(
+        Redacted.value(VALUE),
+      );
+      expect(existsSync(namedMarker())).toBe(true);
+      expect(existsSync(markerPath())).toBe(false);
+      expect(store.maximumBytes).toBe(2048);
+    },
+  );
+
+  it("route a Connection key to the local files and a name to the platform store", async () => {
+    const { local, markers, select } = harness();
+    const store = await run(select({ platform: "linux" }));
+
+    await run(store.put(gatewayKeyRef("connection_a"), KEY));
+    await run(store.put(NAMED, VALUE));
+
+    expect(await run(local.get(gatewayKeyRef("connection_a")))).toBe(KEY);
+    const unread = await refusal(local.get(NAMED));
+    expect(unread.code).toBe("storage_failed");
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({
+      backend: "systemd-creds",
+      directory: join(stateDirectory, "named-secrets", "secret-store"),
+    });
+  });
+
+  it("read nothing before a person sets one, and write no marker", async () => {
+    const { select } = harness();
+    const store = await run(select({ platform: "linux" }));
+
+    const error = await refusal(store.get(NAMED));
+
+    expect(error.code).toBe("storage_failed");
+    expect(error.message).toBe(
+      "No secret set by name is stored on this profile.",
+    );
+    expect(existsSync(namedMarker())).toBe(false);
+  });
+
+  it("fail closed with the reason on a host with no platform store", async () => {
+    const store = await run(
+      selectSecretStore({
+        accountsDirectory: accountsDirectory(),
+        keychainPath: KEYCHAIN,
+        local: makeMemorySecretStore(),
+        managed: unusableBackends(),
+        platform: "linux",
+        stateDirectory,
+      }).pipe(withMode()),
+    );
+
+    const error = await refusal(store.put(NAMED, VALUE));
+
+    expect(error.message).toContain(
+      "Secrets set by name live in this host's secret store",
+    );
+    expect(error.message).toContain("nothing was stored or read");
+    expect(error.message).not.toContain(Redacted.value(VALUE));
+    expect(existsSync(namedMarker())).toBe(false);
   });
 });

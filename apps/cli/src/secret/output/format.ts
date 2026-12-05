@@ -13,11 +13,17 @@ export type CliSecretResult = {
   readonly result: SecretResult;
 };
 
-/** One line a person reads: the preview's secret and expiry, or the receipt of a set. */
+/** Where the Node may send the secret: its origin and header, or nowhere. */
+const destination = ({ header, origin }: SecretResult): string =>
+  origin === undefined
+    ? "sent nowhere"
+    : `sent to ${origin} in ${header ?? ""}`;
+
+/** One line a person reads: the preview's secret, destination and expiry, or the receipt of a set. */
 export const formatSecretResult = ({ result }: CliSecretResult): string => {
   switch (result.method) {
     case "secret.set.preview":
-      return `${tab([result.name, `expected revision ${result.expectedRevision}`, `valid until ${result.expiresAt}`])}\n`;
+      return `${tab([result.name, destination(result), `expected revision ${result.expectedRevision}`, `valid until ${result.expiresAt}`])}\n`;
     case "secret.set.confirm":
       return `${tab([result.name, "set", result.receipt.receiptId, result.delivery])}\n`;
   }

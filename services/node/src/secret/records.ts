@@ -24,9 +24,16 @@ import {
 import {
   commitSecretRequest,
   commitSecretSet,
+  commitSecretUse,
   findSecretSet,
+  findSecretUse,
+  readSecretBinding,
   readSecretRevision,
+  type SecretBinding,
   type SecretRequestCommit,
+  type SecretUseCommand,
+  type SecretUseRecord,
+  storedBinding,
 } from "./store.js";
 
 /** The Session that asks, as its receipt names it. */
@@ -41,16 +48,29 @@ export type SecretAsker = {
  * the value goes to the secret store and nowhere else.
  */
 export type SecretRecords = {
+  /** Where a set secret may go; undefined while the name holds no value. */
+  readonly binding: (
+    name: string,
+  ) => Effect.Effect<SecretBinding | undefined, NodeRuntimeError>;
   /** The receipt of an earlier confirmation with this command ID, if any. */
   readonly findSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult | undefined, NodeRuntimeError>;
+  /** The receipt of an earlier use with this command ID and reference, if any. */
+  readonly findUse: (
+    command: SecretUseCommand,
+  ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
   /** Records a set once the secret store holds the value. */
   readonly recordSet: (
     actorId: string,
     parameters: SecretSetConfirmParameters,
   ) => Effect.Effect<SecretSetConfirmResult, NodeRuntimeError>;
+  /** Records one request the Node sent with a secret. */
+  readonly recordUse: (
+    command: SecretUseCommand,
+    record: SecretUseRecord,
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
   /** Posts one card for a name a Session asks for. */
   readonly request: (
     asker: SecretAsker,
@@ -73,6 +93,7 @@ const confirmResult = (
   persisted: PersistedCommandResult,
 ): SecretSetConfirmResult =>
   secretSetConfirmResultSchema.parse({
+    ...storedBinding(parameters),
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     inputDigest: parameters.inputDigest,
@@ -96,7 +117,8 @@ const requestResultOf = (
 
 const secretReads = (
   database: DatabaseSync,
-): Pick<SecretRecords, "findSet" | "revision"> => ({
+): Pick<SecretRecords, "binding" | "findSet" | "findUse" | "revision"> => ({
+  binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(
       Effect.flatMap((persisted) =>
@@ -108,6 +130,7 @@ const secretReads = (
             }),
       ),
     ),
+  findUse: (command) => wrapStoreRead(() => findSecretUse(database, command)),
   revision: (name) => wrapStoreRead(() => readSecretRevision(database, name)),
 });
 
@@ -139,10 +162,21 @@ const secretWrites = ({
     ),
 });
 
+const useWrites = ({
+  database,
+  semaphore,
+}: SecretRecordsInput): Pick<SecretRecords, "recordUse"> => ({
+  recordUse: (command, record) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      commitSecretUse(database, { command, now, record }),
+    ),
+});
+
 /** The secret journal over the Node database; writes serialize on the Node semaphore. */
 export const makeSecretRecords = (
   input: SecretRecordsInput,
 ): SecretRecords => ({
   ...secretReads(input.database),
   ...secretWrites(input),
+  ...useWrites(input),
 });

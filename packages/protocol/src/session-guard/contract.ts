@@ -132,6 +132,8 @@ const workerOperations = [
   "port.lease.release",
   "port.lease.renew",
   "project.knowledge.search",
+  "secret.http",
+  "secret.reference",
   "secret.request",
   "session.inbox.ack",
   "session.inbox.check",

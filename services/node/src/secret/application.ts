@@ -22,7 +22,11 @@ import {
 } from "../secret-store/index.js";
 
 import type { SecretRecords } from "./records.js";
-import { secretAlreadySet, secretSetInputDigest } from "./store.js";
+import {
+  secretAlreadySet,
+  secretSetInputDigest,
+  storedBinding,
+} from "./store.js";
 
 export type SecretRequest = Extract<
   LocalNodeRequestPayload,
@@ -80,31 +84,63 @@ const requireUnset = (services: SecretRequestServices, name: string) =>
     );
 
 /** Names the secret and when the confirmation runs out; the preview holds no value. */
+/** A header names where an origin's request carries the value; alone it binds nothing. */
+const requireOriginForHeader = ({
+  header,
+  origin,
+}: SecretSetPreviewParameters) =>
+  header !== undefined && origin === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "A secret header needs an origin: name the https origin the secret may go to.",
+        ),
+      )
+    : Effect.void;
+
+/** The preview a person reads: the name, the binding and the digest a confirmation repeats. */
+const previewResult = ({
+  actorId,
+  expiresAt,
+  issued,
+  parameters,
+}: {
+  readonly actorId: string;
+  readonly expiresAt: string;
+  readonly issued: number;
+  readonly parameters: SecretSetPreviewParameters;
+}) => {
+  const binding = { ...storedBinding(parameters), name: parameters.name };
+  return Effect.try({
+    catch: () =>
+      makeNodeRuntimeError("internal_error", "The secret preview is invalid."),
+    try: () =>
+      secretSetPreviewResultSchema.parse({
+        ...binding,
+        actorId,
+        expectedRevision: "0",
+        expiresAt,
+        inputDigest: secretSetInputDigest({ ...binding, actorId, expiresAt }),
+        issuedAt: new Date(issued).toISOString(),
+        method: "secret.set.preview",
+      }),
+  });
+};
+
 const preview = Effect.fn("Secret.preview")(function* (
   services: SecretRequestServices,
   actorId: string,
-  { name }: SecretSetPreviewParameters,
+  parameters: SecretSetPreviewParameters,
 ): Effect.fn.Return<SecretSetPreviewResult, NodeRuntimeError> {
+  const { name } = parameters;
+  yield* requireOriginForHeader(parameters);
   yield* requireStore(services);
   yield* requireUnset(services, name);
   const issued = yield* Clock.currentTimeMillis;
   const expiresAt = new Date(
     issued + SECRET_PREVIEW_TTL_MILLISECONDS,
   ).toISOString();
-  return yield* Effect.try({
-    catch: () =>
-      makeNodeRuntimeError("internal_error", "The secret preview is invalid."),
-    try: () =>
-      secretSetPreviewResultSchema.parse({
-        actorId,
-        expectedRevision: "0",
-        expiresAt,
-        inputDigest: secretSetInputDigest({ actorId, expiresAt, name }),
-        issuedAt: new Date(issued).toISOString(),
-        method: "secret.set.preview",
-        name,
-      }),
-  });
+  return yield* previewResult({ actorId, expiresAt, issued, parameters });
 });
 
 const previewExpired = () =>
@@ -136,6 +172,7 @@ const requireFreshPreview = (
     expires <= at + SECRET_PREVIEW_TTL_MILLISECONDS &&
     parameters.inputDigest ===
       secretSetInputDigest({
+        ...storedBinding(parameters),
         actorId,
         expiresAt: parameters.expiresAt,
         name: parameters.name,
@@ -190,6 +227,7 @@ const confirm = Effect.fn("Secret.confirm")(function* (
 ): Effect.fn.Return<SecretSetConfirmResult, NodeRuntimeError> {
   const store = yield* requireStore(services);
   const { name, secretValue } = parameters;
+  yield* requireOriginForHeader(parameters);
   yield* requireFitsStore(store, secretValue);
   const replayed = yield* services.records.findSet(actorId, parameters);
   if (replayed !== undefined) return replayed;
@@ -223,6 +261,8 @@ export const executeSecretRequest = Effect.fn("Secret.executeRequest")(
     const client = yield* services.client;
     if (client.attachmentUsed) return yield* Effect.fail(operatorRequired());
     switch (request.method) {
+      case "secret.http":
+      case "secret.reference":
       case "secret.request":
         return yield* Effect.fail(sessionOnly());
       case "secret.set.confirm":

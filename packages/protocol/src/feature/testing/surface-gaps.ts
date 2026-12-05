@@ -132,6 +132,8 @@ export const MAIA_SURFACE_GAPS = [
   ["run.question.open", "node-internal"],
   ["run.question.reply", "pending-ask", "SP-R38"],
   ["runtime.probe", "release-disabled"],
+  ["secret.http", "node-internal"],
+  ["secret.reference", "node-internal"],
   ["secret.request", "node-internal"],
   ["secret.set.confirm", "secret-entry", "SP-R27"],
   ["secret.set.preview", "secret-entry", "SP-R27"],

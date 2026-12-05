@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  DEFAULT_SECRET_HEADER,
   INBOX_AGGREGATE_TYPE,
   SECRET_AGGREGATE_TYPE,
+  type SecretHttpParameters,
   type SecretRequestParameters,
   type SecretSetConfirmParameters,
 } from "@maiaos/protocol";
@@ -18,6 +20,7 @@ import {
 } from "../inbox/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
+  commitCommand,
   commitCommandWithMutation,
   findPersistedCommand,
   getAggregateRevision,
@@ -29,6 +32,8 @@ export const MAX_OPEN_SECRET_REQUESTS_PER_SESSION = 16;
 
 /** The journal stream of one request, apart from the card it posts. */
 const SECRET_REQUEST_AGGREGATE_TYPE = "secret_request";
+/** The journal stream of one use: one stream for each reference. */
+const SECRET_USE_AGGREGATE_TYPE = "secret_use";
 
 const hash = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -166,16 +171,35 @@ export const commitSecretRequest = (
   return postRequest(database, write);
 };
 
+/** Where a stored secret may go; a secret set without an origin goes nowhere. */
+export type SecretBinding = {
+  readonly header?: string;
+  readonly origin?: string;
+};
+
 /**
- * What a preview binds: the operation, the actor, the secret, its revision and
- * the expiry. It holds no value, so a stored digest gives nothing to guess one from.
+ * What a preview binds: the operation, the actor, the secret, its revision,
+ * the expiry and the origin and header the value may go to. It holds no
+ * value, so a stored digest gives nothing to guess one from. A preview with
+ * no origin keeps the digest it always had.
  */
-export const secretSetInputDigest = (input: {
-  readonly actorId: string;
-  readonly expiresAt: string;
-  readonly name: string;
-}): string =>
-  `sha256:${hash(["secret.set", input.actorId, input.name, "0", input.expiresAt])}`;
+export const secretSetInputDigest = (
+  input: SecretBinding & {
+    readonly actorId: string;
+    readonly expiresAt: string;
+    readonly name: string;
+  },
+): string =>
+  `sha256:${hash([
+    "secret.set",
+    input.actorId,
+    input.name,
+    "0",
+    input.expiresAt,
+    ...(input.origin === undefined
+      ? []
+      : [input.origin, input.header ?? DEFAULT_SECRET_HEADER]),
+  ])}`;
 
 /** A confirmation as the journal knows it: its digest binds the preview and never the value. */
 const confirmCommand = (
@@ -203,6 +227,12 @@ export type SecretSetWrite = {
   readonly parameters: SecretSetConfirmParameters;
 };
 
+/** The origin and header a set records; a header without an origin binds nothing. */
+export const storedBinding = ({ header, origin }: SecretBinding) =>
+  origin === undefined
+    ? {}
+    : { header: header ?? DEFAULT_SECRET_HEADER, origin };
+
 /**
  * Records that a secret holds a value: one receipt and one event that carry
  * the name and no value. The revision moves from 0 to 1, so a second set is a
@@ -223,7 +253,7 @@ export const commitSecretSet = (
       eventPayloadJson: JSON.stringify({ actorId, name }),
       eventType: "secret.set",
       expectedRevision: 0n,
-      resultJson: JSON.stringify({ name }),
+      resultJson: JSON.stringify({ name, ...storedBinding(parameters) }),
       targetId: name,
       targetType: SECRET_AGGREGATE_TYPE,
     },
@@ -233,3 +263,102 @@ export const commitSecretSet = (
     recordedAt: now,
   });
 };
+
+const bindingSchema = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      header: Schema.optional(Schema.String),
+      origin: Schema.optional(Schema.String),
+    }),
+  ),
+);
+
+/**
+ * The origin and header a person bound when they set the secret, read from
+ * the receipt of that set; undefined while the name holds no value. The Node
+ * keeps receipts, so the binding lives as long as the value.
+ */
+export const readSecretBinding = (
+  database: DatabaseSync,
+  name: string,
+): SecretBinding | undefined => {
+  const row = database
+    .prepare(
+      `SELECT result_json AS resultJson FROM command_receipts
+        WHERE method = 'secret.set.confirm' AND target_type = ? AND target_id = ?`,
+    )
+    .get(SECRET_AGGREGATE_TYPE, name);
+  if (row === undefined || typeof row.resultJson !== "string") return undefined;
+  const { header, origin } = bindingSchema(row.resultJson);
+  return {
+    ...(header === undefined ? {} : { header }),
+    ...(origin === undefined ? {} : { origin }),
+  };
+};
+
+/** One request the Node sent with a secret, as its receipt records it. */
+export type SecretUseRecord = {
+  readonly method: SecretHttpParameters["method"];
+  readonly name: string;
+  readonly origin: string;
+  readonly sessionId: string;
+  readonly status: number;
+};
+
+/** The command of one use: the Session, its command ID and the digest of the reference it spent. */
+export type SecretUseCommand = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly referenceDigest: string;
+};
+
+/** A use as the journal knows it: its digest binds the reference, never the value. */
+const useCommand = ({
+  actorId,
+  commandId,
+  referenceDigest,
+}: SecretUseCommand) => ({
+  actorId,
+  commandId,
+  method: "secret.http",
+  requestDigest: hash(["secret.http", referenceDigest]),
+});
+
+/** The receipt of an earlier use with this command ID and reference, or nothing. */
+export const findSecretUse = (
+  database: DatabaseSync,
+  command: SecretUseCommand,
+): PersistedCommandResult | undefined =>
+  findPersistedCommand(database, useCommand(command));
+
+/** A use to record once the response came back. */
+export type SecretUseWrite = {
+  readonly command: SecretUseCommand;
+  readonly now: string;
+  readonly record: SecretUseRecord;
+};
+
+/**
+ * Records one request the Node sent with a secret: one receipt on the secret
+ * and one `secret.used` event, each naming the Session, the secret, the
+ * origin, the method and the status, never a value, a path or a body.
+ */
+export const commitSecretUse = (
+  database: DatabaseSync,
+  { command, now, record }: SecretUseWrite,
+): PersistedCommandResult =>
+  commitCommand(
+    database,
+    {
+      ...useCommand(command),
+      aggregateId: command.referenceDigest,
+      aggregateType: SECRET_USE_AGGREGATE_TYPE,
+      eventPayloadJson: JSON.stringify(record),
+      eventType: "secret.used",
+      expectedRevision: 0n,
+      resultJson: JSON.stringify(record),
+      targetId: record.name,
+      targetType: SECRET_AGGREGATE_TYPE,
+    },
+    now,
+  );

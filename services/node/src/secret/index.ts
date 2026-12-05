@@ -9,3 +9,10 @@ export {
   type SecretAsker,
   type SecretRecords,
 } from "./records.js";
+export {
+  makeHostSecretUse,
+  makeSecretUse,
+  maskSecret,
+  secretHttpClientLayer,
+  type SecretUseService,
+} from "./use.js";

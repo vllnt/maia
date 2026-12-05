@@ -137,9 +137,15 @@ describe("loading a group", () => {
       "project",
       "runtime",
     ]);
-    expect(loaded.tools).toHaveLength(CORE.length + 12 + 1);
+    expect(loaded.tools).toHaveLength(CORE.length + 12 + 3);
     expect(loaded.tools).toEqual(
-      expect.arrayContaining(["board_task_claim", "secret_request", ...CORE]),
+      expect.arrayContaining([
+        "board_task_claim",
+        "secret_http",
+        "secret_reference",
+        "secret_request",
+        ...CORE,
+      ]),
     );
   });
 
