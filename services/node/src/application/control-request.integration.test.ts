@@ -616,7 +616,7 @@ describe("change records (OBS-1)", () => {
               method: "goal.set",
               parameters: {
                 commandId: "command_goal_1",
-                dod: ["Tests pass.", "Docs updated."],
+                dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
                 sessionId,
                 text: "Ship the slice.",
               },

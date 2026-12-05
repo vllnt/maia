@@ -635,3 +635,118 @@ describe("session creation", () => {
     ).toThrow();
   });
 });
+
+describe("a Session created with its first goal", () => {
+  let database: DatabaseSync;
+
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  const goal = {
+    dod: [{ run: "pnpm test", text: "Tests pass." }, { text: "Docs updated." }],
+    text: "Ship the slice.",
+  };
+
+  const create = (
+    parameters: Parameters<typeof sessionCreateRequestDigest>[0],
+  ) =>
+    createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+
+  const goalRow = (sessionId: string) =>
+    database
+      .prepare(
+        "SELECT revision, version, text, dod_json AS dod FROM session_goals WHERE session_id = ?",
+      )
+      .get(sessionId);
+
+  it("sets the goal, its checks and version 1 in the create, with the goal's own receipt", () => {
+    const parameters = {
+      commandId: "command_with_goal",
+      connectionId: grantedConnection(database),
+      expectedRevision: "0",
+      goal,
+      workspaceId: "workspace_01",
+    } as const;
+    const created = create(parameters);
+    expect(goalRow(created.session.id)).toEqual({
+      dod: JSON.stringify([
+        {
+          done: JSON.parse("null"),
+          line: 1,
+          run: "pnpm test",
+          text: "Tests pass.",
+        },
+        { done: JSON.parse("null"), line: 2, text: "Docs updated." },
+      ]),
+      revision: 1,
+      text: "Ship the slice.",
+      version: 1,
+    });
+    expect(
+      database
+        .prepare(
+          "SELECT method, actor_id AS actorId FROM command_receipts WHERE method = 'goal.set'",
+        )
+        .all(),
+    ).toEqual([{ actorId, method: "goal.set" }]);
+    expect(
+      database
+        .prepare(
+          "SELECT version, set_by AS setBy FROM session_goal_versions WHERE session_id = ?",
+        )
+        .all(created.session.id),
+    ).toEqual([{ setBy: actorId, version: 1 }]);
+    expect(create(parameters).session.id).toBe(created.session.id);
+    expect(
+      database.prepare("SELECT count(*) AS value FROM session_goals").get(),
+    ).toEqual({ value: 1 });
+    expect(() =>
+      create({ ...parameters, goal: { text: "Another goal." } }),
+    ).toThrow(NodeRuntimeError);
+  });
+
+  it("refuses a goal for a Pi Session and creates nothing", () => {
+    expect(() =>
+      create({
+        commandId: "command_pi_goal",
+        expectedRevision: "0",
+        goal,
+        workspaceId: "workspace_01",
+      }),
+    ).toThrow(/Goals reach Claude Code and Codex Sessions only/u);
+    expect(
+      database.prepare("SELECT count(*) AS value FROM sessions").get(),
+    ).toEqual({ value: 0 });
+    expect(
+      database.prepare("SELECT count(*) AS value FROM session_goals").get(),
+    ).toEqual({ value: 0 });
+  });
+
+  it("counts the goal in the create's digest", () => {
+    const base = {
+      commandId: "command_goal_digest",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    expect(sessionCreateRequestDigest({ ...base, goal })).not.toBe(
+      sessionCreateRequestDigest(base),
+    );
+    expect(sessionCreateRequestDigest({ ...base, goal })).not.toBe(
+      sessionCreateRequestDigest({ ...base, goal: { text: goal.text } }),
+    );
+  });
+});

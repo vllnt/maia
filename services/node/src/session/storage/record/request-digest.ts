@@ -53,10 +53,26 @@ const worktreeDigestPart = (
         ],
       ];
 
+/** The parent-wake choice and the first goal, each counted when given. */
+const wakeAndGoalDigestParts = (
+  parameters: SessionCreateParameters,
+): readonly (readonly string[])[] => [
+  ...(parameters.wakeOnChildSettle === undefined
+    ? []
+    : [
+        parameters.wakeOnChildSettle
+          ? ["wake-on-child-settle"]
+          : ["wake-on-child-settle", "off"],
+      ]),
+  ...(parameters.goal === undefined
+    ? []
+    : [["goal", JSON.stringify(parameters.goal)]]),
+];
+
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
  * worktree, a start directory, a title, labels, host authority with its
- * permission mode and the parent-wake opt-in join the digest when present, so
+ * permission mode, the parent-wake opt-in and a first goal join the digest when present, so
  * earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
@@ -81,13 +97,7 @@ const optionalCreateDigestParts = (
   ...(parameters.hostAuthority === undefined
     ? []
     : [["host-authority", parameters.permission ?? ""]]),
-  ...(parameters.wakeOnChildSettle === undefined
-    ? []
-    : [
-        parameters.wakeOnChildSettle
-          ? ["wake-on-child-settle"]
-          : ["wake-on-child-settle", "off"],
-      ]),
+  ...wakeAndGoalDigestParts(parameters),
 ];
 
 export const sessionCreateRequestDigest = (

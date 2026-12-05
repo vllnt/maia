@@ -23,6 +23,8 @@ import {
   sessionRequestServices,
   turnRequestServices,
 } from "./feature-handlers.js";
+
+export { goalSteer } from "./feature-handlers.js";
 import type { ChildDriveRequest } from "./session-request.js";
 
 export type {

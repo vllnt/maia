@@ -404,12 +404,16 @@ export const goalClearResultEffectSchema = clearing.check(
     );
   }),
 );
-/** One version of a goal: who set or updated it, when, its text and its definition of done. */
+/**
+ * One version of a goal: the time a set or an update made it, its text and
+ * its definition of done. `setBy` names the actor; a goal set before the Node kept
+ * versions has none.
+ */
 const goalVersionRecord = Schema.Struct({
   digest,
   dod: Schema.Array(goalDodEntry).check(Schema.isMaxLength(MAX_GOAL_DOD_LINES)),
   setAt: at,
-  setBy: id,
+  setBy: Schema.optional(id),
   text: goalText,
   version: goalVersion,
 });

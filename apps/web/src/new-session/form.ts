@@ -8,10 +8,13 @@ import {
 } from "@maiaos/sdk";
 
 import type { HarnessOption } from "../composer";
+import { EMPTY_GOAL, type GoalDraft, readGoalDraft } from "../goal";
 import type { ProjectSummary } from "../projects";
 
 /** What a person typed and picked in the New Session dialog. An empty `harnessId` leaves the choice to the Node. */
 export type NewSessionDraft = {
+  /** The Session's first goal and its definition of done; absent or empty, the Session starts with none. */
+  readonly goal?: GoalDraft;
   readonly harnessId: string;
   readonly message: string;
   readonly projectId: string;
@@ -26,6 +29,7 @@ export type NewSessionData = {
 
 /** Why a field holds the Session back, in the words a person reads now. */
 export type NewSessionProblems = {
+  readonly goal?: string;
   readonly message?: string;
   readonly project?: string;
   readonly title?: string;
@@ -90,6 +94,7 @@ const present = (
  */
 type Reading = {
   readonly executor: string;
+  readonly goal: ReturnType<typeof readGoalDraft>;
   readonly message: string;
   readonly projectId: string;
   readonly title: string;
@@ -101,9 +106,13 @@ const messageProblem = (message: string, attempted: boolean) => {
 };
 
 const problemsOf = (
-  { message, projectId, title }: Reading,
+  { goal, message, projectId, title }: Reading,
   attempted: boolean,
 ): NewSessionProblems => ({
+  ...present(
+    "goal",
+    attempted && goal.status === "invalid" ? goal.problem : undefined,
+  ),
   ...present("message", messageProblem(message, attempted)),
   ...present(
     "project",
@@ -114,20 +123,23 @@ const problemsOf = (
 
 const inputOf = ({
   executor,
+  goal,
   message,
   projectId,
   title,
 }: Reading): NewSessionInput | undefined => {
   const valid =
+    goal.status === "ready" &&
     message !== "" &&
     !tooLong(message) &&
     (title === "" || titleProblem(title) === undefined);
-  return projectId === "" || !valid
+  return projectId === "" || !valid || goal.status !== "ready"
     ? undefined
     : {
         projectId,
         session: {
           ...(executor === "" ? {} : { executor }),
+          ...(goal.goal === undefined ? {} : { goal: goal.goal }),
           ...(title === "" ? {} : { title }),
         },
         split: "whole",
@@ -139,7 +151,8 @@ const inputOf = ({
  * The one reading of the New Session form. The Project must be one the app
  * read and the first message must hold text within the bound of a turn. The
  * title is optional: the form trims it, leaves an empty one out, and checks
- * any other against `session.create`'s own schema. The harness selector
+ * any other against `session.create`'s own schema. So is the goal, with its
+ * definition of done (`readGoalDraft`). The harness selector
  * appears when the Node listed harnesses; an empty choice, or one the Node no
  * longer lists, leaves the executor to the Node. The form names a missing
  * Project or message once the person pressed Start Session (`attempted`),
@@ -154,6 +167,7 @@ export const newSessionForm = (
     harnesses === undefined || harnesses.length === 0 ? undefined : harnesses;
   const reading: Reading = {
     executor: offered?.find(({ id }) => id === draft.harnessId)?.id ?? "",
+    goal: readGoalDraft(draft.goal ?? EMPTY_GOAL),
     message: draft.message.trim(),
     projectId: projects.find(({ id }) => id === draft.projectId)?.id ?? "",
     title: draft.title.trim(),

@@ -953,6 +953,7 @@ describe("a Session principal's Project list", () => {
             showProjectGuard: unused,
             showSession: unused,
             showTurn: unused,
+            steerGoal: unused,
           },
           {
             credentialId: "credential_01",

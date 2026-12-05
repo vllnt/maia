@@ -47,6 +47,7 @@ import {
   executeChildSessionCreate,
   executeChildSessionDrive,
   executeLocalControlRequest,
+  goalSteer,
 } from "../control-request.js";
 import {
   executeRoutinePrincipalRequest,
@@ -424,6 +425,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   showProjectGuard: input.database.showProjectGuard,
   showSession: input.database.showSession,
   showTurn: input.database.showTurn,
+  steerGoal: goalSteer(input.services),
 });
 
 /** The executor the Node API runs for a Session credential, over these services. */

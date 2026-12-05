@@ -717,6 +717,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F3",
   }),
   older({
+    id: "older-session-goal",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    title:
+      "a Session starts with a goal and a checked definition of done, which Details edits as the next version",
+    userFlow: "F4",
+  }),
+  older({
     id: "older-updates",
     operations: [
       "node.update.check",

@@ -68,6 +68,7 @@ import {
   executeChildSessionCreate,
   executeChildSessionDrive,
   executeLocalControlRequest,
+  goalSteer,
   type LocalControlCommandContext,
 } from "./control-request.js";
 import type { Headrooms } from "./lifecycle-events.js";
@@ -228,6 +229,7 @@ const sessionPrincipalServices = (
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
+  steerGoal: goalSteer(controlServices(resources)),
 });
 
 /**
