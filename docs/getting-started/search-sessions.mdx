@@ -31,7 +31,7 @@ The sidebar's Search finds Sessions by title and by message text. Type two or mo
 
 ## How hits rank and page
 
-Title hits come first, then message hits. Within each, the closer match comes first, then the newer, then the Session or turn identifier. A shorter title or message that holds the words ranks above a longer one. A page ends at the position of its last hit, and the cursor holds that position. A cursor the Node did not issue fails with `frame_invalid`. The match score depends on all the text the Node holds, so writes between two pages can reorder the hits that remain.
+Title hits come first, then message hits. Within each, the closer match comes first, then the newer, then the Session or turn identifier. A shorter title or message that holds the words ranks above a longer one. A page ends at the position of its last hit, and the cursor holds that position. A cursor the Node did not issue fails with `frame_invalid`. The match score depends on all the text the Node holds, so a write between two pages can shift the scores: the next page can then skip or repeat a hit. Search again from the first page for an exact list.
 
 ## What the search never returns
 
@@ -39,4 +39,4 @@ The search runs under the same access as `session.list`. An operator and a paire
 
 ## How fast it is
 
-`pnpm metrics --suite node` measures the search on a file database of 5,000 turns over 200 Sessions, with seven queries from one word to three, a prefix and a query that matches nothing. The metrics `session.search.warm.p95.ms`, `session.search.cold.p95.ms` and `session.search.index.bytes` are in [benchmarks](../contributing/benchmarks.mdx). The index adds about half the size of the text it covers.
+`pnpm metrics --suite node` measures the search on a file database of 5,000 turns over 200 Sessions, with seven queries from one word to three, a prefix and a query that matches nothing. The metrics `session.search.warm.p95.ms`, `session.search.cold.p95.ms` and `session.search.index.bytes` are in [benchmarks](../contributing/benchmarks.mdx). The index takes about 1.3 times the size of the text it covers: besides the words, it keeps their first two, three and four letters, so the first letters a person types find their words at once.
