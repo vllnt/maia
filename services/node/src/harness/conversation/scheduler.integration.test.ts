@@ -1246,9 +1246,12 @@ const liveTurnWithContext = (
   {
     opening = Effect.void,
     steerable = true,
+    steering = Effect.void,
   }: {
     readonly opening?: Effect.Effect<void>;
     readonly steerable?: boolean;
+    /** Runs inside each steer, after it records the message. */
+    readonly steering?: Effect.Effect<void>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -1266,7 +1269,12 @@ const liveTurnWithContext = (
             {
               requestId: input.requestId,
               settled: Effect.never,
-              ...(steerable ? { steer: recordSteer(steers) } : {}),
+              ...(steerable
+                ? {
+                    steer: (message: string) =>
+                      Effect.andThen(recordSteer(steers)(message), steering),
+                  }
+                : {}),
             },
           ),
         ),
@@ -1337,6 +1345,38 @@ describe("a steer of the turn context", () => {
         expect(steers).toEqual([
           `${block("2", "Ship the docs.")}\n\nThis changed while the turn runs and replaces what the turn started with.`,
         ]);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "hands a change the turn once when two steers ask for it while the first still runs",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const gate = yield* Deferred.make<true>();
+        const { runtime, steers } = yield* liveTurnWithContext(
+          [goalSource(goal)],
+          { steering: Effect.asVoid(Deferred.await(gate)) },
+        );
+        const steer = runtime.steerTurnContext;
+        if (steer === undefined) throw new Error("The scheduler steers.");
+        yield* Ref.set(goal, goalRecord("2", "Ship the docs."));
+        const first = yield* Effect.forkChild(
+          steer(contextSteer("goal:command_1")),
+        );
+        yield* Effect.yieldNow;
+        const second = yield* Effect.forkChild(
+          steer(contextSteer("turn-context:turn_1")),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, true);
+        expect([yield* Fiber.join(first), yield* Fiber.join(second)]).toEqual([
+          { delivery: "new" },
+          { delivery: "none" },
+        ]);
+        expect(steers).toHaveLength(1);
       }).pipe(Effect.scoped),
   );
 

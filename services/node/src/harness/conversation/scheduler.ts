@@ -254,6 +254,8 @@ type SteerOutcome = Deferred.Deferred<void, NodeRuntimeError>;
 
 type LiveTurn = {
   readonly activation: ConversationActivation;
+  /** One steer of due turn-context blocks at a time, so two never hand the turn the same block. */
+  readonly contextSteer: Semaphore.Semaphore;
   /** The conversation's received revisions, which a steer of due blocks moves too. */
   readonly delivered: Map<string, string>;
   readonly interruptOutcome: Deferred.Deferred<
@@ -412,6 +414,7 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
 ) {
   const live: LiveTurn = {
     activation: context.activation,
+    contextSteer: yield* Semaphore.make(1),
     delivered: context.delivered,
     interruptOutcome: yield* Deferred.make<"acknowledged", NodeRuntimeError>(),
     prompt,
@@ -1169,21 +1172,26 @@ const steerTurnContext = Effect.fn("Conversation.steerTurnContext")(function* (
   const live = liveTurns.get(input.sessionId);
   if (live === undefined || live.settled || live.prompt.steer === undefined)
     return { delivery: "none" as const };
-  const due = yield* dueTurnContext(
-    live.delivered,
-    live.activation.turnContext ?? [],
+  return yield* live.contextSteer.withPermits(1)(
+    Effect.gen(function* () {
+      const due = yield* dueTurnContext(
+        live.delivered,
+        live.activation.turnContext ?? [],
+      );
+      if (due.length === 0) return { delivery: "none" as const };
+      const steered = yield* steerLiveTurn(liveTurns, {
+        commandId: input.commandId,
+        message: [
+          ...due.map(({ block }) => block),
+          TURN_CONTEXT_STEER_NOTE,
+        ].join("\n\n"),
+        runtimeTurnId: live.runtimeTurnId,
+        sessionId: input.sessionId,
+      });
+      markTurnContextDelivered(live.delivered, due);
+      return steered;
+    }),
   );
-  if (due.length === 0) return { delivery: "none" as const };
-  const steered = yield* steerLiveTurn(liveTurns, {
-    commandId: input.commandId,
-    message: [...due.map(({ block }) => block), TURN_CONTEXT_STEER_NOTE].join(
-      "\n\n",
-    ),
-    runtimeTurnId: live.runtimeTurnId,
-    sessionId: input.sessionId,
-  });
-  markTurnContextDelivered(live.delivered, due);
-  return steered;
 });
 
 const observeSession = (

@@ -129,7 +129,6 @@ const inputOf = ({
   title,
 }: Reading): NewSessionInput | undefined => {
   const valid =
-    goal.status === "ready" &&
     message !== "" &&
     !tooLong(message) &&
     (title === "" || titleProblem(title) === undefined);

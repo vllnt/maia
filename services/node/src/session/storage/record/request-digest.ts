@@ -67,14 +67,24 @@ const wakeAndGoalDigestParts = (
       ]),
   ...(parameters.goal === undefined
     ? []
-    : [["goal", JSON.stringify(parameters.goal)]]),
+    : [
+        [
+          "goal",
+          parameters.goal.text,
+          // Each line as its text and check, whatever order the keys came in.
+          ...(parameters.goal.dod ?? []).flatMap(({ run, text }) => [
+            text,
+            run ?? "",
+          ]),
+        ],
+      ]),
 ];
 
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
  * worktree, a start directory, a title, labels, host authority with its
- * permission mode, the parent-wake opt-in and a first goal join the digest when present, so
- * earlier commands keep theirs.
+ * permission mode, the parent-wake opt-in and a first goal join the digest
+ * when present, so earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
