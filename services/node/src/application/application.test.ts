@@ -35,6 +35,7 @@ import {
   setGuards,
 } from "./testing/orchestrator.js";
 import {
+  registerOtherProject,
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
 } from "./testing/session-principal.js";
@@ -935,6 +936,7 @@ describe("a Session principal's Project list", () => {
             goals: {} as never,
             mailbox: {} as never,
             readLineage: unused,
+            readRoutines: unused,
             readSubtree: unused,
             searchProjectKnowledge: unused,
             secretRecords: {} as never,
@@ -1019,6 +1021,123 @@ describe("an orchestrator Session's children that name a model", () => {
             });
           }),
         );
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A routine of `projectId`, created and confirmed as the person at the Node. */
+const createRoutine = (fixture: Fixture, projectId: string, name: string) =>
+  Effect.gen(function* () {
+    const template = { executor: "claude-code", projectId, prompt: name };
+    const schedule = { expression: "0 9 * * *", timezone: "UTC" };
+    const preview = yield* fixture.operator({
+      method: "routine.create.preview",
+      parameters: { commandId: `command_${name}`, name, schedule, template },
+    });
+    if (preview.method !== "routine.create.preview")
+      return yield* Effect.die("not a routine preview");
+    const confirmed = yield* fixture.operator({
+      method: "routine.create.confirm",
+      parameters: {
+        commandId: preview.commandId,
+        inputDigest: preview.inputDigest,
+        name,
+        proof: preview.proof,
+        schedule: preview.schedule,
+        template: preview.template,
+      },
+    });
+    if (confirmed.method !== "routine.create.confirm")
+      return yield* Effect.die("not a routine confirmation");
+    return confirmed.routine.id;
+  });
+
+/** Two routines, one of the worker's Project and one of another, and a running worker. */
+const routinesFixture = Effect.gen(function* () {
+  const fixture = yield* sessionPrincipalFixture;
+  const otherProjectId = yield* registerOtherProject(fixture.database);
+  const own = yield* createRoutine(fixture, fixture.projectId, "own-digest");
+  const other = yield* createRoutine(fixture, otherProjectId, "other-digest");
+  const worker = yield* launched(fixture, "command_routine_worker");
+  const asWorker = (request: Parameters<Fixture["asSession"]>[1]) =>
+    fixture.asSession(worker.credential, request);
+  /** The refusal of a request the Node turns down. */
+  const refusalOf = (request: Parameters<Fixture["asSession"]>[1]) =>
+    Effect.flip(asWorker(request));
+  return { asWorker, other, otherProjectId, own, refusalOf };
+});
+
+const denied = (reason: string) => ({
+  code: "role_denied",
+  message: expect.stringContaining(reason),
+});
+
+describe("a Session reads its own Project's routines", () => {
+  it.effect("lists the routines of its own Project alone", () =>
+    Effect.gen(function* () {
+      const { asWorker, otherProjectId, own, refusalOf } =
+        yield* routinesFixture;
+      const listed = yield* asWorker({
+        method: "routine.list",
+        parameters: { limit: 10 },
+      });
+      expect(listed).toMatchObject({
+        ok: true,
+        result: { items: [{ id: own }], method: "routine.list" },
+      });
+      expect(
+        yield* refusalOf({
+          method: "routine.list",
+          parameters: { limit: 10, projectId: otherProjectId },
+        }),
+      ).toMatchObject(denied("its own Project's routines only"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows and lists the runs of its own Project's routine, and no other",
+    () =>
+      Effect.gen(function* () {
+        const { asWorker, other, own, refusalOf } = yield* routinesFixture;
+        expect(
+          yield* asWorker({
+            method: "routine.show",
+            parameters: { routineId: own },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: { method: "routine.show", routine: { id: own } },
+        });
+        expect(
+          yield* asWorker({
+            method: "routine.runs",
+            parameters: { limit: 10, routineId: own },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: { items: [], method: "routine.runs" },
+        });
+        const refusals = yield* Effect.forEach(
+          [
+            { method: "routine.show", parameters: { routineId: other } },
+            {
+              method: "routine.show",
+              parameters: { routineId: `routine_${"0".repeat(32)}` },
+            },
+            {
+              method: "routine.runs",
+              parameters: { limit: 10, routineId: other },
+            },
+            { method: "routine.runs", parameters: { limit: 10 } },
+          ] as const,
+          refusalOf,
+        );
+        expect(refusals).toMatchObject([
+          denied("its own Project's routines only"),
+          denied("its own Project's routines only"),
+          denied("its own Project's routines only"),
+          denied("one routine of its own Project at a time"),
+        ]);
       }).pipe(Effect.scoped),
   );
 });

@@ -117,6 +117,13 @@ is doable through the CLI and the SDK, and the reverse.
   fails the same two, and a repeated row, naming the operation and the fix.
   No program reads the table at run time: it sits in a `testing/` folder,
   which no build emits, so no bundle carries it.
+- Agent tool parity: an operation a person reaches from the CLI or
+  Desktop needs a Session tool (`projections.session`), an agent exposure
+  of `human-only` with its reason, or one row in `MAIA_AGENT_TOOL_GAPS`
+  in the same file, with a kind (`access-setup`, `pending` or
+  `person-surface`). The check fails a missing, repeated or stale row and
+  a row for an operation the registry does not hold, so the table shrinks
+  as agents get tools and never grows unseen.
 - `node scripts/quality/registry-parity.mjs --inventory` prints one
   `operations` row per operation: its id, SDK method (`call` is the generic
   one), CLI usages, whether a paired client may call it, whether it is

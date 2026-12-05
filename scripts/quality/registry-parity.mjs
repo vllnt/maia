@@ -291,6 +291,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   agentAccess: string;
  *   cli: boolean;
  *   commandId: boolean;
  *   coordinator: boolean;
@@ -305,6 +306,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   risk: string;
  *   sdkClient: string | false;
  *   sdkOperation: string | false;
+ *   sessionTool: boolean;
  *   voice: boolean;
  * }>} FeatureOperation
  */
@@ -315,6 +317,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   risk: string;
  * }>} DesktopMethod
  */
+
+/** A row of `MAIA_AGENT_TOOL_GAPS`: why a person's operation has no Session tool. @typedef {Readonly<{ kind: string; method: string }>} AgentToolGap */
 
 /** A row of `MAIA_SURFACE_GAPS`: why a surface lacks the operation. @typedef {Readonly<{ ask: string | false; method: string; reason: string }>} SurfaceGap */
 
@@ -502,6 +506,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   agentToolGapKinds: ReadonlyArray<string>;
+ *   agentToolGaps: ReadonlyArray<AgentToolGap>;
  *   contractMethods: ReadonlyArray<string>;
  *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
@@ -801,7 +807,7 @@ const parseFeatureFlag = (source, name) => {
 
 /**
  * @param {string} source
- * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "voice">}
+ * @returns {false | Pick<FeatureOperation, "agentAccess" | "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "sessionTool" | "voice">}
  */
 const parseFeatureProjections = (source) => {
   const cli = parseFeatureFlag(source, "cli");
@@ -820,12 +826,17 @@ const parseFeatureProjections = (source) => {
   )
     return false;
   return {
+    // TypeScript requires the agent exposure; a fixture without one reads as unsupported.
+    agentAccess:
+      /\bagent:\s*\{\s*access:\s*"([a-z-]+)"/u.exec(source)?.[1] ??
+      "unsupported",
     cli,
     coordinator,
     desktop,
     loopbackOnly: parseFeatureFlag(source, "loopbackOnly") === true,
     mobile,
     paired,
+    sessionTool: /\bsession:\s*\{/u.test(source),
     voice,
   };
 };
@@ -902,13 +913,36 @@ const parseFeatureOperation = (method, source) => {
 };
 
 /**
+ * The source with each `agent: NAME` written out as the exposure the file's
+ * `const NAME = { access: "…" }` holds, so a shared exposure reads like an
+ * inline one.
+ * @param {string} source
+ */
+const withSharedAgentExposures = (source) => {
+  /** @type {Map<string, string>} */
+  const exposures = new Map(
+    Array.from(
+      source.matchAll(/\bconst ([A-Z][A-Z_]*) = \{\s*access:\s*"([a-z-]+)"/gu),
+      (match) => [String(match[1]), String(match[2])],
+    ),
+  );
+  return source.replaceAll(
+    /\bagent: ([A-Z][A-Z_]*),/gu,
+    (/** @type {string} */ whole, /** @type {string} */ name) => {
+      const access = exposures.get(name);
+      return access === undefined ? whole : `agent: { access: "${access}" },`;
+    },
+  );
+};
+
+/**
  * @param {string} source
  * @returns {ReadonlyArray<FeatureOperation>}
  */
 export const parseFeatureOperations = (source) => {
   const block =
     /export const [A-Z][A-Z_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
-      stripSourceComments(source),
+      withSharedAgentExposures(stripSourceComments(source)),
     );
   if (block === null) return [];
   const body = block[1] ?? "";
@@ -934,6 +968,35 @@ export const parseSurfaceGapReasons = (source) =>
       stripSourceComments(source),
     )?.[1] ?? "",
     /"([a-z][a-z-]*)"/gu,
+  );
+
+/**
+ * The fixed list of kinds a row of `MAIA_AGENT_TOOL_GAPS` may name.
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+export const parseAgentToolGapKinds = (source) =>
+  quotedMatches(
+    /\btype MaiaAgentToolGapKind =([^;]*);/u.exec(
+      stripSourceComments(source),
+    )?.[1] ?? "",
+    /"([a-z][a-z-]*)"/gu,
+  );
+
+/**
+ * The rows of `MAIA_AGENT_TOOL_GAPS`: a person's operation with no Session
+ * tool and the kind of reason it has none.
+ * @param {string} source
+ * @returns {ReadonlyArray<AgentToolGap>}
+ */
+export const parseAgentToolGaps = (source) =>
+  Array.from(
+    (
+      /\bMAIA_AGENT_TOOL_GAPS = \[([\s\S]*?)\n\] as const/u.exec(
+        stripSourceComments(source),
+      )?.[1] ?? ""
+    ).matchAll(/\[\s*"([^"\r\n]*)",\s*"([^"\r\n]*)",?\s*\]/gu),
+    (match) => ({ kind: match[2] ?? "", method: match[1] ?? "" }),
   );
 
 /**
@@ -1574,6 +1637,76 @@ export const inspectSurfaceGaps = (featureOperations, surfaceGaps, reasons) => [
       ? []
       : [
           `Surface parity: ${gap.method} is not a registered operation: remove its stale ${SURFACE_GAPS_ROW}`,
+        ],
+  ),
+];
+
+/** Where a B4 finding sends the reader to fix a row. */
+const AGENT_TOOL_GAPS_ROW = `row of MAIA_AGENT_TOOL_GAPS (${SOURCE_PATHS.surfaceGaps})`;
+
+/**
+ * A person reaches it from the CLI or Desktop, no Session tool projects it
+ * and its descriptor does not keep it for people.
+ * @param {Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "sessionTool">} operation
+ */
+const lacksAgentTool = (operation) =>
+  (operation.cli || operation.desktop !== false) &&
+  !operation.sessionTool &&
+  operation.agentAccess !== "human-only";
+
+/**
+ * @param {Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "method" | "sessionTool">} operation
+ * @param {ReadonlyArray<AgentToolGap>} rows the rows that name the operation
+ * @param {ReadonlyArray<string>} kinds
+ */
+const inspectAgentToolGap = (operation, rows, kinds) => {
+  const label = `Agent tool parity: ${operation.method}`;
+  const [gap, ...repeated] = rows;
+  if (!lacksAgentTool(operation))
+    return gap === undefined
+      ? []
+      : [`${label} needs no row: remove its stale ${AGENT_TOOL_GAPS_ROW}`];
+  if (gap === undefined)
+    return [
+      `${label} is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_TOOL_GAPS_ROW} with a kind (${kinds.join(", ")})`,
+    ];
+  return [
+    ...(repeated.length === 0
+      ? []
+      : [
+          `${label} has ${String(rows.length)} rows: keep one ${AGENT_TOOL_GAPS_ROW}`,
+        ]),
+    ...(kinds.includes(gap.kind)
+      ? []
+      : [
+          `${label} names the kind "${gap.kind}", which is not in the list: use one of ${kinds.join(", ")} in its ${AGENT_TOOL_GAPS_ROW}`,
+        ]),
+  ];
+};
+
+/**
+ * B4 (TOOLS-PARITY): what a person does from the CLI or Desktop, an agent
+ * does through a Session tool, unless the descriptor keeps it for people
+ * with its reason or `MAIA_AGENT_TOOL_GAPS` names why it has none yet. A row
+ * for an operation that needs none, or that the registry does not hold, is stale.
+ * @param {ReadonlyArray<Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "method" | "sessionTool">>} featureOperations
+ * @param {ReadonlyArray<AgentToolGap>} gaps
+ * @param {ReadonlyArray<string>} kinds
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectAgentToolGaps = (featureOperations, gaps, kinds) => [
+  ...featureOperations.flatMap((operation) =>
+    inspectAgentToolGap(
+      operation,
+      gaps.filter((gap) => gap.method === operation.method),
+      kinds,
+    ),
+  ),
+  ...gaps.flatMap((gap) =>
+    featureOperations.some((operation) => operation.method === gap.method)
+      ? []
+      : [
+          `Agent tool parity: ${gap.method} is not a registered operation: remove its stale ${AGENT_TOOL_GAPS_ROW}`,
         ],
   ),
 ];
@@ -2595,6 +2728,8 @@ const parseCliSources = (required) => {
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
+  agentToolGapKinds: parseAgentToolGapKinds(requiredText(required.surfaceGaps)),
+  agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
   contractMethods: parseContractMethods(requiredText(required.contract)),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
@@ -2723,7 +2858,15 @@ const inspectLoadedRegistry = ({ placements, required, root, snapshot }) => {
   const surface = inspectWebSurface(parsed, placements);
   return finishInspection({
     cases: loaded.cases,
-    findings: [...loaded.findings, ...surface.findings],
+    findings: [
+      ...loaded.findings,
+      ...surface.findings,
+      ...inspectAgentToolGaps(
+        parsed.featureOperations,
+        parsed.agentToolGaps,
+        parsed.agentToolGapKinds,
+      ),
+    ],
     helpRows: parsed.helpRows,
     notices: surface.notices,
     operations: surface.operations,

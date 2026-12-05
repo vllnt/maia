@@ -165,6 +165,10 @@ Text output is one line per fire, in padded columns:
 
 `--json` prints the fires as the Node returned them. A routine ID the Node does not hold exits with code 66 and names `resource_not_found`.
 
+### From a Session
+
+A Session of a Project reads that Project's routines with its own Maia tools, in the `routines` group: `routine_list`, `routine_show` and `routine_runs`. It loads the group with `session_tools_show` (see [Session tools](./session-tools.mdx)). The Node scopes each call to the Session's Project: a routine of another Project, or another Project's list, is refused as `role_denied`. Creating, changing, running, disabling and moving a routine stay with a person, who confirms each one.
+
 ## In the app
 
 A Project's page keeps its Routines and its Agents on the **Automation** tab of the right panel, beside Home (its Sessions and goals), GitHub (its repository's pull requests and issues) and Settings. The address names the tab, `?panel=automation`, so a reload or a shared link opens it again, and `p/<project-id>/routines` opens it at the Routines. **New Routine** there opens the form with the Project picked; the form previews the routine and creates it after you confirm, as `maia routine create` does. When the panel is too narrow for every label, the tabs you are not on show their icon alone and keep their names for screen readers.

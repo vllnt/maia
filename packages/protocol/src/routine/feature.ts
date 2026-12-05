@@ -23,7 +23,8 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "unsupported",
-        reason: "Agent definitions may not request routine reads yet.",
+        reason:
+          "Agent definitions may not request routine reads yet; a Session reads its own Project's with its Maia tools.",
       },
       cli: true,
       coordinator: {
@@ -35,6 +36,12 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Your Project's routines: each one's schedule, state, next fire and revision. Next page: afterCursor set to the result nextCursor.",
+        group: "routines",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRoutines" },
@@ -56,7 +63,8 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "unsupported",
-        reason: "Agent definitions may not request routine reads yet.",
+        reason:
+          "Agent definitions may not request routine reads yet; a Session reads its own Project's with its Maia tools.",
       },
       cli: true,
       coordinator: {
@@ -68,6 +76,12 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "One routine of your Project (routineId) with its newest fires: each fire's time, outcome, reason, Session and first turn.",
+        group: "routines",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showRoutine" },
@@ -89,7 +103,8 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "unsupported",
-        reason: "Agent definitions may not request routine reads yet.",
+        reason:
+          "Agent definitions may not request routine reads yet; a Session reads its own Project's with its Maia tools.",
       },
       cli: true,
       coordinator: {
@@ -101,6 +116,12 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "The runs of one routine of your Project (routineId), newest first: each run's trigger, time, outcome, reason, Session and first turn. Next page: afterCursor set to the result nextCursor.",
+        group: "routines",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listRoutineRuns" },
