@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
@@ -163,7 +164,6 @@ import {
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySql } from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1588,10 +1588,10 @@ const migrations: readonly Migration[] = [
     version: 128,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredThirtySql),
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
     name: "pr-unlink",
-    sql: migrationOneHundredThirtySql,
-    version: 130,
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
   },
 ];
 

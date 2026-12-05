@@ -4,7 +4,7 @@
  * The Session may link the same pull request again, so the one-link-per-target
  * index now covers live links alone.
  */
-export const migrationOneHundredThirtySql = `
+export const migrationOneHundredTwentyNineSql = `
 ALTER TABLE pr_links ADD COLUMN unlinked_at TEXT CHECK (
   unlinked_at IS NULL OR watching = 0
 );
