@@ -71,6 +71,16 @@ maia session turn cancel turn_2 --expected-turn-revision 1
 
 Both run the same operation. A message that started first reads `already_dispatched` and keeps running.
 
+## In the app
+
+While a turn runs, a message sent from the composer waits in the queue, listed above the composer. Point at a queued message, or move the keyboard focus to it, to show three actions; on a touch screen they always show:
+
+- **Send now** runs `turn.queue.promote`, as `maia session turn queue promote` does.
+- **Edit** reads the message's whole text (`turn.show`), since the queue lists its first 160 bytes, and opens it in place. Enter saves it with `turn.queue.edit`, Shift+Enter starts a new line, and Esc keeps the message unchanged.
+- **Remove** runs `turn.cancel`.
+
+A message that started or left the queue before the action reached the Node stays as it is, and its row says so ("That message already started" or "That message left the queue"). A refusal stays on its row until the next read of the queue.
+
 ## Codes a client reads
 
 | Where                        | Code                      | Meaning                                                           |

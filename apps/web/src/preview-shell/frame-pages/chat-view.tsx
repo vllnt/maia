@@ -225,12 +225,7 @@ const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
 
 type NodeActions = Pick<
   ConversationProps,
-  | "attachments"
-  | "control"
-  | "onCancelQueued"
-  | "onReload"
-  | "onSend"
-  | "onStop"
+  "attachments" | "control" | "onReload" | "onSend" | "onStop" | "queue"
 >;
 
 /** A Session's Pause and Resume, bound to `route`; none where the source has none. */
@@ -256,10 +251,9 @@ const controlOn = (
   };
 };
 
-/** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
+/** The conversation's Node actions on `route`: send, stop, send now, edit or remove a queued message, and read again after a failed read. */
 const useNodeActions = (route: Route): NodeActions => {
-  const { attachments, cancelQueued, control, reload, send, stop } =
-    usePreviewStore();
+  const { attachments, control, queue, reload, send, stop } = usePreviewStore();
   return {
     ...(attachments === undefined
       ? {}
@@ -272,11 +266,16 @@ const useNodeActions = (route: Route): NodeActions => {
           },
         }),
     ...controlOn(control, route),
-    ...(cancelQueued === undefined
+    ...(queue === undefined
       ? {}
       : {
-          onCancelQueued: (queued, onOutcome) => {
-            cancelQueued(route, queued, onOutcome);
+          queue: {
+            change: (queued, change, onOutcome) => {
+              queue.change(route, { change, queued }, onOutcome);
+            },
+            text: (turnId, onText) => {
+              queue.text(route, turnId, onText);
+            },
           },
         }),
     ...(reload === undefined ? {} : { onReload: reload }),

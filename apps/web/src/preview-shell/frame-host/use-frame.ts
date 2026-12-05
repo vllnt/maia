@@ -95,9 +95,7 @@ export const useLocalData = (route: Route | undefined) => {
     ...(source?.attachments === undefined
       ? {}
       : { attachments: source.attachments }),
-    ...(source?.cancelQueued === undefined
-      ? {}
-      : { cancelQueued: source.cancelQueued }),
+    ...(source?.queue === undefined ? {} : { queue: source.queue }),
     ...(source?.control === undefined ? {} : { control: source.control }),
     ...(source?.refresh === undefined ? {} : { reload: source.refresh }),
     ...(source === undefined ? {} : { stop: source.stop }),
