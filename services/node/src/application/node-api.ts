@@ -211,6 +211,25 @@ const sessionListServices = (resources: NodeApiResources) => ({
   pi: resources.pi,
 });
 
+/** A Session's fork and switch proposals: previewed as the person, stored for them. */
+const successorProposals = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeControlRequest(resources, request, {
+      commandId: request.parameters.commandId,
+    }),
+  propose: resources.database.inbox.propose,
+});
+
+/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+const secretRequests = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+  secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
@@ -229,11 +248,12 @@ const sessionPrincipalServices = (
   goals: resources.database,
   mailbox: resources.database,
   portLeases: resources.portLeases,
+  ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
+  readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
-  secretRecords: resources.database.secretRecords,
-  secretStore: resources.secrets,
+  ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,

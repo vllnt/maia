@@ -465,11 +465,11 @@ const invalid = [
   ],
   [
     ["update", ...TARGET, "--schedule", "{hourly", "--dry-run"],
-    /Option '--schedule' takes the schedule as JSON/u,
+    /Option '--schedule' takes the schedule as JSON: a schedule is one of \{"expression": /u,
   ],
   [
     ["update", ...TARGET, "--schedule", '{"everyMinutes":60}', "--dry-run"],
-    /The update is invalid: check '--schedule'\./u,
+    /The update is invalid: check '--schedule'; a schedule is one of .*\{"everyMinutes": 90, "startsAt": /u,
   ],
   [
     ["update", ...TARGET, "--agent", "agent_01", "--prompt", "Go.", "--yes"],

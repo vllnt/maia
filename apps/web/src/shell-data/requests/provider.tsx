@@ -21,6 +21,7 @@ import {
   type LiveSource,
   useHost,
   useLiveSource,
+  useWatched,
 } from "../../host";
 import type { RequestReply } from "../../preview-shell/conversation/answer";
 import {
@@ -28,12 +29,7 @@ import {
   RequestBookProvider,
 } from "../../preview-shell/requests";
 
-import {
-  type BookEntry,
-  countedOf,
-  peekOfEntry,
-  type ReadRequest,
-} from "./map";
+import { type BookEntry, peekOfEntry, type ReadRequest } from "./map";
 import { readRequests, respondTo } from "./programs";
 
 type Reads = ReadonlyMap<string, ReadRequest>;
@@ -48,22 +44,6 @@ const PACE = followChanges(
   "5 seconds",
 );
 const NO_READS: Effect.Effect<Reads> = Effect.succeed(new Map());
-
-/** The ids some surface shows, in a stable order, so the same set reads nothing again. */
-const useWatched = () => {
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
-    () => new Map(),
-  );
-  const watch = useCallback((ids: readonly string[]) => {
-    setCounts((current) => countedOf(current, ids, 1));
-    return () => {
-      setCounts((current) => countedOf(current, ids, -1));
-    };
-  }, []);
-  const key = [...counts.keys()].toSorted().join("\n");
-  const ids = useMemo(() => (key === "" ? [] : key.split("\n")), [key]);
-  return { ids, watch };
-};
 
 /** Follows the watched requests side by side (`approval.show`) while any shows (`PACE`). */
 const useReads = (ids: readonly string[]) => {

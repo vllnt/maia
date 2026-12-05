@@ -3,7 +3,12 @@
 import { ArrowLeft, PanelRight, X } from "lucide-react";
 
 import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
-import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
+import {
+  ForkDialog,
+  useChatTools,
+  useHarnessCommands,
+  useSessionFiles,
+} from "../chat-tools";
 import {
   Conversation,
   type ConversationProps,
@@ -81,15 +86,18 @@ const ShowPanel = ({ onShow }: { readonly onShow: () => void }) => (
 
 /**
  * A Session chat's Node tools: its changed files link to the Changes pane
- * at the file, Fork on the newest reply opens the fork's confirmation, and
- * "New Session with…" in the picker opens the switch's.
- * A Project's or an Agent's chat gets neither.
+ * at the file, Fork on the newest reply opens the fork's confirmation,
+ * "New Session with…" in the picker opens the switch's, and its executor's
+ * commands join the composer's menu. A Project's or an Agent's chat gets
+ * none of them.
  */
 const useSessionTools = (sessionId?: string) => {
   const tools = useChatTools();
   const files = useSessionFiles(sessionId);
+  const harness = useHarnessCommands(sessionId);
   const { openAt } = useDock();
   return {
+    ...(harness === undefined ? {} : { harness }),
     ...(files === undefined
       ? {}
       : {

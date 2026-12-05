@@ -29,12 +29,20 @@ import {
   withProposer,
 } from "../storage/journal/index.js";
 
-import { inboxItemIdOf, type InboxPosting, postInboxItem } from "./store.js";
+import {
+  INBOX_PERSON_PRINCIPAL,
+  inboxItemIdOf,
+  type InboxPosting,
+  postInboxItem,
+} from "./store.js";
 
-/** The bot a proposal comes from, as its token resolved. */
+/**
+ * Who a proposal comes from: a bot, as its token resolved, or a Session, as
+ * its credential did (`actor_<session id>`). A Session's person is the Node's.
+ */
 export type ProposingBot = {
   readonly principalId: string;
-  readonly role: BotRole;
+  readonly role: "session" | BotRole;
 };
 
 /** One change a bot asks for: an operation and its input, checked against the operation's schema. */
@@ -97,14 +105,16 @@ const targetsOf = (input: Readonly<Record<string, unknown>>) =>
  * before any person sees it.
  */
 const requireWithinRole = (
-  role: BotRole,
+  role: ProposingBot["role"],
   input: Readonly<Record<string, unknown>>,
 ): void => {
   if (
     input.permission !== undefined ||
     !sessionGrantWithin(
       { hostAuthority: input.hostAuthority === true },
-      BOT_ROLE_SESSION_GRANTS[role],
+      role === "session"
+        ? { hostAuthority: false }
+        : BOT_ROLE_SESSION_GRANTS[role],
     )
   )
     throw makeNodeRuntimeError(
@@ -113,7 +123,11 @@ const requireWithinRole = (
     );
 };
 
-const proposer = (database: DatabaseSync, principalId: string) => {
+const proposer = (
+  database: DatabaseSync,
+  { principalId, role }: ProposingBot,
+) => {
+  if (role === "session") return { ownerId: INBOX_PERSON_PRINCIPAL };
   const standing = botStanding(database, principalId);
   if (standing?.state !== "active")
     throw makeNodeRuntimeError(
@@ -342,10 +356,7 @@ export const proposeBotChange = (
 ): BotConfirmationRequired => {
   const { bot, now, operation, parameters } = proposal;
   requireWithinRole(bot.role, parameters);
-  const posting = postingOf(
-    proposer(database, bot.principalId).ownerId,
-    proposal,
-  );
+  const posting = postingOf(proposer(database, bot).ownerId, proposal);
   const itemId = inboxItemIdOf(posting);
   const input = normalizedInput(operation, parameters, itemId);
   const inputDigest = hash(canonicalJson(input));
@@ -443,8 +454,10 @@ export const requireDecidable = (
       "frame_invalid",
       "A bot's proposal takes approve or deny.",
     );
+  // A Session's proposal outlives its credential, which ends with its run.
   if (
     parameters.decision === "approve" &&
+    !confirmation.principalId.startsWith("actor_session_") &&
     botStanding(database, confirmation.principalId)?.state !== "active"
   )
     throw makeNodeRuntimeError(

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import type { TurnSendParameters, TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
@@ -111,6 +112,11 @@ const makeNode = (
   } = {},
 ) => {
   const sent: string[] = [];
+  /** The turns this Node queued, by command ID, with the digest of their input, as the journal keeps them. */
+  const recorded = new Map<
+    string,
+    { readonly requestDigest: string; readonly result: TurnSendResult }
+  >();
   const kind = options.kind ?? "test-commands";
   const version = "version" in options ? options.version : "1.2.0";
   const services: SessionCommandServices = {
@@ -121,7 +127,31 @@ const makeNode = (
       commit: unexpected,
       editTurn: unexpected,
       fenceTurnInterruptUnknown: unexpected,
-      findCommand: () => Effect.succeed(Option.getOrUndefined(Option.none())),
+      findCommand: ({ commandId, requestDigest }) => {
+        const found = recorded.get(commandId);
+        if (found === undefined)
+          return Effect.succeed(Option.getOrUndefined(Option.none()));
+        if (found.requestDigest !== requestDigest)
+          return Effect.fail(
+            makeNodeRuntimeError(
+              "storage_conflict",
+              "The command identifier was already used for different input.",
+            ),
+          );
+        const { receipt, turn } = found.result;
+        return Effect.succeed({
+          actorId: receipt.actorId,
+          aggregateRevision: receipt.aggregateRevision,
+          createdAt: receipt.createdAt,
+          duplicate: true,
+          eventCursor: receipt.eventCursor,
+          method: receipt.method,
+          receiptId: receipt.receiptId,
+          resultJson: JSON.stringify(turn),
+          targetId: turn.id,
+          targetType: "turn",
+        });
+      },
       prepareTurnInterrupt: unexpected,
       previewProofs: makePreviewProofs(),
       promoteTurn: unexpected,
@@ -132,10 +162,12 @@ const makeNode = (
       readSessionWorkingDirectory: () => Effect.succeed(options.root),
       readTurnInterrupt: unexpected,
       readTurnQueue: unexpected,
-      sendTurn: ({ parameters }) =>
+      sendTurn: ({ parameters, requestDigest }) =>
         Effect.sync(() => {
           sent.push(parameters.input.text);
-          return turnResult(parameters);
+          const result = turnResult(parameters);
+          recorded.set(parameters.commandId, { requestDigest, result });
+          return result;
         }),
       settleTurnInterrupt: unexpected,
       showSession: () =>
@@ -354,6 +386,87 @@ describe("session commands", () => {
       method: "session.command.confirm",
       receipt: { commandId: "command_compact" },
     });
+    expect(node.sent).toEqual(["/compact"]);
+  });
+
+  it("answers a confirmation retried past its offer's end with the turn it queued, and runs nothing again", async () => {
+    const node = makeNode();
+    const preview = await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.preview",
+        parameters: bound("compact"),
+      }),
+    );
+    const confirmation = {
+      method: "session.command.confirm" as const,
+      parameters: { ...bound("compact"), ...pickSealed(preview) },
+    };
+    const first = await run(
+      executeSessionCommandRequest(node.services, confirmation),
+    );
+    const retried = await run(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(
+          Date.parse(confirmation.parameters.validUntil) + 1,
+        );
+        return yield* executeSessionCommandRequest(node.services, confirmation);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
+    expect(first).toMatchObject({ delivery: "new" });
+    expect(retried).toMatchObject({
+      class: "mutating",
+      delivery: "duplicate",
+      method: "session.command.confirm",
+      receipt: {
+        commandId: "command_compact",
+        receiptId: "receipt_command",
+      },
+      turn: { id: "turn_command" },
+    });
+    expect(node.sent).toEqual(["/compact"]);
+  });
+
+  it("refuses a retry past the offer's end that changes the request or forges the proof, and runs nothing again", async () => {
+    const node = makeNode();
+    const preview = await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.preview",
+        parameters: bound("compact"),
+      }),
+    );
+    const sealed = { ...bound("compact"), ...pickSealed(preview) };
+    await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.confirm",
+        parameters: sealed,
+      }),
+    );
+    const pastEnd = Date.parse(sealed.validUntil) + 1;
+
+    const failures = await Promise.all(
+      [
+        { ...sealed, arguments: "keep everything" },
+        { ...sealed, proof: "A".repeat(43) },
+      ].map((parameters) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            yield* TestClock.setTime(pastEnd);
+            return yield* Effect.flip(
+              executeSessionCommandRequest(node.services, {
+                method: "session.command.confirm",
+                parameters,
+              }),
+            );
+          }).pipe(Effect.provide(TestClock.layer())),
+        ),
+      ),
+    );
+
+    expect(failures.map(({ code }) => code)).toEqual([
+      "storage_conflict",
+      "storage_conflict",
+    ]);
     expect(node.sent).toEqual(["/compact"]);
   });
 

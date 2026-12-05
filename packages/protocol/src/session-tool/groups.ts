@@ -16,6 +16,10 @@ export const SESSION_TOOL_GROUPS = {
   core: {
     summary: "This Session's context and its tool groups.",
   },
+  fork: {
+    summary:
+      "Propose a fork or a switch of this Session or a child; a person confirms it.",
+  },
   goals: {
     summary: "Your child Sessions' goals: set, show, mark, move and clear.",
   },
@@ -32,6 +36,10 @@ export const SESSION_TOOL_GROUPS = {
   queue: {
     summary:
       "Your child Sessions' queued messages: list, edit, send now and cancel.",
+  },
+  routines: {
+    summary:
+      "Your Project's routines: list them, show one with its fires, read its runs.",
   },
   runtime: {
     summary: "Port leases for your Session and the Node's status.",
@@ -53,11 +61,13 @@ export const SESSION_TOOL_GROUP_IDS = [
   "board",
   "children",
   "core",
+  "fork",
   "goals",
   "mailbox",
   "project",
   "pulls",
   "queue",
+  "routines",
   "runtime",
   "secrets",
   "spawn",
