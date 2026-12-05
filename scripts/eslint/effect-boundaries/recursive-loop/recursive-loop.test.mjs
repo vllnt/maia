@@ -74,7 +74,7 @@ const joined = Stream.concat(first, Stream.suspend(() => second));
   ]);
   assert.match(
     messagesOf(recursiveLoop, applicationFile(), text)[0] ?? "",
-    /^loop concats itself again, .+ Repeat in place with Stream\.forever or Stream\.repeat \(docs\/contributing\/effect\.mdx#long-lived-loops\)\.$/u,
+    /^loop concats itself again, .+ Use Stream\.forever or Stream\.repeat to repeat in place \(docs\/contributing\/effect\.mdx#long-lived-loops\)\.$/u,
   );
 });
 
@@ -121,6 +121,6 @@ void test("tests are out of scope and the message names the function and the fix
   assert.deepEqual(reportsOf(recursiveLoop, testFile(), selfLoop), []);
   assert.match(
     messagesOf(recursiveLoop, applicationFile(), selfLoop)[0] ?? "",
-    /^poll returns `yield\*` of itself, .+ Repeat in place with Effect\.repeat, Effect\.whileLoop or Effect\.forever \(docs\/contributing\/effect\.mdx#long-lived-loops\)\.$/u,
+    /^poll returns `yield\*` of itself, .+ Use Effect\.repeat, Effect\.whileLoop or Effect\.forever to repeat in place \(docs\/contributing\/effect\.mdx#long-lived-loops\)\.$/u,
   );
 });

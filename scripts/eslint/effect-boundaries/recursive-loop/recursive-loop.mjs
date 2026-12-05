@@ -158,8 +158,8 @@ export const recursiveLoop = applicationRule({
     "A long-lived loop repeats in place instead of starting its own function again. The rule reads syntax: it sees `return yield* self(...)` (also through `?:`, a trailing `.pipe(...)` and `Effect.suspend(() => self(...))`) and `Stream.concat(Stream.suspend(() => self))` inside the function or constant that the name binds. It misses a loop through a second function, a method or a property, and a `yield*` that is not returned.",
   inspect,
   messages: {
-    selfLoop: `{{name}} returns \`yield*\` of itself, so each pass nests one more generator and keeps it until the loop ends. Repeat in place with Effect.repeat, Effect.whileLoop or Effect.forever (${effectLink("loops")}).`,
-    selfStream: `{{name}} concats itself again, so each pass nests one more stream and keeps it. Repeat in place with Stream.forever or Stream.repeat (${effectLink("loops")}).`,
+    selfLoop: `{{name}} returns \`yield*\` of itself, so each pass nests one more generator and keeps it until the loop ends. Use Effect.repeat, Effect.whileLoop or Effect.forever to repeat in place (${effectLink("loops")}).`,
+    selfStream: `{{name}} concats itself again, so each pass nests one more stream and keeps it. Use Stream.forever or Stream.repeat to repeat in place (${effectLink("loops")}).`,
   },
   name: "recursive-loop",
 });
