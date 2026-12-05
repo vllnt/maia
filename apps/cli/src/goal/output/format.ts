@@ -27,9 +27,27 @@ export type CliGoalResult = {
 const withEndingLine = (text: string): string =>
   text.endsWith("\n") ? text : `${text}\n`;
 
-/** One definition-of-done line: its number, a box, its text and, once done, its evidence and who marked it. */
-const formatLine = ({ done, line, text }: SessionGoal["dod"][number]) =>
-  `${block(`${String(line)}. [${done === null ? " " : "x"}] ${text}${done === null ? "" : ` (${done.evidence}, ${done.by})`}`)}\n`;
+/** One definition-of-done line: its number, a box, its text, the command that checks it and, once done, its evidence and who marked it. */
+const formatLine = ({ done, line, run, text }: SessionGoal["dod"][number]) =>
+  `${block(`${String(line)}. [${done === null ? " " : "x"}] ${text}${run === undefined ? "" : ` Check: ${run}`}${done === null ? "" : ` (${done.evidence}, ${done.by})`}`)}\n`;
+
+type GoalVersion = NonNullable<GoalShowResult["history"]>[number];
+
+/** One version: its number, current or earlier, its time, its actor and its first line. */
+const formatVersion = (current: number | undefined) => (version: GoalVersion) =>
+  `${tab([
+    `version ${String(version.version)}`,
+    version.version === current ? "current" : "earlier",
+    version.setAt,
+    version.setBy ?? "-",
+    block(version.text.split("\n")[0] ?? ""),
+  ])}\n`;
+
+/** The versions a read asked for, the newest first, after the goal. */
+const formatHistory = (result: GoalShowResult): string =>
+  result.history === undefined || result.history.length === 0
+    ? ""
+    : `\nHistory:\n${result.history.map(formatVersion(result.goal?.version)).join("")}`;
 
 /**
  * A goal as a person reads it: its record, its text, then its definition of
@@ -39,6 +57,7 @@ const formatLine = ({ done, line, text }: SessionGoal["dod"][number]) =>
 const formatGoal = (goal: SessionGoal): string =>
   `${fields([
     ["Revision", goal.revision],
+    ["Version", String(goal.version)],
     ["State", goal.state],
     [
       "Budget",
@@ -60,6 +79,6 @@ export const formatGoalResult = ({ result }: CliGoalResult): string => {
     case "goal.update":
       return `${tab([result.goal.sessionId, `revision ${result.goal.revision}`, result.goal.state, result.goal.digest, result.receipt.receiptId, result.delivery])}\n`;
     case "goal.show":
-      return result.goal === null ? "No goal.\n" : formatGoal(result.goal);
+      return `${result.goal === null ? "No goal.\n" : formatGoal(result.goal)}${formatHistory(result)}`;
   }
 };

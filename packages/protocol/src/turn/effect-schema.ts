@@ -432,9 +432,14 @@ export const turnCancelResultEffectSchema = Schema.Struct({
   turn: turnEffectSchema,
 });
 
+/**
+ * The longest command ID of a promote: it leaves room for the `.now` send the
+ * Node derives from it, and for that send's own `.interrupt` step.
+ */
+const MAX_PROMOTE_COMMAND_ID_LENGTH = MAX_INTERRUPTING_COMMAND_ID_LENGTH - 4;
 export const turnQueuePromoteParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema.check(
-    Schema.isMaxLength(MAX_INTERRUPTING_COMMAND_ID_LENGTH),
+    Schema.isMaxLength(MAX_PROMOTE_COMMAND_ID_LENGTH),
   ),
   /** The queued turn's own revision, as `turn.queue.list` shows it. */
   expectedRevision: aggregateRevisionEffectSchema,
@@ -451,12 +456,14 @@ export const turnQueuePromoteResultEffectSchema = Schema.Struct({
    */
   outcome: Schema.Literals(["promoted", "already_dispatched"]),
   /**
-   * `interrupt-restart` when a turn was running, which `sourceTurnId`
-   * names: the Node interrupted it and this turn runs next. A promote never
-   * steers, so its text runs once, as this turn. Both are absent when none
-   * was running, and the turn then starts first.
+   * How the promote reached the running turn, which `sourceTurnId` names.
+   * `native`: the turn left the queue as `completed` and its text went to
+   * the running turn as a `delivery: "now"` send does, under the command ID
+   * `<commandId>.now`. `interrupt-restart`: the Node interrupted the running
+   * turn and this turn runs next. Either way the text runs once. Both are
+   * absent when none was running, and the turn then starts first.
    */
-  path: Schema.optional(Schema.Literal("interrupt-restart")),
+  path: Schema.optional(turnSteerPathEffectSchema),
   receipt: commandReceiptEffectSchema,
   sourceTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** The turn the promote named, as it stands now. */

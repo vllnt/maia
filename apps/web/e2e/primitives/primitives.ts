@@ -190,13 +190,22 @@ export const call = async (
   return result;
 };
 
-/** The parent creates a child Session through its `session_create` tool: the child as a Session to act on, and its record. */
+/**
+ * The parent creates a child Session through its `session_create` tool: the
+ * child as a Session to act on, and its record. With `goal`, the child has
+ * that goal from the start.
+ */
 export const spawnChild = async (
   parent: Actor,
   {
     coding = false,
+    goal,
     title,
-  }: { readonly coding?: boolean; readonly title: string },
+  }: {
+    readonly coding?: boolean;
+    readonly goal?: Readonly<Record<string, unknown>>;
+    readonly title: string;
+  },
 ): Promise<Actor & { readonly record: unknown }> => {
   const created = await call(parent, "session_create", {
     commandId: commandId(),
@@ -205,6 +214,7 @@ export const spawnChild = async (
     title,
     workspaceId: textAt(await sessionOf(parent), "workspaceId"),
     ...(coding ? { worktree: { baseRef: "main" } } : {}),
+    ...(goal === undefined ? {} : { goal }),
   });
   const record = at(created, "session");
   return { node: parent.node, record, sessionId: textAt(record, "id") };

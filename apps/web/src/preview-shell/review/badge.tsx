@@ -18,6 +18,7 @@ import {
   checksToneOf,
   leadOf,
   type PrBadge,
+  stateOf,
 } from "./pull-request";
 
 /** The glyph and tone of a pull request state, as the badge draws them. */
@@ -53,7 +54,8 @@ export const PullRequestBadge = ({
 }) => {
   const pr = leadOf(prs);
   if (pr === undefined) return null;
-  const state = pr.observation?.state ?? "open";
+  const read = stateOf(pr);
+  const state = read ?? "open";
   const StateGlyph = STATE_GLYPH[state];
   const tone = checksToneOf(pr);
   const checks = checksLineOf(pr);
@@ -73,7 +75,7 @@ export const PullRequestBadge = ({
         aria-hidden="true"
         className={cn(
           "h-3 w-3",
-          pr.observation === undefined
+          read === undefined
             ? "text-[oklch(var(--shell-text-muted))]"
             : STATE_TONE[state],
         )}

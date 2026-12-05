@@ -23,6 +23,7 @@ export const GOAL: Goal = {
   setAt: "2026-11-23T09:30:00.000Z",
   state: "active",
   text: "Ship the panel.",
+  version: 1,
 };
 
 /** The text an update of `GOAL` carries. */

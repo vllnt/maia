@@ -546,6 +546,62 @@ export const failTurnInOpenTransaction = (
   });
 };
 
+/**
+ * Ends a queued turn whose text a promote hands to the running turn
+ * `steerInto`: it leaves the queue as `completed` in that turn's runtime
+ * turn, with no response of its own, under the lock that found it queued, so
+ * no dispatch, edit or cancel reaches it again.
+ */
+export const completeSteeredTurnInOpenTransaction = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly row: TurnRow;
+    readonly steerInto: string;
+  },
+): void => {
+  const { recordedAt, row, steerInto } = input;
+  applySessionTurnMutation({
+    database,
+    eventPayload: { sourceTurnId: steerInto, turnId: row.id },
+    eventType: "turn.steered",
+    mutateTurn: (revisions) => {
+      updateSteeredTurnRow(database, { ...revisions, ...input });
+    },
+    recordedAt,
+    row,
+  });
+};
+
+const updateSteeredTurnRow = (
+  database: DatabaseSync,
+  input: {
+    readonly nextRevision: bigint;
+    readonly nextSessionRevision: bigint;
+    readonly recordedAt: string;
+    readonly row: TurnRow;
+    readonly steerInto: string;
+  },
+): void => {
+  const result = database
+    .prepare(
+      `UPDATE session_turns SET state = 'completed', response_text = '',
+       runtime_turn_id = (SELECT runtime_turn_id FROM session_turns
+         WHERE turn_id = ? AND state = 'running'),
+       revision = ?, session_revision = ?, updated_at = ?
+       WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
+    )
+    .run(
+      input.steerInto,
+      input.nextRevision,
+      input.nextSessionRevision,
+      input.recordedAt,
+      input.row.id,
+      input.row.revision,
+    );
+  requireChanged(result.changes);
+};
+
 const updateInterruptedTurnRow = (
   database: DatabaseSync,
   input: {

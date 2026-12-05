@@ -44,11 +44,16 @@ const operationIdEffectSchema = Schema.String.check(
 
 const runnableClassEffectSchema = Schema.Literals(["mutating", "read-only"]);
 
-/** One declared command: a refused one says what it changes and, when Maia has one, the operation to use instead. */
+/**
+ * One command a Session takes. A runnable one with `takesArguments: false`
+ * runs alone: the Node refuses text after it. A refused one says what it
+ * changes and, when Maia has one, the operation to use instead.
+ */
 export const sessionCommandEffectSchema = Schema.Union([
   Schema.Struct({
     class: runnableClassEffectSchema,
     name: commandNameEffectSchema,
+    takesArguments: Schema.optional(Schema.Literal(false)),
   }),
   Schema.Struct({
     class: Schema.Literal("refused"),

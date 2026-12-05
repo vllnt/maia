@@ -12,6 +12,8 @@ import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
+import { migrationOneHundredTwentyEightSql } from "./v128.js";
+
 // A hang guard: each test migrates a fresh store through every migration,
 // up to 1.5 s idle, as the schema migration tests do.
 vi.setConfig({ testTimeout: 15_000 });
@@ -25,6 +27,8 @@ const openBelow = (): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, VERSION - 1, now);
+  // Today's Session code reads `pinned_at` (v128); v126 leaves that column alone.
+  database.exec(migrationOneHundredTwentyEightSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

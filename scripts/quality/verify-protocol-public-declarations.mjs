@@ -10,14 +10,21 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,154,310 B with the harness install, Project page and code host
- * list scopes, plus 8 KiB. The Project page contract names its Page and block
- * types instead of expanding them in every result (73 KB down to 15 KB), and
- * the code host results name their access, item and freshness types the same
- * way; the three code host reads' registry descriptors account for the rest.
+ * measured 2,170,544 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show` and `session.pin`, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB), and the code host
+ * results name their access, item and freshness types the same way;
+ * `session.pin`'s result expands the Session as every Session result does.
+ * With `session.search`, linking and unlinking a Session's pull requests
+ * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
+ * Session tool projections and the address and summary contract types.
+ * `session.unarchive` on top of it measures 2,193,071 B: its result expands
+ * the Session as every Session result does. The goal's versions and history
+ * and the first goal of `session.create` bring it to 2,194,474 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_154_310 + 8 * 1024;
+const maximumGraphBytes = 2_194_474 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -121,18 +128,23 @@ const maximumGraphBytes = 2_154_310 + 8 * 1024;
  * three more to both, measured (233 and 200). The Project page scope (entry,
  * contract and descriptor) adds three more to both (236 and 203); its contract
  * names a Page and a block in every result instead of expanding the six block
- * types again.
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206). The Session unarchive
+ * scope (entry and contract) adds two more to both, measured (241 and 208).
+ * The Session mailbox scope (entry and policy) adds two more to both,
+ * measured (243 and 210): its schemas left the Session schema file at its
+ * size limit.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 236,
+      ["."]: 243,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 203,
+      ["./feature-registry"]: 210,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

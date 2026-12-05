@@ -34,9 +34,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
 /**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
- * read the thread back. It keeps each thread's items and token total in a
- * file beside itself, because the Node reads a transcript through a new
- * process. A method it does not know gets a JSON-RPC "method not found"
+ * read the thread back. It keeps each thread's items, the turn that made
+ * each one and the token total in a file beside itself, because the Node
+ * reads a transcript through a new process; `thread/read` groups the items
+ * under their turns, as Codex does. A method it does not know gets a JSON-RPC "method not found"
  * error, never silence, so no Node request waits on it.
  *
  * Each turn reports one model call's token usage and, unless it asks or
@@ -89,7 +90,17 @@ const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const fileOf = (threadId) => join(__dirname, "thread-" + threadId.replaceAll(/[^a-z0-9_]/gu, "") + ".json");
-const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0 };
+const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0, turnOf: [] };
+/** Adds items made by the turn \`turnId\`, so a read groups each item under its turn, as Codex does. */
+const added = (state, turnId, items) => ({ ...state, items: [...state.items, ...items], turnOf: [...state.turnOf, ...items.map(() => turnId)] });
+/** The thread's turns in order: each run of items one turn made. */
+const turnsOf = ({ items, turnOf }) => items.reduce((turns, value, index) => {
+  const id = turnOf[index];
+  const last = turns.at(-1);
+  if (last?.id === id) last.items.push(value);
+  else turns.push({ id, items: [value] });
+  return turns;
+}, []);
 const save = (threadId, state) => writeFileSync(fileOf(threadId), JSON.stringify(state));
 const counterFile = join(__dirname, "codex-counter");
 const nextId = (prefix) => {
@@ -111,7 +122,7 @@ const answers = {
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
   "model/list": () => ({ data: ${JSON.stringify(CODEX_DRIVER_MODEL_ENTRIES)}, nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
-  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: turnsOf(stateOf(threadId)) } : {}) } }),
   "thread/turns/list": ({ cursor, limit, threadId }) => {
     const items = stateOf(threadId).items;
     const turns = Array.from({ length: Math.ceil(items.length / TURN_ITEMS) }, (_, index) => ({ id: "turn_page_" + String(index), items: items.slice(index * TURN_ITEMS, (index + 1) * TURN_ITEMS) }));
@@ -185,8 +196,7 @@ const usage = (threadId, turnId, words) => {
   send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { last: breakdown(input, output), modelContextWindow: 200000, total: breakdown(Math.round(before * 0.8) + input, total - Math.round(before * 0.8) - input) }, turnId } });
 };
 const item = (threadId, turnId, value) => {
-  const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, value] });
+  save(threadId, added(stateOf(threadId), turnId, [value]));
   send({ method: "item/completed", params: { item: value, threadId, turnId } });
 };
 const reply = (threadId, turnId, text) => {
@@ -214,8 +224,7 @@ const fillItem = (index) => {
 const fill = (threadId, turnId, words) => {
   const count = Math.max(0, Number.parseInt(words.slice(5).trim(), 10) - 3);
   const items = Array.from({ length: count }, (_, index) => fillItem(index));
-  const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, ...items], paged: true });
+  save(threadId, { ...added(stateOf(threadId), turnId, items), paged: true });
 };
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
@@ -224,9 +233,8 @@ const heardOf = (words, images, files = []) => (images.length === 0 ? "Heard: " 
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
-  const state = stateOf(threadId);
   const texts = textsOf(params).map(({ text }, index) => ({ text: index === 0 ? words : text, type: "text" }));
-  save(threadId, { ...state, items: [...state.items, { content: [...(texts.length === 0 ? [{ text: words, type: "text" }] : texts), ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
+  save(threadId, added(stateOf(threadId), turnId, [{ content: [...(texts.length === 0 ? [{ text: words, type: "text" }] : texts), ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }]));
   usage(threadId, turnId, words);
   if (launchModel?.startsWith("unserved-")) {
     const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };

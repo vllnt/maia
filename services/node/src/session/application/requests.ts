@@ -50,8 +50,10 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "../storage/record/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
 
@@ -67,7 +69,13 @@ import {
   spawnDelegation,
   spawnDigest,
 } from "./delegate.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
+import {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkDigest,
+  forkHandoff,
+  type ForkRerun,
+  rerunLabel,
+} from "./fork.js";
 import { showSessionHolding, withSessionHeldTasks } from "./held.js";
 import {
   listSessionsWithAttention,
@@ -98,9 +106,11 @@ type SessionRequest = Extract<
       | "session.git.status"
       | "session.list"
       | "session.observe"
+      | "session.pin"
       | "session.placement.show"
       | "session.rename"
       | "session.resume"
+      | "session.search"
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
@@ -110,6 +120,7 @@ type SessionRequest = Extract<
       | "session.stop"
       | "session.switch.confirm"
       | "session.switch.preview"
+      | "session.unarchive"
       | "session.wait";
   }
 >;
@@ -136,6 +147,8 @@ export type SessionRequestServices = {
     readonly runtimeDirectory: string;
     readonly stateDirectory?: string;
   };
+  /** The synced Skills a Session launching now gets; absent without a skills sync. */
+  readonly syncedSkills?: SessionActivationServices["syncedSkills"];
   /** Coding Sessions; a Node without it refuses them. */
   readonly worktrees?: SessionWorktreeService;
 };
@@ -629,9 +642,10 @@ const requireSuccessorStart = Effect.fn("Session.requireSuccessorStart")(
   },
 );
 
-/** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from. */
+/** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from; or a settled turn it reruns. */
 type ForkPoint = {
   readonly checkpoint?: string;
+  readonly rerun?: ForkRerun;
   readonly turnId: string;
 };
 
@@ -674,6 +688,9 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
       labels: {
         ["fork-of"]: source.id,
         ["fork-path"]: path,
+        ...(fork?.rerun === undefined
+          ? {}
+          : { ["fork-rerun"]: rerunLabel(fork.rerun) }),
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
@@ -707,26 +724,29 @@ const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
   },
 );
 
-/** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at. */
+/** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at, then any prompt it reruns. */
 const successorOf = Effect.fn("Session.successor")(function* (
   services: SessionRequestServices,
   source: Session,
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
-    readonly throughTurnId?: string;
+    readonly end?: Parameters<
+      SessionRequestServices["database"]["listCompletedTurns"]
+    >[0]["end"];
+    readonly rerun?: string;
   },
 ) {
-  const { binding, created, throughTurnId } = input;
+  const { binding, created, end, rerun } = input;
   const turns = yield* services.database.listCompletedTurns({
     asOf: created.session.createdAt,
     limit: FORK_HANDOFF_TURN_LIMIT + 1,
     sessionId: source.id,
-    ...(throughTurnId === undefined ? {} : { throughTurnId }),
+    ...(end === undefined ? {} : { end }),
   });
   return {
     ...created,
-    handoff: forkHandoff(source.id, turns),
+    handoff: forkHandoff(source.id, turns, rerun),
     path: binding.path,
     sourceSessionId: source.id,
   };
@@ -755,16 +775,60 @@ const forkTurn = Effect.fn("Session.forkTurn")(function* (
   );
 });
 
+/** The settled turn a fork reruns; its worktree holds no state from before it, so a coding Session reruns none. */
+const rerunTurn = Effect.fn("Session.rerunTurn")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  turnId: string,
+) {
+  const turn = yield* services.database.readRerunTurn({
+    sessionId: source.id,
+    turnId,
+  });
+  if (turn === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        "The Session has no settled turn with that ID.",
+      ),
+    );
+  if (source.worktree !== undefined)
+    return yield* forkRefused(
+      "A coding Session cannot rerun a turn: its worktree keeps no state from before it. Fork it at its newest turn instead.",
+    );
+  if (turn.sentFiles)
+    return yield* forkRefused(
+      "This turn sent files, and a rerun carries its text alone. Fork at the turn before it and send the files again.",
+    );
+  return turn;
+});
+
+/** Where a fork's handoff ends and the prompt it reruns: through its turn, or before the turn it reruns. */
+const handoffEnd = Effect.fn("Session.handoffEnd")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  { rerun, turnId }: Pick<ForkConfirmation, "rerun" | "turnId">,
+) {
+  if (rerun === undefined) return { end: { throughTurnId: turnId } };
+  const turn = yield* rerunTurn(services, source, turnId);
+  return {
+    end: { beforeTurnId: turnId },
+    rerun: rerun.text ?? turn.inputText,
+  };
+});
+
 /**
  * Where a fork stops: its turn and, for a coding Session, the checkpoint. A
  * worktree holds no state per turn, so a coding Session forks at its newest
- * turn alone.
+ * turn alone and reruns none.
  */
 const forkPoint = Effect.fn("Session.forkPoint")(function* (
   services: SessionRequestServices,
   source: Session,
-  turnId: string | undefined,
+  { rerun, turnId }: { readonly rerun?: ForkRerun; readonly turnId?: string },
 ): Effect.fn.Return<ForkPoint, NodeRuntimeError> {
+  if (rerun !== undefined && turnId !== undefined)
+    return { rerun, turnId: (yield* rerunTurn(services, source, turnId)).id };
   const turn = yield* forkTurn(services, source.id, turnId);
   if (source.worktree === undefined) return { turnId: turn.id };
   if (!turn.newest)
@@ -916,10 +980,10 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.fork.preview" }>,
 ) {
-  const { commandId, sessionId, turnId } = request.parameters;
+  const { commandId, sessionId } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
-  const point = yield* forkPoint(services, source, turnId);
+  const point = yield* forkPoint(services, source, request.parameters);
   const create = yield* forkCreation(services, source, {
     binding,
     parameters: { ...point, commandId },
@@ -961,7 +1025,7 @@ const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
       operation: "fork",
       parameters,
     });
-    const point = yield* forkPoint(services, source, parameters.turnId);
+    const point = yield* forkPoint(services, source, parameters);
     if (point.checkpoint !== parameters.checkpoint)
       return yield* previewConflict(
         "The Session's worktree changed since the fork preview.",
@@ -979,7 +1043,7 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
     readonly binding: ForkBinding;
     readonly parameters: Pick<
       ForkConfirmation,
-      "checkpoint" | "commandId" | "turnId"
+      "checkpoint" | "commandId" | "rerun" | "turnId"
     >;
   },
 ) {
@@ -991,6 +1055,7 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       ...(parameters.checkpoint === undefined
         ? {}
         : { checkpoint: parameters.checkpoint }),
+      ...(parameters.rerun === undefined ? {} : { rerun: parameters.rerun }),
       turnId: parameters.turnId,
       workspaceId: yield* forkWorkspaceId(services, source),
     },
@@ -1001,7 +1066,8 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
 /**
  * A fork creates a Session under a create receipt, so a retry replays it even
  * after the preview expires, and returns the handoff for its first turn: the
- * source's turns up to the fork turn. A coding Session's successor gets its own
+ * source's turns up to the fork turn or, for a rerun, the turns before it
+ * and its prompt, again or edited. A coding Session's successor gets its own
  * worktree, added in the repository, so the source's worktree stays unchanged.
  */
 const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
@@ -1021,7 +1087,7 @@ const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
   const successor = yield* successorOf(services, source, {
     binding,
     created,
-    throughTurnId: parameters.turnId,
+    ...(yield* handoffEnd(services, source, parameters)),
   });
   return { ...successor, method: "session.fork.confirm" as const };
 });
@@ -1383,6 +1449,9 @@ const activationServices = (services: SessionRequestServices) => ({
     ? {}
     : { queueWake: services.queueWake }),
   runtime: services.runtime,
+  ...(services.syncedSkills === undefined
+    ? {}
+    : { syncedSkills: services.syncedSkills }),
   ...(services.worktrees === undefined
     ? {}
     : { worktrees: services.worktrees }),
@@ -1622,6 +1691,7 @@ type SessionReadRequest = Extract<
       | "session.list"
       | "session.observe"
       | "session.placement.show"
+      | "session.search"
       | "session.show";
   }
 >;
@@ -1636,6 +1706,7 @@ const isSessionReadRequest = (
   request.method === "session.list" ||
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
+  request.method === "session.search" ||
   request.method === "session.show";
 
 /** The services a Session read joins with the Node's attention ledger. */
@@ -1653,6 +1724,23 @@ const showDefaults = (
   >["parameters"],
 ) => database.readSessionDefaults({ actorId: LOCAL_USER_ACTOR_ID, parameters });
 
+/** What the Session's worktree holds: its diff, or its git status. */
+const readWorktree = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionReadRequest,
+    { readonly method: "session.diff" | "session.git.status" }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> =>
+  requireWorktrees(services).pipe(
+    Effect.flatMap(
+      (worktrees): Effect.Effect<SessionResult, NodeRuntimeError> =>
+        request.method === "session.diff"
+          ? worktrees.diff(request.parameters)
+          : worktrees.gitStatus(request.parameters),
+    ),
+  );
+
 const executeSessionRead = (
   services: SessionRequestServices,
   request: SessionReadRequest,
@@ -1661,15 +1749,10 @@ const executeSessionRead = (
     case "session.defaults.show":
       return showDefaults(services.database, request.parameters);
     case "session.diff":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.diff(request.parameters)),
-      );
+    case "session.git.status":
+      return readWorktree(services, request);
     case "session.events.list":
       return services.database.listSessionEvents(request.parameters);
-    case "session.git.status":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.gitStatus(request.parameters)),
-      );
     case "session.list":
       return listSessionsWithAttention(
         { ...services, ...sessionListReads(services.database) },
@@ -1679,6 +1762,8 @@ const executeSessionRead = (
       return observeSessions(withAttention(services), request.parameters);
     case "session.placement.show":
       return showPlacement(services, request.parameters);
+    case "session.search":
+      return services.database.searchSessions(request.parameters);
     case "session.show":
       return showSessionHolding(services.database, request.parameters);
   }
@@ -1692,6 +1777,26 @@ const waitSessionHolding = (
   Effect.flatMap(waitSession(database, parameters), (result) =>
     withSessionHeldTasks(database.board.heldTasks, result),
   );
+
+const pinSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.pin" }>,
+) =>
+  services.database.pinSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionPinRequestDigest(request.parameters),
+  });
+
+const unarchiveSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.unarchive" }>,
+) =>
+  services.database.sessionWorktrees.unarchive({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionUnarchiveRequestDigest(request.parameters),
+  });
 
 const renameSessionRequest = (
   services: SessionRequestServices,
@@ -1719,8 +1824,12 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
+      case "session.pin":
+        return yield* pinSessionRequest(services, request);
       case "session.rename":
         return yield* renameSessionRequest(services, request);
+      case "session.unarchive":
+        return yield* unarchiveSessionRequest(services, request);
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.start":

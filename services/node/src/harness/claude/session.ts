@@ -27,6 +27,11 @@ import {
   readCliConfigFile,
 } from "../../connection/system/index.js";
 import {
+  HOST_INSTRUCTION_FILES,
+  readRepositoryInstructions,
+  WORKER_INSTRUCTION_FILES,
+} from "../../repository-files/index.js";
+import {
   makeNodeRuntimeError,
   makeProcessExitError,
   type NodeRuntimeError,
@@ -67,6 +72,7 @@ import {
   connectClaudeProcess,
   failClaudeInitialization,
 } from "./process-connection.js";
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ExecutableVersionReader,
   procEnvironMitigation,
@@ -555,6 +561,8 @@ type QueryLaunch = {
   readonly procEnvironMitigation?: boolean;
   /** The read denials as named and where they lie. */
   readonly readDenials: readonly string[];
+  /** The repository's own instruction files, which Claude does not load under Maia. */
+  readonly repositoryInstructions?: string;
   readonly sessionUuid: string;
   /** The settings file Maia wrote for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
@@ -621,6 +629,10 @@ const optionsFor = (
         canUseTool: launch.turns.permissionPrompt(launch.approvals),
         environment: launch.environment,
         executable: launch.executable,
+        ...(workerPlugin === undefined ? {} : { plugin: workerPlugin }),
+        ...(launch.repositoryInstructions === undefined
+          ? {}
+          : { repositoryInstructions: launch.repositoryInstructions }),
         sessionUuid: launch.sessionUuid,
         spawn: (request) => launch.bridge.capture(request),
         ...withMcp(launch.workerMcp),
@@ -655,11 +667,11 @@ const personApprovals = Effect.fn("ClaudeSession.personApprovals")(function* (
 });
 
 const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
-  claudeWorkerPlugin(
-    files,
-    input.activation.nodePrivateRoot,
-    input.preparation,
-  );
+  claudeWorkerPlugin(files, input.preparation, {
+    host: input.activation.hostAuthority !== undefined,
+    nodePrivateRoot: input.activation.nodePrivateRoot,
+    sessionId: input.activation.sessionId,
+  });
 
 const turnsFor = (input: OpenInput) =>
   new ClaudeTurns(
@@ -907,20 +919,40 @@ export const sweepClaudeSettingsFiles = (
     Effect.ignore,
   );
 
+/**
+ * The repository's own instruction files: a worker's `AGENTS.md` and
+ * `CLAUDE.md`, a host-authority Session's `AGENTS.md`, which its own project
+ * loading skips. The Node reads them; Claude loads no project settings.
+ */
+const repositoryInstructionsFor = (
+  input: OpenInput,
+  files: FileSystem.FileSystem,
+) =>
+  readRepositoryInstructions(files, {
+    names:
+      input.activation.hostAuthority === undefined
+        ? WORKER_INSTRUCTION_FILES
+        : HOST_INSTRUCTION_FILES,
+    root: input.activation.workingDirectory,
+    start: launchDirectory(input.activation),
+  }).pipe(Effect.map(Option.getOrUndefined));
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
   const prepared = yield* prepareQuery(input);
-  const workerPlugin =
-    input.activation.hostAuthority === undefined
-      ? yield* workerPluginFor(input, prepared.files)
-      : undefined;
+  const workerPlugin = yield* workerPluginFor(input, prepared.files);
   const settings = yield* endpointSettingsFile(input, prepared);
-  const launch =
-    settings === undefined
-      ? prepared
-      : { ...prepared, settingsFile: settings.path };
+  const repositoryInstructions = yield* repositoryInstructionsFor(
+    input,
+    prepared.files,
+  );
+  const launch = {
+    ...prepared,
+    ...(settings === undefined ? {} : { settingsFile: settings.path }),
+    ...(repositoryInstructions === undefined ? {} : { repositoryInstructions }),
+  };
   const options = optionsFor(input, launch, workerPlugin);
   const query = input.dependencies.query({
     options,
@@ -998,6 +1030,9 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
       : requireExpectedClaudeHostSpawn(started.bridge.spawnRequest, {
           activation: input.activation,
           executable: started.executable,
+          ...(started.workerPlugin === undefined
+            ? {}
+            : { plugin: started.workerPlugin }),
           sessionUuid: started.sessionUuid,
           ...withMcp(started.workerMcp),
         });
@@ -1244,6 +1279,10 @@ const steerTurn = (
         ),
   );
 
+/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
+const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
+  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+
 /**
  * Runs one turn. A loop Claude started itself runs to its end before another
  * prompt: its own wake turn adopts it, and Claude takes this prompt after
@@ -1267,6 +1306,7 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     );
   return {
     interrupt: interruptTurn(context, requestId),
+    ...nativeTurn(request),
     requestId,
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),

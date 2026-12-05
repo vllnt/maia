@@ -47,6 +47,7 @@ import {
   observationSamples,
   piWorkerStartSamples,
   portLeaseSamples,
+  sessionSearchSamples,
 } from "./runtime.mjs";
 import {
   clientBundleSizes,
@@ -100,6 +101,7 @@ export const suiteCollectors = Object.freeze({
     { runs: 1, sample: portLeaseSamples, warmup: false },
     { runs: 1, sample: eventAppendSamples, warmup: false },
     { runs: 1, sample: eventPruneSamples, warmup: false },
+    { runs: 1, sample: sessionSearchSamples, warmup: false },
     { runs: 1, sample: holdSamples, warmup: false },
     { runs: 3, sample: piWorkerStartSamples, warmup: false },
     { runs: 1, sample: nodeIdleSamples, warmup: false },

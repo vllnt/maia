@@ -82,6 +82,7 @@ import {
   codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
+  codexSyncedSkillsInstructions,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -1113,6 +1114,17 @@ const instructedCompaction = (message: string) =>
   isCompaction(message) &&
   parseSessionCommandLine(message)?.arguments !== undefined;
 
+/** Asks Codex to stop its turn `turnId`, whose settlement then reads as stopped. */
+const interruptTurn = (context: PromptContext, turnId: string) =>
+  Effect.sync(() => {
+    context.stoppedTurns.add(turnId);
+    context.channel.send({
+      id: context.channel.nextId(),
+      method: "turn/interrupt",
+      params: { threadId: context.threadId, turnId },
+    });
+  });
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
   input: PromptInput,
@@ -1128,16 +1140,10 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
     Effect.onError(() => endTurn(context, turn)),
   );
-  const interrupt = Effect.sync(() => {
-    context.stoppedTurns.add(turnId);
-    context.channel.send({
-      id: context.channel.nextId(),
-      method: "turn/interrupt",
-      params: { threadId: context.threadId, turnId },
-    });
-  });
+  const interrupt = interruptTurn(context, turnId);
   return {
     interrupt,
+    nativeTurnId: turnId,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
     steer: steerTurn(context, turn, turnId),
@@ -1163,7 +1169,7 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Project's, then its Agent's. */
+/** The injected worker Skill's instructions for a coding worker or an orchestrator, its synced Skills, then its Project's, then its Agent's. */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
@@ -1172,6 +1178,7 @@ const workerInstructions = (
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
+    codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,
     input.activation.executor.instruction,
   ]);

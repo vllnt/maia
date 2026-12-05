@@ -12,7 +12,7 @@ import {
   spawn,
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,8 @@ import { promisify } from "node:util";
 
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
+
+import { makeTemporaryDirectory } from "../../../scripts/lib/temporary-directory.mjs";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
 import { CODEX_DRIVER_VERSION } from "./codex-driver.ts";
@@ -225,17 +227,19 @@ const waitForExit = (child: ChildProcess) =>
     });
   });
 
-/** The run's fresh root, its `maia` folder, and how to remove both. */
+/**
+ * The run's fresh root, its `maia` folder, and how to remove both. A run a
+ * signal ends removes them too.
+ */
 const makeFolders = async () => {
-  const root = await mkdtemp("/tmp/m-web-");
-  const bin = await mkdtemp("/tmp/m-web-bin-");
-  await writeFile(join(bin, "maia"), maiaShimOf(), { mode: 0o700 });
-  const remove = async () => {
-    await Promise.all(
-      [root, bin].map((path) => rm(path, { force: true, recursive: true })),
-    );
+  const root = makeTemporaryDirectory("/tmp/m-web-");
+  const bin = makeTemporaryDirectory("/tmp/m-web-bin-");
+  await writeFile(join(bin.path, "maia"), maiaShimOf(), { mode: 0o700 });
+  const remove = () => {
+    root.remove();
+    bin.remove();
   };
-  return { bin, remove, root };
+  return { bin: bin.path, remove, root: root.path };
 };
 
 /**
@@ -249,12 +253,10 @@ export const startNode = async (
   const { bin, remove, root } = await makeFolders();
   const environment = environmentOf(root, bin, options);
   await prepare(root, panelOrigin, options);
-  const child = await launch(root, environment).catch(
-    async (error: unknown) => {
-      await remove();
-      throw error;
-    },
-  );
+  const child = await launch(root, environment).catch((error: unknown) => {
+    remove();
+    throw error;
+  });
   const { client, descriptor } = await connectNodeApi({
     profile: PROFILE,
     runtimeRootOverride: root,
@@ -267,7 +269,7 @@ export const startNode = async (
     stop: async () => {
       await client.shutdown({ messageId: "web_e2e_shutdown" });
       await waitForExit(child);
-      await remove();
+      remove();
     },
   };
 };

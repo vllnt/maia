@@ -1,5 +1,6 @@
 export {
   executeGithubRequest,
+  executeGithubRequestAs,
   type GithubRequestServices,
 } from "./application.js";
 export {
@@ -8,6 +9,7 @@ export {
   makeGithubClient,
   readPullRequestWith,
 } from "./client.js";
+export { type GithubRequest, isGithubRequest } from "./contract.js";
 export {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,

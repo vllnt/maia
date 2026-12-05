@@ -49,7 +49,10 @@ const turnCallbacks = (
   onCompleted: ({ responseText }) => record(`turn.completed:${responseText}`),
   onFailed: ({ reason, state }) => record(`turn.failed:${reason}:${state}`),
   onInterrupted: () => record("turn.interrupted"),
-  onStarted: ({ runtimeTurnId }) => record(`turn.started:${runtimeTurnId}`),
+  onStarted: ({ nativeTurnId, runtimeTurnId }) =>
+    record(
+      `turn.started:${runtimeTurnId}${nativeTurnId === undefined ? "" : `:${nativeTurnId}`}`,
+    ),
 });
 
 /** An activation whose turn ledger records into `harness`, and signals `done` on the entry that starts with `finishOn`. */

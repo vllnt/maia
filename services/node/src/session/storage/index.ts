@@ -7,6 +7,7 @@ export {
   isStaleActivationAttempt,
   listSessionActivations,
   readSessionActivation,
+  recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
@@ -73,6 +74,7 @@ export {
   showSession,
   statementWithBigInts,
 } from "./record/index.js";
+export { searchSessions } from "./search/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

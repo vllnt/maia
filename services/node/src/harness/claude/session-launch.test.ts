@@ -615,6 +615,43 @@ describe("the system prompt of a Claude Session", () => {
     expect(worker({})).not.toHaveProperty("systemPrompt");
     expect(host({})).not.toHaveProperty("systemPrompt");
   });
+
+  it("appends the repository's own instructions after the Project's, and keeps the repository's settings out", () => {
+    const REPOSITORY =
+      "Instructions from the repository's AGENTS.md:\n\nUse pnpm.";
+    const options = claudeSessionOptions({
+      activation: {
+        ...sandboxedActivation,
+        projectInstructions: PROJECT_BLOCK,
+      },
+      environment: {},
+      executable: "/usr/bin/claude",
+      guard: () => Promise.resolve({}),
+      repositoryInstructions: REPOSITORY,
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+    });
+    expect(options.systemPrompt).toEqual({
+      append: `${PROJECT_BLOCK}\n\n${REPOSITORY}`,
+      preset: "claude_code",
+      type: "preset",
+    });
+    expect(options.settingSources).toEqual([]);
+    const hosted = claudeHostOptions({
+      activation: activation({ executor: agentExecutor }),
+      canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+      environment: {},
+      executable: "/usr/bin/claude",
+      repositoryInstructions: REPOSITORY,
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+    });
+    expect(hosted.systemPrompt).toBe(`${REPOSITORY}\n\n${AGENT}`);
+  });
 });
 
 /** The command line the installed Agent SDK writes for `options`. */
@@ -838,9 +875,11 @@ describe("Claude worker Skill plugin", () => {
       Effect.runPromise(
         FileSystem.FileSystem.pipe(
           Effect.flatMap((files) =>
-            claudeWorkerPlugin(files, root, {
-              skills: [{ digest, name: MAIA_WORKER_SKILL.name }],
-            }),
+            claudeWorkerPlugin(
+              files,
+              { skills: [{ digest, name: MAIA_WORKER_SKILL.name }] },
+              { host: false, nodePrivateRoot: root, sessionId: "session_a" },
+            ),
           ),
           Effect.provide(NodeFileSystem.layer),
         ),

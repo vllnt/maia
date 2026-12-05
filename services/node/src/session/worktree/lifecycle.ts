@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Effect, type FileSystem, Ref } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SessionSkill, SessionSkills } from "../../skills-sync/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import {
@@ -12,7 +13,11 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
-import { excludedFromGit, injectWorkerSkills } from "./copies.js";
+import {
+  excludedFromGit,
+  injectSyncedSkills,
+  injectWorkerSkills,
+} from "./copies.js";
 import { isInside, pathKind } from "./files.js";
 import {
   configFileList,
@@ -487,6 +492,35 @@ const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
 });
 
 /**
+ * The synced Skills in the worktree, none asked for none; a worktree the
+ * Node cannot write keeps every one out.
+ */
+const syncedSkillsOf = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  skills: readonly SessionSkill[] | undefined,
+): Effect.Effect<{ readonly synced?: SessionSkills }> =>
+  skills === undefined
+    ? Effect.succeed({})
+    : injectSyncedSkills(input, record, skills).pipe(
+        Effect.map((synced) => ({ synced })),
+        Effect.catch((error) =>
+          Effect.logWarning(error.message).pipe(
+            Effect.as({
+              synced: {
+                delivered: [],
+                skipped: skills.map(({ key, name }) => ({
+                  key,
+                  name,
+                  reason: "unreadable" as const,
+                })),
+              },
+            }),
+          ),
+        ),
+      );
+
+/**
  * Prepares each launch of a coding Session: the Project setup it recorded
  * at creation runs once (a failure fails the launch and runs again on
  * resume), then the worker Skills land in the worktree and the Node records them.
@@ -494,7 +528,11 @@ const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
  * may read, when no credential or include is in the way.
  */
 export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
-  function* (input: SessionWorktreeServiceInput, sessionId: string) {
+  function* (
+    input: SessionWorktreeServiceInput,
+    sessionId: string,
+    syncedSkills?: readonly SessionSkill[],
+  ) {
     const record = yield* requireRecord(input, sessionId);
     if (record.state !== "active")
       return yield* Effect.fail(
@@ -510,8 +548,13 @@ export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
         sessionId,
         skills,
       });
+    const synced = yield* syncedSkillsOf(input, record, syncedSkills);
     const gitRead = yield* readableGitDirectories(input, record);
-    return gitRead === undefined ? { skills } : { gitRead, skills };
+    return {
+      ...(gitRead === undefined ? {} : { gitRead }),
+      skills,
+      ...synced,
+    };
   },
 );
 

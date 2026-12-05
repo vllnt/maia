@@ -26,8 +26,10 @@ export {
   sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
 export {

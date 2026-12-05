@@ -44,11 +44,14 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
+  Session,
   SessionCreateResult,
   SessionEventsListParameters,
   SessionEventsListResult,
   SessionListParameters,
   SessionListResult,
+  SessionSearchParameters,
+  SessionSearchResult,
   SessionShowResult,
   SessionStartParameters,
   SessionStartResult,
@@ -264,7 +267,9 @@ import {
   readPlacement,
   readSessionActivation,
   readSessionDefaults,
+  recordSyncedSkills,
   requireSuccessorStart,
+  searchSessions,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -320,6 +325,7 @@ import {
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
+  readRerunTurn,
   readSessionAttachment,
   readTurnAttachmentContent,
   readTurnInterrupt,
@@ -746,6 +752,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       input: LiveTerminalMutationIdentity,
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
     readonly markTurnRunning: (input: {
+      readonly nativeTurnId?: string;
       readonly runtimeTurnId: string;
       readonly turnId: string;
     }) => Effect.Effect<Turn, NodeRuntimeError>;
@@ -810,6 +817,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** The settled turn a fork reruns, with its prompt; none when the Session has no such turn. */
+    readonly readRerunTurn: (
+      input: Parameters<typeof readRerunTurn>[1],
+    ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
     readonly readSessionAttachment: (
       sessionId: string,
       sha256: string,
@@ -830,6 +841,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
     /** The Session's current stop revision; an activation attempt holds the one it read. */
     readonly readSessionStopRevision: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
+    readonly readSessionWorkingDirectory: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     /** The files of a turn, as the executor takes them. */
@@ -877,6 +892,11 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
         readonly acknowledgementDigest: string;
       },
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    /** Records, or with none clears, the synced Skills a Session's launch got and skipped. */
+    readonly recordSyncedSkills: (
+      sessionId: string,
+      syncedSkills?: Session["syncedSkills"],
+    ) => Effect.Effect<void, NodeRuntimeError>;
     /** Names, ID prefixes and folders resolved to exact IDs. */
     readonly references: ReferenceStore;
     readonly release: Effect.Effect<void, NodeRuntimeError>;
@@ -909,6 +929,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
     /** Secret requests and the record that a person set a value, never the value (SEC). */
+    readonly searchSessions: (
+      input: SessionSearchParameters,
+    ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
     readonly secretRecords: SecretRecords;
     readonly sendTurn: (input: {
       readonly actorId: string;
@@ -1324,6 +1347,8 @@ type SessionActivationOperations = Pick<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
+  | "recordSyncedSkills"
   | "setRecoveryExhausted"
 >;
 
@@ -1332,6 +1357,7 @@ type SessionActivationMutationOperations = Omit<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1354,6 +1380,24 @@ const makeSessionActivationClaimOperations = (
       "The session recovery could not be claimed.",
       (recordedAt) =>
         claimReadySessionRecovery(database, sessionId, recordedAt),
+    ),
+});
+
+const makeSyncedSkillsOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionActivationOperations, "recordSyncedSkills"> => ({
+  recordSyncedSkills: (sessionId, syncedSkills) =>
+    withSessionWrite(
+      semaphore,
+      "The Session's synced Skills could not be recorded.",
+      (recordedAt) => {
+        recordSyncedSkills(database, {
+          recordedAt,
+          sessionId,
+          ...(syncedSkills === undefined ? {} : { syncedSkills }),
+        });
+      },
     ),
 });
 
@@ -1436,6 +1480,7 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationCompletionOperations(database, semaphore),
   ...makeSessionActivationRejectionOperation(database, semaphore),
   ...makeSessionRecoveryReasonOperation(database, semaphore),
+  ...makeSyncedSkillsOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
   readSessionHarnessVersion: (sessionId) =>
@@ -1445,6 +1490,10 @@ const makeSessionActivationOperations = (
   readSessionStopRevision: (sessionId) =>
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.stopRevision,
+    ),
+  readSessionWorkingDirectory: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.workingDirectory,
     ),
 });
 
@@ -1794,10 +1843,12 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readRerunTurn"
   | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
+  | "searchSessions"
   | "sendSessionMessage"
   | "sendTurn"
   | "showSession"
@@ -1822,8 +1873,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
-  readSessionAttachment: (sessionId: string, sha256: string) =>
-    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
+  readRerunTurn: (input: Parameters<typeof readRerunTurn>[1]) =>
+    wrapSessionRead(() => readRerunTurn(database, input)),
   readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
     wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>
@@ -1834,6 +1885,18 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** A file a turn of the Session carried, by the digest of its bytes (HTML-ATTACH). */
+const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
+  readSessionAttachment: (sessionId: string, sha256: string) =>
+    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
+});
+
+/** The full-text search over Session titles and turn text (THREAD-SEARCH). */
+const makeSessionSearchOperations = (database: DatabaseSync) => ({
+  searchSessions: (input: SessionSearchParameters) =>
+    wrapSessionRead(() => searchSessions(database, input)),
 });
 
 /** What the Node reads once at acquisition and the Session operations apply. */
@@ -1916,6 +1979,8 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionAttachmentOperations(database),
+  ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
     withSessionWrite(

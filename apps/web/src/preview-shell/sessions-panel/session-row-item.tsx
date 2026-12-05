@@ -4,24 +4,38 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
 import { cn } from "@vllnt/ui";
 
 import { hoverTextOf } from "../../words";
-import { useArchiveSession } from "../attention";
-import type { Answer } from "../conversation";
+import {
+  useArchiveSession,
+  useInboxActions,
+  useSessionEdits,
+} from "../attention";
+import { type Answer, NameField } from "../conversation";
 import { ExecutorIcon } from "../executor-icon";
+import { useFrameData, useShellNow } from "../frame";
+import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
 
 import { InlineAnswer } from "./inline-answer";
-import { RowMenu } from "./row-menu";
-import { dotOf, isPlainClick, questionOf, statusTextOf } from "./session-row";
+import { type RowAction, RowMenu } from "./row-menu";
+import {
+  dotOf,
+  isPlainClick,
+  questionOf,
+  rowActionOf,
+  statusTextOf,
+} from "./session-row";
 import { ErrorPill, StatusDot } from "./session-row-marks";
 
-import type { SessionRow as SessionRowData } from "..";
+import { nodeOnlyOf, type SessionRow as SessionRowData } from "..";
 
 export type SessionRowItemProps = {
   /** One short line: the title and the age, with no status line or question. */
@@ -41,7 +55,7 @@ export type SessionRowItemProps = {
 const WRAP =
   "rounded-[var(--shell-rail-row-radius)] hover:bg-[oklch(var(--shell-row-hover))]";
 const ROW =
-  "flex w-full gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] pl-[var(--shell-thread-row-pad-x)] pr-[calc(var(--shell-thread-row-pad-x)+1px)] text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "flex w-full gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] pl-[var(--shell-thread-row-pad-x)] pr-[calc(var(--shell-thread-row-pad-x)+1px)] text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(hover:none)]:pr-9";
 const COMFORTABLE = "min-h-[var(--shell-thread-row-h)] py-2";
 const COMPACT = "min-h-9 py-1";
 const SELECTED =
@@ -49,25 +63,106 @@ const SELECTED =
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 
-/** The row menu's move: the dialog needs the machine the Session runs on and its executor. */
-/** The row menu's Archive, held behind the Undo toast; none where the source cannot archive. */
-const archiveOf = (
+/** An archived row's one action: Restore (`session.unarchive`). */
+const restoreOf = (
   session: SessionRowData,
-  archive: ReturnType<typeof useArchiveSession>,
-) =>
-  archive === undefined
-    ? {}
-    : {
-        onArchive: () => {
-          archive(session);
+  edits: ReturnType<typeof useSessionEdits>,
+): readonly RowAction[] =>
+  edits === undefined
+    ? []
+    : [
+        {
+          id: "restore",
+          key: "U",
+          label: "Restore",
+          run: () => {
+            edits.restore(session);
+          },
         },
-      };
+      ];
+
+/**
+ * What a person can do to the row, in menu order: Rename, Pin or Unpin,
+ * Done and Snooze where the Node holds an Inbox item for the Session, and
+ * Archive (with Undo). An archived Session offers Restore.
+ */
+const useRowActions = (
+  session: SessionRowData,
+  onRename: () => void,
+): readonly RowAction[] => {
+  const archive = useArchiveSession();
+  const edits = useSessionEdits();
+  const inbox = useInboxActions();
+  const now = useShellNow();
+  const data = useFrameData();
+  if (session.archived === true) return restoreOf(session, edits);
+  const item =
+    data === undefined
+      ? undefined
+      : nodeOnlyOf(data).find(({ sessionId }) => sessionId === session.id);
+  const held =
+    item === undefined
+      ? undefined
+      : { id: item.id, revision: item.revision, title: session.title };
+  const pinned = session.pinned === true;
+  return [
+    ...(edits === undefined
+      ? []
+      : [
+          { id: "rename", key: "R", label: "Rename", run: onRename } as const,
+          {
+            id: "pin",
+            key: "P",
+            label: pinned ? "Unpin" : "Pin",
+            ...(pinned ? { on: true as const } : {}),
+            run: () => {
+              edits.pin(session, !pinned);
+            },
+          } as const,
+        ]),
+    ...(inbox === undefined || held === undefined
+      ? []
+      : [
+          {
+            id: "done",
+            key: "D",
+            label: "Done",
+            run: () => {
+              inbox.settle(held);
+            },
+          } as const,
+          {
+            id: "snooze",
+            key: "H",
+            label: "Snooze until tomorrow",
+            run: () => {
+              inbox.snooze(held, snoozeUntilOf(now));
+            },
+          } as const,
+        ]),
+    ...(archive === undefined
+      ? []
+      : [
+          {
+            id: "archive",
+            key: "E",
+            label: "Archive",
+            run: () => {
+              archive(session);
+            },
+          } as const,
+        ]),
+  ];
+};
+
+/** Whether a key press starts on the row itself, not on its menu, its card or its name field. */
+const onRow = (event: KeyboardEvent<HTMLElement>): boolean =>
+  event.target instanceof HTMLElement &&
+  event.target.dataset.sessionRow !== undefined;
 
 /** Space on the row itself (not on its menu or the card) peeks at what the Session waits on. */
 const peeksOn = (event: KeyboardEvent<HTMLElement>): boolean =>
-  event.key === " " &&
-  event.target instanceof HTMLElement &&
-  event.target.dataset.sessionRow !== undefined;
+  event.key === " " && onRow(event);
 
 /** The status in words under the title, then the machine; a failed Session leads with the red Error pill. */
 const StatusLine = ({ session }: { readonly session: SessionRowData }) => {
@@ -223,8 +318,8 @@ const RowLink = ({
           grown && "mt-px",
           // The "…" button takes the age's place on hover, focus and while its menu is open.
           menuOpen
-            ? "invisible"
-            : "group-focus-within/row:invisible group-hover/row:invisible",
+            ? "invisible [@media(hover:none)]:visible"
+            : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible",
         )}
       >
         {session.when}
@@ -233,21 +328,31 @@ const RowLink = ({
   );
 };
 
-/** The "…" button's place: it takes the age's place on hover, focus and while its menu is open. */
+/**
+ * The actions' place: on hover, focus and while the menu is open they take
+ * the age's place and the end of the title, over the row's own colour. A
+ * touch screen has no hover: the "…" stays after the age.
+ */
 const MenuSlot = ({
   children,
   grown,
   menuOpen,
+  selected,
 }: {
   readonly children: ReactNode;
-  /** The row shows a question under its title, so the button sits at the top. */
+  /** The row shows a question under its title, so the buttons sit at the top. */
   readonly grown: boolean;
   readonly menuOpen: boolean;
+  readonly selected: boolean;
 }) => (
   <span
     className={cn(
-      "absolute right-[calc(var(--shell-thread-row-pad-x)-0.25rem)]",
+      "absolute right-[calc(var(--shell-thread-row-pad-x)-0.25rem)] rounded-[var(--shell-rail-row-radius)] pl-1",
+      selected
+        ? "bg-[oklch(var(--shell-bubble-bg))]"
+        : "bg-[oklch(var(--shell-row-hover))]",
       grown ? "top-1" : "top-1/2 -translate-y-1/2",
+      "[@media(hover:none)]:bg-transparent [@media(hover:none)]:opacity-100",
       menuOpen
         ? "opacity-100"
         : "opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
@@ -256,6 +361,74 @@ const MenuSlot = ({
     {children}
   </span>
 );
+
+const FIELD =
+  "min-w-0 flex-1 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]";
+
+/** The row as a name field for Rename, keeping its dot and executor mark. */
+const RenameField = ({
+  compact,
+  onDone,
+  session,
+}: {
+  readonly compact: boolean;
+  readonly onDone: (title?: string) => void;
+  readonly session: SessionRowData;
+}) => (
+  <div className={cn(ROW, compact ? COMPACT : COMFORTABLE, "items-center")}>
+    <StatusDot dot={dotOf(session.status)} />
+    <ExecutorIcon
+      className="h-[var(--shell-thread-icon)] w-[var(--shell-thread-icon)]"
+      decorative
+      executorId={session.executorId ?? ""}
+      size={14}
+    />
+    <NameField className={FIELD} name={session.title} onDone={onDone} />
+  </div>
+);
+
+/** Gives focus back to the row after the name field closes. */
+const focusRow = (sessionId: string) => {
+  document
+    .querySelector<HTMLElement>(
+      `[data-session-id="${CSS.escape(sessionId)}"] [data-session-row]`,
+    )
+    ?.focus();
+};
+
+/**
+ * The row's Rename: the open field, and the new title until the Node's next
+ * read carries it (or puts the old one back on a refusal). Leaving the
+ * field gives focus back to the row.
+ */
+const useRename = (session: SessionRowData) => {
+  const edits = useSessionEdits();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<string>();
+  const refocus = useRef(false);
+  if (pending !== undefined && pending === session.title) setPending(undefined);
+  useEffect(() => {
+    if (open || !refocus.current) return;
+    refocus.current = false;
+    focusRow(session.id);
+  }, [open, session.id]);
+  return {
+    done: (title?: string) => {
+      setOpen(false);
+      refocus.current = true;
+      if (title === undefined || edits === undefined) return;
+      setPending(title);
+      edits.rename(session, title, () => {
+        setPending(undefined);
+      });
+    },
+    open,
+    start: () => {
+      setOpen(true);
+    },
+    title: pending ?? session.title,
+  };
+};
 
 /**
  * The row's peek at what its Session waits on: the question the data
@@ -293,6 +466,47 @@ const usePeek = (session: SessionRowData, compact: boolean) => {
   };
 };
 
+/** The row and its actions, the "…" menu's open state with them. */
+const RowBody = ({
+  actions,
+  href,
+  question,
+  ...row
+}: Omit<RowLinkProps, "menuOpen" | "onMenu"> & {
+  readonly actions: readonly RowAction[];
+}) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <>
+      <RowLink
+        {...row}
+        menuOpen={menuOpen}
+        onMenu={() => {
+          setMenuOpen(true);
+        }}
+        {...(href === undefined ? {} : { href })}
+        {...(question === undefined ? {} : { question })}
+      />
+      <MenuSlot
+        grown={question !== undefined}
+        menuOpen={menuOpen}
+        selected={row.selected}
+      >
+        <RowMenu
+          actions={actions}
+          onOpen={() => {
+            row.onSelect(row.session.id);
+          }}
+          onOpenChange={setMenuOpen}
+          open={menuOpen}
+          title={row.session.title}
+          {...(href === undefined ? {} : { href })}
+        />
+      </MenuSlot>
+    </>
+  );
+};
+
 /**
  * One Session of the panel: status dot, executor logo, the title over one
  * line, the status in words with the machine, and the age. The row (a link
@@ -312,43 +526,48 @@ export const SessionRowItem = ({
   session,
   tabStop,
 }: SessionRowItemProps) => {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const archive = useArchiveSession();
+  const rename = useRename(session);
+  const actions = useRowActions(session, rename.start);
   const peek = usePeek(session, compact);
   const shown = peek.open ? undefined : peek.question;
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    peek.handleKeyDown(event);
+    if (event.defaultPrevented || !onRow(event)) return;
+    const id = rowActionOf(event);
+    const action = actions.find((each) => each.id === id);
+    if (action === undefined) return;
+    event.preventDefault();
+    action.run();
+  };
+  const titled = { ...session, title: rename.title };
+  const handleRenameDone = rename.done;
   return (
     <div
       className={cn(WRAP, selected && SELECTED)}
-      onKeyDown={peek.handleKeyDown}
+      data-session-id={session.id}
+      onKeyDown={handleKeyDown}
       role="presentation"
     >
-      <div className="group/row relative">
-        <RowLink
-          compact={compact}
-          menuOpen={menuOpen}
-          onFocus={onFocus}
-          onMenu={() => {
-            setMenuOpen(true);
-          }}
-          onSelect={onSelect}
-          selected={selected}
-          session={session}
-          tabStop={tabStop}
-          {...(href === undefined ? {} : { href })}
-          {...(shown === undefined ? {} : { question: shown })}
-        />
-        <MenuSlot grown={shown !== undefined} menuOpen={menuOpen}>
-          <RowMenu
-            onOpen={() => {
-              onSelect(session.id);
-            }}
-            onOpenChange={setMenuOpen}
-            open={menuOpen}
-            title={session.title}
-            {...(href === undefined ? {} : { href })}
-            {...archiveOf(session, archive)}
+      <div className="group/row relative [container-type:inline-size]">
+        {rename.open ? (
+          <RenameField
+            compact={compact}
+            onDone={handleRenameDone}
+            session={titled}
           />
-        </MenuSlot>
+        ) : (
+          <RowBody
+            actions={actions}
+            compact={compact}
+            onFocus={onFocus}
+            onSelect={onSelect}
+            selected={selected}
+            session={titled}
+            tabStop={tabStop}
+            {...(href === undefined ? {} : { href })}
+            {...(shown === undefined ? {} : { question: shown })}
+          />
+        )}
       </div>
       {peek.answerable ? (
         <InlineAnswer

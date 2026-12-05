@@ -45,7 +45,9 @@ export {
   listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
+  type TurnListEnd,
 } from "./queries.js";
 export {
   cancelQueuedTurn,
@@ -57,6 +59,7 @@ export {
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
+  turnPromoteDeliveryDigest,
   turnQueueEditRequestDigest,
   turnQueuePromoteRequestDigest,
   turnSendRequestDigest,

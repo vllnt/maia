@@ -294,7 +294,7 @@ type SeededNode = ReturnType<typeof seededNode>;
 
 /** The rounds without a request or an answer that show the page waits on its clock. */
 /** A hidden Session page's one read pass: each of its sources reads once, through the read gate, and then waits until the page shows. */
-const HIDDEN_FIRST_PASS = 35;
+const HIDDEN_FIRST_PASS = 36;
 
 const QUIET_ROUNDS = 3;
 

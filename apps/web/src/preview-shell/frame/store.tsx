@@ -27,8 +27,6 @@ export type DraftStore = {
 export type PreviewStore = {
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: ShellSource["attachments"];
-  /** Removes a queued message on `route`; absent where nothing can. */
-  readonly cancelQueued?: ShellSource["cancelQueued"];
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ShellSource["control"];
   readonly data: PreviewData;
@@ -37,6 +35,8 @@ export type PreviewStore = {
   readonly openLauncher: (mode?: "all" | "pick-project") => void;
   /** Whether the right panel shows, for a page's own "show panel" button. */
   readonly panelOpen: boolean;
+  /** Removes, sends now or edits a queued message on `route`; absent where nothing can. */
+  readonly queue?: ShellSource["queue"];
   /** Reads the Node again now, for a Retry after a read that failed; absent with no Node. */
   readonly reload?: () => void;
   readonly route?: Route;
@@ -67,6 +67,10 @@ export const PreviewStoreProvider = ({
 /** The frame's read of the Node again, for a view that sits in the frame or alone; none outside it. */
 export const useFrameReload = (): (() => void) | undefined =>
   useContext(StoreContext)?.reload;
+
+/** The frame's data, for a part that also draws alone (a row in a test); none outside the frame. */
+export const useFrameData = (): PreviewStore["data"] | undefined =>
+  useContext(StoreContext)?.data;
 
 /** The frame's store; a page outside the frame is a wiring mistake. */
 export const usePreviewStore = (): PreviewStore => {

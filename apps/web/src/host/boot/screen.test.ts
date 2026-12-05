@@ -66,6 +66,7 @@ describe("the boot screen's words", () => {
     const details = bootScreenOf(
       { reason: "spawn_failed", step: "failed" },
       {
+        channel: "stable",
         folderPicker: false,
         nodeService: true,
         nodeServiceInstalled: true,

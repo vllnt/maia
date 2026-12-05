@@ -848,3 +848,44 @@ void test("the public Effect entry passes until created on: the Node sees a crea
   assert.equal(outcome?.sessionId, created.id);
   assert.deepEqual(methods, ["session.create"]);
 });
+
+void test("a create the protocol refuses sends nothing and names the rule it broke", async () => {
+  const methods: string[] = [];
+  const transport: MaiaTransport = {
+    request: (envelope) => {
+      methods.push(envelope.messageId);
+      return Promise.reject(new Error("must not be called"));
+    },
+  };
+  const [outcome] = await Effect.runPromise(
+    createSessionsEffect(createLocalNodeEffectClient(transport), {
+      items: [
+        {
+          commands: {
+            create: "command_1",
+            send: "command_2",
+            start: "command_3",
+          },
+          index: 0,
+          line: 1,
+          task: "Run the Project.",
+        },
+      ],
+      refusals: [],
+      session: {
+        cwd: "/work/repo",
+        executor: "claude-code",
+        hostAuthority: true,
+        role: "orchestrator",
+      },
+      workspaceId: "workspace_main",
+    }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto)),
+  );
+  assert.deepEqual(methods, []);
+  assert.equal(outcome?.stage, "refused");
+  assert.equal(outcome?.error?.code, "invalid_request");
+  assert.match(
+    outcome?.error?.message ?? "",
+    /^The Maia request failed runtime validation: Expected host authority .* in the worker role or as an orchestrator with an owner label;/u,
+  );
+});

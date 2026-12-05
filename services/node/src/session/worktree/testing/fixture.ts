@@ -325,6 +325,7 @@ export const makeCodingFixture = async (input: CodingFixtureInput) => {
     database,
     head,
     inspector,
+    projectId: registered.project.id,
     release: () => Effect.runPromise(database.release.pipe(Effect.orDie)),
     repository,
     service,

@@ -11,7 +11,20 @@ import {
 
 import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
-/** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
+/** The images and files a person's message carried; absent ones stay out. */
+const carried = (
+  images: SessionHistoryMessage["images"],
+  files: SessionHistoryMessage["files"],
+) => ({
+  ...(images === undefined ? {} : { images }),
+  ...(files === undefined ? {} : { files }),
+});
+
+/**
+ * One history message as the conversation shows it: the person's, a reply,
+ * a tool the agent ran with its output, or the line where the executor
+ * compacted the context.
+ */
 const messageOf = ({
   files,
   images,
@@ -20,16 +33,16 @@ const messageOf = ({
   text,
   toolName,
   truncated,
+  turnId,
 }: SessionHistoryMessage): ConversationMessage => {
   const id = `msg-${String(index)}`;
   const cut = truncated ? { truncated } : {};
-  const withImages = images === undefined ? cut : { ...cut, images };
-  const withFiles = files === undefined ? withImages : { ...withImages, files };
+  const named = turnId === undefined ? cut : { ...cut, turnId };
   switch (role) {
     case "user":
-      return { id, kind: "person", text, ...withFiles };
+      return { id, kind: "person", text, ...named, ...carried(images, files) };
     case "assistant":
-      return { id, kind: "assistant", text, ...cut };
+      return { id, kind: "assistant", text, ...named };
     case "tool":
       return {
         id,
@@ -38,6 +51,8 @@ const messageOf = ({
         output: text,
         ...cut,
       };
+    case "compaction":
+      return { id, kind: "receipt", text: "Context compacted" };
   }
 };
 

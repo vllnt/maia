@@ -19,6 +19,7 @@ import {
   readGithubConnectionShow,
   readPrLink,
   readPrStatus,
+  readPrUnlink,
   readPrWatch,
 } from "./input.js";
 import { formatGithubResult, type GithubResult } from "./output/index.js";
@@ -139,7 +140,11 @@ export const runGithubConnectionRevoke = (
     );
   });
 
-/** `maia pr link <session-id> [--connection <id>] --repository <owner/name> --number <n>`; without a Connection the Node reads through the host's `gh`. */
+/**
+ * `maia pr link <session-id> <url>`, or `--repository <owner/name> --number
+ * <n>`; without a Connection the Node reads through the host's `gh`. One pull
+ * request per call: a Session holds up to five, each its own change and receipt.
+ */
 export const runPrLink = (
   tokens: readonly string[],
   context: CommandContext,
@@ -148,6 +153,17 @@ export const runPrLink = (
     const link = context.dependencies.linkPullRequest;
     if (link === undefined) return yield* unavailable();
     return write(context)(yield* link(yield* readPrLink(tokens)));
+  });
+
+/** `maia pr unlink <link-id> --expected-revision <revision>`: the Node stops showing and watching it; its history stays. */
+export const runPrUnlink = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const unlink = context.dependencies.unlinkPullRequest;
+    if (unlink === undefined) return yield* unavailable();
+    return write(context)(yield* unlink(yield* readPrUnlink(tokens)));
   });
 
 /** `maia pr status <session-id>`. */

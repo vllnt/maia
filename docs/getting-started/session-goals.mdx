@@ -1,6 +1,6 @@
 ---
 title: Give a Session a goal
-description: Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
+description: Set, update and read a Session's goal, its definition of done and its budget, from the maia command, an agent's tools, the web app or the SDK.
 ---
 
 A goal tells a Session's agent what it is working toward. A person, or the Session's parent, sets it on a Claude Code or Codex Session (a Pi Session refuses it), and the Node keeps it with the Session, so it survives a Node restart. A goal can carry a numbered definition of done and a budget. These commands are a source candidate: built and tested, but not release-qualified.
@@ -15,17 +15,29 @@ maia goal show <session-id>
 
 The text comes from `--file <path>`, from `--file -` or from piped standard input. `maia` never prompts for it: on a terminal with no `--file`, it exits 64 and names the two ways to give it. A goal holds up to 128 KiB of UTF-8 text.
 
-`show` prints the text with its revision, state, budget and digest, then the definition of done. A Session that has no goal says so. Add `--json` to any goal command for the full result.
+`show` prints the text with its version, revision, state, budget and digest, then the definition of done. A Session that has no goal says so. Add `--json` to any goal command for the full result.
+
+A goal is a versioned prompt. The first set is version 1, and each set or update of its text or definition of done is the next version; a mark or a move changes the revision, not the version. `maia goal show <session-id> --history <n>` adds the newest `n` versions (up to 16), each with when it was set and by whom, and names the current one. A clear keeps the history, and the next set continues the count.
+
+## Set the goal with the Session
+
+```sh
+maia session create --workspace <workspace-id> --harness codex-cli \
+  --goal "Ship the release notes." \
+  --dod "Notes drafted." --check "test -s notes.md" --dod "Notes reviewed."
+```
+
+`--goal <text>` sets version 1 in the same step as the Session, with the same `--dod` and `--check` lines as `goal set`. A parent does the same with its own credential, or through its `session_create` tool with a `goal` field; the child's first turn starts with the goal. A Pi Session refuses a goal, and then the Node makes no Session either.
 
 ## Definition of done and budget
 
 ```sh
 maia goal set <session-id> --file GOAL.md \
-  --dod "Tests pass." --dod "Docs updated." --budget-turns 40
+  --dod "Tests pass." --check "pnpm test" --dod "Docs updated." --budget-turns 40
 maia goal mark <session-id> 1 --evidence "commit 1a2b3c4"
 ```
 
-Each `--dod` adds one numbered line, in order, up to 32. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
+Each `--dod` adds one numbered line, in order, up to 32. A `--check <command>` after a line names the command that proves it. The Session's agent runs the check; the Node never does. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
 
 `--budget-turns <n>` caps the turns the Session may run toward the goal, from 1 to 10,000. Every turn the Node admits counts: a turn sent with `turn.send`, a native command and a run dispatch. The turn after the last one the budget allows is refused with `goal_budget_exhausted`, the goal moves to `budget` and the Node stops the Session. To continue, clear the goal and set a new one.
 
@@ -49,11 +61,16 @@ A parent Session reaches the goals of its own child Sessions through its own cre
 
 ```sh
 maia goal update <session-id> --file GOAL.md
+maia goal update <session-id> --dod "Tests pass." --check "pnpm test" --dod "Docs updated."
 ```
 
-An update replaces the goal in one step. The Session keeps running: its id, its turns and its history stay as they were, and the agent receives the new goal on its next turn. If anything fails, the previous goal stays.
+An update replaces the text, the definition of done or both in one step, as the next version. Lines given with `--dod` replace all the lines; a line whose text and check match an earlier line keeps that line's mark. The Session keeps running: its id, its turns and its history stay as they were. A turn that runs when the goal changes takes the new version at once as a steer, on Claude Code and Codex alike; an idle Session gets it at the start of its next turn. If anything fails, the previous goal stays, and a steer that fails leaves the change in place for the next turn.
 
 Each change moves the goal's revision on by one. `update`, `mark`, `transition` and `clear` read the current revision and change the goal only at that revision, so if someone else changed it in between, the Node refuses with a conflict (exit 75). Run `maia goal show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
+
+## In the web app
+
+A Session's Details tab shows its goal: the version, the text, each line with its mark and check, and the history with the current version named. Set goal and Edit goal open the text and the lines with their checks; Save sends `goal.set`, or `goal.update` at the revision the tab read. The New Session dialog takes a first goal under Goal and definition of done.
 
 ## Clear
 
@@ -69,13 +86,13 @@ Each change prints a receipt. Repeat a command with the same `--command-id` and 
 
 ## What the agent receives
 
-Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context:
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context. A change made while a turn runs reaches that turn as a steer, followed by a line saying it replaces what the turn started with:
 
 ```text
-<maia-goal revision="3">
+<maia-goal revision="3" version="2">
 …the goal text…
 <maia-dod>
-1. [x] Tests pass.
+1. [x] Tests pass. Check: `pnpm test`
 2. [ ] Docs updated.
 </maia-dod>
 </maia-goal>
