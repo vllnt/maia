@@ -64,6 +64,14 @@ const rowChanges = [
       sessionId: "session_01",
     },
   }),
+  envelope({
+    method: "session.unarchive",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      sessionId: "session_01",
+    },
+  }),
 ];
 const redeem = envelope({
   method: "node.pairing.redeem",
@@ -267,13 +275,14 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
-  it("lets an operator mark an Inbox item done, snooze it and pin a Session, and refuses each to a reader", async () => {
+  it("lets an operator mark an Inbox item done, snooze it, pin a Session and restore one, and refuses each to a reader", async () => {
     const operatorRun = fixture(operator);
     await Promise.all(rowChanges.map(operatorRun.run));
     expect(operatorRun.calls.delegate).toEqual([
       "inbox.settle",
       "inbox.snooze",
       "session.pin",
+      "session.unarchive",
     ]);
     const readerRun = fixture(reader);
     const errors = await Promise.all(rowChanges.map(readerRun.refused));

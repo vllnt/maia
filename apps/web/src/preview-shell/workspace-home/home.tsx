@@ -123,9 +123,14 @@ const useHomeActions = (
         kind: "session",
         sessionId: id,
       })?.key;
+      const { draft } = retryPlanOf(row);
       // A draft the person already wrote stays theirs.
-      if (key !== undefined && drafts.read(key).trim() === "")
-        drafts.write(key, retryPlanOf(row).draft);
+      if (
+        draft !== undefined &&
+        key !== undefined &&
+        drafts.read(key).trim() === ""
+      )
+        drafts.write(key, draft);
       control?.retry(
         { kind: "loose-session", sessionId: id, workspaceId },
         leaveOutcome,

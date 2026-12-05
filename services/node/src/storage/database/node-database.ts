@@ -320,11 +320,13 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
+  type PreparedTurnAttachment,
   prepareTurnInterrupt,
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
   readRerunTurn,
+  readSessionAttachment,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -819,6 +821,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readRerunTurn: (
       input: Parameters<typeof readRerunTurn>[1],
     ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
+    readonly readSessionAttachment: (
+      sessionId: string,
+      sha256: string,
+    ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -835,6 +841,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
     /** The Session's current stop revision; an activation attempt holds the one it read. */
     readonly readSessionStopRevision: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
+    readonly readSessionWorkingDirectory: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     /** The files of a turn, as the executor takes them. */
@@ -1337,6 +1347,7 @@ type SessionActivationOperations = Pick<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
   | "recordSyncedSkills"
   | "setRecoveryExhausted"
 >;
@@ -1346,6 +1357,7 @@ type SessionActivationMutationOperations = Omit<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1479,6 +1491,10 @@ const makeSessionActivationOperations = (
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.stopRevision,
     ),
+  readSessionWorkingDirectory: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.workingDirectory,
+    ),
 });
 
 type SessionTurnLifecycleOperations = Pick<
@@ -1556,9 +1572,11 @@ const makeTurnDispatchOperations = (
 /** An automatic resume is a turn the Node sends as itself. */
 const sendResumeAsNode =
   (database: DatabaseSync, recordedAt: string): ResumeSender =>
-  ({ commandId, expectedRevision, sessionId, text }) => {
+  ({ commandId, expectedRevision, first, sessionId, text }) => {
     const parameters = {
       commandId,
+      // `now` puts the note first in the queue; with no turn running it interrupts nothing.
+      ...(first ? { delivery: "now" as const } : {}),
       expectedRevision,
       input: { text, type: "text" as const },
       sessionId,
@@ -1828,6 +1846,7 @@ type SessionLedgerOperations = Pick<
   | "readForkTurn"
   | "readPlacement"
   | "readRerunTurn"
+  | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1868,6 +1887,12 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** A file a turn of the Session carried, by the digest of its bytes (HTML-ATTACH). */
+const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
+  readSessionAttachment: (sessionId: string, sha256: string) =>
+    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
 });
 
 /** The full-text search over Session titles and turn text (THREAD-SEARCH). */
@@ -1956,6 +1981,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionAttachmentOperations(database),
   ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>

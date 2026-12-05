@@ -259,7 +259,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-send",
-    operations: ["turn.attachment.policy", "turn.queue.list", "turn.send"],
+    operations: [
+      "turn.attachment.policy",
+      "turn.attachment.read",
+      "turn.queue.list",
+      "turn.send",
+    ],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
@@ -337,6 +342,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-commands",
+    operations: [
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The composer runs a Session executor's commands: one that changes the Session asks first, a refused one says what to do instead",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-panes",
     operations: [],
     routeKinds: ["project", "session"],
@@ -379,10 +396,16 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "review-pull-request",
-    operations: ["connection.github.show", "pr.link", "pr.status", "pr.watch"],
+    operations: [
+      "connection.github.show",
+      "pr.link",
+      "pr.status",
+      "pr.unlink",
+      "pr.watch",
+    ],
     routeKinds: ["session", "project"],
     title:
-      "Review: link and watch a pull request, and group Sessions by branch",
+      "Review: link, read, watch and unlink a pull request, and group Sessions by branch",
     userFlow: "F4",
   }),
   // F5 Run a Project's Sessions
@@ -486,10 +509,11 @@ export const FLOWS: readonly Flow[] = [
       "session.pin",
       "session.rename",
       "session.show",
+      "session.unarchive",
     ],
     routeKinds: ["project", "session"],
     title:
-      "Rename, pin and archive a Session from its row, and rename it from its header",
+      "Rename, pin, archive and restore a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals
@@ -751,6 +775,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F3",
   }),
   older({
+    id: "older-session-goal",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    title:
+      "a Session starts with a goal and a checked definition of done, which Details edits as the next version",
+    userFlow: "F4",
+  }),
+  older({
     id: "older-updates",
     operations: [
       "node.update.check",
@@ -794,8 +825,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
   ["review-comments"]:
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
-  ["review-pull-request"]:
-    "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",

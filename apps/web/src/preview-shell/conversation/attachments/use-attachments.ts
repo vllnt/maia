@@ -8,7 +8,11 @@ import {
   useState,
 } from "react";
 
-import type { AttachmentPolicy, AttachmentPort } from "../../frame";
+import type {
+  AttachmentPolicy,
+  AttachmentPort,
+  ReadAttachedFile,
+} from "../../frame";
 
 import {
   addRead,
@@ -21,6 +25,8 @@ import {
 
 /** A conversation's reach to files: what its Session takes and a reader for picked files. */
 export type ConversationAttachments = {
+  /** Reads a file a turn of the Session carried, by its digest; absent shows its name alone. */
+  readonly file?: ReadAttachedFile;
   readonly policy: (onPolicy: (policy: AttachmentPolicy) => void) => void;
   readonly read: AttachmentPort["read"];
 };

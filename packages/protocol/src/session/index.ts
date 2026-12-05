@@ -217,6 +217,12 @@ export {
   sessionStopResultSchema,
 } from "./stop-resume-contract.js";
 export {
+  type SessionUnarchiveParameters,
+  sessionUnarchiveParametersSchema,
+  type SessionUnarchiveResult,
+  sessionUnarchiveResultSchema,
+} from "./unarchive/index.js";
+export {
   LEGACY_SESSION_SCHEMA_VERSION,
   SESSION_EVENT_SCHEMA_VERSION,
   SESSION_SCHEMA_VERSION,

@@ -19,7 +19,12 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "../../goal/index.js";
+import {
+  createGoalCommandId,
+  PERSON_ACTOR_ID,
+  requirePersonWhilePaused,
+  setGoalInCreate,
+} from "../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -895,6 +900,37 @@ const prepareSession = (
   };
 };
 
+/**
+ * The goal a create names, set with the Session in its transaction by the
+ * creator: a parent for its child, else the person. The goal keeps its own
+ * receipt, so `goal.show` and `goal.update` treat it as any set.
+ */
+const setFirstGoal = (
+  database: DatabaseSync,
+  { input, parameters, recordedAt }: Creation,
+  sessionId: string,
+): void => {
+  if (parameters.goal === undefined) return;
+  setGoalInCreate(
+    {
+      ...(input.parentSessionId === undefined
+        ? {}
+        : { actingSessionId: input.parentSessionId }),
+      actorId: input.actorId,
+      database,
+      now: recordedAt,
+    },
+    {
+      commandId: createGoalCommandId(parameters.commandId),
+      ...(parameters.goal.dod === undefined
+        ? {}
+        : { dod: parameters.goal.dod }),
+      sessionId,
+      text: parameters.goal.text,
+    },
+  );
+};
+
 const commitSessionCreation = (
   database: DatabaseSync,
   creation: Creation,
@@ -917,6 +953,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
+      setFirstGoal(database, creation, session.id);
     },
     recordedAt,
   });

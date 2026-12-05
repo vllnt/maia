@@ -49,7 +49,7 @@ describe("attachments a message carries", () => {
     });
     expect(held.files.map(({ name }) => name)).toStrictEqual(["a.png"]);
     expect(held.problem).toBe(
-      '"notes.pdf" is not a file this Session takes. It takes PNG and JPEG images.',
+      '"notes.pdf" is not a file this Session takes. It takes PNG and JPEG files.',
     );
   });
 
@@ -133,7 +133,7 @@ describe("attachments a message carries", () => {
     const answered = withPolicy(early, policy);
     expect(answered.files.map(({ name }) => name)).toStrictEqual(["a.png"]);
     expect(answered.problem).toBe(
-      '"b.pdf" is not a file this Session takes. It takes PNG and JPEG images.',
+      '"b.pdf" is not a file this Session takes. It takes PNG and JPEG files.',
     );
     expect(answered.waiting).toBeUndefined();
   });

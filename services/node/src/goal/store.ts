@@ -34,7 +34,7 @@ export const executeGoalStoreRequest = (
   const request = decodeRequest(input);
   try {
     if (request.method === "goal.show")
-      return showGoal(context, request.parameters.sessionId);
+      return showGoal(context, request.parameters);
     if (request.method === "session.pause.preview")
       return previewPause(context, request.parameters);
     return request.method === "session.pause.confirm"

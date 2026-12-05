@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@vllnt/ui";
-import { Archive, UserRound } from "lucide-react";
+import { Archive, Shrink, UserRound } from "lucide-react";
 
 import { isTextField, onWindowKeyDown } from "../frame";
 
@@ -18,6 +18,8 @@ import { NameField } from "./name-field";
 export type HeaderProps = {
   /** Set for an Agent's chat: adds a Profile button that stays inert until `onOpen` arrives. */
   readonly agent?: { readonly onOpen?: () => void };
+  /** Holds the Compact button while a command is on its way to the Node. */
+  readonly compactBusy?: boolean;
   /** The shell's buttons for the end of the header: the Sessions panel's openers. */
   readonly end?: ReactNode;
   /** The chip of the machine the Session runs on, after the name. */
@@ -30,6 +32,8 @@ export type HeaderProps = {
   readonly name: string;
   /** Archives the Session, with Undo; absent shows no Archive button. */
   readonly onArchive?: () => void;
+  /** Asks to compact the Session's context (its executor's `/compact`, confirmed over the composer); absent shows no Compact button. */
+  readonly onCompact?: () => void;
   /**
    * Renames the Session: the name turns into a field on a click or F2.
    * `onFailed` puts the old name back when the Node refuses. Absent keeps
@@ -155,12 +159,13 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
 /**
  * The pane header: the Project's or Agent's initial, or a Session's executor
  * glyph, then the name, and the buttons on the right: an Agent's Profile,
- * a Session's Archive and whatever the shell adds in `end`. The name keeps its
+ * a Session's Compact and Archive, and whatever the shell adds in `end`. The name keeps its
  * room first: every other part holds its size, and the executor line gives
  * way to marks when the header narrows.
  */
 export const Header = ({
   agent,
+  compactBusy = false,
   end,
   machine,
   mark,
@@ -168,6 +173,7 @@ export const Header = ({
   metaMarks,
   name,
   onArchive,
+  onCompact,
   onRename,
   presence,
   scope,
@@ -198,6 +204,18 @@ export const Header = ({
           type="button"
         >
           <UserRound aria-hidden="true" className={ICON} strokeWidth={1.5} />
+        </button>
+      )}
+      {onCompact === undefined ? null : (
+        <button
+          aria-label="Compact context"
+          className={`${BUTTON} disabled:opacity-50`}
+          disabled={compactBusy}
+          onClick={onCompact}
+          title="Compact context"
+          type="button"
+        >
+          <Shrink aria-hidden="true" className={ICON} strokeWidth={1.5} />
         </button>
       )}
       {onArchive === undefined ? null : (

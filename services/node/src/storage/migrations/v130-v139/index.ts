@@ -1,1 +1,4 @@
 export { migrationOneHundredThirtySql } from "./v130.js";
+export { migrationOneHundredThirtyOneSql } from "./v131.js";
+export { migrationOneHundredThirtyTwoSql } from "./v132.js";
+export { migrationOneHundredThirtyThreeSql } from "./v133.js";

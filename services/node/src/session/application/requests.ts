@@ -54,6 +54,7 @@ import {
   sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "../storage/record/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
 
@@ -120,6 +121,7 @@ type SessionRequest = Extract<
       | "session.stop"
       | "session.switch.confirm"
       | "session.switch.preview"
+      | "session.unarchive"
       | "session.wait";
   }
 >;
@@ -1790,6 +1792,16 @@ const pinSessionRequest = (
     requestDigest: sessionPinRequestDigest(request.parameters),
   });
 
+const unarchiveSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.unarchive" }>,
+) =>
+  services.database.sessionWorktrees.unarchive({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionUnarchiveRequestDigest(request.parameters),
+  });
+
 const renameSessionRequest = (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.rename" }>,
@@ -1820,6 +1832,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* pinSessionRequest(services, request);
       case "session.rename":
         return yield* renameSessionRequest(services, request);
+      case "session.unarchive":
+        return yield* unarchiveSessionRequest(services, request);
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.start":

@@ -6,10 +6,14 @@ import {
   createSession,
   sessionCreateRequestDigest,
 } from "../session/storage/index.js";
-import { sessionLifecycleRequestDigest } from "../session/storage/record/index.js";
+import {
+  sessionLifecycleRequestDigest,
+  sessionUnarchiveRequestDigest,
+} from "../session/storage/record/index.js";
 import {
   archiveSession,
   requireNotArchived,
+  unarchiveSession,
 } from "../session/storage/worktree/index.js";
 import {
   makeSessionTestDatabase,
@@ -84,6 +88,27 @@ const archive = (
         "session.archive",
         parameters,
       ),
+    },
+    at,
+  );
+};
+
+const unarchive = (
+  database: DatabaseSync,
+  sessionId: string,
+  expectedRevision: string,
+) => {
+  const parameters = {
+    commandId: `command_unarchive_${sessionId}_${expectedRevision}`,
+    expectedRevision,
+    sessionId,
+  };
+  return unarchiveSession(
+    database,
+    {
+      actorId: operator,
+      parameters,
+      requestDigest: sessionUnarchiveRequestDigest(parameters),
     },
     at,
   );
@@ -210,6 +235,33 @@ describe("one manager per Project and owner", () => {
     expect(() => {
       requireNotArchived(database, second.session.id);
     }).not.toThrow();
+  });
+
+  it("restores an archived manager while its slot is free, never beside a second one", () => {
+    const first = manager(database, "command_manager_1");
+    const archived = archive(database, first.session.id);
+    const second = manager(database, "command_manager_2");
+    expect(() =>
+      unarchive(database, first.session.id, archived.session.revision),
+    ).toThrow(expect.objectContaining({ code: "manager_exists" }));
+    const retired = archive(
+      database,
+      second.session.id,
+      second.session.revision,
+    );
+    expect(retired.session.state).toBe("stopped");
+    const restored = unarchive(
+      database,
+      first.session.id,
+      archived.session.revision,
+    );
+    expect(restored.session.archivedAt).toBeUndefined();
+    expect(() => {
+      requireNotArchived(database, first.session.id);
+    }).not.toThrow();
+    expect(() => manager(database, "command_manager_3")).toThrow(
+      expect.objectContaining({ code: "manager_exists" }),
+    );
   });
 });
 

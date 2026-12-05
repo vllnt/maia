@@ -762,7 +762,8 @@ describe("the goal a recovered executor Session is launched with", () => {
           }),
         );
         expect(await run(goalDelivery())).toEqual({
-          block: '<maia-goal revision="1">\nShip the slice.\n</maia-goal>',
+          block:
+            '<maia-goal revision="1" version="1">\nShip the slice.\n</maia-goal>',
           revision: "1",
         });
         expect(await run(goalDelivery("1"))).toBeUndefined();

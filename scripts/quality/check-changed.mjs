@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import {
   describeScope,
@@ -524,7 +525,9 @@ const planSteps = (change, home, pinned) => {
  * @param {Change & Readonly<{ dryRun: boolean; execute?: (steps: ReadonlyArray<GateStep>, root: string) => number }>} input
  */
 export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
-  const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
+  const { path: home, remove } = makeTemporaryDirectory(
+    join(tmpdir(), "maia-check-home-"),
+  );
   try {
     if (dryRun) {
       planSteps(change, home).forEach((step) => {
@@ -547,7 +550,7 @@ export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
     }
     return code;
   } finally {
-    rmSync(home, { force: true, recursive: true });
+    remove();
   }
 };
 

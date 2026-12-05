@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { workerToolDefinitions } from "../coordinator-tool/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   LOCAL_NODE_REQUEST_METHODS,
@@ -19,9 +20,12 @@ import {
   prLinkResultSchema as linkResult,
   prStatusParametersSchema as status,
   prStatusResultSchema as statusResult,
+  prUnlinkParametersSchema as unlink,
+  prUnlinkResultSchema as unlinkResult,
   prWatchParametersSchema as watch,
   prWatchResultSchema as watchResult,
   prWebUrlSchema as webUrl,
+  pullRequestOfUrl,
 } from "./index.js";
 
 const agentAccess = (method: string) =>
@@ -75,6 +79,121 @@ const receiptOf = (
   state: "succeeded",
   target,
   updatedAt: AT,
+});
+
+const URL = "https://github.com/example-org/example-repo/pull/12";
+
+describe("pull request links by address, unlinks and summaries", () => {
+  it("links by repository and number or by an address on github.com, never both", () => {
+    const base = { commandId: "command_1", sessionId: "session_1" };
+    [
+      { ...base, number: 12, repository: "example-org/example-repo" },
+      { ...base, url: URL },
+      { ...base, url: `${URL}/files` },
+      { ...base, url: `${URL}#issuecomment-1` },
+      { ...base, connectionId: "connection_gh1", url: URL },
+    ].forEach((candidate) => {
+      expect(linkParameters.safeParse(candidate).success).toBe(true);
+    });
+    [
+      base,
+      { ...base, number: 12, repository: "example-org/example-repo", url: URL },
+      { ...base, number: 12, url: URL },
+      { ...base, repository: "example-org/example-repo" },
+      { ...base, url: "https://gitlab.com/example-org/example-repo/pull/12" },
+      { ...base, url: "http://github.com/example-org/example-repo/pull/12" },
+      { ...base, url: "https://github.com/example-org/example-repo/issues/12" },
+      { ...base, url: "https://github.com/example-org/../pull/12" },
+      { ...base, url: "https://github.com/example-org/example-repo/pull/0" },
+      {
+        ...base,
+        url: "https://github.com/example-org/example-repo/pull/9999999999",
+      },
+      { ...base, url: `${URL} ` },
+      { ...base, extra: true, url: URL },
+    ].forEach((candidate) => {
+      expect(linkParameters.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("reads the repository and number an address names", () => {
+    expect(pullRequestOfUrl(`${URL}/checks?x=1`)).toEqual({
+      number: 12,
+      repository: "example-org/example-repo",
+    });
+    expect(pullRequestOfUrl("https://example.com/a/b/pull/1")).toBeUndefined();
+    expect(pullRequestOfUrl("example-org/example-repo#12")).toBeUndefined();
+  });
+
+  it("unlinks by the link's revision and returns it ended and unwatched", () => {
+    const parameters = {
+      commandId: "command_1",
+      expectedRevision: "2",
+      linkId: "prlink_1",
+    };
+    expect(unlink.safeParse(parameters).success).toBe(true);
+    [
+      { ...parameters, expectedRevision: "0" },
+      { ...parameters, linkId: undefined },
+      { ...parameters, sessionId: "session_1" },
+    ].forEach((candidate) => {
+      expect(unlink.safeParse(candidate).success).toBe(false);
+    });
+    const result = {
+      commandId: "command_1",
+      delivery: "new",
+      expectedRevision: "2",
+      link: { ...link, revision: "3", unlinkedAt: AT },
+      method: "pr.unlink",
+      receipt: receiptOf("pr.unlink", { id: "prlink_1", type: "pr-link" }, "3"),
+    };
+    expect(unlinkResult.safeParse(result).success).toBe(true);
+    [
+      { ...result, link: { ...result.link, unlinkedAt: undefined } },
+      { ...result, link: { ...result.link, watching: true } },
+      { ...result, link: { ...result.link, revision: "4" } },
+    ].forEach((candidate) => {
+      expect(unlinkResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("shows each linked pull request's summary, or why it could not be read, and no ended link", () => {
+    const summary = {
+      checks: "passing",
+      draft: false,
+      mergeable: "mergeable",
+      observedAt: AT,
+      review: "approved",
+      state: "open",
+      title: "Add the list window",
+      updatedAt: AT,
+      url: URL,
+    };
+    const result = {
+      method: "pr.status",
+      sessionId: "session_1",
+      statuses: [{ link, summary, wakes: { delivered: 0, skipped: 0 } }],
+    };
+    expect(statusResult.safeParse(result).success).toBe(true);
+    const withEntry = (entry: Record<string, unknown>) => ({
+      ...result,
+      statuses: [{ link, wakes: { delivered: 0, skipped: 0 }, ...entry }],
+    });
+    expect(
+      statusResult.safeParse(withEntry({ summaryError: "gh_signed_out" }))
+        .success,
+    ).toBe(true);
+    [
+      withEntry({ summary, summaryError: "unavailable" }),
+      withEntry({ summary: { ...summary, title: "" } }),
+      withEntry({ summary: { ...summary, checks: "red" } }),
+      withEntry({ summary: { ...summary, body: "x" } }),
+      withEntry({ summaryError: "token_expired" }),
+      withEntry({ link: { ...link, unlinkedAt: AT } }),
+    ].forEach((candidate) => {
+      expect(statusResult.safeParse(candidate).success).toBe(false);
+    });
+  });
 });
 
 describe("github contract", () => {
@@ -460,17 +579,29 @@ describe("github contract", () => {
       }).success,
     ).toBe(true);
     expect(agentAccess("connection.github.create")).toBe("human-only");
-    expect(agentAccess("pr.link")).toBe("human-only");
+    // Watching queues turns on the Session: a person's grant alone.
     expect(agentAccess("pr.watch")).toBe("human-only");
-    expect(agentAccess("pr.status")).toBe("unsupported");
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
       expect.arrayContaining([
         "connection.github.create",
         "connection.github.revoke",
         "pr.link",
+        "pr.unlink",
         "pr.watch",
       ]),
     );
+  });
+
+  it("gives a Session tools to link, read and unlink its own pull requests, never to watch them", () => {
+    const tools = new Map(
+      workerToolDefinitions().map((tool) => [tool.operation, tool]),
+    );
+    expect(tools.get("pr.link")?.readOnly).toBe(false);
+    expect(tools.get("pr.status")?.readOnly).toBe(true);
+    expect(tools.get("pr.unlink")?.readOnly).toBe(false);
+    expect(tools.has("pr.watch")).toBe(false);
+    expect(tools.has("connection.github.create")).toBe(false);
+    expect(tools.get("pr.link")?.inputSchema.type).toBe("object");
   });
 
   it("has no operation that opens, pushes or merges a pull request", () => {
@@ -484,6 +615,7 @@ describe("github contract", () => {
       "connection.github.show",
       "pr.link",
       "pr.status",
+      "pr.unlink",
       "pr.watch",
     ]);
   });

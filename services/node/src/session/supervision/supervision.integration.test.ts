@@ -727,7 +727,10 @@ const spawnOn = (
     idOf,
   );
 
-/** Starts a Session and waits until its Node reports it running. */
+/**
+ * Starts a Session and waits until its Node reports it running; the start
+ * returns at once, so the wait stays within this poll, not the CLI's.
+ */
 const startAndRun = (root: string, sessionId: string) =>
   Effect.gen(function* () {
     yield* cliOn(root, [
@@ -736,6 +739,7 @@ const startAndRun = (root: string, sessionId: string) =>
       sessionId,
       "--expected-revision",
       held(root, sessionId).revision,
+      "--no-wait",
     ]);
     yield* Effect.sync(() => held(root, sessionId).state).pipe(
       Effect.repeat({

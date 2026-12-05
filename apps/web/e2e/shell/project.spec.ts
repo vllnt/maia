@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { layFailure } from "../faked.ts";
+import { layFailure, laySession } from "../faked.ts";
 import { AGENTS, FIXTURES, PROJECTS, replyTo, ROUTINES } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
@@ -182,6 +182,42 @@ test.describe(
           rowOf(page, titleOf("broken")).getByText(busy),
         ).toHaveAttribute("title", `${busy}\n${words}`);
         await expectLayoutHolds(page);
+      },
+    );
+
+    test(
+      "a Session the Node recovers reads Recovering, and needs you once the Node stopped retrying",
+      { tag: "@flow:session-failed" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        const review = idOf(await seededOf(), "review");
+        const recovering = { state: "recovering", status: "starting" };
+        await laySession(page, review, recovering);
+        await openIn(page, await projectUrl("web"));
+        await showPanel(page);
+        await expect(rowOf(page, titleOf("review"))).toContainText(
+          "Recovering",
+        );
+        await expectLayoutHolds(page);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        const reason = "Resuming stopped after 4 tries.";
+        await laySession(page, review, {
+          ...recovering,
+          recovery: { code: "recovery_exhausted", message: reason },
+        });
+        await page.reload();
+        const waiting = page
+          .getByRole("region", { name: /^Needs you/u })
+          .getByRole("listitem")
+          .filter({ hasText: titleOf("review") });
+        const line = waiting.getByText("Recovery stopped", { exact: true });
+        await expect(line).toHaveAttribute(
+          "title",
+          `Recovery stopped\n${reason}`,
+        );
+        await expect(line).toHaveClass(/--destructive/u);
+        await expectLayoutHolds(page);
+        expectQuiet(watched);
       },
     );
 

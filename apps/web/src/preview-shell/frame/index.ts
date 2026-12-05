@@ -74,6 +74,7 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
+  AttachedFile,
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
@@ -82,7 +83,9 @@ export type {
   PausePreview,
   QueuedChange,
   QueuePort,
+  ReadAttachedFile,
   ReadFiles,
+  ReleaseChannel,
   SendOptions,
   SendOutcome,
   SessionControl,
@@ -99,6 +102,7 @@ export {
   CommandNotice,
   ShellSourceProvider,
   useShellBoot,
+  useShellChannel,
   useShellFailure,
   useShellNow,
   useShellSource,

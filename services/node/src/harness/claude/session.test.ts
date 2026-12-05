@@ -420,6 +420,39 @@ describe("Claude Code Session conversation", () => {
     expect(seen).toHaveLength(before);
   });
 
+  it("gives a worker the repository's AGENTS.md and CLAUDE.md as instructions, and loads none of its settings", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    await writeFile(join(directory, "AGENTS.md"), "Quote P9-MARKER.\n");
+    await writeFile(join(directory, "CLAUDE.md"), "Prefer pnpm.\n");
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: activation(context.root),
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return context.dependencies.query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      );
+    } finally {
+      await rm(join(directory, "AGENTS.md"));
+      await rm(join(directory, "CLAUDE.md"));
+    }
+    expect(seen.at(-1)?.systemPrompt).toEqual({
+      append:
+        "Instructions from the repository's AGENTS.md:\n\nQuote P9-MARKER.\n\nInstructions from the repository's CLAUDE.md:\n\nPrefer pnpm.",
+      preset: "claude_code",
+      type: "preset",
+    });
+    expect(seen.at(-1)?.settingSources).toEqual([]);
+  });
+
   it("starts and resumes Claude in the Session's start directory and keeps the sandbox on the root", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];

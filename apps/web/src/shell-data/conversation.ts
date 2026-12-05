@@ -2,6 +2,7 @@ import type { SessionHistoryMessage } from "@maiaos/sdk";
 
 import type { ConversationMessage, TurnState } from "../preview-shell";
 import {
+  failureDetailOf,
   markOf,
   reasonOf,
   type SessionEntry,
@@ -11,8 +12,22 @@ import {
 
 import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
-/** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
+/** The images and files a person's message carried; absent ones stay out. */
+const carried = (
+  images: SessionHistoryMessage["images"],
+  files: SessionHistoryMessage["files"],
+) => ({
+  ...(images === undefined ? {} : { images }),
+  ...(files === undefined ? {} : { files }),
+});
+
+/**
+ * One history message as the conversation shows it: the person's, a reply,
+ * a tool the agent ran with its output, or the line where the executor
+ * compacted the context.
+ */
 const messageOf = ({
+  files,
   images,
   index,
   role,
@@ -24,10 +39,9 @@ const messageOf = ({
   const id = `msg-${String(index)}`;
   const cut = truncated ? { truncated } : {};
   const named = turnId === undefined ? cut : { ...cut, turnId };
-  const withImages = images === undefined ? named : { ...named, images };
   switch (role) {
     case "user":
-      return { id, kind: "person", text, ...withImages };
+      return { id, kind: "person", text, ...named, ...carried(images, files) };
     case "assistant":
       return { id, kind: "assistant", text, ...named };
     case "tool":
@@ -38,6 +52,8 @@ const messageOf = ({
         output: text,
         ...cut,
       };
+    case "compaction":
+      return { id, kind: "receipt", text: "Context compacted" };
   }
 };
 
@@ -102,8 +118,7 @@ const failureOf = (
   { turnFailure, turnFailureCode }: TurnSeen,
 ) => {
   const detail =
-    entry.session.failure?.message ??
-    (turnFailure === "" ? undefined : turnFailure);
+    failureDetailOf(entry) ?? (turnFailure === "" ? undefined : turnFailure);
   return {
     ...(detail === undefined ? {} : { detail }),
     kind: "failed" as const,

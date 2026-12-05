@@ -77,6 +77,7 @@ import {
   approvalEvents,
   askingExecutors,
   call,
+  nextOpenRequest,
   openRequests,
   queueMessage,
   receiptCount,
@@ -418,7 +419,12 @@ const terminalScenario = Effect.gen(function* () {
   );
 });
 
-/** A person's message queues behind a turn whose worker asked a question; the Node stops with both unanswered and a second starts. */
+/**
+ * A person's message queues behind a turn whose worker asked a question; the
+ * Node stops with both unanswered and a second starts. The resume note runs
+ * first and its worker asks again, which takes the kept request; the queued
+ * message runs after it and asks anew, and a person answers each.
+ */
 const pendingWorkScenario = Effect.gen(function* () {
   const filesystem = yield* FileSystem.FileSystem;
   const root = yield* filesystem.makeTempDirectoryScoped({
@@ -465,7 +471,29 @@ const pendingWorkScenario = Effect.gen(function* () {
         ),
         30,
       );
-      return { answered, dispatched, finished, open, queue };
+      const askedAgain = yield* nextOpenRequest(root, sessionId);
+      const answeredAgain =
+        askedAgain !== undefined &&
+        (yield* answerAsPerson(root, askedAgain, "PostgreSQL").pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ));
+      const followedUp = yield* reaches(
+        Effect.map(
+          sessionTurns(root),
+          (turns) => turns[2]?.state === "completed",
+        ),
+        30,
+      );
+      return {
+        answered,
+        answeredAgain,
+        dispatched,
+        finished,
+        followedUp,
+        open,
+        queue,
+      };
     }),
   );
 
@@ -1367,7 +1395,7 @@ describeHost("What a Node stop and start keeps", () => {
   );
 
   it.live(
-    "keeps a queued message, which runs once as written and is connected to the turn it waited behind",
+    "keeps a queued message, which runs once as written after the resume note and is connected to the turn it waited behind",
     () =>
       Effect.gen(function* () {
         const run = yield* Effect.promise(pendingWork);
@@ -1376,6 +1404,8 @@ describeHost("What a Node stop and start keeps", () => {
           ({ text }) => text === QUEUED_MESSAGE,
         );
         expect({
+          answeredAgain: run.after.answeredAgain,
+          followedUp: run.after.followedUp,
           heldAfterTheStart: [
             run.after.queue.active,
             ...run.after.queue.queued,
@@ -1392,18 +1422,22 @@ describeHost("What a Node stop and start keeps", () => {
           ),
           states: run.turns.map(({ state }) => state),
         }).toEqual({
+          answeredAgain: true,
+          followedUp: true,
           heldAfterTheStart: true,
           queuedBeforeTheStop: 1,
-          resumeTurns: [],
+          resumeTurns: [
+            { responseText: "codex-cli was told: SQLite", state: "completed" },
+          ],
           runs: [
             {
               commandId: "command_queued_behind",
-              responseText: "codex-cli was told: SQLite",
+              responseText: "codex-cli was told: PostgreSQL",
               state: "completed",
               turnId: queuedTurnId,
             },
           ],
-          states: ["outcome-unknown", "completed"],
+          states: ["outcome-unknown", "completed", "completed"],
         });
       }),
     TIMEOUT_MILLISECONDS,
@@ -1417,9 +1451,9 @@ describeHost("What a Node stop and start keeps", () => {
         expect({
           answered: run.after.answered,
           answerReceipts: run.receipts.answer,
-          approvalIds: run.approvalIds,
           events: run.events,
           finished: run.after.finished,
+          firstRequest: run.approvalIds[0],
           openAfterTheStart: run.after.open,
           pendingBeforeTheStop: run.asked.status,
           requestReceipts: run.receipts.request,
@@ -1428,14 +1462,18 @@ describeHost("What a Node stop and start keeps", () => {
           ),
         }).toEqual({
           answered: true,
-          answerReceipts: 1,
-          approvalIds: [run.asked.approvalId],
+          // The note's worker takes the kept request; the queued message's asks anew.
+          answerReceipts: 2,
           events: ["approval.requested", "approval.resolved"],
           finished: true,
+          firstRequest: run.asked.approvalId,
           openAfterTheStart: [run.asked],
           pendingBeforeTheStop: "pending",
-          requestReceipts: 1,
-          told: ["codex-cli was told: SQLite"],
+          requestReceipts: 2,
+          told: [
+            "codex-cli was told: SQLite",
+            "codex-cli was told: PostgreSQL",
+          ],
         });
       }),
     TIMEOUT_MILLISECONDS,

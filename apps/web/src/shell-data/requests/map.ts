@@ -154,18 +154,3 @@ export const peekOfEntry = ({
     ? { request: read.request, status: "open" }
     : { failure, request: read.request, status: "open" };
 };
-
-/** The watch counts after a surface starts (`1`) or stops (`-1`) showing `ids`; an id no surface shows goes. */
-export const countedOf = (
-  counts: ReadonlyMap<string, number>,
-  ids: readonly string[],
-  step: -1 | 1,
-): ReadonlyMap<string, number> => {
-  const next = new Map(counts);
-  ids.forEach((id) => {
-    const count = (next.get(id) ?? 0) + step;
-    if (count > 0) next.set(id, count);
-    else next.delete(id);
-  });
-  return next;
-};
