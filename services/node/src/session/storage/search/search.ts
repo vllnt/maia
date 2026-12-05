@@ -107,6 +107,13 @@ const hitRows = (
     } satisfies Record<string, SQLInputValue>)
     .map((row) => decodeHitRow(row));
 
+/**
+ * A hit's rowid as an SQL integer. `node:sqlite` binds a JS number as `real`,
+ * and FTS5 drops a `rowid = <real>` filter beside `MATCH`, so the snippet
+ * query would read the first matching row instead of this one.
+ */
+const rowidOf = (row: HitRow): bigint => BigInt(row.seq);
+
 const countOf = (marked: null | string): number =>
   marked === null ? 0 : marked.split(MATCH_START).length - 1;
 
@@ -118,7 +125,7 @@ const titleSnippet = (database: DatabaseSync, row: HitRow, match: string) => {
          FROM session_title_index
         WHERE session_title_index MATCH ? AND rowid = ?`,
     )
-    .get(MATCH_START, MATCH_END, match, row.seq);
+    .get(MATCH_START, MATCH_END, match, rowidOf(row));
   return snippetOf(
     found === undefined
       ? (row.title ?? "")
@@ -139,7 +146,7 @@ const turnSnippet = (
          FROM session_turn_index
         WHERE session_turn_index MATCH ?3 AND rowid = ?4`,
     )
-    .get(MATCH_START, MATCH_END, match, row.seq, SNIPPET_WORDS);
+    .get(MATCH_START, MATCH_END, match, rowidOf(row), SNIPPET_WORDS);
   const { input, response } =
     found === undefined
       ? { input: sqlNull, response: sqlNull }

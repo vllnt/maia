@@ -235,6 +235,36 @@ describe("Session search", () => {
     );
   });
 
+  it("gives each title hit the snippet of its own title when several match", () => {
+    const hits = search({ query: "notes" }).items;
+    expect(hits).toHaveLength(6);
+    expect(hits.map((hit) => hit.snippet.text)).toEqual(
+      hits.map((hit) => hit.title),
+    );
+  });
+
+  it("gives each message hit the snippet of its own turn when several match", () => {
+    addTurn(database, idOf("alpha"), {
+      id: "turn_alpha_1",
+      input: "hello one",
+      minutes: 30,
+    });
+    addTurn(database, idOf("beta"), {
+      id: "turn_beta_1",
+      input: "hello two",
+      minutes: 31,
+    });
+    expect(
+      search({ query: "hello" }).items.map((hit) => [
+        hit.sessionId,
+        hit.snippet.text,
+      ]),
+    ).toEqual([
+      [idOf("beta"), "hello two"],
+      [idOf("alpha"), "hello one"],
+    ]);
+  });
+
   it("answers one hit for a turn that matches in both what was sent and what was answered", () => {
     const hits = search({ query: "rollout" }).items.filter(
       (hit) => hit.field === "message" && hit.sessionId === idOf("fix"),

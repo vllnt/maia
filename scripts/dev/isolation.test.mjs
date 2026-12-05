@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import process from "node:process";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { repositoryRoot } from "./environment.mjs";
@@ -22,7 +22,10 @@ import {
   assertWorktreeName,
   checkoutPorts,
   createProfileName,
+  developmentDirectories,
+  developmentNodeState,
   developmentProfilePattern,
+  developmentRuntime,
   ensureIsolation,
   ensureMaiaHome,
   forgetProfile,
@@ -35,11 +38,74 @@ import {
   orphanProfiles,
   profileDirectories,
   readIsolation,
+  userRuntime,
   writeIsolation,
 } from "./isolation.mjs";
 import { hashedPortSlot, portBlock, portSlotCount } from "./ports.mjs";
 
 const profile = "dev-alpha-0a1b2c";
+
+const osAnchor = userRuntime.anchor;
+/** The user's runtime folder stands in for the OS's, in the variable the Node reads. */
+const userAnchor = mock.method(userRuntime, "anchor", () => "/user/runtime");
+const runtime = {
+  [process.platform === "linux" ? "XDG_RUNTIME_DIR" : "TMPDIR"]:
+    "/user/runtime",
+};
+
+void test("starts and looks up a dev Node under the user's runtime folder, whatever the shell names", () => {
+  const isolation = {
+    maiaHome: "/tmp/maia-home",
+    name: "alpha",
+    portSlot: 3,
+    profile,
+    schemaVersion: /** @type {const} */ (1),
+  };
+  const one = { ["TMPDIR"]: "/shell/one" };
+  const two = { ["TMPDIR"]: "/shell/two" };
+  const started = profileDirectories(
+    profile,
+    isolatedEnvironment(isolation, one),
+  ).runtime;
+  assert.ok(started.startsWith("/user/runtime/"), started);
+  assert.deepEqual(
+    [two, { ["XDG_RUNTIME_DIR"]: "/shell/xdg" }, {}].map(
+      (shell) => developmentDirectories(profile, shell).runtime,
+    ),
+    [started, started, started],
+    "a command in another shell finds that Node",
+  );
+  // The lint rule rejects a function that returns undefined outright.
+  userAnchor.mock.mockImplementationOnce(() => [""].at(1));
+  assert.deepEqual(developmentRuntime(one), one, "an OS that names none");
+  assert.match(
+    String(osAnchor()),
+    process.platform === "darwin" ? /^\/./u : /^(undefined|\/run\/user\/\d+)$/u,
+  );
+});
+
+void test("takes a dev Node for running when it holds its lock in the folder this shell names", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
+  try {
+    const shell = { ["TMPDIR"]: join(sandbox, "shell") };
+    const stray = profileDirectories(profile, shell).runtime;
+    const looked = join(sandbox, "looked-up");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "stopped");
+    mkdirSync(stray, { recursive: true });
+    writeFileSync(join(stray, "instance.lock"), "");
+    assert.equal(developmentNodeState(profile, looked, shell).state, "unknown");
+    writeFileSync(
+      join(stray, "connection.json"),
+      JSON.stringify({ pid: process.pid }),
+    );
+    assert.deepEqual(developmentNodeState(profile, looked, shell), {
+      pid: process.pid,
+      state: "running",
+    });
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
 
 void test("names a fresh dev profile per worktree and rejects unsafe names", () => {
   assert.equal(
@@ -90,6 +156,7 @@ void test("keeps the isolation beside the worktree's Git metadata", () => {
     const base = { ["PATH"]: "/bin" };
     assert.deepEqual(isolatedEnvironment(written, base), {
       ...base,
+      ...runtime,
       ["MAIA_HOME"]: isolatedMaiaHome(root),
     });
     assert.deepEqual(isolatedEnvironment(undefined, base), base);
@@ -205,6 +272,7 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
   const base = { ["PATH"]: "/bin" };
   assert.deepEqual(isolatedCliEnvironment(isolation, base), {
     ...base,
+    ...runtime,
     ["MAIA_HOME"]: "/tmp/maia-home",
     ["MAIA_PROFILE"]: profile,
   });
@@ -232,6 +300,7 @@ void test("gives a worktree another tool made its own profile on first use, and 
     assert.equal(isolation?.adopted, true);
     assert.match(isolation.profile, /^dev-worktree-[0-9a-f]{6}$/u);
     assert.deepEqual(isolatedCliEnvironment(isolation, inherited), {
+      ...runtime,
       ["MAIA_HOME"]: join(root, ".cache", "dev", "maia-home"),
       ["MAIA_PROFILE"]: isolation.profile,
     });
