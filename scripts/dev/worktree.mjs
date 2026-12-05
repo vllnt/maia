@@ -38,7 +38,7 @@ import {
   writeIsolation,
 } from "./isolation.mjs";
 import { busyLabNode, labLock, labRuntimeDirectories } from "./lab/record.mjs";
-import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
+import { checkoutPortSlot, portBlock } from "./ports.mjs";
 
 /**
  * `pnpm dev:worktree` creates, lists and removes development worktrees. Each
@@ -282,24 +282,10 @@ const assertIsolationSupport = (location, base) => {
   }
 };
 
-/**
- * The port slots other checkouts hold: a dev worktree's recorded slot, or the
- * slot hashed from any other checkout's path.
- * @param {string} root
- */
-const takenPortSlots = (root) =>
-  new Set(
-    listWorktrees(root).flatMap(({ isolation, path }) => {
-      if (isolation !== undefined) return [isolation.portSlot];
-      return existsSync(path) ? [hashedPortSlot(path)] : [];
-    }),
-  );
-
 /** @param {CreateOptions} options */
 export const createWorktree = (options) => {
   const { environment, install = installDependencies, name, root } = options;
   const plan = planCreation(options);
-  const taken = takenPortSlots(root);
   const branchArguments = plan.create
     ? ["-b", plan.target, plan.location, plan.base]
     : [plan.location, plan.target];
@@ -309,7 +295,7 @@ export const createWorktree = (options) => {
     linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
     const isolation = writeIsolation(plan.location, {
       name,
-      portSlot: freePortSlot(hashedPortSlot(plan.location), taken),
+      portSlot: checkoutPortSlot(plan.location),
       profile: createProfileName(name),
     });
     install(plan.location);

@@ -11,12 +11,17 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { LocalNodeClient, MaiaTransport } from "@maiaos/sdk";
 import { connectNodeApi, createNodeApiTransport } from "@maiaos/sdk/node";
+
+import {
+  makeTemporaryDirectory,
+  type TemporaryDirectory,
+} from "../../../../scripts/lib/temporary-directory.mjs";
 
 const NODE_BIN = fileURLToPath(
   new URL("../../../../services/node/dist/bin/maia-node.mjs", import.meta.url),
@@ -162,7 +167,7 @@ const nodeTransport = (
 
 /** Connects the SDK to the started Node; stopping it shuts the Node down and removes the root. */
 const connect = async (
-  root: string,
+  { path: root, remove }: TemporaryDirectory,
   environment: Readonly<Record<string, string>>,
   child: ChildProcess,
 ): Promise<TestNode> => {
@@ -178,7 +183,7 @@ const connect = async (
     stop: async () => {
       await client.shutdown({ messageId: "panel_e2e_shutdown" });
       await waitForExit(child);
-      await rm(root, { force: true, recursive: true });
+      remove();
     },
     transport: nodeTransport(descriptor.credentialPath, descriptor.endpoint),
   };
@@ -196,13 +201,11 @@ export const startTestNode = async (
       `The built Node is missing at ${NODE_BIN}. Build it first: pnpm --filter @maiaos/node... build`,
     );
   }
-  const root = await mkdtemp("/tmp/m-panel-");
-  const environment = environmentOf(root, options);
-  const child = await launch(root, environment).catch(
-    async (error: unknown) => {
-      await rm(root, { force: true, recursive: true });
-      throw error;
-    },
-  );
+  const root = makeTemporaryDirectory("/tmp/m-panel-");
+  const environment = environmentOf(root.path, options);
+  const child = await launch(root.path, environment).catch((error: unknown) => {
+    root.remove();
+    throw error;
+  });
   return connect(root, environment, child);
 };

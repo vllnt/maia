@@ -22,6 +22,13 @@ export const MANAGED_COMMENT = `<!-- Managed by Maia (${SERVICE_SCHEMA}) -->`;
 export const TEMPORARY_DIRECTORY_VARIABLE = "TMPDIR";
 
 /**
+ * The variable that names the Maia home. The service pins its own home, so
+ * the Node reads that home's settings and sign-ins: a Node of another home
+ * (the Nightly app's, beside Stable's `~/.maia`) never reads `~/.maia`.
+ */
+export const HOME_VARIABLE = "MAIA_HOME";
+
+/**
  * The service of one profile on a person's machine: the entry part of the
  * model the Linux unit renders from, and where the service's output goes.
  */
@@ -74,10 +81,11 @@ export type ServicePins = {
  * launcher reads the selected version at each start, so the definition names
  * no release and a switch rewrites nothing here. It spells the start
  * `--desktop`, the form every release accepts: `release use` may select a
- * version from before the bare start. Its environment is the two
+ * version from before the bare start. Its environment is the three
  * pinned values: a PATH on which the Node resolves each vendor CLI found at
- * install, and the temporary directory, so the Node publishes its connection
- * descriptor where a hand-started Node of this user and profile does. A
+ * install, the temporary directory, so the Node publishes its connection
+ * descriptor where a hand-started Node of this user and profile does, and
+ * the Maia home whose launcher it runs. A
  * service without pins has no environment and does not render; `show` and
  * `remove` need its paths alone.
  */
@@ -97,6 +105,7 @@ export const userService = (input: {
         : [
             ["PATH", pathOf(input.layout, input.pins.pathDirectories)],
             [TEMPORARY_DIRECTORY_VARIABLE, input.pins.temporaryDirectory],
+            [HOME_VARIABLE, input.layout.root],
           ],
     execStart: [entryPath, "--desktop", "--profile", input.profile],
     logPath: join(
@@ -110,20 +119,21 @@ export const userService = (input: {
   };
 };
 
-/** The environment a definition holds: a PATH of plain directories, then a plain temporary directory. */
+/** The environment a definition holds: a PATH of plain directories, then a plain temporary directory and a plain Maia home. */
 const isPinned = (environment: UserService["environment"]): boolean => {
   const path = environment[0]?.[1] ?? "";
   return (
     environment.map(([name]) => name).join(":") ===
-      `PATH:${TEMPORARY_DIRECTORY_VARIABLE}` &&
+      `PATH:${TEMPORARY_DIRECTORY_VARIABLE}:${HOME_VARIABLE}` &&
     path.split(":").every((directory) => isPlainAbsolutePath(directory)) &&
-    isPlainAbsolutePath(environment[1]?.[1] ?? "")
+    isPlainAbsolutePath(environment[1]?.[1] ?? "") &&
+    isPlainAbsolutePath(environment[2]?.[1] ?? "")
   );
 };
 
 /**
  * The definition holds values without escaping, so every path must be plain
- * and the profile a profile name, and it holds the two pinned values and no
+ * and the profile a profile name, and it holds the three pinned values and no
  * other. Rendering refuses anything else.
  */
 export const isRenderable = (service: UserService): boolean =>

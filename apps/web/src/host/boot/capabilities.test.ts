@@ -47,6 +47,7 @@ describe("the shell's capabilities at boot", () => {
       await expect(readOf(reportOf(service, installed))).resolves.toEqual({
         calls: ["shell_capabilities"],
         capabilities: {
+          channel: "stable",
           folderPicker: false,
           nodeService: service,
           nodeServiceInstalled: installed,

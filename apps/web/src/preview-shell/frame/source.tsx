@@ -313,12 +313,20 @@ const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
 const FailureContext = createContext<ShellFailure | undefined>(undefined);
 const BootContext = createContext<ShellBoot | undefined>(undefined);
+const ChannelContext = createContext<ReleaseChannel>("stable");
+
+/**
+ * The release channel of the app the person runs: the shell's own build, or
+ * in a browser the Node's release. Every channel but Stable wears a badge.
+ */
+export type ReleaseChannel = "dev" | "nightly" | "stable";
 
 const UnconfirmedSignOutContext = createContext(false);
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
   boot,
+  channel = "stable",
   children,
   failure,
   source,
@@ -327,6 +335,8 @@ export const ShellSourceProvider = ({
 }: {
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
+  /** The release channel the bar badges; Stable until the host knows. */
+  readonly channel?: ReleaseChannel;
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
@@ -340,17 +350,22 @@ export const ShellSourceProvider = ({
 }) => (
   <StatusContext value={status}>
     <BootContext value={boot}>
-      <FailureContext value={failure}>
-        <UnconfirmedSignOutContext value={unconfirmedSignOut}>
-          <SourceContext value={source}>{children}</SourceContext>
-        </UnconfirmedSignOutContext>
-      </FailureContext>
+      <ChannelContext value={channel}>
+        <FailureContext value={failure}>
+          <UnconfirmedSignOutContext value={unconfirmedSignOut}>
+            <SourceContext value={source}>{children}</SourceContext>
+          </UnconfirmedSignOutContext>
+        </FailureContext>
+      </ChannelContext>
     </BootContext>
   </StatusContext>
 );
 
 /** The boot screen while a shell hosting the page has no Node; none otherwise. */
 export const useShellBoot = () => use(BootContext);
+
+/** The release channel of the running app; Stable until the host knows. */
+export const useShellChannel = () => use(ChannelContext);
 
 /** True when the Node did not confirm it ended the session of this tab's last sign-out. */
 export const useShellUnconfirmedSignOut = () => use(UnconfirmedSignOutContext);
