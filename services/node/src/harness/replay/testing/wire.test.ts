@@ -56,6 +56,10 @@ const itemLine = (id: string): WireLine => ({
   wire: "out",
 });
 
+/** A launch line as an adapter makes it, with its tools and session ids. */
+const observed = (tools: string, ...ids: string[]) =>
+  `{"launch":{"arguments":["--tools","${tools}",${ids.map((id) => `"--session-id=${id}"`).join(",")}]},"process":1,"wire":"launch"}`;
+
 describe("a wire codec", () => {
   it("names an id of a recording's trace as its wire names it", () => {
     const codec = makeWireCodec([], (text) => text);
@@ -96,6 +100,32 @@ describe("a wire codec", () => {
     );
     expect(codec.recorded({ frame, process: 1, wire: "in" })).toContain(
       '{"createdAt":1795827454,"durationMs":12,"processId":"70153"}',
+    );
+  });
+
+  it("takes a changed launch in a launch refresh, keeping each id the recording named", () => {
+    const codec = makeWireCodec([], (text) => text);
+    const recorded =
+      '{"launch":{"arguments":["--tools","Read","--session-id=<uuid-1>"]},"process":1,"wire":"launch"}';
+    expect(codec.relaunched(recorded, observed("Read,Grep", ITEM))).toBe(
+      recorded.replace("Read", "Read,Grep"),
+    );
+    /* The codec binds the id now: a later line that names it keeps the token. */
+    expect(codec.traced(ITEM)).toBe("<uuid-1>");
+    expect(
+      makeWireCodec([], (text) => text).relaunched(
+        recorded,
+        observed("Read", ITEM, "00000000-0000-4000-8000-000000000001"),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps the recorded launch in a refresh when the adapter's matches it", () => {
+    const codec = makeWireCodec([], (text) => text);
+    const recorded =
+      '{"launch":{"arguments":["--session-id=<uuid-1>"]},"process":1,"wire":"launch"}';
+    expect(codec.relaunched(recorded, recorded.replace("<uuid-1>", ITEM))).toBe(
+      recorded,
     );
   });
 });

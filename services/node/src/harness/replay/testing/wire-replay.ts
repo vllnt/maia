@@ -46,6 +46,11 @@ type Playing = {
   readonly launcher: Launcher;
   /** How long the recording is, in wire lines. */
   readonly lines: number;
+  /**
+   * In a refresh of the launches, the launch line each recorded one becomes,
+   * by its index: the player takes the adapter's launch and compares none.
+   */
+  readonly relaunched?: Map<number, string>;
   readonly stages: Map<number, Stage>;
   /** Fails with the first thing the adapter wrote or launched after the recording's last line. */
   readonly strayed: Deferred.Deferred<never, NodeRuntimeError>;
@@ -66,6 +71,8 @@ export type WirePlayer = {
   readonly manager: ProcessResourceManagerService;
   /** Never ends; fails once the adapter writes to a process or launches one after the recording's last line. */
   readonly strayed: Effect.Effect<never, NodeRuntimeError>;
+  /** The recording's wire lines, with each launch line a refresh of the launches accepted. */
+  readonly wire: () => readonly PlacedLine[];
 };
 
 const ADAPTER_LINE = /"wire":"(?:launch|in|in-close|stop)"\}$/u;
@@ -110,10 +117,35 @@ const deliver = (stage: Stage, line: WireLine) => {
     : Effect.void;
 };
 
-/** The adapter's next action must match the recorded line. */
+/** In a refresh of the launches, the adapter's launch takes the recorded one's place. */
+const relaunch = (
+  playing: Playing,
+  relaunched: Map<number, string>,
+  { index, observed, text }: { index: number; observed: string; text: string },
+) => {
+  const next = playing.codec.relaunched(text, observed);
+  if (next === undefined)
+    return Effect.fail(
+      leftRecording(
+        playing.label,
+        index,
+        `it launched with other ids than the recording, so only a new recording settles\n${observed}`,
+      ),
+    );
+  relaunched.set(index, next);
+  return Effect.void;
+};
+
+/** The adapter's next action must match the recorded line; a refresh of the launches accepts its launch. */
 const expectAction = (playing: Playing, text: string, index: number) =>
   Effect.gen(function* () {
     const observed = playing.codec.observed(yield* Queue.take(playing.actions));
+    if (playing.relaunched !== undefined && text.endsWith('"wire":"launch"}'))
+      return yield* relaunch(playing, playing.relaunched, {
+        index,
+        observed,
+        text,
+      });
     if (!playing.codec.same(text, observed))
       return yield* Effect.fail(
         leftRecording(
@@ -236,15 +268,19 @@ const launch = (playing: Playing, request: ProcessResourceLaunchRequest) =>
 
 /** A fixture's wire lines, and what turns them into live lines and back. */
 type Recording = Pick<Playing, "codec" | "label" | "launcher" | "trace"> & {
+  /** Accepts each launch the adapter makes in place of the recorded one. */
+  readonly relaunch?: boolean;
   readonly wire: readonly PlacedLine[];
 };
 
 const makePlaying = (input: Recording) =>
   Effect.gen(function* () {
+    const { relaunch: accepting = false, ...recording } = input;
     const playing: Playing = {
-      ...input,
+      ...recording,
       actions: yield* Queue.unbounded<WireLine>(),
       lines: input.wire.length,
+      ...(accepting ? { relaunched: new Map<number, string>() } : {}),
       stages: new Map(),
       strayed: yield* Deferred.make<never, NodeRuntimeError>(),
     };
@@ -259,6 +295,8 @@ const makePlaying = (input: Recording) =>
  * fails the replay naming the line. Once the recording ends, the adapter may
  * close or stop a process and the player answers; a write or a launch then
  * fails the replay too, at the end of the run and when its scope closes.
+ * With `relaunch`, the player takes each launch in place of the recorded one,
+ * and `wire` answers the recording with the launches the adapter made.
  */
 export const makeWirePlayer = Effect.fn("HarnessReplay.wirePlayer")(function* (
   input: Recording,
@@ -284,5 +322,10 @@ export const makeWirePlayer = Effect.fn("HarnessReplay.wirePlayer")(function* (
       spawn: (request) => launch(playing, request),
     },
     strayed: Deferred.await(playing.strayed),
+    wire: () =>
+      input.wire.map((placed, index) => {
+        const text = playing.relaunched?.get(index);
+        return text === undefined ? placed : { ...placed, text };
+      }),
   };
 });
