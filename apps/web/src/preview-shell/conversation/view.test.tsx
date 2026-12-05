@@ -1,13 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import type {
+  CommandRequest,
+  HarnessCommands,
+  HarnessEntry,
+  HarnessTools,
+} from "../chat-tools";
 import { SAMPLE_DIRECTORY } from "../testing/directory";
 import { PREVIEW_DATA } from "../testing/workspace";
 
 import { type ConversationRef, subjectOf } from "./lookup";
 import { mentionSourceOf, presenceOf } from "./multiplayer";
 import { choiceOf } from "./picker";
-import { ConversationView, type ConversationViewProps } from "./view";
+import { ConversationView, type ConversationViewProps, sendOf } from "./view";
 import { Waiting } from "./waiting";
 
 const ignore = () => {
@@ -630,5 +636,168 @@ describe("ConversationView people", () => {
   it("sets the manager's child Sessions as cards in a Project chat", () => {
     const html = markup(PANTRY, people);
     expect(html).toContain("rounded-[var(--radius-surface)]");
+  });
+});
+
+const SESSION_REF: ConversationRef = {
+  kind: "session",
+  sessionId: "pantry-sync",
+};
+const LIST: HarnessCommands = {
+  entries: [
+    {
+      class: "mutating",
+      name: "compact",
+      summary: "Asks before it runs",
+      takesArguments: true,
+    },
+    {
+      class: "read-only",
+      name: "review",
+      summary: "Runs as the next turn",
+      takesArguments: true,
+    },
+    {
+      class: "refused",
+      name: "login",
+      summary: "Sign in from Settings › CLIs and accounts.",
+      takesArguments: false,
+    },
+    {
+      class: "custom",
+      name: "deploy-docs",
+      summary: "Deploy the docs",
+      takesArguments: true,
+    },
+  ],
+  executor: "Claude Code",
+};
+
+/** Harness tools that record each command the view starts. */
+const harnessWith = (list: HarnessCommands | undefined = LIST) => {
+  const started: CommandRequest[] = [];
+  const tools: HarnessTools = {
+    askAgain: ignore,
+    cancel: ignore,
+    confirm: ignore,
+    ...(list === undefined ? {} : { list }),
+    run: { status: "idle" },
+    start: (request) => {
+      started.push(request);
+    },
+  };
+  return { started, tools };
+};
+
+/** The view's Send over `line`: what reached `onSend`, what started, and the draft changes. */
+const sendLine = (line: string) => {
+  const { started, tools } = harnessWith();
+  const sent: string[] = [];
+  const drafts: string[] = [];
+  const props = {
+    draft: line,
+    harness: tools,
+    onDraftChange: (value: string) => {
+      drafts.push(value);
+    },
+    onSend: (text: string) => {
+      sent.push(text);
+    },
+  } as ConversationViewProps;
+  sendOf(props, { command: true, panel: true })(line);
+  return { drafts, sent, started };
+};
+
+describe("A typed or picked executor command", () => {
+  it("never sends a typed /compact as a message: it goes to its preview and the draft stays", () => {
+    const { drafts, sent, started } = sendLine("/compact keep the tests");
+    expect(sent).toEqual([]);
+    expect(started).toMatchObject([
+      { name: "compact", text: "keep the tests" },
+    ]);
+    expect(drafts).toEqual([]);
+    started[0]?.onDone?.();
+    expect(drafts).toEqual([""]);
+  });
+  it("sends a Project's own command as a message", () => {
+    const { sent, started } = sendLine("/deploy-docs now");
+    expect(sent).toEqual(["/deploy-docs now"]);
+    expect(started).toEqual([]);
+  });
+  it("holds a refused command: nothing goes", () => {
+    const { sent, started } = sendLine("/login");
+    expect(sent).toEqual([]);
+    expect(started).toEqual([]);
+  });
+});
+
+describe("The composer and header with the executor's commands", () => {
+  it("holds Send on a refused command and says what to do instead", () => {
+    const html = markup(
+      SESSION_REF,
+      { harness: harnessWith().tools },
+      "/login",
+    );
+    expect(html).toContain("Sign in from Settings › CLIs and accounts.");
+    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+  });
+  it("offers Compact context in the header only while the executor runs /compact", () => {
+    expect(markup(SESSION_REF, { harness: harnessWith().tools })).toContain(
+      'aria-label="Compact context"',
+    );
+    const refused = harnessWith({
+      ...LIST,
+      entries: [{ ...LIST.entries[2], name: "compact" } as HarnessEntry],
+    });
+    expect(markup(SESSION_REF, { harness: refused.tools })).not.toContain(
+      "Compact context",
+    );
+    expect(markup(SESSION_REF)).not.toContain("Compact context");
+  });
+  it("shows the confirmation over the composer, not in a dialog", () => {
+    const { tools } = harnessWith();
+    const html = markup(SESSION_REF, {
+      harness: {
+        ...tools,
+        run: {
+          does: "It summarizes the conversation so far.",
+          line: "/compact",
+          sessionId: "pantry-sync",
+          status: "ready",
+        },
+      },
+    });
+    expect(html).toContain('aria-label="Run /compact"');
+    expect(html).toContain(">Run<");
+    expect(html).not.toContain('role="dialog"');
+  });
+});
+
+describe("A person's message that starts with a command", () => {
+  it("shows a person's message that starts with a command as a chip, then the rest", () => {
+    const subject = subjectOf(PREVIEW_DATA, SESSION_REF);
+    if (subject === undefined) throw new Error("The subject must exist.");
+    const withCommand = (text: string) =>
+      renderToStaticMarkup(
+        <ConversationView
+          choice={choiceOf(subject.picker, PREVIEW_DATA.pickerOptions)}
+          draft=""
+          harness={harnessWith().tools}
+          onChoose={ignore}
+          onDraftChange={ignore}
+          onSend={ignore}
+          subject={{
+            ...subject,
+            messages: [{ id: "message_command", kind: "person", text }],
+          }}
+        />,
+      );
+    expect(withCommand("/compact keep the tests")).toMatch(
+      /<code[^>]*>\/compact<\/code>[\s\S]*keep the tests/u,
+    );
+    expect(withCommand("/login now")).not.toMatch(/<code[^>]*>\/login/u);
+    expect(withCommand("<command-name>/compact</command-name>")).not.toMatch(
+      /<code[^>]*>\/compact/u,
+    );
   });
 });

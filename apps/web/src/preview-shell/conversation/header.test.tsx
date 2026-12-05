@@ -85,3 +85,18 @@ describe("Header buttons", () => {
     expect(renamable).toContain('aria-keyshortcuts="F2"');
   });
 });
+
+describe("Header Compact context", () => {
+  it("shows the icon button with its name only when the Session offers it", () => {
+    const markup = html({
+      onCompact: () => {
+        // The markup alone is under test.
+      },
+    });
+    expect(markup).toMatch(
+      /<button aria-label="Compact context"[^>]*title="Compact context"/u,
+    );
+    expect(markup).toContain("h-[var(--shell-header-btn)]");
+    expect(html()).not.toContain("Compact context");
+  });
+});

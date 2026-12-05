@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@vllnt/ui";
-import { Archive, UserRound } from "lucide-react";
+import { Archive, Shrink, UserRound } from "lucide-react";
 
 import { isTextField, onWindowKeyDown } from "../frame";
 
@@ -30,6 +30,8 @@ export type HeaderProps = {
   readonly name: string;
   /** Archives the Session, with Undo; absent shows no Archive button. */
   readonly onArchive?: () => void;
+  /** Asks to compact the Session's context (its executor's `/compact`, confirmed over the composer); absent shows no Compact button. */
+  readonly onCompact?: () => void;
   /**
    * Renames the Session: the name turns into a field on a click or F2.
    * `onFailed` puts the old name back when the Node refuses. Absent keeps
@@ -155,7 +157,7 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
 /**
  * The pane header: the Project's or Agent's initial, or a Session's executor
  * glyph, then the name, and the buttons on the right: an Agent's Profile,
- * a Session's Archive and whatever the shell adds in `end`. The name keeps its
+ * a Session's Compact and Archive, and whatever the shell adds in `end`. The name keeps its
  * room first: every other part holds its size, and the executor line gives
  * way to marks when the header narrows.
  */
@@ -168,6 +170,7 @@ export const Header = ({
   metaMarks,
   name,
   onArchive,
+  onCompact,
   onRename,
   presence,
   scope,
@@ -198,6 +201,17 @@ export const Header = ({
           type="button"
         >
           <UserRound aria-hidden="true" className={ICON} strokeWidth={1.5} />
+        </button>
+      )}
+      {onCompact === undefined ? null : (
+        <button
+          aria-label="Compact context"
+          className={BUTTON}
+          onClick={onCompact}
+          title="Compact context"
+          type="button"
+        >
+          <Shrink aria-hidden="true" className={ICON} strokeWidth={1.5} />
         </button>
       )}
       {onArchive === undefined ? null : (

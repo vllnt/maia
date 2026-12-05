@@ -10,14 +10,20 @@ import {
 
 import { Server } from "lucide-react";
 
+import type { HarnessCommands, HarnessTools } from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
-import type { CommandName, PanelTab, Reach } from "./commands";
-import { resolveCommand } from "./commands";
+import {
+  CommandConfirm,
+  type CommandName,
+  type PanelTab,
+  type Reach,
+  resolveCommand,
+} from "./commands";
 import {
   Composer,
   type ComposerRefusal,
@@ -62,6 +68,8 @@ export type ConversationViewProps = {
   readonly files?: readonly string[];
   /** The goal the Session works on, pinned over the transcript; absent shows no bar. */
   readonly goal?: SessionGoal;
+  /** A Session's executor commands: the menu lists them, a line naming one runs through its preview and confirmation, and the header offers Compact. Absent for any other chat. */
+  readonly harness?: HarnessTools;
   readonly headerEnd?: ReactNode;
   readonly headerStart?: ReactNode;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
@@ -127,6 +135,26 @@ export type ConversationViewProps = {
 
 const COMMAND_HINT = "Type / for commands";
 
+/** The names of the commands a Session runs (declared and not refused): a message that starts with one shows it as a chip. */
+const runnableNamesOf = (
+  list: HarnessCommands | undefined,
+): ReadonlySet<string> | undefined =>
+  list === undefined
+    ? undefined
+    : new Set(
+        list.entries
+          .filter((entry) => entry.class !== "refused")
+          .map(({ name }) => name),
+      );
+
+/** Whether the executor runs `/compact` here (declared, not refused, not a Project's own). */
+const compactsOf = (list: HarnessCommands | undefined): boolean =>
+  list?.entries.some(
+    (entry) =>
+      entry.name === "compact" &&
+      (entry.class === "mutating" || entry.class === "read-only"),
+  ) === true;
+
 const reachOf = ({
   onCommand,
   onOpenPanel,
@@ -138,6 +166,7 @@ const reachOf = ({
 const Top = ({
   choice,
   goal,
+  harness,
   headerEnd,
   headerStart,
   onArchive,
@@ -175,6 +204,13 @@ const Top = ({
         }
         name={subject.title}
         {...(onArchive === undefined ? {} : { onArchive })}
+        {...(harness === undefined || !compactsOf(harness.list)
+          ? {}
+          : {
+              onCompact: () => {
+                harness.start({ name: "compact" });
+              },
+            })}
         {...(onRename === undefined ? {} : { onRename })}
         presence={
           presence === undefined ? undefined : (
@@ -210,46 +246,77 @@ const stepFieldOn =
 
 /** Mod+Enter's start in the background: plain text alone; a command runs as Enter runs it. */
 const inBackgroundOf = (
-  { onSendInBackground }: ConversationViewProps,
+  { harness, onSendInBackground }: ConversationViewProps,
   reach: Reach,
   send: (text: string) => void,
 ) =>
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
-        if (resolveCommand(text, reach).kind === "text")
+        if (resolveCommand(text, reach, harness?.list).kind === "text")
           onSendInBackground(text);
         else send(text);
       };
+
+/**
+ * What Send does with a line: plain text and a Project's own command go to
+ * `onSend`; Maia's command runs or opens its tab; an executor command goes
+ * to its preview, and the draft stays until the Node took it; a line that
+ * holds (no text yet, refused, text after a command that runs alone) sends
+ * nothing.
+ */
+export const sendOf =
+  (props: ConversationViewProps, reach: Reach) =>
+  (text: string, mode?: SendMode) => {
+    const { harness, onCommand, onDraftChange, onOpenPanel, onSend } = props;
+    const outcome = resolveCommand(text, reach, harness?.list);
+    switch (outcome.kind) {
+      case "alone":
+      case "needs-args":
+      case "refused":
+        return;
+      case "command":
+        onDraftChange("");
+        onCommand?.(outcome.name, outcome.args);
+        return;
+      case "harness":
+        harness?.start({
+          name: outcome.entry.name,
+          onDone: () => {
+            onDraftChange("");
+          },
+          ...(outcome.args === undefined ? {} : { text: outcome.args }),
+        });
+        return;
+      case "panel":
+        onDraftChange("");
+        onOpenPanel?.(outcome.tab);
+        return;
+      case "text":
+        onSend(text, mode);
+    }
+  };
 
 const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { attach, choice, control, draft, mentions, onChoose } = props;
-  const { onDraftChange, onOpenPanel, onSend, onStop, onSwitch } = props;
+  const { attach, choice, control, draft, harness, mentions, onChoose } = props;
+  const { onDraftChange, onStop, onSwitch } = props;
   const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
-  const send = (text: string, mode?: SendMode) => {
-    const outcome = resolveCommand(text, reach);
-    if (outcome.kind === "needs-args") return;
-    if (outcome.kind === "text") {
-      onSend(text, mode);
-      return;
-    }
-    onDraftChange("");
-    if (outcome.kind === "panel") onOpenPanel?.(outcome.tab);
-    else props.onCommand?.(outcome.name, outcome.args);
-  };
+  const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       {control === undefined ? null : <ControlBar {...control} />}
+      {harness === undefined ? null : <CommandConfirm {...harness} />}
       <Composer
         {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
+        {...(harness?.list === undefined ? {} : { harness: harness.list })}
         mentions={mentions}
         onChord={stepFieldOn(props)}
         onDraftChange={onDraftChange}
@@ -340,7 +407,8 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
  * leaves as a callback, so the Session launcher can render an empty `subject` too.
  */
 export const ConversationView = (props: ConversationViewProps) => {
-  const { hrefOf, mentions, onAnswer, onArchiveSession, onDraftChange } = props;
+  const { harness, hrefOf, mentions, onAnswer, onArchiveSession } = props;
+  const { onDraftChange } = props;
   const { files, onFork, onOpenFile, onReload, onRetry } = props;
   const { onOpenSession, onStopSession, subject } = props;
   const reach = reachOf(props);
@@ -381,6 +449,7 @@ export const ConversationView = (props: ConversationViewProps) => {
       ) : (
         <Transcript
           cards={subject.kind === "project"}
+          commandNames={runnableNamesOf(harness?.list)}
           files={files}
           hrefOf={hrefOf}
           mentions={mentions}

@@ -122,6 +122,9 @@
     "session.adopt.confirm": ["shell-data/onboarding/commands.ts"],
     "session.adopt.preview": ["shell-data/onboarding/commands.ts"],
     "session.archive": ["threads/session-commands.ts"],
+    "session.command.confirm": ["shell-data/session-commands/programs.ts"],
+    "session.command.list": ["shell-data/session-commands/programs.ts"],
+    "session.command.preview": ["shell-data/session-commands/programs.ts"],
     "session.create": ["new-session/commands.ts"],
     "session.diff": [
       "shell-data/chat/programs.ts",
@@ -150,6 +153,7 @@
       "shell-data/opened/opened.ts",
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",
+      "shell-data/session-commands/programs.ts",
       "shell-data/terminal/programs.ts",
       "threads/session-commands.ts"
     ],

@@ -161,8 +161,13 @@ describe("a new chat on a Node with no room", () => {
   /** Chat tools whose placement read refused each executor the picker offers. */
   const TOOLS: ChatTools = {
     askAgain: IGNORE,
+    askCommandAgain: IGNORE,
+    cancelCommand: IGNORE,
     cancelFork: IGNORE,
     checkPlacementAgain: IGNORE,
+    commandLists: new Map(),
+    commandRun: { status: "idle" },
+    confirmCommand: IGNORE,
     confirmFork: IGNORE,
     files: new Map(),
     fork: { status: "idle" },
@@ -172,8 +177,10 @@ describe("a new chat on a Node with no room", () => {
         { reason: "Active Sessions 4 of 4.", text: TEXT },
       ]),
     ),
+    startCommand: IGNORE,
     startFork: IGNORE,
     startSwitch: IGNORE,
+    watchCommands: () => IGNORE,
     watchFiles: () => IGNORE,
     watchPlacement: () => IGNORE,
   };

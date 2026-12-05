@@ -58,26 +58,104 @@ export type PlacementRefusal = {
 };
 
 /**
+ * How Maia treats a command a Session's executor declares: one that reads
+ * runs as the next turn at once, `mutating` waits for the person's confirmation,
+ * `refused` never runs, and `custom` (the Project's own) goes as a message.
+ */
+export type HarnessClass = "custom" | "mutating" | "read-only" | "refused";
+
+/** One command of a Session's executor, as the composer's menu lists it. */
+export type HarnessEntry = {
+  readonly class: HarnessClass;
+  readonly name: string;
+  /** What the row says: a custom command's description, what a runnable one does, or what to do instead of a refused one. */
+  readonly summary: string;
+  /** False for a command that runs alone: the composer holds text after its name. */
+  readonly takesArguments: boolean;
+};
+
+/** The commands a Session's executor declares (`session.command.list`), under the executor's name. */
+export type HarnessCommands = {
+  readonly entries: readonly HarnessEntry[];
+  /** The group label over them in the menu: "Claude Code" or "Codex". */
+  readonly executor: string;
+};
+
+/** One command to run on a Session: its name, the text after it, and what to do once the Node took it. */
+export type CommandRequest = {
+  readonly name: string;
+  /** Runs once the Node confirmed the command: the composer empties its draft. */
+  readonly onDone?: () => void;
+  /** The text after the name: `focus on tests` in `/review focus on tests`. */
+  readonly text?: string;
+};
+
+/**
+ * Where running one command stands, over the composer: asking the Node
+ * (`previewing`), waiting for the person's Run (`ready`, a mutating
+ * command, with what it does), sending (`confirming`), sent (`done`), an
+ * offer that ran out before the Run (`expired`; nothing sent) or refused
+ * in plain words (`failed`). `line` is the command as typed: `/compact`.
+ */
+export type CommandRun =
+  | {
+      readonly does: string;
+      readonly line: string;
+      readonly sessionId: string;
+      readonly status: "ready";
+    }
+  | {
+      readonly line: string;
+      readonly sessionId: string;
+      readonly status: "confirming" | "done" | "previewing";
+    }
+  | {
+      readonly line: string;
+      readonly sessionId: string;
+      readonly status: "expired";
+    }
+  | {
+      readonly line: string;
+      readonly sessionId: string;
+      readonly status: "failed";
+      readonly text: string;
+    }
+  | { readonly status: "idle" };
+
+/**
  * The chat's Node tools: each shown Session's changed files (for file
- * links), and forking a Session at a turn, retrying or editing a turn in a
- * fork, or switching it to another executor or model, behind preview,
- * explicit confirmation and receipt.
+ * links), its executor's commands, and forking a Session at a turn,
+ * retrying or editing a turn in a fork, or switching it to another executor
+ * or model, behind preview, explicit confirmation and receipt.
  */
 export type ChatTools = {
   /** Asks the Node again for the same fork or switch, after its offer expired. */
   readonly askAgain: () => void;
+  /** Asks the Node again for the same command, after its offer expired. */
+  readonly askCommandAgain: () => void;
+  readonly cancelCommand: () => void;
   readonly cancelFork: () => void;
   /** Reads the watched executors' placement again now: a refusal's Try again. */
   readonly checkPlacementAgain: () => void;
+  /** The last good command list of each watched Session, by Session id. */
+  readonly commandLists: ReadonlyMap<string, HarnessCommands>;
+  /** The one command run over the composer, for whichever Session started it. */
+  readonly commandRun: CommandRun;
+  /** Runs the ready mutating command under its preview's command ID. */
+  readonly confirmCommand: () => void;
   readonly confirmFork: () => void;
   /** The changed file paths of each watched Session (`session.diff`), by Session id. */
   readonly files: ReadonlyMap<string, readonly string[]>;
   readonly fork: ForkState;
   /** What a new Session of each watched executor would meet: a refusal, or nothing while the Node has room or has not answered. */
   readonly refusals: ReadonlyMap<string, PlacementRefusal>;
+  /** Previews a command on a Session; one that reads runs at once, a mutating one waits for Run. */
+  readonly startCommand: (sessionId: string, request: CommandRequest) => void;
   /** Forks the Session at `point`, or at its newest completed turn when absent. */
   readonly startFork: (sessionId: string, point?: ForkPoint) => void;
   readonly startSwitch: (sessionId: string, target: SwitchTarget) => void;
+  /** Reads a Session's command list while it shows, until the returned function runs. */
+  readonly watchCommands: (sessionId: string) => () => void;
   /** Reads a Session's changed files while it shows, until the returned function runs. */
   readonly watchFiles: (sessionId: string) => () => void;
   /** Reads whether the Node has room for a new Session of each executor while a draft shows, until the returned function runs. */
@@ -115,6 +193,55 @@ export const useSessionFiles = (
     [sessionId, watch],
   );
   return sessionId === undefined ? undefined : tools?.files.get(sessionId);
+};
+
+/** A Session chat's executor commands: the cached list, the run over its composer, and the presses that move the run. */
+export type HarnessTools = {
+  readonly askAgain: () => void;
+  readonly cancel: () => void;
+  readonly confirm: () => void;
+  /** The last good list; absent before the first answer. */
+  readonly list?: HarnessCommands;
+  /** This Session's run; idle while none, or while another Session's shows. */
+  readonly run: CommandRun;
+  readonly start: (request: CommandRequest) => void;
+};
+
+const IDLE_RUN: CommandRun = { status: "idle" };
+
+/**
+ * The executor commands of the Session a chat shows, its list read while it
+ * shows; none without a Session or outside a Node's page.
+ */
+export const useHarnessCommands = (
+  sessionId: string | undefined,
+): HarnessTools | undefined => {
+  const tools = useChatTools();
+  const watch = tools?.watchCommands;
+  useEffect(
+    () =>
+      watch === undefined || sessionId === undefined
+        ? undefined
+        : watch(sessionId),
+    [sessionId, watch],
+  );
+  if (tools === undefined || sessionId === undefined) return undefined;
+  const { askCommandAgain, cancelCommand, commandLists, commandRun } = tools;
+  const { confirmCommand, startCommand } = tools;
+  const list = commandLists.get(sessionId);
+  return {
+    askAgain: askCommandAgain,
+    cancel: cancelCommand,
+    confirm: confirmCommand,
+    ...(list === undefined ? {} : { list }),
+    run:
+      commandRun.status !== "idle" && commandRun.sessionId === sessionId
+        ? commandRun
+        : IDLE_RUN,
+    start: (request) => {
+      startCommand(sessionId, request);
+    },
+  };
 };
 
 /** A refusal the composer shows before a send, with its Try again. */

@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useState } from "react";
 
+import type { HarnessCommands } from "../../chat-tools";
 import {
-  type CommandSpec,
+  type MenuItem,
   menuOf,
   type MenuPick,
   type MenuPress,
@@ -18,7 +19,13 @@ export type MenuEffects = {
   readonly onSend: (text: string) => void;
 };
 
-const NO_ITEMS: readonly CommandSpec[] = [];
+/** What the menu lists: Maia's commands in reach, then the Session executor's. */
+export type MenuSource = {
+  readonly harness?: HarnessCommands | undefined;
+  readonly reach: Reach;
+};
+
+const NO_ITEMS: readonly MenuItem[] = [];
 
 /** The part of a key event that the menu and the send key read. */
 export const pressOf = (
@@ -39,19 +46,21 @@ const applyPick = (result: MenuPick, effects: MenuEffects) => {
 /**
  * The state of the command menu over the field: the highlighted row and
  * whether the person closed the menu. `onKey` takes the keys the menu owns and
- * reports whether it did, so the field keeps the rest.
+ * reports whether it did, so the field keeps the rest. A refused executor
+ * command's row takes the key and does nothing.
  */
 export const useCommandMenu = (
   draft: string,
-  reach: Reach,
+  { harness, reach }: MenuSource,
   effects: MenuEffects,
 ) => {
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string>();
-  const items = closedAt === draft ? NO_ITEMS : menuOf(draft, reach);
+  const items = closedAt === draft ? NO_ITEMS : menuOf(draft, reach, harness);
   const row = rowOf(active, items.length);
-  const pick = (spec: CommandSpec) => {
-    applyPick(pickOf(spec), effects);
+  const pick = (item: MenuItem) => {
+    const picked = pickOf(item);
+    if (picked !== undefined) applyPick(picked, effects);
     setActive(0);
   };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -59,7 +68,7 @@ export const useCommandMenu = (
     if (step === undefined) return false;
     event.preventDefault();
     if (step.kind === "dismiss") setClosedAt(draft);
-    else if (step.kind === "pick") pick(step.spec);
+    else if (step.kind === "pick") pick(step.item);
     else setActive(step.row);
     return true;
   };

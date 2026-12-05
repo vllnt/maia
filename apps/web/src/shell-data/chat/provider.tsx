@@ -15,6 +15,7 @@ import { Clock, Effect } from "effect";
 import type { Connection, Fault, WriteFailure } from "../../connection";
 import {
   type ConfirmLatch,
+  hasExpired,
   HostProvider,
   type LiveSource,
   makeConfirmLatch,
@@ -32,12 +33,12 @@ import {
 } from "../../preview-shell/chat-tools";
 import { countedOf } from "../requests";
 import { makeReadingSessions } from "../review";
+import { useCommandLists, useCommandRun } from "../session-commands";
 
 import {
   forkedOf,
   type ForkPreview,
   forkViewOf,
-  hasExpired,
   type SwitchPreview,
   switchViewOf,
 } from "./map";
@@ -389,6 +390,10 @@ const ToolsSource = memo(function ToolsSource({
   readonly onTools: (tools: ChatTools) => void;
 }) {
   const { files, watchFiles } = useFiles();
+  const { commandLists, refreshCommands, watchCommands } = useCommandLists();
+  const run = useCommandRun(refreshCommands);
+  const { askCommandAgain, cancelCommand, commandRun } = run;
+  const { confirmCommand, startCommand } = run;
   const { checkPlacementAgain, refusals, watchPlacement } = usePlacements();
   const flow = useFork();
   const { askAgain, cancelFork, confirmFork: confirm, fork } = flow;
@@ -396,27 +401,41 @@ const ToolsSource = memo(function ToolsSource({
   const tools = useMemo(
     (): ChatTools => ({
       askAgain,
+      askCommandAgain,
+      cancelCommand,
       cancelFork,
       checkPlacementAgain,
+      commandLists,
+      commandRun,
+      confirmCommand,
       confirmFork: confirm,
       files,
       fork,
       refusals,
+      startCommand,
       startFork,
       startSwitch,
+      watchCommands,
       watchFiles,
       watchPlacement,
     }),
     [
       askAgain,
+      askCommandAgain,
+      cancelCommand,
       cancelFork,
       checkPlacementAgain,
+      commandLists,
+      commandRun,
       confirm,
+      confirmCommand,
       files,
       fork,
       refusals,
+      startCommand,
       startFork,
       startSwitch,
+      watchCommands,
       watchFiles,
       watchPlacement,
     ],
@@ -429,7 +448,8 @@ const ToolsSource = memo(function ToolsSource({
 
 /**
  * The chat's Node tools on the signed-in Node: a shown Session's changed
- * files (`session.diff`) for file links, and forking at a turn or the
+ * files (`session.diff`) for file links, its executor's commands
+ * (`session.command.list`, then `.preview` and `.confirm`), and forking at a turn or the
  * newest one (`session.fork.preview`, then `session.fork.confirm` with its receipt).
  * The shell's tree sits beside the page's connection, as with the live
  * shell, so connecting after hydration never mounts the shell again.
