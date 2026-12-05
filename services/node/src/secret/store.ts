@@ -452,9 +452,25 @@ export type SecretUseWrite = {
 /** A request about to leave: everything its record names but the end. */
 export type SecretUseStart = Omit<SecretUseRecord, "outcome" | "status">;
 
+const commandIdTaken = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier was already used for different input.",
+  );
+
+/** Whether a receipt or another request's intent already holds the command ID. */
+const commandIdHeld = (database: DatabaseSync, commandId: string): boolean =>
+  database
+    .prepare(
+      `SELECT 1 FROM command_receipts WHERE command_id = ?
+       UNION ALL SELECT 1 FROM secret_use_intents WHERE command_id = ?`,
+    )
+    .get(commandId, commandId) !== undefined;
+
 /**
  * Writes the intent of one request before it leaves (SECRET-USE-DURABLE), so
  * a Node that stops before it records the end still knows the request went.
+ * A command ID that a receipt or another request holds sends nothing.
  */
 export const startSecretUse = (
   database: DatabaseSync,
@@ -468,6 +484,7 @@ export const startSecretUse = (
     readonly start: SecretUseStart;
   },
 ): void => {
+  if (commandIdHeld(database, command.commandId)) throw commandIdTaken();
   database
     .prepare(
       `INSERT INTO secret_use_intents(command_id, actor_id, reference_digest,
@@ -487,6 +504,27 @@ export const startSecretUse = (
 };
 
 /**
+ * The command ID a use's receipt goes under: its own, unless another
+ * operation took that ID while the request was out. Then the reference's
+ * digest, which names one use alone, so the request still gets its receipt.
+ */
+const receiptCommandId = (
+  database: DatabaseSync,
+  command: SecretUseCommand,
+): string => {
+  const own = useCommand(command);
+  const held = database
+    .prepare(
+      "SELECT method, request_digest AS requestDigest FROM command_receipts WHERE command_id = ?",
+    )
+    .get(command.commandId);
+  return held === undefined ||
+    (held.method === own.method && held.requestDigest === own.requestDigest)
+    ? command.commandId
+    : `secret.used:${command.referenceDigest}`;
+};
+
+/**
  * Records one request the Node sent with a secret: one receipt on the secret
  * and one `secret.used` event, each naming the Session, the secret, the
  * origin, the method, the outcome and any status, never a value, a path or a
@@ -503,6 +541,7 @@ export const commitSecretUse = (
       ...useCommand(command),
       aggregateId: command.referenceDigest,
       aggregateType: SECRET_USE_AGGREGATE_TYPE,
+      commandId: receiptCommandId(database, command),
       eventPayloadJson: JSON.stringify(record),
       eventType: "secret.used",
       expectedRevision: 0n,

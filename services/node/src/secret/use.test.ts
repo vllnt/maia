@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { SecretHttpParameters } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -571,8 +571,40 @@ const intents = (database: DatabaseSync) =>
     .all()
     .map((row) => ({ ...row }));
 
-/** A body that starts and never ends. */
-const endless = () => new Response(new ReadableStream(), { status: 200 });
+/** A body whose read starts and never ends; `reads` counts the reads it got. */
+const endless = (reads: { count: number }) => () =>
+  new Response(
+    new ReadableStream({
+      pull: () => {
+        reads.count += 1;
+        return Promise.withResolvers<undefined>().promise;
+      },
+    }),
+    { status: 200 },
+  );
+
+/** Runs until the body read has started. */
+const awaitRead = (reads: { readonly count: number }): Effect.Effect<void> =>
+  Effect.suspend(() =>
+    reads.count > 0
+      ? Effect.void
+      : Effect.andThen(Effect.yieldNow, awaitRead(reads)),
+  );
+
+/** What the start of the asker's use writes, with its command. */
+const STARTED = {
+  command: {
+    actorId: ASKER.actorId,
+    commandId: "command_taken",
+    referenceDigest: "use_taken",
+  },
+  start: {
+    method: "GET",
+    name: NAME,
+    origin: ORIGIN,
+    sessionId: ASKER.sessionId,
+  },
+} as const;
 
 describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
   it.effect("records a use that ends normally once and leaves no intent", () =>
@@ -602,8 +634,10 @@ describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
         yield* Deferred.await(reached);
         const stopping = yield* Effect.forkChild(Fiber.interrupt(sending));
         yield* yieldTurns();
+        expect(stopping.pollUnsafe()).toBeUndefined();
         yield* Deferred.succeed(gate, true);
         yield* Fiber.join(stopping);
+        expect(Exit.hasInterrupts(yield* Fiber.await(sending))).toBe(true);
         expect(usedEvents(fixture.database)).toEqual([used("responded", 200)]);
       }),
   );
@@ -642,12 +676,12 @@ describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
     "records a request interrupted while its body is read as unknown",
     () =>
       Effect.gen(function* () {
-        const fixture = yield* setup(endless);
+        const reads = { count: 0 };
+        const fixture = yield* setup(endless(reads));
         const sending = yield* Effect.forkChild(
           fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
         );
-        yield* awaitSent(fixture);
-        yield* yieldTurns();
+        yield* awaitRead(reads);
         yield* Fiber.interrupt(sending);
         expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
       }),
@@ -677,6 +711,61 @@ describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
         expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
         expect(intents(fixture.database)).toEqual([]);
         expect(fixture.seen).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "records a use under its reference when another operation takes its command ID mid-request, and the Node still starts",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(() => "no-answer");
+        const { records, store } = fixture.services;
+        const stopped = yield* Effect.forkChild(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        );
+        yield* awaitSent(fixture);
+        yield* records.request(ASKER, {
+          commandId: "command_use_01",
+          name: "other_key",
+        });
+        yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records,
+          store,
+        });
+        yield* Fiber.interrupt(stopped);
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+        expect(intents(fixture.database)).toEqual([]);
+        expect(
+          fixture.database
+            .prepare(
+              "SELECT command_id AS commandId FROM command_receipts WHERE method = 'secret.http'",
+            )
+            .all()
+            .map(({ commandId }) => String(commandId)),
+        ).toEqual([expect.stringMatching(/^secret\.used:use_[a-f0-9]{64}$/u)]);
+      }),
+  );
+
+  it.effect(
+    "refuses to start a use whose command ID a receipt or another use holds",
+    () =>
+      Effect.gen(function* () {
+        const { records } = (yield* setup()).services;
+        yield* records.request(ASKER, {
+          commandId: "command_taken",
+          name: "other_key",
+        });
+        const second = { ...STARTED.command, commandId: "command_twice" };
+        yield* records.startUse(second, STARTED.start);
+        const refusals = [
+          yield* failure(records.startUse(STARTED.command, STARTED.start)),
+          yield* failure(records.startUse(second, STARTED.start)),
+        ];
+        expect(refusals.map(({ code }) => code)).toEqual([
+          "storage_conflict",
+          "storage_conflict",
+        ]);
       }),
   );
 });

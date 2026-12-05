@@ -532,8 +532,9 @@ const prepare = Effect.fn("SecretUse.prepare")(function* (
 
 /**
  * Writes the intent, sends and records the end, as one step an interruption
- * cannot split: the send alone stays interruptible, so the deadline holds, and
- * an interruption ends the send and records the use as `unknown`.
+ * cannot split: the send alone stays interruptible, so the deadline holds. A
+ * send that an interruption or a defect ends records the use as `unknown`,
+ * then ends the same way.
  */
 const sendAndRecord = (
   context: UseContext,
@@ -552,7 +553,13 @@ const sendAndRecord = (
           : ended("unknown");
         return context.records
           .recordUse(command, { ...ending, ...start })
-          .pipe(Effect.map((persisted) => ({ persisted, response })));
+          .pipe(
+            Effect.flatMap((persisted) =>
+              Exit.isSuccess(exit)
+                ? Effect.succeed({ persisted, response })
+                : Effect.failCause(exit.cause),
+            ),
+          );
       }),
     ),
   );
