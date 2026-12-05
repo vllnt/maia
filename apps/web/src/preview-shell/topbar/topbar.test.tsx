@@ -41,3 +41,21 @@ describe("the top bar after a sign-out", () => {
     expect(barWith(DATA)).not.toContain("Revocation unconfirmed");
   });
 });
+
+describe("the channel badge beside Maia", () => {
+  it("shows Nightly on the Nightly app and Dev on the Dev app", () => {
+    expect(barWith({ ...DATA, channel: "nightly" })).toMatch(
+      /data-testid="channel-badge"[^>]*>Nightly</u,
+    );
+    expect(barWith({ ...DATA, channel: "dev" })).toMatch(
+      /data-testid="channel-badge"[^>]*>Dev</u,
+    );
+  });
+
+  it("shows nothing on Stable, named or not", () => {
+    expect(barWith(DATA)).not.toContain("channel-badge");
+    expect(barWith({ ...DATA, channel: "stable" })).not.toContain(
+      "channel-badge",
+    );
+  });
+});
