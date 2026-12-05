@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { SecretHttpParameters } from "@maiaos/protocol";
-import { Effect, Fiber, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -12,7 +12,10 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import {
   insertSession,
@@ -20,7 +23,7 @@ import {
 } from "../testing/port-lease-database.js";
 
 import { executeSecretRequest } from "./application.js";
-import { makeSecretRecords } from "./records.js";
+import { makeSecretRecords, type SecretRecords } from "./records.js";
 import {
   makeSecretUse,
   maskSecret,
@@ -527,6 +530,265 @@ describe("a request with a secret", () => {
           status: 200,
         });
         expect(retry.body).toBeUndefined();
+      }),
+  );
+});
+
+/** Runs until the fake client has seen a request: the value has left the Node. */
+const awaitSent = (fixture: Fixture): Effect.Effect<void> =>
+  Effect.suspend(() =>
+    fixture.seen.length > 0
+      ? Effect.void
+      : Effect.andThen(Effect.yieldNow, awaitSent(fixture)),
+  );
+
+/** Gives the other fibers `turns` turns, so an interruption reaches its fiber. */
+const yieldTurns = (turns = 10): Effect.Effect<void> =>
+  turns === 0
+    ? Effect.void
+    : Effect.andThen(Effect.yieldNow, yieldTurns(turns - 1));
+
+/** The records, with `recordUse` held at its start until `gate` opens; `reached` says it got there. */
+const heldRecords = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<boolean>();
+    const reached = yield* Deferred.make<boolean>();
+    const { records } = fixture.services;
+    const held: SecretRecords = {
+      ...records,
+      recordUse: (command, record) =>
+        Deferred.succeed(reached, true).pipe(
+          Effect.andThen(Deferred.await(gate)),
+          Effect.andThen(records.recordUse(command, record)),
+        ),
+    };
+    return { gate, held, reached };
+  });
+
+/** The intents the Node holds: requests out without a recorded end. */
+const intents = (database: DatabaseSync) =>
+  database
+    .prepare(
+      "SELECT command_id AS commandId, name, origin, method FROM secret_use_intents",
+    )
+    .all()
+    .map((row) => ({ ...row }));
+
+/** A body whose read starts and never ends; `reads` counts the reads it got. */
+const endless = (reads: { count: number }) => () =>
+  new Response(
+    new ReadableStream({
+      pull: () => {
+        reads.count += 1;
+        return Promise.withResolvers<undefined>().promise;
+      },
+    }),
+    { status: 200 },
+  );
+
+/** Runs until the body read has started. */
+const awaitRead = (reads: { readonly count: number }): Effect.Effect<void> =>
+  Effect.suspend(() =>
+    reads.count > 0
+      ? Effect.void
+      : Effect.andThen(Effect.yieldNow, awaitRead(reads)),
+  );
+
+/** What the start of the asker's use writes, with its command. */
+const STARTED = {
+  command: {
+    actorId: ASKER.actorId,
+    commandId: "command_taken",
+    referenceDigest: "use_taken",
+  },
+  start: {
+    method: "GET",
+    name: NAME,
+    origin: ORIGIN,
+    sessionId: ASKER.sessionId,
+  },
+} as const;
+
+describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
+  it.effect("records a use that ends normally once and leaves no intent", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* fixture.use.send(ASKER, request(yield* referenceOf(fixture)));
+      expect(usedEvents(fixture.database)).toEqual([used("responded", 200)]);
+      expect(intents(fixture.database)).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "records the use when an interruption lands after the response and before the record",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const { gate, held, reached } = yield* heldRecords(fixture);
+        const use = yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records: held,
+          store: fixture.services.store,
+        });
+        const reference = yield* use.reference(ASKER.sessionId, { name: NAME });
+        const sending = yield* Effect.forkChild(
+          use.send(ASKER, request(reference.reference)),
+        );
+        yield* Deferred.await(reached);
+        const stopping = yield* Effect.forkChild(Fiber.interrupt(sending));
+        yield* yieldTurns();
+        expect(stopping.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(gate, true);
+        yield* Fiber.join(stopping);
+        expect(Exit.hasInterrupts(yield* Fiber.await(sending))).toBe(true);
+        expect(usedEvents(fixture.database)).toEqual([used("responded", 200)]);
+      }),
+  );
+
+  it.effect(
+    "records an interrupted request as unknown, and a retry learns that without sending again",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(() => "no-answer");
+        const parameters = request(yield* referenceOf(fixture));
+        const sending = yield* Effect.forkChild(
+          fixture.use.send(ASKER, parameters),
+        );
+        yield* awaitSent(fixture);
+        expect(intents(fixture.database)).toEqual([
+          {
+            commandId: "command_use_01",
+            method: "GET",
+            name: NAME,
+            origin: ORIGIN,
+          },
+        ]);
+        expect(everythingStored(fixture.database)).not.toContain(FAKE_VALUE);
+        yield* Fiber.interrupt(sending);
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+        expect(intents(fixture.database)).toEqual([]);
+        expect(yield* failure(fixture.use.send(ASKER, parameters))).toEqual({
+          code: "outcome_unknown",
+          message: `The Node stopped before it learned how the request to ${ORIGIN} ended; ask for a new reference to try again.`,
+        });
+        expect(fixture.seen).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "records a request interrupted while its body is read as unknown",
+    () =>
+      Effect.gen(function* () {
+        const reads = { count: 0 };
+        const fixture = yield* setup(endless(reads));
+        const sending = yield* Effect.forkChild(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        );
+        yield* awaitRead(reads);
+        yield* Fiber.interrupt(sending);
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+      }),
+  );
+
+  it.effect(
+    "records a request the Node never settled as unknown when the Node starts again",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(() => "no-answer");
+        const parameters = request(yield* referenceOf(fixture));
+        const stopped = yield* Effect.forkChild(
+          fixture.use.send(ASKER, parameters),
+        );
+        yield* awaitSent(fixture);
+        expect(usedEvents(fixture.database)).toEqual([]);
+        const restarted = yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records: fixture.services.records,
+          store: fixture.services.store,
+        });
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+        expect(yield* failure(restarted.send(ASKER, parameters))).toMatchObject(
+          { code: "outcome_unknown" },
+        );
+        yield* Fiber.interrupt(stopped);
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+        expect(intents(fixture.database)).toEqual([]);
+        expect(fixture.seen).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "records a use under its reference when another operation takes its command ID mid-request, and the Node still starts",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(() => "no-answer");
+        const { records, store } = fixture.services;
+        const stopped = yield* Effect.forkChild(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        );
+        yield* awaitSent(fixture);
+        yield* records.request(ASKER, {
+          commandId: "command_use_01",
+          name: "other_key",
+        });
+        yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records,
+          store,
+        });
+        yield* Fiber.interrupt(stopped);
+        expect(usedEvents(fixture.database)).toEqual([used("unknown")]);
+        expect(intents(fixture.database)).toEqual([]);
+        expect(
+          fixture.database
+            .prepare(
+              "SELECT command_id AS commandId FROM command_receipts WHERE method = 'secret.http'",
+            )
+            .all()
+            .map(({ commandId }) => String(commandId)),
+        ).toEqual([expect.stringMatching(/^secret\.used:[a-f0-9-]{36}$/u)]);
+      }),
+  );
+
+  it.effect(
+    "starts the use service when it cannot record what a stopped Node left",
+    () =>
+      Effect.gen(function* () {
+        const { records, store } = (yield* setup()).services;
+        const use = yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records: {
+            ...records,
+            settleUnfinishedUses: () =>
+              Effect.fail(makeNodeRuntimeError("storage_failed", "disk full")),
+          },
+          store,
+        });
+        expect(
+          yield* use.reference(ASKER.sessionId, { name: NAME }),
+        ).toMatchObject({ name: NAME });
+      }),
+  );
+
+  it.effect(
+    "refuses to start a use whose command ID a receipt or another use holds",
+    () =>
+      Effect.gen(function* () {
+        const { records } = (yield* setup()).services;
+        yield* records.request(ASKER, {
+          commandId: "command_taken",
+          name: "other_key",
+        });
+        const second = { ...STARTED.command, commandId: "command_twice" };
+        yield* records.startUse(second, STARTED.start);
+        const refusals = [
+          yield* failure(records.startUse(STARTED.command, STARTED.start)),
+          yield* failure(records.startUse(second, STARTED.start)),
+        ];
+        expect(refusals.map(({ code }) => code)).toEqual([
+          "storage_conflict",
+          "storage_conflict",
+        ]);
       }),
   );
 });
