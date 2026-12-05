@@ -16,6 +16,7 @@ import {
 } from "@vllnt/ui";
 import { Effect, Fiber } from "effect";
 import { ExternalLink } from "lucide-react";
+import { createPortal } from "react-dom";
 
 import { browserPreviewPage } from "./page";
 import { openInWindow } from "./programs";
@@ -97,24 +98,38 @@ const useOpenWindow = (html: string) => {
   return { open, refused };
 };
 
-/** The preview's controls: which face shows, copy, a tab of its own and full screen (Escape leaves it). */
+/**
+ * The preview's controls: which face shows, copy, a tab of its own and full
+ * screen (Escape leaves it). Full screen is the preview's own state
+ * (`onScreen`), not the card's: the card moves out of the transcript and
+ * back. Once moved, the full-screen button takes the focus, so Escape and
+ * a second press work at once.
+ */
 const Toolbar = ({
+  moved,
   onOpen,
+  onScreen,
   onView,
   view,
 }: {
+  readonly moved: boolean;
   readonly onOpen: () => void;
+  readonly onScreen: () => void;
   readonly onView: (view: PreviewView) => void;
   readonly view: PreviewView;
 }) => {
-  const { fullscreen, toggleFullscreen } = useAIArtifact();
+  const { fullscreen } = useAIArtifact();
+  const screenButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (moved) screenButton.current?.focus();
+  }, [moved]);
   return (
     <AIArtifactToolbar
       aria-label="HTML preview controls"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !fullscreen) return;
         event.stopPropagation();
-        toggleFullscreen();
+        onScreen();
       }}
     >
       <SegmentedControl
@@ -143,7 +158,13 @@ const Toolbar = ({
       >
         <ExternalLink aria-hidden="true" className="size-4" />
       </Button>
-      <AIArtifactFullscreenButton />
+      <AIArtifactFullscreenButton
+        onClick={(event) => {
+          event.preventDefault();
+          onScreen();
+        }}
+        ref={screenButton}
+      />
     </AIArtifactToolbar>
   );
 };
@@ -154,6 +175,10 @@ const Toolbar = ({
  * stops the page. Nothing runs before a person asks (D-442): the frame's
  * policy does not hold WebRTC. A host that runs no frame shows the source
  * and says so, and so does a page that tried to leave the preview.
+ *
+ * Full screen renders the card on the document's body: a transcript row
+ * may set a transform (the windowed list does), which holds a fixed box
+ * inside the row. Moving there starts the page again, as a reload would.
  */
 export const HtmlPreview = ({ html }: { readonly html: string }) => {
   const [storedChoice, setStoredChoice] = useState<PreviewChoice>({
@@ -169,15 +194,27 @@ export const HtmlPreview = ({ html }: { readonly html: string }) => {
     setStoredChoice({ html, view: next });
   };
   const { open, refused } = useOpenWindow(html);
-  return (
+  const [screen, setScreen] = useState({ full: false, moved: false });
+  const toggleScreen = () => {
+    setScreen(({ full }) => ({ full: !full, moved: true }));
+  };
+  const card = (
     <AIArtifact
       aria-label="HTML preview"
       className={CARD}
+      defaultFullscreen={screen.full}
+      key={screen.full ? "full" : "inline"}
       labels={LABELS}
       type="html"
       value={html}
     >
-      <Toolbar onOpen={open} onView={setView} view={view} />
+      <Toolbar
+        moved={screen.moved}
+        onOpen={open}
+        onScreen={toggleScreen}
+        onView={setView}
+        view={view}
+      />
       <AIArtifactContent className={CONTENT}>
         {view === "rendered" ? (
           <SandboxedFrame
@@ -206,4 +243,5 @@ export const HtmlPreview = ({ html }: { readonly html: string }) => {
       ) : null}
     </AIArtifact>
   );
+  return screen.full ? createPortal(card, document.body) : card;
 };
