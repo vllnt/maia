@@ -87,6 +87,7 @@ const KEYS: Readonly<Record<string, InboxKeyAction>> = {
   arrowdown: "next",
   arrowup: "previous",
   d: "done",
+  e: "archive",
   enter: "open",
   h: "snooze",
   j: "next",
@@ -105,7 +106,7 @@ export const snoozeUntilOf = (now: string): string => {
   return at.toISOString();
 };
 
-/** The triage key of a press: j/k move, u unread, Enter opens, d done, h snooze. Typing and modifiers leave it alone. */
+/** The triage key of a press: j/k move, u unread, Enter opens, d done, h snooze, e archive. Typing and modifiers leave it alone. */
 export const inboxKeyOf = ({
   altKey,
   ctrlKey,

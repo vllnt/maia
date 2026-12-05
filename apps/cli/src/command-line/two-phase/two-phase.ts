@@ -263,7 +263,7 @@ type SafeParser<TValue> = {
     input: unknown,
   ) =>
     | { readonly data: TValue; readonly success: true }
-    | { readonly success: false };
+    | { readonly error?: unknown; readonly success: false };
 };
 
 /**
@@ -298,6 +298,8 @@ export type InputTwoPhaseSpec<
   ) => Effect.Effect<CliNodeResult<TConfirm>, never, TRequirements>;
   readonly confirmSchema: SafeParser<TConfirmParameters>;
   readonly context: OutputContext;
+  /** The message for an input the preview schema refuses, from its error and the input; without it, "The <label> is invalid." */
+  readonly invalidInput?: (error: unknown, input: unknown) => string;
   readonly label: string;
   readonly preview?: (
     parameters: TPreviewParameters,
@@ -316,6 +318,7 @@ const unavailableOperation = (label: string) =>
 const previewFromStdin = <TPreviewParameters, TPreview, TRequirements>(
   context: OutputContext,
   spec: {
+    readonly invalidInput?: (error: unknown, input: unknown) => string;
     readonly label: string;
     readonly preview?: (
       parameters: TPreviewParameters,
@@ -331,10 +334,12 @@ const previewFromStdin = <TPreviewParameters, TPreview, TRequirements>(
       stdin({ label: spec.label, maxBytes: 8192, maxChunks: 32 }),
       invalid,
     );
-    const input = spec.previewSchema.safeParse(
-      yield* decodeJsonText(text, invalid),
-    );
-    if (!input.success) return yield* invalid();
+    const document = yield* decodeJsonText(text, invalid);
+    const input = spec.previewSchema.safeParse(document);
+    if (!input.success)
+      return yield* spec.invalidInput === undefined
+        ? invalid()
+        : new CliArgumentError(spec.invalidInput(input.error, document));
     return spec.preview === undefined
       ? yield* unavailableOperation(spec.label)
       : yield* spec.preview(input.data);

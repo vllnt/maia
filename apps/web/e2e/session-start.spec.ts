@@ -18,8 +18,11 @@ import { stopSession } from "./node.ts";
 import {
   chooseTheme,
   collectErrors,
+  expectAccessibleInBothThemes,
   expectNoViolations,
   openSidebar,
+  paneOf,
+  setPane,
   shot,
   signIn,
 } from "./page.ts";
@@ -139,6 +142,7 @@ test.describe(
       );
       expect(second).not.toBe(first);
       expect(await sessionCount(stackOf(), project)).toBe(before + 2);
+      await stopSession(stackOf().node.root, second);
       // Each Session took one create, one start and one first turn, and the Node refused none.
       ["session.create", "session.start", "turn.send"].forEach((method) => {
         expect([
@@ -148,5 +152,78 @@ test.describe(
       });
       expect(unexpected(errors, asked, []), "console errors").toEqual([]);
     });
+
+    test(
+      "starts a Session with a goal and a checked definition of done, then edits it in Details as version 2 with its history",
+      {
+        tag: "@flow:older-session-goal",
+      },
+      async ({ page }, testInfo) => {
+        test.setTimeout(120_000);
+        await fakeReads(page, stackOf().seeded);
+        const errors = collectErrors(page);
+        await signIn(page, stackOf());
+        await nameExecutor(page, EXECUTOR_IDS.codex);
+        await openSidebar(page);
+        await headerPlus(page).click();
+        const dialog = dialogOf(page);
+        await dialog
+          .getByLabel("Project")
+          .selectOption({ label: PROJECTS.web.name });
+        await dialog.getByLabel("First message").fill("Read the goal.");
+        await dialog
+          .getByText("Goal and definition of done (optional)")
+          .click();
+        await dialog
+          .getByLabel("Goal", { exact: true })
+          .fill("Ship the parser.");
+        const addLine = (scope: typeof dialog) =>
+          scope.getByRole("button", { name: "Add a definition-of-done line" });
+        await addLine(dialog).click();
+        await dialog.getByLabel("Line 1", { exact: true }).fill("Tests pass.");
+        await dialog.getByLabel("Check of line 1").fill("pnpm test");
+        await expectNoViolations(page);
+        const created = answerTo(page, "session.create");
+        await dialog.getByRole("button", { name: "Start Session" }).click();
+        const id = await createdId(created);
+        await expect(dialog).toBeHidden();
+        // The first turn starts with version 1 of the goal and its check.
+        await expect(transcript(page)).toContainText(
+          'Heard: <maia-goal revision="1" version="1">',
+        );
+        await expect(transcript(page)).toContainText(
+          "Tests pass. Check: pnpm test",
+        );
+
+        await setPane(page, true);
+        await paneOf(page).getByRole("tab", { name: "Details" }).click();
+        const goal = paneOf(page).getByRole("region", { name: "Goal" });
+        const shown = goal.getByTestId("session-goal");
+        await expect(shown).toContainText("Goal · version 1");
+        await expect(shown).toContainText("Ship the parser.");
+        await expect(shown.locator("code")).toHaveText("pnpm test");
+        await goal.getByRole("button", { name: "Edit goal" }).click();
+        await addLine(goal).click();
+        await goal.getByLabel("Line 2", { exact: true }).fill("Docs updated.");
+        await goal.getByRole("button", { name: "Save goal" }).click();
+        await expect(shown).toContainText("Goal · version 2");
+        await expect(shown).toContainText("Docs updated.");
+        await shown.getByText("History (2 versions)").click();
+        const versions = shown
+          .getByRole("list", { name: "Goal history" })
+          .getByRole("listitem");
+        await expect(versions).toHaveCount(2);
+        await expect(versions.first()).toContainText("Version 2 · current");
+        await expect(versions.last()).toContainText("Version 1");
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow, "horizontal overflow").toBeLessThanOrEqual(0);
+        await shot(page, `session-goal-${testInfo.project.name}`);
+        await expectAccessibleInBothThemes(page);
+        expect(errors, "console errors").toEqual([]);
+        await stopSession(stackOf().node.root, id);
+      },
+    );
   },
 );

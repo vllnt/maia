@@ -1,13 +1,7 @@
 import { type ApprovalShowResult, EXECUTOR_IDS } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
-import {
-  countedOf,
-  decisionOf,
-  heldOf,
-  peekOfEntry,
-  type ReadRequest,
-} from "./map";
+import { decisionOf, heldOf, peekOfEntry, type ReadRequest } from "./map";
 
 type Approval = ApprovalShowResult["approval"];
 
@@ -278,16 +272,5 @@ describe("peekOfEntry", () => {
         sent: false,
       }),
     ).toEqual({ status: "unreadable", text: "The Node did not answer." });
-  });
-});
-
-describe("countedOf", () => {
-  it("keeps an id while any surface shows it, and drops it when the last one stops", () => {
-    const twice = countedOf(countedOf(new Map(), ["a"], 1), ["a", "b"], 1);
-    expect([...twice]).toEqual([
-      ["a", 2],
-      ["b", 1],
-    ]);
-    expect([...countedOf(twice, ["a", "b"], -1)]).toEqual([["a", 1]]);
   });
 });

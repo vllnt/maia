@@ -39,7 +39,7 @@ import {
   executeGithubRequest,
   type GithubRequestServices,
 } from "../github/index.js";
-import { executeGoalRequest } from "../goal/index.js";
+import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
@@ -306,6 +306,22 @@ const pauseInterrupt =
         }),
       ),
     );
+
+/**
+ * Hands a Session's running turn the goal a person or its parent changed,
+ * through its executor's native steer, once per command ID. A Session with
+ * no executor, no running turn or nothing due gets nothing; its next turn
+ * leads with the goal.
+ */
+export const goalSteer =
+  ({ database, executors }: ControlServices): GoalSteer =>
+  (input) =>
+    Effect.gen(function* () {
+      const { session } = yield* database.showSession(input.sessionId);
+      if (session.executor === undefined || executors === undefined) return;
+      const runtime = yield* executors.runtime(session.executor.kind);
+      yield* runtime.steerTurnContext?.(input) ?? Effect.void;
+    });
 
 const executeTurnControlRequest = (
   services: ControlServices,
@@ -746,11 +762,28 @@ const runConfirmedProposal = (
         }).pipe(Effect.provideService(RepositoryInspector, inspector));
   return (request: LocalNodeRequestPayload) =>
     Effect.flatMap(run(request), (result) => {
-      const confirmation = confirmationOfSentCommand(result);
+      const confirmation =
+        confirmationOfSentCommand(result) ?? confirmationOfSuccessor(result);
       return confirmation === undefined
         ? Effect.succeed(result)
         : run(confirmation);
     });
+};
+
+/**
+ * The confirmation of a fork or switch preview a person approved: a Session
+ * proposed it, and the person's preview is what they confirm.
+ */
+const confirmationOfSuccessor = (
+  result: LocalNodeSuccessResult,
+): LocalNodeRequestPayload | undefined => {
+  if (result.method === "session.fork.preview") {
+    const { method, path, proposal, ...parameters } = result;
+    return { method: "session.fork.confirm", parameters };
+  }
+  if (result.method !== "session.switch.preview") return undefined;
+  const { method, path, proposal, ...parameters } = result;
+  return { method: "session.switch.confirm", parameters };
 };
 
 /**
@@ -784,6 +817,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
         profile: services.profile,
+        steerGoal: goalSteer(services),
       },
       request,
       context.invocationCredential,

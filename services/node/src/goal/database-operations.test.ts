@@ -126,7 +126,7 @@ describe("a goal with its definition of done across a restart", () => {
             parameters: {
               ...set.parameters,
               budget: { limit: 5, unit: "turns" },
-              dod: ["Tests pass.", "Docs updated."],
+              dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
             },
           });
           yield* first.executeGoalRequest(
@@ -164,7 +164,7 @@ describe("a goal with its definition of done across a restart", () => {
             goalDeliveryFor(yield* reopened.readSessionGoal("session_01"))
               ?.block,
           ).toBe(
-            '<maia-goal revision="2">\nShip the slice.\n<maia-dod>\n1. [x] Tests pass.\n2. [ ] Docs updated.\n</maia-dod>\n</maia-goal>',
+            '<maia-goal revision="2" version="1">\nShip the slice.\n<maia-dod>\n1. [x] Tests pass.\n2. [ ] Docs updated.\n</maia-dod>\n</maia-goal>',
           );
           after.close();
         }),

@@ -275,9 +275,18 @@ const showWhileOffline = <TError>(
   );
 
 /**
- * Polls `session.show` with backoff until the Session runs or stops. At the
- * deadline it returns the last state seen, so the caller reads `state`
- * instead of guessing.
+ * Whether a wait for a running Session can end: it runs or stops, or it
+ * recovers with a `recovery` reason, which the Node records once it stops
+ * retrying and clears in the transaction of a resume.
+ */
+const settled = (session: Session): boolean =>
+  SETTLED_STATES.has(session.state) ||
+  (session.state === "recovering" && session.recovery !== undefined);
+
+/**
+ * Polls `session.show` with backoff until the Session runs or stops, or the
+ * Node stops retrying its recovery. At the deadline it returns the last state
+ * seen, so the caller reads `state` instead of guessing.
  */
 export const awaitSessionRunningWith = <TError>(
   client: Pick<SessionCreationEffectClient<TError>, "showSession">,
@@ -292,7 +301,7 @@ export const awaitSessionRunningWith = <TError>(
       Effect.tap((session) => Ref.set(last, Option.some(session))),
       Effect.repeat({
         schedule: backoff,
-        until: (session) => SETTLED_STATES.has(session.state),
+        until: settled,
       }),
       Effect.timeoutOrElse({
         duration: options.deadlineMilliseconds,

@@ -50,9 +50,11 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(worker)).toEqual(CORE);
     expect(offered(worker)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -63,14 +65,15 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(CORE);
     expect(offered(facts)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "pulls",
       "runtime",
       "secrets",
     ]);
-    expect(showSessionTools(facts, ["project"]).unavailable).toEqual([
-      "project",
-    ]);
+    expect(
+      showSessionTools(facts, ["project", "routines"]).unavailable,
+    ).toEqual(["project", "routines"]);
   });
 
   it("shows a Project's main Session its Project and how to create a child", () => {
@@ -79,8 +82,10 @@ describe("the tools the Node shows each kind of Session", () => {
     );
     expect(offered(manager)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -119,10 +124,12 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(facts)).toEqual([
       "board",
       "children",
+      "fork",
       "goals",
       "mailbox",
       "pulls",
       "queue",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -133,9 +140,11 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(CORE);
     expect(offered(facts)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -156,9 +165,11 @@ describe("loading a group", () => {
     const loaded = showSessionTools(worker, ["board", "secrets"]);
     expect(loaded.loaded).toEqual(["board", "secrets"]);
     expect(loaded.offered.map(({ group }) => group)).toEqual([
+      "fork",
       "mailbox",
       "project",
       "pulls",
+      "routines",
       "runtime",
     ]);
     expect(loaded.tools).toHaveLength(CORE.length + 12 + 1);

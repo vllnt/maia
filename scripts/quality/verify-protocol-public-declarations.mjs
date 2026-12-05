@@ -20,10 +20,11 @@ const maximumDeclarationBytes = 256 * 1024;
  * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
  * Session tool projections and the address and summary contract types.
  * `session.unarchive` on top of it measures 2,193,071 B: its result expands
- * the Session as every Session result does.
+ * the Session as every Session result does. The goal's versions and history
+ * and the first goal of `session.create` bring it to 2,194,474 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_193_071 + 8 * 1024;
+const maximumGraphBytes = 2_194_474 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -130,17 +131,20 @@ const maximumGraphBytes = 2_193_071 + 8 * 1024;
  * types again. The Session search scope (contract, effect schema and policy)
  * adds three more to both, measured (239 and 206). The Session unarchive
  * scope (entry and contract) adds two more to both, measured (241 and 208).
+ * The Session mailbox scope (entry and policy) adds two more to both,
+ * measured (243 and 210): its schemas left the Session schema file at its
+ * size limit.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 241,
+      ["."]: 243,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 208,
+      ["./feature-registry"]: 210,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

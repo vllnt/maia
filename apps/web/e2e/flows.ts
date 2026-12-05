@@ -337,6 +337,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-commands",
+    operations: [
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The composer runs a Session executor's commands: one that changes the Session asks first, a refused one says what to do instead",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-panes",
     operations: [],
     routeKinds: ["project", "session"],
@@ -756,6 +768,13 @@ export const FLOWS: readonly Flow[] = [
     ],
     title: "New Session starts a Session with its first message",
     userFlow: "F3",
+  }),
+  older({
+    id: "older-session-goal",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    title:
+      "a Session starts with a goal and a checked definition of done, which Details edits as the next version",
+    userFlow: "F4",
   }),
   older({
     id: "older-updates",
