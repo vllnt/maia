@@ -21,6 +21,7 @@ import {
   type SecretStoreService,
 } from "../secret-store/index.js";
 
+import { requireNamedCustody } from "./custody.js";
 import type { SecretRecords } from "./records.js";
 import { secretAlreadySet, secretSetInputDigest } from "./store.js";
 
@@ -85,7 +86,7 @@ const preview = Effect.fn("Secret.preview")(function* (
   actorId: string,
   { name }: SecretSetPreviewParameters,
 ): Effect.fn.Return<SecretSetPreviewResult, NodeRuntimeError> {
-  yield* requireStore(services);
+  yield* requireNamedCustody(yield* requireStore(services));
   yield* requireUnset(services, name);
   const issued = yield* Clock.currentTimeMillis;
   const expiresAt = new Date(
@@ -189,6 +190,7 @@ const confirm = Effect.fn("Secret.confirm")(function* (
   parameters: SecretSetConfirmParameters,
 ): Effect.fn.Return<SecretSetConfirmResult, NodeRuntimeError> {
   const store = yield* requireStore(services);
+  yield* requireNamedCustody(store);
   const { name, secretValue } = parameters;
   yield* requireFitsStore(store, secretValue);
   const replayed = yield* services.records.findSet(actorId, parameters);

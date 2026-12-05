@@ -222,6 +222,14 @@ const successorProposals = (
   propose: resources.database.inbox.propose,
 });
 
+/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+const secretRequests = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+  secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
@@ -245,7 +253,7 @@ const sessionPrincipalServices = (
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
-  secretRecords: resources.database.secretRecords,
+  ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,
