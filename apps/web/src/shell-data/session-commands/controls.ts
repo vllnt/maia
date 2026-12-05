@@ -48,9 +48,9 @@ export const runOf = (
 /**
  * What the presses work on: the ask, its preview and confirmation, and two
  * latches the page renders too late for. `latch` lets one Run through per
- * offer; `starts` lets one run on its way at a time, from its start (or
- * its Run) until the shown run settles, so a second press before the page
- * renders sends nothing and never drops a sent confirmation's answer.
+ * offer; `starts` lets one run on its way at a time, from its start, Run
+ * or Try again until the shown run settles, so a second press before the
+ * page renders sends nothing and never drops a sent confirmation's answer.
  */
 export type CommandParts = {
   readonly asked?: Asked;
@@ -76,9 +76,8 @@ const offered = ({ asked, preview }: CommandParts) =>
 
 /** Sends a confirmation; a command the Node took settles the draft and reads the lists again. */
 const sendWith =
-  ({ confirm, onConfirmed, starts }: CommandParts) =>
+  ({ confirm, onConfirmed }: CommandParts) =>
   (program: ReturnType<typeof sendOffer>, asked: Asked) => {
-    starts.pass();
     confirm.run(program, (outcome) => {
       if (outcome !== "sent") return;
       asked.onDone?.();
@@ -95,6 +94,15 @@ const startWith = (parts: CommandParts) => (asked: Asked) => {
   parts.preview.run(offerOf(asked), (offer) => {
     if (offer.class !== "mutating") sendWith(parts)(sendOffer(offer), asked);
   });
+};
+
+/** Run on a ready offer: once per offer (`latch`), and never between a start and the next render (`starts`). */
+const confirmWith = (parts: CommandParts, shown: CommandRun) => {
+  const held = offered(parts);
+  if (shown.status !== "ready" || held === undefined) return;
+  if (parts.starts.pass() === undefined) return;
+  if (parts.latch.pass() !== undefined)
+    sendWith(parts)(sendOffer(held.offer), held.asked);
 };
 
 /**
@@ -119,10 +127,7 @@ export const commandControls = (
       parts.confirm.reset();
     },
     confirm: () => {
-      const held = offered(parts);
-      if (shown.status !== "ready" || held === undefined) return;
-      if (parts.latch.pass() !== undefined)
-        send(sendOffer(held.offer), held.asked);
+      confirmWith(parts, shown);
     },
     retry: () => {
       const held = offered(parts);

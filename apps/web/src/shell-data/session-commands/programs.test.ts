@@ -72,8 +72,12 @@ describe("readCommandLists", () => {
     expect(lists.get(SESSION)?.executor).toBe("Claude Code");
   });
 
-  it.each(["command_not_implemented", "unsupported_method"])(
-    "lists no command to run for a Session the Node refuses with %s",
+  it.each([
+    "command_not_implemented",
+    "unsupported_method",
+    "authorization_failed",
+  ])(
+    "lists no command to run for a Session the Node answers with %s",
     async (code) => {
       const lists = await readLists(
         commandNodePage({ listFails: { code, message: "No." } }),
@@ -82,13 +86,13 @@ describe("readCommandLists", () => {
     },
   );
 
-  it("answers `undefined` for a Session whose read failed for now", async () => {
+  it("fails the read on a fault that may pass, so the page reads again soon", async () => {
     const failing = commandNodePage({
       listFails: { code: "storage_unavailable", message: "No." },
     });
-    const lists = await readLists(failing);
-    expect(lists.has(SESSION)).toBe(true);
-    expect(lists.get(SESSION)).toBeUndefined();
+    expect(await run(failing, readCommandLists([SESSION]))).toMatchObject({
+      _tag: "Failure",
+    });
     expect(sentOf(failing, "session.command.list")).toHaveLength(1);
   });
 });
@@ -211,6 +215,20 @@ describe("the words of a refusal", () => {
     expect(await run(commandNodePage(), confirmAgain(PREVIEW))).toMatchObject({
       success: "sent",
     });
+  });
+
+  it("keeps a retry that meets a conflict past the offer's end as one that may have run, never expired", async () => {
+    const page = commandNodePage({
+      confirmFails: { code: "storage_conflict", message: "It expired." },
+    });
+    const retried = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(VALID_UNTIL) + 1);
+        return yield* confirmAgain(PREVIEW);
+      }).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), layerOf(page)))),
+    );
+    expect(retried).toBe("unanswered");
+    expect(sentOf(page, "session.command.confirm")).toHaveLength(1);
   });
 
   it("keeps a preview the Node never answered marked so", async () => {

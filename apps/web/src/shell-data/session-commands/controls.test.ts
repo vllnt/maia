@@ -186,6 +186,16 @@ describe("commandControls", () => {
     expect(asks).toEqual([]);
   });
 
+  it("sends no Run between a start and the next render, so the new ask keeps its preview", () => {
+    const { confirm, controls, preview } = controlsOf(READY, {
+      preview: READY_STATE,
+    });
+    controls.start({ ...ASKED, name: "review" });
+    controls.confirm();
+    expect(preview.runs).toHaveLength(1);
+    expect(confirm.runs).toHaveLength(0);
+  });
+
   it("asks again once a conflict shows the offer expired", () => {
     const expired = runOf(ASKED, READY_STATE, {
       status: "done",

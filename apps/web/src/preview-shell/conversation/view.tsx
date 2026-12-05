@@ -13,6 +13,7 @@ import { Server } from "lucide-react";
 
 import {
   type HarnessCommands,
+  type HarnessEntry,
   type HarnessTools,
   isRunBusy,
 } from "../chat-tools";
@@ -157,31 +158,57 @@ const runnableNamesOf = (
       );
 
 const CHECKING_WORDS = "Checking this Session's commands…";
+const UNCHECKED_WORDS = "Couldn't check this Session's commands. Trying again…";
 const ELSEWHERE_WORDS =
-  "A command on another Session is on its way. Send this once it answers.";
+  "A command on another Session is on its way. Run this one once it answers.";
+const SETTLE_WORDS =
+  "The last command may have run: Try again or Dismiss it first.";
+
+/** Why the executor's commands wait right now: another Session's command is on its way, or this Session's may have run. */
+const waitOf = (harness: HarnessTools): string | undefined => {
+  if (harness.busyElsewhere === true) return ELSEWHERE_WORDS;
+  return harness.run.status === "unanswered" ? SETTLE_WORDS : undefined;
+};
 
 /**
- * Why Send waits on a line for the Session's executor, in words: the line
- * starts with a `/word` the Session's list may declare and the list has
- * not answered yet (a `/word` it declares never goes as text), or it
- * starts a command while another Session's is on its way. None while it
- * may go.
+ * The list the composer runs from: the Session's, where each runnable
+ * command holds with why while the commands wait (`waitOf`), so a typed
+ * line and a menu row hold the same way, with the same words.
+ */
+const composerListOf = (
+  harness: HarnessTools | undefined,
+): HarnessCommands | undefined => {
+  const list = harness?.list;
+  const why = harness === undefined ? undefined : waitOf(harness);
+  if (list === undefined || why === undefined) return list;
+  return {
+    ...list,
+    entries: list.entries.map((entry): HarnessEntry =>
+      entry.class === "refused"
+        ? entry
+        : { ...entry, class: "refused", summary: why },
+    ),
+  };
+};
+
+/**
+ * Why Send waits on a line before the Session's list answered, in words:
+ * it starts with a `/word` the list may declare, which never goes as text.
+ * The page is checking, or could not check and reads again soon. None
+ * while it may go.
  */
 const waitHintOf = (
   harness: HarnessTools | undefined,
   outcome: Outcome,
   text: string,
 ): string | undefined => {
-  if (harness === undefined) return undefined;
   if (
-    harness.list === undefined &&
-    outcome.kind === "text" &&
-    parseSessionCommandLine(text) !== undefined
+    harness?.list !== undefined ||
+    outcome.kind !== "text" ||
+    parseSessionCommandLine(text) === undefined
   )
-    return CHECKING_WORDS;
-  return harness.busyElsewhere === true && outcome.kind === "harness"
-    ? ELSEWHERE_WORDS
-    : undefined;
+    return undefined;
+  return harness?.listFailed === true ? UNCHECKED_WORDS : CHECKING_WORDS;
 };
 
 /** Whether Send holds the line: this Session's command is on its way (its bar says so), or the line waits (`waitHintOf`). */
@@ -247,7 +274,7 @@ const Top = ({
           ? {}
           : {
               compactBusy:
-                isRunBusy(harness.run) || harness.busyElsewhere === true,
+                isRunBusy(harness.run) || waitOf(harness) !== undefined,
               onCompact: () => {
                 harness.start({ name: "compact" });
               },
@@ -294,7 +321,7 @@ export const inBackgroundOf = (
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
-        const outcome = resolveCommand(text, reach, harness?.list);
+        const outcome = resolveCommand(text, reach, composerListOf(harness));
         if (outcome.kind === "text" && !holdsFor(harness, outcome, text))
           onSendInBackground(text);
         else send(text);
@@ -311,7 +338,7 @@ export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
     const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
-    const outcome = resolveCommand(text, reach, harness?.list);
+    const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
     const typed = draft.trim();
@@ -344,7 +371,8 @@ const Foot = ({
   const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
   const line = draft.trim();
-  const outcome = resolveCommand(line, reach, harness?.list);
+  const list = composerListOf(harness);
+  const outcome = resolveCommand(line, reach, list);
   const holds = holdsFor(harness, outcome, line);
   const waitHint = waitHintOf(harness, outcome, line);
   return (
@@ -355,7 +383,7 @@ const Foot = ({
         {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
-        {...(harness?.list === undefined ? {} : { harness: harness.list })}
+        {...(list === undefined ? {} : { harness: list })}
         mentions={mentions}
         onChord={stepFieldOn(props)}
         onDraftChange={onDraftChange}

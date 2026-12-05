@@ -44,7 +44,7 @@ const applyPick = (result: MenuPick, effects: MenuEffects) => {
 };
 
 /** Runs or completes a picked row, then tells `after` whether it ran; a refused row takes no pick. */
-const pickWith =
+export const pickWith =
   (effects: MenuEffects, after: (ran: boolean) => void) => (item: MenuItem) => {
     const picked = pickOf(item);
     if (picked === undefined) return;

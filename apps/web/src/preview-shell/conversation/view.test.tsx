@@ -747,7 +747,7 @@ describe("A typed or picked executor command", () => {
 });
 
 describe("Send while the executor's commands are not settled", () => {
-  it("sends a /path line as text once the Session's list read failed (no command to run)", () => {
+  it("sends a /path line as text when the Node lists no command for the Session", () => {
     const none = harnessWith({ entries: [], executor: "" });
     expect(sendLine("/etc/hosts is wrong", none)).toMatchObject({
       sent: ["/etc/hosts is wrong"],
@@ -771,6 +771,34 @@ describe("Send while the executor's commands are not settled", () => {
     expect(started).toMatchObject([{ name: "clear" }]);
     started[0]?.onDone?.();
     expect(drafts).toEqual(["/cl"]);
+  });
+});
+
+describe("Send while a command waits to settle", () => {
+  it("holds a /path line while the page could not check the Session's commands", () => {
+    const unchecked = harnessWith("unread");
+    const tools = { ...unchecked.tools, listFailed: true };
+    expect(
+      sendLine("/etc/hosts is wrong", { started: unchecked.started, tools }),
+    ).toMatchObject({ sent: [], started: [] });
+    const html = markup(SESSION_REF, { harness: tools }, "/etc");
+    expect(html).toContain("Couldn&#x27;t check this Session&#x27;s commands.");
+    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+  });
+  it("holds a command line while this Session's last command may have run, and sends plain text", () => {
+    const unsure = harnessWith(LIST, {
+      line: "/compact",
+      sessionId: "pantry-sync",
+      status: "unanswered",
+    });
+    expect(sendLine("/review", unsure)).toMatchObject({
+      sent: [],
+      started: [],
+    });
+    expect(sendLine("hello", unsure)).toMatchObject({ sent: ["hello"] });
+    const html = markup(SESSION_REF, { harness: unsure.tools }, "/review");
+    expect(html).toContain("The last command may have run");
+    expect(html).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
   });
   it("holds a command while another Session's is on its way, and sends plain text", () => {
     const elsewhere = harnessWith();
@@ -861,6 +889,12 @@ describe("The composer and header with the executor's commands", () => {
     expect(html).toContain("A command on another Session is on its way.");
     expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
     expect(html).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
+  });
+  it("shows the executor's rows held, with why, while another Session's command is on its way", () => {
+    const elsewhere = { ...harnessWith().tools, busyElsewhere: true };
+    const menu = markup(SESSION_REF, { harness: elsewhere }, "/re");
+    expect(menu).toMatch(/aria-disabled="true"[^>]*harness-review/u);
+    expect(menu).toContain("A command on another Session is on its way.");
   });
   it("holds Send and Compact context while a command is on its way", () => {
     const busy = harnessWith(LIST, {

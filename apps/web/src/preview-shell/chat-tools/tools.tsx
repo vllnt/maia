@@ -97,6 +97,8 @@ export type CommandTools = {
   readonly confirm: () => void;
   /** Each watched Session's list; one with no command to run lists none. */
   readonly lists: ReadonlyMap<string, HarnessCommands>;
+  /** The last read of the lists failed: the page could not check a Session with none yet, and reads again soon. */
+  readonly listsFailed: boolean;
   /** Confirms the same offer again, under the same command ID, after the Node did not answer. */
   readonly retry: () => void;
   /** For whichever Session started it. */
@@ -206,16 +208,36 @@ export type HarnessTools = Pick<
   readonly busyElsewhere?: boolean;
   /** Absent before the first answer. */
   readonly list?: HarnessCommands;
+  /** No answer yet, and the last read failed: the page could not check this Session's commands. */
+  readonly listFailed?: boolean;
   readonly start: (request: CommandRequest) => void;
 };
 
 const IDLE_RUN: CommandRun = { status: "idle" };
 
+/** One Session's share of the chat's executor commands: its list, its run (idle while another Session's shows) and whether that other one is on its way. */
+export const harnessToolsOf = (
+  commands: CommandTools,
+  sessionId: string,
+): HarnessTools => {
+  const { lists, listsFailed, run } = commands;
+  const list = lists.get(sessionId);
+  const here = run.status !== "idle" && run.sessionId === sessionId;
+  return {
+    ...commands,
+    busyElsewhere: !here && isRunBusy(run),
+    ...(list === undefined ? { listFailed: listsFailed } : { list }),
+    run: here ? run : IDLE_RUN,
+    start: (request) => {
+      commands.start(sessionId, request);
+    },
+  };
+};
+
 /**
  * The executor commands of the Session a chat shows, its list read while it
- * shows; none without a Session or outside a Node's page. The run is idle
- * here while another Session's shows, and `busyElsewhere` while that one
- * is on its way.
+ * shows (`harnessToolsOf`); none without a Session or outside a Node's
+ * page.
  */
 export const useHarnessCommands = (
   sessionId: string | undefined,
@@ -229,19 +251,9 @@ export const useHarnessCommands = (
         : watch(sessionId),
     [sessionId, watch],
   );
-  if (commands === undefined || sessionId === undefined) return undefined;
-  const { lists, run } = commands;
-  const list = lists.get(sessionId);
-  const here = run.status !== "idle" && run.sessionId === sessionId;
-  return {
-    ...commands,
-    busyElsewhere: !here && isRunBusy(run),
-    ...(list === undefined ? {} : { list }),
-    run: here ? run : IDLE_RUN,
-    start: (request) => {
-      commands.start(sessionId, request);
-    },
-  };
+  return commands === undefined || sessionId === undefined
+    ? undefined
+    : harnessToolsOf(commands, sessionId);
 };
 
 /** A refusal the composer shows before a send, with its Try again. */

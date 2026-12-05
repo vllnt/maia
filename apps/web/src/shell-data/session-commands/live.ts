@@ -29,44 +29,56 @@ import {
   runOf,
 } from "./controls";
 import type { CommandPreview } from "./map";
-import { type Confirmed, NO_COMMANDS, readCommandLists } from "./programs";
+import { type Confirmed, readCommandLists } from "./programs";
 
 type Lists = ReadonlyMap<string, HarnessCommands>;
 
-/** One read of the watched Sessions' lists: `undefined` for a Session whose read failed for now. */
-type Read = ReadonlyMap<string, HarnessCommands | undefined>;
-
 const NO_LISTS: Lists = new Map();
 
-/** The watched Sessions' lists: every 30 seconds while the page shows, and at once when it shows again. */
-const listsSource = (ids: readonly string[]): LiveSource<Read, Fault> =>
+/**
+ * The watched Sessions' lists: every 30 seconds while the page shows, at
+ * once when it shows again, and every 3 seconds while a read fails for
+ * now, until one answers.
+ */
+const listsSource = (ids: readonly string[]): LiveSource<Lists, Fault> =>
   ids.length === 0
     ? { onDefect: "offline", read: Effect.succeed(NO_LISTS) }
     : {
         every: "30 seconds",
         onDefect: "offline",
         read: Effect.andThen(whenShown, readCommandLists(ids)),
+        retry: "3 seconds",
         wake: shownAgain,
       };
 
 /** The lists a chat shows, and the read they last took in. */
-export type Kept = { readonly from?: Read; readonly lists: Lists };
+export type Kept = { readonly from?: Lists; readonly lists: Lists };
+
+/** Whether two answers list the same commands, so a read again changes nothing on screen. */
+const sameList = (shown: HarnessCommands | undefined, read: HarnessCommands) =>
+  shown !== undefined && JSON.stringify(shown) === JSON.stringify(read);
 
 /**
  * A ready read's lists over the last good ones; any other state (a read
- * again for a changed set of Sessions, a fault) keeps them. A Session
- * whose own read failed keeps its last good list, or lists none to run on
- * its first answer, so Send never waits on a list that does not come.
+ * again for a changed set of Sessions, a fault) keeps them. A read that
+ * changes no list keeps the same `lists`, so the chat does not render
+ * again for it.
  */
-export const keptOf = (kept: Kept, state: Loaded<Read, Fault>): Kept => {
+export const keptOf = (kept: Kept, state: Loaded<Lists, Fault>): Kept => {
   if (state.status !== "ready" || state.value === kept.from) return kept;
-  const lists = new Map(kept.lists);
-  state.value.forEach((list, sessionId) => {
-    if (list !== undefined) lists.set(sessionId, list);
-    else if (!lists.has(sessionId)) lists.set(sessionId, NO_COMMANDS);
-  });
-  return { from: state.value, lists };
+  const changed = [...state.value].some(
+    ([sessionId, list]) => !sameList(kept.lists.get(sessionId), list),
+  );
+  return {
+    from: state.value,
+    lists: changed ? new Map([...kept.lists, ...state.value]) : kept.lists,
+  };
 };
+
+/** Whether the last read of the lists failed, so the page could not check a Session with none yet. */
+const failedNow = (state: Loaded<Lists, Fault>): boolean =>
+  state.status === "failed" ||
+  (state.status === "ready" && state.refreshFault !== undefined);
 
 /**
  * The command list of each Session some chat shows, read while it shows and
@@ -82,7 +94,12 @@ const useCommandLists = () => {
     (sessionId: string) => watch([sessionId]),
     [watch],
   );
-  return { lists: next.lists, refresh: followed.refresh, watch: watchOne };
+  const listsFailed = failedNow(followed.state);
+  const read = useMemo(
+    () => ({ lists: next.lists, listsFailed, watch: watchOne }),
+    [next.lists, listsFailed, watchOne],
+  );
+  return { read, refresh: followed.refresh };
 };
 
 /** The two latches the presses read (`CommandParts`); `starts` opens again once the shown run is no longer on its way. */
@@ -99,17 +116,16 @@ const useLatches = (shown: CommandRun) => {
 const toolsOf = (
   parts: CommandParts,
   shown: CommandRun,
-  { lists, watch }: Pick<CommandTools, "lists" | "watch">,
+  read: Pick<CommandTools, "lists" | "listsFailed" | "watch">,
 ): CommandTools => {
   const presses = commandControls(parts, shown);
   return {
     ...presses,
-    lists,
+    ...read,
     run: shown,
     start: (sessionId, request) => {
       presses.start({ ...request, sessionId });
     },
-    watch,
   };
 };
 
@@ -119,7 +135,7 @@ const toolsOf = (
  * while nothing they show changes.
  */
 export const useSessionCommands = (): CommandTools => {
-  const { lists, refresh: onConfirmed, watch } = useCommandLists();
+  const { read, refresh: onConfirmed } = useCommandLists();
   const preview = useCommand<CommandPreview>();
   const confirm = useCommand<Confirmed>();
   const [asked, setAsked] = useState<Asked>();
@@ -133,8 +149,8 @@ export const useSessionCommands = (): CommandTools => {
       toolsOf(
         { asked, confirm, latch, onConfirmed, preview, setAsked, starts },
         shown,
-        { lists, watch },
+        read,
       ),
-    [asked, confirm, latch, lists, onConfirmed, preview, shown, starts, watch],
+    [asked, confirm, latch, onConfirmed, preview, read, shown, starts],
   );
 };
