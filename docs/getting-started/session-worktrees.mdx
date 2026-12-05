@@ -98,7 +98,7 @@ On Linux, the script runs in a bubblewrap sandbox:
 
 A script that runs past 15 minutes is stopped with the processes it started, and the Session's setup fails with `deadline_exceeded`.
 
-A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. A Node that admits no Project commands also refuses, and fails the setup with `command_not_implemented`.
+A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. Every Node has this contained runner, macOS included, where the missing `bwrap` fails the setup this way.
 
 ### What the sandbox does not cover
 
