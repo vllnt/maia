@@ -13,7 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { LOCAL_NODE } from "../command-line/index.js";
+import { LOCAL_NODE } from "../command-line/input/index.js";
 
 /**
  * A Node this client joined with a pairing code (N3, D-228): its exact origin
