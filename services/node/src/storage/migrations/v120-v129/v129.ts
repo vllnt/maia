@@ -6,7 +6,7 @@
  * check, without its mark) and who set it. A goal set before this migration
  * becomes version 1, with no actor.
  */
-export const migrationOneHundredTwentyEightSql = `
+export const migrationOneHundredTwentyNineSql = `
 ALTER TABLE session_goals ADD COLUMN version INTEGER NOT NULL DEFAULT 1
   CHECK (version >= 1);
 CREATE TABLE session_goal_versions (
