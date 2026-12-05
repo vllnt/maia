@@ -19,6 +19,7 @@ import {
   homeSessionOf,
   homeSessionUnavailable,
   lacksHomeSession,
+  requireTargetSession,
 } from "./home-session/index.js";
 import {
   hash,
@@ -100,8 +101,31 @@ export const createBinding = (
       model: template.model,
       projectId: template.projectId,
       prompt: template.prompt,
+      sessionId: template.sessionId,
     },
   };
+};
+
+/** An active Agent of the routine's Project whose harness starts a Session, and its home Session when the routine continues it. */
+const requireAgent = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+  agentId: string,
+): void => {
+  if (
+    database
+      .prepare("SELECT 1 FROM agents WHERE agent_id = ? AND project_id = ?")
+      .get(agentId, template.projectId) === undefined
+  )
+    throw missing(`Agent ${agentId}`);
+  const agent = readAgent(database, agentId);
+  if (agent.state !== "active") throw agentDisabled(agent.id);
+  sessionHarness(agent);
+  if (
+    template.sessionId === undefined &&
+    lacksHomeSession(template, homeSessionOf(database, agent))
+  )
+    throw homeSessionUnavailable(agent.id);
 };
 
 /**
@@ -110,7 +134,8 @@ export const createBinding = (
  * mistyped identifier, an Agent of another Project, an Agent whose harness
  * cannot start a Session yet, or a template no fire
  * could ever launch, fails closed. A routine that continues its Agent's home
- * Session also needs that Session now. An Agent's own Connection is its
+ * Session, or the exact Session it targets, also needs that Session now. An
+ * Agent's own Connection is its
  * revision's to name, so a fire checks it, not the create.
  */
 export const requireTemplateTargets = (
@@ -123,18 +148,9 @@ export const requireTemplateTargets = (
       .get(template.projectId) === undefined
   )
     throw missing(`Project ${template.projectId}`);
+  requireTargetSession(database, template);
   if (template.agentId !== undefined) {
-    if (
-      database
-        .prepare("SELECT 1 FROM agents WHERE agent_id = ? AND project_id = ?")
-        .get(template.agentId, template.projectId) === undefined
-    )
-      throw missing(`Agent ${template.agentId}`);
-    const agent = readAgent(database, template.agentId);
-    if (agent.state !== "active") throw agentDisabled(agent.id);
-    sessionHarness(agent);
-    if (lacksHomeSession(template, homeSessionOf(database, agent)))
-      throw homeSessionUnavailable(agent.id);
+    requireAgent(database, template, template.agentId);
     return;
   }
   if (template.connectionId === undefined) return;

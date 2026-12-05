@@ -265,7 +265,7 @@ export const checkAgents = (
 /** The Node's id of an agent's home Session: the one named, or the session of this file the apply adopted. */
 const homeOf = (
   run: Run,
-  { session: home }: Items<"agents">,
+  { session: home }: Pick<Items<"agents">, "session">,
 ): Read<string | undefined> =>
   home === undefined || "id" in home
     ? Effect.succeed(home?.id)
@@ -325,7 +325,7 @@ const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
     return done(value.agent.id, value);
   });
 
-/** The Node's create input of a routine, once its Project and Agent have records. */
+/** The Node's create input of a routine, once its Project, Agent and target Session have records. */
 const routineInput = (run: Run, item: Items<"routines">) =>
   Effect.gen(function* () {
     const projectId = yield* idFor(run, "projects", item.project);
@@ -333,9 +333,11 @@ const routineInput = (run: Run, item: Items<"routines">) =>
       item.agent === undefined
         ? undefined
         : yield* idFor(run, "agents", item.agent);
+    const sessionId = yield* homeOf(run, item);
     const input = inputOf(item, run.commandId, {
       projectId,
       ...(agentId === undefined ? {} : { agentId }),
+      ...(sessionId === undefined ? {} : { sessionId }),
     });
     return input.success
       ? input.data

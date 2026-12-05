@@ -235,6 +235,7 @@ const parseUpdatePreview = (
   requireMatch(
     result.agentId === parameters.agentId &&
       result.prompt === parameters.prompt &&
+      result.sessionId === parameters.sessionId &&
       JSON.stringify(result.schedule) === JSON.stringify(parameters.schedule),
   );
   return result;
@@ -251,6 +252,7 @@ const parseUpdate = (
     ["agentId", parameters.agentId, template.agentId],
     ["prompt", parameters.prompt, template.prompt],
     ["schedule", JSON.stringify(parameters.schedule), JSON.stringify(schedule)],
+    ["sessionId", parameters.sessionId, template.sessionId],
   ] as const;
   requireMatch(
     named.every(([field, asked, held]) =>

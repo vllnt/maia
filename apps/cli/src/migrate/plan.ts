@@ -147,7 +147,7 @@ const classesOf = (
       projects,
       sessions: pointers,
     });
-    const plans = { agents, projects };
+    const plans = { agents, projects, sessions: pointers };
     return {
       ...unsupportedOf(file),
       agents: classOf(agents),

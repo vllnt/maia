@@ -286,6 +286,32 @@
               }
             ]
           },
+          "session": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+                  }
+                },
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              }
+            ],
+            "description": "A Session: the `sourceId` of a session of this file, or the `id` of a Session the Node holds."
+          },
           "sourceId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -293,7 +319,7 @@
         },
         "required": ["name", "project", "prompt", "schedule", "sourceId"],
         "additionalProperties": false,
-        "description": "A scheduled prompt in a project, run by an agent of this file or by an executor."
+        "description": "A scheduled prompt in a project, run by an agent of this file or by an executor, or sent into the exact Session `session` names."
       },
       "maxItems": 64
     },

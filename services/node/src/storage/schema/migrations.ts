@@ -165,6 +165,7 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyEightSql,
   migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
@@ -1643,6 +1644,12 @@ const migrations: readonly Migration[] = [
     name: "session-executor-settings",
     sql: migrationOneHundredThirtySixSql,
     version: 136,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyEightSql),
+    name: "routine-target-session",
+    sql: migrationOneHundredThirtyEightSql,
+    version: 138,
   },
 ];
 
