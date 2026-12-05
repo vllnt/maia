@@ -48,7 +48,7 @@
   },
   {
     "id": "operations",
-    "pages": ["operations/replacement-readiness", "operations/coexistence"],
+    "pages": ["operations/coexistence"],
     "title": "Operations"
   },
   {

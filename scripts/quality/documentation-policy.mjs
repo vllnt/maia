@@ -21,9 +21,6 @@ import { checkRoadmap } from "./roadmap-policy.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
-  ".agents",
-  ".agents/rules",
-  ".maia",
   ".github",
   ".githooks",
   "apps",

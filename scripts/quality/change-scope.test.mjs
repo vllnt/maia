@@ -84,7 +84,7 @@ void test("Markdown that no task reads or ships selects no package", () => {
   const documentation = [
     "apps/README.md",
     "third-party/README.md",
-    ".agents/rules/model-routing.md",
+    ".github/README.md",
     "packages/protocol/AGENTS.md",
     "packages/protocol/src/session-guard/README.md",
     "apps/client/src/platform/desktop/README.md",

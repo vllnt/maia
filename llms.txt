@@ -48,7 +48,6 @@
 
 ## Operations
 
-- [Replacement readiness checklist](docs/operations/replacement-readiness.mdx): Goal rows that say what Maia does today for running all your agent work on it, what is missing, and which gaps block the daily switch.
 - [Run Maia beside another session manager](docs/operations/coexistence.mdx): The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 
 ## Contributing

@@ -6,6 +6,9 @@ node_modules/
 .expo/
 .maia/dev/
 .maia/state/
+# Private planning and local project config stay outside the public repository.
+/.maia/
+/.mission/
 .test-dist/
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
