@@ -1,5 +1,6 @@
 import type {
   LocalNodeCallResult,
+  Session,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -1043,7 +1044,6 @@ const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => ({
 });
 
 const parseSessionLifecycle = (
-  verb: "resume" | "start" | "stop",
   tokens: readonly string[],
   flags: ReadonlySet<string> = new Set(),
 ): {
@@ -1144,6 +1144,15 @@ const EXIT_NOT_RUNNING = 70;
 const EXIT_STILL_STARTING = 74;
 
 /**
+ * The exit of a wait that ended short of a running Session: it stopped,
+ * failed or the Node stopped retrying its recovery, else the deadline came.
+ */
+const exitShortOfRunning = ({ recovery, state }: Session): number =>
+  state === "failed" || state.startsWith("stop") || recovery !== undefined
+    ? EXIT_NOT_RUNNING
+    : EXIT_STILL_STARTING;
+
+/**
  * `session start --wait` and `session resume`: reports the Session once it
  * runs or stops, or its state at the deadline, under the command that sent it.
  */
@@ -1166,16 +1175,16 @@ const waitUntilRunning = (
       command: started.method,
       result: {
         ...summarizeSessionLifecycle(started),
+        ...(session.recovery === undefined
+          ? {}
+          : { recovery: session.recovery }),
         revision: session.revision,
         state: session.state,
       },
     }));
-    if (code !== 0 || !awaited.ok || awaited.value.state === "running")
-      return code;
-    return awaited.value.state === "failed" ||
-      awaited.value.state.startsWith("stop")
-      ? EXIT_NOT_RUNNING
-      : EXIT_STILL_STARTING;
+    return code !== 0 || !awaited.ok || awaited.value.state === "running"
+      ? code
+      : exitShortOfRunning(awaited.value);
   });
 
 const summarizeSessionStop = (
@@ -1270,7 +1279,7 @@ export const runSessionStop = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const stop = parseSessionLifecycle("stop", tokens, new Set(["--children"]));
+    const stop = parseSessionLifecycle(tokens, new Set(["--children"]));
     const { flags, input } = stop;
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
@@ -1292,6 +1301,15 @@ export const runSessionStop = (
     );
   });
 
+/** The calls a resume makes, refused before any request when one is missing. */
+const resumeCalls = (context: CommandContext, wait: boolean) => {
+  const { awaitSessionRunning, resumeSession, showSession } =
+    context.dependencies;
+  if (resumeSession === undefined || (wait && !awaitSessionRunning))
+    throw new CliArgumentError("Session resume is unavailable.");
+  return { resumeSession, showSession };
+};
+
 /**
  * Relaunches a stopped or failed Session, on its recorded thread when it has
  * one. A child carries its parent's children on the other Nodes, read fresh:
@@ -1306,9 +1324,7 @@ export const runSessionResume = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const { deadlineMilliseconds, input, wait } = readResumeInput(tokens);
-    const { resumeSession, showSession } = context.dependencies;
-    if (resumeSession === undefined)
-      throw new CliArgumentError("Session resume is unavailable.");
+    const { resumeSession, showSession } = resumeCalls(context, wait);
     const result = yield* resumeSupervised(
       everyNode(context),
       {

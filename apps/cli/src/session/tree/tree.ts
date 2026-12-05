@@ -289,7 +289,7 @@ export const SESSION_TREE: TreeFragment = {
       "session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]",
       1,
       "session.resume",
-      "Resume a stopped Session and wait until it runs.",
+      "Resume a stopped Session and wait for it.",
       {
         example: "maia --json session resume session_1 --expected-revision 4",
         route: "<session-id>",

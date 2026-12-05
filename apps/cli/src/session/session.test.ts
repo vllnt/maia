@@ -668,10 +668,27 @@ const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
   },
 });
 
-/** Runs a stop or resume whose wait for the Session finds it `awaited`. */
+/** The reason a Node records once it stops retrying a recovery. */
+const EXHAUSTED = {
+  code: "recovery_exhausted",
+  message:
+    "Resuming stopped after 4 tries; the last failed with executor_unavailable. Run: maia session resume session_a",
+} as const;
+
+/**
+ * Runs a stop or resume whose wait finds the Session `awaited`, `exhausted`
+ * being recovering with the reason the Node records after its last try; a
+ * `refused` resume is the Node's conflict.
+ */
 const runLifecycle = async (
   argv: readonly string[],
-  awaited: "failed" | "recovering" | "running" = "running",
+  awaited:
+    | "exhausted"
+    | "failed"
+    | "recovering"
+    | "refused"
+    | "running"
+    | "stopped" = "running",
 ) => {
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
@@ -683,16 +700,29 @@ const runLifecycle = async (
         const { session: resumed } = lifecycleResult("session.resume");
         return {
           ok: true as const,
-          value: { ...resumed, revision: "9", state: awaited },
+          value:
+            awaited === "exhausted"
+              ? { ...resumed, recovery: EXHAUSTED, revision: "9" }
+              : {
+                  ...resumed,
+                  revision: "9",
+                  state: awaited === "refused" ? "running" : awaited,
+                },
         };
       }),
     resumeSession: (input) =>
       Effect.sync(() => {
         calls.push(["resume", input]);
-        return {
-          ok: true as const,
-          value: lifecycleResult("session.resume"),
-        };
+        return awaited === "refused"
+          ? {
+              error: {
+                code: "storage_conflict",
+                message: "The session revision changed before the resume.",
+                retryable: true,
+              },
+              ok: false as const,
+            }
+          : { ok: true as const, value: lifecycleResult("session.resume") };
       }),
     stopSession: (input) =>
       Effect.sync(() => {
@@ -779,16 +809,69 @@ void test("session resume returns once the Session runs, with start --wait's dea
       state: "running",
     },
   });
-  const [timed, failed, recovering] = await Promise.all([
-    runLifecycle([...resume, "--expected-revision", "8", "--timeout", "5s"]),
-    runLifecycle([...resume, "--expected-revision", "8"], "failed"),
-    runLifecycle([...resume, "--expected-revision", "8"], "recovering"),
+  const at = [...resume, "--expected-revision", "8"];
+  const [timed, failed, stopped, recovering, refused] = await Promise.all([
+    runLifecycle([...at, "--timeout", "5s"]),
+    runLifecycle(at, "failed"),
+    runLifecycle(at, "stopped"),
+    runLifecycle(at, "recovering"),
+    runLifecycle(at, "refused"),
   ]);
   assert.deepEqual(timed.calls[1], [
     "wait",
     { deadlineMilliseconds: 5000, sessionId: "session_a" },
   ]);
-  assert.deepEqual([failed.code, recovering.code], [70, 74]);
+  assert.deepEqual([failed.code, stopped.code, recovering.code], [70, 70, 74]);
+  assert.notEqual(refused.code, 0);
+  assert.deepEqual(
+    refused.calls.map(([call]) => call),
+    ["resume"],
+  );
+});
+
+void test("session resume ends with exit 70 and the Node's reason once the Node stops retrying", async () => {
+  const exhausted = await runLifecycle(
+    ["--json", "session", "resume", "session_a", "--expected-revision", "8"],
+    "exhausted",
+  );
+  assert.equal(exhausted.code, 70);
+  const { result } = JSON.parse(exhausted.output).result;
+  assert.deepEqual([result.state, result.recovery], ["recovering", EXHAUSTED]);
+  const human = await runLifecycle([
+    "session",
+    "resume",
+    "session_a",
+    "--expected-revision",
+    "8",
+  ]);
+  assert.equal(human.code, 0);
+  assert.equal(
+    human.output,
+    "session:  session_a\nstate:    running\nrevision: 9\n",
+  );
+});
+
+void test("session resume refuses a --timeout outside 1 second to 1 hour before it sends anything", async () => {
+  const runs = await Promise.all(
+    ["0s", "2h"].map((timeout) =>
+      runLifecycle([
+        "session",
+        "resume",
+        "session_a",
+        "--expected-revision",
+        "8",
+        "--timeout",
+        timeout,
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    runs.map(({ calls, code }) => [code, calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
 });
 
 void test("session resume refuses --timeout with --no-wait before it sends anything", async () => {

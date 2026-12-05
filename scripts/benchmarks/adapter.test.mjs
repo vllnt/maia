@@ -132,7 +132,7 @@ const HEALTHY = [
     ok("turn.interrupt", { sessionId: "session_1", turnId: "turn_1" }),
   ],
   [
-    "session resume session_1 --expected-revision 3",
+    "session resume session_1 --expected-revision 3 --timeout 100s",
     ok("session.resume", {
       revision: "4",
       sessionId: "session_1",
@@ -252,7 +252,15 @@ const CASES = [
   {
     calls: [
       line(...SESSION),
-      line("session", "resume", "session_1", "--expected-revision", "3"),
+      line(
+        "session",
+        "resume",
+        "session_1",
+        "--expected-revision",
+        "3",
+        "--timeout",
+        "100s",
+      ),
     ],
     data: { session: "session_1", state: "running" },
     input: { session: "session_1" },
