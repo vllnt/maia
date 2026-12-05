@@ -1,6 +1,7 @@
 /** What the Node does on its own, not at a client's request. */
 export type NodeAutomationPurpose =
   | "harness-updater"
+  | "kept-answer"
   | "parent-wake"
   | "pr-watcher"
   | "routine-scheduler"
