@@ -1,14 +1,18 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 /**
  * The flaky test quarantine (docs/contributing/testing.mdx#flaky-tests): its
- * data file and the list a Vitest configuration excludes. The rules that judge
- * the file are in scripts/quality/test-quarantine.mjs.
+ * data file and which failures it excuses. An entry names one test of one
+ * file. The test still runs and its failure is still reported, as a warning;
+ * through its expiry day the failure does not fail the run. The rules that
+ * judge the file are in scripts/quality/test-quarantine.mjs.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
+const root = realpathSync(resolve(here, "../.."));
 const quarantineFile = resolve(here, "../quality/test-quarantine.json");
 
 /** Today in UTC, as `YYYY-MM-DD`. */
@@ -39,23 +43,124 @@ export const readEntries = (file = quarantineFile) => {
 };
 
 /**
- * The quarantined test files of one package, relative to it, for Vitest's
- * `exclude`. An entry past its expiry is not listed, so its test runs again
- * while the check fails.
- * @param {string} packageDirectory
- * @param {Readonly<{ entries?: ReadonlyArray<unknown>; today?: string }>} [options]
+ * The entries of one file that still excuse a failure: through their expiry
+ * day. An expired entry excuses nothing, so its test fails again while the
+ * check fails.
+ * @param {Readonly<{ entries: ReadonlyArray<unknown>; file: string; today: string }>} input
+ * @returns {ReadonlyArray<unknown>}
+ */
+export const activeEntries = ({ entries, file, today }) =>
+  entries.filter(
+    (entry) =>
+      entryField(entry, "file") === file &&
+      entryField(entry, "test") !== "" &&
+      today <= entryField(entry, "expires"),
+  );
+
+/**
+ * The entry that excuses a failure of `test` in `file`, or undefined.
+ * @param {Readonly<{ entries: ReadonlyArray<unknown>; file: string; test: string; today: string }>} input
+ * @returns {unknown}
+ */
+export const excusingEntry = ({ test, ...scope }) =>
+  activeEntries(scope).find((entry) => entryField(entry, "test") === test);
+
+/** @param {string} text */
+const escapeWorkflowData = (text) =>
+  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+/**
+ * The line that reports an excused failure: a GitHub Actions warning, which
+ * a terminal shows as plain text. It names the test, the failure, the owner,
+ * the ROADMAP row that fixes it and the expiry.
+ * @param {unknown} entry @param {string} failure
+ */
+export const excusedFailureLine = (entry, failure) => {
+  /** @param {string} name */
+  const field = (name) => entryField(entry, name);
+  return `::warning title=Quarantined test failed::${escapeWorkflowData(
+    `${field("file")} > ${field("test")}: ${failure} (quarantined until ${field("expires")}, owner ${field("owner")}, fix ROADMAP row ${field("fix")})`,
+  )}`;
+};
+
+/**
+ * @typedef {{ message?: string; stack?: string }} RunnerError
+ * @typedef {{ errors?: Array<RunnerError>; note?: string; state: string }} RunnerResult
+ * @typedef {{ name: string; suite?: RunnerSuite; type: string }} RunnerSuite
+ * @typedef {RunnerSuite & { file: RunnerSuite & { filepath: string }; result?: RunnerResult }} RunnerTask
+ */
+
+/**
+ * The names from the outermost suite to the task, as Vitest's reports join
+ * them with " > ", without the file.
+ * @param {RunnerSuite} task @param {RunnerSuite} file
  * @returns {ReadonlyArray<string>}
  */
-export const quarantined = (
-  packageDirectory,
-  { entries = readEntries(), today = currentDate() } = {},
+const testNames = (task, file) =>
+  task.suite === undefined || task.suite === file
+    ? [task.name]
+    : [...testNames(task.suite, file), task.name];
+
+/** The lines of each error of an excused failure that its report keeps. */
+const keptErrorLines = 20;
+
+/**
+ * Excuses the failure of a quarantined test: it writes each error (its first
+ * `keptErrorLines` lines) and the warning through `write`, and marks the test
+ * passed, without its errors, so no reporter fails the run on it. It changes
+ * nothing else.
+ * @param {RunnerTask} task
+ * @param {Readonly<{ entries: ReadonlyArray<unknown>; root: string; today: string; write: (line: string) => void }>} context
+ */
+export const excuseQuarantinedFailure = (
+  task,
+  { entries, root: base, today, write },
 ) => {
-  const prefix = `${relative(resolve(here, "../.."), packageDirectory).replaceAll("\\", "/")}/`;
-  return entries
-    .map((entry) => ({
-      expires: entryField(entry, "expires"),
-      file: entryField(entry, "file"),
-    }))
-    .filter(({ expires, file }) => file.startsWith(prefix) && today <= expires)
-    .map(({ file }) => file.slice(prefix.length));
+  if (task.type !== "test" || task.result?.state !== "fail") return;
+  const entry = excusingEntry({
+    entries,
+    file: relative(base, task.file.filepath).replaceAll("\\", "/"),
+    test: testNames(task, task.file).join(" > "),
+    today,
+  });
+  if (entry === undefined) return;
+  const errors = (task.result.errors ?? []).map((error) =>
+    (error.stack ?? error.message ?? "no error").split("\n"),
+  );
+  errors.forEach((lines) => {
+    write(`${lines.slice(0, keptErrorLines).join("\n")}\n`);
+  });
+  write(`${excusedFailureLine(entry, errors[0]?.[0] ?? "no error")}\n`);
+  task.result.state = "pass";
+  task.result.note = "quarantined: failed, reported as a warning";
+  delete task.result.errors;
+};
+
+/**
+ * Vitest's test runner with the quarantine: each package's `vitest.runner.mjs`
+ * passes it Vitest's own `TestRunner` (this module does not import Vitest,
+ * which the repository root does not install). Each worker reads the
+ * quarantine file once.
+ * @template {new (...arguments_: any[]) => { onAfterRunTask(test: any): unknown }} Runner
+ * @param {Runner} baseRunner
+ * @returns {Runner}
+ */
+export const withQuarantine = (baseRunner) => {
+  const context = {
+    entries: readEntries(),
+    root,
+    today: currentDate(),
+    /** @param {string} line */
+    write: (line) => {
+      process.stderr.write(line);
+    },
+  };
+  return class QuarantineRunner extends baseRunner {
+    /** @override @param {RunnerTask} test */
+    onAfterRunTask(test) {
+      const result = super.onAfterRunTask(test);
+      excuseQuarantinedFailure(test, context);
+      return result;
+    }
+  };
 };

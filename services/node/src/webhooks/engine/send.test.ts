@@ -1,13 +1,21 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { HOOK_EVENT_KINDS, WEBHOOK_SECRET_ENV_PREFIX } from "@maiaos/protocol";
 import { Duration, Effect, Semaphore } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import { makeJournalReader } from "../../events/index.js";
 import { readSession } from "../../session/storage/index.js";
@@ -90,11 +98,24 @@ const startReceiver = async () => {
   port = (server.address() as AddressInfo).port;
 };
 
-const openDatabase = () => {
-  const database = new DatabaseSync(join(directory, "node.db"));
+const openMigrated = (path: string) => {
+  const database = new DatabaseSync(path);
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, "2026-11-03T09:00:00.000Z");
   return database;
+};
+
+/**
+ * Migrating a new database runs every migration synchronously: 0.5 s here and
+ * over 20 s on a loaded CI runner, where it blocked the test's own timeout.
+ * The file migrates one database and each test starts from a copy of it.
+ */
+let template: string;
+
+const openDatabase = () => {
+  const path = join(directory, "node.db");
+  if (!existsSync(path)) copyFileSync(template, path);
+  return openMigrated(path);
 };
 
 const addHook = (database: DatabaseSync, events: readonly string[] = KINDS) => {
@@ -213,6 +234,15 @@ const drain = (database: DatabaseSync, input: WebhookEngineInput) =>
       ),
     ).pipe(Effect.timeout(Duration.seconds(10))),
   );
+
+beforeAll(() => {
+  template = join(mkdtempSync(join(tmpdir(), "wh-template-")), "node.db");
+  openMigrated(template).close();
+});
+
+afterAll(() => {
+  rmSync(dirname(template), { force: true, recursive: true });
+});
 
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "wh-"));
