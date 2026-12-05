@@ -301,7 +301,7 @@ export type RunDesktopNodeOptions = {
 /** What a test executor may use from the Node: the approvals a worker raises, the credential a launch gets and, on a started Node, the Session item streams. */
 export type ExecutorTestServices = {
   readonly approvals: WorkerApprovals;
-  readonly sessionCredential: SessionCredentials["launchEnvironment"];
+  readonly sessionCredential: SessionCredentials["launchCredential"];
   readonly streams?: Pick<SessionStreamHub, "openIngest">;
 };
 
@@ -959,6 +959,10 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
     // A launch scope revokes its own credential before admission frees its slot.
     const sessionCredentials = yield* makeSessionCredentials(database, {
       activeSessions: sessionAdmission.activeSessions,
+      files: yield* FileSystem.FileSystem.pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
+      nodePrivateRoot: input.paths.stateDirectory,
     });
     yield* Effect.forkScoped(
       held.portLeases.runReconciliation(sessionAdmission.activeSessions),
@@ -1256,7 +1260,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
     recordLimit: base.storage.database.recordConnectionLimit,
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
-    sessionCredential: base.sessionCredentials.launchEnvironment,
+    sessionCredential: base.sessionCredentials.launchCredential,
     workerCli: ownWorkerCli(process.execPath),
   };
 };
@@ -1414,7 +1418,7 @@ const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
     ? acquireVendorExecutors(input, base)
     : input.options[testExecutorRuntimes](base.sessionAdmission, {
         approvals: base.storage.database.approvals,
-        sessionCredential: base.sessionCredentials.launchEnvironment,
+        sessionCredential: base.sessionCredentials.launchCredential,
         streams: base.sessionStreams,
       })
   ).pipe(Effect.flatMap(makeExecutorRegistry));

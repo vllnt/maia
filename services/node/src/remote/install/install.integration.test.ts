@@ -508,10 +508,7 @@ describe("remote install steps on a local host", () => {
           entries: [join(first.release.directory, "maia.mjs")],
           node: runtime,
         },
-        credential: {
-          ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-          ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-        },
+        credential: { credentialFile: "/c", origin: "http://127.0.0.1:1" },
         temporaryDirectory: join(worktree, "tmp"),
         worktree,
       }),
@@ -521,6 +518,10 @@ describe("remote install steps on a local host", () => {
       await realpath(join(first.release.directory, "maia.mjs")),
       "mcp",
       "--worker",
+      "--credential-file",
+      "/c",
+      "--origin",
+      "http://127.0.0.1:1",
     ]);
     // The exact launch, asking the CLI its version instead of serving MCP.
     const version = await execute(

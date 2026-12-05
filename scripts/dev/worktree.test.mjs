@@ -278,7 +278,10 @@ void test("adopt links the shared cache and keeps a private cache's entries", ()
     writeFileSync(join(shared, "both-entry"), "shared\n");
     const { cache, path } = addPlainWorktree(directory, root);
     const adopted = adoptWorktree({ environment, install: () => [], path });
-    assert.deepEqual(adopted, { cache: shared, path });
+    const { isolation } = adopted;
+    assert.deepEqual(adopted, { cache: shared, isolation, path });
+    assert.equal(isolation?.adopted, true);
+    assert.match(isolation.profile, /^dev-plain-[0-9a-f]{6}$/u);
     assert.equal(readlinkSync(cache), shared);
     assert.equal(
       readFileSync(join(shared, "private-entry"), "utf8"),
@@ -291,7 +294,28 @@ void test("adopt links the shared cache and keeps a private cache's entries", ()
     );
     adoptWorktree({ environment, install: () => [], path });
     assert.equal(readlinkSync(cache), shared, "a second adopt changes nothing");
-    assert.equal(readIsolation(path), undefined);
+    assert.deepEqual(readIsolation(path), isolation);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("never removes, and never counts by name, a worktree it adopted", () => {
+  const sandbox = createSandbox();
+  try {
+    const { environment, root, sandbox: directory } = sandbox;
+    const { path } = addPlainWorktree(directory, root);
+    adoptWorktree({ environment, install: () => [], path });
+    assert.throws(
+      () => removeWorktree({ force: true, name: "plain", root }),
+      /No dev worktree named "plain"/u,
+    );
+    assert.equal(existsSync(path), true);
+    assert.doesNotThrow(() => sandbox.create("plain"));
+    assert.deepEqual(
+      listWorktrees(root).map(({ isolation }) => isolation?.adopted),
+      [undefined, true, undefined],
+    );
   } finally {
     sandbox.cleanup();
   }

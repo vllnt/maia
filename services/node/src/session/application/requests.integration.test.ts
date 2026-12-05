@@ -232,7 +232,7 @@ describe("host-authority admission", () => {
     },
   );
 
-  it("denies a Session or a non-operator actor, enabled or not", async () => {
+  it("refuses a Session's host-authority child as wider than its sandbox (D-479) and denies a non-operator actor", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
       const connection = await createConnection(database, systemDefaultRoot);
@@ -252,9 +252,30 @@ describe("host-authority admission", () => {
         ),
       );
       expect(denied.map((error) => error.code)).toEqual([
-        "role_denied",
+        "session_spawn_wider",
         "role_denied",
       ]);
+      expect(await sessionCount(database)).toBe(0);
+    });
+  });
+
+  it("refuses a Session's child that names a permission mode without host authority (D-479)", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database, systemDefaultRoot);
+      const { hostAuthority: _host, ...sandboxed } = hostCreate(
+        workspaceId,
+        connection.connectionId,
+        "bypassPermissions",
+      ).parameters;
+      const refused = await run(
+        createSessionRequest(
+          services(database, "enabled"),
+          { method: "session.create", parameters: sandboxed },
+          { actorId: "actor_session", parentSessionId: "session_parent" },
+        ).pipe(Effect.flip),
+      );
+      expect(refused.code).toBe("session_spawn_wider");
       expect(await sessionCount(database)).toBe(0);
     });
   });
@@ -283,7 +304,7 @@ describe("host-authority admission", () => {
         ),
       );
       expect(denied.map((error) => error.code)).toEqual([
-        "role_denied",
+        "session_spawn_wider",
         "role_denied",
       ]);
       expect(await sessionCount(database)).toBe(0);

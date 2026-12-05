@@ -40,6 +40,7 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
+import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
   type ConversationAttachment,
@@ -61,6 +62,7 @@ import {
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
   type WorkerCli,
+  type WorkerMcpCredential,
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
@@ -160,16 +162,13 @@ export type ClaudeExecutorDependencies = {
   /** Where a launch finds a gateway Connection's key; a gateway Session fails closed without it. */
   readonly secrets?: SecretStoreService;
   /**
-   * The Session-bound credential a launch mints, as launch variables; a
-   * failure fails the launch, so no worker starts without its own.
+   * The Session-bound credential a launch mints, as the file its worker MCP
+   * server reads and the Node's origin; a failure fails the launch, so no
+   * Session starts without its own.
    */
   readonly sessionCredential?: (
     sessionId: string,
-  ) => Effect.Effect<
-    Readonly<Record<string, string>>,
-    NodeRuntimeError,
-    Scope.Scope
-  >;
+  ) => Effect.Effect<WorkerMcpCredential, NodeRuntimeError, Scope.Scope>;
   /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
   readonly workerCli?: WorkerCli;
 };
@@ -534,9 +533,6 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
     const leasedPorts = yield* input.dependencies.leasedPorts?.(
       input.activation.sessionId,
     ) ?? Effect.succeed([]);
-    const sessionCredential = yield* input.dependencies.sessionCredential?.(
-      input.activation.sessionId,
-    ) ?? Effect.succeed({});
     return claudeSessionEnvironment({
       activation: input.activation,
       base: input.dependencies.environment,
@@ -544,7 +540,6 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
       connection,
       ...(gateway === undefined ? {} : { gateway }),
       leasedPorts,
-      sessionCredential,
     });
   },
 );
@@ -685,8 +680,16 @@ const turnsFor = (input: OpenInput) =>
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
   workerMcp === undefined ? {} : { workerMcp };
 
-/** Maia's worker MCP server, launched with the Session's own credential. */
-const workerMcpOf = (input: OpenInput, credential: Record<string, string>) =>
+/** The launch's credential file and origin; none when the Node composes no credentials. */
+const launchCredential = (input: OpenInput) =>
+  input.dependencies.sessionCredential?.(input.activation.sessionId) ??
+  Effect.undefined;
+
+/** Maia's worker MCP server, reading the Session's own credential file (G1). */
+const workerMcpOf = (
+  input: OpenInput,
+  credential: undefined | WorkerMcpCredential,
+) =>
   prepareWorkerMcp({
     credential,
     ...(input.dependencies.workerCli === undefined
@@ -696,40 +699,36 @@ const workerMcpOf = (input: OpenInput, credential: Record<string, string>) =>
     worktree: input.activation.workingDirectory,
   });
 
-/** A host Session's own credential and Maia's worker MCP server, when the Node issues credentials. */
-const hostWorkerTools = Effect.fn("ClaudeSession.hostWorkerTools")(function* (
+/** Maia's worker MCP server for a host Session, when the Node issues credentials. */
+const hostWorkerMcp = Effect.fn("ClaudeSession.hostWorkerMcp")(function* (
   input: OpenInput,
 ) {
-  const issue = input.dependencies.sessionCredential;
-  if (issue === undefined) return { credential: {} };
-  const credential = yield* issue(input.activation.sessionId);
+  if (input.dependencies.sessionCredential === undefined) return;
+  const credential = yield* launchCredential(input);
   yield* sessionTemporaryFolder(
     claudeSessionTemporaryDirectory(input.activation),
   );
-  return { credential, workerMcp: yield* workerMcpOf(input, credential) };
+  return yield* workerMcpOf(input, credential);
 });
 
 /**
- * A host-authority launch: the Session's own credential and Maia's worker
- * MCP server beside the user's own settings, but no gateway key or worker
- * plugin. The request path already passed the shared headroom gate before
- * this launch.
+ * A host-authority launch: Maia's worker MCP server, reading the Session's
+ * own credential file, beside the user's own settings, but no gateway key or
+ * worker plugin. Its environment is the host one, which never carries the
+ * credential (G1). The request path already passed the shared headroom gate
+ * before this launch.
  */
 const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
   input: OpenInput,
 ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
   const { connection } = yield* requireClaudeConnection(input);
   const approvals = yield* personApprovals(input);
-  const { credential, workerMcp } = yield* hostWorkerTools(input);
+  const workerMcp = yield* hostWorkerMcp(input);
   return {
     ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     connection,
-    environment: {
-      ...hostAuthorityEnvironment(input.dependencies.environment),
-      ...credential,
-    },
-    hostCredential: credential,
+    environment: hostAuthorityEnvironment(input.dependencies.environment),
     ...withMcp(workerMcp),
     executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
@@ -743,8 +742,6 @@ type PreparedQuery = QueryLaunch & {
   readonly connection: Connection;
   /** A `cli-config` account's base URL and key helper, held for this launch. */
   readonly endpoint?: ClaudeWorkerEndpoint;
-  /** A host Session's own credential, which the host allow-list never passes by itself. */
-  readonly hostCredential?: Readonly<Record<string, string>>;
 };
 
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
@@ -787,11 +784,16 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.gateway,
       ),
       ...(yield* executableLaunch(input, account.gateway)),
-      readDenials: deniedLocations(input.dependencies.readDenials ?? []),
+      // Each Session's credential file too: the guard refuses a Read of
+      // another Session's file outright and asks no person (G1).
+      readDenials: deniedLocations([
+        ...(input.dependencies.readDenials ?? []),
+        sessionCredentialRoot(input.activation.nodePrivateRoot),
+      ]),
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),
     };
-    const workerMcp = yield* workerMcpOf(input, launch.environment);
+    const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
     return { ...launch, ...account, ...withMcp(workerMcp) };
   },
 );
@@ -1052,12 +1054,7 @@ const launchEnvironment = (
         spawn.env,
         started.options.env as Record<string, string>,
       )
-    : {
-        ...hostAuthorityEnvironment(
-          started.options.env as Record<string, string>,
-        ),
-        ...started.hostCredential,
-      };
+    : hostAuthorityEnvironment(started.options.env as Record<string, string>);
 
 /** Launches the exact approved `claude` through the process manager. */
 const launchClaude = Effect.fn("ClaudeSession.launch")(function* (

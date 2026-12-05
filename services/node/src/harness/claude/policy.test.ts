@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  sessionCredentialFile,
+  sessionCredentialRoot,
+} from "../../session-credential/index.js";
+
 import { editPathChain, guardToolUse } from "./policy.js";
 
 const worktree = "/work/repo";
@@ -335,6 +340,20 @@ describe("Claude worker guard with the Node's read denials", () => {
     ].forEach((decision) => {
       expect(decision).toEqual(NODE_PRIVATE);
     });
+  });
+
+  it("refuses another Session's credential file under the denied root and asks no person", () => {
+    const state = "/home/u/.local/state/maia/state/abc";
+    expect(
+      guardToolUse({
+        access: "read",
+        readDenials: [sessionCredentialRoot(state)],
+        realpath: (path) => path,
+        tool: "Read",
+        toolInput: read(sessionCredentialFile(state, "session-other")),
+        worktree,
+      }),
+    ).toEqual(NODE_PRIVATE);
   });
 
   it("still lets a person decide other paths outside the worktree", () => {
