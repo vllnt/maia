@@ -20,54 +20,38 @@ const SUBMIT =
 export const secretCommandOf = (name: string): string =>
   `maia secret set ${name} --origin <https origin>`;
 
-/** Where this page may not take the value: the Desktop app, or the exact command. */
-const ElsewhereHint = ({ name }: { readonly name: string }) => (
+/** The exact command, after `lead`: where this page may not take the value, or the Node refused it. */
+const CommandHint = ({
+  lead,
+  name,
+}: {
+  readonly lead: string;
+  readonly name: string;
+}) => (
   <p className={META}>
-    Answer this in the Maia app or with{" "}
+    {lead}{" "}
     <code className="break-all font-mono text-[oklch(var(--shell-text-primary))]">
       {secretCommandOf(name)}
-    </code>{" "}
-    on the Node&apos;s machine.
+    </code>
   </p>
 );
-
-/** A field of the form at submit, by its `name`; none when the form has no such text field. */
-const inputOf = (form: HTMLFormElement, name: string) => {
-  const field = form.elements.namedItem(name);
-  return field instanceof HTMLInputElement ? field : undefined;
-};
-
-/** A field's text at submit, trimmed; none when empty. */
-const textOf = (form: HTMLFormElement, name: string): string | undefined => {
-  const value = inputOf(form, name)?.value.trim() ?? "";
-  return value === "" ? undefined : value;
-};
-
-/**
- * The masked field. It has no `name`, so a submit the page did not handle
- * would carry no value anywhere.
- */
-const valueFieldOf = (form: HTMLFormElement) => {
-  const field = form.querySelector('input[type="password"]');
-  return field instanceof HTMLInputElement ? field : undefined;
-};
 
 /**
  * Reads the request and the value from the form, and empties the value
  * field at once: the value leaves the page's hands as an argument alone.
- * None while a required field is empty.
+ * The masked field has no `name`, so a submit the page did not handle
+ * would carry no value. None while a required field is empty.
  */
 const takeFrom = (form: HTMLFormElement, name: string) => {
-  const field = valueFieldOf(form);
-  const origin = textOf(form, "origin");
-  const header = textOf(form, "header");
-  if (field === undefined || origin === undefined || field.value === "") return;
+  const field = form.querySelector('input[type="password"]');
+  const data = new FormData(form);
+  const textOf = (key: string) => String(data.get(key) ?? "").trim();
+  const [origin, header] = [textOf("origin"), textOf("header")];
+  if (!(field instanceof HTMLInputElement) || field.value === "" || !origin)
+    return;
   const value = field.value;
   field.value = "";
-  return {
-    ask: { ...(header === undefined ? {} : { header }), name, origin },
-    value,
-  };
+  return { ask: { ...(header ? { header } : {}), name, origin }, value };
 };
 
 /** One labelled field; the browser never fills or checks the spelling of any of them. */
@@ -172,11 +156,10 @@ const EntryForm = ({
           <p className={cn(META, TONE_TEXT.broken)} role="alert">
             {state.text}
           </p>
-          <p className={META}>
-            Or set it at a terminal, with <code>--workspace</code> and{" "}
-            <code>--project</code> to name the Sessions that may use it:{" "}
-            <code className="break-all font-mono">{secretCommandOf(name)}</code>
-          </p>
+          <CommandHint
+            lead="Or set it at a terminal; --workspace and --project name the Sessions that may use it:"
+            name={name}
+          />
         </>
       ) : null}
       <button
@@ -198,7 +181,7 @@ const EntryForm = ({
 export const SecretAnswer = ({ name }: { readonly name: string }) => {
   const entry = useSecretEntry();
   return entry === undefined ? (
-    <ElsewhereHint name={name} />
+    <CommandHint lead="Answer this in the Maia app or with" name={name} />
   ) : (
     <EntryForm entry={entry} name={name} />
   );

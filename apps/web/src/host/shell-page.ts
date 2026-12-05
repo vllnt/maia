@@ -161,6 +161,12 @@ const readOnOf =
       Effect.provideService(read, Connection, nodes.pageOf(entry).connection),
     );
 
+/** What the shell offers on its own machine's Node page alone. */
+const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
+  ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
+  ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
+});
+
 /**
  * One page per Node over the shell's bridge: the local Node's page holds
  * `local`, every other Node's page its own connection and runtime. Every
@@ -186,12 +192,7 @@ const shellPagesOf = (
       return {
         ...page,
         nodes: choice,
-        ...(own && shell.capabilities.folderPicker
-          ? { pickFolder: folderChooserOf(bridge) }
-          : {}),
-        ...(own && shell.capabilities.secretEntry
-          ? { secretEntry: true as const }
-          : {}),
+        ...(own ? ownPartsOf(bridge, shell) : {}),
         shell,
       };
     },
