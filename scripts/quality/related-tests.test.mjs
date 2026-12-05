@@ -20,6 +20,7 @@ import {
   relatedTests,
   staleDependencies,
   testsOf,
+  vitestLeftUnnamed,
   vitestPackages,
 } from "./related-tests.mjs";
 
@@ -290,6 +291,18 @@ void test("a run that failed for a cause its report does not name blocks, though
   );
   assert.deepEqual(verdict.blocking, []);
   assert.equal(verdict.unnamed, true);
+});
+
+void test("Vitest output names a failed hook or an unhandled error its report leaves out", () => {
+  assert.equal(
+    vitestLeftUnnamed("\u001B[31m⎯⎯⎯ Failed Suites 2 ⎯⎯⎯\u001B[39m"),
+    true,
+  );
+  assert.equal(vitestLeftUnnamed("Vitest caught 1 unhandled error"), true);
+  assert.equal(
+    vitestLeftUnnamed("⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n Test Files  1 failed (1)"),
+    false,
+  );
 });
 
 const suiteWithAFailure = [

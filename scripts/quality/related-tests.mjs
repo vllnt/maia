@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
 import process from "node:process";
+import { stripVTControlCharacters } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
@@ -42,6 +43,9 @@ import {
  */
 export const maximumToolingFiles = 40;
 export const maximumVitestFiles = 30;
+
+/** A runner that takes longer, a hung test, stops and blocks: 10 minutes. */
+const runTimeout = 10 * 60 * 1000;
 
 const codePattern = /\.(?:[cm]?[jt]sx?)$/u;
 const testPattern = /\.test\.(?:[cm]?[jt]sx?)$/u;
@@ -375,8 +379,8 @@ export const judgeRuns = (results, known, host) => {
  * @typedef {Readonly<{ arguments: (files: ReadonlyArray<string>, report: string) => ReadonlyArray<string>; cap: number; cwd: string; failures: (report: string) => ReadonlyArray<string>; label: string; rest: string; tests: ReadonlyArray<string>; unhandled: (output: string) => boolean }>} Suite
  */
 
-/** @param {Suite} suite @param {NodeJS.ProcessEnv} environment @param {string} report @returns {RunResult} */
-const runSuite = (suite, environment, report) => {
+/** Prints the count of files a suite runs, and the command for the rest. @param {Suite} suite */
+const announce = (suite) => {
   const { length } = suite.tests;
   const skipped = suite.tests.slice(suite.cap);
   console.info(
@@ -387,6 +391,11 @@ const runSuite = (suite, environment, report) => {
       `Not run here (CI runs them), ${String(skipped.length)} file(s):\n  ${suite.rest} ${skipped.join(" ")}`,
     );
   }
+};
+
+/** @param {Suite} suite @param {NodeJS.ProcessEnv} environment @param {string} report @returns {RunResult} */
+const runSuite = (suite, environment, report) => {
+  announce(suite);
   const files = suite.tests.slice(0, suite.cap);
   const run = spawnSync(process.execPath, suite.arguments(files, report), {
     cwd: suite.cwd,
@@ -394,7 +403,10 @@ const runSuite = (suite, environment, report) => {
     env: environment,
     maxBuffer: 256 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
+    timeout: runTimeout,
   });
+  if (run.error !== undefined)
+    console.error(`${suite.label}: ${run.error.message}`);
   const output = `${run.stdout}${run.stderr}`;
   process.stdout.write(output);
   const failed = existsSync(report) ? suite.failures(report) : [];
@@ -442,6 +454,18 @@ const toolingSuite = (root, tests) => ({
   unhandled: () => false,
 });
 
+/**
+ * Whether Vitest's output names a failure its JSON report leaves out: an
+ * error outside any test ("Vitest caught 1 unhandled error"), or a failed
+ * `beforeAll` or `afterAll` hook ("Failed Suites 1"; a suite whose test
+ * failed is not counted there).
+ * @param {string} output
+ */
+export const vitestLeftUnnamed = (output) =>
+  /Vitest caught \d+ unhandled error|Failed Suites \d+/u.test(
+    stripVTControlCharacters(output),
+  );
+
 /** @typedef {{ testResults: ReadonlyArray<{ assertionResults: ReadonlyArray<{ ancestorTitles: ReadonlyArray<string>; status: string; title: string }>; name: string; status: string }> }} VitestReport */
 
 /** One Vitest package's suite; a failure is `<file> > <name>`. @param {string} root @param {string} directory @param {ReadonlyArray<RelatedTest>} tests @returns {Suite} */
@@ -474,8 +498,7 @@ const vitestSuite = (root, directory, tests) => ({
   label: directory,
   rest: `pnpm --dir ${directory} exec vitest run`,
   tests: tests.map(({ path }) => path.slice(directory.length + 1)),
-  // Vitest leaves an error outside any test out of its JSON report.
-  unhandled: (output) => /Vitest caught \d+ unhandled error/u.test(output),
+  unhandled: vitestLeftUnnamed,
 });
 
 /**
@@ -522,7 +545,7 @@ const report = (verdict) => {
   });
   if (verdict.unnamed)
     console.error(
-      "A test run failed for a cause that no failed test names (an error outside any test, or a crash); its output is above.",
+      "A test run failed for a cause that no failed test names (an error outside any test or in a hook, a crash, or the time limit); its output is above.",
     );
   return verdict.blocking.length > 0 || verdict.unnamed ? 1 : 0;
 };
