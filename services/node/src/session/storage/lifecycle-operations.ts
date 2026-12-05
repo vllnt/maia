@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
+  SessionPinResult,
   SessionRenameResult,
   SessionResumeParameters,
   SessionResumeResult,
@@ -24,11 +25,19 @@ import {
   stopSession,
   stopSessionByNode,
 } from "./lifecycle-command.js";
-import { renameSession, type SessionRenameInput } from "./rename.js";
+import {
+  pinSession,
+  renameSession,
+  type SessionPinInput,
+  type SessionRenameInput,
+} from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
+  readonly pinSession: (
+    input: SessionPinInput,
+  ) => Effect.Effect<SessionPinResult, NodeRuntimeError>;
   readonly renameSession: (
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
@@ -77,13 +86,17 @@ const persistedStop =
       (at) => stop(database, input, at),
     );
 
-/** Session stop, resume and rename, serialized with every other storage write. */
+/** Session stop, resume, rename and pin, serialized with every other storage write. */
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
   maximumActiveSessions: number = sessionRuntimePolicy.maximumActiveSessions,
 ): SessionLifecycleDatabaseOperations => ({
   launches: makeSessionLaunchGate(),
+  pinSession: (input) =>
+    withWrite(semaphore, "The Maia session pin could not be persisted.", (at) =>
+      pinSession(database, input, at),
+    ),
   renameSession: (input) =>
     withWrite(
       semaphore,

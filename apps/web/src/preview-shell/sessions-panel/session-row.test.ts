@@ -6,6 +6,7 @@ import {
   lineOf,
   nextRowIndex,
   questionOf,
+  rowActionOf,
   statusTextOf,
   tabStopOf,
 } from "./session-row";
@@ -178,5 +179,36 @@ describe("isPlainClick", () => {
     expect(isPlainClick({ ...click, shiftKey: true })).toBe(false);
     expect(isPlainClick({ ...click, altKey: true })).toBe(false);
     expect(isPlainClick({ ...click, button: 1 })).toBe(false);
+  });
+});
+
+const pressRow = (
+  key: string,
+  held: Partial<
+    Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>
+  > = {},
+) =>
+  rowActionOf({
+    altKey: false,
+    ctrlKey: false,
+    key,
+    metaKey: false,
+    shiftKey: false,
+    ...held,
+  });
+
+describe("rowActionOf", () => {
+  it("maps R and F2 to rename, P pin, E archive, D done and H snooze", () => {
+    expect(["r", "F2", "P", "e", "d", "h"].map((key) => pressRow(key))).toEqual(
+      ["rename", "rename", "pin", "archive", "done", "snooze"],
+    );
+  });
+
+  it("leaves every other key and any modifier to the page", () => {
+    expect(pressRow("x")).toBeUndefined();
+    expect(pressRow("e", { metaKey: true })).toBeUndefined();
+    expect(pressRow("r", { ctrlKey: true })).toBeUndefined();
+    expect(pressRow("p", { altKey: true })).toBeUndefined();
+    expect(pressRow("E", { shiftKey: true })).toBeUndefined();
   });
 });

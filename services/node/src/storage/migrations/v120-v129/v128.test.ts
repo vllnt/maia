@@ -7,81 +7,53 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 128;
 const now = "2026-12-04T10:00:00.000Z";
-const nil = JSON.parse("null") as null;
 
+/** A store at `version`, foreign keys off so a Session row needs no Workspace. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
+  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertLink = (
-  database: DatabaseSync,
-  row: {
-    readonly id: string;
-    readonly unlinkedAt?: string;
-    readonly watching?: boolean;
-  },
-) =>
+const columns = (database: DatabaseSync): readonly string[] =>
+  database
+    .prepare("SELECT name FROM pragma_table_info('sessions')")
+    .all()
+    .map((row) => String(row.name));
+
+const insertSession = (database: DatabaseSync) =>
   database
     .prepare(
-      `INSERT INTO pr_links(link_id, session_id, repository, number,
-        allowed_authors_json, watching, revision, created_at, updated_at${row.unlinkedAt === undefined ? "" : ", unlinked_at"})
-       VALUES (?, 'session_01', 'example-org/example-repo', 12, '[]', ?, 1, ?, ?${row.unlinkedAt === undefined ? "" : ", ?"})`,
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
+        runtime, profile, state, revision, created_at, updated_at)
+      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
     )
-    .run(
-      row.id,
-      row.watching === true ? 1 : 0,
-      now,
-      now,
-      ...(row.unlinkedAt === undefined ? [] : [row.unlinkedAt]),
-    );
+    .run(now, now);
 
-describe(`migration ${String(VERSION)} (pull request unlink)`, () => {
-  it("keeps every earlier link, live", () => {
+describe(`migration ${String(VERSION)} Session pins`, () => {
+  it("had no pin column before it", () => {
     const database = openAt(VERSION - 1);
-    insertLink(database, { id: "prlink_01", watching: true });
+    expect(columns(database)).not.toContain("pinned_at");
+    database.close();
+  });
+
+  it("leaves every earlier Session unpinned and keeps a pin time once set", () => {
+    const database = openAt(VERSION - 1);
+    insertSession(database);
     applyMigrations(database, VERSION, now);
-    expect(
-      database
-        .prepare(
-          "SELECT link_id AS id, watching, unlinked_at AS unlinkedAt FROM pr_links",
-        )
-        .all(),
-    ).toEqual([{ id: "prlink_01", unlinkedAt: nil, watching: 1 }]);
+    const read = () =>
+      database.prepare("SELECT pinned_at AS pinnedAt FROM sessions").get()
+        ?.pinnedAt;
+    expect(read()).toBeNull();
+    database
+      .prepare("UPDATE sessions SET pinned_at = ? WHERE session_id = ?")
+      .run(now, "session_x");
+    expect(read()).toBe(now);
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
     );
-  });
-
-  it("refuses a second live link to one pull request, and takes one beside an unlinked one", () => {
-    const database = openAt(VERSION);
-    insertLink(database, { id: "prlink_01", unlinkedAt: now });
-    insertLink(database, { id: "prlink_02" });
-    expect(() => {
-      insertLink(database, { id: "prlink_03" });
-    }).toThrow(/UNIQUE/u);
-  });
-
-  it("refuses an unlinked link that is still watched", () => {
-    const database = openAt(VERSION);
-    expect(() => {
-      insertLink(database, {
-        id: "prlink_01",
-        unlinkedAt: now,
-        watching: true,
-      });
-    }).toThrow(/CHECK/u);
-  });
-
-  it("refuses to migrate back one version and leaves the store as it was", () => {
-    const database = openAt(VERSION);
-    expect(() => {
-      applyMigrations(database, VERSION - 1, now);
-    }).toThrow();
-    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
-      VERSION,
-    );
+    database.close();
   });
 });
