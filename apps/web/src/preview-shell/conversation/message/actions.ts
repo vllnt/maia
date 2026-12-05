@@ -35,8 +35,11 @@ export type ActionReach = {
 
 /** Why Fork, Retry or Edit is off, in the person's words. */
 export const MISSING = {
+  cut: "The page holds part of this message alone, so it can't edit it. Retry on its reply sends it whole.",
   offline:
     "Forking, retrying and editing need this page's connection to the Node.",
+  steer:
+    "This message went into a running turn. Edit the message that started the turn.",
   unnamed:
     "The Node can't name this message's turn, so no new Session can start from it.",
 } as const;
@@ -90,21 +93,48 @@ const started = (
     : { ...action, point };
 };
 
+/**
+ * Why Edit cannot replace its turn's prompt with this person's message: the Node
+ * cut its text short, or an earlier message started its turn, so it went
+ * into the running turn as a steer (Codex names a steer's turn).
+ */
+const editBlock = (
+  messages: readonly ConversationMessage[],
+  index: number,
+): string | undefined => {
+  const message = messages[index];
+  if (message?.kind !== "person") return undefined;
+  if (message.truncated === true) return MISSING.cut;
+  const { turnId } = message;
+  const steered =
+    turnId !== undefined &&
+    messages
+      .slice(0, index)
+      .some((above) => above.kind === "person" && above.turnId === turnId);
+  return steered ? MISSING.steer : undefined;
+};
+
 /** Fork at the message's turn, then Retry of a reply's turn or Edit of a person's prompt. */
 const turnActions = (
-  message: TextMessage,
-  turnId: string | undefined,
+  messages: readonly ConversationMessage[],
+  index: number,
   reach: ActionReach,
 ): readonly MessageAction[] => {
+  const turnId = turnOf(messages, index);
   const at = turnId === undefined ? undefined : { turnId };
   const fork = started({ id: "fork", label: "Fork from here" }, reach, at);
-  if (message.kind === "person")
-    return [
-      fork,
-      started({ id: "edit", label: "Edit and send again" }, reach, at),
-    ];
-  const again = at === undefined ? undefined : { ...at, resend: {} };
-  return [fork, started({ id: "retry", label: "Retry" }, reach, again)];
+  if (messages[index]?.kind !== "person") {
+    const again = at === undefined ? undefined : { ...at, resend: {} };
+    return [fork, started({ id: "retry", label: "Retry" }, reach, again)];
+  }
+  const edit = { id: "edit", label: "Edit and send again" } as const;
+  const blocked = editBlock(messages, index);
+  return [
+    fork,
+    blocked === undefined
+      ? started(edit, reach, at)
+      : { ...edit, missing: blocked },
+  ];
 };
 
 /**
@@ -131,7 +161,7 @@ export const actionsOf = (
       ? []
       : [{ id: "copy-code" as const, label: "Copy code" }]),
     { id: "permalink", label: "Copy link to message" },
-    ...turnActions(message, turnOf(messages, index), reach),
+    ...turnActions(messages, index, reach),
   ];
 };
 

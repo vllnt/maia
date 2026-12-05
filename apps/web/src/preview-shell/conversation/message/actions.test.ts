@@ -96,6 +96,30 @@ describe("actionsOf", () => {
     );
   });
 
+  it("edits a turn's first prompt alone: never a Codex steer in that turn, nor a prompt the Node cut short", () => {
+    const codex: readonly ConversationMessage[] = [
+      { id: "msg-0", kind: "person", text: "Fix it", turnId: "turn_1" },
+      { id: "msg-1", kind: "person", text: "and lint", turnId: "turn_1" },
+      {
+        id: "msg-2",
+        kind: "person",
+        text: "Long",
+        truncated: true,
+        turnId: "turn_2",
+      },
+    ];
+    const editOf = (index: number) =>
+      actionsOf(codex, index, { fork: true }).find(({ id }) => id === "edit");
+    expect([0, 1, 2].map((index) => editOf(index)?.missing)).toEqual([
+      undefined,
+      MISSING.steer,
+      MISSING.cut,
+    ]);
+    expect(ids(1, true, codex)).toContainEqual(["edit", false]);
+    expect(ids(2, true, codex)).toContainEqual(["edit", false]);
+    expect(ids(1, true, codex)).toContainEqual(["fork", true]);
+  });
+
   it("gives nothing to a receipt or a missing index", () => {
     expect(ids(2)).toEqual([]);
     expect(ids(9)).toEqual([]);
