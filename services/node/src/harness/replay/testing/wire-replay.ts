@@ -76,6 +76,7 @@ export type WirePlayer = {
 };
 
 const ADAPTER_LINE = /"wire":"(?:launch|in|in-close|stop)"\}$/u;
+const LAUNCHED = '"wire":"launch"}';
 
 const nullValue: null = JSON.parse("null");
 
@@ -140,7 +141,11 @@ const relaunch = (
 const expectAction = (playing: Playing, text: string, index: number) =>
   Effect.gen(function* () {
     const observed = playing.codec.observed(yield* Queue.take(playing.actions));
-    if (playing.relaunched !== undefined && text.endsWith('"wire":"launch"}'))
+    if (
+      playing.relaunched !== undefined &&
+      text.endsWith(LAUNCHED) &&
+      observed.endsWith(LAUNCHED)
+    )
       return yield* relaunch(playing, playing.relaunched, {
         index,
         observed,

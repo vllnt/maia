@@ -32,7 +32,7 @@ Each vendor executor keeps its launches once, in `fixtures/<id>/launches.jsonl`:
 pnpm --filter @maiaos/node fixtures:launches
 ```
 
-It replays every vendor fixture, takes each launch the adapter makes now in place of the committed one, and writes nothing unless every scenario replays with only its launches changed; any other change needs a new recording. A second run changes nothing.
+It replays every vendor fixture, takes each launch the adapter makes now in place of the committed one, and writes nothing unless every scenario replays with only its launches changed; any other change needs a new recording. A second run changes nothing. It accepts any launch the adapter makes, so the `launches.jsonl` diff is what a reviewer checks; the suite fails a launches file that differs from what the refresh would write.
 
 The approval scenario runs a Session that may write, so a vendor recording needs the CLI's own sandbox on the recording host (`bwrap`, `socat` and unprivileged user namespaces), and `codex-cli` installed as its npm package, the layout its profile grants. The recorder hands the adapter the CLI's real path, as a Node's approval does. That Session also gets Maia's worker server: during a recording `scripts/harness-worker-stand-in.mjs` stands on the Node's `PATH` as `maia`, answers the handshake and lists no tool, so no Maia CLI installed on the host runs. A replay's folders sit under `/tmp` where the system has it, because the sandbox binds its sockets under the runtime folder and a socket path holds 107 bytes.
 

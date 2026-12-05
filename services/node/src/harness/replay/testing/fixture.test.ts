@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, FileSystem } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
 
 import {
@@ -25,7 +25,7 @@ import {
   REPLAYED_EXECUTORS,
   replayScenario,
 } from "./fixture.js";
-import { launchesPath } from "./launches.js";
+import { launchesPath, shareLaunches } from "./launches.js";
 import { type Scenario, SCENARIOS } from "./scenarios.js";
 import { VENDOR_EXECUTORS } from "./vendor.js";
 import { splitTape, traceLine } from "./wire.js";
@@ -200,6 +200,33 @@ describe("replay fixtures", () => {
     );
     expect(scanFixtures(FIXTURES_DIRECTORY)).toEqual([]);
   });
+
+  it.live.each(VENDOR_EXECUTORS)(
+    "of %s name each launch once, as the launch refresh writes them",
+    (executorId) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const scenarios = recordedScenarios(executorId).map(({ name }) => name);
+        const whole = yield* Effect.forEach(scenarios, (scenario) =>
+          Effect.map(committed(executorId, scenario), (text) => ({
+            scenario,
+            text,
+          })),
+        );
+        const kept = yield* Effect.forEach(scenarios, (scenario) =>
+          fileSystem.readFileString(
+            fixturePath(FIXTURES_DIRECTORY, executorId, scenario),
+          ),
+        );
+        const shared = shareLaunches(whole);
+        expect(shared.texts.map(({ text }) => text)).toEqual(kept);
+        expect(shared.launches).toBe(
+          yield* fileSystem.readFileString(
+            launchesPath(FIXTURES_DIRECTORY, executorId),
+          ),
+        );
+      }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
 
   it("hold all nine scenarios of each replayed executor", () => {
     REPLAYED_EXECUTORS.forEach((id) => {

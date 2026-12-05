@@ -105,9 +105,13 @@ export const recordExecutor = (
  * Replays every committed fixture of a vendor executor, taking each launch
  * its adapter makes now in place of the committed one. Fails naming the
  * first scenario whose replay changes anything but a launch: that change
- * needs a new recording.
+ * needs a new recording. Every file must pass the scan for `host`'s names.
  */
-export const relaunchExecutor = (directory: string, executorId: string) =>
+export const relaunchExecutor = (
+  directory: string,
+  executorId: string,
+  host?: RecordingHost,
+) =>
   Effect.forEach(recordedScenarios(executorId), (scenario) =>
     Effect.gen(function* () {
       const committed = yield* readFixture(
@@ -129,6 +133,7 @@ export const relaunchExecutor = (directory: string, executorId: string) =>
       requireEachRedacted(
         directory,
         executorFiles(directory, executorId, texts),
+        host,
       ),
     ),
   );
@@ -187,7 +192,8 @@ export const writeFixtures = (
 export const writeLaunches = (
   directory: string,
   executorIds: readonly string[],
+  host?: RecordingHost,
 ) =>
-  Effect.forEach(executorIds, (id) => relaunchExecutor(directory, id)).pipe(
-    Effect.flatMap((files) => writeFiles(files.flat())),
-  );
+  Effect.forEach(executorIds, (id) =>
+    relaunchExecutor(directory, id, host),
+  ).pipe(Effect.flatMap((files) => writeFiles(files.flat())));

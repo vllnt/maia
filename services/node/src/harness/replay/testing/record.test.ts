@@ -1,3 +1,4 @@
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
@@ -237,7 +238,11 @@ it.live(
         Config.option,
       );
       if (Option.isNone(relaunch)) return;
-      yield* writeLaunches(FIXTURES_DIRECTORY, VENDOR_EXECUTORS);
+      yield* writeLaunches(FIXTURES_DIRECTORY, VENDOR_EXECUTORS, {
+        home: homedir(),
+        hostname: hostname(),
+        user: userInfo().username,
+      });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   { timeout: 600_000 },
 );
