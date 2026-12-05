@@ -87,6 +87,12 @@ maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revis
 maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revision 4
 ```
 
+## See a Session the Node recovers
+
+After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
+
+When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
+
 ## Fold the Sessions groups in the app
 
 A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.
