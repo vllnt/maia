@@ -257,6 +257,11 @@ const once = <TSubscribe, TFrame, TCursor>(
  * overflows, clears the cursor and yields `RESNAPSHOT`; more than three in a
  * row fail the stream. An invalid frame, the Node's error frame or a relay
  * that cannot subscribe fails it too. It ends when its consumer stops.
+ *
+ * `Stream.forever` repeats the subscription in place. A stream that concats
+ * itself again (`Stream.suspend(() => self)`) nests one level per
+ * resubscription and keeps each one (about 1.4 KB), so a page that
+ * reconnects all day would grow without bound.
  */
 export const resumeStream = <TSubscribe, TFrame, TCursor = string>(
   input: Resumable<TSubscribe, TFrame, TCursor>,
@@ -267,19 +272,14 @@ export const resumeStream = <TSubscribe, TFrame, TCursor = string>(
         cursor: Option.fromNullishOr(input.after),
         resnapshots: 0,
       }),
-      (position) => {
-        const resumed: Stream.Stream<
-          TFrame | typeof RESNAPSHOT,
-          MaiaClientError
-        > = once(input, position).pipe(
+      (position) =>
+        once(input, position).pipe(
           Stream.catchIf(endedBy(RELAY_CLOSED), () => pause(RECONNECT_AFTER)),
           Stream.catchIf(endedBy(OVERFLOWED), () =>
             Stream.fromEffect(resnapshot(position)),
           ),
           Stream.concat(pause(RESUBSCRIBE_AFTER)),
-          Stream.concat(Stream.suspend(() => resumed)),
-        );
-        return resumed;
-      },
+          Stream.forever,
+        ),
     ),
   );
