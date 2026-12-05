@@ -1,12 +1,18 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import type { InvocationContextShowResult } from "@maiaos/protocol";
-import { Effect, Exit, Redacted, Semaphore } from "effect";
+import { Effect, Exit, Layer, Redacted, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { makeGatewayFileSecretStore } from "../connection/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -329,6 +335,29 @@ describe("setting a secret", () => {
         expect(refused.message).not.toContain(FAKE_VALUE);
         expect(yield* holds(fixture.store)).toBe(false);
         expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "refuses to preview on a Node whose store cannot hold a secret set by name, before any value is typed",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeGatewayFileSecretStore(
+          join(mkdtempSync(join(tmpdir(), "maia-file-store-")), "accounts"),
+        ).pipe(
+          Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
+        );
+        const fixture = yield* setup({ store });
+
+        const refused = yield* failure(
+          fixture.run({
+            method: "secret.set.preview",
+            parameters: { name: NAME },
+          }),
+        );
+
+        expect(refused.code).toBe("configuration_invalid");
+        expect(refused.message).toContain("node.secret_store");
       }),
   );
 

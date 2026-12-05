@@ -39,7 +39,8 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SecretRecords } from "../secret/index.js";
+import { requireNamedCustody, type SecretRecords } from "../secret/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -137,6 +138,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
+  /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
+  readonly secretStore?: SecretStoreService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -484,9 +487,13 @@ const requestOwnSecret = (
   principal: SessionPrincipal,
   parameters: SecretRequestParameters,
 ) =>
-  services.secretRecords.request(
-    { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-    parameters,
+  requireNamedCustody(services.secretStore).pipe(
+    Effect.andThen(
+      services.secretRecords.request(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        parameters,
+      ),
+    ),
   );
 
 /**

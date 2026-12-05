@@ -29,6 +29,7 @@ import type { RoutinePrincipal } from "../../routine/runner/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
+import type { SecretStoreService } from "../../secret-store/index.js";
 import { sessionListReads } from "../../session/application/index.js";
 import type { SessionWorktreeService } from "../../session/worktree/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
@@ -298,11 +299,12 @@ const makeFakeServices = (input: {
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
   readonly root: string;
+  readonly secrets?: SecretStoreService | undefined;
   readonly workspaceId: string;
 }) => {
   const { executors, ...recorded } = makeFakeExecutors(input.executableVersion);
   const worktrees = makeFakeWorktrees(input.workspaceId);
-  const secrets = makeMemorySecretStore();
+  const secrets = input.secrets ?? makeMemorySecretStore();
   const services = controlServices(input.database, input.root, {
     executors,
     headroom: input.headroom,
@@ -420,6 +422,9 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   secretRecords: input.database.secretRecords,
+  ...(input.services.secrets === undefined
+    ? {}
+    : { secretStore: input.services.secrets }),
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,
   showSession: input.database.showSession,
@@ -594,17 +599,24 @@ const acquirePrincipalContext = Effect.gen(function* () {
  * `executableVersion`. `restart` opens a second Node database over a copy of
  * this one's file, as the Node reads it after a restart.
  */
+/** The harness version a fake launch reports, and the Node's secret store (a memory store that holds every scope when absent). */
+type FixtureOptions = {
+  readonly executableVersion?: string;
+  readonly secrets?: SecretStoreService;
+};
+
 export const sessionPrincipalFixtureWithHeadroom = (
   headroom: Effect.Effect<void, NodeRuntimeError>,
-  { executableVersion = TEST_HARNESS_VERSION } = {},
+  options: FixtureOptions = {},
 ) =>
   Effect.gen(function* () {
     const context = yield* acquirePrincipalContext;
     const { database, projectId, raw, root } = context;
     const { executors, secrets, services, worktrees } = makeFakeServices({
       ...context,
-      executableVersion,
+      executableVersion: options.executableVersion ?? TEST_HARNESS_VERSION,
       headroom,
+      secrets: options.secrets,
     });
     const { active, credentials } = yield* makeTestCredentials(database);
     yield* credentials.publishOrigin("http://127.0.0.1:41999");
