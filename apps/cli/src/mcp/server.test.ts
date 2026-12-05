@@ -176,7 +176,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 66);
+    assert.equal(names.length, 67);
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
@@ -486,6 +486,7 @@ const PROJECT = [
   "project_guard_show",
   "project_knowledge_search",
   "session_list",
+  "session_search",
 ];
 const SPAWN = ["session_create"];
 const CHILDREN = [
@@ -514,7 +515,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
  * they hold 33 and 52 KiB. `session_tools_show` names every group it
  * loads: with `browser` an orchestrator with no Project starts with
- * 4,365 B, so it holds 4.5 KiB.
+ * 4,365 B, so it holds 4.5 KiB. SEARCH-ALL-NODES adds `session_search` to
+ * the `project` group a Project's main Session starts with: its 6,926 B
+ * become 7,467 B, so that budget rises by the measured 541 B, to 7,709 B
+ * (no on-demand group fits a Project read). A shorter description keeps
+ * the orchestrator that lists once within its 52 KiB, at 53,247 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -536,7 +541,7 @@ const STARTING_TOOLS: readonly (readonly [
     [...CORE, ...SPAWN],
     4608,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7168],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
@@ -892,7 +897,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 66);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 67);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

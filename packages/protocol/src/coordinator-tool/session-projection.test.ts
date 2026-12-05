@@ -26,7 +26,7 @@ const manager: SessionToolFacts = {
 };
 
 const CORE = ["context_show", "session_tools_show"];
-const PROJECT = ["project_knowledge_search", "session_list"];
+const PROJECT = ["project_knowledge_search", "session_list", "session_search"];
 const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",

@@ -23,14 +23,14 @@ Tools below load by group.
 - \`session_tools_show\`: names the groups; \`load: [group]\` adds one.
 - \`context_show\`: your ids and actions.
 - \`session_list\`: your Project's Sessions.
+- \`session_search\`: their titles and messages.
 - \`node_status\`: Node readiness.
 - \`port_lease_acquire\`: \`commandId\`, \`purpose\`, \`count: 1\`. Bind only
   leased ports.
 - \`port_lease_list\`: your leases.
-- \`port_lease_renew\`: \`commandId\`, \`leaseId\`, \`expectedRevision\`.
+- \`port_lease_renew\`: \`leaseId\`, \`expectedRevision\`.
 - \`port_lease_release\`: when finished.
-- \`session_message_send\`: \`commandId\`, \`recipientSessionId\`, \`subject\`,
-  \`body\`.
+- \`session_message_send\`: \`recipientSessionId\`, \`subject\`, \`body\`.
 - \`session_inbox_check\`: your unread messages.
 - \`session_inbox_ack\`: after handling one.
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
@@ -46,7 +46,7 @@ Tools below load by group.
 - \`board_message_reply\`: answer in \`threadId\`.
 - \`board_path_read\`: threads under \`path\`.
 - \`board_thread_show\`: one thread's messages.
-- \`project_knowledge_search\`: your Project's files by \`query\` (3+ characters).
+- \`project_knowledge_search\`: your Project's files by \`query\`.
 - \`routine_list\`: your Project's routines.
 - \`routine_show\`: one, with its fires.
 - \`routine_runs\`: one routine's runs.

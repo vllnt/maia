@@ -154,6 +154,7 @@ const workerOperations = [
   "session.inbox.check",
   "session.list",
   "session.message.send",
+  "session.search",
   "session.switch.preview",
   "session.tools.show",
 ] as const satisfies readonly LocalNodeRequestMethod[];

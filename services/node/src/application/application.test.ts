@@ -944,6 +944,7 @@ describe("a Session principal's Project list", () => {
             readRoutines: unused,
             readSubtree: unused,
             searchProjectKnowledge: unused,
+            searchSessions: unused,
             secretRecords: {} as never,
             sessions: {
               heldTasks: (sessionIds) =>
@@ -1017,6 +1018,7 @@ const fakeServices = (
   readRoutines: unused,
   readSubtree: unused,
   searchProjectKnowledge: unused,
+  searchSessions: unused,
   secretRecords: {} as never,
   sessions: {} as never,
   showProjectGuard: unused,
