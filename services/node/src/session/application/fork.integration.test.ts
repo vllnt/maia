@@ -104,16 +104,19 @@ const completedTurn = Effect.fn("completedTurn")(function* (
   input:
     | string
     | {
-        readonly attachments: readonly TurnAttachmentUpload[];
+        readonly attachments?: readonly TurnAttachmentUpload[];
+        readonly commandId?: string;
         readonly text: string;
       },
 ) {
-  const { attachments, text } =
-    typeof input === "string" ? { attachments: undefined, text: input } : input;
+  const { attachments, commandId, text } =
+    typeof input === "string"
+      ? { attachments: undefined, commandId: undefined, text: input }
+      : input;
   const { session } = yield* database.showSession(sessionId);
   const parameters = {
     ...(attachments === undefined ? {} : { attachments }),
-    commandId: `command_turn_${text.replaceAll(" ", "_")}`,
+    commandId: commandId ?? `command_turn_${text.replaceAll(" ", "_")}`,
     expectedRevision: session.revision,
     input: { text, type: "text" as const },
     sessionId,
@@ -360,7 +363,7 @@ it.effect(
       expect(
         first.startsWith(`Context handoff from Session ${context.session.id}.`),
       ).toBe(true);
-      expect(parseHandoff(first)?.sourceSessionId).toBe(context.session.id);
+      expect(parseHandoff(first, context.session.id)).toBeDefined();
       expect(first).toContain("User:\nask one");
       expect(first).toContain("Answer to ask two");
       expect(first).not.toContain("ask three");
@@ -470,11 +473,98 @@ it.effect(
       expect(first.indexOf("ask three")).toBeLessThan(
         first.indexOf("ask four"),
       );
-      expect(parseHandoff(first)).toMatchObject({
+      expect(parseHandoff(first, successor.id)).toMatchObject({
         message: "ask five",
-        sourceSessionId: successor.id,
         truncated: false,
       });
+    }),
+);
+
+it.effect(
+  "reruns a switched Session's first message, again or edited, with the turns its handoff carried",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const successor = yield* switched(context, context.session.id);
+      yield* startedSession(database, successor, "switch");
+      const firstTurn = yield* completedTurn(
+        database,
+        successor.id,
+        "ask four",
+      );
+      const { session } = yield* database.showSession(successor.id);
+
+      const handoffs = yield* Effect.forEach(
+        [{ text: "ask four, edited" }, {}],
+        (rerun, index) =>
+          Effect.gen(function* () {
+            const minted = yield* preview(
+              { ...context, session },
+              {
+                commandId: `command_rerun_${String(index)}`,
+                rerun,
+                turnId: firstTurn,
+              },
+            );
+            const forked = yield* confirmed(
+              { ...context, session },
+              confirmation(minted),
+            );
+            return forked.handoff ?? "";
+          }),
+      );
+
+      expect(
+        handoffs.map((handoff) => parseHandoff(handoff, successor.id)?.message),
+      ).toEqual(["ask four, edited", "ask four"]);
+      handoffs.forEach((handoff) => {
+        expect(count(handoff, "Context handoff from Session")).toBe(1);
+        ["ask one", "ask two", "ask three"].forEach((asked) => {
+          expect(count(handoff, `User:\n${asked}\n`)).toBe(1);
+        });
+      });
+    }),
+);
+
+it.effect(
+  "carries whole a later message of a switched Session that pastes its first message's handoff",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const successor = yield* switched(context, context.session.id);
+      yield* startedSession(database, successor, "switch");
+      yield* completedTurn(database, successor.id, "ask four");
+      const [stored] = yield* database.listCompletedTurns({
+        asOf: "2100-01-01T00:00:00.000Z",
+        limit: 1,
+        sessionId: successor.id,
+      });
+      const pasted = stored?.inputText ?? "";
+      yield* completedTurn(database, successor.id, {
+        commandId: "command_turn_pasted",
+        text: pasted,
+      });
+      const { session } = yield* database.showSession(successor.id);
+      const forked = yield* confirmed(
+        { ...context, session },
+        confirmation(yield* preview({ ...context, session })),
+      );
+      yield* startedSession(database, forked.session, "fork");
+
+      const first = yield* sentText(database, forked.session.id, "ask six");
+
+      const keys = yield* database.readSessionTurnKeys(successor.id);
+      expect(keys.map(({ handoffFrom }) => handoffFrom)).toEqual([
+        context.session.id,
+        undefined,
+      ]);
+      expect(count(pasted, "Context handoff from Session")).toBe(1);
+      expect(first).toContain(
+        `User:\n${pasted}\n\nAssistant:\nAnswer to ${pasted}`,
+      );
+      expect(parseHandoff(first, successor.id)?.message).toBe("ask six");
     }),
 );
 

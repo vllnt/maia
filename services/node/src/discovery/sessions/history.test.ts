@@ -167,7 +167,7 @@ describe("native history mapping", () => {
     });
   });
 
-  it("shows a context handoff's message alone and names its source, for Claude and Codex", () => {
+  it("shows a context handoff's message alone and names its source only on the message the Node marked, for Claude and Codex", () => {
     const turns = Array.from({ length: 40 }, (_, index) => ({
       inputText: `ask ${String(index)}`,
       responseText: "answer ".repeat(40),
@@ -184,18 +184,27 @@ describe("native history mapping", () => {
       truncated: false,
     };
 
-    expect(
-      claudeHistoryMessage(0, {
-        message: { content: sent, role: "user" },
-        type: "user",
-      }),
-    ).toEqual(expected);
-    expect(
-      codexHistoryMessage(0, {
-        content: [{ text: sent, type: "text" }],
-        type: "userMessage",
-      }),
-    ).toEqual(expected);
+    const claude = (from?: string) =>
+      claudeHistoryMessage(
+        0,
+        { message: { content: sent, role: "user" }, type: "user" },
+        from,
+      );
+    const codex = (from?: string) =>
+      codexHistoryMessage(
+        0,
+        { content: [{ text: sent, type: "text" }], type: "userMessage" },
+        from,
+      );
+
+    expect(claude("session_source")).toEqual(expected);
+    expect(codex("session_source")).toEqual(expected);
+    [undefined, "session_other"].forEach((from) => {
+      [claude(from), codex(from)].forEach((message) => {
+        expect(message?.handoffFrom).toBeUndefined();
+        expect(message?.text).toBe(sent.slice(0, 4000));
+      });
+    });
   });
 
   it("counts images up to the bound the history schema sets", () => {

@@ -163,10 +163,13 @@ const commandOutput = (printed: string): Entry | undefined => {
  * A Claude user entry: the person's text, a command they ran as its
  * command line, or what the command printed.
  */
-const claudeUser = (blocks: readonly unknown[]): Entry | undefined => {
+const claudeUser = (
+  blocks: readonly unknown[],
+  handoffFrom?: string,
+): Entry | undefined => {
   const printed = COMMAND_OUTPUT.exec(blockText(blocks))?.[2];
   return printed === undefined || NESTED_TAG.test(printed)
-    ? userEntry(blocks, (text) => commandLine(text) ?? text)
+    ? userEntry(blocks, (text) => commandLine(text) ?? text, handoffFrom)
     : commandOutput(printed);
 };
 
@@ -174,7 +177,8 @@ const claudeUser = (blocks: readonly unknown[]): Entry | undefined => {
  * One Claude Agent SDK `SessionMessage`: user text, assistant text, or the
  * tool calls an assistant turn made. A compaction's summary marks the
  * compaction, and a command the person ran shows as its command line and
- * what it printed. Tool results and system entries stay out.
+ * what it printed. Tool results and system entries stay out. `handoffFrom`
+ * names the source of the handoff the entry may carry, from the Node's record.
  */
 export const claudeHistoryMessage = (
   index: number,
@@ -184,12 +188,14 @@ export const claudeHistoryMessage = (
     readonly message: unknown;
     readonly type: string;
   },
+  handoffFrom?: string,
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(entry.message)) return undefined;
   const blocks = claudeBlocks(entry.message.content);
   if (entry.isCompactSummary === true)
     return finish(index, { role: "compaction", text: blockText(blocks) });
-  if (entry.type === "user") return finish(index, claudeUser(blocks));
+  if (entry.type === "user")
+    return finish(index, claudeUser(blocks, handoffFrom));
   return entry.type === "assistant"
     ? finish(index, claudeAssistant(blocks))
     : undefined;
@@ -208,13 +214,15 @@ const imagesOf = (parts: unknown): number =>
  * A message's text without the context handoff it carried, and the source
  * Session of that handoff: the source's turns stay in that Session's own
  * history, so a fork or switch shows its first message once, not the turns
- * before it. Turn-context blocks that led the handoff stay.
+ * before it. Turn-context blocks that led the handoff stay. A message
+ * carries one when the Node marked it (`handoffFrom`, its record's source).
  */
-const withoutHandoff = (text: string) => {
-  const handoff = parseHandoff(text);
+const withoutHandoff = (text: string, handoffFrom: string | undefined) => {
+  const handoff =
+    handoffFrom === undefined ? undefined : parseHandoff(text, handoffFrom);
   if (handoff === undefined) return { text };
   return {
-    handoffFrom: handoff.sourceSessionId,
+    handoffFrom,
     text: [handoff.before, handoff.message]
       .filter((part) => part !== "")
       .join("\n\n"),
@@ -230,6 +238,7 @@ const withoutHandoff = (text: string) => {
 const userEntry = (
   parts: unknown,
   line: (text: string) => string = (text) => text,
+  handoffFrom?: string,
 ): Entry | undefined => {
   const all = Array.isArray(parts) ? parts : [];
   const texts = all
@@ -244,12 +253,14 @@ const userEntry = (
     .join("\n")
     .trim();
   const images = imagesOf(all);
-  const { handoffFrom, text: said } = withoutHandoff(line(text));
-  const entry = textEntry("user", said);
+  const carried = withoutHandoff(line(text), handoffFrom);
+  const entry = textEntry("user", carried.text);
   if (entry === undefined) return undefined;
   return {
     ...entry,
-    ...(handoffFrom === undefined ? {} : { handoffFrom }),
+    ...(carried.handoffFrom === undefined
+      ? {}
+      : { handoffFrom: carried.handoffFrom }),
     ...(files.length === 0 ? {} : { files }),
     ...(images === 0 ? {} : { images }),
   };
@@ -266,7 +277,13 @@ const toolCall = (item: Readonly<Record<string, unknown>>): Entry => {
 };
 
 const CODEX_ITEMS: Readonly<
-  Record<string, (item: Readonly<Record<string, unknown>>) => Entry | undefined>
+  Record<
+    string,
+    (
+      item: Readonly<Record<string, unknown>>,
+      handoffFrom?: string,
+    ) => Entry | undefined
+  >
 > = {
   agentMessage: (item) =>
     textEntry("assistant", stringField(item, "text") ?? ""),
@@ -286,7 +303,8 @@ const CODEX_ITEMS: Readonly<
     toolName: "file_change",
   }),
   mcpToolCall: toolCall,
-  userMessage: (item) => userEntry(item.content),
+  userMessage: (item, handoffFrom) =>
+    userEntry(item.content, undefined, handoffFrom),
   webSearch: (item) => ({
     role: "tool",
     text: summary(stringField(item, "query")),
@@ -297,13 +315,15 @@ const CODEX_ITEMS: Readonly<
 /**
  * One Codex thread item: user and agent messages, compactions, and
  * commands, file changes, MCP and web tools as summaries. Reasoning and
- * bookkeeping items keep their index and show nothing.
+ * bookkeeping items keep their index and show nothing. `handoffFrom` names
+ * the source of the handoff the item may carry, from the Node's record.
  */
 export const codexHistoryMessage = (
   index: number,
   item: unknown,
+  handoffFrom?: string,
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(item)) return undefined;
   const map = CODEX_ITEMS[stringField(item, "type") ?? ""];
-  return map === undefined ? undefined : finish(index, map(item));
+  return map === undefined ? undefined : finish(index, map(item, handoffFrom));
 };

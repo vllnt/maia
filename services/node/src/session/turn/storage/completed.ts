@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { HANDOFF_FROM_SQL } from "../../handoff/index.js";
+
 /** Where a turn list ends: through a turn, or before it. */
 export type TurnListEnd =
   { readonly beforeTurnId: string } | { readonly throughTurnId: string };
@@ -12,10 +14,11 @@ const turnOf = (end: TurnListEnd): string =>
 const endClause = (end: TurnListEnd | undefined): string =>
   end === undefined
     ? ""
-    : `AND sequence ${"beforeTurnId" in end ? "<" : "<="} (SELECT sequence
+    : `AND t.sequence ${"beforeTurnId" in end ? "<" : "<="} (SELECT sequence
         FROM session_turns WHERE turn_id = ? AND session_id = ?)`;
 
 const completedTurnSchema = Schema.Struct({
+  handoffFrom: Schema.NullOr(Schema.String),
   inputText: Schema.String,
   responseText: Schema.NullOr(Schema.String),
 });
@@ -40,10 +43,11 @@ export const listCompletedTurns = (
   const endTurnId = end === undefined ? [] : [turnOf(end), sessionId];
   return database
     .prepare(
-      `SELECT input_text AS inputText, response_text AS responseText
-      FROM session_turns
-      WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
-      ${endClause(end)} ORDER BY sequence DESC LIMIT ?`,
+      `SELECT t.input_text AS inputText, t.response_text AS responseText,
+        ${HANDOFF_FROM_SQL} AS handoffFrom
+      FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
+      WHERE t.session_id = ? AND t.state = 'completed' AND t.updated_at <= ?
+      ${endClause(end)} ORDER BY t.sequence DESC LIMIT ?`,
     )
     .all(sessionId, asOf, ...endTurnId, limit)
     .map((row) => decodeCompletedTurn(row))

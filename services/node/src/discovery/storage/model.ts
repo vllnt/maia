@@ -74,6 +74,8 @@ export type SessionNativeIdentity = {
 
 /** One turn of a Session, with the executor's own ID of it when the executor named one. */
 export type SessionTurnKey = {
+  /** The source of the handoff the turn may carry: the Session's `fork-of` on its first message. */
+  readonly handoffFrom?: string;
   readonly nativeTurnId?: string;
   readonly turnId: string;
 };
