@@ -19,6 +19,7 @@ import type { Machine, MachineSession } from "./model";
 import {
   capacityText,
   executorText,
+  executorTone,
   healthRows,
   MACHINES_HREF,
   nameText,
@@ -253,9 +254,9 @@ const ExecutorsBlock = ({ machine }: { readonly machine: Machine }) => (
             key={executor.id}
           >
             <span className={cn(ROW_TEXT, PRIMARY)}>{executor.name}</span>
-            <span className={cn("text-right", META_TEXT, SECONDARY)}>
+            <StatusChip plain tone={executorTone(executor)}>
               {executorText(executor)}
-            </span>
+            </StatusChip>
           </Item>
         ))
       )}

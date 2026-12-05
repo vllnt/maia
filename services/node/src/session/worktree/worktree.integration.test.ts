@@ -64,10 +64,12 @@ const scriptedSetup = {
 
 const fixtureWith = async (
   options: {
+    readonly admitRequest?: Parameters<
+      typeof makeCodingFixture
+    >[0]["admitRequest"];
     readonly committed?: RepositoryFiles;
     readonly config?: unknown;
     readonly ignored?: RepositoryFiles;
-    readonly setup?: boolean;
   } = {},
 ) => {
   const root = await makeRoot();
@@ -83,7 +85,9 @@ const fixtureWith = async (
     committed: options.committed ?? committed,
     ignored,
     root,
-    ...(options.setup === undefined ? {} : { setup: options.setup }),
+    ...(options.admitRequest === undefined
+      ? {}
+      : { admitRequest: options.admitRequest }),
   });
   releases.push(fixture.release);
   return { ...fixture, root };
@@ -268,15 +272,24 @@ describe("coding Session worktrees", () => {
     expect(shown.worktree?.setup).toBe("succeeded");
   });
 
-  it("fails setup closed on a Node that admits no Project command", async () => {
+  it("fails setup closed on a Node whose process manager admits no Project command", async () => {
     const fixture = await fixtureWith({
-      config: { schemaVersion: 1, setup: ["/usr/bin/true"] },
-      setup: false,
+      admitRequest: (request) =>
+        request.owner.kind === "execution-command"
+          ? Effect.fail(
+              makeNodeRuntimeError(
+                "transport_failed",
+                "The requested executable is not admitted by the vouch policy.",
+              ),
+            )
+          : Effect.succeed(request),
+      ...scriptedSetup,
     });
     const session = await createCoding(fixture);
+    await confirmSetupScript(fixture.service, session.id);
     await expect(
       Effect.runPromise(fixture.service.prepare(session.id)),
-    ).rejects.toMatchObject({ code: "command_not_implemented" });
+    ).rejects.toMatchObject({ code: "transport_failed" });
     const { session: shown } = await Effect.runPromise(
       fixture.database.showSession(session.id),
     );

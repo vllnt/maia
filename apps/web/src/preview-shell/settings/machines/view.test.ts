@@ -7,6 +7,7 @@ import {
   capacityText,
   executorsText,
   executorText,
+  executorTone,
   healthRows,
   machineHref,
   machineOf,
@@ -137,6 +138,27 @@ describe("machine lines", () => {
         state: "available",
       }),
     ).toBe("Found · sign-in not reported yet");
+  });
+
+  it("colours each executor red when it cannot run or is signed out, green signed in, gray unknown", () => {
+    const found = {
+      id: "codex-cli",
+      name: "Codex",
+      state: "available",
+    } as const;
+    expect(
+      [
+        { ...found, signIn: "signed-in" as const },
+        { ...found, signIn: "signed-out" as const },
+        { ...found, signIn: "unknown" as const },
+        found,
+        {
+          ...found,
+          reason: "Not found on this machine",
+          state: "unavailable" as const,
+        },
+      ].map(executorTone),
+    ).toEqual(["ok", "broken", "off", "off", "broken"]);
   });
 
   it("compares a machine's version with this Node's", () => {

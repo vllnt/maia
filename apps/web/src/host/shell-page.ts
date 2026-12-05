@@ -61,6 +61,11 @@ export type NodeChoice = {
   readonly current: NodeEntry;
   /** Read through the Node that lists them, whichever Node the page shows. */
   readonly list: Effect.Effect<readonly NodeEntry[], Fault>;
+  /** Runs `read` on `entry`'s Node over that Node's own connection, whichever Node the page shows. */
+  readonly readOn: <TValue>(
+    entry: NodeEntry,
+    read: Effect.Effect<TValue, Fault, Connection>,
+  ) => Effect.Effect<TValue, Fault>;
   readonly select: (entry: NodeEntry) => void;
 };
 
@@ -148,6 +153,14 @@ const remoteConnectionOf = (bridge: ShellBridge, entry: NodeEntry) => {
   return connection;
 };
 
+/** Runs a read on a Node over its own page's connection, which the first read or pick of that Node makes. */
+const readOnOf =
+  (nodes: NodeSwitch<HostPage>): NodeChoice["readOn"] =>
+  (entry, read) =>
+    Effect.suspend(() =>
+      Effect.provideService(read, Connection, nodes.pageOf(entry).connection),
+    );
+
 /**
  * One page per Node over the shell's bridge: the local Node's page holds
  * `local`, every other Node's page its own connection and runtime. Every
@@ -164,7 +177,12 @@ const shellPagesOf = (
     (entry) => {
       const own = entry.key === LOCAL_SHELL_NODE.key;
       const page = own ? local : pageOf(remoteConnectionOf(bridge, entry));
-      const choice = { current: entry, list, select: nodes.select };
+      const choice: NodeChoice = {
+        current: entry,
+        list,
+        readOn: readOnOf(nodes),
+        select: nodes.select,
+      };
       return {
         ...page,
         nodes: choice,

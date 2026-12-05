@@ -207,6 +207,7 @@ import {
   type HostAuthoritySetting,
 } from "../session/host-authority/index.js";
 import {
+  bubblewrapReady,
   makeBubblewrapScriptRunner,
   makeSessionWorktreeService,
   readFileInside,
@@ -1139,6 +1140,7 @@ const acquireContainedScripts = Effect.fn(
   return {
     routinePrecheck: makeRoutinePrecheck({
       fileSystem,
+      ready: bubblewrapReady({ fileSystem }),
       run,
       scratchRoot: input.paths.stateDirectory,
       workspace: base.storage.database.readPrecheckWorkspace,

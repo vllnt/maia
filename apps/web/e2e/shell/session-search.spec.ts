@@ -13,6 +13,7 @@ import {
   sidebar,
   watchPage,
 } from "./shell.ts";
+import { openAsShell, sentOf } from "./shell-host.ts";
 
 /**
  * The sidebar's search finds a Session by its messages: a word that a message
@@ -20,6 +21,11 @@ import {
  * opens it. The seed's main Session of the Web Project carries the title "Web
  * app thread", and its first turn asks "Summarize the repository", so the
  * word `repository` sits in a message and in no title.
+ *
+ * In a shell that reaches more than one Node (`shell-host.ts`), the search
+ * asks every Node too: `node-b` answers from the run's Node, so it finds
+ * the same Session there, named as node-b's; the shell cannot reach `node-c`,
+ * so it gets a row that says so rather than going missing.
  */
 
 const launcher = (page: Page) => page.getByRole("dialog", { name: "Launcher" });
@@ -54,6 +60,47 @@ test.describe(
         await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
       );
       await expect(launcher(page)).toBeHidden();
+      expectQuiet(watched);
+    });
+
+    test("asks every Node the shell reaches: labels another Node's hit, names the one that did not answer, and opens the hit on its Node", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openAsShell(page, await inProject("web"));
+      await openRail(page);
+      await sidebar(page)
+        .getByRole("button", { name: /^Search…/u })
+        .click();
+      await launcher(page).getByRole("combobox").fill("repository");
+      const others = launcher(page).getByRole("group", {
+        name: "On other Nodes",
+      });
+      const elsewhere = others.getByRole("option", {
+        name: /node-b · Web app thread/u,
+      });
+      await expect(elsewhere).toBeVisible();
+      await expect(elsewhere.locator("mark")).toHaveText("repository");
+      await expect(
+        others.getByRole("option", { name: /node-c did not answer/u }),
+      ).toContainText("The Node did not answer. Check that it is running.");
+      await expect(
+        launcher(page)
+          .getByRole("group", { name: "In messages" })
+          .getByRole("option", { name: /Summarize the repository/u }),
+      ).toBeVisible();
+      const sent = await sentOf(page);
+      const searched = sent.filter(({ method }) => method === "session.search");
+      expect(new Set(searched.map(({ target }) => target))).toStrictEqual(
+        new Set(["local", "remote:node-b", "remote:node-c"]),
+      );
+      await elsewhere.click();
+      const main = idOf(await seededOf(), "main");
+      await expect(page).toHaveURL(new RegExp(`/s/${main}$`, "u"));
+      await openRail(page);
+      await expect(
+        sidebar(page).getByLabel("Node", { exact: true }),
+      ).toHaveValue("remote:node-b");
       expectQuiet(watched);
     });
   },

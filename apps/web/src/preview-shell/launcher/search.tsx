@@ -2,11 +2,16 @@
 
 import { createContext, type ReactNode, use } from "react";
 
-import type { MessageHit } from "./messages";
+import type { MessageHit, SilentNode } from "./messages";
 
-/** What the launcher shows of the Node's search over what Sessions say, for the words it sent. */
+/** What the launcher shows of the search over what Sessions say, on the page's Node and the host's others, for the words it sent. */
 export type SessionSearch =
-  | { readonly hits: readonly MessageHit[]; readonly status: "ready" }
+  | {
+      readonly hits: readonly MessageHit[];
+      /** The host's other Nodes the search could not read. */
+      readonly silent: readonly SilentNode[];
+      readonly status: "ready";
+    }
   | { readonly status: "failed"; readonly text: string }
   | { readonly status: "idle" }
   | { readonly status: "loading" };

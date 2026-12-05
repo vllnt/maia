@@ -20,6 +20,12 @@ export type LauncherTarget =
   | { readonly kind: "customise" }
   | { readonly kind: "go"; readonly route: Route }
   | { readonly kind: "new-goal" }
+  /** Opens another Node of the host: at the Session when named, else at its first Workspace. */
+  | {
+      readonly kind: "open-on-node";
+      readonly nodeKey: string;
+      readonly sessionId?: string;
+    }
   | { readonly kind: "pick-project" }
   | { readonly kind: "show-shortcuts" }
   | { readonly kind: "toggle-panel" }
@@ -47,7 +53,7 @@ export type LauncherItem = {
 };
 
 export type LauncherGroupId =
-  "best" | "messages" | "recent" | "start" | LauncherKind;
+  "best" | "messages" | "nodes" | "recent" | "start" | LauncherKind;
 
 export type LauncherGroup = {
   readonly id: LauncherGroupId;
@@ -69,6 +75,7 @@ export const GROUP_LABELS: Readonly<Record<LauncherGroupId, string>> = {
   agent: "Agents",
   best: "Best match",
   messages: "In messages",
+  nodes: "On other Nodes",
   page: "Pages",
   project: "Projects",
   recent: "Recent",

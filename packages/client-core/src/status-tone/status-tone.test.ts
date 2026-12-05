@@ -4,9 +4,12 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import type { DetectedExecutor } from "@maiaos/sdk";
+
 import {
   APPROVAL_STATUS_TONE,
   CONNECTION_STATE_TONE,
+  detectedReadinessOf,
   EXECUTOR_AUTH_TONE,
   EXECUTOR_READINESS,
   type ExecutorFacts,
@@ -243,7 +246,16 @@ void test("a CLI's readiness names the most blocking fact first", () => {
       "custom-endpoint",
     ],
     [{ approved: true, customEndpoint: false, installed: true }, "no-account"],
-    [{ ...READY, account: { signedOut: true, usable: true } }, "signed-out"],
+    [{ ...READY, signedOut: true }, "signed-out"],
+    [
+      {
+        approved: true,
+        customEndpoint: false,
+        installed: true,
+        signedOut: true,
+      },
+      "signed-out",
+    ],
     [{ ...READY, account: { usable: false } }, "account-off"],
     [{ ...READY, updateAvailable: true }, "update-available"],
     [READY, "ready"],
@@ -254,10 +266,56 @@ void test("a CLI's readiness names the most blocking fact first", () => {
   );
 });
 
-void test("ready alone is green; a CLI that is not installed is gray", () => {
+void test("ready alone is green; a missing or signed-out CLI is red, an update yellow", () => {
   const green = Object.entries(EXECUTOR_READINESS)
     .filter(([, { tone }]) => tone === "ok")
     .map(([readiness]) => readiness);
   assert.deepEqual(green, ["ready"]);
-  assert.equal(EXECUTOR_READINESS["not-installed"].tone, "off");
+  assert.equal(EXECUTOR_READINESS["not-installed"].tone, "broken");
+  assert.equal(EXECUTOR_READINESS["signed-out"].tone, "broken");
+  assert.equal(EXECUTOR_READINESS["update-available"].tone, "needs-you");
+});
+
+const FOUND: DetectedExecutor = {
+  auth: "vendor-login",
+  binary: { found: true, onNodePath: true, path: "/usr/local/bin/claude" },
+  executableApproved: true,
+  executor: "claude-code",
+};
+
+void test("a detected CLI reads signed out from its own status or its account's refused read", () => {
+  const cases: readonly (readonly [
+    Parameters<typeof detectedReadinessOf>,
+    string,
+  ])[] = [
+    [[FOUND, { usable: true }], "ready"],
+    [[{ ...FOUND, auth: "none" }, { usable: true }], "signed-out"],
+    [[{ ...FOUND, auth: "none" }], "signed-out"],
+    [[FOUND, { signedOut: true, usable: true }], "signed-out"],
+    [
+      [{ ...FOUND, binary: { ...FOUND.binary, found: false } }],
+      "not-installed",
+    ],
+    [
+      [
+        {
+          ...FOUND,
+          upkeep: {
+            approved: { launchable: "yes" },
+            policy: "notify",
+            proposal: {
+              command: "maia connection update claude-code",
+              kind: "update-available",
+            },
+          },
+        },
+        { usable: true },
+      ],
+      "update-available",
+    ],
+  ];
+  assert.deepEqual(
+    cases.map(([input]) => detectedReadinessOf(...input)),
+    cases.map(([, readiness]) => readiness),
+  );
 });

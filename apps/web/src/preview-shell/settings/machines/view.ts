@@ -160,6 +160,19 @@ export const executorText = (executor: MachineExecutor): string => {
     : `Found · ${SIGN_IN[executor.signIn]}`;
 };
 
+/**
+ * The colour of an executor's line, as the CLI status reads it: red when it
+ * cannot run a Session there or has no sign-in, green with one, gray while
+ * the Node does not know.
+ */
+export const executorTone = ({
+  signIn,
+  state,
+}: MachineExecutor): StatusTone => {
+  if (state === "unavailable" || signIn === "signed-out") return "broken";
+  return signIn === "signed-in" ? "ok" : "off";
+};
+
 export const transportText = (transport: Transport): string =>
   transport.kind === "local" ? "This machine" : `SSH to ${transport.host}`;
 

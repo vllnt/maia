@@ -15,15 +15,8 @@ export type { NodeEntry, NodeRoute, NodeSwitch } from "./nodes";
 export { LOCAL_SHELL_NODE, makeNodeSwitch } from "./nodes";
 export type { BrowserPage, PageConnection, PageRuntime } from "./page";
 export { connectPage, rememberOnPage } from "./page";
-export type { EveryPage, Fault } from "./read";
-export {
-  attemptNode,
-  FAULT_MESSAGES,
-  faultOf,
-  MAX_LIST_PAGES,
-  readEveryPage,
-  readNode,
-} from "./read";
+export type { Fault } from "./read";
+export { attemptNode, FAULT_MESSAGES, faultOf, readNode } from "./read";
 export type { Check, Recheck } from "./recheck";
 export { recheckSession } from "./recheck";
 export type { PageStorages } from "./remember";
