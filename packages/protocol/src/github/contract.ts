@@ -15,10 +15,22 @@ import {
   prLinkResultEffectSchema,
   prStatusParametersEffectSchema,
   prStatusResultEffectSchema,
+  prUnlinkParametersEffectSchema,
+  prUnlinkResultEffectSchema,
   prWatchParametersEffectSchema,
   prWatchResultEffectSchema,
   prWebUrlEffectSchema,
+  pullRequestOfUrl as partsOfUrl,
 } from "./effect-schema.js";
+
+/**
+ * The repository (`owner/name`) and number a pull request's address on
+ * github.com names, or nothing for any other text; `pr.link` takes either.
+ */
+export const pullRequestOfUrl = (
+  url: string,
+): undefined | { readonly number: number; readonly repository: string } =>
+  partsOfUrl(url);
 
 export const MAX_PR_LINKS_PER_SESSION: number = maximumLinksPerSession;
 
@@ -104,6 +116,17 @@ export const prStatusResultSchema = makeEffectRuntimeSchema(
   prStatusResultEffectSchema,
 );
 export type PrStatusResult = InferRuntimeSchema<typeof prStatusResultSchema>;
+
+export const prUnlinkParametersSchema = makeEffectRuntimeSchema(
+  prUnlinkParametersEffectSchema,
+);
+export type PrUnlinkParameters = InferRuntimeSchema<
+  typeof prUnlinkParametersSchema
+>;
+export const prUnlinkResultSchema = makeEffectRuntimeSchema(
+  prUnlinkResultEffectSchema,
+);
+export type PrUnlinkResult = InferRuntimeSchema<typeof prUnlinkResultSchema>;
 
 export const prWatchParametersSchema = makeEffectRuntimeSchema(
   prWatchParametersEffectSchema,

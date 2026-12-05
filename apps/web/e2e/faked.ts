@@ -362,24 +362,79 @@ export const refuseRead = (page: Page, method: string) =>
       await route.fallback();
       return;
     }
-    await route.fulfill({
-      json: {
-        correlationId: operation.messageId,
-        kind: "response",
-        messageId: "response_web_fake",
-        payload: {
-          error: {
-            code: "role_denied",
-            message: "The reader role may not do this.",
-            retryable: false,
-          },
-          ok: false,
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      },
+    await refuse(route, operation.messageId, {
+      code: "role_denied",
+      message: "The reader role may not do this.",
       status: 403,
     });
   });
+
+/** A refusal the Node gives: its code, its words and the HTTP status. */
+export type Refusal = {
+  readonly code: string;
+  readonly message: string;
+  readonly status: number;
+};
+
+/** The Node's refusal envelope to a request. */
+const refuse = (
+  route: Route,
+  messageId: unknown,
+  { code, message, status }: Refusal,
+) =>
+  route.fulfill({
+    json: {
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_web_fake",
+      payload: { error: { code, message, retryable: false }, ok: false },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    },
+    status,
+  });
+
+/** What `fakePullRequests` saw: every `pr.*` call the page sent, in order. */
+export type PullRequestFake = {
+  readonly calls: () => readonly CodeHostCall[];
+};
+
+/**
+ * Answers every `pr.*` call with what `resultOf` returns for it, or refuses
+ * it when that returns a `Refusal`: the test Node runs no `gh`, so it cannot
+ * read a pull request through the host. Any other request reaches the Node
+ * unchanged.
+ */
+export const fakePullRequests = async (
+  page: Page,
+  resultOf: (call: CodeHostCall) => Json | { readonly refusal: Refusal },
+): Promise<PullRequestFake> => {
+  const calls: CodeHostCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("pr.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    const result = resultOf(call);
+    await ("refusal" in result && isRefusal(result.refusal)
+      ? refuse(route, operation.messageId, result.refusal)
+      : answer(route, operation.messageId, {
+          method: operation.method,
+          ...result,
+        }));
+  });
+  return { calls: () => calls };
+};
+
+const isRefusal = (value: unknown): value is Refusal =>
+  typeof fieldOf(value, "code") === "string" &&
+  typeof fieldOf(value, "message") === "string" &&
+  typeof fieldOf(value, "status") === "number";
 
 /** One code host read the page sent: the operation and its parameters. */
 export type CodeHostCall = {

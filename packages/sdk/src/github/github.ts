@@ -9,6 +9,8 @@ import type {
   PrLinkResult,
   PrStatusParameters,
   PrStatusResult,
+  PrUnlinkParameters,
+  PrUnlinkResult,
   PrWatchParameters,
   PrWatchResult,
 } from "@maiaos/protocol";
@@ -36,6 +38,10 @@ export type GithubClient = {
     parameters: PrStatusParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<PrStatusResult>;
+  readonly unlinkPullRequest: (
+    parameters: PrUnlinkParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<PrUnlinkResult>;
   readonly watchPullRequest: (
     parameters: PrWatchParameters,
     options: LocalNodeRequestOptions,

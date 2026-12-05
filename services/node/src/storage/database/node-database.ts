@@ -50,6 +50,8 @@ import type {
   SessionEventsListResult,
   SessionListParameters,
   SessionListResult,
+  SessionSearchParameters,
+  SessionSearchResult,
   SessionShowResult,
   SessionStartParameters,
   SessionStartResult,
@@ -267,6 +269,7 @@ import {
   readSessionDefaults,
   recordSyncedSkills,
   requireSuccessorStart,
+  searchSessions,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -834,6 +837,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionStopRevision: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
+    readonly readSessionWorkingDirectory: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     /** The files of a turn, as the executor takes them. */
     readonly readTurnAttachments: (
       turnId: string,
@@ -916,6 +923,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
     /** Secret requests and the record that a person set a value, never the value (SEC). */
+    readonly searchSessions: (
+      input: SessionSearchParameters,
+    ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
     readonly secretRecords: SecretRecords;
     readonly sendTurn: (input: {
       readonly actorId: string;
@@ -1331,6 +1341,7 @@ type SessionActivationOperations = Pick<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
   | "recordSyncedSkills"
   | "setRecoveryExhausted"
 >;
@@ -1340,6 +1351,7 @@ type SessionActivationMutationOperations = Omit<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1472,6 +1484,10 @@ const makeSessionActivationOperations = (
   readSessionStopRevision: (sessionId) =>
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.stopRevision,
+    ),
+  readSessionWorkingDirectory: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.workingDirectory,
     ),
 });
 
@@ -1825,6 +1841,7 @@ type SessionLedgerOperations = Pick<
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
+  | "searchSessions"
   | "sendSessionMessage"
   | "sendTurn"
   | "showSession"
@@ -1861,6 +1878,12 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** The full-text search over Session titles and turn text (THREAD-SEARCH). */
+const makeSessionSearchOperations = (database: DatabaseSync) => ({
+  searchSessions: (input: SessionSearchParameters) =>
+    wrapSessionRead(() => searchSessions(database, input)),
 });
 
 /** What the Node reads once at acquisition and the Session operations apply. */
@@ -1943,6 +1966,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
     withSessionWrite(

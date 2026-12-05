@@ -77,10 +77,36 @@ const connectionOf = (result: GithubResult) => {
   return result.connection;
 };
 
+const unlinkRequest = (input: {
+  readonly commandId?: string;
+  readonly expectedRevision?: string;
+  readonly linkId: string;
+}) =>
+  ({
+    method: "pr.unlink",
+    parameters: {
+      commandId: input.commandId ?? "command_unlink",
+      expectedRevision: input.expectedRevision ?? "1",
+      linkId: input.linkId,
+    },
+  }) as const;
+
+const PULL_URL = `https://github.com/${REPOSITORY}/pull/${String(PULL_NUMBER)}/files`;
+
 const linkOf = (result: GithubResult) => {
-  if (result.method !== "pr.link" && result.method !== "pr.watch")
+  if (
+    result.method !== "pr.link" &&
+    result.method !== "pr.unlink" &&
+    result.method !== "pr.watch"
+  )
     throw new Error("The result carries no link.");
   return result.link;
+};
+
+const statusesOf = (result: GithubResult) => {
+  if (result.method !== "pr.status")
+    throw new Error("The result is not a status.");
+  return result.statuses;
 };
 
 /** A Node with one active Connection and the Session `session_01`. */
@@ -497,5 +523,137 @@ describe("pr.watch", () => {
         expect(appLink?.connectionId).toBe(connection.connectionId);
         yield* watch(appLink?.linkId ?? "");
       }),
+  );
+});
+
+describe("pr.link by address and pr.unlink", () => {
+  const linkedByUrl = Effect.gen(function* () {
+    const setup = yield* withConnection;
+    const link = linkOf(
+      yield* setup.run({
+        method: "pr.link",
+        parameters: {
+          commandId: "command_link_url",
+          sessionId: "session_01",
+          url: PULL_URL,
+        },
+      }),
+    );
+    return { ...setup, link };
+  });
+
+  it.effect(
+    "links the repository and number an address names, and refuses the same pull request by number",
+    () =>
+      Effect.gen(function* () {
+        const { link, run } = yield* linkedByUrl;
+        expect(link).toMatchObject({
+          number: PULL_NUMBER,
+          repository: REPOSITORY,
+          revision: "1",
+          watching: false,
+        });
+        expect(link).not.toHaveProperty("connectionId");
+        const again = yield* Effect.flip(run(linkRequest({})));
+        expect(again).toMatchObject({ code: "storage_conflict" });
+      }),
+  );
+
+  it.effect(
+    "unlinks with a receipt, stops watching, leaves the status and replays a retry",
+    () =>
+      Effect.gen(function* () {
+        const { link, operations, run } = yield* linkedByUrl;
+        yield* run(watchRequest({ linkId: link.linkId, watching: true }));
+        const request = unlinkRequest({
+          expectedRevision: "2",
+          linkId: link.linkId,
+        });
+        const result = yield* run(request);
+        expect(result).toMatchObject({
+          delivery: "new",
+          expectedRevision: "2",
+          link: {
+            revision: "3",
+            unlinkedAt: expect.any(String),
+            watching: false,
+          },
+          method: "pr.unlink",
+          receipt: { method: "pr.unlink", target: { id: link.linkId } },
+        });
+        expect(yield* run(request)).toMatchObject({ delivery: "duplicate" });
+        expect(
+          statusesOf(
+            yield* run({
+              method: "pr.status",
+              parameters: { sessionId: "session_01" },
+            }),
+          ),
+        ).toEqual([]);
+        expect(yield* operations.listWatchedPrLinks).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses to change an unlinked link or one at a stale revision, and links the pull request again",
+    () =>
+      Effect.gen(function* () {
+        const { link, run } = yield* linkedByUrl;
+        const stale = yield* Effect.flip(
+          run(unlinkRequest({ expectedRevision: "4", linkId: link.linkId })),
+        );
+        yield* run(unlinkRequest({ linkId: link.linkId }));
+        const twice = yield* Effect.flip(
+          run(
+            unlinkRequest({
+              commandId: "command_unlink_again",
+              expectedRevision: "2",
+              linkId: link.linkId,
+            }),
+          ),
+        );
+        const watch = yield* Effect.flip(
+          run(
+            watchRequest({
+              expectedRevision: "2",
+              linkId: link.linkId,
+              watching: true,
+            }),
+          ),
+        );
+        expect([stale, twice, watch]).toMatchObject([
+          {
+            code: "storage_conflict",
+            message: expect.stringContaining("revision"),
+          },
+          {
+            code: "storage_conflict",
+            message: expect.stringContaining("unlinked"),
+          },
+          {
+            code: "storage_conflict",
+            message: expect.stringContaining("unlinked"),
+          },
+        ]);
+        const again = linkOf(yield* run(linkRequest({})));
+        expect(again.linkId).not.toBe(link.linkId);
+        expect(again.revision).toBe("1");
+      }),
+  );
+
+  it.effect("frees a place under the cap of five live links", () =>
+    Effect.gen(function* () {
+      const { run } = yield* withConnection;
+      const links = yield* Effect.forEach([1, 2, 3, 4, 5], (number) =>
+        run(
+          linkRequest({ commandId: `command_link_${String(number)}`, number }),
+        ).pipe(Effect.map(linkOf)),
+      );
+      yield* run(unlinkRequest({ linkId: links[0]?.linkId ?? "" }));
+      const sixth = linkOf(
+        yield* run(linkRequest({ commandId: "command_link_6", number: 6 })),
+      );
+      expect(sixth.number).toBe(6);
+    }),
   );
 });

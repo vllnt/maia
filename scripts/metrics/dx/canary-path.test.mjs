@@ -214,7 +214,10 @@ void test("a mirrored workflow step that changes the value of a variable, drops 
 });
 
 void test("the release workflow's switch that compiles every test hook out is the value the path sets: another value there fails the comparison", () => {
-  const build = { job: "build", step: "Build the public packages" };
+  const build = {
+    job: "build",
+    step: "Build the public packages and the web app",
+  };
   assert.equal(
     stepOf(workflowSteps, build).environment.MAIA_RELEASE_BUILD,
     "1",

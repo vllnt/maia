@@ -215,9 +215,8 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Download the Linux process host
@@ -237,33 +236,34 @@ jobs:
           umask 022
           cp -R "$(dirname "$(dirname "$(command -v node)")")" "$RUNNER_TEMP/node"
           echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
+      # One turbo run builds every public package and the web app, so the
+      # build has one task graph, and the hashes turbo computes for it describe
+      # what ships. The cache is off for reading and writing: a release builds
+      # from source in this run and takes no bytes from a cache, and the
+      # install above reads no package cache either.
       # The build runs on the untouched workspace, and the bundles embed the
       # release version from MAIA_RELEASE_VERSION; only then do the manifests
       # change, since pnpm refuses to run scripts once they leave the lockfile.
       # MAIA_SOURCE_REVISION makes the build refuse a Linux helper that another
-      # commit produced. MAIA_RELEASE_BUILD compiles every test hook out.
-      - name: Build the public packages
+      # commit produced. MAIA_RELEASE_BUILD compiles every test hook out. turbo
+      # passes a task only the variables turbo.json declares for it.
+      # The web app is one more file of the release (D-311), not an npm
+      # package. It embeds no version: the version names the archive and goes
+      # in its release file. MAIA_SOURCE_REVISION fixes its build identifier
+      # (next.config.ts). Two builds of one commit still differ in keys the
+      # framework draws at random, so a second build gives another archive and
+      # another Node package: once npm holds the version, rerun the failed jobs
+      # only (they keep this build's files); the publish step refuses a rebuilt
+      # package.
+      - name: Build the public packages and the web app
         env:
           MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST: ${{ github.workspace }}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64
           MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST: ${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64
           MAIA_RELEASE_BUILD: "1"
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
-        run: pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build
-      # The web app is one more file of the release (D-311), not an npm
-      # package. It embeds no version: the version names the archive and goes
-      # in its release file. The build above built every package it uses, with
-      # the release flags, so only the app builds here (a rebuild of those
-      # packages without MAIA_RELEASE_BUILD could bring a test hook back).
-      # MAIA_SOURCE_REVISION fixes the build identifier (next.config.ts). Two
-      # builds of one commit still differ in keys the framework draws at
-      # random, so a second build gives another archive and another Node
-      # package: once npm holds the version, rerun the failed jobs only (they
-      # keep this build's files); the publish step refuses a rebuilt package.
-      - name: Build the web app
-        env:
-          MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
-        run: pnpm --filter @maiaos/web build
+        run: |-
+          pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web
       # The archive goes in a directory of its own: the npm checks, the publish
       # step and the upload glob treat every *.tgz in the npm directory as an
       # npm package. Its digest travels in the Node package, which npm signs,
@@ -806,13 +806,12 @@ jobs:
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: pnpm --filter @maiaos/desktop build:nightly
       # The file name is a public contract: a download page picks the newest
-      # canary release that holds this asset.
-      - name: Name the disk image for the release
+      # canary release that holds this asset. The channel build names the
+      # image so (channel-build.mjs).
+      - name: Take the disk image for the release
         run: |
-          set -- apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "Expected one disk image, found: $*" >&2; exit 1; }
           mkdir -p "$DESKTOP"
-          cp "$1" "$DMG"
+          cp apps/desktop/src-tauri/target/release/bundle/dmg/maia-nightly-macos-arm64.dmg "$DMG"
       # A notarized app must also pass Gatekeeper's own assessment and carry
       # its stapled ticket.
       - name: Check that the app in the disk image is signed
@@ -829,10 +828,10 @@ jobs:
             xcrun stapler validate "$1"
           fi
           hdiutil detach "$mount"
-      # A browser marks what it downloads; the smoke test opens the disk image
-      # the way a visitor does, with Gatekeeper's quarantine set.
-      - name: Mark the disk image as downloaded
-        run: xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");CI;" "$DMG"
+      # The smoke test opens the disk image the way a visitor does: it
+      # quarantines a copy as a browser would, expects Gatekeeper to refuse the
+      # app, clears the mark as the documented first-open step does, and
+      # checks the app's Maia Nightly identity.
       - name: Install, open and quit the app on this clean runner
         run: node scripts/release/desktop-smoke.mjs --dmg "$DMG"
       # A separate list: the release's SHA256SUMS lists the npm tarballs and

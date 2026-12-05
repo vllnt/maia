@@ -65,6 +65,7 @@
     "node.status": [
       "connection/connection.ts",
       "connection/recheck.ts",
+      "host/channel.ts",
       "node-status/node-status.ts",
       "shell-data/machines/reads.ts",
       "shell-data/settings.ts"
@@ -82,6 +83,7 @@
     "node.update.status": ["host/shell-page.ts"],
     "pr.link": ["shell-data/review/programs.ts"],
     "pr.status": ["shell-data/review/programs.ts"],
+    "pr.unlink": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],
     "project.discover": ["shell-data/new-project/commands.ts"],
     "project.guard.show": ["shell-data/project-settings/commands.ts"],
@@ -141,6 +143,7 @@
     "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
+    "session.search": ["shell-data/search/search.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/chat/programs.ts",

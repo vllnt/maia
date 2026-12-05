@@ -17,6 +17,7 @@ import {
   checkDescriptionTrailers,
   commitLog,
   missingTrailers,
+  trailerParagraph,
 } from "./description-trailers.mjs";
 
 const growth = "Growth-Accepted: a new slice";
@@ -301,6 +302,39 @@ void test("reads the messages of the commits since the merge base, not the base'
   assert.doesNotMatch(log, /in the base/u);
 });
 
+void test("prints the paragraph the check expects for a branch of 2 commits and 3 trailers", (context) => {
+  const { git, root } = fixtureRepository(context);
+  writeFileSync(join(root, "a.txt"), "a\n");
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", "base"]);
+  git(["branch", "base"]);
+  const folded =
+    "Metrics-Accepted: package.pack.bytes[@maiaos/cli] the pack\n  grows";
+  [
+    `feat: first\n\n${growth}\n${metrics}`,
+    `fix: second\n\n${folded}\n${growth}`,
+  ].forEach((message, index) => {
+    writeFileSync(join(root, "a.txt"), `${String(index)}\n`);
+    git(["add", "--all"]);
+    commitVerbatim(root, message);
+  });
+  const log = commitLog(root, "base");
+  const paragraph = trailerParagraph(log);
+  assert.deepEqual(paragraph.split("\n"), [
+    growth,
+    metrics,
+    "Metrics-Accepted: package.pack.bytes[@maiaos/cli] the pack grows",
+  ]);
+  assert.deepEqual(
+    missingTrailers(log, `## What\n\nText.\n\n${paragraph}`),
+    [],
+  );
+});
+
+void test("prints nothing for commits without a trailer", () => {
+  assert.equal(trailerParagraph(logOf("feat: a\n\nBody.", "fix: b")), "");
+});
+
 void test("fails when Git cannot read the commits", (context) => {
   const { root } = fixtureRepository(context);
   assert.throws(() => commitLog(root, "no-such-commit"), /git merge-base/u);
@@ -326,11 +360,26 @@ void test("the command line exits 0 for commits without a trailer, with no token
   assert.match(result.stdout, /no acceptance trailer/u);
 });
 
+void test("the command line prints nothing and exits 0 with --print for commits without a trailer", () => {
+  [
+    ["--print", "--base", "HEAD"],
+    ["--base", "HEAD", "--print"],
+  ].forEach((arguments_) => {
+    const result = runScript(arguments_);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "", arguments_.join(" "));
+  });
+});
+
 void test("the command line exits 1 on a missing base, an unknown commit and extra arguments", () => {
   [
     [],
     ["--base"],
+    ["--print"],
+    ["--base", "--print"],
+    ["--print", "--print", "--base", "HEAD"],
     ["--base", "no-such-commit"],
+    ["--print", "--base", "no-such-commit"],
     ["--base", "HEAD", "more"],
   ].forEach((arguments_) => {
     const result = runScript(arguments_);

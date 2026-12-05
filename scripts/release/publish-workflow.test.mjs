@@ -62,6 +62,10 @@ const LIST_CHECK =
 const FILE_CHECK = "sha256sum --check --strict SHA256SUMS";
 /** The macOS app's release file: a download page looks for this exact name. */
 const DMG_NAME = "maia-nightly-macos-arm64.dmg";
+// The one build of every public package and the web app: one turbo task graph
+// whose hashes describe what ships, with the cache off in both directions.
+const BUILD =
+  /^pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos\/node\.\.\. --filter=@maiaos\/client-core\.\.\. --filter=@maiaos\/cli\.\.\. --filter=@maiaos\/web$/u;
 const workflow = requireRecord(/** @type {unknown} */ (parse(source)));
 
 /** @param {string} name */
@@ -172,7 +176,7 @@ const JOB_ORDER = [
 void test("builds once, tests the tarballs, then publishes those bytes", () => {
   assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), JOB_ORDER);
   assert.ok(
-    stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u) <
+    stepIndex("build", BUILD) <
       stepIndex("build", /npm-packages\.mjs prepare --version/u),
   );
   assert.ok(
@@ -266,7 +270,7 @@ void test("embeds the process hosts in the build, pinned to the release commit",
     name: "linux-process-host",
     path: ".artifacts/linux-process-host",
   });
-  const compile = stepRunning("build", /pnpm --filter @maiaos\/node\.\.\./u);
+  const compile = stepRunning("build", BUILD);
   assert.ok(stepPosition("build", download) < stepPosition("build", compile));
   assert.deepEqual(compile.env, {
     ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]:
@@ -352,7 +356,7 @@ void test("hands the compiled helper to the build under the path it was compiled
     new RegExp(`--output ${String(helper)}$`, "u"),
   );
   assert.equal(
-    requireRecord(stepRunning("build", /pnpm --filter/u).env)
+    requireRecord(stepRunning("build", BUILD).env)
       .MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST,
     [
       "${{ github.workspace }}",
@@ -399,7 +403,6 @@ void test("covers the tarballs and the install lockfile by one digest list, afte
   );
 });
 
-const WEB_BUILD = /^pnpm --filter @maiaos\/web build$/u;
 const WEB_PACK =
   /^node scripts\/release\/web-release\.mjs pack --standalone apps\/web\/\.next\/standalone --version "\$VERSION" --directory "\$WEB"$/u;
 const WEB_DIGEST_COPY =
@@ -413,8 +416,7 @@ const WEB_SUMS =
 
 void test("builds the web app, packs it, and puts its digest in the Node package before that package is packed", () => {
   const order = [
-    stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u),
-    stepIndex("build", WEB_BUILD),
+    stepIndex("build", BUILD),
     stepIndex("build", WEB_PACK),
     stepIndex("build", WEB_DIGEST_COPY),
     stepIndex("build", NODE_PACK),
@@ -425,7 +427,7 @@ void test("builds the web app, packs it, and puts its digest in the Node package
     `the build runs the web steps in order: ${order.join(" < ")}`,
   );
   assert.ok(
-    stepIndex("build", WEB_BUILD) <
+    stepIndex("build", BUILD) <
       stepIndex("build", /npm-packages\.mjs prepare --version/u),
     "pnpm refuses to run scripts once the manifests change",
   );
@@ -435,11 +437,22 @@ void test("builds the web app, packs it, and puts its digest in the Node package
   );
 });
 
+void test("builds every public package and the web app in one turbo run with the cache off", () => {
+  // `--cache=local:,remote:` neither reads nor writes: a release takes no
+  // bytes from a cache that another workflow could have written.
+  assert.equal(
+    stepsOf("build").filter(({ run }) => /\bturbo\b/u.test(String(run))).length,
+    1,
+  );
+  assert.doesNotMatch(commandsOf("build").join("\n"), /pnpm --filter/u);
+});
+
 void test("fixes the web build identifier to the release commit and lets no web step be skipped", () => {
-  assert.deepEqual(requireRecord(stepRunning("build", WEB_BUILD).env), {
-    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
-  });
-  [WEB_BUILD, WEB_PACK, WEB_DIGEST_COPY, WEB_VERIFY, WEB_SUMS].forEach(
+  assert.equal(
+    requireRecord(stepRunning("build", BUILD).env).MAIA_SOURCE_REVISION,
+    "${{ env.RELEASE_SHA }}",
+  );
+  [BUILD, WEB_PACK, WEB_DIGEST_COPY, WEB_VERIFY, WEB_SUMS].forEach(
     (pattern) => {
       const step = stepRunning("build", pattern);
       assert.equal(step.if, undefined, String(pattern));
@@ -2006,7 +2019,7 @@ void test("builds the macOS app in one of two steps: signed and notarized, or ad
   );
 });
 
-void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests the disk image before it records its digest", () => {
+void test("signs the macOS app ad hoc, then checks and smoke-tests the disk image before it records its digest", () => {
   const build = desktopStep("Build the Nightly app");
   assert.deepEqual(build.env, {
     ["APPLE_SIGNING_IDENTITY"]: "-",
@@ -2018,8 +2031,7 @@ void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests 
     /pnpm --filter @maiaos\/node\.\.\. build/u,
     /build:nightly/u,
     /codesign --verify --deep --strict/u,
-    /xattr -w com\.apple\.quarantine/u,
-    /desktop-smoke\.mjs --dmg "\$DMG"/u,
+    /^node scripts\/release\/desktop-smoke\.mjs --dmg "\$DMG"$/u,
     /shasum -a 256/u,
   ].map((pattern) => stepIndex("desktop", pattern));
   assert.deepEqual(
@@ -2031,6 +2043,19 @@ void test("signs the macOS app ad hoc, then checks, quarantines and smoke-tests 
   assert.equal(
     upload.path,
     `.artifacts/desktop/${DMG_NAME}\n.artifacts/desktop/maia-desktop.SHA256SUMS\n`,
+  );
+});
+
+void test("takes the image the channel build names and leaves quarantine to the smoke test", () => {
+  stepRunning(
+    "desktop",
+    new RegExp(`bundle/dmg/${DMG_NAME.replaceAll(".", "\\.")} "\\$DMG"\n`, "u"),
+  );
+  // The smoke test quarantines its own copy of the image; the job never
+  // marks the file it ships.
+  assert.doesNotMatch(
+    commandsOf("desktop").join("\n"),
+    /xattr|com\.apple\.quarantine/u,
   );
 });
 

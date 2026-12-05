@@ -122,10 +122,12 @@ describe("a worker Session's own credential", () => {
                 validUntil: "2026-11-19T10:00:30.000Z",
               },
             },
+            // Other Sessions' titles and turns are not a worker's to read.
+            { method: "session.search", parameters: { query: "deploy" } },
           ] as const,
           (payload) => errorOf(fixture.asSession(worker.credential, payload)),
         );
-        expect(denied).toEqual(Array.from({ length: 9 }).fill("role_denied"));
+        expect(denied).toEqual(Array.from({ length: 10 }).fill("role_denied"));
         expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
           1,
         );
