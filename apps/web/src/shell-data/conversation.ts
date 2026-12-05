@@ -2,6 +2,7 @@ import type { SessionHistoryMessage } from "@maiaos/sdk";
 
 import type { ConversationMessage, TurnState } from "../preview-shell";
 import {
+  failureDetailOf,
   markOf,
   reasonOf,
   type SessionEntry,
@@ -108,8 +109,7 @@ const failureOf = (
   { turnFailure, turnFailureCode }: TurnSeen,
 ) => {
   const detail =
-    entry.session.failure?.message ??
-    (turnFailure === "" ? undefined : turnFailure);
+    failureDetailOf(entry) ?? (turnFailure === "" ? undefined : turnFailure);
   return {
     ...(detail === undefined ? {} : { detail }),
     kind: "failed" as const,

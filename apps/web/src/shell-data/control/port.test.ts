@@ -55,6 +55,12 @@ const heard = <TValue>(
     call(resolve);
   });
 
+/** What the port reads for the Session `sessionOf` gives. */
+const readOf = (sessionOf: SessionOf) =>
+  heard<SessionControl | undefined>((onRead) => {
+    portOn(sessionOf).port.read(ROUTE, onRead);
+  });
+
 describe("controlPortOf", () => {
   it("answers at once for a route with no Session yet", async () => {
     const { port } = portOn(() => NO_ROW);
@@ -84,6 +90,17 @@ describe("controlPortOf", () => {
         port.read(ROUTE, onRead);
       }),
     ).toEqual({ stopped: true });
+  });
+
+  it("reads a Session the Node stopped recovering as stopped, so it offers Resume, and one that still retries as running", async () => {
+    const recovering = { ...STOPPED, state: "recovering" };
+    expect(
+      await readOf(() => ({
+        ...recovering,
+        recovery: { code: "recovery_exhausted", message: "Gave up." },
+      })),
+    ).toEqual({ stopped: true });
+    expect(await readOf(() => recovering)).toEqual({ stopped: false });
   });
 
   it("hears the Node's words when it refuses, and reads nothing again", async () => {

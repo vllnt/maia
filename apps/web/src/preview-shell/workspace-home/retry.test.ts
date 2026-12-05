@@ -19,12 +19,23 @@ describe("a failed row's Retry", () => {
   });
 
   it("opens the Session with a retry message naming the error, never a sent turn", () => {
-    expect(retryPlanOf({ failure: "Rate limit reached" })).toEqual({
+    expect(
+      retryPlanOf({
+        failure: "Rate limit reached",
+        line: "Rate limit reached",
+      }),
+    ).toEqual({
       draft: "Try the last step again. It stopped on: Rate limit reached",
       kind: "open-prefilled",
     });
-    expect(retryPlanOf({})).toEqual({
+    expect(retryPlanOf({ line: "" })).toEqual({
       draft: "Try the last step again.",
+      kind: "open-prefilled",
+    });
+  });
+
+  it("drafts nothing for a Session the Node stopped recovering: its resume carries it on", () => {
+    expect(retryPlanOf({ line: "Recovery stopped" })).toEqual({
       kind: "open-prefilled",
     });
   });

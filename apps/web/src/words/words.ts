@@ -21,6 +21,9 @@ export const STATE_WORDS = {
   working: "Working",
 } as const;
 
+/** What a Session says once the Node stopped retrying its relaunch after a restart; a resume starts it again. */
+export const RECOVERY_STOPPED = "Recovery stopped";
+
 /** The sentence form of Failed, after the name: "Fix the flaky test failed". */
 export const FAILED_VERB = "failed";
 

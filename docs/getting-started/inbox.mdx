@@ -18,6 +18,8 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 
 In the app, a Project's page shows the same state where you work. Under the Project chat, **Needs you** lists its Sessions that wait on you, each with why in a few words: "Asked you a question", "Approval needed", or the failure. On the Project's Home, an Agent whose chat waits on you says why the same way, and its **Chat** link reads **Answer**. Yellow means it waits on you; red means it failed and needs you to decide what happens next. One press opens the Session where you answer.
 
+The Inbox page lists only what waits on you. Under **All**, the Sessions whose turn runs follow in a **Working** section of their own: no count takes them, the keys pass them by, and one press opens one. A Session leaves the section when its turn ends, and comes into the list above if it then needs you.
+
 ## Answer a request
 
 ```sh
@@ -84,6 +86,12 @@ maia session pin session_0123456789abcdef0123456789abcdef --expected-revision 2
 maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revision 3
 maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revision 4
 ```
+
+## See a Session the Node recovers
+
+After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
+
+When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
 
 ## Fold the Sessions groups in the app
 
