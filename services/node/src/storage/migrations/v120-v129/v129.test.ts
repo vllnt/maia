@@ -7,81 +7,59 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 129;
 const now = "2026-12-04T10:00:00.000Z";
-const nil = JSON.parse("null") as null;
 
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
+  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertLink = (
-  database: DatabaseSync,
-  row: {
-    readonly id: string;
-    readonly unlinkedAt?: string;
-    readonly watching?: boolean;
-  },
-) =>
+const insertTurn = (database: DatabaseSync, id: string, sequence: number) =>
   database
     .prepare(
-      `INSERT INTO pr_links(link_id, session_id, repository, number,
-        allowed_authors_json, watching, revision, created_at, updated_at${row.unlinkedAt === undefined ? "" : ", unlinked_at"})
-       VALUES (?, 'session_01', 'example-org/example-repo', 12, '[]', ?, 1, ?, ?${row.unlinkedAt === undefined ? "" : ", ?"})`,
+      `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
+        state, input_text, revision, session_revision, created_at, updated_at)
+        VALUES (?, 'session_1', ?, ?, 'queued', 'ask', 1, 1, ?, ?)`,
     )
-    .run(
-      row.id,
-      row.watching === true ? 1 : 0,
-      now,
-      now,
-      ...(row.unlinkedAt === undefined ? [] : [row.unlinkedAt]),
-    );
+    .run(id, sequence, `command_${id}`, now, now);
 
-describe(`migration ${String(VERSION)} (pull request unlink)`, () => {
-  it("keeps every earlier link, live", () => {
+const setNative = (database: DatabaseSync, id: string, nativeId: string) =>
+  database
+    .prepare("UPDATE session_turns SET native_turn_id = ? WHERE turn_id = ?")
+    .run(nativeId, id);
+
+describe(`migration v${String(VERSION)}`, () => {
+  it("keeps every turn without a native turn ID and takes one later", () => {
     const database = openAt(VERSION - 1);
-    insertLink(database, { id: "prlink_01", watching: true });
+    insertTurn(database, "turn_1", 1);
     applyMigrations(database, VERSION, now);
+    insertTurn(database, "turn_2", 2);
+    setNative(database, "turn_2", "native-turn-2");
+
     expect(
       database
         .prepare(
-          "SELECT link_id AS id, watching, unlinked_at AS unlinkedAt FROM pr_links",
+          "SELECT turn_id AS id, native_turn_id AS native FROM session_turns ORDER BY sequence",
         )
         .all(),
-    ).toEqual([{ id: "prlink_01", unlinkedAt: nil, watching: 1 }]);
+    ).toEqual([
+      { id: "turn_1", native: JSON.parse("null") },
+      { id: "turn_2", native: "native-turn-2" },
+    ]);
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
     );
   });
 
-  it("refuses a second live link to one pull request, and takes one beside an unlinked one", () => {
+  it("refuses an empty or oversized native turn ID", () => {
     const database = openAt(VERSION);
-    insertLink(database, { id: "prlink_01", unlinkedAt: now });
-    insertLink(database, { id: "prlink_02" });
-    expect(() => {
-      insertLink(database, { id: "prlink_03" });
-    }).toThrow(/UNIQUE/u);
-  });
+    insertTurn(database, "turn_1", 1);
 
-  it("refuses an unlinked link that is still watched", () => {
-    const database = openAt(VERSION);
-    expect(() => {
-      insertLink(database, {
-        id: "prlink_01",
-        unlinkedAt: now,
-        watching: true,
-      });
-    }).toThrow(/CHECK/u);
-  });
-
-  it("refuses to migrate back one version and leaves the store as it was", () => {
-    const database = openAt(VERSION);
-    expect(() => {
-      applyMigrations(database, VERSION - 1, now);
-    }).toThrow();
-    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
-      VERSION,
+    expect(() => setNative(database, "turn_1", "")).toThrow(/CHECK/u);
+    expect(() => setNative(database, "turn_1", "x".repeat(257))).toThrow(
+      /CHECK/u,
     );
   });
 });

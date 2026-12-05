@@ -80,6 +80,8 @@ export type {
   ControlPort,
   InboxTarget,
   PausePreview,
+  QueuedChange,
+  QueuePort,
   ReadFiles,
   SendOptions,
   SendOutcome,

@@ -19,15 +19,17 @@ const messageOf = ({
   text,
   toolName,
   truncated,
+  turnId,
 }: SessionHistoryMessage): ConversationMessage => {
   const id = `msg-${String(index)}`;
   const cut = truncated ? { truncated } : {};
-  const withImages = images === undefined ? cut : { ...cut, images };
+  const named = turnId === undefined ? cut : { ...cut, turnId };
+  const withImages = images === undefined ? named : { ...named, images };
   switch (role) {
     case "user":
       return { id, kind: "person", text, ...withImages };
     case "assistant":
-      return { id, kind: "assistant", text, ...cut };
+      return { id, kind: "assistant", text, ...named };
     case "tool":
       return {
         id,

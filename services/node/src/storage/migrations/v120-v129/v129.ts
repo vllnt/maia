@@ -1,15 +1,11 @@
 /**
- * Unlinking a pull request (T3 row 13). `unlinked_at` marks a link `pr.unlink`
- * ended; the row stays, with its events and receipts, and is never watched.
- * The Session may link the same pull request again, so the one-link-per-target
- * index now covers live links alone.
+ * The executor's own ID of a turn (G03). Codex names each turn it starts;
+ * the Node keeps that ID with the Maia turn, so a history read can name the
+ * Maia turn of each native message. Turns from before this version, and
+ * turns of an executor that names none, keep it null.
  */
 export const migrationOneHundredTwentyNineSql = `
-ALTER TABLE pr_links ADD COLUMN unlinked_at TEXT CHECK (
-  unlinked_at IS NULL OR watching = 0
+ALTER TABLE session_turns ADD COLUMN native_turn_id TEXT CHECK (
+  native_turn_id IS NULL OR length(native_turn_id) BETWEEN 1 AND 256
 );
-DROP INDEX pr_links_by_target;
-CREATE UNIQUE INDEX pr_links_by_target
-  ON pr_links(session_id, repository COLLATE NOCASE, number)
-  WHERE unlinked_at IS NULL;
 `;

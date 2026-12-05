@@ -15,7 +15,7 @@ import {
   testRegistration,
 } from "../../testing/executor-registry.js";
 
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./fork.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
 import { forkBinding } from "./requests.js";
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -87,6 +87,61 @@ describe("fork handoff", () => {
       "User:\nask one",
       "Assistant:\n" + turn("one").responseText,
     ]);
+  });
+});
+
+describe("fork handoff of a turn it reruns", () => {
+  it("lists the turns before it and ends with its prompt to answer", () => {
+    const text = forkHandoff("session_source", [turn("one")], "ask two");
+
+    expect(text.split("\n\n")).toEqual([
+      "Context handoff from Session session_source. Its earlier turns follow, oldest first, then the message to answer.",
+      "User:\nask one",
+      "Assistant:\n" + turn("one").responseText,
+      "User:\nask two",
+    ]);
+  });
+
+  it("is the prompt alone when no turn came before it", () => {
+    expect(forkHandoff("session_source", [], "ask one")).toBe("ask one");
+  });
+
+  it("keeps the whole prompt within one turn input, leaving older text out", () => {
+    const turns = Array.from({ length: 30 }, (_, index) =>
+      turn(`t${String(index)}`, 200),
+    );
+    const prompt = `${"p ".repeat(2000)}the end`;
+    const text = forkHandoff("session_source", turns, prompt);
+
+    expect(bytes(text)).toBeLessThanOrEqual(MAX_TURN_INPUT_BYTES);
+    expect(text).toContain("Truncated");
+    expect(text.endsWith(`User:\n${prompt}`)).toBe(true);
+  });
+
+  it("is the prompt alone when the prompt leaves no room for earlier turns", () => {
+    const prompt = "p".repeat(MAX_TURN_INPUT_BYTES);
+
+    expect(forkHandoff("session_source", [turn("one")], prompt)).toBe(prompt);
+  });
+});
+
+describe("fork digest", () => {
+  const bound = {
+    commandId: "command_fork",
+    expectedRevision: "3",
+    sessionId: "session_source",
+    turnId: "turn_two",
+  };
+
+  it("binds whether the fork reruns its turn and the edited text", () => {
+    const digests = [
+      forkDigest("actor_a", bound),
+      forkDigest("actor_a", { ...bound, rerun: {} }),
+      forkDigest("actor_a", { ...bound, rerun: { text: "edited" } }),
+      forkDigest("actor_a", { ...bound, rerun: { text: "edited again" } }),
+    ];
+
+    expect(new Set(digests).size).toBe(4);
   });
 });
 

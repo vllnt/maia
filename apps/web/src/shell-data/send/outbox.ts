@@ -14,6 +14,7 @@ import {
   type WriteFailure,
   writeNode,
 } from "../../connection";
+import type { QueuedChange } from "../../preview-shell";
 import type { SessionCreateFields } from "../../preview-shell/conversation/picker";
 
 import {
@@ -178,31 +179,81 @@ export const deliver = (
     }),
   );
 
-/**
- * Removes a message that waits in the queue (`turn.cancel` at the queued
- * turn's revision). `already_dispatched`: the turn left the queue first and
- * runs, and the Node removed nothing.
- */
-export const cancelQueued = ({
-  revision,
-  turnId,
-}: {
-  readonly revision: string;
-  readonly turnId: string;
-}) =>
+/** The turn a queued message is, at the revision the page read. */
+type QueuedTurn = { readonly revision: string; readonly turnId: string };
+
+/** The words for a change that lost the race: the message started first (`already_dispatched`) and runs. */
+const STARTED = {
+  cancel: "That message already started, so it was not removed.",
+  edit: "That message already started, so it was not changed.",
+  promote: "That message already started.",
+} as const satisfies Record<QueuedChange["kind"], string>;
+
+/** The words for `turn_not_queued`: the message left the queue first, started or cancelled. */
+const LEFT = "That message left the queue, so nothing changed.";
+
+const started = (change: QueuedChange) =>
+  Effect.fail<WriteFailure>({ text: STARTED[change.kind] });
+
+const leftQueue = <TValue, TRequirements>(
+  write: Effect.Effect<TValue, WriteFailure, TRequirements>,
+) =>
+  write.pipe(
+    Effect.catchIf(
+      (failure) => failure.code === "turn_not_queued",
+      () => Effect.fail<WriteFailure>({ text: LEFT }),
+    ),
+  );
+
+/** `turn.queue.edit`: the Node refuses a message that left the queue first as `turn_not_queued`, and changes nothing. */
+const editQueued = ({ revision, turnId }: QueuedTurn, text: string) =>
   writeNode((client, { commandId, options }) =>
-    client.cancelTurn(
-      { commandId, expectedRevision: revision, turnId },
+    client.editQueuedTurn(
+      {
+        commandId,
+        expectedRevision: revision,
+        input: { text, type: "text" },
+        turnId,
+      },
       options,
     ),
+  ).pipe(leftQueue, Effect.asVoid);
+
+/**
+ * Changes a message that waits in the queue, at the queued turn's revision:
+ * `turn.cancel` removes it, `turn.queue.promote` sends it ahead of the rest
+ * now, as the Node delivers it (D-437), and `turn.queue.edit` replaces its
+ * text. A message that left the queue first runs unchanged, and the Node
+ * changed nothing.
+ */
+export const changeQueued = (queued: QueuedTurn, change: QueuedChange) => {
+  const { revision, turnId } = queued;
+  if (change.kind === "edit") return editQueued(queued, change.text);
+  return writeNode<{ readonly outcome: string }>(
+    (client, { commandId, options }) => {
+      const parameters = { commandId, expectedRevision: revision, turnId };
+      return change.kind === "cancel"
+        ? client.cancelTurn(parameters, options)
+        : client.promoteQueuedTurn(parameters, options);
+    },
   ).pipe(
+    leftQueue,
     Effect.flatMap(({ outcome }) =>
-      outcome === "cancelled"
-        ? Effect.void
-        : Effect.fail<WriteFailure>({
-            text: "That message already started, so it was not removed.",
-          }),
+      outcome === "already_dispatched" ? started(change) : Effect.void,
     ),
+  );
+};
+
+/** A queued message's whole text (`turn.show`), since the queue lists its first 160 bytes, and the revision it holds. */
+export const queuedText = (turnId: string) =>
+  readNode((client, options) => client.showTurn({ turnId }, options)).pipe(
+    Effect.map(({ turn }) => ({
+      revision: turn.revision,
+      text: turn.input.text,
+    })),
+    Effect.mapError((): WriteFailure => ({
+      text: "The Node did not send this message's text.",
+    })),
   );
 
 type StartedSession = Extract<Started, { readonly sessionId: string }>;

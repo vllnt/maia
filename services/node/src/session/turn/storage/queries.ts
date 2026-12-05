@@ -45,41 +45,44 @@ const representableHistoryTurn = (
     ? { inputText, responseText }
     : undefined;
 
+/** Where a turn list ends: through a turn, or before it. */
+export type TurnListEnd =
+  { readonly beforeTurnId: string } | { readonly throughTurnId: string };
+
+const turnOf = (end: TurnListEnd): string =>
+  "beforeTurnId" in end ? end.beforeTurnId : end.throughTurnId;
+
+const endClause = (end: TurnListEnd | undefined): string =>
+  end === undefined
+    ? ""
+    : `AND sequence ${"beforeTurnId" in end ? "<" : "<="} (SELECT sequence
+        FROM session_turns WHERE turn_id = ? AND session_id = ?)`;
+
 /**
  * A Session's newest completed turns, oldest first, as of `asOf` and, when
- * `throughTurnId` names a turn of the Session, no later than it, so a retried
- * fork reads the turns it first read.
+ * `end` names a turn of the Session, no later than it (or before it), so a
+ * retried fork reads the turns it first read.
  */
 export const listCompletedTurns = (
   database: DatabaseSync,
   input: {
     readonly asOf: string;
+    readonly end?: TurnListEnd;
     readonly limit: number;
     readonly sessionId: string;
-    readonly throughTurnId?: string;
   },
-): readonly TurnRow[] =>
-  statementWithBigInts(
+): readonly TurnRow[] => {
+  const { asOf, end, limit, sessionId } = input;
+  const endTurnId = end === undefined ? [] : [turnOf(end), sessionId];
+  return statementWithBigInts(
     database,
     `${turnSelect} WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
-      ${
-        input.throughTurnId === undefined
-          ? ""
-          : `AND sequence <= (SELECT sequence FROM session_turns
-              WHERE turn_id = ? AND session_id = ?)`
-      }
-      ORDER BY sequence DESC LIMIT ?`,
+      ${endClause(end)} ORDER BY sequence DESC LIMIT ?`,
   )
-    .all(
-      input.sessionId,
-      input.asOf,
-      ...(input.throughTurnId === undefined
-        ? []
-        : [input.throughTurnId, input.sessionId]),
-      input.limit,
-    )
+    .all(sessionId, asOf, ...endTurnId, limit)
     .map(decodeTurnRow)
     .toReversed();
+};
 
 const forkTurnRowSchema = Schema.Struct({
   id: Schema.String,
@@ -113,6 +116,43 @@ export const readForkTurn = (
   if (row === undefined) return undefined;
   const { id, newest } = decodeForkTurnRow(row);
   return { id, newest: newest === 1 };
+};
+
+const rerunTurnRowSchema = Schema.Struct({
+  id: Schema.String,
+  inputText: Schema.String,
+  sentFiles: Schema.Number,
+});
+const decodeRerunTurnRow = Schema.decodeUnknownSync(rerunTurnRowSchema);
+
+/**
+ * The turn a fork reruns: a turn of the Session that settled, whether it
+ * completed, failed, stopped at an interrupt or ended with an unknown outcome, with
+ * its prompt and whether it sent files; none when the Session has no such turn.
+ */
+export const readRerunTurn = (
+  database: DatabaseSync,
+  input: { readonly sessionId: string; readonly turnId: string },
+):
+  | undefined
+  | {
+      readonly id: string;
+      readonly inputText: string;
+      readonly sentFiles: boolean;
+    } => {
+  const row = database
+    .prepare(
+      `SELECT turn_id AS id, input_text AS inputText,
+        EXISTS (SELECT 1 FROM session_turn_attachments AS files
+          WHERE files.turn_id = session_turns.turn_id) AS sentFiles
+      FROM session_turns
+      WHERE session_id = ? AND turn_id = ?
+        AND state IN ('completed', 'failed', 'interrupted', 'outcome-unknown')`,
+    )
+    .get(input.sessionId, input.turnId);
+  if (row === undefined) return undefined;
+  const { sentFiles, ...turn } = decodeRerunTurnRow(row);
+  return { ...turn, sentFiles: sentFiles === 1 };
 };
 
 export const listManagedPiHistory = (

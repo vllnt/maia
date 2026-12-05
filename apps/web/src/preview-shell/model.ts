@@ -114,6 +114,16 @@ export type ChildSessionRef = {
   readonly title: string;
 };
 
+/**
+ * Where a fork starts: the turn it stops at and, for a rerun, that it stops
+ * before the turn and sends the turn's prompt again (a retry) or `text` in
+ * its place (an edit).
+ */
+export type ForkPoint = {
+  readonly rerun?: { readonly text?: string };
+  readonly turnId: string;
+};
+
 export type ConversationMessage =
   | {
       /** The Agent that wrote it, by principal id; its square avatar sits beside the reply. Absent shows no face. */
@@ -123,6 +133,8 @@ export type ConversationMessage =
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it belongs to, when the Node names it: Fork and Retry start there. */
+      readonly turnId?: string;
     }
   | {
       /** Who sent it, by principal id; absent reads as the person looking. Others' messages show their avatar and name. */
@@ -145,6 +157,8 @@ export type ConversationMessage =
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it started, when the Node names it: Fork and Edit start there; a steer names none. */
+      readonly turnId?: string;
     }
   | {
       readonly id: string;

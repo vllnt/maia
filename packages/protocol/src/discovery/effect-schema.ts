@@ -247,6 +247,13 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
     Schema.String.check(Schema.isBetweenLength(1, 128)),
   ),
   truncated: Schema.Boolean,
+  /**
+   * The Maia turn the message belongs to, when the Node can name it: the
+   * user message a turn sent and, where the native transcript groups them,
+   * that turn's replies and tools. Absent for a message no turn sent, such
+   * as a steer or a message from before the Session was Maia's.
+   */
+  turnId: Schema.optional(id),
 });
 
 /** A page of a native session's history; Node never stores or logs it. */
