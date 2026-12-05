@@ -958,9 +958,15 @@ the same block, also when their first commands run at once. It tries the slot
 hashed from the checkout's path first and moves on when another checkout holds
 it. A checkout that recorded none yet keeps its hashed slot reserved, because
 a checkout on a commit older than the record still uses it. `git worktree
-remove` deletes the record with the worktree, which frees the block. The
-record covers one clone: two separate clones on one machine can pick the same
-block, and `pnpm dev:web` then names the process that holds the port.
+remove` deletes the record with the worktree, which frees the block. A
+worktree whose directory was deleted by hand keeps its block until `git
+worktree prune` or `pnpm dev:clean` drops its Git folder.
+
+The hashed slot stays, with no record, in three cases: a directory outside
+Git, a dev worktree created before port slots existed, and a Git folder the
+user cannot write. The record covers one clone: two separate clones on one
+machine can pick the same block. In each of these cases `pnpm dev:web` names
+the process that holds the port.
 
 ```sh
 pnpm dev:ports          # every checkout of this clone and its block; * marks this one

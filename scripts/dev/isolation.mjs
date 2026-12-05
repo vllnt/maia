@@ -9,20 +9,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import process from "node:process";
 
 import { writeNodePortRange } from "./node-config.mjs";
 import {
   checkoutPortSlot,
+  gitDirectories,
   hashedPortSlot,
   isolationRecord,
   isPortSlot,
@@ -51,31 +44,17 @@ export const developmentProfilePattern =
   /^dev-[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/u;
 
 /**
- * The Git administrative directory of a linked worktree, named by the
- * worktree's `.git` file; undefined for a main checkout or a non-Git
- * directory.
- * @param {string} root
- */
-const worktreeAdministrativeDirectory = (root) => {
-  const marker = join(root, ".git");
-  if (!existsSync(marker) || !lstatSync(marker).isFile()) return;
-  const line = readFileSync(marker, "utf8")
-    .split("\n")
-    .find((entry) => entry.startsWith("gitdir: "));
-  return line === undefined
-    ? undefined
-    : resolve(root, line.slice("gitdir: ".length).trim());
-};
-
-/**
- * The record lives beside Git's own per-worktree metadata: `git clean -fdx`
- * or removing `.cache/` keeps it, and `git worktree remove` deletes it with
- * the worktree.
+ * The record lives beside Git's own per-worktree metadata, in the Git folder
+ * a linked worktree's `.git` file names: `git clean -fdx` or removing
+ * `.cache/` keeps it, and `git worktree remove` deletes it with the worktree.
+ * A main checkout or a directory outside Git has none.
  * @param {string} root
  */
 export const isolationPath = (root) => {
-  const directory = worktreeAdministrativeDirectory(root);
-  return directory === undefined ? undefined : join(directory, isolationRecord);
+  const directories = gitDirectories(root);
+  return directories?.linked === true
+    ? join(directories.own, isolationRecord)
+    : undefined;
 };
 
 const maiaHomeBelow = join(".cache", "dev", "maia-home");
@@ -189,8 +168,7 @@ export const readIsolation = (root) => {
  * the slot its first dev command records (`checkoutPortSlot`).
  * @param {string} root
  */
-export const checkoutPorts = (root) =>
-  portBlock(readIsolation(root)?.portSlot ?? checkoutPortSlot(root));
+export const checkoutPorts = (root) => portBlock(checkoutPortSlot(root));
 
 /** @param {string} root @param {Readonly<{ name: string; portSlot?: number; profile: string }>} identity */
 export const writeIsolation = (root, { name, portSlot, profile }) => {

@@ -1,5 +1,5 @@
 import console from "node:console";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
  */
 
 /** @typedef {Readonly<{ first: number; last: number; nodeLeaseRange: string; slot: number; webDevelopment: number; webDevelopmentFront: number; webE2e: number }>} PortBlock */
-/** @typedef {Readonly<{ own: string; shared: string }>} GitDirectories */
+/** @typedef {Readonly<{ linked: boolean; own: string; shared: string }>} GitDirectories */
 
 export const portBlockBase = 20_000;
 export const portBlockSize = 100;
@@ -92,13 +92,16 @@ export const freePortSlot = (preferred, taken) => {
 
 /**
  * A checkout's own Git folder (`.git`, or `.git/worktrees/<id>` of a linked
- * worktree) and the one its clone shares; undefined outside Git.
+ * worktree, which a `.git` file names) and the one its clone shares; undefined
+ * outside Git.
  * @param {string} root @returns {GitDirectories | undefined}
  */
 export const gitDirectories = (root) => {
   const marker = join(root, ".git");
   const metadata = lstatSync(marker, { throwIfNoEntry: false });
-  if (metadata?.isDirectory() === true) return { own: marker, shared: marker };
+  if (metadata?.isDirectory() === true) {
+    return { linked: false, own: marker, shared: marker };
+  }
   const line = metadata?.isFile()
     ? readFileSync(marker, "utf8")
         .split("\n")
@@ -108,6 +111,7 @@ export const gitDirectories = (root) => {
   const own = resolve(root, line.slice("gitdir: ".length).trim());
   const common = join(own, "commondir");
   return {
+    linked: true,
     own,
     shared: existsSync(common)
       ? resolve(own, readFileSync(common, "utf8").trim())
@@ -136,22 +140,30 @@ const recordedSlot = (directory) =>
   slotIn(join(directory, isolationRecord)) ??
   slotIn(join(directory, slotRecord));
 
-/** The checkout a Git folder belongs to, when it still exists. @param {string} directory */
+/**
+ * The checkout a Git folder belongs to, when it still exists: a worktree's
+ * folder names it in `gitdir`, also relative to itself, and a shared folder
+ * named `.git` lies in the main checkout.
+ * @param {string} directory
+ */
 const checkoutOf = (directory) => {
   try {
     const pointer = join(directory, "gitdir");
-    return realpathSync(
-      dirname(
-        existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : directory,
-      ),
-    );
+    if (existsSync(pointer)) {
+      const marker = resolve(directory, readFileSync(pointer, "utf8").trim());
+      return realpathSync(dirname(marker));
+    }
+    return basename(directory) === ".git"
+      ? realpathSync(dirname(directory))
+      : undefined;
   } catch {
     return;
   }
 };
 
 /**
- * Every checkout of the clone with the slot it recorded, the main one first.
+ * The Git folder of every checkout of the clone with the slot it recorded,
+ * the shared folder first.
  * @param {string} root
  * @returns {ReadonlyArray<Readonly<{ directory: string; path: string | undefined; slot: number | undefined }>>}
  */
@@ -162,13 +174,11 @@ export const listPortSlots = (root) => {
   const linked = existsSync(worktrees)
     ? readdirSync(worktrees).map((name) => join(worktrees, name))
     : [];
-  return [...(basename(shared) === ".git" ? [shared] : []), ...linked].map(
-    (directory) => ({
-      directory,
-      path: checkoutOf(directory),
-      slot: recordedSlot(directory),
-    }),
-  );
+  return [shared, ...linked].map((directory) => ({
+    directory,
+    path: checkoutOf(directory),
+    slot: recordedSlot(directory),
+  }));
 };
 
 /**
@@ -193,24 +203,25 @@ const takenSlots = ({ own }, root) => {
   };
 };
 
+/** @param {unknown} error @param {ReadonlyArray<string>} codes */
+const hasCode = (error, codes) =>
+  error instanceof Error &&
+  "code" in error &&
+  codes.includes(String(error.code));
+
 /**
- * Takes `lock`, a directory (creating one is atomic), or says another process
- * holds it. A lock older than any assignment takes belongs to a process that
- * died, and goes.
- * @param {string} lock
+ * Takes `lock`, a directory (creating one is atomic) that holds the taker's
+ * `mark`, or says another process holds it. A lock older than any assignment
+ * takes belongs to a process that died, and goes.
+ * @param {string} lock @param {string} mark
  */
-const takeLock = (lock) => {
+const takeLock = (lock, mark) => {
   try {
     mkdirSync(lock);
+    writeFileSync(mark, "");
     return true;
   } catch (error) {
-    if (!(
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "EEXIST"
-    )) {
-      throw error;
-    }
+    if (!hasCode(error, ["EEXIST"])) throw error;
     const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
     if (made !== undefined && Date.now() - made > staleLockMilliseconds) {
       rmSync(lock, { force: true, recursive: true });
@@ -219,45 +230,44 @@ const takeLock = (lock) => {
   }
 };
 
-/** @param {string} lock @param {number} deadline @returns {void} */
-const waitForLock = (lock, deadline) => {
-  if (takeLock(lock)) return;
+/** @param {string} lock @param {string} mark @param {number} deadline @returns {void} */
+const waitForLock = (lock, mark, deadline) => {
+  if (takeLock(lock, mark)) return;
   if (Date.now() > deadline) {
     throw new Error(
       `Another dev command holds ${lock}; remove that directory if none runs.`,
     );
   }
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-  waitForLock(lock, deadline);
+  waitForLock(lock, mark, deadline);
 };
 
 /**
- * Runs `action` alone among the processes that take `lock`.
- * @template T @param {string} lock @param {() => T} action @returns {T}
+ * Runs `action` alone among the processes that take `lock`. `held` tells the
+ * action whether the lock still is its own, and no other process removes it,
+ * so a process that stalled past the takeover neither records nor unlocks.
+ * @template T @param {string} lock @param {(held: () => boolean) => T} action @returns {T}
  */
 const withLock = (lock, action) => {
-  waitForLock(lock, Date.now() + lockWaitMilliseconds);
+  const mark = join(
+    lock,
+    `${String(process.pid)}-${randomBytes(4).toString("hex")}`,
+  );
+  const held = () => existsSync(mark);
+  waitForLock(lock, mark, Date.now() + lockWaitMilliseconds);
   try {
-    return action();
+    return action(held);
   } finally {
-    rmSync(lock, { force: true, recursive: true });
+    if (held()) rmSync(lock, { force: true, recursive: true });
   }
 };
 
 /**
- * The port slot of a checkout. Its first dev command picks one no other
- * checkout of the clone holds, starting at the slot hashed from its path, and
- * records it in the checkout's Git folder, under a lock in the shared one, so
- * two checkouts never pick the same slot. A directory outside Git keeps the
- * hashed slot.
- * @param {string} root
+ * Picks and records the slot of a checkout that has none, under the lock.
+ * @param {GitDirectories} directories @param {string} root @returns {number}
  */
-export const checkoutPortSlot = (root) => {
-  const directories = gitDirectories(root);
-  if (directories === undefined) return hashedPortSlot(root);
-  const recorded = recordedSlot(directories.own);
-  if (recorded !== undefined) return recorded;
-  return withLock(join(directories.shared, "maia-dev-ports.lock"), () => {
+const recordPortSlot = (directories, root) =>
+  withLock(join(directories.shared, "maia-dev-ports.lock"), (held) => {
     const raced = recordedSlot(directories.own);
     if (raced !== undefined) return raced;
     const taken = takenSlots(directories, root);
@@ -269,20 +279,56 @@ export const checkoutPortSlot = (root) => {
     const file = join(directories.own, slotRecord);
     const draft = `${file}.${String(process.pid)}`;
     writeFileSync(draft, `${JSON.stringify({ portSlot: slot })}\n`);
+    if (!held()) {
+      rmSync(draft, { force: true });
+      return recordPortSlot(directories, root);
+    }
     renameSync(draft, file);
     return slot;
   });
+
+/**
+ * The port slot of a checkout. Its first dev command picks one no other
+ * checkout of the clone holds, starting at the slot hashed from its path, and
+ * records it in the checkout's Git folder, under a lock in the shared one, so
+ * two checkouts never pick the same slot. The hashed slot stays for a
+ * directory outside Git, a dev worktree whose isolation predates port slots,
+ * and a Git folder this user cannot write.
+ * @param {string} root
+ */
+export const checkoutPortSlot = (root) => {
+  const directories = gitDirectories(root);
+  if (directories === undefined) return hashedPortSlot(root);
+  const recorded = recordedSlot(directories.own);
+  if (recorded !== undefined) return recorded;
+  if (existsSync(join(directories.own, isolationRecord))) {
+    return hashedPortSlot(root);
+  }
+  try {
+    return recordPortSlot(directories, root);
+  } catch (error) {
+    if (hasCode(error, ["EACCES", "ENOENT", "EPERM", "EROFS"])) {
+      return hashedPortSlot(root);
+    }
+    throw error;
+  }
 };
 
 /** `pnpm dev:ports [--json]`: this checkout's block, recorded on the way, and every other checkout's. @param {string} root @param {boolean} json */
 export const printPorts = (root, json) => {
   checkoutPortSlot(root);
   const here = realpathSync(root);
-  const rows = listPortSlots(root).map(({ path, slot }) => ({
-    current: path === here,
-    path: path ?? "(removed)",
-    ...(slot === undefined ? {} : { ports: portBlock(slot) }),
-  }));
+  const rows = listPortSlots(root).flatMap(({ path, slot }) =>
+    path === undefined
+      ? []
+      : [
+          {
+            current: path === here,
+            path,
+            ...(slot === undefined ? {} : { ports: portBlock(slot) }),
+          },
+        ],
+  );
   if (json) {
     console.info(JSON.stringify(rows));
     return;
