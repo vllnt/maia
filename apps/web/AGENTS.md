@@ -37,3 +37,16 @@ notifications, safe areas); pages, layout and interaction models do not.
   known gap, with its ask ID, and raises `BASELINE_SIZE` in
   `src/surface/surface.test.ts` by one (D-391). That edit is the only change
   a runtime or Desktop lane makes under `apps/web`.
+
+## Long lists
+
+A list that can grow past a screen, such as a chat or a Session list,
+renders through `WindowedList` (`src/windowed-list`): the DOM holds the rows
+near the viewport, each row measured once it renders (owner, 4 Dec).
+
+- Give each row a stable key and an estimated height; `fromEnd` opens a chat
+  at its newest message, and `keep` holds a linked row in the DOM.
+- `WindowedList` alone imports `@tanstack/react-virtual`; its test fails on
+  any other import.
+- The `lists` benchmark (`docs/contributing/benchmarks.mdx`) measures the
+  result against the DOM, first-row and scroll budgets.

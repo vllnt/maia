@@ -88,6 +88,34 @@ describe("Codex worker questions", () => {
     });
   });
 
+  it("shows the option Codex recommends first and marked, and answers with the label a person picked", () => {
+    const asked = {
+      ...second,
+      options: [
+        { description: "Static rules.", label: "Lint" },
+        { description: "Unit and e2e.", label: "Tests (Recommended)" },
+      ],
+    };
+    expect(
+      codexQuestionAsk({ ...ids, questions: [asked] }, base)?.questions?.[0]
+        ?.options,
+    ).toEqual([
+      {
+        description: "Unit and e2e.",
+        label: "Tests",
+        optionId: "option_1",
+        recommended: true,
+      },
+      { description: "Static rules.", label: "Lint", optionId: "option_2" },
+    ]);
+    expect(
+      codexQuestionResult(
+        { questions: [asked] },
+        { answer: "Tests", answers: [["Tests"]], decision: "answer" },
+      ),
+    ).toEqual({ answers: { q2: { answers: ["Tests"] } } });
+  });
+
   it("answers the app-server with a person's reply and nothing else", () => {
     const parameters = { questions: [question] };
     expect(

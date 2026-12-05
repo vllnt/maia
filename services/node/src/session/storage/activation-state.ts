@@ -409,3 +409,34 @@ export const failSessionActivationRejectingTurns = (
     rejectPendingSessionTurns(database, input.sessionId, recordedAt);
   });
 };
+
+/**
+ * Records, or with none clears, the synced Skills a Session's launch got and
+ * skipped. A launch fact, like the worker Skills of a worktree: the Session
+ * row and its revision stay.
+ */
+export const recordSyncedSkills = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly sessionId: string;
+    readonly syncedSkills?: Session["syncedSkills"];
+  },
+): void => {
+  if (input.syncedSkills === undefined)
+    database
+      .prepare("DELETE FROM session_synced_skills WHERE session_id = ?")
+      .run(input.sessionId);
+  else
+    database
+      .prepare(
+        `INSERT INTO session_synced_skills(session_id, skills_json, recorded_at)
+         VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE
+         SET skills_json = excluded.skills_json, recorded_at = excluded.recorded_at`,
+      )
+      .run(
+        input.sessionId,
+        JSON.stringify(input.syncedSkills),
+        input.recordedAt,
+      );
+};

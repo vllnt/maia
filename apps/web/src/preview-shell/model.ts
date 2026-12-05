@@ -229,6 +229,8 @@ export type AnswerOption = {
   readonly hint?: string;
   readonly id: string;
   readonly label: string;
+  /** The answer the worker recommends; the Node puts it first. */
+  readonly recommended?: true;
 };
 
 /** What the turn of a conversation is doing now; it drives the notice and the Stop button. */
