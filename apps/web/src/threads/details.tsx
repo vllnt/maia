@@ -45,17 +45,20 @@ const Field = ({
   </div>
 );
 
+/** The status the pane names: a recovery in place of the `starting` the Node reports for it. */
+const statusWordOf = (session: SessionEntry["session"]): string => {
+  const recovery = recoveryOf(session);
+  if (recovery === undefined) return statusOf(session).replaceAll("_", " ");
+  return recovery === "stopped" ? "recovery stopped" : "recovering";
+};
+
 /** A Session's record as the pane shows it, limited to what the record carries. */
 export const SessionRecord = ({ entry }: { readonly entry: SessionEntry }) => {
   const { session } = entry;
   const { executor, worktree } = session;
   return (
     <dl className="space-y-1" data-testid="session-record">
-      <Field label="Status">
-        {recoveryOf(session) === undefined
-          ? statusOf(session).replaceAll("_", " ")
-          : "recovering"}
-      </Field>
+      <Field label="Status">{statusWordOf(session)}</Field>
       {worktree === undefined ? null : (
         <>
           <Field label="Branch">

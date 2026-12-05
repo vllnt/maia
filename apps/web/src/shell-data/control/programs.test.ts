@@ -187,6 +187,16 @@ describe("resumeControl", () => {
     ]);
   });
 
+  it("leaves a Session neither paused nor stopped as it is", async () => {
+    const page = nodeWith("active");
+    expect(await run(page, resumeControl(SESSION))).toMatchObject({
+      value: undefined,
+    });
+    expect(writesOf(page)).toEqual([]);
+  });
+});
+
+describe("retryControl", () => {
   it("starts a recovering Session again once the Node stopped retrying it, and leaves one that still retries alone", async () => {
     const stopped = nodeWith(undefined, "recovering", {
       recovery: { code: "recovery_exhausted", message: "Retries ran out." },
@@ -201,13 +211,5 @@ describe("resumeControl", () => {
       }),
     ]);
     expect(writesOf(retrying)).toEqual([]);
-  });
-
-  it("leaves a Session neither paused nor stopped as it is", async () => {
-    const page = nodeWith("active");
-    expect(await run(page, resumeControl(SESSION))).toMatchObject({
-      value: undefined,
-    });
-    expect(writesOf(page)).toEqual([]);
   });
 });

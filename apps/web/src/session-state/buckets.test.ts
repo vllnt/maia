@@ -5,6 +5,7 @@ import type { Session } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
 import { entryOf } from "../testing/session-fixtures";
+import { RECOVERY_STOPPED } from "../words";
 
 import {
   bucketOf,
@@ -12,7 +13,6 @@ import {
   inputKindOf,
   markOf,
   reasonOf,
-  RECOVERY_STOPPED,
   recoveryOf,
   type SessionAttention,
   type SessionStatus,

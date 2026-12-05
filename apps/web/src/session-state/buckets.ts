@@ -1,6 +1,6 @@
 import type { Session, SessionListResult } from "@maiaos/sdk";
 
-import { STATE_WORDS } from "../words";
+import { RECOVERY_STOPPED, STATE_WORDS } from "../words";
 
 /** What the Node says a Session is doing: the `status` of a Session record. */
 export type SessionStatus = NonNullable<Session["status"]>;
@@ -145,9 +145,6 @@ export const inputKindOf = (
   if (isApproval(entry)) return "approval";
   return isPlanWaiting(entry) ? "plan" : "question";
 };
-
-/** What a Session says once the Node stopped retrying its relaunch; Retry resumes it. */
-export const RECOVERY_STOPPED = "Recovery stopped";
 
 /**
  * A failure in plain words: a Node that turned the work away for its limits

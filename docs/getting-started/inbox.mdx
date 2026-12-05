@@ -89,7 +89,7 @@ maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revis
 
 After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
 
-When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip gives the Node's reason. **Retry** resumes it, as `maia session resume <session-id> --expected-revision <revision>` does.
+When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
 
 ## Fold the Sessions groups in the app
 
