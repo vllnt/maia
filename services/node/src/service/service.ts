@@ -21,6 +21,7 @@ import {
   MANAGED_COMMENT,
   pinnedPathOf,
   renderDefinition,
+  renderUpdaterConfig,
   renderUpdaterDefinition,
   SERVICE_SCHEMA,
   unsafePathsOf,
@@ -677,6 +678,21 @@ const writeDefinition = (path: string, text: string) =>
     ),
   );
 
+/** Writes the home's updater config where the home has none; a config a person wrote stays untouched. */
+const writeConfigOnce = (agent: UpdaterAgent) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.writeFileString(agent.configPath, renderUpdaterConfig(agent), {
+      flag: "wx",
+      mode: 0o600,
+    }),
+  ).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "AlreadyExists",
+      () => Effect.void,
+    ),
+    Effect.mapError(fileFailed(`create ${agent.configPath}`)),
+  );
+
 const STEPS = {
   delete: ({ service }: Parts) => removeFile(service.unitPath),
   deleteUpdater: ({ agent }: Parts) => removeFile(agent.unitPath),
@@ -695,6 +711,7 @@ const STEPS = {
     writeDefinition(service.unitPath, renderDefinition(service)),
   writeUpdater: ({ agent }: Parts) =>
     makePrivateDirectory(dirname(agent.doorbellPath)).pipe(
+      Effect.andThen(writeConfigOnce(agent)),
       Effect.andThen(
         writeDefinition(agent.unitPath, renderUpdaterDefinition(agent)),
       ),

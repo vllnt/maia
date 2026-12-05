@@ -12,7 +12,16 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import { ConfigProvider, Duration, Effect, Layer, Logger, Ref } from "effect";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Ref,
+} from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -51,6 +60,7 @@ import {
   NodeInstaller,
   withDrain,
 } from "./live.js";
+import { selectedOnMac } from "./macos/index.js";
 import { runUpdate } from "./run.js";
 import { readState, stateKey } from "./state.js";
 import {
@@ -889,6 +899,70 @@ layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
           yield* tick;
           expect(mac.steps).toEqual([]);
         }),
+    );
+
+    it.effect(
+      "rolls a Node that crashes 3 times in 10 min after its update back through launchd and holds the release",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld();
+          const files = filesIn(mac.node.userHome);
+          const tick = runUpdate({
+            config: { nodes: [mac.updaterNode] },
+            operations: mac.operations(files.pause),
+            stateFile: files.state,
+          });
+          yield* tick;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const { mtime } = yield* fileSystem.stat(mac.node.layout.pointer);
+          const switched = Option.getOrThrow(mtime).getTime();
+          mac.unclean.push(
+            switched + 1000,
+            switched + 61_000,
+            switched + 121_000,
+          );
+          mac.steps.length = 0;
+          const report = yield* tick;
+          expect(report.nodes).toEqual([
+            {
+              detail: `Rolled back ${MAC_TO} to ${MAC_FROM} after 3 crashes in 10 min.`,
+              name: "mac",
+              outcome: "failed",
+            },
+          ]);
+          expect(mac.steps).toEqual([
+            `launchctl bootout ${MAC_LABEL}`,
+            "maia-node release use previous --profile default --yes",
+            `launchctl enable ${MAC_LABEL}`,
+            `launchctl bootstrap gui/501 ${mac.node.userHome}/Library/LaunchAgents/dev.maia.node.default.plist`,
+          ]);
+          const state = yield* readState(files.state);
+          expect(state.nodes[stateKey(mac.updaterNode)]?.failed).toBe(MAC_TO);
+          expect(yield* mac.onMac(selectedOnMac(mac.node))).toBe(MAC_FROM);
+          mac.steps.length = 0;
+          yield* tick;
+          expect(mac.steps).toEqual([]);
+        }),
+    );
+
+    it.effect("keeps a Node that crashed twice after its update", () =>
+      Effect.gen(function* () {
+        const mac = yield* macWorld();
+        const files = filesIn(mac.node.userHome);
+        const tick = runUpdate({
+          config: { nodes: [mac.updaterNode] },
+          operations: mac.operations(files.pause),
+          stateFile: files.state,
+        });
+        yield* tick;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { mtime } = yield* fileSystem.stat(mac.node.layout.pointer);
+        const switched = Option.getOrThrow(mtime).getTime();
+        mac.unclean.push(switched + 1000, switched + 61_000);
+        mac.steps.length = 0;
+        yield* tick;
+        expect(mac.steps).toEqual([]);
+      }),
     );
 
     it.effect("installs nothing while updates are paused", () =>

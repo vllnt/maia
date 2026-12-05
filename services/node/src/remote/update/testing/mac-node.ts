@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { Effect, FileSystem, Layer, type Scope } from "effect";
+import { Effect, FileSystem, Layer, Ref, type Scope } from "effect";
 
 import {
   encodeSelection,
@@ -17,6 +17,7 @@ import { RemoteCommand } from "../../command/index.js";
 import { assertNotPaused } from "../../install/index.js";
 import type { UpdaterNode } from "../config.js";
 import {
+  crashesOnMac,
   installOnMac,
   type MacNode,
   type MacNodeAccess,
@@ -36,6 +37,8 @@ export const MAC_TO = "0.1.0-canary.3";
 const SERVICE_PID = 4242;
 
 export type MacWorldOptions = {
+  /** The Sessions a drain with a busy restart finds busy and cuts. */
+  readonly busy?: number;
   /**
    * The step that fails: `release install`, the launchd stop, `release
    * update` before it changes the selection (a busy install lock) or after
@@ -47,6 +50,9 @@ export type MacWorldOptions = {
   /** The version whose Node never answers ready. */
   readonly unready?: string;
 };
+
+/** What a test reads after a run: the commands and launchd changes in order, and the Node's unclean starts in epoch milliseconds, which a test may add to. */
+type MacRecord = { readonly steps: string[]; readonly unclean: number[] };
 
 /** The home's selection file on the test's file system. */
 const selectionOf = (layout: ReleaseLayout) => {
@@ -155,18 +161,20 @@ const fakeLauncher = (
     target: "--local",
   });
 
-/** What a test reads after a run: the commands and launchd changes in order. */
-type MacRecord = { readonly steps: string[] };
-
 /** A Node that answers ready on the version its home selects, unless that is `unready`. */
 const fakeAccess = (
   version: Effect.Effect<string>,
   options: MacWorldOptions,
   record: MacRecord,
 ): MacNodeAccess => ({
-  drain: () =>
-    Effect.sync(() => {
-      record.steps.push("drain");
+  drain: (_node, _temporary, { busyRestart }) =>
+    Effect.gen(function* () {
+      record.steps.push(
+        busyRestart === undefined ? "drain" : "drain busy-restart",
+      );
+      if (busyRestart !== undefined) {
+        yield* Ref.set(busyRestart.cut, options.busy ?? 0);
+      }
     }),
   hello: () =>
     Effect.map(version, (current) => ({
@@ -177,6 +185,7 @@ const fakeAccess = (
       },
       version: current,
     })),
+  uncleanStarts: () => Effect.succeed([...record.unclean]),
 });
 
 /** The fake service manager, recording in `steps` each change a run asks of it; `failStop` fails each stop. */
@@ -206,7 +215,7 @@ const macOperations =
   ) =>
   (pauseFile: string): UpdateOperations<FileSystem.FileSystem> => ({
     assertNotPaused: assertNotPaused(pauseFile),
-    crashes: () => Effect.succeed([]),
+    crashes: () => onMac(crashesOnMac(node)),
     install: (_node, release) => onMac(installOnMac(node, release)),
     installedVersion: () => onMac(selectedOnMac(node)),
     ready: (_node, version) => onMac(readyOnMac(node, version)),
@@ -277,7 +286,7 @@ export const macWorld = (options: MacWorldOptions = {}) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const { inner, node } = yield* installedHome;
-    const record: MacRecord = { steps: [] };
+    const record: MacRecord = { steps: [], unclean: [] };
     const onMac = fakeMac({ fileSystem, inner, node }, options, record);
     return {
       node,
@@ -285,6 +294,8 @@ export const macWorld = (options: MacWorldOptions = {}) =>
       /** The updater's operations on this machine, with `pauseFile` its kill switch. */
       operations: macOperations(node, onMac),
       steps: record.steps,
+      /** The Node's unclean starts in epoch milliseconds; a test adds the crashes it plays. */
+      unclean: record.unclean,
       updaterNode: {
         local: true,
         name: "mac",

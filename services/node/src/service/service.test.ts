@@ -17,6 +17,7 @@ import { describe, expect } from "vitest";
 
 import { locateVendorCli } from "../connection/index.js";
 import { programPath } from "../release/index.js";
+import { readUpdaterConfig } from "../remote/update/index.js";
 import {
   fakeServiceManager as fakeManager,
   SERVICE_LABEL as LABEL,
@@ -1182,6 +1183,37 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           );
           expect(text).not.toContain("KeepAlive");
           expect(text).not.toContain("RunAtLoad");
+        }),
+    );
+
+    it.effect(
+      "writes the home's updater config for the profile's Node when it has none, and keeps one a person wrote",
+      () =>
+        Effect.gen(function* () {
+          const made = yield* world();
+          const fileSystem = yield* FileSystem.FileSystem;
+          const configPath = join(made.request.layout.root, "updater.json");
+          yield* installService({ ...made.request, updater: true }).pipe(
+            Effect.provide(fakeManager().layer),
+          );
+          const config = yield* readUpdaterConfig(configPath);
+          expect(config).toEqual({
+            nodes: [
+              {
+                local: true,
+                name: "local",
+                profile: "default",
+                root: made.request.layout.root,
+              },
+            ],
+          });
+          expect(yield* modeOf(configPath)).toBe(0o600);
+          const own = '{"nodes":[{"local":true,"name":"mine"}]}\n';
+          yield* fileSystem.writeFileString(configPath, own);
+          yield* installService({ ...made.request, updater: true }).pipe(
+            Effect.provide(fakeManager().layer),
+          );
+          expect(yield* fileSystem.readFileString(configPath)).toBe(own);
         }),
     );
 

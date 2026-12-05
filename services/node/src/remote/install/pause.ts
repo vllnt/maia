@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 
 import { Config, Effect, FileSystem, type PlatformError } from "effect";
 
-import { PROFILE_PATTERN } from "../host/index.js";
+import { DEFAULT_INSTALL_PROFILE, PROFILE_PATTERN } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
 
@@ -98,8 +98,10 @@ const moveOnce = (from: string, to: string) =>
 
 /**
  * Moves the update state and policy a release before per-profile state kept
- * in the machine's state home into the folder of `profile`, each unless the
- * profile has its own, so a `manual` policy still holds after the upgrade.
+ * in the machine's state home into the folder of the `default` profile, each
+ * unless that profile has its own, so a `manual` policy still holds after the
+ * upgrade. Those files belong to the machine's own Node, so another profile,
+ * such as a proof profile, starts with an empty folder and never takes them.
  * `maia-node remote update` alone calls it, for the profile it updates; a
  * read never moves a file. The pause flag stays in place, as the
  * machine-wide pause. A move that breaks fails the run.
@@ -115,6 +117,7 @@ export const migrateUpdaterFiles = (
       mode: DIRECTORY_MODE,
       recursive: true,
     });
+    if (profile !== DEFAULT_INSTALL_PROFILE) return;
     yield* Effect.forEach(
       [UPDATER_FILES.policy, UPDATER_FILES.state],
       (name) => moveOnce(join(shared, name), join(folder, name)),

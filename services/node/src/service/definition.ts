@@ -265,9 +265,34 @@ export type UpdaterAgent = {
   readonly execStart: readonly string[];
   readonly label: string;
   readonly logPath: string;
+  readonly profile: string;
   readonly service: UserService;
   readonly unitPath: string;
 };
+
+/** The name the updater config gives this machine's own Node: `maia node update apply local`. */
+export const LOCAL_NODE_NAME = "local";
+
+/**
+ * The updater config an install with `--updater` writes when the Maia home
+ * has none: this machine's Node of the profile, in the home the agent runs,
+ * on the canary channel with every other value at its default.
+ */
+export const renderUpdaterConfig = (agent: UpdaterAgent): string =>
+  `${JSON.stringify(
+    {
+      nodes: [
+        {
+          local: true,
+          name: LOCAL_NODE_NAME,
+          profile: agent.profile,
+          root: agent.service.workingDirectory,
+        },
+      ],
+    },
+    undefined,
+    2,
+  )}\n`;
 
 /** The updater agent of the profile whose Node `service` runs. */
 export const updaterAgent = (
@@ -288,6 +313,7 @@ export const updaterAgent = (
     execStart: [service.entryPath, "remote", ...update],
     label,
     logPath: join(userHome, "Library/Logs/Maia", `update-${profile}.log`),
+    profile,
     service,
     unitPath: join(userHome, "Library/LaunchAgents", `${label}.plist`),
   };

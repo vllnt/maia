@@ -1,11 +1,18 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import { Duration, Effect, Fiber, FileSystem } from "effect";
+import { Duration, Effect, Fiber, FileSystem, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
+import {
+  appendNodeStarted,
+  appendNodeStopping,
+} from "../../../webhooks/index.js";
 import { RemoteInstallError } from "../../install/index.js";
 import {
   MAC_FROM,
@@ -14,7 +21,13 @@ import {
   type MacWorldOptions,
 } from "../testing/mac-node.js";
 
-import { installOnMac, rollBackOnMac, selectedOnMac } from "./operations.js";
+import {
+  crashesOnMac,
+  installOnMac,
+  rollBackOnMac,
+  selectedOnMac,
+  uncleanStartsIn,
+} from "./operations.js";
 
 const LABEL = "gui/501/dev.maia.node.default";
 const RELEASE = { idleWait: Duration.zero, restartBusy: false };
@@ -227,6 +240,87 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           expect(failure.message).toContain(`no version before ${MAC_FROM}`);
           expect(mac.steps).toEqual([]);
         }),
+    );
+  });
+
+  describe("the crash watch", () => {
+    it.effect(
+      "reads each start after a run that never stopped cleanly from the profile's journal file",
+      () =>
+        Effect.gen(function* () {
+          const path = join(
+            mkdtempSync(join(tmpdir(), "maia-crash-")),
+            "maia.sqlite",
+          );
+          const database = makeMigratedTestDatabaseFile(
+            path,
+            "2026-12-05T10:00:00.000Z",
+          );
+          appendNodeStarted(database, "2026-12-05T10:00:00.000Z");
+          appendNodeStarted(database, "2026-12-05T10:01:00.000Z");
+          appendNodeStopping(database, {
+            reason: "stop",
+            recordedAt: "2026-12-05T10:02:00.000Z",
+          });
+          appendNodeStarted(database, "2026-12-05T10:03:00.000Z");
+          appendNodeStarted(database, "2026-12-05T10:04:00.000Z");
+          database.close();
+          const starts = yield* uncleanStartsIn(path);
+          expect(starts).toEqual([
+            Date.parse("2026-12-05T10:01:00.000Z"),
+            Date.parse("2026-12-05T10:04:00.000Z"),
+          ]);
+        }),
+    );
+
+    it.effect(
+      "counts the unclean starts since the home last switched version, in seconds",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld();
+          const fileSystem = yield* FileSystem.FileSystem;
+          const switched = yield* fileSystem.stat(mac.node.layout.pointer);
+          const at = Option.getOrThrow(switched.mtime).getTime();
+          mac.unclean.push(at - 60_000, at + 5000, at + 65_000);
+          const crashes = yield* mac.onMac(crashesOnMac(mac.node));
+          expect(crashes).toEqual([
+            Math.floor((at + 5000) / 1000),
+            Math.floor((at + 65_000) / 1000),
+          ]);
+        }),
+    );
+  });
+
+  describe("a busy Node", () => {
+    it.effect(
+      "hands the drain a busy restart when the update asks for it and reports the Sessions it cut",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld({ busy: 2 });
+          const answered = yield* mac.onMac(
+            installOnMac(mac.node, {
+              ...RELEASE,
+              restartBusy: true,
+              version: MAC_TO,
+            }),
+          );
+          expect(answered).toEqual({
+            busySessions: 2,
+            instanceId: `instance-${MAC_TO}`,
+          });
+          expect(mac.steps[1]).toBe("drain busy-restart");
+        }),
+    );
+
+    it.effect("waits for idle with no busy restart otherwise", () =>
+      Effect.gen(function* () {
+        const mac = yield* macWorld({ busy: 2 });
+        const answered = yield* mac.onMac(
+          installOnMac(mac.node, { ...RELEASE, version: MAC_TO }),
+        );
+        expect(answered).toEqual({ instanceId: `instance-${MAC_TO}` });
+        expect(mac.steps[1]).toBe("drain");
+      }),
     );
   });
 });

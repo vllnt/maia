@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { makeNodeUpdateDatabaseOperations } from "../node-update/index.js";
 import {
   assertNotPaused,
+  pauseFilesOf,
   RemoteInstallError,
 } from "../remote/install/index.js";
 import {
@@ -340,6 +341,28 @@ describe("update requests", () => {
         expect(node.moved).toEqual(["install a"]);
         expect(receiptsOf(node.database, "node.update.pause")).toBe(1);
         expect(receiptsOf(node.database, "node.update.resume")).toBe(1);
+      }),
+    );
+  });
+
+  it("keeps a pause and the update state in this profile's folder, so another profile on the machine is neither paused nor shares a state", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateHome = dirname(dirname(dirname(node.files.state)));
+        yield* node.tick;
+        yield* node.request(PAUSE);
+        const written = yield* fileSystem.readDirectory(stateHome, {
+          recursive: true,
+        });
+        expect([...written].sort()).toEqual([
+          "profiles",
+          `profiles/${PROFILE}`,
+          `profiles/${PROFILE}/update-paused`,
+          `profiles/${PROFILE}/update-state.json`,
+        ]);
+        yield* Effect.flatMap(pauseFilesOf("default"), assertNotPaused);
+        expect(node.moved).toEqual(["install a"]);
       }),
     );
   });

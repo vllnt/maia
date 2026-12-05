@@ -158,6 +158,29 @@ layer(NodeFileSystem.layer)("the updater files of a profile", (it) => {
   );
 
   it.effect(
+    "stay where they are when another profile's update runs first, so a proof profile never takes the machine's policy or state",
+    () =>
+      Effect.gen(function* () {
+        const { inHome, shared } = yield* homeWithShared({
+          ["update-policy"]: "manual\n",
+          ["update-state.json"]: '{"nodes":{}}\n',
+        });
+        yield* inHome(migrateUpdaterFiles("pb-proof"));
+        const proof = yield* inHome(updaterDirectoryOf("pb-proof"));
+        expect(yield* read(join(proof, "update-policy"))).toBeUndefined();
+        expect(yield* read(join(proof, "update-state.json"))).toBeUndefined();
+        expect(yield* read(join(shared, "update-policy"))).toBe("manual\n");
+        expect(yield* read(join(shared, "update-state.json"))).toBe(
+          '{"nodes":{}}\n',
+        );
+        yield* inHome(migrateUpdaterFiles("default"));
+        const own = yield* inHome(updaterDirectoryOf("default"));
+        expect(yield* read(join(own, "update-policy"))).toBe("manual\n");
+        expect(yield* read(join(shared, "update-policy"))).toBeUndefined();
+      }),
+  );
+
+  it.effect(
     "never move over a file the profile has of its own, which stays as it is",
     () =>
       Effect.gen(function* () {

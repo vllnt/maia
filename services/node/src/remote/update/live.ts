@@ -55,6 +55,7 @@ import {
   resolveChannelVersion,
 } from "./fetch.js";
 import {
+  crashesOnMac,
   installOnMac,
   type MacNode,
   readyOnMac,
@@ -353,8 +354,7 @@ const linuxOperations = (
  * `release update` through the home's launcher and the launchd service of
  * the profile (see `installOnMac`), in place of the Linux install. An SSH Node
  * keeps the Linux operations whatever machine runs the updater. The crash
- * watch does not run on macOS yet: it reports no crash, and the ready check
- * after an install rolls back a release that never gets ready.
+ * watch reads the unclean starts the profile's journal records.
  */
 const macOperations = (
   environment: Readonly<Record<string, string>>,
@@ -377,7 +377,7 @@ const macOperations = (
         Effect.provide(serviceManagerLayer),
       );
   return {
-    crashes: () => Effect.succeed([]),
+    crashes: onMac(crashesOnMac),
     install: (node: UpdaterNode, release: StagedInstall) =>
       onMac((mac) => installOnMac(mac, release))(node),
     installedVersion: onMac(selectedOnMac),

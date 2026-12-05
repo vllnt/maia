@@ -2,16 +2,19 @@ import { openNodeBridge, shellQuote } from "@maiaos/sdk/node/effect";
 import {
   Context,
   Data,
+  DateTime,
   Duration,
   Effect,
-  type FileSystem,
+  FileSystem,
   Option,
   Ref,
   Schedule,
   Schema,
 } from "effect";
 
+import { listAggregateEvents } from "../../../events/index.js";
 import { MIGRATES_REFUSAL, readSelection } from "../../../release/index.js";
+import { ProfilePaths } from "../../../runtime/index.js";
 import {
   readServiceState,
   readTemporaryDirectory,
@@ -22,6 +25,8 @@ import {
   type ServiceNode,
   stopService,
 } from "../../../service/index.js";
+import { readDatabaseFile } from "../../../storage/database/index.js";
+import { getAggregateRevision } from "../../../storage/journal/index.js";
 import { RemoteCommand } from "../../command/index.js";
 import {
   type CrashRollback,
@@ -50,6 +55,9 @@ const RELEASE_DEADLINE = Duration.minutes(30);
 const READY_DEADLINE = Duration.minutes(2);
 const READY_POLL = Duration.seconds(1);
 const MESSAGE_LIMIT = 512;
+/** The Node's newest journal events the crash watch reads: enough for 50 restarts. */
+const JOURNAL_EVENTS = 100;
+const NODE_SUBJECT = { aggregateId: "node", aggregateType: "node" } as const;
 
 /** The Node that answered ready after a start: the run's `ProcessInfo`. */
 type ProcessInfo = { readonly instanceId: string };
@@ -74,7 +82,7 @@ export type MacNodeHello = {
   readonly version: string;
 };
 
-/** How the updater reaches a macOS Node: its bridge, for its hello and its drain. A test replaces it. */
+/** How the updater reaches a macOS Node: its bridge for its hello and its drain, its journal for crashes. A test replaces it. */
 export type MacNodeAccess = {
   readonly drain: (
     node: MacNode,
@@ -85,6 +93,10 @@ export type MacNodeAccess = {
     node: MacNode,
     temporary: string,
   ) => Effect.Effect<MacNodeHello, RemoteInstallError, RemoteCommand>;
+  /** When the Node came up after a run that ended without a clean stop, in epoch milliseconds. */
+  readonly uncleanStarts: (
+    profile: string,
+  ) => Effect.Effect<readonly number[], RemoteInstallError>;
 };
 
 class NotReadyYet extends Data.TaggedError("NotReadyYet")<{
@@ -507,6 +519,41 @@ export const rollBackOnMac = (
     return { from: current, to: previous };
   });
 
+/** When the home last switched its version, in epoch milliseconds: the time of its selection file. */
+const switchedAt = (node: MacNode) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.stat(node.layout.pointer),
+  ).pipe(
+    Effect.map(({ mtime }) =>
+      Option.match(mtime, {
+        onNone: () => 0,
+        onSome: (date) => date.getTime(),
+      }),
+    ),
+    Effect.mapError(() =>
+      failure("not_installed", `${node.layout.root} selects no version.`),
+    ),
+  );
+
+/**
+ * The crashes of the Node since its home last switched version, as epoch
+ * seconds: each start after a run that ended without a clean stop, as the
+ * profile's journal records it. launchd starts a Node that exits with a
+ * failure again (`KeepAlive`), and that start records the crash, as the
+ * Linux unit's ledger records a failed exit.
+ */
+export const crashesOnMac = (
+  node: MacNode,
+): Effect.Effect<readonly number[], RemoteInstallError, MacPlatform> =>
+  Effect.gen(function* () {
+    const access = yield* Effect.service(MacNodeAccessReference);
+    const since = yield* switchedAt(node);
+    const starts = yield* access.uncleanStarts(node.profile);
+    return starts
+      .filter((time) => time >= since)
+      .map((time) => Math.floor(time / 1000));
+  });
+
 /** The bridge of the profile's Node, opened through the home's launcher for each call. */
 const openBridge =
   (command: RemoteCommand["Service"], node: MacNode, temporary: string) =>
@@ -527,6 +574,50 @@ const bridgeFailure = (error: unknown) =>
     `The Node's bridge did not answer: ${error instanceof Error ? error.message : "unknown failure"}`,
   );
 
+const decodeStarted = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ previousShutdown: Schema.String })),
+);
+
+/** When the Node came up after an unclean end, in epoch milliseconds, from the newest events of the journal at `path`. */
+export const uncleanStartsIn = (path: string) =>
+  readDatabaseFile(path, (database) => {
+    const revision = getAggregateRevision(database, NODE_SUBJECT);
+    if (revision === undefined) return [];
+    const after = BigInt(revision) - BigInt(JOURNAL_EVENTS);
+    return listAggregateEvents(database, {
+      ...NODE_SUBJECT,
+      afterAggregateSequence: String(after > 0n ? after : 0n),
+      limit: JOURNAL_EVENTS,
+    });
+  }).pipe(
+    Effect.map((events) =>
+      events.flatMap(({ eventType, payloadJson, recordedAt }) =>
+        eventType === "node.started" &&
+        Option.getOrUndefined(decodeStarted(payloadJson))?.previousShutdown ===
+          "unclean"
+          ? Option.toArray(
+              Option.map(DateTime.make(recordedAt), DateTime.toEpochMillis),
+            )
+          : [],
+      ),
+    ),
+  );
+
+const liveUncleanStarts = (profile: string) =>
+  Effect.gen(function* () {
+    const paths = yield* ProfilePaths;
+    const database = yield* paths.locateDatabase({ profile });
+    return yield* uncleanStartsIn(database);
+  }).pipe(
+    Effect.provide(ProfilePaths.layer),
+    Effect.mapError(() =>
+      failure(
+        "step_failed",
+        `The journal of profile ${profile} could not be read for crashes.`,
+      ),
+    ),
+  );
+
 const liveAccess: MacNodeAccess = {
   drain: (node, temporary, options) =>
     Effect.gen(function* () {
@@ -545,9 +636,10 @@ const liveAccess: MacNodeAccess = {
         temporary,
       )((bridge) => Effect.succeed(bridge.hello)),
     ).pipe(Effect.mapError(bridgeFailure)),
+  uncleanStarts: liveUncleanStarts,
 };
 
-/** How the updater reaches a macOS Node; the live bridge unless a test replaces it. */
+/** How the updater reaches a macOS Node; the live bridge and journal unless a test replaces them. */
 export class MacNodeAccessReference extends Context.Reference<MacNodeAccess>(
   "@maiaos/node/remote/update/MacNodeAccess",
   { defaultValue: () => liveAccess },
