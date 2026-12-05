@@ -502,6 +502,7 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
     setAt: at,
     state: "active",
     text: "Ship the slice.",
+    version: 1,
   } as const;
   const turns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
   const previewed = {
@@ -924,6 +925,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.setup.confirm",
     "session.rename",
     "session.pin",
+    "session.unarchive",
     "session.git.status",
     "turn.steer.preview",
     "turn.steer.confirm",

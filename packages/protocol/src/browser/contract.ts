@@ -119,7 +119,7 @@ export const browserImageSchema = makeEffectRuntimeSchema(
 export type BrowserImage = InferRuntimeSchema<typeof browserImageSchema>;
 
 /** Each browser operation's parameters, by operation ID. */
-export type BrowserParametersByMethod = {
+type ParametersByMethod = {
   readonly "browser.act": BrowserActParameters;
   readonly "browser.close": BrowserCloseParameters;
   readonly "browser.navigate": BrowserNavigateParameters;
@@ -127,6 +127,14 @@ export type BrowserParametersByMethod = {
   readonly "browser.screenshot": BrowserScreenshotParameters;
   readonly "browser.snapshot": BrowserSnapshotParameters;
 };
+
+/** Any browser operation's request: its method and that method's parameters. */
+export type BrowserRequestPayload = {
+  [M in keyof ParametersByMethod]: {
+    readonly method: M;
+    readonly parameters: ParametersByMethod[M];
+  };
+}[keyof ParametersByMethod];
 
 /** What any browser operation answers. */
 export type BrowserResult =

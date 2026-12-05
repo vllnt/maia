@@ -165,8 +165,11 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySql,
+  migrationOneHundredThirtyThreeSql,
+  migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1605,9 +1608,27 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredThirtyOneSql),
-    name: "project-guard-browser-network",
+    name: "pr-unlink",
     sql: migrationOneHundredThirtyOneSql,
     version: 131,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFourSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredThirtyFourSql,
+    version: 134,
   },
 ];
 

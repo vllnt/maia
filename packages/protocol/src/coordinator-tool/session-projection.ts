@@ -72,6 +72,7 @@ const standings = (
   goals: childAidStanding(facts),
   mailbox: "offered",
   project: projectStanding(facts),
+  pulls: "offered",
   queue: childAidStanding(facts),
   runtime: "offered",
   secrets: "offered",

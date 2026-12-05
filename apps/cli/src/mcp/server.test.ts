@@ -506,8 +506,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * that list may cost on the wire. A tool added to a starting group, or a
  * longer description of one, fails here; move the tool to a group a Session
  * loads on demand before raising a budget. An executor that lists tools once
- * starts with every offered group: BROWSER-1's six browser tools take those
- * rows to 26,986 and 45,559 bytes, so they hold 27 and 45 KiB.
+ * gets every group, so its budget grows with each tool: +1 KiB each for the
+ * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
+ * holds both `pulls` and `queue` (43,156 B). BROWSER-1's six browser
+ * tools take those rows to 29,181 and 48,770 bytes, so they hold 29
+ * and 48 KiB.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -540,13 +543,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    27_648,
+    29_696,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    46_080,
+    49_152,
   ],
 ];
 

@@ -174,7 +174,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "page.changed",
     ],
   ],
-  ["pr", ["linked", "status.changed", "watch.changed"]],
+  ["pr", ["linked", "status.changed", "unlinked", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
   [
     "remote_node",
@@ -221,6 +221,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "pinned",
       "stopped",
       "archived",
+      "unarchived",
       "start.requested",
       "resume.requested",
       "runtime.started",

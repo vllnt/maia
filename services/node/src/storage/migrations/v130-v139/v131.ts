@@ -1,9 +1,15 @@
 /**
- * What a Project's Session browsers may reach (BROWSER-1): `public`
- * addresses, the default every existing guard keeps, or also `private`
- * ones. A person sets it with the guard's preview and confirmation.
+ * Unlinking a pull request (T3 row 13). `unlinked_at` marks a link `pr.unlink`
+ * ended; the row stays, with its events and receipts, and is never watched.
+ * The Session may link the same pull request again, so the one-link-per-target
+ * index now covers live links alone.
  */
 export const migrationOneHundredThirtyOneSql = `
-ALTER TABLE project_session_guards ADD COLUMN browser_network TEXT NOT NULL
-  DEFAULT 'public' CHECK (browser_network IN ('public', 'private'));
+ALTER TABLE pr_links ADD COLUMN unlinked_at TEXT CHECK (
+  unlinked_at IS NULL OR watching = 0
+);
+DROP INDEX pr_links_by_target;
+CREATE UNIQUE INDEX pr_links_by_target
+  ON pr_links(session_id, repository COLLATE NOCASE, number)
+  WHERE unlinked_at IS NULL;
 `;

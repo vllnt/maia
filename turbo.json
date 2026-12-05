@@ -6,6 +6,7 @@
   "concurrency": "2",
   "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [
+    "APPLE_SIGNING_IDENTITY",
     "CI",
     "GITHUB_ACTIONS",
     "GITHUB_REPOSITORY",

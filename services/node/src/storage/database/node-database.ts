@@ -854,6 +854,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionStopRevision: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
+    readonly readSessionWorkingDirectory: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     /** The files of a turn, as the executor takes them. */
     readonly readTurnAttachments: (
       turnId: string,
@@ -1354,6 +1358,7 @@ type SessionActivationOperations = Pick<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
   | "recordSyncedSkills"
   | "setRecoveryExhausted"
 >;
@@ -1363,6 +1368,7 @@ type SessionActivationMutationOperations = Omit<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "readSessionWorkingDirectory"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1495,6 +1501,10 @@ const makeSessionActivationOperations = (
   readSessionStopRevision: (sessionId) =>
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.stopRevision,
+    ),
+  readSessionWorkingDirectory: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.workingDirectory,
     ),
 });
 

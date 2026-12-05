@@ -21,7 +21,7 @@ export {
   browserOpenResultSchema,
   type BrowserPage,
   browserPageSchema,
-  type BrowserParametersByMethod,
+  type BrowserRequestPayload,
   type BrowserResult,
   type BrowserScreenshotParameters,
   browserScreenshotParametersSchema,

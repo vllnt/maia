@@ -5,5 +5,6 @@ export {
   runGithubConnectionShow,
   runPrLink,
   runPrStatus,
+  runPrUnlink,
   runPrWatch,
 } from "./commands.js";

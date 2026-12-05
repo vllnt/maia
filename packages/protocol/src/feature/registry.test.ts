@@ -120,7 +120,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 365);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 367);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -333,7 +333,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 147);
+  assert.equal(desktopOperations.length, 152);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -388,6 +388,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["webhooks.change.confirm", "consequential"],
       ["harness.install.confirm", "consequential"],
       ["harness.update.confirm", "consequential"],
+      ["session.command.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -849,6 +850,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "port.lease.renew",
       "pr.link",
       "pr.status",
+      "pr.unlink",
       "pr.watch",
       "presentation.catalog.show",
       "presentation.project-list.show",
@@ -917,6 +919,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.confirm",
       "session.adopt.preview",
       "session.archive",
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
       "session.create",
       "session.defaults.show",
       "session.diff",
@@ -943,6 +948,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.stop",
       "session.switch.confirm",
       "session.switch.preview",
+      "session.unarchive",
       "session.wait",
       "skills.sync.confirm",
       "skills.sync.preview",

@@ -29,6 +29,10 @@ export const SESSION_TOOL_GROUPS = {
   project: {
     summary: "Your Project: its Sessions, knowledge files and guards.",
   },
+  pulls: {
+    summary:
+      "The pull requests this Session links: link one by its address, read their state and checks, unlink one.",
+  },
   queue: {
     summary:
       "Your child Sessions' queued messages: list, edit, send now and cancel.",
@@ -57,6 +61,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "goals",
   "mailbox",
   "project",
+  "pulls",
   "queue",
   "runtime",
   "secrets",

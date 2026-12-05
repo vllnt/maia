@@ -456,6 +456,7 @@ describe("the interrupts of a confirmed pause", () => {
           database: store.operations,
           ...interrupts,
           profile: "fixture",
+          steerGoal: () => Effect.void,
         };
         const seen = yield* preview(store);
         yield* executeGoalRequest(services, confirmOf(seen));
@@ -474,6 +475,7 @@ describe("the interrupts of a confirmed pause", () => {
           database: store.operations,
           ...interrupts,
           profile: "fixture",
+          steerGoal: () => Effect.void,
         };
         const seen = yield* preview(store);
         yield* executeGoalRequest(services, confirmOf(seen));
@@ -496,6 +498,7 @@ describe("the interrupts of a confirmed pause", () => {
           database: store.operations,
           ...interrupts,
           profile: "fixture",
+          steerGoal: () => Effect.void,
         };
         const seen = yield* preview(store);
         const failed = yield* Effect.flip(
@@ -565,6 +568,7 @@ describe("the children a pause reaches", () => {
           database: store.operations,
           ...interrupts,
           profile: "fixture",
+          steerGoal: () => Effect.void,
         };
         const seen = yield* preview(store);
         expect(seen.turns).toEqual([
