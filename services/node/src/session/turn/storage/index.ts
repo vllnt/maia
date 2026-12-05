@@ -1,6 +1,7 @@
 export {
   type PreparedTurnAttachment,
   prepareTurnAttachments,
+  readSessionAttachment,
   readTurnAttachmentContent,
   type TurnAttachmentContent,
 } from "./attachments.js";
@@ -44,7 +45,9 @@ export {
   listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
+  type TurnListEnd,
 } from "./queries.js";
 export {
   cancelQueuedTurn,

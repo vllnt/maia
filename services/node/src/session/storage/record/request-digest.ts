@@ -6,6 +6,7 @@ import type {
   SessionPinParameters,
   SessionRenameParameters,
   SessionStartParameters,
+  SessionUnarchiveParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 
@@ -54,11 +55,37 @@ const worktreeDigestPart = (
         ],
       ];
 
+/** The parent-wake choice and the first goal, each counted when given. */
+const wakeAndGoalDigestParts = (
+  parameters: SessionCreateParameters,
+): readonly (readonly string[])[] => [
+  ...(parameters.wakeOnChildSettle === undefined
+    ? []
+    : [
+        parameters.wakeOnChildSettle
+          ? ["wake-on-child-settle"]
+          : ["wake-on-child-settle", "off"],
+      ]),
+  ...(parameters.goal === undefined
+    ? []
+    : [
+        [
+          "goal",
+          parameters.goal.text,
+          // Each line as its text and check, whatever order the keys came in.
+          ...(parameters.goal.dod ?? []).flatMap(({ run, text }) => [
+            text,
+            run ?? "",
+          ]),
+        ],
+      ]),
+];
+
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
  * worktree, a start directory, a title, labels, host authority with its
- * permission mode and the parent-wake opt-in join the digest when present, so
- * earlier commands keep theirs.
+ * permission mode, the parent-wake opt-in and a first goal join the digest
+ * when present, so earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
@@ -82,13 +109,7 @@ const optionalCreateDigestParts = (
   ...(parameters.hostAuthority === undefined
     ? []
     : [["host-authority", parameters.permission ?? ""]]),
-  ...(parameters.wakeOnChildSettle === undefined
-    ? []
-    : [
-        parameters.wakeOnChildSettle
-          ? ["wake-on-child-settle"]
-          : ["wake-on-child-settle", "off"],
-      ]),
+  ...wakeAndGoalDigestParts(parameters),
 ];
 
 export const sessionCreateRequestDigest = (
@@ -181,6 +202,20 @@ export const sessionRenameRequestDigest = (
         parameters.expectedRevision,
         parameters.sessionId,
         parameters.title,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionUnarchiveRequestDigest = (
+  parameters: SessionUnarchiveParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.unarchive",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
       ]),
     )
     .digest("hex");

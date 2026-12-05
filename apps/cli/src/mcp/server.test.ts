@@ -505,7 +505,12 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * What each kind of Session starts with: its exact tools and the most bytes
  * that list may cost on the wire. A tool added to a starting group, or a
  * longer description of one, fails here; move the tool to a group a Session
- * loads on demand before raising a budget.
+ * loads on demand before raising a budget. An executor that lists tools once
+ * gets every group, so its budget grows with each tool: +1 KiB each for the
+ * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
+ * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
+ * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
+ * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -538,13 +543,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    23_552,
+    28_672,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    41_984,
+    48_128,
   ],
 ];
 

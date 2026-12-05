@@ -10,7 +10,9 @@ import {
   type PrLink,
   prLinkResultSchema,
   prLinkSchema,
+  prUnlinkResultSchema,
   prWatchResultSchema,
+  pullRequestOfUrl,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -54,7 +56,8 @@ type Prepared = {
 const IDENTITY_FIELDS = {
   ["connection.github.create"]: ["name", "appId", "installationId"],
   ["connection.github.revoke"]: ["connectionId", "expectedRevision"],
-  ["pr.link"]: ["connectionId", "sessionId", "repository", "number"],
+  ["pr.link"]: ["connectionId", "sessionId", "repository", "number", "url"],
+  ["pr.unlink"]: ["linkId", "expectedRevision"],
   ["pr.watch"]: ["linkId", "expectedRevision", "watching", "allowedAuthors"],
 } as const satisfies Record<GithubMutationRequest["method"], readonly string[]>;
 
@@ -284,14 +287,33 @@ const countOf = (
   ...values: readonly (number | string)[]
 ): number => Number(context.database.prepare(sql).get(...values)?.n ?? 0);
 
+type LinkTarget = { readonly number: number; readonly repository: string };
+
+/** The pull request a link names: by its address on github.com, or by its repository and number. */
+const targetOfLink = (input: Input<"pr.link">): LinkTarget => {
+  const { number, repository, url } = input;
+  const named =
+    repository === undefined || number === undefined
+      ? undefined
+      : { number, repository };
+  const target = url === undefined ? named : pullRequestOfUrl(url);
+  if (target === undefined)
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      "Name the pull request by its address, or by its repository and number.",
+    );
+  return target;
+};
+
+/** A Session's live links stay within the cap; an unlinked one frees its place. */
 const requireRoomForLink = (
   context: GithubStoreContext,
-  input: Input<"pr.link">,
+  sessionId: string,
+  { number, repository }: LinkTarget,
 ): void => {
-  const { number, repository, sessionId } = input;
   const linked = countOf(
     context,
-    "SELECT count(*) AS n FROM pr_links WHERE session_id = ?",
+    "SELECT count(*) AS n FROM pr_links WHERE session_id = ? AND unlinked_at IS NULL",
     sessionId,
   );
   if (linked >= MAX_PR_LINKS_PER_SESSION)
@@ -301,7 +323,7 @@ const requireRoomForLink = (
     );
   const same = countOf(
     context,
-    "SELECT count(*) AS n FROM pr_links WHERE session_id = ? AND repository = ? COLLATE NOCASE AND number = ?",
+    "SELECT count(*) AS n FROM pr_links WHERE session_id = ? AND repository = ? COLLATE NOCASE AND number = ? AND unlinked_at IS NULL",
     sessionId,
     repository,
     number,
@@ -342,7 +364,11 @@ const insertLink = (database: DatabaseSync, link: PrLink): void => {
     );
 };
 
-const newLink = (context: GithubStoreContext, input: Input<"pr.link">) =>
+const newLink = (
+  context: GithubStoreContext,
+  input: Input<"pr.link">,
+  target: LinkTarget,
+) =>
   prLinkSchema.parse({
     allowedAuthors: [],
     ...(input.connectionId === undefined
@@ -350,8 +376,8 @@ const newLink = (context: GithubStoreContext, input: Input<"pr.link">) =>
       : { connectionId: input.connectionId }),
     createdAt: context.now,
     linkId: context.newId("prlink"),
-    number: input.number,
-    repository: input.repository,
+    number: target.number,
+    repository: target.repository,
     revision: "1",
     sessionId: input.sessionId,
     updatedAt: context.now,
@@ -362,10 +388,11 @@ const prepareLink = (
   context: GithubStoreContext,
   input: Input<"pr.link">,
 ): Prepared => {
+  const target = targetOfLink(input);
   requireActive(context.database, input.connectionId, "link a pull request");
   requireSession(context.database, input.sessionId);
-  requireRoomForLink(context, input);
-  const link = newLink(context, input);
+  requireRoomForLink(context, input.sessionId, target);
+  const link = newLink(context, input, target);
   return preparedLink(link, {
     apply: () => {
       insertLink(context.database, link);
@@ -437,13 +464,74 @@ const updateWatch = (
   if (changed.changes !== 1) throw stale("pull request link");
 };
 
+/** The link at the expected revision; an unlinked one takes no further change. */
+const requireLiveLink = (
+  context: GithubStoreContext,
+  input: { readonly expectedRevision: string; readonly linkId: string },
+): PrLink => {
+  const current = requireLink(context.database, input.linkId);
+  if (current.revision !== input.expectedRevision)
+    throw stale("pull request link");
+  if (current.unlinkedAt !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The pull request is unlinked already; link it again to follow it.",
+    );
+  return current;
+};
+
+const markUnlinked = (
+  database: DatabaseSync,
+  link: PrLink,
+  expectedRevision: string,
+): void => {
+  const changed = database
+    .prepare(
+      `UPDATE pr_links SET unlinked_at = ?, watching = 0,
+         revision = revision + 1, updated_at = ?
+       WHERE link_id = ? AND revision = ? AND unlinked_at IS NULL`,
+    )
+    .run(
+      link.unlinkedAt ?? link.updatedAt,
+      link.updatedAt,
+      link.linkId,
+      Number(expectedRevision),
+    );
+  if (changed.changes !== 1) throw stale("pull request link");
+};
+
+/**
+ * Ends a link: the Node stops watching and showing it, keeps its row, events
+ * and receipts, and lets the Session link the pull request again.
+ */
+const prepareUnlink = (
+  context: GithubStoreContext,
+  input: Input<"pr.unlink">,
+): Prepared => {
+  const current = requireLiveLink(context, input);
+  const link = prLinkSchema.parse({
+    ...current,
+    revision: nextRevision(current.revision),
+    unlinkedAt: context.now,
+    updatedAt: context.now,
+    watching: false,
+  });
+  return preparedLink(link, {
+    apply: () => {
+      markUnlinked(context.database, link, current.revision);
+      signalPrStatus(context.database, statusChangeOf(context, link));
+    },
+    eventPayload: { linkId: link.linkId, sessionId: link.sessionId },
+    eventType: "pr.unlinked",
+    expectedRevision: BigInt(current.revision),
+  });
+};
+
 const prepareWatch = (
   context: GithubStoreContext,
   input: Input<"pr.watch">,
 ): Prepared => {
-  const current = requireLink(context.database, input.linkId);
-  if (current.revision !== input.expectedRevision)
-    throw stale("pull request link");
+  const current = requireLiveLink(context, input);
   if (input.watching) requireWatchable(context, current);
   const link = prLinkSchema.parse({
     ...current,
@@ -478,6 +566,8 @@ const prepare = (
       return prepareRevocation(context, request.parameters);
     case "pr.link":
       return prepareLink(context, request.parameters);
+    case "pr.unlink":
+      return prepareUnlink(context, request.parameters);
     case "pr.watch":
       return prepareWatch(context, request.parameters);
   }
@@ -544,6 +634,11 @@ const resultFromCommand = (
       });
     case "pr.link":
       return prLinkResultSchema.parse(common);
+    case "pr.unlink":
+      return prUnlinkResultSchema.parse({
+        ...common,
+        expectedRevision: request.parameters.expectedRevision,
+      });
     case "pr.watch":
       return prWatchResultSchema.parse({
         ...common,

@@ -74,4 +74,10 @@ export type InboxItem = {
 
 /** A key's triage action, or `undefined` for a key the list leaves alone. */
 export type InboxKeyAction =
-  "done" | "next" | "open" | "previous" | "snooze" | "toggle-unread";
+  | "archive"
+  | "done"
+  | "next"
+  | "open"
+  | "previous"
+  | "snooze"
+  | "toggle-unread";

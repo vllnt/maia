@@ -752,3 +752,27 @@ describe("Codex background wake", () => {
     expect(await backgroundWakes("background-interrupt", true)).toEqual([]);
   });
 });
+
+describe("Codex's own turn ID", () => {
+  it("comes with the prompt run, from Codex's answer to turn/start", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const nativeTurnId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: activation(harness.root),
+            dependencies,
+          });
+          const prompted = yield* conversation.prompt({
+            message: "summarize",
+            requestId: "codex.turn.1",
+            turnId: "turn_1",
+          });
+          yield* prompted.settled;
+          return prompted.nativeTurnId;
+        }),
+      ),
+    );
+    expect(nativeTurnId).toBe("turn_native");
+  });
+});

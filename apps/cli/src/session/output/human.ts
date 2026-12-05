@@ -208,7 +208,7 @@ const formatSessionCreation = (
       result.worktree === undefined ? undefined : result.workspaceId,
     ],
     ["branch", result.worktree?.branch],
-  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
+  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision}\n`;
 
 const formatArchive = ({
   archive,
@@ -353,7 +353,7 @@ const formatLifecycle = ({
     ["session", sessionId],
     ["state", state],
     ["revision", revision],
-  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session wait ${sessionId} --until running returns once it runs\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,

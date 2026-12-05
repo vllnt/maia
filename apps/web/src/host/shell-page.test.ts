@@ -8,6 +8,7 @@ import { remoteNodeRecord } from "../testing/remote-node-fixtures";
 import { type HostPage, makeShellPageStore } from "./shell-page";
 
 const NO_CAPABILITIES = {
+  channel: "stable",
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,

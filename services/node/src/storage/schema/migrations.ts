@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
@@ -163,6 +164,12 @@ import {
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
+import {
+  migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySql,
+  migrationOneHundredThirtyThreeSql,
+  migrationOneHundredThirtyTwoSql,
+} from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1585,6 +1592,36 @@ const migrations: readonly Migration[] = [
     name: "session-pins",
     sql: migrationOneHundredTwentyEightSql,
     version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-turn-native-ids",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySql),
+    name: "session-search-index",
+    sql: migrationOneHundredThirtySql,
+    version: 130,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyOneSql),
+    name: "pr-unlink",
+    sql: migrationOneHundredThirtyOneSql,
+    version: 131,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
   },
 ];
 

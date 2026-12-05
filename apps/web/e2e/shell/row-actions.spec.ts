@@ -26,9 +26,10 @@ import {
 
 /**
  * The fewest steps to manage a Session from where it shows: rename, pin,
- * archive (with Undo) from its row and rename from its header; and the
- * Node's own Inbox items, marked done or snoozed. Each describe runs its
- * own Node (`startBareStack`), so the changes never reach the shared seed.
+ * archive (with Undo) and restore from its row and rename from its header;
+ * and the Node's own Inbox items, marked done or snoozed. Each describe runs
+ * its own Node (`startBareStack`), so the changes never reach the shared
+ * seed.
  * Every count is the exact path the test drives (`e2e/steps.ts`) and goes
  * into the report as a `steps` annotation; a touch screen has no hover, so
  * the phone reaches each action through the row's "…" menu.
@@ -39,9 +40,9 @@ type Bare = StackOf<Readonly<Record<"docs" | "web", BareProject>>>;
 const TITLE = "Fix the login form";
 const RENAMED = "Fix the login form on Safari";
 
-/** The Sessions the describe makes: one record, and two that ran a turn and wait in the Inbox. */
+/** The Sessions the describe makes: one record, and three that ran a turn and wait in the Inbox. */
 type Made = {
-  readonly finished: readonly [string, string];
+  readonly finished: readonly [string, string, string];
   readonly plain: string;
 };
 
@@ -116,6 +117,11 @@ const seedRows = async (stack: Bare): Promise<Made> => {
       await finished(stack, {
         key: "snooze",
         title: "Bump the lockfile",
+        workspaceId,
+      }),
+      await finished(stack, {
+        key: "archive",
+        title: "Tidy the README",
         workspaceId,
       }),
     ],
@@ -227,7 +233,7 @@ test.describe("Session row actions on a fresh Node", () => {
   const stackOf = useStack();
 
   test(
-    "rename, pin and archive a Session from its row, with Undo",
+    "rename, pin, archive and restore a Session from its row, with Undo",
     { tag: "@flow:session-row-actions" },
     async ({ page }) => {
       test.setTimeout(120_000);
@@ -283,16 +289,42 @@ test.describe("Session row actions on a fresh Node", () => {
         .toMatchObject({ archived: true });
       record("Archive a Session from its row", archive.effort(), 2);
 
-      // ARCHIVED starts folded; open, its rows offer Open alone.
+      // Once the Node archived it, the toast's Undo restores it there.
+      const late = stepsOf(page);
+      await late.click(toast.getByRole("button", { name: "Undo" }));
+      await expect
+        .poll(async () => marksOf(stack, made.plain))
+        .toMatchObject({ archived: false });
+      await expect(rowOf(page, RENAMED)).toBeVisible();
+      record("Undo an archive the Node made", late.effort(), 1);
+
+      // Archived again, past its toast: ARCHIVED starts folded, and its rows offer Restore alone.
+      await act(page, stepsOf(page), { action: "Archive", title: RENAMED });
+      await expect
+        .poll(async () => marksOf(stack, made.plain), { timeout: 20_000 })
+        .toMatchObject({ archived: true });
+      await expect(toast).toHaveCount(0, { timeout: 15_000 });
+      const restore = stepsOf(page);
       const archived = sessionsOf(page).getByRole("button", {
         name: /ARCHIVED/u,
       });
       await expect(archived).toHaveAttribute("aria-expanded", "false");
-      await archived.click();
+      await restore.click(archived);
       await expect(rowOf(page, RENAMED)).toBeVisible();
       await expect(
         sessionsOf(page).getByRole("button", { name: `Rename ${RENAMED}` }),
       ).toHaveCount(0);
+      await act(page, restore, { action: "Restore", title: RENAMED });
+      await expect
+        .poll(async () => marksOf(stack, made.plain))
+        .toMatchObject({ archived: false });
+      await expect(archived).toHaveCount(0);
+      await expect(rowOf(page, RENAMED)).toBeVisible();
+      record(
+        "Restore an archived Session",
+        restore.effort(),
+        isMobile(page) ? 3 : 2,
+      );
       expectQuiet(watched);
     },
   );
@@ -407,6 +439,38 @@ test.describe("Session row actions on a fresh Node", () => {
         )
         .toBe(true);
       record("Snooze an Inbox item", snooze.effort(), 3);
+      expectQuiet(watched);
+    },
+  );
+
+  test(
+    "an Inbox row archives its Session in one click",
+    { tag: "@flow:inbox" },
+    async ({ page }) => {
+      const { made, stack } = stackOf();
+      const watched = watchPage(page);
+      await openSignedIn(page, stack, "/inbox");
+      const title = "Tidy the README";
+      const row = page.getByRole("button", {
+        name: new RegExp(`${title}.*finished`, "u"),
+      });
+      await expect(row).toBeVisible();
+      const archive = stepsOf(page);
+      // A screen with hover shows the button on the row; a phone always shows it.
+      if (!isMobile(page)) await archive.hover(row);
+      await archive.click(
+        page.getByRole("button", { name: `Archive ${title}` }),
+      );
+      await expect(row).toHaveCount(0);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Archived" }),
+      ).toContainText(title);
+      await expect
+        .poll(async () => marksOf(stack, made.finished[2]), {
+          timeout: 20_000,
+        })
+        .toMatchObject({ archived: true });
+      record("Archive a Session from the Inbox", archive.effort(), 1);
       expectQuiet(watched);
     },
   );

@@ -8,6 +8,7 @@ import { entryOf, FIXTURE_AT } from "../testing/session-fixtures";
 import {
   glyphOf,
   PAUSED_REASON,
+  RECOVERING,
   resultLineOf,
   sessionRowOf,
   statusLineOf,
@@ -104,6 +105,24 @@ describe("statusLineOf", () => {
     expect(statusLineOf(entryOf({ status: "working" }))).toBe("Working");
     expect(statusLineOf(entryOf({ status: "idle" }))).toBe("Ready");
     expect(statusLineOf(entryOf({ status: "done" }))).toBe("");
+  });
+
+  it("names a Session the Node recovers apart from one that starts", () => {
+    expect(
+      statusLineOf(entryOf({ state: "recovering", status: "starting" })),
+    ).toBe(RECOVERING);
+    expect(
+      statusLineOf(entryOf({ state: "starting", status: "starting" })),
+    ).toBe("Starting");
+    expect(
+      statusLineOf(
+        entryOf({
+          recovery: { code: "recovery_exhausted", message: "Gave up." },
+          state: "recovering",
+          status: "starting",
+        }),
+      ),
+    ).toBe("Recovery stopped");
   });
 });
 

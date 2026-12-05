@@ -37,6 +37,20 @@ const POLL_ERROR: Readonly<Record<NonNullable<PrStatus["pollError"]>, string>> =
     unavailable: "The code host did not answer the Node's last read.",
   };
 
+/** Why the code host's read of a linked pull request failed, in words. */
+const SUMMARY_ERROR: Readonly<
+  Record<NonNullable<PrStatus["summaryError"]>, string>
+> = {
+  ["gh_missing"]: "This computer has no gh, so the Node cannot read it.",
+  ["gh_signed_out"]:
+    "gh on this computer is signed out; run gh auth login to read it.",
+  ["host_authority_off"]:
+    "This Node does not read GitHub through this computer's gh.",
+  ["no_access"]: "gh on this computer may not read this repository.",
+  ["rate_limited"]: "GitHub limits the Node's reads; it tries again later.",
+  unavailable: "GitHub did not answer the Node's last read.",
+};
+
 /**
  * The page of a pull request. `pr.*` reads pull requests through a GitHub
  * connection, so this adapter builds its address there.
@@ -44,22 +58,40 @@ const POLL_ERROR: Readonly<Record<NonNullable<PrStatus["pollError"]>, string>> =
 const urlOf = (repository: string, number: number) =>
   `https://github.com/${repository}/pull/${String(number)}`;
 
-/** One `pr.status` entry as the panes' badge. */
-export const badgeOf = ({
+/** The code host's read, its words when it failed, and the address it gave. */
+const summaryOf = ({
   link,
-  observation,
-  pollError,
-}: PrStatus): PrBadge => ({
-  allowedAuthors: link.allowedAuthors,
-  linkId: link.linkId,
-  number: link.number,
-  ...(observation === undefined ? {} : { observation }),
-  ...(pollError === undefined ? {} : { pollError: POLL_ERROR[pollError] }),
-  repository: link.repository,
-  revision: link.revision,
-  url: urlOf(link.repository, link.number),
-  watching: link.watching,
-});
+  summary,
+  summaryError,
+}: PrStatus): Pick<PrBadge, "summary" | "summaryError" | "url"> => {
+  const url = urlOf(link.repository, link.number);
+  if (summaryError !== undefined)
+    return { summaryError: SUMMARY_ERROR[summaryError], url };
+  if (summary === undefined) return { url };
+  const {
+    observedAt: _observedAt,
+    updatedAt: _updatedAt,
+    url: read,
+    ...rest
+  } = summary;
+  return { summary: rest, url: read };
+};
+
+/** One `pr.status` entry as the panes' badge. */
+export const badgeOf = (status: PrStatus): PrBadge => {
+  const { link, observation, pollError } = status;
+  return {
+    allowedAuthors: link.allowedAuthors,
+    linkId: link.linkId,
+    number: link.number,
+    ...(observation === undefined ? {} : { observation }),
+    ...(pollError === undefined ? {} : { pollError: POLL_ERROR[pollError] }),
+    repository: link.repository,
+    revision: link.revision,
+    ...summaryOf(status),
+    watching: link.watching,
+  };
+};
 
 /** The pull requests linked to one Session (`pr.status`), oldest link first. */
 export const readPullRequests = (
@@ -251,15 +283,30 @@ export const watchPullRequest = (pr: PrBadge, watching: boolean) =>
     ),
   );
 
-/** Links an existing pull request to a Session through a code-host connection (`pr.link`). */
+/** Links an existing pull request to a Session (`pr.link`): through a code-host connection, or the host's signed-in `gh` without one. */
 export const linkPullRequest = (
   sessionId: string,
-  connectionId: string,
+  connectionId: string | undefined,
   { number, repository }: PullRequestRef,
 ) =>
   writeNode((client, { commandId, options }) =>
     client.linkPullRequest(
-      { commandId, connectionId, number, repository, sessionId },
+      {
+        commandId,
+        ...(connectionId === undefined ? {} : { connectionId }),
+        number,
+        repository,
+        sessionId,
+      },
+      options,
+    ),
+  );
+
+/** Unlinks a pull request from its Session at the link's revision (`pr.unlink`). */
+export const unlinkPullRequest = (pr: PrBadge) =>
+  writeNode((client, { commandId, options }) =>
+    client.unlinkPullRequest(
+      { commandId, expectedRevision: pr.revision, linkId: pr.linkId },
       options,
     ),
   );

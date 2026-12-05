@@ -64,7 +64,7 @@ const answer = (method: string, parameters: unknown): ScriptedAnswer => {
     );
   if (kind === "refused")
     return refusal(
-      `/${command} is refused: it changes login, which Maia owns; use connection.login.start.`,
+      `/${command} is refused: it changes login, which Maia owns.`,
     );
   if (method === "session.command.preview")
     return {
@@ -290,7 +290,10 @@ void test("an undeclared or refused command fails naming it with the permission 
     ],
   );
   assert.match(undeclared.stderr, /declares no \/deploy command/u);
-  assert.match(refused.stderr, /\/login is refused.*connection\.login\.start/u);
+  assert.match(
+    refused.stderr,
+    /\/login is refused: it changes login, which Maia owns\./u,
+  );
 });
 
 const SEND_UNNAMED = ["session", "command", "send", "session_1", "compact"];

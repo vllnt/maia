@@ -26,6 +26,7 @@ use crate::node_bridge::{
 };
 use crate::node_setup::{self, NodeBundle, Prepared};
 use crate::profile_setting::valid_profile_name;
+use crate::release_channel::ChannelName;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -129,6 +130,8 @@ pub struct NodeLifecycle {
     descriptor_path: Option<PathBuf>,
     executable: Option<PathBuf>,
     profile: Option<String>,
+    /// The release channel the app was built as, for the capability report.
+    channel: ChannelName,
     supervision: Mutex<Supervision>,
     closing: Arc<AtomicBool>,
     /// One `service show` at a time, so a renderer cannot pile up processes.
@@ -152,8 +155,10 @@ enum Setup {
 
 impl NodeLifecycle {
     /// Starts a Node only from a development build; see `development_executable`.
-    pub fn new(profile: &DesktopNodeProfile) -> Self {
-        Self::with_executable(profile, development_executable())
+    pub fn new(profile: &DesktopNodeProfile, channel: ChannelName) -> Self {
+        let mut lifecycle = Self::with_executable(profile, development_executable());
+        lifecycle.channel = channel;
+        lifecycle
     }
 
     fn with_executable(profile: &DesktopNodeProfile, executable: Option<PathBuf>) -> Self {
@@ -161,6 +166,7 @@ impl NodeLifecycle {
             descriptor_path: profile.descriptor_path.clone(),
             executable,
             profile: profile.name.clone(),
+            channel: ChannelName::Stable,
             closing: Arc::new(AtomicBool::new(false)),
             checking_capabilities: AtomicBool::new(false),
             check_group: Arc::new(Mutex::new(None)),
@@ -598,12 +604,12 @@ impl NodeLifecycle {
 
     async fn capabilities_in(&self, home: Option<PathBuf>, timeout: Duration) -> ShellCapabilities {
         let (Some(profile), Some(home)) = (self.profile.clone(), home) else {
-            return ShellCapabilities::answered(None);
+            return ShellCapabilities::answered(self.channel, None);
         };
         if self.closing.load(Ordering::Acquire)
             || self.checking_capabilities.swap(true, Ordering::AcqRel)
         {
-            return ShellCapabilities::answered(None);
+            return ShellCapabilities::answered(self.channel, None);
         }
         // Clears the flag however this call ends, including when it is dropped.
         struct Checking<'a>(&'a AtomicBool);
@@ -627,7 +633,7 @@ impl NodeLifecycle {
         } else {
             None
         };
-        ShellCapabilities::answered(installed)
+        ShellCapabilities::answered(self.channel, installed)
     }
 }
 
@@ -644,12 +650,15 @@ pub struct ShellCapabilities {
     node_service: bool,
     /// That answer's `installed`; false whenever `node_service` is false.
     node_service_installed: bool,
+    /// The release channel the app was built as; the page badges all but Stable.
+    channel: ChannelName,
 }
 
 impl ShellCapabilities {
-    fn answered(installed: Option<bool>) -> Self {
+    fn answered(channel: ChannelName, installed: Option<bool>) -> Self {
         Self {
             schema_version: CAPABILITIES_SCHEMA,
+            channel,
             folder_picker: crate::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
@@ -1549,12 +1558,15 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_four_keys_and_is_never_installed_without_the_service() {
-        let report =
-            |installed| serde_json::to_value(ShellCapabilities::answered(installed)).unwrap();
+    fn the_report_has_five_keys_and_is_never_installed_without_the_service() {
+        let report = |installed| {
+            serde_json::to_value(ShellCapabilities::answered(ChannelName::Stable, installed))
+                .unwrap()
+        };
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
                 "schemaVersion": "maia.shell/capabilities/v1",
+                "channel": "stable",
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
@@ -1563,6 +1575,8 @@ mod tests {
         assert_eq!(report(None), expected(false, false));
         assert_eq!(report(Some(false)), expected(true, false));
         assert_eq!(report(Some(true)), expected(true, true));
+        let nightly = ShellCapabilities::answered(ChannelName::Nightly, None);
+        assert_eq!(serde_json::to_value(nightly).unwrap()["channel"], "nightly");
     }
 
     #[test]

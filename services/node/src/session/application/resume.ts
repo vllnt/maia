@@ -22,31 +22,35 @@ export const planAutoResume = Effect.fn("Session.planAutoResume")(
   },
 );
 
+const LOG_NAMES = {
+  ["queued_behind"]: "maia.node.session_resumed_without_note",
+  resumed: "maia.node.session_auto_resumed",
+  skipped: "maia.node.session_left_cut",
+} as const;
+
+/** One line per cut turn: its resume, why it sent no note, or why it waits for a person. */
 const logOutcome = (outcome: AutoResumeOutcome) =>
-  outcome.outcome === "queued_behind"
-    ? Effect.void
-    : Effect.logInfo(
-        outcome.outcome === "resumed"
-          ? "maia.node.session_auto_resumed"
-          : "maia.node.session_left_cut",
-        new Map<string, unknown>([
-          ...(outcome.outcome === "resumed"
-            ? [["resumeTurnId", outcome.resumeTurnId] as const]
-            : [
-                ["code", outcome.code] as const,
-                ["reason", outcome.reason] as const,
-              ]),
-          ["sessionId", outcome.sessionId],
-          ["turnId", outcome.turnId],
-        ]),
-      );
+  Effect.logInfo(
+    LOG_NAMES[outcome.outcome],
+    new Map<string, unknown>([
+      ...(outcome.outcome === "resumed"
+        ? [["resumeTurnId", outcome.resumeTurnId] as const]
+        : [
+            ["code", outcome.code] as const,
+            ["reason", outcome.reason] as const,
+          ]),
+      ["sessionId", outcome.sessionId],
+      ["turnId", outcome.turnId],
+    ]),
+  );
 
 /**
  * Queues a resume note behind each Session this start cut, within the plan's
  * cap. It reads durable state alone, so it works after the process that held
  * the turn has ended. A Session it leaves cut waits for `maia session resume`
- * or a new turn. It answers the cut turns whose Session goes on: resumed, or
- * with a message queued behind the cut turn, which runs as written.
+ * or a new turn. It answers the cut turns whose Session goes on: resumed, with
+ * the note ahead of any message queued behind the cut turn, or, when no note
+ * goes, with that message, which runs as written.
  */
 export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
   function* (

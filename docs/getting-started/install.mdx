@@ -93,12 +93,13 @@ maia-node service show --profile default
 
 The service manager starts the Node at login, and starts it again after a failed exit, at most once every 5 seconds. A clean stop of the Node leaves the service loaded and not running until your next login. To start it sooner, run `maia-node service start --profile default` (or `maia node start`). It asks the service manager to start the service and changes nothing when no service is installed or the Node already runs. On Linux the same command starts the user unit that `maia-node remote install --local` installed.
 
-The service does not read your shell's environment, so its definition holds the two values the Node needs from it, and the preview prints both:
+The service does not read your shell's environment, so its definition holds the three values the Node needs from it, and the preview prints the first two:
 
 - `PATH`. A Session runs a coding-agent CLI (`codex`, `claude`) only when the Node's own `PATH` resolves its name. Install looks for each CLI the way the Node does, from your shell's `PATH` and the folders their installers use, and pins the folder of each one it finds, followed by the system's folders (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`). Each pinned folder goes on the `PATH` whole and ahead of the system's folders, and install does not check who owns it or who can write to it, so every program in it can shadow a system program for the Node. The preview has one row per CLI: its folder, or `not found`.
 - `TMPDIR`. The Node publishes its connection details in a folder under your user account's temporary directory, and `maia` and the Desktop app look in the same folder. Install asks the system for that directory and pins the answer, never your shell's own `TMPDIR`. When your shell's value differs, the preview says so in one line: a Node you start by hand from that shell publishes elsewhere, and the Desktop app does not find that one.
+- `MAIA_HOME`. The Maia home whose `maia-node` the service runs. The Node reads that home's settings and sign-ins, so the Node of another home, such as the Maia Nightly app's `~/.maia-nightly`, never reads `~/.maia`. A service installed before this value existed reads `~/.maia`; `maia-node service install` again writes the new definition.
 
-After you install or move a coding-agent CLI, run `service install` again. The plan then replaces the definition and restarts the Node, and its preview says both: one line names the definition it replaces, and one says what the restart does to a turn that a Session is running. That turn is cut off and its result is unknown. When the Node starts again it resumes the Session with a note, unless a message is queued behind the turn (that message runs instead) or a Run dispatched the turn (the Run owns the retry). The Session waits for you when you or an agent steered the turn or asked to interrupt or cancel it, when a message sent behind it was cancelled or rejected, when the Session changed after the cut, when the turn was waiting on your answer and the Node cancelled the request, when the Session is past its hourly resume cap, or when the Node refuses the resume. Until you install again the service's Node does not find the new CLI. A confirmation digest covers the text of the definition it replaces, so a digest previewed over one file does not apply over another.
+After you install or move a coding-agent CLI, run `service install` again. The plan then replaces the definition and restarts the Node, and its preview says both: one line names the definition it replaces, and one says what the restart does to a turn that a Session is running. That turn is cut off and its result is unknown. When the Node starts again it resumes the Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn (the Run owns the retry). The Session waits for you when you or an agent steered the turn or asked to interrupt or cancel it, when a message sent behind it was cancelled or rejected, when the Session changed after the cut, when the turn was waiting on your answer and the Node cancelled the request, when the Session is past its hourly resume cap, or when the Node refuses the resume. In each case that sends no note, a message queued behind the turn still runs as written. Until you install again the service's Node does not find the new CLI. A confirmation digest covers the text of the definition it replaces, so a digest previewed over one file does not apply over another.
 
 `service show` reports what the service manager and the Node's own file say, and no more. The first line says whether the definition file is one Maia wrote (`installed`, `not installed`, or `foreign` for a file at the path that Maia did not write) and what the system's service manager says: loaded, running. The `PATH` row is the `PATH` the installed definition pins, so you can see why the Node no longer finds a CLI you moved. The `descriptor` row is what the Node's connection file says: `absent`, `invalid`, or `ready` with the process that wrote it. `ready` means the Node serves its API; it does not mean the Node can start a Session, which it refuses for other reasons such as a nearly full disk. The command also prints the paths of the definition, the executable and the log. A second `service install` with nothing new changes nothing. Install refuses, changes nothing and names the reason when the machine is not a Mac (`platform_unsupported`), no installed Node is selected (`executable_missing`), the launcher is not the one `release use` wrote or the selected version is gone (`executable_not_installed`), the Maia home serves another profile (`profile_not_served`), a path holds a character the definition cannot hold, such as a space, or the system names no temporary directory (`path_unsafe`; the message names the path), the definition, the log or one of their two folders is a symbolic link (`path_linked`), or the file already holds a definition that Maia did not write (`definition_differs`).
 
@@ -110,6 +111,33 @@ maia-node service remove --profile default --yes
 ```
 
 `service remove` stops the Node and deletes the definition file. It waits until the service manager no longer holds the service, up to 35 seconds (the 30 seconds the definition gives the Node to stop, and a margin), and fails without deleting the file if the service is still there. Its preview carries the same line about a turn that is running: the stop cuts it off, and when the Node next starts it resumes that Session or leaves it, in the cases listed above. It keeps the Node's state, its log and the installed builds, so `service install` brings the Node back as it was. It refuses a file that Maia did not write (`definition_foreign`) and a symbolic link (`path_linked`), and its confirmation digest covers the text of the definition it deletes. Every command takes `--json`; a refusal exits with 69, a failed step with 70 and a bad command line with 64.
+
+## Install the Maia Nightly app on a Mac
+
+The Maia Nightly app is the Desktop app of the canary line, for Apple silicon Macs; for now you build it yourself. It carries its own Node, so it needs none of the steps above: no Node.js, no pnpm and no command. It is a source candidate: it carries an ad-hoc signature, and it is not signed with an Apple Developer ID or notarized yet.
+
+1. Get `maia-nightly-macos-arm64.dmg`. Publishing it with each canary release on the [releases page](https://github.com/vllnt/maia/releases) is planned; until then, build it from a clone of this repository on an Apple silicon Mac with `pnpm install` and `pnpm --filter @maiaos/desktop build:nightly`, which prints the disk image's path.
+2. Open the disk image and drag **Maia Nightly** onto **Applications**.
+3. Open **Maia Nightly** from Applications. A disk image you built yourself opens straight away; skip to step 5. For a downloaded one, macOS says it cannot verify that the app is free of malware, because Apple has not notarized it. Click **Done**.
+4. Open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** beside "Maia Nightly was blocked", and confirm with your password or Touch ID. macOS asks once more; click **Open Anyway**. You do this once; later opens go straight in.
+
+   Or, in Terminal, clear the download mark and open it:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Maia Nightly.app"
+   open "/Applications/Maia Nightly.app"
+   ```
+
+5. On its first open the app installs the Node it carries into `~/.maia-nightly`, installs the background service `dev.maia.node.nightly` and starts it, with no prompt. The window shows a `Nightly` badge beside `Maia` once the Node is ready.
+
+To use the same Node from Terminal, put the app's CLI on your `PATH` and name its home and profile:
+
+```sh
+export PATH="$HOME/.maia-nightly/bin:$PATH" MAIA_HOME="$HOME/.maia-nightly" MAIA_PROFILE=nightly
+maia node status
+```
+
+Maia Nightly runs beside the `Maia` app (the Stable identity, which has no release yet): each has its own app name, bundle identifier, icon, data folder, Maia home, profile and Node service, so neither reads the other's Sessions, settings or sign-ins. A second launch of the same app brings its window forward instead of starting another copy. If macOS calls the app "damaged", the download is incomplete or altered: delete it and download it again.
 
 ## Troubleshooting
 

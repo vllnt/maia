@@ -6,6 +6,10 @@ export {
   turnAttachmentPolicyParametersSchema,
   type TurnAttachmentPolicyResult,
   turnAttachmentPolicyResultSchema,
+  type TurnAttachmentReadParameters,
+  turnAttachmentReadParametersSchema,
+  type TurnAttachmentReadResult,
+  turnAttachmentReadResultSchema,
   turnAttachmentSchema,
   type TurnAttachmentUpload,
   type TurnCancelParameters,
@@ -56,6 +60,7 @@ export {
   base64ByteLength,
   detectTurnAttachmentMediaType,
   isPlainTurnAttachmentName,
+  isTextTurnAttachment,
   MAX_SESSION_PENDING_TURNS,
   MAX_TURN_ATTACHMENT_BYTES,
   MAX_TURN_ATTACHMENT_NAME_LENGTH,
@@ -67,11 +72,13 @@ export {
   MAX_TURN_WAIT_MILLISECONDS,
   TURN_ATTACHMENT_MEDIA_TYPES,
   TURN_ATTACHMENT_SETTINGS,
+  TURN_ATTACHMENT_TEXT_MEDIA_TYPES,
   type TurnAttachmentCandidate,
   type TurnAttachmentLimits,
   type TurnAttachmentMediaType,
   turnAttachmentRefusal,
   turnAttachmentSizeRefusal,
+  type TurnAttachmentTextMediaType,
 } from "./policy.js";
 export { TURN_SCHEMA_VERSION } from "./version.js";
 export {

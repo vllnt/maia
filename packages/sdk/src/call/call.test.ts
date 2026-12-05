@@ -147,6 +147,56 @@ void test("the typed call sends project.discover with its roots and rejects an a
   );
 });
 
+const searched = {
+  items: [
+    {
+      at,
+      field: "message",
+      projectId: "project_01",
+      role: "assistant",
+      sessionId: "session_01",
+      snippet: {
+        ranges: [{ end: 6, start: 0 }],
+        text: "deploy passed",
+      },
+      turnId: "turn_01",
+    },
+  ],
+  method: "session.search",
+  nextCursor: "page-2",
+} as const;
+
+void test("the typed call sends session.search and rejects an answer with markup or an out-of-range highlight", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(searched, seen).call(
+      "session.search",
+      { limit: 10, query: "deploy" },
+      options,
+    ),
+    searched,
+  );
+  assert.deepEqual(seen, [
+    { method: "session.search", parameters: { limit: 10, query: "deploy" } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...searched,
+      items: [
+        {
+          ...searched.items[0],
+          snippet: { ranges: [{ end: 99, start: 0 }], text: "deploy passed" },
+        },
+      ],
+    }).call("session.search", { query: "deploy" }, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor(searched).call("session.search", { query: " deploy" }, options),
+    hasCode("invalid_request"),
+  );
+});
+
 void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
   assert.deepEqual(
     await clientFor(renamed).call("session.rename", rename, options),
@@ -452,6 +502,7 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
     setAt: at,
     state: "active",
     text: "Ship the slice.",
+    version: 1,
   } as const;
   const turns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
   const previewed = {
@@ -835,10 +886,12 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.switch.confirm",
     "session.placement.show",
     "session.defaults.show",
+    "session.search",
     "session.setup.preview",
     "session.setup.confirm",
     "session.rename",
     "session.pin",
+    "session.unarchive",
     "session.git.status",
     "turn.steer.preview",
     "turn.steer.confirm",

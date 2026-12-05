@@ -34,9 +34,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
 /**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
- * read the thread back. It keeps each thread's items and token total in a
- * file beside itself, because the Node reads a transcript through a new
- * process. A method it does not know gets a JSON-RPC "method not found"
+ * read the thread back. It keeps each thread's items, the turn that made
+ * each one and the token total in a file beside itself, because the Node
+ * reads a transcript through a new process; `thread/read` groups the items
+ * under their turns, as Codex does. A method it does not know gets a JSON-RPC "method not found"
  * error, never silence, so no Node request waits on it.
  *
  * Each turn reports one model call's token usage and, unless it asks or
@@ -72,6 +73,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * A turn whose input carries images keeps them on its user message, as
  * Codex does, and its reply names their media types after the words
  * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
+ * Each text input stays a text part of its own on the user message, as
+ * Codex keeps it; the words are the first, and a later one that opens with
+ * Maia's attachment header names its file in the reply
+ * ("Heard: <words> [files: chart.html]").
  *
  * It lists two models and a hidden one (`model/list`, {@link
  * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
@@ -85,7 +90,17 @@ const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const fileOf = (threadId) => join(__dirname, "thread-" + threadId.replaceAll(/[^a-z0-9_]/gu, "") + ".json");
-const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0 };
+const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0, turnOf: [] };
+/** Adds items made by the turn \`turnId\`, so a read groups each item under its turn, as Codex does. */
+const added = (state, turnId, items) => ({ ...state, items: [...state.items, ...items], turnOf: [...state.turnOf, ...items.map(() => turnId)] });
+/** The thread's turns in order: each run of items one turn made. */
+const turnsOf = ({ items, turnOf }) => items.reduce((turns, value, index) => {
+  const id = turnOf[index];
+  const last = turns.at(-1);
+  if (last?.id === id) last.items.push(value);
+  else turns.push({ id, items: [value] });
+  return turns;
+}, []);
 const save = (threadId, state) => writeFileSync(fileOf(threadId), JSON.stringify(state));
 const counterFile = join(__dirname, "codex-counter");
 const nextId = (prefix) => {
@@ -93,7 +108,9 @@ const nextId = (prefix) => {
   writeFileSync(counterFile, String(next));
   return prefix + "_" + String(next).padStart(4, "0");
 };
-const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
+const textsOf = (params) => (params.input ?? []).filter((part) => part.type === "text" && typeof part.text === "string");
+const wordsOf = (params) => (textsOf(params)[0]?.text ?? "").trim();
+const filesOf = (params) => textsOf(params).slice(1).map(({ text }) => /^Attached file "([^"]*)"/u.exec(text)?.[1]).filter((name) => name !== undefined);
 const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 /** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
@@ -105,7 +122,7 @@ const answers = {
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
   "model/list": () => ({ data: ${JSON.stringify(CODEX_DRIVER_MODEL_ENTRIES)}, nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
-  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: turnsOf(stateOf(threadId)) } : {}) } }),
   "thread/turns/list": ({ cursor, limit, threadId }) => {
     const items = stateOf(threadId).items;
     const turns = Array.from({ length: Math.ceil(items.length / TURN_ITEMS) }, (_, index) => ({ id: "turn_page_" + String(index), items: items.slice(index * TURN_ITEMS, (index + 1) * TURN_ITEMS) }));
@@ -179,8 +196,7 @@ const usage = (threadId, turnId, words) => {
   send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { last: breakdown(input, output), modelContextWindow: 200000, total: breakdown(Math.round(before * 0.8) + input, total - Math.round(before * 0.8) - input) }, turnId } });
 };
 const item = (threadId, turnId, value) => {
-  const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, value] });
+  save(threadId, added(stateOf(threadId), turnId, [value]));
   send({ method: "item/completed", params: { item: value, threadId, turnId } });
 };
 const reply = (threadId, turnId, text) => {
@@ -208,18 +224,17 @@ const fillItem = (index) => {
 const fill = (threadId, turnId, words) => {
   const count = Math.max(0, Number.parseInt(words.slice(5).trim(), 10) - 3);
   const items = Array.from({ length: count }, (_, index) => fillItem(index));
-  const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, ...items], paged: true });
+  save(threadId, { ...added(stateOf(threadId), turnId, items), paged: true });
 };
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
 const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
-const heardOf = (words, images) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + modelNote;
+const heardOf = (words, images, files = []) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNote;
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
-  const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
+  const texts = textsOf(params).map(({ text }, index) => ({ text: index === 0 ? words : text, type: "text" }));
+  save(threadId, added(stateOf(threadId), turnId, [{ content: [...(texts.length === 0 ? [{ text: words, type: "text" }] : texts), ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }]));
   usage(threadId, turnId, words);
   if (launchModel?.startsWith("unserved-")) {
     const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };
@@ -264,7 +279,7 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, heardOf(words, images));
+    reply(threadId, turnId, heardOf(words, images, filesOf(params)));
   };
   if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);

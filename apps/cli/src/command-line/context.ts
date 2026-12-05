@@ -72,6 +72,7 @@ import type {
   TerminalReadResult,
   TerminalShowResult,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueEditResult,
@@ -383,6 +384,10 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly terminalId: string;
   }) => CliNodeEffect<TerminalReadResult>;
+  readonly readTurnAttachment?: (
+    sessionId: string,
+    sha256: string,
+  ) => CliNodeEffect<TurnAttachmentReadResult>;
   readonly reconcileExecutionRelocation?: (
     input: ReconcileExecutionRelocationInput,
   ) => CliNodeEffect<ExecutionRelocationReconcileResult>;

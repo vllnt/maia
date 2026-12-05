@@ -184,6 +184,8 @@ import type {
   PrLinkResult,
   PrStatusParameters,
   PrStatusResult,
+  PrUnlinkParameters,
+  PrUnlinkResult,
   PrWatchParameters,
   PrWatchResult,
 } from "../github/index.js";
@@ -536,6 +538,7 @@ import type {
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
+  SessionSearchParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -553,6 +556,7 @@ import type {
   SessionStopParameters,
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
+  SessionUnarchiveParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -617,6 +621,7 @@ import type {
 } from "../terminal/index.js";
 import type {
   TurnAttachmentPolicyParameters,
+  TurnAttachmentReadParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
   TurnQueueEditParameters,
@@ -672,12 +677,6 @@ import {
   nodeApiConnectionDescriptorEffectSchema,
   nodeApiEndpointEffectSchema,
   nodeApiLoopbackEndpointEffectSchema,
-  nodeApiObservationCheckpointEffectSchema,
-  nodeApiObservationFrameEffectSchema,
-  nodeApiObservationRecordEffectSchema,
-  nodeApiObservationScopeEffectSchema,
-  nodeApiObservationSubscribeEffectSchema,
-  nodeApiObservedAggregateEffectSchema,
   nodeApiReadyRecordEffectSchema,
   receiptListParametersEffectSchema,
 } from "./effect-schema.js";
@@ -1072,6 +1071,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
+  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
@@ -1244,6 +1244,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
+  | LocalNodeRequest<"session.search", SessionSearchParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
@@ -1264,6 +1265,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
+  | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
@@ -1328,6 +1330,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
+  | LocalNodeRequest<"turn.attachment.read", TurnAttachmentReadParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.queue.edit", TurnQueueEditParameters>
@@ -1624,6 +1627,7 @@ export type LocalNodeSuccessResult =
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
+  | PrUnlinkResult
   | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
@@ -1793,48 +1797,6 @@ export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
 export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
 export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
   localNodeInvocationAuthenticationSchema;
-
-export const nodeApiObservationScopeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationScopeEffectSchema,
-);
-export type NodeApiObservationScope = InferRuntimeSchema<
-  typeof nodeApiObservationScopeSchema
->;
-
-export const nodeApiObservationSubscribeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationSubscribeEffectSchema,
-);
-export type NodeApiObservationSubscribe = InferRuntimeSchema<
-  typeof nodeApiObservationSubscribeSchema
->;
-
-export const nodeApiObservedAggregateSchema = makeEffectRuntimeSchema(
-  nodeApiObservedAggregateEffectSchema,
-);
-export type NodeApiObservedAggregate = InferRuntimeSchema<
-  typeof nodeApiObservedAggregateSchema
->;
-
-export const nodeApiObservationRecordSchema = makeEffectRuntimeSchema(
-  nodeApiObservationRecordEffectSchema,
-);
-export type NodeApiObservationRecord = InferRuntimeSchema<
-  typeof nodeApiObservationRecordSchema
->;
-
-export const nodeApiObservationCheckpointSchema = makeEffectRuntimeSchema(
-  nodeApiObservationCheckpointEffectSchema,
-);
-export type NodeApiObservationCheckpoint = InferRuntimeSchema<
-  typeof nodeApiObservationCheckpointSchema
->;
-
-export const nodeApiObservationFrameSchema = makeEffectRuntimeSchema(
-  nodeApiObservationFrameEffectSchema,
-);
-export type NodeApiObservationFrame = InferRuntimeSchema<
-  typeof nodeApiObservationFrameSchema
->;
 
 export {
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,

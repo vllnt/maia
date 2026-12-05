@@ -14,22 +14,46 @@ import {
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 import type { DiscoveryServices, NativeExecutor } from "./native-session.js";
 
+/** What a history read reads: the vendor transcripts and the Session's record. */
+export type HistoryServices = {
+  readonly claude: Pick<DiscoveryServices["claude"], "messages">;
+  readonly codex: Pick<DiscoveryServices["codex"], "items">;
+  readonly database: Pick<
+    DiscoveryServices["database"],
+    "readSessionNativeIdentity" | "readSessionTurnKeys"
+  >;
+};
+
+/** A Maia turn of the Session and the executor's own key for it, when it kept one. */
+type TurnKey = { readonly nativeTurnId?: string; readonly turnId: string };
+
 type Target = {
   readonly executor: NativeExecutor;
   readonly nativeId: string;
+  /** The Maia turn of each native key; empty for a native session Maia does not hold. */
+  readonly turns: ReadonlyMap<string, string>;
 };
 
 type Page = { readonly limit: number; readonly offset: number };
 
-const historyTarget = Effect.fn("Discovery.historyTarget")(function* (
-  services: DiscoveryServices,
-  target: SessionHistoryReadParameters["target"],
-): Effect.fn.Return<Target, NodeRuntimeError> {
-  if (target.kind === "native")
-    return { executor: target.executor, nativeId: target.nativeId };
-  const identity = yield* services.database.readSessionNativeIdentity(
-    target.sessionId,
+/**
+ * The Maia turn of each native key a transcript carries, as the Node kept it
+ * when the turn started: the UUID of the person message that started the
+ * turn for Claude Code, the ID Codex gave the turn for Codex.
+ */
+const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
+  new Map(
+    keys.flatMap(({ nativeTurnId, turnId }): [string, string][] =>
+      nativeTurnId === undefined ? [] : [[nativeTurnId, turnId]],
+    ),
   );
+
+const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
+  services: HistoryServices,
+  sessionId: string,
+): Effect.fn.Return<Target, NodeRuntimeError> {
+  const identity =
+    yield* services.database.readSessionNativeIdentity(sessionId);
   if (identity?.nativeId === undefined)
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -44,67 +68,95 @@ const historyTarget = Effect.fn("Discovery.historyTarget")(function* (
         "History reads support Sessions on a system-default account.",
       ),
     );
-  return { executor: identity.executor, nativeId: identity.nativeId };
+  const keys = yield* services.database.readSessionTurnKeys(sessionId);
+  return {
+    executor: identity.executor,
+    nativeId: identity.nativeId,
+    turns: turnsByKey(keys),
+  };
 });
 
+const historyTarget = (
+  services: HistoryServices,
+  target: SessionHistoryReadParameters["target"],
+): Effect.Effect<Target, NodeRuntimeError> =>
+  target.kind === "native"
+    ? Effect.succeed({
+        executor: target.executor,
+        nativeId: target.nativeId,
+        turns: new Map(),
+      })
+    : sessionTarget(services, target.sessionId);
+
+/** Maps each entry in order, naming the Maia turn its native key belongs to. */
 const mapped = <TEntry>(
   entries: readonly TEntry[],
-  offset: number,
-  map: (index: number, entry: TEntry) => SessionHistoryMessage | undefined,
+  context: {
+    readonly key: (entry: TEntry) => string | undefined;
+    readonly map: (
+      index: number,
+      entry: TEntry,
+    ) => SessionHistoryMessage | undefined;
+    readonly offset: number;
+    readonly turns: ReadonlyMap<string, string>;
+  },
 ): readonly SessionHistoryMessage[] =>
   entries.flatMap((entry, position) => {
-    const message = map(offset + position, entry);
-    return message === undefined ? [] : [message];
+    const message = context.map(context.offset + position, entry);
+    if (message === undefined) return [];
+    const key = context.key(entry);
+    const turnId = key === undefined ? undefined : context.turns.get(key);
+    return [turnId === undefined ? message : { ...message, turnId }];
   });
 
 /** The SDK pages Claude transcripts itself. */
-const claudePage = (
-  services: DiscoveryServices,
-  nativeId: string,
-  page: Page,
-) =>
-  services.claude.messages(nativeId, page).pipe(
+const claudePage = (services: HistoryServices, target: Target, page: Page) =>
+  services.claude.messages(target.nativeId, page).pipe(
     Effect.map((entries) => ({
-      messages: mapped(entries, page.offset, claudeHistoryMessage),
+      messages: mapped(entries, {
+        key: ({ uuid }) => uuid,
+        map: claudeHistoryMessage,
+        offset: page.offset,
+        turns: target.turns,
+      }),
       more: entries.length === page.limit,
     })),
   );
 
 /** Codex returns the thread's items; Maia keeps the requested slice. */
-const codexPage = (services: DiscoveryServices, nativeId: string, page: Page) =>
-  services.codex.items(nativeId).pipe(
+const codexPage = (services: HistoryServices, target: Target, page: Page) =>
+  services.codex.items(target.nativeId).pipe(
     Effect.map((items) => ({
-      messages: mapped(
-        items.slice(page.offset, page.offset + page.limit),
-        page.offset,
-        codexHistoryMessage,
-      ),
+      messages: mapped(items.slice(page.offset, page.offset + page.limit), {
+        key: ({ turnId }) => turnId,
+        map: (index, { item }) => codexHistoryMessage(index, item),
+        offset: page.offset,
+        turns: target.turns,
+      }),
       more: page.offset + page.limit < items.length,
     })),
   );
 
 /**
  * One bounded page of a native session's past messages, read through the
- * vendor and returned without storage, logs or telemetry.
+ * vendor and returned without storage, logs or telemetry. A Session's
+ * message names its Maia turn when the Node can tell it.
  */
 export const readSessionHistory = Effect.fn("Discovery.readHistory")(function* (
-  services: DiscoveryServices,
+  services: HistoryServices,
   parameters: SessionHistoryReadParameters,
 ): Effect.fn.Return<SessionHistoryReadResult, NodeRuntimeError> {
-  const { executor, nativeId } = yield* historyTarget(
-    services,
-    parameters.target,
-  );
+  const target = yield* historyTarget(services, parameters.target);
   const page = { limit: parameters.limit, offset: parameters.offset ?? 0 };
   const read =
-    executor === EXECUTOR_IDS.claudeCode
-      ? yield* claudePage(services, nativeId, page)
-      : yield* codexPage(services, nativeId, page);
+    target.executor === EXECUTOR_IDS.claudeCode
+      ? yield* claudePage(services, target, page)
+      : yield* codexPage(services, target, page);
   return {
-    executor,
+    executor: target.executor,
     messages: read.messages,
     method: "session.history.read" as const,
-    nativeId,
+    nativeId: target.nativeId,
     ...(read.more ? { nextOffset: page.offset + page.limit } : {}),
     offset: page.offset,
   };

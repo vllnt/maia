@@ -30,7 +30,8 @@ const NODE_DEFAULTS: NodeSettings = {
   minMemoryAvailablePercent: 10,
   portRange: "41000-41999",
   turnAttachmentMaxBytes: 524_288,
-  turnAttachmentTypes: "image/gif,image/jpeg,image/png,image/webp",
+  turnAttachmentTypes:
+    "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html",
   warnMemoryAvailablePercent: 20,
 };
 
@@ -357,16 +358,10 @@ const NODE_KEYS: readonly {
     refused: ["0", "524289", "1.5", '"512"'],
   },
   {
-    accepted: ["image/png,image/gif", "image/png,image/gif"],
+    accepted: ["image/png,text/html", "image/png,text/html"],
     key: "turn_attachment_types",
     property: "turnAttachmentTypes",
-    refused: [
-      '"image/svg+xml"',
-      '"image/png,application/pdf"',
-      '" , "',
-      '""',
-      "5",
-    ],
+    refused: ['"image/svg"', '"image/png,application/pdf"', '" , "', '""', "5"],
   },
   {
     accepted: ["35", 35],

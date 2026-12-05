@@ -11,6 +11,7 @@ const GITHUB_METHODS = [
   "connection.github.show",
   "pr.link",
   "pr.status",
+  "pr.unlink",
   "pr.watch",
 ] as const;
 

@@ -1,22 +1,29 @@
 const github = () => import("../index.js");
 
-/** A Session's pull request: linked, read and watched through the host's signed-in `gh` CLI, or a GitHub App Connection (D-461). */
+/** A Session's pull request: linked, read, watched and unlinked through the host's signed-in `gh` CLI, or a GitHub App Connection (D-461). */
 export const PR_TREE = {
   groups: [["pr", "Pull requests a Session works on."]],
   leaves: [
     [
-      "pr link <session-id> [--connection <github-id>] --repository <owner/name> --number <1..1000000000> [--command-id <id>]",
+      "pr link <session-id> [<url>] [--repository <owner/name> --number <1..1000000000>] [--connection <github-id>] [--command-id <id>]",
       1,
       "pr.link",
-      "Link a Session to a pull request the Node reads.",
+      "Link a Session to a pull request by address, or repository and number.",
       { route: "<session-id>", run: [github, "runPrLink"] },
     ],
     [
       "pr status <session-id>",
       1,
       "pr.status",
-      "Show a Session's pull requests and what the Node last saw.",
+      "Show a Session's pull requests, their state and checks.",
       { route: "<session-id>", run: [github, "runPrStatus"] },
+    ],
+    [
+      "pr unlink <link-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "pr.unlink",
+      "Unlink a pull request from its Session; the Node stops watching it.",
+      { run: [github, "runPrUnlink"] },
     ],
     [
       "pr watch <link-id> --expected-revision <revision> [--author <login>...] [--off] [--command-id <id>]",

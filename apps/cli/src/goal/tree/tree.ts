@@ -5,24 +5,24 @@ export const GOAL_TREE = {
   groups: [["goal", "A Session's goal."]],
   leaves: [
     [
-      "goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]",
+      "goal set <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--budget-turns <n>] [--command-id <id>]",
       1,
       "goal.set",
       "Set a Session's goal, its definition of done and its budget.",
       { route: "<session-id>", run: [goal, "runGoalSet"] },
     ],
     [
-      "goal show <session-id>",
+      "goal show <session-id> [--history <n>]",
       1,
       "goal.show",
       "Show a Session's goal.",
       { route: "<session-id>", run: [goal, "runGoalShow"] },
     ],
     [
-      "goal update <session-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>]",
+      "goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]",
       1,
       "goal.update",
-      "Replace a Session's goal.",
+      "Update a Session's goal.",
       { route: "<session-id>", run: [goal, "runGoalUpdate"] },
     ],
     [

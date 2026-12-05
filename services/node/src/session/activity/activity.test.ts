@@ -110,6 +110,10 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the archived_at column",
   ],
   [
+    "session/storage/worktree/command.ts#markSessionUnarchived",
+    "the archived_at column",
+  ],
+  [
     "session/turn/storage/interrupt.ts#updateFailedTurnRow",
     "helper:updateSessionRevision",
   ],
@@ -126,11 +130,11 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#markTurnRunning",
+    "session/turn/storage/lifecycle.ts#setDispatching",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#setDispatching",
+    "session/turn/storage/lifecycle.ts#setRunning",
     "helper:updateSessionRevision",
   ],
   [

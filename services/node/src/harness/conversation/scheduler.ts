@@ -44,6 +44,8 @@ import type {
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
 import {
+  dueTurnContext,
+  markTurnContextDelivered,
   openTurnContext,
   reopenTurnContext,
   sendWithTurnContext,
@@ -115,6 +117,8 @@ export type ConversationSettlement = {
 export type ConversationPromptRun = {
   /** Optional runtime cancellation, sent before waiting for settlement. */
   readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
+  /** The executor's own key of the turn (the turn ID Codex gives, the UUID of the person message Claude Code keeps), which the Node keeps so a history read can name the Maia turn of a native message. */
+  readonly nativeTurnId?: string;
   readonly requestId: string;
   readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;
   /**
@@ -214,6 +218,20 @@ export type ConversationRuntimeService<
     { readonly delivery: "duplicate" | "new" },
     NodeRuntimeError
   >;
+  /**
+   * Hands the running turn the turn-context blocks now due, such as a goal
+   * changed while it runs, under `commandId`, once. `none` means nothing
+   * reached it: no turn runs, the runtime has no native steer or nothing is
+   * due, so the next turn leads with the blocks. Absent where the runtime
+   * keeps no live turn.
+   */
+  readonly steerTurnContext?: (input: {
+    readonly commandId: string;
+    readonly sessionId: string;
+  }) => Effect.Effect<
+    { readonly delivery: "duplicate" | "new" | "none" },
+    NodeRuntimeError
+  >;
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
@@ -238,6 +256,10 @@ type SteerOutcome = Deferred.Deferred<void, NodeRuntimeError>;
 
 type LiveTurn = {
   readonly activation: ConversationActivation;
+  /** One steer of due turn-context blocks at a time, so two never hand the turn the same block. */
+  readonly contextSteer: Semaphore.Semaphore;
+  /** The conversation's received revisions, which a steer of due blocks moves too. */
+  readonly delivered: Map<string, string>;
   readonly interruptOutcome: Deferred.Deferred<
     "acknowledged",
     NodeRuntimeError
@@ -394,6 +416,8 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
 ) {
   const live: LiveTurn = {
     activation: context.activation,
+    contextSteer: yield* Semaphore.make(1),
+    delivered: context.delivered,
     interruptOutcome: yield* Deferred.make<"acknowledged", NodeRuntimeError>(),
     prompt,
     runtimeTurnId: prompt.requestId,
@@ -404,6 +428,9 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   };
   context.state.liveTurns.set(context.activation.sessionId, live);
   yield* context.activation.turns.onStarted({
+    ...(prompt.nativeTurnId === undefined
+      ? {}
+      : { nativeTurnId: prompt.nativeTurnId }),
     runtimeTurnId: prompt.requestId,
     turnId: turn.id,
   });
@@ -579,6 +606,29 @@ const promptWithContext = Effect.fn("Conversation.promptWithContext")(
   },
 );
 
+/**
+ * A change committed while the runtime opened the turn found no turn to
+ * steer, so this steers what fell due since the turn read its context. A
+ * failed steer leaves the blocks due for the next turn and never fails this
+ * one.
+ */
+const steerContextChangedWhileOpening = (context: TurnContext, turn: Turn) =>
+  steerTurnContext(context.state.liveTurns, {
+    commandId: `turn-context:${turn.id}`,
+    sessionId: context.activation.sessionId,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        `maia.node.${context.state.runtimeName}_turn_context_steer_failed`,
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", context.activation.sessionId],
+          ["turnId", turn.id],
+        ]),
+      ),
+    ),
+  );
+
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   context: TurnContext,
   turn: Turn,
@@ -596,6 +646,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
     return;
   }
   const live = yield* registerLiveTurn(context, turn, opened.success);
+  yield* steerContextChangedWhileOpening(context, turn);
   yield* settleTurn(context, live);
 });
 
@@ -1109,6 +1160,45 @@ const steerLiveTurn = Effect.fn("Conversation.steer")(function* (
   return { delivery: "new" as const };
 });
 
+/** What a steer of due turn-context blocks says after them. */
+const TURN_CONTEXT_STEER_NOTE =
+  "This changed while the turn runs and replaces what the turn started with.";
+
+/**
+ * Hands the live turn the turn-context blocks now due through its native
+ * steer, once per command ID, and counts them received once it took them. A
+ * Session with no running turn, a runtime with no native steer or nothing due
+ * gets nothing; the next turn leads with what is due.
+ */
+const steerTurnContext = Effect.fn("Conversation.steerTurnContext")(function* (
+  liveTurns: Map<string, LiveTurn>,
+  input: { readonly commandId: string; readonly sessionId: string },
+) {
+  const live = liveTurns.get(input.sessionId);
+  if (live === undefined || live.settled || live.prompt.steer === undefined)
+    return { delivery: "none" as const };
+  return yield* live.contextSteer.withPermits(1)(
+    Effect.gen(function* () {
+      const due = yield* dueTurnContext(
+        live.delivered,
+        live.activation.turnContext ?? [],
+      );
+      if (due.length === 0) return { delivery: "none" as const };
+      const steered = yield* steerLiveTurn(liveTurns, {
+        commandId: input.commandId,
+        message: [
+          ...due.map(({ block }) => block),
+          TURN_CONTEXT_STEER_NOTE,
+        ].join("\n\n"),
+        runtimeTurnId: live.runtimeTurnId,
+        sessionId: input.sessionId,
+      });
+      markTurnContextDelivered(live.delivered, due);
+      return steered;
+    }),
+  );
+});
+
 const observeSession = (
   state: SchedulerState,
   sessionId: string,
@@ -1206,6 +1296,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
   observeSessions: observeSessions(state),
   requireUsable: application.requireUsable ?? (() => Effect.void),
   steerRunningTurn: (input) => steerLiveTurn(state.liveTurns, input),
+  steerTurnContext: (input) => steerTurnContext(state.liveTurns, input),
   stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });
