@@ -76,7 +76,7 @@ The answer names the whole list now (`tools`), the groups loaded (`loaded`), the
 
 After every tool call, the MCP server asks the Node for the list again. When the names changed, it sends the standard MCP `notifications/tools/list_changed` notification before the tool's result. A Session that creates its first child therefore gets the `children` tools, `session_start` among them, with the result of `session_create`, and loses them from the list once every child ended.
 
-`claude-code` lists tools again on that notification. A Session on any other executor starts with every group it is offered, and with `children`, `goals` and `queue` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
+`claude-code` lists tools again on that notification. In the middle of a turn, Claude Code shows the new tools as deferred ones, whose schemas it has not loaded, so a worker Session also gets Claude's `ToolSearch` tool: it fetches the schemas, and the turn that loads a group calls its tools. `ToolSearch` grants nothing; each call still passes the worker guard and the Node's role gate. A Session on any other executor starts with every group it is offered, and with `children`, `goals` and `queue` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
 
 When the Node does not answer `session.tools.show`, the server lists every tool of the role, as it did before.
 
