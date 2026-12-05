@@ -48,6 +48,12 @@ const answer = (method: string, parameters: unknown): ScriptedAnswer => {
             operation: "connection.login.start",
             reason: "login",
           },
+          {
+            class: "custom",
+            description: "Reply with the marker",
+            name: "p9-marker",
+          },
+          { class: "custom", name: "plain" },
         ],
         executor: "claude-code",
         harnessVersion: "2.1.302",
@@ -64,7 +70,7 @@ const answer = (method: string, parameters: unknown): ScriptedAnswer => {
     );
   if (kind === "refused")
     return refusal(
-      `/${command} is refused: it changes login, which Maia owns; use connection.login.start.`,
+      `/${command} is refused: it changes login, which Maia owns.`,
     );
   if (method === "session.command.preview")
     return {
@@ -184,7 +190,7 @@ const SEND = [
   "command_1",
 ];
 
-void test("session command list prints each declared command by class, and a refused one with the operation to use", async () => {
+void test("session command list prints each declared command by class, a refused one with the operation to use and a Project's own with its description", async () => {
   const { code, log, stdout } = await run([
     "session",
     "command",
@@ -197,7 +203,7 @@ void test("session command list prints each declared command by class, and a ref
   assert.deepEqual(log, [["session.command.list", { sessionId: "session_1" }]]);
   assert.equal(
     stdout,
-    "claude-code 2.1.302\n/status\tread-only\n/compact\tmutating\n/login\trefused\tlogin\tconnection.login.start\n",
+    "claude-code 2.1.302\n/status\tread-only\n/compact\tmutating\n/login\trefused\tlogin\tconnection.login.start\n/p9-marker\tcustom\tReply with the marker\n/plain\tcustom\t-\n",
   );
 });
 
@@ -290,7 +296,10 @@ void test("an undeclared or refused command fails naming it with the permission 
     ],
   );
   assert.match(undeclared.stderr, /declares no \/deploy command/u);
-  assert.match(refused.stderr, /\/login is refused.*connection\.login\.start/u);
+  assert.match(
+    refused.stderr,
+    /\/login is refused: it changes login, which Maia owns\./u,
+  );
 });
 
 const SEND_UNNAMED = ["session", "command", "send", "session_1", "compact"];
