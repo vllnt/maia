@@ -9,7 +9,7 @@ import {
  * per Project. Every write names the revision it expects and carries a
  * command ID, writes a receipt and a revision, and needs no confirmation:
  * history and restore undo any change, and archive never deletes (O1, O4).
- * No CLI command (P5), agent tool (P6) or screen (P7) reaches them yet.
+ * The CLI reads them (P5); no agent tool (P6) or screen (P7) reaches them yet.
  */
 export const PROJECT_PAGE_FEATURE_OPERATIONS = [
   {
@@ -31,7 +31,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
         access: "unsupported",
         reason: "The Page agent tools arrive with slice P6.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -59,7 +59,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
         access: "unsupported",
         reason: "The Page agent tools arrive with slice P6.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -87,7 +87,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
         access: "unsupported",
         reason: "The Page agent tools arrive with slice P6.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
