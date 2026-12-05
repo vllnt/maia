@@ -275,6 +275,30 @@ An unexpected outcome, an unresolved Session or create, a failed `ps` or
 `lsof`, or a leftover (a process or listening port the run did not start with)
 is not a metric: it fails the run itself.
 
+### Client memory runs
+
+Source candidate (CLIENT-EFFICIENCY). Three scripts measure whether a
+client keeps memory it no longer needs. Each runs against a fresh, seeded
+test Node with the stand-in Codex, so no run spends model usage, and each
+writes its samples as JSON with `--out`. `pnpm metrics` does not collect
+them yet: a run takes minutes and needs the built Node, CLI and web app.
+
+| Script                       | Drives                                                                                                                                                                                                                          | Samples                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/e2e/memory/web.ts` | One Chromium on the production web build for `--minutes` (10): open a Project, switch its panel's tabs, open and close the launcher, open two Sessions, switch Project, stream a 20-second turn; the Node restarts once halfway | After two collections at the end of each cycle, on the same page: JS heap, DOM nodes, event listeners, renderer RSS and CPU |
+| `apps/web/e2e/memory/sdk.ts` | The SDK in Node.js, `--cycles` (1,000) times: connect and read, then subscribe to the observation stream and leave                                                                                                              | Every tenth of the run, after a full collection: heap, external and ArrayBuffer memory, RSS, open handles and timers        |
+| `apps/web/e2e/memory/cli.ts` | The built CLI's long-running commands side by side (the dashboard under a pseudo-terminal, `session attach`, `session wait`, `session turn wait`): idle for `--minutes`, then as long with a turn every 30 seconds              | Every 30 seconds: each command's RSS and CPU time                                                                           |
+
+`apps/web/e2e/memory/snapshot-diff.ts` compares the heap snapshots the web
+run takes after its first and last cycle (`--snapshots <dir>`), by
+constructor, to name what grew.
+
+A leak is a heap, listener or handle count that keeps rising after
+collection across identical cycles; the first cycle warms caches and is the
+baseline. Every sample records the host's one-minute load: a run above load
+12 is marked `noisy`, which matters for CPU time and not for heap after a
+collection. Run them with `nice -n 10`, one browser at a time.
+
 ### Suite `agent`
 
 Planned (CE1, [D-173](https://maia-os.vllnt.com/en/docs/decisions#d-173)). Two kinds of number:
