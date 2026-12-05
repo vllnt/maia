@@ -24,6 +24,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
+import { CliArgumentError } from "../command-line/input/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
 import { inputOf } from "./classes.js";
@@ -116,6 +117,7 @@ export type AppliedItem = {
   readonly class: ClassName;
   readonly commandId?: string;
   readonly delivery?: "duplicate" | "new";
+  readonly drift?: true;
   readonly id?: string;
   readonly matchedBy?: "name" | "native-id" | "source-id";
   readonly outcome:
@@ -212,19 +214,48 @@ const project = (
         (value) => done(value.project.id, value),
       );
 
-const INVALID_AGENT =
-  "The Node takes no Agent of this definition: check its executor, name and instructions, and '--accountable'.";
+/** The Agent definition an item makes, with its accountable actor, as the protocol checks it. */
+const specOf = (item: Items<"agents">, accountable: string | undefined) =>
+  agentSpecSchema.safeParse({
+    accountableActorId: accountable,
+    harness: item.executor,
+    instruction: item.instructions,
+    name: item.name,
+    placement: "local",
+  });
+
+/**
+ * Refuses, before any write, an apply whose plan creates an Agent that no
+ * Node takes: one with no `--accountable`, or whose definition the protocol
+ * refuses, such as an executor that is no harness.
+ */
+export const checkAgents = (
+  file: MigrationFile,
+  plan: MigrationPlan,
+  accountable: string | undefined,
+): void => {
+  const creates = plan.classes.agents.items.filter(
+    ({ action }) => action === "create",
+  );
+  if (creates.length > 0 && accountable === undefined)
+    throw new CliArgumentError(
+      "The plan creates an Agent: name who is accountable for it with '--accountable <actor-id>'.",
+    );
+  const invalid = creates.find(({ sourceId }) => {
+    const item = file.agents?.find((agent) => agent.sourceId === sourceId);
+    return item === undefined || !specOf(item, accountable).success;
+  });
+  if (invalid !== undefined)
+    throw new CliArgumentError(
+      `Agent ${invalid.sourceId} is no Agent a Node takes: check its executor (claude-code, codex-cli, maia-agent or pi), its name and instructions, and '--accountable'.`,
+    );
+};
 
 const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
   Effect.gen(function* () {
-    const spec = agentSpecSchema.safeParse({
-      accountableActorId: run.accountable,
-      harness: item.executor,
-      instruction: item.instructions,
-      name: item.name,
-      placement: "local",
-    });
-    if (!spec.success) return yield* refused(INVALID_AGENT);
+    const spec = specOf(item, run.accountable);
+    if (!spec.success)
+      return yield* refused("The Node takes no Agent of this definition.");
     const projectId = yield* idFor(run, "projects", item.project);
     const { commandId, context } = run;
     const change = { kind: "create", projectId, spec: spec.data } as const;
@@ -400,6 +431,7 @@ const carried = (item: PlanItem): Outcome => {
   if (item.action === "exists")
     return {
       ...commandId,
+      ...(item.drift === true ? { drift: true } : {}),
       id: item.id,
       matchedBy: item.matchedBy,
       outcome: "exists",

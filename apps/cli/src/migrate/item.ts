@@ -71,7 +71,8 @@ export type PlanScope = PlanContext & { readonly origin: string };
  * so an apply would ask the Node to create it, and the Node may still refuse.
  * `exists`: the Node lists the record; `drift` marks a record an earlier
  * apply made that no longer holds what the file says. `skip`: the plan leaves
- * the item out and says why.
+ * the item out and says why; `unmatched` marks a skip that comes from what the
+ * Node holds rather than from the file.
  */
 export type Decision =
   | { readonly action: "create" }
@@ -81,7 +82,11 @@ export type Decision =
       readonly id: string;
       readonly matchedBy: "name" | "native-id" | "source-id";
     }
-  | { readonly action: "skip"; readonly reason: string };
+  | {
+      readonly action: "skip";
+      readonly reason: string;
+      readonly unmatched?: true;
+    };
 
 /** One item of a plan. An apply uses the same command ID, so its receipt marks the item as applied. */
 export type PlanItem = Decision & {
@@ -140,6 +145,12 @@ export const hashOf = (value: unknown): string =>
 
 export const CREATE: Decision = { action: "create" };
 export const skip = (reason: string): Decision => ({ action: "skip", reason });
+/** A skip that comes from what the Node holds, not from the file: the Node holds a record the plan cannot tell apart from the item, or did not list everything. */
+export const unmatched = (reason: string): Decision => ({
+  action: "skip",
+  reason,
+  unmatched: true,
+});
 export const held = (
   id: string,
   matchedBy: "name" | "native-id",

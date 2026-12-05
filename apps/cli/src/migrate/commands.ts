@@ -24,6 +24,7 @@ import {
   type AppliedItem,
   type ApplyContext,
   applyPlan,
+  checkAgents,
   type MigrationApply,
   pendingOf,
 } from "./apply.js";
@@ -199,12 +200,13 @@ const verifyLines = (
   kind: (typeof PLAN_CLASSES)[number],
   { classes, items }: MigrationVerify,
 ): readonly string[] => {
-  const { drift, matches, missing, skipped } = classes[kind];
-  if (matches + drift + missing + skipped === 0) return [];
+  const counts = classes[kind];
+  const named = Object.entries(counts);
+  if (named.every(([, count]) => count === 0)) return [];
   return [
     line(
       kind,
-      `matches ${String(matches)}, drift ${String(drift)}, missing ${String(missing)}, skipped ${String(skipped)}`,
+      named.map(([status, count]) => `${status} ${String(count)}`).join(", "),
     ),
     ...items
       .filter((item) => item.class === kind && item.status !== "matches")
@@ -323,20 +325,6 @@ const staleOf = (
 const accountableOf = ({ accountable }: { readonly accountable?: string }) =>
   accountable === undefined ? {} : { accountable };
 
-/** An agent to create names who is accountable for it; the file never does. */
-const needsAccountable = (
-  plan: MigrationPlan,
-  accountable: string | undefined,
-): void => {
-  if (
-    accountable === undefined &&
-    plan.classes.agents.items.some(({ action }) => action === "create")
-  )
-    throw new CliArgumentError(
-      "The plan creates an Agent: name who is accountable for it with '--accountable <actor-id>'.",
-    );
-};
-
 /** An apply's input; `--confirm-stdin` confirms by the digest of the piped preview. */
 const applyInput = (tokens: readonly string[], context: PlanContext) =>
   Effect.suspend(() => {
@@ -377,7 +365,7 @@ export const runMigrateApply = (
     const plan = planned.value;
     const stale = staleOf(plan, input.digest);
     if (stale !== undefined) return reportError(stale, context);
-    if (input.mode !== "dry-run") needsAccountable(plan, input.accountable);
+    if (input.mode !== "dry-run") checkAgents(file, plan, input.accountable);
     return yield* runTwoPhase({
       confirm: () =>
         settled(applyPlan(plan, { ...accountableOf(input), context, file })),

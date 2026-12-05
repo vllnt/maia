@@ -490,6 +490,11 @@ const held = (id: string, matchedBy: string) => ({
   matchedBy,
 });
 const skipped = (reason: string) => ({ action: "skip", reason });
+/** A skip that comes from what the Node holds. */
+const unmatchedSkip = (reason: string) => ({
+  ...skipped(reason),
+  unmatched: true,
+});
 
 const LANTERN = item(
   "project-lantern",
@@ -505,13 +510,13 @@ const DEPENDENCY = skipped("The plan skips an item it refers to.");
 const GONE = skipped(
   "An earlier import made this item and the Node no longer lists it.",
 );
-const UNLISTED = skipped(
+const UNLISTED = unmatchedSkip(
   "The Node does not list this native session among those of the last 365 days.",
 );
-const INCOMPLETE = skipped(
+const INCOMPLETE = unmatchedSkip(
   "The Node did not list every native session, so the plan cannot place this one: plan again.",
 );
-const SAME_NAME = skipped(
+const SAME_NAME = unmatchedSkip(
   "A Project of this name exists; the plan cannot tell whether it is the same repository.",
 );
 
@@ -808,7 +813,7 @@ void test("skips a routine of an agent still to create when a live routine has i
     counted([
       item(
         "routine-digest",
-        skipped(
+        unmatchedSkip(
           "A live routine has this name, and its Agent is still to create.",
         ),
       ),
@@ -851,7 +856,7 @@ void test("skips an agent whose namesake is disabled or runs on another executor
       counted([
         item(
           "agent-reviewer",
-          skipped(
+          unmatchedSkip(
             "An Agent of this name is disabled, or holds another instruction or executor.",
           ),
         ),
@@ -882,7 +887,7 @@ void test("skips a host over another transport, and one registered at another ad
       counted([
         item(
           "host-build",
-          skipped(
+          unmatchedSkip(
             "A remote Node of this name is registered at another address.",
           ),
         ),
@@ -911,7 +916,7 @@ void test("a host counts while the registry lists it as ready, by its name or by
       counted([
         item(
           "host-build",
-          skipped(
+          unmatchedSkip(
             "The registry holds a remote Node of this name that is not ready.",
           ),
         ),
@@ -949,7 +954,7 @@ void test("skips an agent of the same name and another instruction, and a routin
     counted([
       item(
         "agent-reviewer",
-        skipped(
+        unmatchedSkip(
           "An Agent of this name is disabled, or holds another instruction or executor.",
         ),
       ),
@@ -1059,7 +1064,7 @@ void test("plans an interval, a one-time and an event routine, run by an executo
     field(field(classOf(other, "routines"), "items"), "0"),
     item(
       "routine-interval",
-      skipped(
+      unmatchedSkip(
         "A live routine has this name and another definition: disable it, then import again.",
       ),
     ),
@@ -2013,4 +2018,43 @@ void test("confirms the preview piped back to --confirm-stdin by its digest", as
   ]);
   assert.equal(garbled.code, 64);
   assert.deepEqual([...writesOf(other), ...writesOf(garbled)], []);
+});
+
+void test("verify counts as a gap an item the Node holds a record it cannot tell apart from", async () => {
+  const box: Changing = {
+    held: { ...EMPTY, projects: [project("project_09", "Orchard")] },
+  };
+  const run = await migrate(["verify", await fileOf(MIGRATION)], box);
+  assert.equal(run.code, 1);
+  assert.deepEqual(
+    statuses(run).filter((entry) => !entry.includes("skill")),
+    [
+      "projects project-orchard unmatched",
+      "projects project-lantern skipped",
+      "agents agent-reviewer skipped",
+      "memory agent-reviewer/note-1 skipped",
+      "routines routine-digest skipped",
+      "sessions session-41 skipped",
+      "sessions session-42 skipped",
+      "hosts host-build missing",
+    ],
+  );
+});
+
+void test("refuses before any write an agent no Node takes: an executor that is no harness, or an accountable actor that is no id", async () => {
+  const box: Changing = { held: EMPTY };
+  const foreign = await fileOf({
+    ...MIGRATION,
+    agents: [{ ...REVIEWER, executor: "other-cli" }],
+  });
+  const harness = await migrate(["apply", foreign], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(harness.code, 64);
+  assert.match(harness.stderr, /agent-reviewer/u);
+  const actor = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--yes", "--accountable", "user@example.com"],
+  ]);
+  assert.equal(actor.code, 64);
+  assert.deepEqual([...writesOf(harness), ...writesOf(actor)], []);
 });
