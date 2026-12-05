@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
+  cliBuildCommit,
   type CommandContext,
   type CommandEffect,
   requireNoArguments,
@@ -12,14 +13,6 @@ import { completionScript, isCompletionShell } from "./completion.js";
 
 /** The protocol version this CLI speaks: the SDK's MAIA_PROTOCOL_VERSION, kept off the startup path. */
 export const CLI_PROTOCOL_VERSION = "maia.protocol/v1alpha1";
-
-declare const MAIA_CLI_COMMIT: string | undefined;
-
-/** The source commit a release build embeds; development builds have none. */
-const buildCommit = (): string | undefined =>
-  typeof MAIA_CLI_COMMIT === "string" && /^[0-9a-f]{40}$/u.test(MAIA_CLI_COMMIT)
-    ? MAIA_CLI_COMMIT
-    : undefined;
 
 export type CliVersionResult = {
   readonly command: "version";
@@ -36,7 +29,7 @@ export const runVersion = (
 ): CommandEffect =>
   Effect.sync(() => {
     requireNoArguments(tokens, "Version");
-    const commit = buildCommit();
+    const commit = cliBuildCommit();
     const result: CliVersionResult = {
       command: "version",
       ...(commit === undefined ? {} : { commit }),

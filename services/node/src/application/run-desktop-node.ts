@@ -284,6 +284,7 @@ export type RunDesktopNodeOptions = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Read the first-owner bootstrap confirmation from inherited file descriptor 3. */
   readonly bootstrapChannel?: true;
+  readonly commit?: string;
   readonly definitions?: AgentDefinitionResolver["Service"];
   /** `off` ends approval grants for this run. */
   readonly headlessApprovals?: "off" | "on";

@@ -61,6 +61,7 @@ export type StatusInput = {
     readonly instanceId: string;
   };
   readonly options?: {
+    readonly commit?: string;
     readonly headlessApprovals?: "off" | "on";
     readonly hostAuthority?: HostAuthoritySetting;
     readonly version?: string;
@@ -85,8 +86,10 @@ export const createStatus = (
     const { profile, stateDirectory } = input.paths;
     const host = yield* readHost(stateDirectory);
     const version = input.options?.version;
+    const commit = input.options?.commit;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
+      ...(commit === undefined ? {} : { commit }),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
       ...(host === undefined ? {} : { host }),

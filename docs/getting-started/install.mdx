@@ -32,6 +32,8 @@ pnpm add -g @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
+`maia --json version` and `maia-node --json version` also name the `commit` the release was built from, the full Git commit hash; `maia status` prints the Node's version and commit, and `maia doctor` the client's. A build from a checkout names no commit. The text of `maia --version` and `maia-node --version` stays the version alone.
+
 ## 3. Start a Node
 
 ```sh
