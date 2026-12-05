@@ -86,6 +86,7 @@ import {
   archiveCurrent,
   pinCurrent,
   renameCurrent,
+  settingsCurrent,
   unarchiveCurrent,
 } from "../threads";
 
@@ -660,6 +661,24 @@ const runTelling =
     );
   };
 
+/** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
+const sessionEditsOf = (
+  run: ReturnType<typeof runTelling>,
+): NonNullable<ShellSource["sessions"]> => ({
+  pin: (sessionId, pinned, onFailed) => {
+    run(pinCurrent(sessionId, pinned), onFailed);
+  },
+  rename: (sessionId, title, onFailed) => {
+    run(renameCurrent(sessionId, title), onFailed);
+  },
+  settings: (sessionId, change, onFailed) => {
+    run(settingsCurrent(sessionId, change), onFailed);
+  },
+  unarchive: (sessionId, onFailed) => {
+    run(unarchiveCurrent(sessionId), onFailed);
+  },
+});
+
 const sourceOf = ({
   command,
   fork,
@@ -713,17 +732,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: {
-      pin: (sessionId, pinned, onFailed) => {
-        run(pinCurrent(sessionId, pinned), onFailed);
-      },
-      rename: (sessionId, title, onFailed) => {
-        run(renameCurrent(sessionId, title), onFailed);
-      },
-      unarchive: (sessionId, onFailed) => {
-        run(unarchiveCurrent(sessionId), onFailed);
-      },
-    },
+    sessions: sessionEditsOf(run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),

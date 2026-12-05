@@ -113,6 +113,7 @@ session.placement.show
 session.rename
 session.resume
 session.search
+session.settings.set
 session.show
 session.start
 session.stop

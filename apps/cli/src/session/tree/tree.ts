@@ -321,6 +321,18 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.settings.set",
+      "Set the model or effort of a Session's next turn.",
+      {
+        example:
+          "maia --json session set session_1 --effort high --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionSettings"],
+      },
+    ],
+    [
       "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]",
       1,
       "session.start",

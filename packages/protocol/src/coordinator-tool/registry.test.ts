@@ -85,6 +85,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["session.rename", false, false],
   ["session.resume", false, false],
   ["session.search", true, false],
+  ["session.settings.set", false, false],
   ["session.show", true, false],
   ["session.start", false, false],
   ["session.stop", false, true],

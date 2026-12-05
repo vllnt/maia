@@ -150,6 +150,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.pin",
   "session.rename",
   "session.resume",
+  "session.settings.set",
   "session.setup.confirm",
   "session.spawn-caps.confirm",
   "session.spawn.record",

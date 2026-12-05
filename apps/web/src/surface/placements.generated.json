@@ -149,6 +149,7 @@
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
     "session.search": ["shell-data/search/search.ts"],
+    "session.settings.set": ["threads/session-commands.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/chat/programs.ts",

@@ -145,11 +145,14 @@ describe("shellDataOf", () => {
       },
     ]);
     expect(data.turns?.project_web).toEqual({ kind: "working" });
+    // A Codex Session takes a new model and effort from its next turn; one with no vendor executor takes neither.
     expect(data.pickers?.project_web).toEqual({
+      changeable: { effort: true, model: true },
       effort: "high",
       executor: EXECUTOR_IDS.codex,
       model: "",
     });
+    expect(data.pickers?.session_child).not.toHaveProperty("changeable");
     expect(data.conversations.project_web?.map(({ id }) => id)).toEqual([
       "msg-0",
       "child-session_child",
