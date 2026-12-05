@@ -247,10 +247,19 @@ export const SESSION_FEATURE_OPERATIONS = [
         reason: "Agent definitions may not request session reads yet.",
       },
       cli: true,
-      coordinator: false,
+      coordinator: {
+        description:
+          "Search Session titles and messages for every word. No projectId: every Node. Next page: afterCursor on one Node.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description: "Search your Project's Session titles and messages.",
+        group: "project",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },

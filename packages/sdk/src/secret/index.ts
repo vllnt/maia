@@ -1,10 +1,15 @@
 export { type SecretClient } from "./secret.js";
 export {
+  DEFAULT_SECRET_HEADER,
   MAX_SECRET_VALUE_LENGTH,
   SECRET_ERROR_CODES,
   type SecretErrorCode,
+  type SecretHttpParameters,
+  type SecretHttpResult,
   type SecretName,
   secretNameSchema,
+  type SecretReferenceParameters,
+  type SecretReferenceResult,
   type SecretRequestParameters,
   secretRequestParametersSchema,
   type SecretRequestResult,

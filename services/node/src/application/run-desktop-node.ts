@@ -187,6 +187,7 @@ import {
   nativeHostPlatformForTarget,
   type NativeProcessHostReleaseIdentity,
 } from "../runtime/process/resource/native-host/artifact/index.js";
+import { makeHostSecretUse } from "../secret/index.js";
 import {
   keychainStoreFor,
   loginKeychainPath,
@@ -265,7 +266,11 @@ import {
   makeNodeRequestExecutorInput,
   makeSessionRequestExecutor,
 } from "./node-api.js";
-import { configuredStatus, nodeExecutorHost } from "./node-status.js";
+import {
+  configuredStatus,
+  type NodeBuild,
+  nodeExecutorHost,
+} from "./node-status.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -273,7 +278,7 @@ export type DesktopNodeIo = {
   readonly stdout: (text: string) => void;
 };
 
-export type RunDesktopNodeOptions = {
+export type RunDesktopNodeOptions = NodeBuild & {
   /**
    * Runs once the Node holds the profile's instance lock and before it
    * serves anything, with the profile it starts. A failure stops the start and
@@ -294,7 +299,6 @@ export type RunDesktopNodeOptions = {
   readonly nodeExecutablePath?: string;
   readonly profile?: string;
   readonly runtimeRootOverride?: string;
-  readonly version?: string;
 };
 
 /** What a test executor may use from the Node: the approvals a worker raises, the credential a launch gets and, on a started Node, the Session item streams. */
@@ -1548,6 +1552,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
     ),
+    secretUse: makeHostSecretUse(base),
     skillsList: acquireSkillsList(input, base),
     skillsSync: acquireSkillsSync(
       base.storage.database,

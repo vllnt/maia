@@ -30,7 +30,12 @@ import {
   stripFinished,
   stripLanded,
 } from "./clean.mjs";
-import { ensureIsolation, orphanProfiles } from "./isolation.mjs";
+import {
+  developmentDirectories,
+  ensureIsolation,
+  orphanProfiles,
+  userRuntime,
+} from "./isolation.mjs";
 import { labDirectories, planLab, writeLab } from "./lab/record.mjs";
 import { createWorktree, removeWorktree } from "./worktree.mjs";
 
@@ -1161,6 +1166,24 @@ void test("deletes the dev Node data of a profile whose worktree another tool re
   removeOrphans(root, [profile], () => directories);
   assert.equal(existsSync(directories.state), false);
   assert.deepEqual(orphanProfiles(root), []);
+});
+
+void test("keeps a removed worktree's dev Node data while its Node holds the lock in the user's runtime folder", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root, sandbox: anchor } = sandbox;
+  const path = addToolWorktree(sandbox, "held");
+  const profile = String(ensureIsolation(path)?.profile);
+  git(root, ["worktree", "remove", "--force", path]);
+  context.mock.method(userRuntime, "anchor", () => anchor);
+  const { runtime } = developmentDirectories(profile);
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(join(runtime, "instance.lock"), "");
+  silenceInfo(context);
+  removeOrphans(root, [profile]);
+  assert.deepEqual(orphanProfiles(root), [profile], "its Node may run");
 });
 
 void test("strips a landed worktree another tool made and keeps its checkout", (context) => {

@@ -55,15 +55,27 @@ export type AdoptionTarget = {
   readonly workspaceId: string;
 };
 
-/** The native session behind an executor Session, and its account root kind. */
+/**
+ * Where a Session's account keeps its native transcripts: the user's own
+ * folder, the Maia-managed folder of that account, or, for a gateway
+ * account, a folder each Session has to itself.
+ */
+export type SessionAccount =
+  | { readonly kind: "gateway" }
+  | { readonly kind: "maia-managed"; readonly path: string }
+  | { readonly kind: "system-default" };
+
+/** The native session behind an executor Session, and the account it runs on. */
 export type SessionNativeIdentity = {
+  readonly account: SessionAccount;
   readonly executor: VendorExecutorId;
   readonly nativeId?: string;
-  readonly systemDefault: boolean;
 };
 
 /** One turn of a Session, with the executor's own ID of it when the executor named one. */
 export type SessionTurnKey = {
+  /** The source of the handoff the turn may carry: the Session's `fork-of` on its first message. */
+  readonly handoffFrom?: string;
   readonly nativeTurnId?: string;
   readonly turnId: string;
 };

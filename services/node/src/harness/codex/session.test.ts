@@ -408,6 +408,16 @@ describe("Codex app-server Session conversation", () => {
     expect(launches.at(-1)?.argv).toContain(
       `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(gitConfigFile)}`,
     );
+    expect(launches.at(-1)?.argv).toContain(
+      `shell_environment_policy.set.TMPDIR=${JSON.stringify(cache)}`,
+    );
+    expect(
+      launches
+        .at(-1)
+        ?.argv.find((argument) =>
+          argument.startsWith("permissions.maia-write.filesystem="),
+        ),
+    ).toContain('":minimal"="read",":slash_tmp"="deny",');
     expect(
       launches.flatMap((launch) =>
         launch.env.filter((name) => /^(?:GIT_|xcrun_db)/u.test(name)),
@@ -650,7 +660,7 @@ describe("Codex app-server Session conversation", () => {
     });
     expect(launch).not.toHaveProperty("readDenials");
     expect(launch.arguments_).toContain(
-      'permissions.maia-read.filesystem={":root"="deny",":minimal"="read","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
+      'permissions.maia-read.filesystem={":root"="deny",":minimal"="read",":slash_tmp"="deny","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
     );
   });
 

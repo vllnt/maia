@@ -2474,6 +2474,45 @@ static long process_cpu_ticks(pid_t pid) {
 }
 
 /*
+ * Input sent while the target reads nothing, more than its pipe and the
+ * host's 64 KiB pending input hold, as a turn with an image is: the host holds
+ * what has no room and, once the target reads, hands it every byte in order.
+ */
+static int scenario_input_burst(driver *state, const char *target,
+                                const char *work) {
+  char gate[600];
+  (void)snprintf(gate, sizeof(gate), "%s/gate.1", work);
+  const char *const arguments[] = {"gated-echo", gate};
+  limits bounds = roomy;
+  bounds.pipe_input = true;
+  if (send_launch(state, target, arguments, 2U, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("input-burst start");
+  }
+  uint8_t chunk[4096];
+  memset(chunk, 'x', sizeof(chunk));
+  const size_t frames = 48U;
+  for (size_t frame = 0U; frame < frames; frame += 1U) {
+    if (send_frame(state, MAIA_MESSAGE_STDIN_DATA, chunk, sizeof(chunk)) != 0) {
+      return fail("send input burst");
+    }
+  }
+  if (open_gate(work, 1) != 0 ||
+      send_frame(state, MAIA_MESSAGE_STDIN_CLOSE, NULL, 0U) != 0 ||
+      await_bytes(state, frames * sizeof(chunk)) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("input burst not echoed");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      state->stdout_bytes != frames * sizeof(chunk)) {
+    (void)fprintf(stderr, "stdout bytes %zu failure=%s\n", state->stdout_bytes,
+                  state->failure);
+    return fail("input burst exit or output");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
  * The target closes its input; input sent afterwards must be dropped without
  * the helper spinning on EPIPE, and the run must still end cleanly.
  */
@@ -3709,6 +3748,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_threads(state, target, work);
   } else if (strcmp(scenario, "input-closed") == 0) {
     result = scenario_input_closed(state, target, work);
+  } else if (strcmp(scenario, "input-burst") == 0) {
+    result = scenario_input_burst(state, target, work);
   } else if (strcmp(scenario, "no-delegation") == 0) {
     result = scenario_refused(state, target, work,
                               "cgroup_delegation_unavailable");

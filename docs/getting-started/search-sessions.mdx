@@ -17,11 +17,25 @@ The words of the query join with a space. A Session matches when its title, or o
 
 Each hit is one line: the Session, where it matched (`title`, `user` or `assistant`) and a snippet of at most 240 characters. With `--json`, each hit also names the Project, the time and, for a message, the turn, and its snippet lists the character ranges that matched. The ranges are offsets into the snippet text, never markup.
 
-| Option      | What it does                                                                        |
-| ----------- | ----------------------------------------------------------------------------------- |
-| `--project` | Searches one Project. Without it, the search covers every Project of the Node.      |
-| `--limit`   | Hits per page, 1 to 50. The default is 20.                                          |
-| `--after`   | The `nextCursor` of the page before it. The human output prints the command to run. |
+| Option      | What it does                                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `--project` | Searches one Project, on the Node that holds it. Without it, the search covers every Project. |
+| `--limit`   | Hits per page and per Node, 1 to 50. The default is 20.                                       |
+| `--after`   | The `nextCursor` of the page before it. It pages one Node, so with remote Nodes add `--node`. |
+| `--node`    | Searches that Node alone (a global option). The output is then one Node's page, as above.     |
+
+### Across Nodes
+
+With remote Nodes registered (`maia node register`), a search without `--node`, `--project` or `--after` asks this machine's Node and every registered Node, as `maia session list --all-nodes` does. Each Node ranks its own hits; the output keeps each Node's order, Node by Node, under a `NODE` column, then names every Node it searched:
+
+```text
+NODE   SESSION        MATCH  SNIPPET
+local  session_1a2b…  user   …the codeword is zebra-alpha…
+r5-b   session_9f8e…  user   …the codeword is zebra-gamma…
+searched: local, r5-b
+```
+
+A Node that does not answer within 12 seconds prints as `unknown: <node>: <reason>` above the `searched:` line; the other Nodes' hits still print, and the command fails with that Node's error. A Node with a further page prints `next: --node <node> --after <cursor>`. With `--json`, each hit carries `node`, and `result.nodes` lists every Node searched with its `reachability` (`reachable` or `unknown`), its `nextCursor` and any `error`. A Session's own credential searches its own Node alone.
 
 A query is 1 to 256 bytes after trimming. Quotes, `*`, `OR`, `NEAR`, `:` and `^` are text, never search syntax: `NEAR` finds the word "near", and no query can break the search.
 
@@ -29,13 +43,19 @@ A query is 1 to 256 bytes after trimming. Quotes, `*`, `OR`, `NEAR`, `:` and `^`
 
 The sidebar's Search finds Sessions by title and by message text. Type two or more characters and, after a short pause, the Sessions whose messages hold the words show under "In messages", each with the snippet that matched, its words marked, and the Session's title beneath. The search covers the Projects the sidebar lists, one read per Project, so Sessions of other Workspaces never crowd out the page. A typed filter such as `s:` searches titles alone. Arrow keys move through the hits and Enter opens the Session. When the Node cannot search, the launcher says why. The hit opens the Session, not a place inside its history: the history the Node reads from the vendor is not stored in the Node, so the search cannot point into it.
 
+## From an agent
+
+A Session's agent calls `session_search` with `query` and, to page, `afterCursor`. The tool is in the `project` group: a Project's main Session starts with it, and any other Session loads it with `session_tools_show` (see [Session tools](./session-tools.mdx)). It searches the Session's own Project on its own Node. A Session credential never reaches another Node, so an agent in a Session cannot find a Session on a registered Node; ask the person, or a coordinator, to search there.
+
+A coordinator, the `maia mcp` server a person runs with their own access, has `session_search` too. Without `projectId` it asks every registered Node, as `maia session search` does, and each hit and each entry of `nodes` names its Node; with `projectId` it searches the Node that holds the Project. A cursor pages one Node: serve that Node alone with `maia --node <name> mcp` to page it.
+
 ## How hits rank and page
 
 Title hits come first, then message hits. Within each, the closer match comes first, then the newer, then the Session or turn identifier. A shorter title or message that holds the words ranks above a longer one. A page ends at the position of its last hit, and the cursor holds that position. A cursor the Node did not issue fails with `frame_invalid`. The match score depends on all the text the Node holds, so a write between two pages can shift the scores: the next page can then skip or repeat a hit. Search again from the first page for an exact list.
 
 ## What the search never returns
 
-The search runs under the same access as `session.list`. An operator and a paired reader search every Project of the Node. A Session credential cannot search: it fails with `role_denied`, because the Session that holds it must not read the others' words. A deleted Session or turn leaves the index in the same transaction, so a search never returns a hit for text the Node no longer holds. The search writes nothing and leaves no receipt.
+The search runs under the same access as `session.list`. An operator and a paired reader search every Project of the Node. A Session credential, a worker's or an orchestrator's, searches its own Project's Sessions alone: the Node sets the Project from the credential, and another `projectId` fails with `role_denied`. Its hits hold the titles and message text of the other Sessions of its Project. A deleted Session or turn leaves the index in the same transaction, so a search never returns a hit for text the Node no longer holds. The search writes nothing and leaves no receipt.
 
 ## How fast it is
 

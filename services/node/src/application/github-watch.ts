@@ -19,6 +19,7 @@ import {
 import type { ControlServices } from "./control-services.js";
 import {
   startConnectionUpkeep,
+  startKeptAnswerDelivery,
   startParentWake,
   turnRequestServices,
 } from "./feature-handlers.js";
@@ -95,7 +96,7 @@ export const startGithubWatcher = (services: ControlServices) => {
   });
 };
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent. */
+/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent, kept answers arrive. */
 export const startSessionWakes = (resources: NodeApiResources) =>
   startRoutineScheduler({
     attachSession: resources.database.attachRoutineFireSession,
@@ -113,5 +114,6 @@ export const startSessionWakes = (resources: NodeApiResources) =>
   }).pipe(
     Effect.andThen(startGithubWatcher(controlServices(resources))),
     Effect.andThen(startParentWake(controlServices(resources))),
+    Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
   );

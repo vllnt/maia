@@ -26,7 +26,7 @@ const manager: SessionToolFacts = {
 };
 
 const CORE = ["context_show", "session_tools_show"];
-const PROJECT = ["project_knowledge_search", "session_list"];
+const PROJECT = ["project_knowledge_search", "session_list", "session_search"];
 const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",
@@ -178,9 +178,15 @@ describe("loading a group", () => {
       "routines",
       "runtime",
     ]);
-    expect(loaded.tools).toHaveLength(CORE.length + 12 + 1);
+    expect(loaded.tools).toHaveLength(CORE.length + 12 + 3);
     expect(loaded.tools).toEqual(
-      expect.arrayContaining(["board_task_claim", "secret_request", ...CORE]),
+      expect.arrayContaining([
+        "board_task_claim",
+        "secret_http",
+        "secret_reference",
+        "secret_request",
+        ...CORE,
+      ]),
     );
   });
 
