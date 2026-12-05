@@ -212,6 +212,13 @@ const STUDIO_HIT = {
   title: "lemur only on b",
 };
 
+const STUDIO_FOUND = {
+  node: { key: "remote:studio", label: "studio" },
+  sessionId: "session_b",
+  snippet: STUDIO_HIT.snippet,
+  title: "lemur only on b",
+};
+
 /**
  * A search from the page's own Node with the host's other Nodes: each
  * other Node answers through its own fake page, by its name in `answers`;
@@ -361,7 +368,7 @@ describe("the search across every Node the host reaches", () => {
     );
   });
 
-  it("fails as before when the page's own Node refuses, whatever the other Nodes found", async () => {
+  it("gives the page's own Node that refuses a row like any other Node's, and still shows the other Nodes' hits", async () => {
     const { exit } = await searchedAcross(
       [remote("studio")],
       {
@@ -378,7 +385,18 @@ describe("the search across every Node the host reaches", () => {
           403,
         ),
     );
-    expect(exit).toStrictEqual(Exit.fail("denied"));
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        hits: [STUDIO_FOUND],
+        silent: [
+          {
+            key: LOCAL_SHELL_NODE.key,
+            label: LOCAL_SHELL_NODE.label,
+            reason: FAULT_MESSAGES.denied,
+          },
+        ],
+      }),
+    );
   });
 
   it("names the other Nodes in one row when their list does not load, beside the page's own hits", async () => {
@@ -391,13 +409,33 @@ describe("the search across every Node the host reaches", () => {
     );
   });
 
-  it("fails as offline when the page's own Node does not answer within 12 s beside other Nodes", async () => {
+  it("gives the page's own Node that misses the 12 s a row, so one slow Node never fails the search", async () => {
     const { exit } = await searchedAcross(
       [remote("studio")],
       {
         studio: (request) =>
           succeeded(request, { items: [STUDIO_HIT], method: "session.search" }),
       },
+      "silent",
+    );
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        hits: [STUDIO_FOUND],
+        silent: [
+          {
+            key: LOCAL_SHELL_NODE.key,
+            label: LOCAL_SHELL_NODE.label,
+            reason: FAULT_MESSAGES.offline,
+          },
+        ],
+      }),
+    );
+  });
+
+  it("fails as before when the page's own Node is the only Node to ask and does not answer, with no row for it", async () => {
+    const { exit } = await searchedAcross(
+      [remote("asleep", false)],
+      {},
       "silent",
     );
     expect(exit).toStrictEqual(Exit.fail("offline"));

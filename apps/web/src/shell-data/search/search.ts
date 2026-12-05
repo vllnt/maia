@@ -5,6 +5,7 @@ import {
   type Connection,
   type Fault,
   FAULT_MESSAGES,
+  LOCAL_SHELL_NODE,
   type NodeEntry,
   readNode,
 } from "../../connection";
@@ -133,20 +134,25 @@ const otherNodesOf = (
         ),
       );
 
-/** Every hit, the page's Node's first, and a row for each other Node that failed or was not asked. */
+/** One asked Node's outcome: `own` for the page's Node, whose hits the sidebar already places, so they name no Node. */
+type Answered = {
+  readonly node: OtherNode;
+  readonly outcome: Outcome;
+  readonly own: boolean;
+};
+
+/** Every hit, the page's Node's first, and a row for each Node that failed or was not asked. */
 const foundOf = (
-  mine: readonly SessionSearchHit[],
-  theirs: readonly { readonly node: OtherNode; readonly outcome: Outcome }[],
+  answered: readonly Answered[],
   unasked: readonly SilentNode[],
 ): SearchFound => ({
-  hits: [
-    ...hitsOf(mine),
-    ...theirs.flatMap(({ node, outcome }) =>
-      Result.isSuccess(outcome) ? hitsOf(outcome.success, node) : [],
-    ),
-  ],
+  hits: answered.flatMap(({ node, outcome, own }) =>
+    Result.isSuccess(outcome)
+      ? hitsOf(outcome.success, own ? undefined : node)
+      : [],
+  ),
   silent: [
-    ...theirs.flatMap(({ node, outcome }) =>
+    ...answered.flatMap(({ node, outcome }) =>
       Result.isFailure(outcome)
         ? [{ ...node, reason: reasonOf(outcome.failure) }]
         : [],
@@ -177,7 +183,12 @@ const askEvery = <TRequirements>(
     ),
   );
 
-/** The page's Node's `mine`, then every other Node the host reaches, as one find; the page's Node failing fails it. */
+/**
+ * The page's Node's `mine`, then every other Node the host reaches, as one
+ * find. Each Node stands alone: one that fails or misses the deadline, the
+ * page's own included, gets its row and the rest still show. The page's
+ * Node asked alone fails the search with its fault, as a read of it.
+ */
 const searchEvery = <TRequirements>(
   words: string,
   mine: Effect.Effect<readonly SessionSearchHit[], Fault, TRequirements>,
@@ -185,16 +196,19 @@ const searchEvery = <TRequirements>(
 ) =>
   Effect.gen(function* () {
     const { asked, unasked } = yield* otherNodesOf(choice, words);
-    const [own = Result.succeed([]), ...theirs] = yield* askEvery([
-      mine,
-      ...asked.map(({ read }) => read),
-    ]);
-    if (Result.isFailure(own)) return yield* Effect.fail(own.failure);
+    const outcomes = yield* askEvery([mine, ...asked.map(({ read }) => read)]);
+    const [own = Result.succeed([])] = outcomes;
+    if (asked.length === 0 && Result.isFailure(own))
+      return yield* Effect.fail(own.failure);
+    const page = choice?.current ?? LOCAL_SHELL_NODE;
+    const nodes = [
+      { node: { key: page.key, label: page.label }, own: true },
+      ...asked.map(({ node }) => ({ node, own: false })),
+    ];
     return foundOf(
-      own.success,
-      theirs.flatMap((outcome, index) => {
-        const node = asked[index]?.node;
-        return node === undefined ? [] : [{ node, outcome }];
+      nodes.flatMap((asking, index) => {
+        const outcome = outcomes[index];
+        return outcome === undefined ? [] : [{ ...asking, outcome }];
       }),
       unasked,
     );
@@ -206,11 +220,12 @@ const searchEvery = <TRequirements>(
  * Project the sidebar lists, four at a time, so hits in other Workspaces
  * never fill the page. On each other Node the host reaches: one read of
  * every Session it lets the page read, each hit naming its Node. With
- * other Nodes, each Node answers within the fleet's 12 s (the SDK's
- * `askEveryNode`); one that does not, refuses, or that the registry calls
- * not ready gets a row, never a silent drop. The page's own Node failing
- * fails the search, as a read of that Node. Interrupting it, as a new
- * letter does, ends the wait or aborts the reads.
+ * other Nodes, each Node, the page's own too, answers within the fleet's
+ * 12 s (the SDK's `askEveryNode`); one that does not, refuses, or that the
+ * registry calls not ready gets a row, never a silent drop, and one slow
+ * Node never fails the rest. The page's Node alone has no deadline and its
+ * failure fails the search. Interrupting it, as a new letter does, ends
+ * the wait or aborts the reads.
  */
 export const readSessionSearch = (
   query: string,
