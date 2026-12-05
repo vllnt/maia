@@ -627,12 +627,16 @@ const reference = Effect.fn("SecretUse.reference")(function* (
 /**
  * One registry of live references per Node; they live in memory and end with
  * it. It first records each request a stopped Node left without an end, as
- * `unknown`, so every request that left has its receipt.
+ * `unknown`, so every request that left has its receipt. A record that fails
+ * here leaves its intent for the next start and never stops this one.
  */
 export const makeSecretUse = (
   input: SecretUseInput,
-): Effect.Effect<SecretUseService, NodeRuntimeError> =>
+): Effect.Effect<SecretUseService> =>
   input.records.settleUnfinishedUses().pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("maia.secret.use_settle_failed", error.code),
+    ),
     Effect.andThen(Ref.make<ReadonlyMap<string, LiveReference>>(new Map())),
     Effect.map((references): SecretUseService => {
       const context: UseContext = { ...input, references };
@@ -667,7 +671,7 @@ export type HostSecretUseInput = {
 export const makeHostSecretUse = ({
   secrets,
   storage,
-}: HostSecretUseInput): Effect.Effect<SecretUseService, NodeRuntimeError> =>
+}: HostSecretUseInput): Effect.Effect<SecretUseService> =>
   HttpClient.HttpClient.pipe(
     Effect.flatMap((client) =>
       makeSecretUse({

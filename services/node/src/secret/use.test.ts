@@ -12,7 +12,10 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import {
   insertSession,
@@ -743,7 +746,27 @@ describe("a use the Node stops (SECRET-USE-DURABLE)", () => {
             )
             .all()
             .map(({ commandId }) => String(commandId)),
-        ).toEqual([expect.stringMatching(/^secret\.used:use_[a-f0-9]{64}$/u)]);
+        ).toEqual([expect.stringMatching(/^secret\.used:[a-f0-9-]{36}$/u)]);
+      }),
+  );
+
+  it.effect(
+    "starts the use service when it cannot record what a stopped Node left",
+    () =>
+      Effect.gen(function* () {
+        const { records, store } = (yield* setup()).services;
+        const use = yield* makeSecretUse({
+          client: fakeClient(echo).client,
+          records: {
+            ...records,
+            settleUnfinishedUses: () =>
+              Effect.fail(makeNodeRuntimeError("storage_failed", "disk full")),
+          },
+          store,
+        });
+        expect(
+          yield* use.reference(ASKER.sessionId, { name: NAME }),
+        ).toMatchObject({ name: NAME });
       }),
   );
 

@@ -445,6 +445,8 @@ export const findSecretUse = (
 /** A use to record once the request went out, whatever its end. */
 export type SecretUseWrite = {
   readonly command: SecretUseCommand;
+  /** The command ID the receipt takes when another operation took the use's own. */
+  readonly fallbackCommandId: string;
   readonly now: string;
   readonly record: SecretUseRecord;
 };
@@ -505,12 +507,13 @@ export const startSecretUse = (
 
 /**
  * The command ID a use's receipt goes under: its own, unless another
- * operation took that ID while the request was out. Then the reference's
- * digest, which names one use alone, so the request still gets its receipt.
+ * operation took that ID while the request was out. Then the fallback, a
+ * fresh ID no Session can guess and take first, so the request still gets its
+ * receipt; the use's stream starts at revision 0, which refuses a second one.
  */
 const receiptCommandId = (
   database: DatabaseSync,
-  command: SecretUseCommand,
+  { command, fallbackCommandId }: SecretUseWrite,
 ): string => {
   const own = useCommand(command);
   const held = database
@@ -521,7 +524,7 @@ const receiptCommandId = (
   return held === undefined ||
     (held.method === own.method && held.requestDigest === own.requestDigest)
     ? command.commandId
-    : `secret.used:${command.referenceDigest}`;
+    : fallbackCommandId;
 };
 
 /**
@@ -533,15 +536,16 @@ const receiptCommandId = (
  */
 export const commitSecretUse = (
   database: DatabaseSync,
-  { command, now, record }: SecretUseWrite,
-): PersistedCommandResult =>
-  commitCommandWithMutation({
+  write: SecretUseWrite,
+): PersistedCommandResult => {
+  const { command, now, record } = write;
+  return commitCommandWithMutation({
     database,
     input: {
       ...useCommand(command),
       aggregateId: command.referenceDigest,
       aggregateType: SECRET_USE_AGGREGATE_TYPE,
-      commandId: receiptCommandId(database, command),
+      commandId: receiptCommandId(database, write),
       eventPayloadJson: JSON.stringify(record),
       eventType: "secret.used",
       expectedRevision: 0n,
@@ -556,6 +560,7 @@ export const commitSecretUse = (
     },
     recordedAt: now,
   });
+};
 
 const intentRows = Schema.decodeUnknownSync(
   Schema.Array(
@@ -572,14 +577,13 @@ const intentRows = Schema.decodeUnknownSync(
 );
 
 /**
- * Records every request a stopped Node left without an end as `unknown`:
- * the value may have left, so each gets its one receipt.
+ * Every request a stopped Node left without an end, as its use with the
+ * outcome `unknown`: the value may have left, so each needs its one receipt.
  */
-export const settleUnfinishedSecretUses = (
+export const readUnfinishedSecretUses = (
   database: DatabaseSync,
-  now: string,
-): number => {
-  const rows = intentRows(
+): readonly Omit<SecretUseWrite, "fallbackCommandId" | "now">[] =>
+  intentRows(
     database
       .prepare(
         `SELECT command_id AS commandId, actor_id AS actorId,
@@ -588,13 +592,7 @@ export const settleUnfinishedSecretUses = (
            FROM secret_use_intents ORDER BY started_at, command_id`,
       )
       .all(),
-  );
-  rows.forEach(({ actorId, commandId, referenceDigest, ...start }) => {
-    commitSecretUse(database, {
-      command: { actorId, commandId, referenceDigest },
-      now,
-      record: secretUsedSchema.parse({ ...start, outcome: "unknown" }),
-    });
-  });
-  return rows.length;
-};
+  ).map(({ actorId, commandId, referenceDigest, ...start }) => ({
+    command: { actorId, commandId, referenceDigest },
+    record: secretUsedSchema.parse({ ...start, outcome: "unknown" }),
+  }));
