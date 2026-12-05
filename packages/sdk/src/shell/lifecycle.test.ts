@@ -391,6 +391,7 @@ const CAPABLE = {
 
 /** What the SDK reads from anything but the whole version 1 record. */
 const INCAPABLE = {
+  channel: "stable",
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
@@ -416,12 +417,14 @@ void test("a whole capabilities record reads as its two answers, without the she
     ]),
     [
       {
+        channel: "stable",
         folderPicker: false,
         nodeService: true,
         nodeServiceInstalled: true,
         pairing: false,
       },
       {
+        channel: "stable",
         folderPicker: false,
         nodeService: true,
         nodeServiceInstalled: false,
@@ -514,12 +517,14 @@ void test("a capabilities field the record does not list is dropped, so a newer 
     ]),
     [
       {
+        channel: "stable",
         folderPicker: false,
         nodeService: true,
         nodeServiceInstalled: true,
         pairing: false,
       },
       {
+        channel: "stable",
         folderPicker: false,
         nodeService: true,
         nodeServiceInstalled: false,
@@ -549,6 +554,27 @@ void test("a folder chooser reads true only when the record says true, and an ol
   );
 });
 
+void test("the channel reads as the shell sends it, an older shell's record reads stable, and any other value refuses the record", async () => {
+  const read = await capabilitiesEach([
+    { ...CAPABLE, channel: "nightly" },
+    { ...CAPABLE, channel: "dev" },
+    { ...CAPABLE, channel: "stable" },
+    CAPABLE,
+  ]);
+  assert.deepEqual(
+    read.map(({ channel }) => channel),
+    ["nightly", "dev", "stable", "stable"],
+  );
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, channel: "Nightly" },
+      { ...CAPABLE, channel: "canary" },
+      { ...CAPABLE, channel: 1 },
+    ]),
+    [INCAPABLE, INCAPABLE, INCAPABLE],
+  );
+});
+
 void test("a capabilities read goes to shell_capabilities once with no parameter, and each read asks the shell again", async () => {
   const sent: unknown[][] = [];
   const invoke: ShellLifecycleInvoke = (...sentArguments) => {
@@ -560,6 +586,7 @@ void test("a capabilities read goes to shell_capabilities once with no parameter
   assert.deepEqual(await readShellCapabilities(invoke), INCAPABLE);
   assert.deepEqual(sent, [["shell_capabilities"]]);
   assert.deepEqual(await readShellCapabilities(invoke), {
+    channel: "stable",
     folderPicker: false,
     nodeService: true,
     nodeServiceInstalled: true,

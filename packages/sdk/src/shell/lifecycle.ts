@@ -140,17 +140,24 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * true when the shell offers its folder chooser (`folder_pick`); an older
  * shell sends no such field, which reads false. `pairing` is true when the
  * shell reaches a Node by a paired credential it keeps itself, and pairs
- * with `shell_pair` (`pairShellNode`).
+ * with `shell_pair` (`pairShellNode`). `channel` is the release channel of the
+ * shell's build (`stable`, `nightly` or `dev`); an older shell sends
+ * none, and the page then reads it as Stable.
  */
 export type ShellCapabilities = {
+  readonly channel: ShellChannel;
   readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
   readonly pairing: boolean;
 };
 
+/** The release channel of a shell's build; the page badges every one but Stable. */
+export type ShellChannel = "dev" | "nightly" | "stable";
+
 /** Every capability absent: what a refused or unreadable answer reads as. */
 const NONE: ShellCapabilities = {
+  channel: "stable",
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
@@ -159,10 +166,12 @@ const NONE: ShellCapabilities = {
 
 /**
  * The shell's capabilities record, version 1. `folderPicker` and `pairing`
- * are optional, absent meaning false. Decoding drops a field it does not
- * list, so a newer shell may add one.
+ * are optional, absent meaning false; `channel` is optional, absent meaning
+ * Stable. Decoding drops a field it does not list, so a newer shell may add
+ * one.
  */
 const capabilitiesSchema = Schema.Struct({
+  channel: Schema.optional(Schema.Literals(["dev", "nightly", "stable"])),
   folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
@@ -181,7 +190,14 @@ const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
 const capabilitiesOf = (answer: unknown): ShellCapabilities =>
   Option.match(decodeCapabilities(answer), {
     onNone: () => NONE,
-    onSome: ({ folderPicker, nodeService, nodeServiceInstalled, pairing }) => ({
+    onSome: ({
+      channel,
+      folderPicker,
+      nodeService,
+      nodeServiceInstalled,
+      pairing,
+    }) => ({
+      channel: channel ?? "stable",
       folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,

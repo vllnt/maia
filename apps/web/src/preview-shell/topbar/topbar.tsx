@@ -21,7 +21,7 @@ import { inboxPath } from "../inbox";
 import { NotificationsBell } from "./bell";
 import { MenuStrip } from "./menubar";
 import { type CommandId, menusFor, type PanesShown } from "./menus";
-import type { TopBarData } from "./model";
+import { CHANNEL_LABEL, type TopBarData } from "./model";
 import type { Screen } from "./route";
 import { NodeStatusDot, UsageRing } from "./status";
 import { FONT, ICON, ICON_BUTTON } from "./styles";
@@ -89,19 +89,28 @@ const COPY: Readonly<
  * `returnFocus` sends focus back to the menu that opened it.
  */
 const BarDialog = ({
+  channel,
   id,
   onClose,
   onConfirm,
   open,
   returnFocus,
 }: {
+  /** The badge of a channel other than Stable, which About names. */
+  readonly channel?: string;
   readonly id: BarDialogId;
   readonly onClose: () => void;
   readonly onConfirm: () => void;
   readonly open: boolean;
   readonly returnFocus: () => void;
 }) => {
-  const { action, description, title } = COPY[id];
+  const copy = COPY[id];
+  const { action } = copy;
+  const named = id === "about" && channel !== undefined;
+  const title = named ? `About Maia ${channel}` : copy.title;
+  const description = named
+    ? `${copy.description} This is the ${channel} build of Maia, with its own Node and data, apart from any other Maia app on this computer.`
+    : copy.description;
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -242,6 +251,25 @@ const PhoneTitle = ({ title }: { readonly title: string }) => (
 );
 
 /**
+ * What a picked command does: About and Sign out open the bar's dialog,
+ * Personal selects the Personal Workspace, and the frame answers the rest.
+ */
+const barCommandsOf = (
+  show: (id: BarDialogId) => void,
+  workspace: WorkspaceSwitcherProps,
+  onCommand: (id: CommandId) => void,
+) => {
+  const personalId = splitWorkspaces(workspace.workspaces).personal?.id;
+  const run = (id: CommandId) => {
+    if (id === "about" || id === "sign-out") show(id);
+    else if (id === "go-personal" && personalId !== undefined)
+      workspace.onSelect(personalId);
+    else onCommand(id);
+  };
+  return { personalId, run };
+};
+
+/**
  * The menu bar across the top of the app, as in an OS: the `◉ Maia` menu, the
  * Workspace switcher and the context menus of the screen at the left; the
  * Inbox bell, the usage ring, the Node dot and the avatar menu at the right.
@@ -264,13 +292,9 @@ export const TopBar = ({
   const header = useRef<HTMLElement>(null);
   const bar = useBarDialog(header);
   const switcher = { ...workspace, user: data.user };
-  const personalId = splitWorkspaces(workspace.workspaces).personal?.id;
-  const run = (id: CommandId) => {
-    if (id === "about" || id === "sign-out") bar.show(id);
-    else if (id === "go-personal" && personalId !== undefined)
-      workspace.onSelect(personalId);
-    else onCommand(id);
-  };
+  const badge =
+    data.channel === undefined ? undefined : CHANNEL_LABEL[data.channel];
+  const { personalId, run } = barCommandsOf(bar.show, workspace, onCommand);
   const menus = menusFor(screen, {
     hasPersonal: personalId !== undefined,
     recentSessions: data.recentSessions,
@@ -294,7 +318,13 @@ export const TopBar = ({
             }}
           />
         )}
-        <MenuStrip isMac={isMac} menus={menus} run={run} workspace={switcher} />
+        <MenuStrip
+          {...(badge === undefined ? {} : { badge })}
+          isMac={isMac}
+          menus={menus}
+          run={run}
+          workspace={switcher}
+        />
         <WorkspaceSheet {...switcher} compact={title !== ""} />
         <PhoneTitle title={title} />
         <span className="max-md:hidden md:flex-1" />
@@ -307,6 +337,7 @@ export const TopBar = ({
         />
       </header>
       <BarDialog
+        {...(badge === undefined ? {} : { channel: badge })}
         id={bar.dialog}
         onClose={bar.handleClose}
         onConfirm={onSignOut}

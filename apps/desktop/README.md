@@ -39,14 +39,16 @@ text works and microphone startup fails closed.
 
 ## Commands
 
-| Command                                   | What it does                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------- |
-| `pnpm dev:desktop`                        | Tauri in development, on the built web export                       |
-| `pnpm test:desktop`                       | Build the web export and run its export journeys headlessly         |
-| `pnpm test:desktop:headed`                | Interactive diagnosis; only with explicit authorization             |
-| `pnpm build:desktop`                      | Unsigned, unbundled native development executable                   |
-| `pnpm --filter @maiaos/desktop build:app` | Unsigned local `Maia.app` for dogfooding (macOS)                    |
-| `pnpm check:desktop`                      | Configuration and security tests, Rust format, Clippy, tests, build |
+| Command                                       | What it does                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm dev:desktop`                            | Tauri in development, on the built web export                                        |
+| `pnpm test:desktop`                           | Build the web export and run its export journeys headlessly                          |
+| `pnpm test:desktop:headed`                    | Interactive diagnosis; only with explicit authorization                              |
+| `pnpm build:desktop`                          | Unsigned, unbundled native development executable                                    |
+| `pnpm --filter @maiaos/desktop build:app`     | Unsigned local `Maia.app` for dogfooding (macOS)                                     |
+| `pnpm --filter @maiaos/desktop build:nightly` | `Maia Nightly.app` and `maia-nightly-macos-arm64.dmg`, ad-hoc signed (Apple silicon) |
+| `pnpm --filter @maiaos/desktop build:stable`  | `Maia.app` and `maia-stable-macos-arm64.dmg`, ready for a Stable release             |
+| `pnpm check:desktop`                          | Configuration and security tests, Rust format, Clippy, tests, build                  |
 
 ## Key concepts
 
@@ -409,6 +411,63 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   work without your shell's `PATH`. For a
   repository build, point it at a private wrapper such as
   `exec /absolute/path/to/node /absolute/path/to/services/node/dist/bin/maia-node.mjs "$@"`.
+
+## Release channels
+
+One Mac can run Maia Stable and Maia Nightly side by side: each channel is a
+separate app with its own Node and data. One file,
+[`src-tauri/channels.json`](./src-tauri/channels.json), names each channel;
+the channel build writes the name, identifier and icons into the bundle, and
+the shell reads the profile and Maia home from the same file by the
+identifier it was built with.
+
+| Channel | App            | Bundle identifier          | Profile   | Maia home         | Node service            |
+| ------- | -------------- | -------------------------- | --------- | ----------------- | ----------------------- |
+| Stable  | `Maia`         | `dev.maia.desktop`         | `default` | `~/.maia`         | `dev.maia.node.default` |
+| Nightly | `Maia Nightly` | `dev.maia.desktop.nightly` | `nightly` | `~/.maia-nightly` | `dev.maia.node.nightly` |
+| Dev     | `Maia Dev`     | `dev.maia.desktop.dev`     | `dev`     | `~/.maia-dev`     | `dev.maia.node.dev`     |
+
+- Stable keeps the identity the app had before channels, so an existing
+  `Maia.app` and its data stay where they are.
+- The profile names the Node's state folder, runtime folder, port record and
+  service, so two channels' Nodes never share them. The Maia home holds the
+  installed releases, settings and sign-ins; the shell sets `MAIA_HOME` to the
+  channel's home for itself and every Node command it runs, and the service
+  pins it.
+- `MAIA_PROFILE` and `MAIA_HOME` still win over the channel's defaults, as
+  before; agents running `Maia Dev` set both.
+- Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
+  and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
+- One running app per channel and profile: a second launch brings the first
+  window forward and exits. The first process holds a lock in the channel's
+  data folder for its life; a later launch wakes it over a socket beside the
+  lock. Another channel, or another profile in the same channel, runs beside
+  it.
+- The page shows the channel: a `Nightly` or `Dev` badge beside `Maia` in the
+  menu bar, and the name in About. Stable shows none. The shell reports its
+  channel in its capability record (`channel`); a browser tab shows Nightly
+  when the Node that served it runs a canary or nightly release.
+
+`build:nightly` and `build:stable` run `scripts/channel-build.mjs`: the
+[bundled Node](#the-bundled-node-macos), `tauri build` with the channel's
+overlay (written to `src-tauri/target/channel/<channel>.conf.json`), an
+ad-hoc signature, a `codesign --verify --deep --strict` check, and a disk
+image made with `hdiutil` that holds the app and a link to `/Applications`.
+They need an Apple silicon Mac and print the two paths:
+
+```text
+apps/desktop/src-tauri/target/release/bundle/macos/Maia Nightly.app
+apps/desktop/src-tauri/target/release/bundle/dmg/maia-nightly-macos-arm64.dmg
+```
+
+`scripts/release/desktop-smoke.mjs --dmg <path>` checks a disk image the way
+a visitor's Mac opens it: a quarantined copy, mounted, the app copied into a
+scratch Applications folder, its signature verified, the quarantine mark
+cleared as the first-open step does, the app opened with a scratch `HOME`,
+then the bundled Node's `maia node status` through the CLI the app installed
+and the page's ready record. It quits the app, removes the service it
+installed and deletes what it created. On a Mac that already runs the
+channel's profile, pass `--profile <scratch name>`.
 
 ## Dogfooding build (unsigned, macOS)
 

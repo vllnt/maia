@@ -10,19 +10,38 @@ mod node_setup;
 mod observation_bridge;
 mod os_microphone;
 mod profile_setting;
+mod release_channel;
 mod renderer_origin;
 mod session_attach;
 mod shell_update;
+mod single_instance;
 mod voice_bridge;
 
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let profile = node_bridge::DesktopNodeProfile::resolve();
+    let context = tauri::generate_context!();
+    let identifier = context.config().identifier.clone();
+    let channel = release_channel::Channel::of(&identifier);
+    // Before any thread starts: the channel's Maia home becomes this process's
+    // `MAIA_HOME`, so every Node command it runs and every Node it starts
+    // uses that home. A set `MAIA_HOME` wins.
+    if let Some(home) =
+        channel.default_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME"))
+    {
+        std::env::set_var("MAIA_HOME", home);
+    }
+    let profile = node_bridge::DesktopNodeProfile::resolve(&channel.profile);
+    let Some(instance) = claim_instance(&identifier, profile.name.as_deref().unwrap_or("")) else {
+        return;
+    };
     tauri::Builder::default()
         .manage(node_bridge::DesktopNodeContext::new(&profile))
-        .manage(node_lifecycle::NodeLifecycle::new(&profile))
+        .manage(node_lifecycle::NodeLifecycle::new(
+            &profile,
+            channel.channel,
+        ))
         .manage(node_remote::RemoteNodes::default())
         .manage(voice_bridge::DesktopVoiceContext::discover())
         .manage(observation_bridge::ObservationRegistry::default())
@@ -31,8 +50,12 @@ pub fn run() {
         .manage(dictation_bridge::DictationGate::default())
         .manage(folder_picker::FolderPickerGate::default())
         .manage(shell_update::ShellUpdates::default())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
+            if let Some(instance) = instance {
+                let focus = handle.clone();
+                instance.keep(move || bring_forward(&focus));
+            }
             if let Ok(resources) = handle.path().resource_dir() {
                 handle
                     .state::<node_lifecycle::NodeLifecycle>()
@@ -78,7 +101,7 @@ pub fn run() {
             shell_update::shell_update_apply,
             desktop_ready::shell_ready
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build Maia Desktop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
@@ -86,6 +109,39 @@ pub fn run() {
                 app.state::<node_lifecycle::NodeLifecycle>().shutdown();
             }
         });
+}
+
+/// Takes this channel's single-instance lock for `profile`. `None` means
+/// another process of this channel and profile runs: it was asked to come
+/// forward and this launch ends. A lock that cannot be taken (no data folder)
+/// lets the app run, as it did before the lock existed.
+fn claim_instance(identifier: &str, profile: &str) -> Option<Option<single_instance::Instance>> {
+    let directory = single_instance::data_directory(
+        identifier,
+        std::env::var_os("HOME"),
+        std::env::var_os("XDG_DATA_HOME"),
+    )?;
+    match single_instance::claim(&directory, profile) {
+        Ok(single_instance::Claim::First(instance)) => Some(Some(instance)),
+        Ok(single_instance::Claim::Running) => {
+            single_instance::wake(&directory, profile);
+            eprintln!("maia-desktop: this app already runs; it was brought forward.");
+            None
+        }
+        Err(error) => {
+            eprintln!("maia-desktop: no single-instance lock ({error}); starting anyway.");
+            Some(None)
+        }
+    }
+}
+
+/// Shows, restores and focuses the main window for a later launch.
+fn bring_forward(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// A page that starts loading, or a window that closes, cannot use or cancel

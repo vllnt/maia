@@ -1,0 +1,429 @@
+import { spawnSync } from "node:child_process";
+import console from "node:console";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+/**
+ * The first-open check of a downloaded Maia Desktop disk image, as a
+ * visitor's Mac sees it: copy the image with the quarantine mark a browser
+ * sets, mount it, copy the app into a scratch Applications folder, check its
+ * signature (an invalid one is what macOS calls "damaged"), clear the mark
+ * the way the documented first-open step does, open the app, and wait until
+ * its bundled Node answers through the CLI and its page reports ready. Then
+ * quit, remove the service the app installed and everything it created.
+ *
+ * The app runs with a scratch `HOME`, so its Maia home, logs, data folder and
+ * service definition stay in the scratch folder. The service manager runs
+ * the Node with the real home, so the check deletes the Node's state folders
+ * when this run created them, and keeps them otherwise. Pass `--profile <name>` on a Mac where the
+ * channel's own profile already runs a Node: the check refuses to start
+ * beside a loaded service of its profile.
+ *
+ * Usage: node scripts/release/desktop-smoke.mjs --dmg <path> [--profile <name>] [--timeout <seconds>]
+ *
+ * @typedef {Readonly<{ diskImage: string; profile?: string; timeoutSeconds: number }>} Options
+ * @typedef {Readonly<{ channel: string; identifier: string; profile: string; home: string }>} Channel
+ * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; created: Array<string> }} Run
+ */
+
+const repositoryRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const QUARANTINE = "com.apple.quarantine";
+const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+
+/** @param {ReadonlyArray<string>} argv @returns {Options} */
+export const parseArguments = (argv) => {
+  /** @param {string} flag */
+  const value = (flag) => {
+    const index = argv.indexOf(flag);
+    return index < 0 ? undefined : argv[index + 1];
+  };
+  const diskImage = value("--dmg");
+  const profile = value("--profile");
+  const timeoutSeconds = Number(value("--timeout") ?? "300");
+  if (!diskImage?.endsWith(".dmg")) {
+    throw new Error("Pass the disk image: --dmg <path>.dmg");
+  }
+  if (profile !== undefined && !PROFILE_PATTERN.test(profile)) {
+    throw new Error(`--profile '${profile}' is not a profile name.`);
+  }
+  if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 30) {
+    throw new Error("--timeout takes whole seconds, at least 30.");
+  }
+  return {
+    diskImage: resolve(diskImage),
+    timeoutSeconds,
+    ...(profile === undefined ? {} : { profile }),
+  };
+};
+
+/**
+ * The quarantine mark Safari sets on a download: flags, the time in hex and
+ * the agent that downloaded it.
+ * @param {number} seconds
+ */
+export const quarantineValue = (seconds) =>
+  `0083;${Math.floor(seconds).toString(16)};Safari;`;
+
+/**
+ * The private folder name the Node gives a profile of this user, under its
+ * state and observability roots.
+ * @param {number} uid
+ * @param {string} profile
+ */
+export const profileDirectoryName = (uid, profile) =>
+  createHash("sha256")
+    .update(`${String(uid)}:${profile}`)
+    .digest("hex")
+    .slice(0, 16);
+
+/** @param {string} identifier @returns {Channel} */
+export const channelOf = (identifier) => {
+  const table = /** @type {{ channels: ReadonlyArray<Channel> }} */ (
+    /** @type {unknown} */ (
+      JSON.parse(
+        readFileSync(
+          join(repositoryRoot, "apps/desktop/src-tauri/channels.json"),
+          "utf8",
+        ),
+      )
+    )
+  );
+  const channel = table.channels.find(
+    (entry) => entry.identifier === identifier,
+  );
+  if (channel === undefined) {
+    throw new Error(`The app's identifier ${identifier} names no channel.`);
+  }
+  return channel;
+};
+
+/**
+ * @param {string} command
+ * @param {ReadonlyArray<string>} arguments_
+ * @param {{ environment?: NodeJS.ProcessEnv; allowFailure?: boolean }} [options]
+ */
+const run = (command, arguments_, options = {}) => {
+  const result = spawnSync(command, arguments_, {
+    encoding: "utf8",
+    env: options.environment ?? process.env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  const output = `${result.stdout}${result.stderr}`.trim();
+  if (result.status !== 0 && options.allowFailure !== true) {
+    throw new Error(
+      `${command} ${arguments_.join(" ")}: ${output.slice(-2000)}`,
+    );
+  }
+  return { ok: result.status === 0, output };
+};
+
+/** @param {string} step @param {string} detail */
+const report = (step, detail) => {
+  console.log(`desktop-smoke: ${step}: ${detail}`);
+};
+
+/**
+ * Polls `check` every second until it answers or `seconds` pass.
+ * @template T
+ * @param {() => T | undefined} check
+ * @param {number} seconds
+ * @returns {Promise<T | undefined>}
+ */
+const waitFor = async (check, seconds) => {
+  const answer = check();
+  if (answer !== undefined || seconds <= 0) return answer;
+  await delay(1000);
+  return waitFor(check, seconds - 1);
+};
+
+/** Copies the image with a browser's quarantine mark and mounts it. @param {Options} options @param {string} work @param {Run} state */
+const mountQuarantined = (options, work, state) => {
+  const copy = join(work, basename(options.diskImage));
+  copyFileSync(options.diskImage, copy);
+  run("xattr", ["-w", QUARANTINE, quarantineValue(Date.now() / 1000), copy]);
+  const mount = join(work, "mount");
+  mkdirSync(mount);
+  run("hdiutil", [
+    "attach",
+    "-nobrowse",
+    "-readonly",
+    "-noautoopen",
+    "-mountpoint",
+    mount,
+    copy,
+  ]);
+  state.mount = mount;
+  const apps = readdirSync(mount).filter((name) => name.endsWith(".app"));
+  if (apps.length !== 1) {
+    throw new Error(`The image holds ${String(apps.length)} apps, not one.`);
+  }
+  report("mounted", `${apps[0] ?? ""} from a quarantined copy`);
+  return join(mount, apps[0] ?? "");
+};
+
+/** Installs the app as a visitor does, checks its signature and clears the mark. @param {string} source @param {string} work @param {Run} state */
+const installApp = (source, work, state) => {
+  const app = join(work, "Applications", basename(source));
+  mkdirSync(dirname(app));
+  run("ditto", [source, app]);
+  run("xattr", ["-w", QUARANTINE, quarantineValue(Date.now() / 1000), app]);
+  state.app = app;
+  run("codesign", ["--verify", "--deep", "--strict", app]);
+  report("signature", "valid (ad hoc); macOS will not call it damaged");
+  const assessment = run("spctl", ["--assess", "--type", "execute", app], {
+    allowFailure: true,
+  });
+  report(
+    "gatekeeper",
+    assessment.ok
+      ? "accepted"
+      : `refused as expected for an unsigned app: ${assessment.output}`,
+  );
+  run("xattr", ["-dr", QUARANTINE, app]);
+  report(
+    "first-open",
+    "cleared the quarantine mark, the documented first-open step",
+  );
+  return app;
+};
+
+/** @param {string} app */
+const identifierOf = (app) =>
+  run("plutil", [
+    "-extract",
+    "CFBundleIdentifier",
+    "raw",
+    join(app, "Contents/Info.plist"),
+  ]).output;
+
+/** The folders the run may leave in the real home that do not exist yet: the check deletes them at the end. @param {Channel} channel @param {string} profile */
+const realHomeFolders = (channel, profile) => {
+  const support = join(homedir(), "Library/Application Support/Maia");
+  const name = profileDirectoryName(process.getuid?.() ?? 0, profile);
+  return [
+    join(support, "state", name),
+    join(support, "observability", name),
+    join(homedir(), "Library/WebKit", channel.identifier),
+    join(homedir(), "Library/Caches", channel.identifier),
+    join(homedir(), "Library/HTTPStorages", channel.identifier),
+  ].filter((path) => !existsSync(path));
+};
+
+/** @param {string} profile */
+const refuseLoadedService = (profile) => {
+  const label = `gui/${String(process.getuid?.() ?? 0)}/dev.maia.node.${profile}`;
+  if (run("launchctl", ["print", label], { allowFailure: true }).ok) {
+    throw new Error(
+      `A service of profile '${profile}' is loaded; pass --profile <scratch name>.`,
+    );
+  }
+};
+
+/** Opens the app as LaunchServices does and waits for its page's ready record. @param {Options} options @param {Run} state @param {string} work */
+const openApp = async (options, state, work) => {
+  const ready = join(work, "ready.json");
+  const environment = [
+    `HOME=${join(work, "home")}`,
+    `MAIA_DESKTOP_READY_FILE=${ready}`,
+    ...(options.profile === undefined
+      ? []
+      : [`MAIA_PROFILE=${options.profile}`]),
+  ].flatMap((pair) => ["--env", pair]);
+  state.launch = ["-n", "-g", ...environment, state.app ?? ""];
+  run("open", state.launch);
+  const record = await waitFor(
+    () =>
+      existsSync(ready)
+        ? /** @type {{ pid: number }} */ (
+            /** @type {unknown} */ (JSON.parse(readFileSync(ready, "utf8")))
+          )
+        : undefined,
+    options.timeoutSeconds,
+  );
+  if (record === undefined)
+    throw new Error("The app's page never reported ready.");
+  state.pid = record.pid;
+  report("ui", `the page reported ready (app pid ${String(record.pid)})`);
+};
+
+/** Asks the bundled Node for its status through the CLI the app installed. @param {Options} options @param {Run} state */
+const checkNode = async (options, state) => {
+  const cli = join(state.maiaHome ?? "", "bin/maia");
+  const status = await waitFor(() => {
+    if (!existsSync(cli)) return;
+    const answer = run(
+      cli,
+      ["--profile", state.profile ?? "", "--json", "node", "status"],
+      {
+        allowFailure: true,
+        environment: state.environment,
+      },
+    );
+    return answer.ok && answer.output.includes('"ready"')
+      ? answer.output
+      : undefined;
+  }, options.timeoutSeconds);
+  if (status === undefined)
+    throw new Error("The bundled Node never answered ready.");
+  report("node", `ready through ${cli}`);
+  const version = run(cli, ["version"], { environment: state.environment });
+  report("cli", version.output.split("\n")[0] ?? "");
+};
+
+/** The app's own processes, by the executable inside the scratch copy. @param {Run} state */
+const appProcesses = (state) =>
+  run("pgrep", ["-f", join(state.app ?? "", "Contents/MacOS/")], {
+    allowFailure: true,
+  })
+    .output.split("\n")
+    .filter((line) => line.trim() !== "");
+
+/** Opens the same app again: it must bring the first window forward and exit, never stay as a second copy. @param {Run} state */
+const checkSingleInstance = async (state) => {
+  run("open", state.launch ?? []);
+  await delay(5000);
+  const running = appProcesses(state);
+  if (running.length !== 1 || running[0] !== String(state.pid)) {
+    throw new Error(
+      `A second launch left ${String(running.length)} app processes: ${running.join(", ")}.`,
+    );
+  }
+  report(
+    "single-instance",
+    `a second launch exited; only pid ${String(state.pid)} runs`,
+  );
+};
+
+/** Prints the shell's Node setup log, so a failed run says how far setup got. @param {Run} state */
+const printSetupLog = (state) => {
+  const log = join(
+    state.environment?.HOME ?? "",
+    "Library/Logs/Maia",
+    `desktop-${state.profile ?? ""}.log`,
+  );
+  if (!existsSync(log)) return;
+  readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .forEach((line) => {
+      report("setup-log", line.replace(/^\d+ /u, ""));
+    });
+};
+
+/** Quits the app: TERM, then KILL after 20 seconds. @param {Run} state */
+const quitApp = async (state) => {
+  if (state.pid !== undefined) {
+    run("kill", ["-TERM", String(state.pid)], { allowFailure: true });
+    await waitFor(
+      () =>
+        run("kill", ["-0", String(state.pid)], { allowFailure: true }).ok
+          ? undefined
+          : true,
+      20,
+    );
+    run("kill", ["-KILL", String(state.pid)], { allowFailure: true });
+  }
+};
+
+/** Quits the app and removes everything the run created. @param {Run} state */
+const cleanUp = async (state) => {
+  printSetupLog(state);
+  await quitApp(state);
+  const launcher = join(state.maiaHome ?? "", "bin/maia-node");
+  if (state.profile !== undefined && existsSync(launcher)) {
+    run(
+      launcher,
+      ["service", "remove", "--profile", state.profile, "--yes", "--json"],
+      {
+        allowFailure: true,
+        environment: state.environment,
+      },
+    );
+  }
+  if (state.mount !== undefined)
+    run("hdiutil", ["detach", "-force", state.mount], { allowFailure: true });
+  if (state.app !== undefined) {
+    run(
+      "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+      ["-u", state.app],
+      { allowFailure: true },
+    );
+  }
+  state.created
+    .filter((path) => existsSync(path))
+    .forEach((path) => {
+      rmSync(path, { force: true, recursive: true });
+    });
+};
+
+/** Points the run at the channel's scratch home and profile. @param {Options} options @param {Run} state @param {{ channel: Channel; work: string }} where */
+const prepareHome = (options, state, { channel, work }) => {
+  const profile = options.profile ?? channel.profile;
+  state.profile = profile;
+  state.maiaHome = join(work, "home", channel.home);
+  state.environment = {
+    ...process.env,
+    ["HOME"]: join(work, "home"),
+    ["MAIA_HOME"]: state.maiaHome,
+  };
+  refuseLoadedService(profile);
+  state.created.push(...realHomeFolders(channel, profile));
+  report(
+    "channel",
+    `${channel.channel} (${channel.identifier}), profile ${profile}`,
+  );
+};
+
+/** @param {Options} options */
+const smoke = async (options) => {
+  if (process.platform !== "darwin")
+    throw new Error("The smoke check runs on macOS.");
+  const work = mkdtempSync(join(tmpdir(), "maia-desktop-smoke-"));
+  /** @type {Run} */
+  const state = { created: [work] };
+  try {
+    const app = installApp(mountQuarantined(options, work, state), work, state);
+    prepareHome(options, state, {
+      channel: channelOf(identifierOf(app)),
+      work,
+    });
+    await openApp(options, state, work);
+    await checkNode(options, state);
+    await checkSingleInstance(state);
+    report("result", "pass");
+  } finally {
+    await cleanUp(state);
+    report(
+      "cleanup",
+      "quit the app, removed its service, detached the image and deleted the scratch folders",
+    );
+  }
+};
+
+if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? "")) {
+  try {
+    await smoke(parseArguments(process.argv.slice(2)));
+  } catch (error) {
+    console.error(
+      `desktop-smoke: fail: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  }
+}
