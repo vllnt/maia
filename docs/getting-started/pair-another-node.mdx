@@ -29,15 +29,17 @@ Redeem the code under the name you will use for that Node. The code comes from s
 maia node pair redeem http://192.0.2.10:4100 --client laptop --name studio --code-stdin
 ```
 
-`--client` names this machine to the other Node, which shows it in its `maia node pair list`. The name follows the rule of Node names: lowercase letters, digits and `-`, and never `local`. A name you already paired is refused before the code is used. Keep it apart from the names of Nodes registered over SSH: while one name is both, a read of every Node is refused until you remove one.
+`--client` names this machine to the other Node, which shows it in its `maia node pair list`. The name follows the rule of Node names: lowercase letters, digits and `-`, and never `local`. A name you already paired, or the name of a Node registered over SSH, is refused before the code is used. If you later register a Node over SSH under a paired name, `--node <name>` reaches the paired one and a read of every Node is refused until you remove one.
 
-The credential goes to a new file that only you can read, in `$MAIA_HOME/clients/<profile>/nodes/` (`~/.maia` when `MAIA_HOME` is unset), beside a small record of the Node's origin, role, pairing ID and expiry. A folder or file that other users can read is refused with a message that names it, and the credential is never sent. A pairing lasts 90 days.
+The credential goes to a new file that only you can read, in `$MAIA_HOME/clients/<profile>/nodes/` (`~/.maia` when `MAIA_HOME` is unset), beside a small record of the Node's origin, role, pairing ID and expiry. Every read checks the folder and both files: a link, a file or folder of another user, or one other users can read is refused with a message that names the Node, and the credential is never sent. A pairing lasts 90 days.
 
 ## 3. Use it
 
 - `maia --node studio <command>` runs one command on that Node over HTTP.
 - `maia node list` shows a row for each paired Node, with its origin, role, version and health, read now.
 - A command that reads every Node, such as `maia project list` or `maia session list --all-nodes`, includes each paired Node beside this machine's Node and the Nodes registered over SSH. Each item names its Node.
+
+A paired Node that does not answer fails as that Node (`Paired Node studio did not answer at <origin>.`), never as this machine's Node, and `maia node list` marks it unreachable.
 
 A paired Node acts within the role of its pairing: an operation the role does not hold is refused with `role_denied`. Two things stay on the SSH path for now:
 
@@ -50,4 +52,4 @@ A paired Node acts within the role of its pairing: an operation the role does no
 maia node pair remove studio
 ```
 
-The record and the credential leave this machine. The pairing stays valid on the other Node until it expires, so a person there revokes it with `maia node pair revoke <pairing id>`; the command prints the ID. After a revocation, a command that names the Node is refused with `authentication_failed` until you remove it here and pair again.
+The record and the credential leave this machine, even a record that can no longer be read or a credential left without its record; then the command cannot print the pairing ID, and a person on the other Node finds it with `maia node pair list`. The pairing stays valid on the other Node until it expires, so a person there revokes it with `maia node pair revoke <pairing id>`; the command prints the ID. After a revocation, a command that names the Node is refused with `authentication_failed` until you remove it here and pair again.
