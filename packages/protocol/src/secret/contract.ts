@@ -107,7 +107,9 @@ export type SecretSetConfirmResult = InferRuntimeSchema<
  * request. A secret that holds a value refuses a second request or set. A
  * preview that ran out, or no longer matches its confirmation, fails the
  * confirmation. A Session past its limit of open secret requests gets a
- * refusal. The rest guard a use (SECRET-REQUEST).
+ * refusal. The rest guard a use (SECRET-REQUEST): `secret_session_refused`
+ * names a Session outside the secret's Workspace and Project, or one with
+ * host authority, which could read the store itself.
  */
 export const SECRET_ERROR_CODES = [
   "secret_already_set",
@@ -118,6 +120,7 @@ export const SECRET_ERROR_CODES = [
   "secret_preview_expired",
   "secret_reference_invalid",
   "secret_request_limit",
+  "secret_session_refused",
   "secret_unbound",
 ] as const;
 export type SecretErrorCode = (typeof SECRET_ERROR_CODES)[number];

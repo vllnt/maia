@@ -15,6 +15,8 @@ export const SET_OPTIONS: ReadonlySet<string> = new Set([
   "--command-id",
   "--header",
   "--origin",
+  "--project",
+  "--workspace",
 ]);
 
 /** The confirmation flags and `--value-stdin`, the one way a script hands over the value. */
@@ -25,18 +27,23 @@ export const SET_FLAGS: ReadonlySet<string> = new Set([
 
 /**
  * The secret a person sets, its command, where its value comes from, and the
- * one https origin and header the Node may send it to; a secret set without
- * an origin goes nowhere.
+ * one https origin and header the Node may send it to, and the Workspace and
+ * Project whose Sessions may use it. A secret set without an origin goes
+ * nowhere; without a Workspace, the Node binds the one whose Session asked.
  */
 export const readSecretSet = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
   const [name = ""] = parsed.positionals;
   const header = parsed.options.get("--header");
   const origin = parsed.options.get("--origin");
+  const projectId = parsed.options.get("--project");
+  const workspaceId = parsed.options.get("--workspace");
   return {
     binding: {
       ...(header === undefined ? {} : { header }),
       ...(origin === undefined ? {} : { origin }),
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(workspaceId === undefined ? {} : { workspaceId }),
     },
     commandId: parsed.options.get("--command-id"),
     name,

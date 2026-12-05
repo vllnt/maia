@@ -10,6 +10,9 @@ import {
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/protocol";
 import { Effect, Exit, Scope } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { CLAUDE_CODE_COMMANDS } from "../../harness/claude/index.js";
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
@@ -29,6 +32,7 @@ import type { RoutinePrincipal } from "../../routine/runner/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
+import { makeSecretUse, type SecretUseService } from "../../secret/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import { sessionListReads } from "../../session/application/index.js";
 import type { SessionWorktreeService } from "../../session/worktree/index.js";
@@ -426,6 +430,7 @@ type ExecutorInput = {
   readonly credentials: Credentials;
   readonly database: NodeDatabaseResource;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
+  readonly secretUse: SecretUseService;
   readonly services: ControlServices;
 };
 
@@ -445,11 +450,15 @@ const successorProposals = (
   propose: input.database.inbox.propose,
 });
 
-/** A Session's secret request cards, and the fixture's store when it has one. */
+/** A Session's secret request cards and uses, and the fixture's store when it has one. */
 const secretRequests = (
   input: ExecutorInput,
-): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "secretRecords" | "secretStore" | "secretUse"
+> => ({
   secretRecords: input.database.secretRecords,
+  secretUse: input.secretUse,
   ...(input.services.secrets === undefined
     ? {}
     : { secretStore: input.services.secrets }),
@@ -483,6 +492,38 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   showTurn: input.database.showTurn,
   steerGoal: goalSteer(input.services),
 });
+
+/** The requests a Session's secret use sent, each answered with an empty 200 and nothing sent anywhere. */
+const fakeSecretHttp = () => {
+  const seen: HttpClientRequest.HttpClientRequest[] = [];
+  const client = HttpClient.make((request) => {
+    seen.push(request);
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(request, new Response("ok")),
+    );
+  });
+  return { client, seen };
+};
+
+/**
+ * The Session credentials over the fixture's database, and the Node's secret
+ * use over its store, sending through the fake client.
+ */
+const fixtureAccess = (
+  database: NodeDatabaseResource,
+  store: SecretStoreService,
+) =>
+  Effect.gen(function* () {
+    const { active, credentials } = yield* makeTestCredentials(database);
+    yield* credentials.publishOrigin("http://127.0.0.1:41999");
+    const { client, seen } = fakeSecretHttp();
+    const secretUse = yield* makeSecretUse({
+      client,
+      records: database.secretRecords,
+      store,
+    });
+    return { active, credentials, secretHttp: seen, secretUse };
+  });
 
 /** The executor the Node API runs for a Session credential, over these services. */
 const sessionExecutor = (input: ExecutorInput) =>
@@ -664,9 +705,9 @@ export const sessionPrincipalFixtureWithHeadroom = (
       ...options,
       headroom,
     });
-    const { active, credentials } = yield* makeTestCredentials(database);
-    yield* credentials.publishOrigin("http://127.0.0.1:41999");
-    const execute = sessionExecutor({ ...context, credentials, services });
+    const access = yield* fixtureAccess(database, secrets);
+    const { active, credentials, secretHttp } = access;
+    const execute = sessionExecutor({ ...context, ...access, services });
     return {
       ...sessionHelpers({ active, credentials, execute, raw }),
       ...operatorHelpers(database, services, projectId),
@@ -674,6 +715,7 @@ export const sessionPrincipalFixtureWithHeadroom = (
       credentials,
       executors,
       restart: restartFrom(raw, root),
+      secretHttp,
       secrets,
       sessionExecutor: execute,
       worktrees,

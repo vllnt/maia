@@ -356,6 +356,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["secret_preview_expired", 409],
   ["secret_reference_invalid", 409],
   ["secret_request_limit", 429],
+  ["secret_session_refused", 403],
   ["secret_unbound", 409],
   ["storage_conflict", 409],
   ["turn_attachment_refused", 422],

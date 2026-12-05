@@ -17,17 +17,26 @@ const preview = {
   name: NAME,
 } as const;
 
-void test("a preview line names where a bound secret goes", () => {
+void test("a preview line names where a bound secret goes and which Sessions may use it", () => {
+  const bound = {
+    ...preview,
+    header: "authorization",
+    origin: "https://api.example.com",
+  } as const;
   assert.equal(
     formatSecretResult({
       command: "secret.set.preview",
       result: {
-        ...preview,
-        header: "authorization",
-        origin: "https://api.example.com",
+        ...bound,
+        projectId: "project_one",
+        workspaceId: "workspace_one",
       },
     }),
-    `${NAME}\tsent to https://api.example.com in authorization\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+    `${NAME}\tsent to https://api.example.com in authorization, used by Sessions of workspace_one in project_one\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+  );
+  assert.equal(
+    formatSecretResult({ command: "secret.set.preview", result: bound }),
+    `${NAME}\tsent to https://api.example.com in authorization, used by no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
   );
 });
 

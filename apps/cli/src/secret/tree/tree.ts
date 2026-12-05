@@ -7,7 +7,7 @@ export const SECRET_TREE = {
   ],
   leaves: [
     [
-      "secret set (<name> [--origin <https origin> [--header <name>]] [--value-stdin] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "secret set (<name> [--origin <https origin> [--header <name>] [--workspace <id> --project <id>]] [--value-stdin] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["secret.set.preview", "secret.set.confirm"],
       "Set a named secret on this Node; the value stays off the command line.",

@@ -107,15 +107,14 @@ const invalidPreview = () =>
     "The piped preview is invalid; pipe the output of 'maia --json secret set <name> --dry-run' with the value added as 'secretValue'.",
   );
 
-/** The origin and header a preview bound, as the confirmation repeats them. */
-const bindingOf = (preview: object) => {
-  const header: unknown = Reflect.get(preview, "header");
-  const origin: unknown = Reflect.get(preview, "origin");
-  return {
-    ...(header === undefined ? {} : { header }),
-    ...(origin === undefined ? {} : { origin }),
-  };
-};
+/** The origin, header, Workspace and Project a preview bound, as the confirmation repeats them. */
+const bindingOf = (preview: object) =>
+  Object.fromEntries(
+    ["header", "origin", "projectId", "workspaceId"].flatMap((key) => {
+      const value: unknown = Reflect.get(preview, key);
+      return value === undefined ? [] : [[key, value]];
+    }),
+  );
 
 /**
  * What a confirmation takes: the preview's name, revision, expiry, digest and

@@ -70,10 +70,16 @@ export const secretHeaderEffectSchema = Schema.String.check(
   }),
 );
 
-/** Where a stored secret may go: set with the value, never changed by an agent. */
+/**
+ * Where a stored secret may go and who may use it: set with the value, never
+ * changed by an agent. The Sessions of the exact Workspace and Project may
+ * use it and no other; a secret bound to no Workspace reaches no Session.
+ */
 const binding = {
   header: Schema.optional(secretHeaderEffectSchema),
   origin: Schema.optional(secretOriginEffectSchema),
+  projectId: Schema.optional(id),
+  workspaceId: Schema.optional(id),
 };
 
 export const secretRequestParametersEffectSchema = Schema.Struct({

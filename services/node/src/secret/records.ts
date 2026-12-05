@@ -27,11 +27,16 @@ import {
   commitSecretUse,
   findSecretSet,
   findSecretUse,
+  readRequestScopes,
   readSecretBinding,
   readSecretRevision,
+  readSecretUser,
+  readWorkspaceProject,
   type SecretBinding,
   type SecretRequestCommit,
+  type SecretScope,
   type SecretUseCommand,
+  type SecretUser,
   type SecretUseRecord,
   storedBinding,
 } from "./store.js";
@@ -76,8 +81,20 @@ export type SecretRecords = {
     asker: SecretAsker,
     parameters: SecretRequestParameters,
   ) => Effect.Effect<SecretRequestResult, NodeRuntimeError>;
+  /** The scopes of the Sessions whose open cards ask for the name. */
+  readonly requestScopes: (
+    name: string,
+  ) => Effect.Effect<readonly SecretScope[], NodeRuntimeError>;
   /** `0` while the name holds no value, `1` once it does. */
   readonly revision: (name: string) => Effect.Effect<string, NodeRuntimeError>;
+  /** A Session's scope and host authority; undefined for an unknown Session. */
+  readonly user: (
+    sessionId: string,
+  ) => Effect.Effect<SecretUser | undefined, NodeRuntimeError>;
+  /** The Project of a Workspace; undefined for an unknown Workspace. */
+  readonly workspaceProject: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
 
 export type SecretRecordsInput = {
@@ -117,7 +134,7 @@ const requestResultOf = (
 
 const secretReads = (
   database: DatabaseSync,
-): Pick<SecretRecords, "binding" | "findSet" | "findUse" | "revision"> => ({
+): Omit<SecretRecords, "recordSet" | "recordUse" | "request"> => ({
   binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(
@@ -131,7 +148,12 @@ const secretReads = (
       ),
     ),
   findUse: (command) => wrapStoreRead(() => findSecretUse(database, command)),
+  requestScopes: (name) =>
+    wrapStoreRead(() => readRequestScopes(database, name)),
   revision: (name) => wrapStoreRead(() => readSecretRevision(database, name)),
+  user: (sessionId) => wrapStoreRead(() => readSecretUser(database, sessionId)),
+  workspaceProject: (workspaceId) =>
+    wrapStoreRead(() => readWorkspaceProject(database, workspaceId)),
 });
 
 const secretWrites = ({

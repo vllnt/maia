@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
@@ -5,7 +6,7 @@ import type { SecretHttpParameters } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
-import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
@@ -25,6 +26,7 @@ import {
   maskSecret,
   MAX_LIVE_SECRET_REFERENCES_PER_SESSION,
   MAX_SECRET_HTTP_RESPONSE_BYTES,
+  secretHttpClientLayer,
 } from "./use.js";
 
 const FAKE_VALUE = "not-a-real-secret-0000";
@@ -63,7 +65,12 @@ const fakeClient = (answer: Answer) => {
   return { client, seen };
 };
 
-type Binding = { readonly header?: string; readonly origin?: string };
+type Binding = {
+  readonly header?: string;
+  readonly origin?: string;
+  readonly projectId?: string;
+  readonly workspaceId?: string;
+};
 
 /** A person sets `name` to the fake value, bound as `binding` says. */
 const setSecret = (
@@ -92,13 +99,20 @@ const setSecret = (
     });
   });
 
-const BOUND: Binding = { origin: ORIGIN };
+/** The Workspace and Project `insertSession` puts every Session in. */
+const SCOPE = { projectId: "project_ports", workspaceId: "workspace_ports" };
+const BOUND: Binding = { origin: ORIGIN, ...SCOPE };
 
-const setup = (answer: Answer = echo, binding = BOUND) =>
+const setup = (
+  answer: Answer = echo,
+  binding = BOUND,
+  client?: HttpClient.HttpClient,
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-12-05T10:00:00.000Z"));
     const database = openPortLeaseDatabase();
     insertSession(database, ASKER.sessionId);
+    insertSession(database, OTHER.sessionId);
     const records = makeSecretRecords({
       database,
       semaphore: yield* Semaphore.make(1),
@@ -110,8 +124,13 @@ const setup = (answer: Answer = echo, binding = BOUND) =>
       store,
     };
     yield* setSecret(services, NAME, binding);
-    const { client, seen } = fakeClient(answer);
-    const use = yield* makeSecretUse({ client, records, store });
+    const fake = fakeClient(answer);
+    const use = yield* makeSecretUse({
+      client: client ?? fake.client,
+      records,
+      store,
+    });
+    const { seen } = fake;
     return { database, seen, services, use };
   });
 
@@ -191,6 +210,15 @@ describe("a reference", () => {
     }),
   );
 
+  it.effect("is refused for a secret set for no Workspace and Project", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup(echo, { origin: ORIGIN });
+      expect(yield* failure(referenceOf(fixture))).toMatchObject({
+        code: "secret_session_refused",
+      });
+    }),
+  );
+
   it.effect("is refused for a secret set without an origin", () =>
     Effect.gen(function* () {
       const fixture = yield* setup(echo, {});
@@ -256,10 +284,7 @@ describe("a request with a secret", () => {
 
   it.effect("puts the value as it is in the header a person named", () =>
     Effect.gen(function* () {
-      const fixture = yield* setup(echo, {
-        header: "x-api-key",
-        origin: ORIGIN,
-      });
+      const fixture = yield* setup(echo, { ...BOUND, header: "x-api-key" });
       yield* fixture.use.send(ASKER, request(yield* referenceOf(fixture)));
       expect(fixture.seen[0]?.headers["x-api-key"]).toBe(FAKE_VALUE);
       expect(fixture.seen[0]?.headers.authorization).toBeUndefined();
@@ -424,6 +449,77 @@ describe("a request with a secret", () => {
         });
         expect(retry.body).toBeUndefined();
       }),
+  );
+});
+
+/** A loopback server that counts the requests it gets and answers each with `answer`. */
+const loopback = (answer: (url: string) => Response) =>
+  Effect.acquireRelease(
+    Effect.callback<{
+      readonly close: () => void;
+      readonly hits: string[];
+      readonly url: string;
+    }>((resume) => {
+      const hits: string[] = [];
+      const server = createServer((incoming, outgoing) => {
+        hits.push(incoming.headers.authorization ?? "");
+        const response = answer(incoming.url ?? "/");
+        outgoing.writeHead(
+          response.status,
+          Object.fromEntries(response.headers),
+        );
+        outgoing.end();
+      });
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        const port =
+          typeof address === "object" && address !== null ? address.port : 0;
+        resume(
+          Effect.succeed({
+            close: () => {
+              server.closeAllConnections();
+              server.close();
+            },
+            hits,
+            url: `http://127.0.0.1:${String(port)}`,
+          }),
+        );
+      });
+    }),
+    ({ close }) => Effect.sync(close),
+  );
+
+describe("the Node's HTTP client", () => {
+  it.effect(
+    "hands a redirect to another origin back unfollowed, so the use is refused and the second origin gets nothing",
+    () =>
+      Effect.gen(function* () {
+        const elsewhere = yield* loopback(() => new Response("took it"));
+        const bound = yield* loopback(
+          () =>
+            new Response(undefined, {
+              headers: { location: `${elsewhere.url}/stolen` },
+              status: 302,
+            }),
+        );
+        const platform = yield* HttpClient.HttpClient.pipe(
+          Effect.provide(secretHttpClientLayer),
+        );
+        const toLoopback = HttpClient.mapRequest(platform, (sent) =>
+          HttpClientRequest.setUrl(
+            sent,
+            `${bound.url}${new URL(sent.url).pathname}`,
+          ),
+        );
+        const fixture = yield* setup(echo, BOUND, toLoopback);
+        const refused = yield* failure(
+          fixture.use.send(ASKER, request(yield* referenceOf(fixture))),
+        );
+        expect(refused.code).toBe("secret_origin_refused");
+        expect(bound.hits).toEqual([`Bearer ${FAKE_VALUE}`]);
+        expect(elsewhere.hits).toEqual([]);
+        expect(usedEvents(fixture.database)).toEqual([]);
+      }).pipe(Effect.scoped),
   );
 });
 

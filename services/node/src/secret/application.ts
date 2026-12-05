@@ -25,6 +25,7 @@ import { requireNamedCustody } from "./custody.js";
 import type { SecretRecords } from "./records.js";
 import {
   secretAlreadySet,
+  type SecretBinding,
   secretSetInputDigest,
   storedBinding,
 } from "./store.js";
@@ -84,7 +85,6 @@ const requireUnset = (services: SecretRequestServices, name: string) =>
       ),
     );
 
-/** Names the secret and when the confirmation runs out; the preview holds no value. */
 /** A header names where an origin's request carries the value; alone it binds nothing. */
 const requireOriginForHeader = ({
   header,
@@ -98,6 +98,68 @@ const requireOriginForHeader = ({
         ),
       )
     : Effect.void;
+
+const scopeInvalid = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
+
+/**
+ * A scope a person names: a Workspace and its own Project, both exact, and
+ * always with an origin, since a secret that goes nowhere reaches no Session.
+ */
+const requireNamedScope = (
+  services: SecretRequestServices,
+  { origin, projectId, workspaceId }: SecretBinding,
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (projectId === undefined && workspaceId === undefined) return Effect.void;
+  if (origin === undefined)
+    return scopeInvalid(
+      "A Workspace and Project need an origin: name the https origin the secret may go to.",
+    );
+  if (projectId === undefined || workspaceId === undefined)
+    return scopeInvalid(
+      "Name both the Workspace and the Project whose Sessions may use the secret.",
+    );
+  return services.records
+    .workspaceProject(workspaceId)
+    .pipe(
+      Effect.flatMap((owner) =>
+        owner === projectId
+          ? Effect.void
+          : scopeInvalid(
+              `No Workspace ${workspaceId} exists in Project ${projectId}.`,
+            ),
+      ),
+    );
+};
+
+/**
+ * The Workspace and Project whose Sessions may use the secret: the ones a
+ * person names, or else those of the Session whose open card asks for the
+ * name. Cards from more than one scope take a named one; with neither, the
+ * secret reaches no Session.
+ */
+const resolveScope = (
+  services: SecretRequestServices,
+  parameters: SecretSetPreviewParameters,
+): Effect.Effect<SecretBinding, NodeRuntimeError> => {
+  const { name, origin, projectId, workspaceId } = parameters;
+  if (
+    origin === undefined ||
+    projectId !== undefined ||
+    workspaceId !== undefined
+  )
+    return requireNamedScope(services, parameters).pipe(Effect.as({}));
+  return services.records.requestScopes(name).pipe(
+    Effect.flatMap((scopes) => {
+      const [only] = scopes;
+      if (scopes.length > 1)
+        return scopeInvalid(
+          `Sessions of ${String(scopes.length)} Workspaces ask for ${name}; name the one to bind with --workspace and --project.`,
+        );
+      return Effect.succeed(only ?? {});
+    }),
+  );
+};
 
 /** The preview a person reads: the name, the binding and the digest a confirmation repeats. */
 const previewResult = ({
@@ -137,11 +199,17 @@ const preview = Effect.fn("Secret.preview")(function* (
   yield* requireOriginForHeader(parameters);
   yield* requireNamedCustody(yield* requireStore(services));
   yield* requireUnset(services, name);
+  const scope = yield* resolveScope(services, parameters);
   const issued = yield* Clock.currentTimeMillis;
   const expiresAt = new Date(
     issued + SECRET_PREVIEW_TTL_MILLISECONDS,
   ).toISOString();
-  return yield* previewResult({ actorId, expiresAt, issued, parameters });
+  return yield* previewResult({
+    actorId,
+    expiresAt,
+    issued,
+    parameters: { ...parameters, ...scope },
+  });
 });
 
 const previewExpired = () =>
@@ -158,8 +226,9 @@ const previewChanged = () =>
 
 /**
  * The confirmation must be the one a preview of this Node gives: the digest
- * binds the actor, the name, revision `0` and the expiry, and the expiry sits
- * inside the window a preview allows.
+ * binds the actor, the name, revision `0`, the expiry, the origin and header
+ * and the Workspace and Project, and the expiry sits inside the window a
+ * preview allows.
  */
 const requireFreshPreview = (
   actorId: string,
@@ -234,6 +303,7 @@ const confirm = Effect.fn("Secret.confirm")(function* (
   const replayed = yield* services.records.findSet(actorId, parameters);
   if (replayed !== undefined) return replayed;
   yield* requireUnset(services, name);
+  yield* requireNamedScope(services, parameters);
   yield* requireFreshPreview(
     actorId,
     parameters,

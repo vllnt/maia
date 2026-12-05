@@ -36,7 +36,7 @@ import {
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
 import type { SecretAsker, SecretRecords } from "./records.js";
-import type { SecretBinding } from "./store.js";
+import type { SecretBinding, SecretUser } from "./store.js";
 
 /** How long a reference stays usable; it works once. */
 export const SECRET_REFERENCE_TTL_MILLISECONDS = 10 * 60 * 1000;
@@ -54,14 +54,17 @@ type LiveReference = {
   readonly sessionId: string;
 };
 type References = Ref.Ref<ReadonlyMap<string, LiveReference>>;
+/** Where a secret goes: its origin and the header that carries it. */
+type Bound = { readonly header: string; readonly origin: string };
 
 /**
  * A Session's use of a secret a person set with an origin (SECRET-REQUEST).
  * `reference` hands out an opaque handle that works once, for ten minutes,
- * for the Session that asked. `send` takes that handle back, puts the value
- * in the bound header and sends one HTTPS request to the bound origin. The
- * value reaches the request alone: no result, error, event or receipt
- * carries it.
+ * for the Session that asked, when that Session sits in the Workspace and
+ * Project the person set the secret for and has no host authority. `send`
+ * takes that handle back, puts the value in the bound header and sends one
+ * HTTPS request to the bound origin. The value reaches the request alone: no
+ * result, error, event or receipt carries it.
  */
 export type SecretUseService = {
   readonly reference: (
@@ -93,7 +96,7 @@ const referenceDigest = (reference: string): string =>
 const requireBound = (
   name: string,
   binding: SecretBinding | undefined,
-): Effect.Effect<Required<SecretBinding>, NodeRuntimeError> => {
+): Effect.Effect<Bound, NodeRuntimeError> => {
   if (binding === undefined)
     return refused(
       "secret_not_set",
@@ -110,10 +113,52 @@ const requireBound = (
       });
 };
 
-const boundOf = (context: UseContext, name: string) =>
-  context.records
-    .binding(name)
-    .pipe(Effect.flatMap((binding) => requireBound(name, binding)));
+const outOfScope = (name: string) =>
+  refused(
+    "secret_session_refused",
+    `The secret ${name} is not set for this Session's Workspace and Project. Your user sets it for them with 'maia secret set ${name} --origin <https origin> --workspace <id> --project <id>', or answers this Session's secret_request.`,
+  );
+
+/**
+ * The binding, for a Session of the exact Workspace and Project the person
+ * set the secret for. A secret set for no Workspace reaches no Session.
+ */
+const boundOf = (context: UseContext, name: string, user: SecretUser) =>
+  context.records.binding(name).pipe(
+    Effect.flatMap((binding) =>
+      requireBound(name, binding).pipe(
+        Effect.filterOrElse(
+          () =>
+            binding?.workspaceId === user.workspaceId &&
+            binding.projectId === user.projectId,
+          () => outOfScope(name),
+        ),
+      ),
+    ),
+  );
+
+const hostRefused = () =>
+  refused(
+    "secret_session_refused",
+    "This Session has host authority: it runs as the Node's user, which can read the Node's secret store itself, so the Node gives it no secret. Use a sandboxed Session.",
+  );
+
+/**
+ * The Session that asks, from the Node's own records. The Node refuses a
+ * host-authority Session before anything else (D-198), and a Session it
+ * does not know.
+ */
+const userOf = (context: UseContext, sessionId: string) =>
+  context.records.user(sessionId).pipe(
+    Effect.flatMap((user) => {
+      if (user === undefined)
+        return refused(
+          "secret_session_refused",
+          "The Node does not know this Session.",
+        );
+      return user.hostAuthority ? hostRefused() : Effect.succeed(user);
+    }),
+  );
 
 const requireStore = (store: SecretStoreService | undefined) =>
   store === undefined
@@ -227,7 +272,7 @@ const headerValue = (header: string, value: string): string =>
   header === DEFAULT_SECRET_HEADER ? `Bearer ${value}` : value;
 
 type Outgoing = {
-  readonly bound: Required<SecretBinding>;
+  readonly bound: Bound;
   readonly parameters: SecretHttpParameters;
   readonly target: URL;
   readonly value: string;
@@ -394,16 +439,17 @@ const useResult = (
 /** Spends the reference and checks every bound before the Node reads the value. */
 const prepare = Effect.fn("SecretUse.prepare")(function* (
   context: UseContext,
-  sessionId: string,
+  user: SecretUser & { readonly sessionId: string },
   parameters: SecretHttpParameters,
 ) {
+  const { sessionId } = user;
   const now = yield* Clock.currentTimeMillis;
   const { name } = yield* take(
     context.references,
     referenceDigest(parameters.reference),
     { now, sessionId },
   );
-  const bound = yield* boundOf(context, name);
+  const bound = yield* boundOf(context, name, user);
   const target = yield* requireOrigin(parameters.url, bound.origin);
   yield* requireOwnHeaders(parameters, bound.header);
   const store = yield* requireStore(context.store);
@@ -425,7 +471,12 @@ const send = Effect.fn("SecretUse.send")(function* (
   const replayed = yield* context.records.findUse(command);
   if (replayed !== undefined)
     return yield* useResult(parameters.commandId, replayed);
-  const { name, outgoing } = yield* prepare(context, sessionId, parameters);
+  const user = yield* userOf(context, sessionId);
+  const { name, outgoing } = yield* prepare(
+    context,
+    { ...user, sessionId },
+    parameters,
+  );
   const response = yield* exchange(context.client, outgoing);
   const persisted = yield* context.records.recordUse(command, {
     method: parameters.method,
@@ -442,7 +493,8 @@ const reference = Effect.fn("SecretUse.reference")(function* (
   sessionId: string,
   { name }: SecretReferenceParameters,
 ): Effect.fn.Return<SecretReferenceResult, NodeRuntimeError> {
-  const { header, origin } = yield* boundOf(context, name);
+  const user = yield* userOf(context, sessionId);
+  const { header, origin } = yield* boundOf(context, name, user);
   yield* requireStore(context.store);
   const now = yield* Clock.currentTimeMillis;
   const expiresAt = now + SECRET_REFERENCE_TTL_MILLISECONDS;

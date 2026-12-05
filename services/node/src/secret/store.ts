@@ -171,15 +171,28 @@ export const commitSecretRequest = (
   return postRequest(database, write);
 };
 
-/** Where a stored secret may go; a secret set without an origin goes nowhere. */
+/**
+ * Where a stored secret may go and which Sessions may use it: those of the
+ * exact Workspace and Project. A secret set without an origin goes nowhere,
+ * and one set without a Workspace reaches no Session.
+ */
 export type SecretBinding = {
   readonly header?: string;
   readonly origin?: string;
+  readonly projectId?: string;
+  readonly workspaceId?: string;
+};
+
+/** The Workspace and Project a secret is usable in. */
+export type SecretScope = {
+  readonly projectId: string;
+  readonly workspaceId: string;
 };
 
 /**
  * What a preview binds: the operation, the actor, the secret, its revision,
- * the expiry and the origin and header the value may go to. It holds no
+ * the expiry, the origin and header the value may go to and the Workspace
+ * and Project whose Sessions may use it. It holds no
  * value, so a stored digest gives nothing to guess one from. A preview with
  * no origin keeps the digest it always had.
  */
@@ -199,6 +212,9 @@ export const secretSetInputDigest = (
     ...(input.origin === undefined
       ? []
       : [input.origin, input.header ?? DEFAULT_SECRET_HEADER]),
+    ...(input.origin === undefined || input.workspaceId === undefined
+      ? []
+      : [input.workspaceId, input.projectId ?? ""]),
   ])}`;
 
 /** A confirmation as the journal knows it: its digest binds the preview and never the value. */
@@ -227,11 +243,19 @@ export type SecretSetWrite = {
   readonly parameters: SecretSetConfirmParameters;
 };
 
-/** The origin and header a set records; a header without an origin binds nothing. */
-export const storedBinding = ({ header, origin }: SecretBinding) =>
-  origin === undefined
-    ? {}
-    : { header: header ?? DEFAULT_SECRET_HEADER, origin };
+/** The origin, header and scope a set records; without an origin it binds nothing. */
+export const storedBinding = ({
+  header,
+  origin,
+  projectId,
+  workspaceId,
+}: SecretBinding) => {
+  if (origin === undefined) return {};
+  const bound = { header: header ?? DEFAULT_SECRET_HEADER, origin };
+  return projectId === undefined || workspaceId === undefined
+    ? bound
+    : { ...bound, projectId, workspaceId };
+};
 
 /**
  * Records that a secret holds a value: one receipt and one event that carry
@@ -269,6 +293,8 @@ const bindingSchema = Schema.decodeUnknownSync(
     Schema.Struct({
       header: Schema.optional(Schema.String),
       origin: Schema.optional(Schema.String),
+      projectId: Schema.optional(Schema.String),
+      workspaceId: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -289,10 +315,85 @@ export const readSecretBinding = (
     )
     .get(SECRET_AGGREGATE_TYPE, name);
   if (row === undefined || typeof row.resultJson !== "string") return undefined;
-  const { header, origin } = bindingSchema(row.resultJson);
+  const { header, origin, projectId, workspaceId } = bindingSchema(
+    row.resultJson,
+  );
   return {
     ...(header === undefined ? {} : { header }),
     ...(origin === undefined ? {} : { origin }),
+    ...(projectId === undefined || workspaceId === undefined
+      ? {}
+      : { projectId, workspaceId }),
+  };
+};
+
+const scopeRows = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({ projectId: Schema.String, workspaceId: Schema.String }),
+  ),
+);
+
+/**
+ * The Workspaces and Projects of the Sessions whose open cards ask for the
+ * name, each once: a set from a request binds the secret to that scope.
+ */
+export const readRequestScopes = (
+  database: DatabaseSync,
+  name: string,
+): readonly SecretScope[] =>
+  scopeRows(
+    database
+      .prepare(
+        `SELECT DISTINCT sessions.workspace_id AS workspaceId, workspaces.project_id AS projectId
+           FROM inbox_items
+           JOIN sessions ON sessions.session_id = inbox_items.session_id
+           JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
+          WHERE inbox_items.kind = 'secret_request' AND inbox_items.state <> 'settled'
+            AND inbox_items.secret_name = ?
+          ORDER BY workspaceId, projectId`,
+      )
+      .all(name),
+  );
+
+/** The Project of a Workspace, or undefined for an unknown Workspace. */
+export const readWorkspaceProject = (
+  database: DatabaseSync,
+  workspaceId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      "SELECT project_id AS projectId FROM workspaces WHERE workspace_id = ?",
+    )
+    .get(workspaceId);
+  return typeof row?.projectId === "string" ? row.projectId : undefined;
+};
+
+/** What decides whether a Session may use a secret: its scope and whether it runs as the Node's user. */
+export type SecretUser = SecretScope & { readonly hostAuthority: boolean };
+
+/**
+ * The Session's Workspace, Project and host authority, read from the Node's
+ * own records. An unknown Session reads as undefined, and any host authority but
+ * a plain 0 counts as host authority, so an unreadable row fails closed.
+ */
+export const readSecretUser = (
+  database: DatabaseSync,
+  sessionId: string,
+): SecretUser | undefined => {
+  const row = database
+    .prepare(
+      `SELECT sessions.workspace_id AS workspaceId, workspaces.project_id AS projectId,
+              sessions.host_authority AS hostAuthority
+         FROM sessions JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
+        WHERE sessions.session_id = ?`,
+    )
+    .get(sessionId);
+  if (typeof row?.workspaceId !== "string" || typeof row.projectId !== "string")
+    return undefined;
+  return {
+    hostAuthority: Number(row.hostAuthority) !== 0,
+    projectId: row.projectId,
+    workspaceId: row.workspaceId,
   };
 };
 

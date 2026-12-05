@@ -13,11 +13,17 @@ export type CliSecretResult = {
   readonly result: SecretResult;
 };
 
-/** Where the Node may send the secret: its origin and header, or nowhere. */
-const destination = ({ header, origin }: SecretResult): string =>
-  origin === undefined
+/** Who may use the secret: the Sessions of one Workspace and Project, or none. */
+const users = ({ projectId, workspaceId }: SecretResult): string =>
+  workspaceId === undefined || projectId === undefined
+    ? "used by no Session"
+    : `used by Sessions of ${workspaceId} in ${projectId}`;
+
+/** Where the Node may send the secret and for whom: its origin, header and scope, or nowhere. */
+const destination = (result: SecretResult): string =>
+  result.origin === undefined
     ? "sent nowhere"
-    : `sent to ${origin} in ${header ?? ""}`;
+    : `sent to ${result.origin} in ${result.header ?? ""}, ${users(result)}`;
 
 /** One line a person reads: the preview's secret, destination and expiry, or the receipt of a set. */
 export const formatSecretResult = ({ result }: CliSecretResult): string => {

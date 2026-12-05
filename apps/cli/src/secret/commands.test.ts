@@ -196,7 +196,12 @@ void test("set --yes --value-stdin previews, then confirms with the preview's di
 });
 
 const ORIGIN = "https://api.example.com";
-const BINDING = { header: "x-api-key", origin: ORIGIN } as const;
+const BINDING = {
+  header: "x-api-key",
+  origin: ORIGIN,
+  projectId: "project_one",
+  workspaceId: "workspace_one",
+} as const;
 
 /** A Node that binds the secret to the origin and header a preview names, in its preview and its receipt. */
 const boundNode = (payload: unknown): ScriptedAnswer => {
@@ -208,7 +213,7 @@ const boundNode = (payload: unknown): ScriptedAnswer => {
     : answer;
 };
 
-void test("set --origin --header binds the secret in the preview, and the confirmation repeats the binding", async () => {
+void test("set --origin --header --workspace --project binds the secret in the preview, and the confirmation repeats the binding", async () => {
   const output = fixture(boundNode, { stdinIsTerminal: false });
   assert.equal(
     await output.run([
@@ -217,6 +222,10 @@ void test("set --origin --header binds the secret in the preview, and the confir
       ORIGIN,
       "--header",
       "x-api-key",
+      "--workspace",
+      "workspace_one",
+      "--project",
+      "project_one",
       "--yes",
       "--value-stdin",
     ]),
@@ -229,6 +238,8 @@ void test("set --origin --header binds the secret in the preview, and the confir
   const confirm = confirmOf(output.requests);
   assert.equal(field(confirm, "origin"), ORIGIN);
   assert.equal(field(confirm, "header"), "x-api-key");
+  assert.equal(field(confirm, "workspaceId"), "workspace_one");
+  assert.equal(field(confirm, "projectId"), "project_one");
   assert.match(output.stdout(), /set\treceipt_/u);
   assert.equal(output.everythingPrinted().includes(FAKE_VALUE), false);
 });
