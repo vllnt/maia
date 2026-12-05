@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  sessionEffortLevels,
   type SessionPinParameters,
   type SessionPinResult,
   sessionPinResultSchema,
@@ -26,7 +27,6 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 
-import { withEffort } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -271,10 +271,17 @@ const changedExecutor = (
       "command_not_implemented",
       `Session ${id} ${executor === undefined ? "has no vendor executor" : `runs ${executor.kind}`}, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.`,
     );
-  return withEffort(
-    { ...executor, ...(model === undefined ? {} : { model }) },
-    effort,
-  );
+  const levels = sessionEffortLevels(executor.kind);
+  if (effort !== undefined && !levels.includes(effort))
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,
+    );
+  return {
+    ...executor,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  };
 };
 
 /** The settings edit: both columns take the Session's effective values. */
