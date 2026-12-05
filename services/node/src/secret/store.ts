@@ -8,6 +8,7 @@ import {
   type SecretHttpParameters,
   type SecretRequestParameters,
   type SecretSetConfirmParameters,
+  secretUsedSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -20,7 +21,6 @@ import {
 } from "../inbox/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
-  commitCommand,
   commitCommandWithMutation,
   findPersistedCommand,
   getAggregateRevision,
@@ -451,10 +451,11 @@ export const readSecretUser = (
 /**
  * How a request with a secret ended, as the `secret.used` event schema names
  * it: the origin answered, answered with a refused redirect, did not answer in
- * time, or the connection or the body read failed.
+ * time, the connection or the body read failed, or the Node stopped before it
+ * learned the end.
  */
 export type SecretUseOutcome =
-  "redirect_refused" | "responded" | "timeout" | "transport_failed";
+  "redirect_refused" | "responded" | "timeout" | "transport_failed" | "unknown";
 
 /** One request the Node sent with a secret, as its receipt records it. */
 export type SecretUseRecord = {
@@ -495,26 +496,107 @@ export const findSecretUse = (
 /** A use to record once the request went out, whatever its end. */
 export type SecretUseWrite = {
   readonly command: SecretUseCommand;
+  /** The command ID the receipt takes when another operation took the use's own. */
+  readonly fallbackCommandId: string;
   readonly now: string;
   readonly record: SecretUseRecord;
+};
+
+/** A request about to leave: everything its record names but the end. */
+export type SecretUseStart = Omit<SecretUseRecord, "outcome" | "status">;
+
+const commandIdTaken = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier was already used for different input.",
+  );
+
+/** Whether a receipt or another request's intent already holds the command ID. */
+const commandIdHeld = (database: DatabaseSync, commandId: string): boolean =>
+  database
+    .prepare(
+      `SELECT 1 FROM command_receipts WHERE command_id = ?
+       UNION ALL SELECT 1 FROM secret_use_intents WHERE command_id = ?`,
+    )
+    .get(commandId, commandId) !== undefined;
+
+/**
+ * Writes the intent of one request before it leaves (SECRET-USE-DURABLE), so
+ * a Node that stops before it records the end still knows the request went.
+ * A command ID that a receipt or another request holds sends nothing.
+ */
+export const startSecretUse = (
+  database: DatabaseSync,
+  {
+    command,
+    now,
+    start,
+  }: {
+    readonly command: SecretUseCommand;
+    readonly now: string;
+    readonly start: SecretUseStart;
+  },
+): void => {
+  if (commandIdHeld(database, command.commandId)) throw commandIdTaken();
+  database
+    .prepare(
+      `INSERT INTO secret_use_intents(command_id, actor_id, reference_digest,
+         session_id, name, origin, method, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      command.commandId,
+      command.actorId,
+      command.referenceDigest,
+      start.sessionId,
+      start.name,
+      start.origin,
+      start.method,
+      now,
+    );
+};
+
+/**
+ * The command ID a use's receipt goes under: its own, unless another
+ * operation took that ID while the request was out. Then the fallback, a
+ * fresh ID no Session can guess and take first, so the request still gets its
+ * receipt; the use's stream starts at revision 0, which refuses a second one.
+ */
+const receiptCommandId = (
+  database: DatabaseSync,
+  { command, fallbackCommandId }: SecretUseWrite,
+): string => {
+  const own = useCommand(command);
+  const held = database
+    .prepare(
+      "SELECT method, request_digest AS requestDigest FROM command_receipts WHERE command_id = ?",
+    )
+    .get(command.commandId);
+  return held === undefined ||
+    (held.method === own.method && held.requestDigest === own.requestDigest)
+    ? command.commandId
+    : fallbackCommandId;
 };
 
 /**
  * Records one request the Node sent with a secret: one receipt on the secret
  * and one `secret.used` event, each naming the Session, the secret, the
  * origin, the method, the outcome and any status, never a value, a path or a
- * body.
+ * body. The same commit clears the request's intent; a use already recorded
+ * keeps its first receipt.
  */
 export const commitSecretUse = (
   database: DatabaseSync,
-  { command, now, record }: SecretUseWrite,
-): PersistedCommandResult =>
-  commitCommand(
+  write: SecretUseWrite,
+): PersistedCommandResult => {
+  const { command, now, record } = write;
+  return commitCommandWithMutation({
     database,
-    {
+    input: {
       ...useCommand(command),
       aggregateId: command.referenceDigest,
       aggregateType: SECRET_USE_AGGREGATE_TYPE,
+      commandId: receiptCommandId(database, write),
       eventPayloadJson: JSON.stringify(record),
       eventType: "secret.used",
       expectedRevision: 0n,
@@ -522,5 +604,46 @@ export const commitSecretUse = (
       targetId: record.name,
       targetType: SECRET_AGGREGATE_TYPE,
     },
-    now,
-  );
+    mutate: () => {
+      database
+        .prepare("DELETE FROM secret_use_intents WHERE command_id = ?")
+        .run(command.commandId);
+    },
+    recordedAt: now,
+  });
+};
+
+const intentRows = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      actorId: Schema.String,
+      commandId: Schema.String,
+      method: Schema.String,
+      name: Schema.String,
+      origin: Schema.String,
+      referenceDigest: Schema.String,
+      sessionId: Schema.String,
+    }),
+  ),
+);
+
+/**
+ * Every request a stopped Node left without an end, as its use with the
+ * outcome `unknown`: the value may have left, so each needs its one receipt.
+ */
+export const readUnfinishedSecretUses = (
+  database: DatabaseSync,
+): readonly Omit<SecretUseWrite, "fallbackCommandId" | "now">[] =>
+  intentRows(
+    database
+      .prepare(
+        `SELECT command_id AS commandId, actor_id AS actorId,
+                reference_digest AS referenceDigest, session_id AS sessionId,
+                name, origin, method
+           FROM secret_use_intents ORDER BY started_at, command_id`,
+      )
+      .all(),
+  ).map(({ actorId, commandId, referenceDigest, ...start }) => ({
+    command: { actorId, commandId, referenceDigest },
+    record: secretUsedSchema.parse({ ...start, outcome: "unknown" }),
+  }));
