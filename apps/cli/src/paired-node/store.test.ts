@@ -15,7 +15,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { MaiaClientError } from "@maiaos/sdk";
 import * as ConfigProvider from "effect/ConfigProvider";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -35,7 +35,11 @@ const home = process.env.MAIA_HOME ?? "";
 const folderOf = (profile: string) => join(home, "clients", profile, "nodes");
 
 const run = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto | FileSystem.FileSystem>,
+  effect: Effect.Effect<
+    TValue,
+    TError,
+    FileSystem.FileSystem | SecureRandom.SecureRandom
+  >,
 ) =>
   Effect.runPromise(
     effect.pipe(
@@ -44,7 +48,11 @@ const run = <TValue, TError>(
     ),
   );
 const failure = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto | FileSystem.FileSystem>,
+  effect: Effect.Effect<
+    TValue,
+    TError,
+    FileSystem.FileSystem | SecureRandom.SecureRandom
+  >,
 ) => run(Effect.flip(effect));
 
 const RECORD = {
@@ -96,7 +104,11 @@ void test("an unpaired profile lists no Node and reaches none by name", async ()
 
 /** Runs `effect` with no environment: neither MAIA_HOME nor HOME. */
 const homeless = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto | FileSystem.FileSystem>,
+  effect: Effect.Effect<
+    TValue,
+    TError,
+    FileSystem.FileSystem | SecureRandom.SecureRandom
+  >,
 ) =>
   effect.pipe(
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
