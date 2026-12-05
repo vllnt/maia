@@ -231,11 +231,13 @@ export type ShellSource = {
    * Archives a Session the Node lists (`session.archive` at the revision the
    * Node holds now); absent where nothing can archive. It sends at once: the
    * caller holds it behind its Undo window. `onFailed` hears the Node's
-   * words when it refuses, so the caller can put the row back.
+   * words when it refuses, so the caller can put the row back; `onDone`
+   * hears that the Node archived it.
    */
   readonly archive?: (
     sessionId: string,
     onFailed: (text: string) => void,
+    onDone?: () => void,
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
@@ -282,9 +284,10 @@ export type ShellSource = {
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
   /**
-   * Renames (`session.rename`) and pins or unpins (`session.pin`) a Session
-   * at the revision the Node holds now; absent where nothing can. `onFailed`
-   * hears the Node's words, so the caller can put its row back.
+   * Renames (`session.rename`), pins or unpins (`session.pin`) and restores
+   * (`session.unarchive`) a Session at the revision the Node holds now;
+   * absent where nothing can. `onFailed` hears the Node's words, so the
+   * caller can put its row back.
    */
   readonly sessions?: {
     readonly pin: (
@@ -295,6 +298,10 @@ export type ShellSource = {
     readonly rename: (
       sessionId: string,
       title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly unarchive: (
+      sessionId: string,
       onFailed: (text: string) => void,
     ) => void;
   };
