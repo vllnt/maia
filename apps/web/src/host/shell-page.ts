@@ -79,6 +79,12 @@ export type HostPage = PageConnection & {
    * Node. `None` is a cancel.
    */
   readonly pickFolder?: Effect.Effect<Option.Option<string>, WriteFailure>;
+  /**
+   * A person may type a secret's value here (D-356): on the page of the
+   * Node on the host's own machine, in a shell that hides the value in its
+   * own confirmation. Every other page names the CLI command instead.
+   */
+  readonly secretEntry?: true;
   readonly shell?: ShellParts;
 };
 
@@ -155,6 +161,12 @@ const readOnOf =
       Effect.provideService(read, Connection, nodes.pageOf(entry).connection),
     );
 
+/** What the shell offers on its own machine's Node page alone. */
+const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
+  ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
+  ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
+});
+
 /**
  * One page per Node over the shell's bridge: the local Node's page holds
  * `local`, every other Node's page its own connection and runtime. Every
@@ -180,9 +192,7 @@ const shellPagesOf = (
       return {
         ...page,
         nodes: choice,
-        ...(own && shell.capabilities.folderPicker
-          ? { pickFolder: folderChooserOf(bridge) }
-          : {}),
+        ...(own ? ownPartsOf(bridge, shell) : {}),
         shell,
       };
     },

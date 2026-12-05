@@ -7,6 +7,7 @@ export { type ReadHeldTasks, showSessionHolding } from "./held.js";
 export {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
+  type NotifyMessageRecipient,
   type SessionMailboxRequest,
 } from "./mailbox.js";
 export {
