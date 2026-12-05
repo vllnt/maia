@@ -24,14 +24,49 @@ export type HistoryServices = {
   >;
 };
 
+/** The account folder a Codex read opens. */
+type ConfigRoot = Parameters<HistoryServices["codex"]["items"]>[1];
+
+/** The native session behind a Session, and the account it runs on. */
+type NativeIdentity = NonNullable<
+  Effect.Success<
+    ReturnType<HistoryServices["database"]["readSessionNativeIdentity"]>
+  >
+>;
+
 /** A Maia turn of the Session and the executor's own key for it, when it kept one. */
 type TurnKey = { readonly nativeTurnId?: string; readonly turnId: string };
 
 type Target = {
+  /** The account folder the read opens, and no other. */
+  readonly configRoot: ConfigRoot;
   readonly executor: NativeExecutor;
   readonly nativeId: string;
   /** The Maia turn of each native key; empty for a native session Maia does not hold. */
   readonly turns: ReadonlyMap<string, string>;
+};
+
+const unsupported = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
+
+/**
+ * The folder a Session's transcript lives in: its own account's. Claude
+ * Code's reader opens the user's own folder alone, and a gateway account
+ * keeps each Session's transcript apart, so both refuse.
+ */
+const accountRoot = (
+  identity: NativeIdentity,
+): Effect.Effect<ConfigRoot, NodeRuntimeError> => {
+  const { account, executor } = identity;
+  if (account.kind === "gateway")
+    return unsupported(
+      "History reads do not support a Session on a gateway account.",
+    );
+  if (account.kind === "maia-managed" && executor === EXECUTOR_IDS.claudeCode)
+    return unsupported(
+      "History reads do not support a Claude Code Session on a Maia-managed account yet.",
+    );
+  return Effect.succeed(account);
 };
 
 type Page = { readonly limit: number; readonly offset: number };
@@ -61,15 +96,10 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
         "The Session has no native Claude Code or Codex session yet.",
       ),
     );
-  if (!identity.systemDefault)
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "History reads support Sessions on a system-default account.",
-      ),
-    );
+  const configRoot = yield* accountRoot(identity);
   const keys = yield* services.database.readSessionTurnKeys(sessionId);
   return {
+    configRoot,
     executor: identity.executor,
     nativeId: identity.nativeId,
     turns: turnsByKey(keys),
@@ -82,6 +112,7 @@ const historyTarget = (
 ): Effect.Effect<Target, NodeRuntimeError> =>
   target.kind === "native"
     ? Effect.succeed({
+        configRoot: { kind: "system-default" },
         executor: target.executor,
         nativeId: target.nativeId,
         turns: new Map(),
@@ -125,7 +156,7 @@ const claudePage = (services: HistoryServices, target: Target, page: Page) =>
 
 /** Codex returns the thread's items; Maia keeps the requested slice. */
 const codexPage = (services: HistoryServices, target: Target, page: Page) =>
-  services.codex.items(target.nativeId).pipe(
+  services.codex.items(target.nativeId, target.configRoot).pipe(
     Effect.map((items) => ({
       messages: mapped(items.slice(page.offset, page.offset + page.limit), {
         key: ({ turnId }) => turnId,
