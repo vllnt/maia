@@ -14,15 +14,15 @@ Tools below load by group.
 
 - `session_tools_show`: names the groups; `load: [group]` adds one.
 - `context_show`: your ids and actions.
-- `session_list`: the Sessions in your Project.
+- `session_list`: your Project's Sessions.
 - `node_status`: Node readiness.
-- `port_lease_acquire`: lease a port before binding one: a unique
-  `commandId`, a `purpose`, `count: 1`. Bind only leased ports.
-- `port_lease_list`: your leases and their revisions.
+- `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
+  leased ports.
+- `port_lease_list`: your leases.
 - `port_lease_renew`: `commandId`, `leaseId`, `expectedRevision`.
 - `port_lease_release`: when finished.
-- `session_message_send`: message a Session in your Workspace: a unique
-  `commandId`, `recipientSessionId`, `subject` and `body`.
+- `session_message_send`: `commandId`, `recipientSessionId`, `subject`,
+  `body`.
 - `session_inbox_check`: your unread messages.
 - `session_inbox_ack`: after handling one.
 - `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
@@ -43,12 +43,14 @@ Tools below load by group.
 - `routine_list`: your Project's routines.
 - `routine_show`: one, with its fires.
 - `routine_runs`: one routine's runs.
-- `secret_request`: ask your user for a secret by `name` alone, with a unique
+- `secret_request`: ask your user for a secret by `name` alone, with
   `commandId`; your user sets it. Never put a value in any message, answer or
   tool call.
 - `pr_link`: link your pull request by `url`.
 - `pr_status`: your pull requests' state.
 - `pr_unlink`: `linkId` and `expectedRevision` from `pr_status`.
+- `session_fork_preview`: propose a fork; your user confirms.
+- `session_switch_preview`: propose a new executor or model.
 
 Board work:
 

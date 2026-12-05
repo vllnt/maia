@@ -762,11 +762,28 @@ const runConfirmedProposal = (
         }).pipe(Effect.provideService(RepositoryInspector, inspector));
   return (request: LocalNodeRequestPayload) =>
     Effect.flatMap(run(request), (result) => {
-      const confirmation = confirmationOfSentCommand(result);
+      const confirmation =
+        confirmationOfSentCommand(result) ?? confirmationOfSuccessor(result);
       return confirmation === undefined
         ? Effect.succeed(result)
         : run(confirmation);
     });
+};
+
+/**
+ * The confirmation of a fork or switch preview a person approved: a Session
+ * proposed it, and the person's preview is what they confirm.
+ */
+const confirmationOfSuccessor = (
+  result: LocalNodeSuccessResult,
+): LocalNodeRequestPayload | undefined => {
+  if (result.method === "session.fork.preview") {
+    const { method, path, proposal, ...parameters } = result;
+    return { method: "session.fork.confirm", parameters };
+  }
+  if (result.method !== "session.switch.preview") return undefined;
+  const { method, path, proposal, ...parameters } = result;
+  return { method: "session.switch.confirm", parameters };
 };
 
 /**

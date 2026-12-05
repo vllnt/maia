@@ -1,4 +1,5 @@
 import {
+  type BotConfirmationRequired,
   EXECUTOR_IDS,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
   type InvocationContextShowResult,
@@ -34,6 +35,7 @@ import {
   isGoalRequest,
   steerChangedGoal,
 } from "../goal/index.js";
+import type { InboxService } from "../inbox/index.js";
 import {
   isPortLeaseRequest,
   type PortLeaseRequest,
@@ -133,6 +135,12 @@ export type SessionPrincipalServices = {
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
   readonly portLeases?: PortLeaseService;
+  /** A fork or switch preview, run as the person to check it before a proposal stores it. */
+  readonly previewSuccessor: (
+    request: SuccessorProposal,
+  ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
+  /** Stores a Session's proposal for its person to confirm from the inbox. */
+  readonly propose: InboxService["propose"];
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
@@ -171,6 +179,17 @@ export type SessionPrincipalServices = {
   /** Hands a child's running turn the goal its parent changed. */
   readonly steerGoal: GoalSteer;
 };
+
+type SuccessorProposal = Extract<
+  SessionControlRequest,
+  { readonly method: "session.fork.preview" | "session.switch.preview" }
+>;
+
+const isSuccessorProposal = (
+  request: SessionControlRequest,
+): request is SuccessorProposal =>
+  request.method === "session.fork.preview" ||
+  request.method === "session.switch.preview";
 
 type RoutineReadRequest = Extract<
   RoutineRequest,
@@ -759,6 +778,49 @@ const readOwnProject = (
     : undefined;
 };
 
+/** What the person confirms a stored proposal with: its item, digest and expiry. */
+const proposalOf = ({ confirmation, preview }: BotConfirmationRequired) => ({
+  by: confirmation.by,
+  expiresAt: preview.expiresAt,
+  itemId: confirmation.itemId,
+  requestDigest: preview.requestDigest,
+});
+
+/**
+ * A fork or switch a Session proposes, of itself or its own child: the Node
+ * previews it as the person, pins the fork's turn, and stores it for that
+ * person to confirm from the inbox. Nothing runs; the answer is the preview
+ * with the proposal that names the item.
+ */
+const proposeSuccessor = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SuccessorProposal,
+) =>
+  (request.parameters.sessionId === principal.sessionId
+    ? Effect.void
+    : requireOwnChild(services, principal, request.parameters.sessionId)
+  ).pipe(
+    Effect.andThen(services.previewSuccessor(request)),
+    Effect.flatMap((preview) =>
+      services
+        .propose({
+          bot: { principalId: sessionActorId(principal), role: "session" },
+          operation: request.method,
+          parameters:
+            preview.method === "session.fork.preview"
+              ? { ...request.parameters, turnId: preview.turnId }
+              : request.parameters,
+        })
+        .pipe(
+          Effect.map((stored) => ({
+            ...preview,
+            proposal: proposalOf(stored),
+          })),
+        ),
+    ),
+  );
+
 /** A board call as the Session, under its own actor. */
 const executeOwnBoard = (
   services: SessionPrincipalServices,
@@ -800,6 +862,8 @@ export const executeSessionPrincipalRequest = (
   if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")
     return createChild(services, principal, request);
+  if (isSuccessorProposal(request))
+    return proposeSuccessor(services, principal, request);
   if (isChildDriveRequest(request))
     return driveChild(services, principal, request);
   return readOrSuperviseChild(services, principal, request);
