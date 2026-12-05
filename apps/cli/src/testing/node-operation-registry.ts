@@ -413,6 +413,7 @@ const inventoryRows = [
   [1, "session.placement.show", "call"],
   [1, "session.defaults.show", "call"],
   [1, "session.rename", "call"],
+  [1, "session.search", "call"],
   [1, "session.git.status", "call"],
   [1, "workspace.branches.list", "call"],
   [1, "workspace.code-host.show", "call"],

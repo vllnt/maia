@@ -18,6 +18,7 @@ const attach = () =>
     ),
   }));
 const command = () => import("../command/index.js");
+const search = () => import("../search/index.js");
 const goal = () => import("../../goal/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
@@ -63,6 +64,17 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session list --all-nodes --attention",
         route: "--project",
         run: [session, "runSessionList"],
+      },
+    ],
+    [
+      "session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]",
+      1,
+      "session.search",
+      "Search Sessions by title and message text.",
+      {
+        example: "maia --json session search deploy node",
+        route: "--project",
+        run: [search, "runSessionSearch"],
       },
     ],
     [

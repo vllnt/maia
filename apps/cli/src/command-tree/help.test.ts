@@ -40,9 +40,11 @@ import { findNode, treeNodes } from "./tree.js";
  * 4,665 bytes, the queued #659 (+200) and COE-1b (+161) take it to 5,026;
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
  * (4.9375 KiB), and those pull requests carry no budget change.
+ * `session search` (THREAD-SEARCH) takes the page to 5,144 bytes; this review
+ * sets 5,184 (5.0625 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5056;
+const NODE_HELP_BUDGET_BYTES = 5184;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -169,8 +171,10 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * (tree help 126,147 B).
  * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
  * issue leaves (PROJECT-GH; tree help 127,847 B).
+ * 5 Dec: +1 KiB for the `session search` leaf (THREAD-SEARCH; tree help
+ * 128,168 B).
  */
-const TREE_HELP_BUDGET_BYTES = 125 * 1024;
+const TREE_HELP_BUDGET_BYTES = 126 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
