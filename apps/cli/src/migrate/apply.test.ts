@@ -858,3 +858,25 @@ void test("refuses a list of more than 64 items with code 64, naming the limit a
     "The file is not a maia.migration/v1 document: projects has 65 items; a list holds at most 64; split the file into several files with the same origin.",
   );
 });
+
+void test("skips an agent whose home Session the plan skips, and writes nothing for it", async () => {
+  const transcriptFile = {
+    project: "project-orchard",
+    sourceId: "session-file",
+    transcript: { location: "exports/session-file.jsonl" },
+  };
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf({
+    ...MIGRATION,
+    agents: [{ ...MANAGER, session: { sourceId: "session-file" } }],
+    sessions: [transcriptFile],
+  });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  assert.ok(outcomes(run).includes("agents agent-reviewer skipped"));
+  assert.deepEqual(
+    writesOf(run).filter((method) => method.startsWith("agents.")),
+    [],
+  );
+  assert.deepEqual(sent(run, "goal.set"), []);
+});
