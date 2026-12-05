@@ -9,6 +9,11 @@ export {
   questionOptionsOf,
 } from "./approvals.js";
 export {
+  attachmentText,
+  type AttachmentTextReference,
+  attachmentTextReference,
+} from "./attachment-text.js";
+export {
   type ExecutorEffort,
   type ExecutorKind,
   type ExecutorRegistration,

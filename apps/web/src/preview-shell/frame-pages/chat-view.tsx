@@ -257,6 +257,13 @@ const useNodeActions = (route: Route): NodeActions => {
       ? {}
       : {
           attachments: {
+            ...(attachments.file === undefined
+              ? {}
+              : {
+                  file: (sha256, onFile) => {
+                    attachments.file?.(route, sha256, onFile);
+                  },
+                }),
             policy: (onPolicy) => {
               attachments.policy(route, onPolicy);
             },

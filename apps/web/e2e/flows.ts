@@ -256,6 +256,7 @@ export const FLOWS: readonly Flow[] = [
     id: "session-send",
     operations: [
       "turn.attachment.policy",
+      "turn.attachment.read",
       "turn.cancel",
       "turn.queue.list",
       "turn.send",

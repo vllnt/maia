@@ -20,7 +20,9 @@
 		if (data.type === names.hello) say({ type: names.ready });
 		if (data.type !== names.render || inner.isConnected) return;
 		if (!("html" in data) || typeof data.html !== "string") return;
-		inner.srcdoc = `${pageStart}${data.html}`;
+		const scripts = !("scripts" in data) || data.scripts !== false;
+		if (!scripts) inner.setAttribute("sandbox", "");
+		inner.srcdoc = `${scripts ? pageStart : "<!doctype html>"}${data.html}`;
 		globalThis.document.body.append(inner);
 	};
 	globalThis.addEventListener("message", hear);

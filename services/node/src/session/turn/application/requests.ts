@@ -3,6 +3,7 @@ import type {
   Session,
   Turn,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnInterruptResult,
   TurnQueueEditResult,
   TurnQueuePromoteResult,
@@ -68,6 +69,7 @@ type TurnRequest = Extract<
   {
     readonly method:
       | "turn.attachment.policy"
+      | "turn.attachment.read"
       | "turn.cancel"
       | "turn.interrupt"
       | "turn.queue.edit"
@@ -101,6 +103,7 @@ type TurnRequestDatabase = Pick<
       NodeDatabaseResource,
       | "checkTurnSend"
       | "launches"
+      | "readSessionAttachment"
       | "readSessionIdentity"
       | "spendGoalBudget"
       | "stopSessionByNode"
@@ -1302,6 +1305,30 @@ const attachmentPolicyRequest = Effect.fn("Turn.attachmentPolicy")(function* (
   };
 });
 
+/** One file a turn of the Session carried, by the digest of its bytes, so a client can show it. */
+const attachmentReadRequest = Effect.fn("Turn.attachmentRead")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.attachment.read" }>,
+): Effect.fn.Return<TurnAttachmentReadResult, NodeRuntimeError> {
+  const { sessionId, sha256 } = request.parameters;
+  yield* services.database.showSession(sessionId);
+  const read = services.database.readSessionAttachment;
+  if (read === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        "This Node reads no turn attachments.",
+      ),
+    );
+  const { content, record } = yield* read(sessionId, sha256);
+  return {
+    attachment: record,
+    data: Buffer.from(content).toString("base64"),
+    method: "turn.attachment.read",
+    sessionId,
+  };
+});
+
 /** The requests that read or change what waits in a Session's queue. */
 const executeQueueRequest = Effect.fn("Turn.executeQueueRequest")(function* (
   services: TurnRequestServices,
@@ -1340,6 +1367,8 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   switch (request.method) {
     case "turn.attachment.policy":
       return yield* attachmentPolicyRequest(services, request);
+    case "turn.attachment.read":
+      return yield* attachmentReadRequest(services, request);
     case "turn.cancel":
     case "turn.queue.edit":
     case "turn.queue.list":

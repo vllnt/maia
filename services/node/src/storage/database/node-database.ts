@@ -315,10 +315,12 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
+  type PreparedTurnAttachment,
   prepareTurnInterrupt,
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
+  readSessionAttachment,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -808,6 +810,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    readonly readSessionAttachment: (
+      sessionId: string,
+      sha256: string,
+    ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -1788,6 +1794,7 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1815,6 +1822,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
+  readSessionAttachment: (sessionId: string, sha256: string) =>
+    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
   readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
     wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>

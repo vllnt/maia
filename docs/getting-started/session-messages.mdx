@@ -26,14 +26,14 @@ The Node decides this in one step and writes one receipt. It asks for no confirm
 
 A script that retries passes `--command-id` and `--expected-revision`. The same command ID returns the first receipt and sends nothing twice. With `--now` a command ID holds at most 118 characters.
 
-## Attach images
+## Attach images, pages and drawings
 
-A message can carry up to 4 images (PNG, JPEG, GIF or WebP) of at most 512 KB together by default; the [Node settings](./node-settings.mdx) `turn_attachment_max_bytes` and `turn_attachment_types` narrow this. The Codex and Claude Code executors take them as native image input; a Session on another executor takes no files.
+A message can carry up to 4 files of at most 512 KB together by default: images (PNG, JPEG, GIF or WebP), SVG drawings and HTML pages. The [Node settings](./node-settings.mdx) `turn_attachment_max_bytes` and `turn_attachment_types` narrow this. The Node checks each file's own bytes against the type it claims: a page must be UTF-8 text that opens as HTML, a drawing UTF-8 text that opens with an `<svg>` element. The Codex and Claude Code executors take images as native image input, and a page or drawing as text under one line that names the file, its type and the SHA-256 digest of its bytes; a Session on another executor takes no files.
 
-- In the app, press **+** in the composer, paste an image, or drop files on the composer. Each file shows as a chip with **Remove**. The app reads what the Session takes first (`turn.attachment.policy`) and says in plain words why a file stays out (a type the Session does not take, a fifth file, or more than the size cap) before anything is sent.
+- In the app, press **+** in the composer, paste a file, or drop files on the composer. Each file shows as a chip with **Remove**. The app reads what the Session takes first (`turn.attachment.policy`) and says in plain words why a file stays out (a type the Session does not take, a fifth file, or more than the size cap) before anything is sent.
 - From the command line, name each file with `--attach <path>`; the option repeats.
 
-A message with files never steers the running turn: chosen as a steer, it goes as a `now` send, which interrupts the running turn and runs next. The transcript shows how many images each of your messages carried.
+A message with files never steers the running turn: chosen as a steer, it goes as a `now` send, which interrupts the running turn and runs next. The transcript shows how many images each of your messages carried, and shows each page and drawing under the message: it reads the file by its digest (`turn.attachment.read`), draws an SVG as an image, which runs no script, and puts a page in the app's sandboxed preview frame with scripts off, never in the app's own page. `maia session turn read <session-id> --attachment <sha256> --json` returns the same file, its bytes in base64.
 
 ## List what waits
 

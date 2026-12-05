@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 
 import { WindowedList } from "../../../windowed-list";
-import type { ConversationMessage, TurnState } from "../..";
+import type { ConversationMessage, ReadAttachedFile, TurnState } from "../..";
 import { RequestPeekCard } from "../../requests";
 import { type Answer, AnswerCard } from "../answer";
 import {
@@ -47,6 +47,8 @@ export type TranscriptProps = Pick<
     readonly onOpenSession?: (sessionId: string) => void;
     /** Sends a message the Node refused again, by its id; absent shows no Retry. */
     readonly onRetry?: (messageId: string) => void;
+    /** Reads a page or drawing a person's message carried; absent shows its name alone. */
+    readonly readFile?: ReadAttachedFile;
     /** Ids of the child Sessions that run now; their rows show the spinner. */
     readonly running?: readonly string[];
     readonly turn: TurnState;
@@ -118,6 +120,7 @@ type EntryProps = Pick<
   readonly messages: readonly ConversationMessage[];
   readonly onFork?: () => void;
   readonly onRetry?: (messageId: string) => void;
+  readonly readFile?: ReadAttachedFile;
   readonly running: readonly string[];
 };
 
@@ -130,6 +133,7 @@ const Entry = ({
   messages,
   onFork,
   onRetry,
+  readFile,
   running,
   ...row
 }: EntryProps) => {
@@ -160,6 +164,7 @@ const Entry = ({
         {...links}
         mentions={mentions}
         message={message}
+        {...(readFile === undefined ? {} : { readFile })}
         {...(onRetry === undefined || message.delivery?.status !== "failed"
           ? {}
           : {

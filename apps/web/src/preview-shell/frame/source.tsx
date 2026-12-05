@@ -84,7 +84,28 @@ export type ReadFiles = {
 };
 
 /** How a page reads what a Session takes and reads the files a person picks. */
+/** A page or drawing a turn carried, as the Node returned it, or why the page cannot show it. */
+export type AttachedFile =
+  | {
+      readonly mediaType: "image/svg+xml" | "text/html";
+      readonly status: "ready";
+      readonly text: string;
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** Reads one file a turn of a conversation's Session carried, by the digest of its bytes. */
+export type ReadAttachedFile = (
+  sha256: string,
+  onFile: (file: AttachedFile) => void,
+) => void;
+
 export type AttachmentPort = {
+  /** Reads a file a turn of the route's Session carried, by the digest of its bytes; absent shows its name alone. */
+  readonly file?: (
+    route: Route,
+    sha256: string,
+    onFile: (file: AttachedFile) => void,
+  ) => void;
   readonly policy: (
     route: Route,
     onPolicy: (policy: AttachmentPolicy) => void,

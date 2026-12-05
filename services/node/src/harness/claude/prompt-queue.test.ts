@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import type { ConversationAttachment } from "../conversation/index.js";
@@ -47,6 +49,24 @@ describe("Claude streaming prompt", () => {
             type: "base64",
           },
           type: "image",
+        },
+      ],
+      role: "user",
+    });
+  });
+
+  it("sends a page or a drawing as a text block that names the file and its digest", async () => {
+    const queue = new PromptQueue();
+    const page = new TextEncoder().encode("<p>chart</p>");
+    queue.push("see", [
+      { content: page, mediaType: "text/html", name: "chart.html" },
+    ]);
+    expect(await messageOf(queue)).toEqual({
+      content: [
+        { text: "see", type: "text" },
+        {
+          text: `Attached file "chart.html" (text/html, sha256 ${createHash("sha256").update(page).digest("hex")}):\n<p>chart</p>`,
+          type: "text",
         },
       ],
       role: "user",

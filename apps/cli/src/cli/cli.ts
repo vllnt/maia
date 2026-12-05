@@ -935,6 +935,7 @@ const makeDefaultCliDependencies = (
       "interruptTurn",
       "listTurnQueue",
       "promoteQueuedTurn",
+      "readTurnAttachment",
       "sendTurn",
       "showTurn",
       "showTurnAttachmentPolicy",

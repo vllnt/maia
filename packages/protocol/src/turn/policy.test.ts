@@ -4,6 +4,7 @@ import {
   base64ByteLength,
   base64Length,
   detectTurnAttachmentMediaType,
+  isTextTurnAttachment,
   MAX_TURN_ATTACHMENT_BYTES,
   TURN_ATTACHMENT_MEDIA_TYPES,
   TURN_ATTACHMENT_SETTINGS,
@@ -63,6 +64,8 @@ describe("turn attachment limits", () => {
   });
 });
 
+const text = (value: string) => new TextEncoder().encode(value);
+
 const bytesOf = (hex: string): Uint8Array =>
   Uint8Array.from(hex.match(/../gu) ?? [], (pair) => Number.parseInt(pair, 16));
 
@@ -80,7 +83,7 @@ describe("turn attachment content", () => {
   });
 
   it("reads no type from an executable, a RIFF that is not WebP, or nothing", () => {
-    expect(TURN_ATTACHMENT_MEDIA_TYPES).toHaveLength(4);
+    expect(TURN_ATTACHMENT_MEDIA_TYPES).toHaveLength(6);
     expect(detectTurnAttachmentMediaType(bytesOf("4d5a9000"))).toBe(undefined);
     expect(
       detectTurnAttachmentMediaType(
@@ -88,6 +91,37 @@ describe("turn attachment content", () => {
       ),
     ).toBe(undefined);
     expect(detectTurnAttachmentMediaType(new Uint8Array())).toBe(undefined);
+  });
+
+  it.each([
+    ["text/html", "<!doctype html><title>Chart</title>"],
+    ["text/html", "\uFEFF\n  <HTML lang=en><body></body></HTML>"],
+    ["text/html", "<div>a fragment</div>"],
+    ["text/html", "<!-- a page --><p>text"],
+    ["image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    [
+      "image/svg+xml",
+      '<?xml version="1.0"?>\n<!-- chart -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x">\n<svg viewBox="0 0 1 1"></svg>',
+    ],
+  ])("reads %s from UTF-8 text that opens as one", (mediaType, value) => {
+    expect(detectTurnAttachmentMediaType(text(value))).toBe(mediaType);
+    expect(isTextTurnAttachment(mediaType)).toBe(true);
+  });
+
+  it("reads no text type from plain text, other markup or bytes that are not UTF-8", () => {
+    expect(detectTurnAttachmentMediaType(text("hello <b>"))).toBe(undefined);
+    expect(detectTurnAttachmentMediaType(text("<svgx></svgx>"))).toBe(
+      undefined,
+    );
+    expect(detectTurnAttachmentMediaType(text("<?xml?><feed/>"))).toBe(
+      undefined,
+    );
+    expect(
+      detectTurnAttachmentMediaType(
+        Uint8Array.from([...text("<html>"), 255, 254]),
+      ),
+    ).toBe(undefined);
+    expect(isTextTurnAttachment("image/png")).toBe(false);
   });
 
   it("sizes base64 text both ways", () => {

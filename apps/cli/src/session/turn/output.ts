@@ -2,6 +2,7 @@ import type {
   FailureDetail,
   LocalNodeCallResult,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnCancelResult,
   TurnInterruptResult,
   TurnQueueEditResult,
@@ -127,6 +128,11 @@ export type CliTurnAttachments = {
   readonly result: TurnAttachmentPolicyResult;
 };
 
+export type CliTurnAttachmentRead = {
+  readonly command: "turn.attachment.read";
+  readonly result: TurnAttachmentReadResult;
+};
+
 export type CliTurnQueue = {
   readonly command: "turn.queue.list";
   readonly result: TurnQueueListResult;
@@ -138,6 +144,18 @@ export const formatTurnAttachments = ({ result }: CliTurnAttachments): string =>
     ["accepted", String(result.accepted)],
     ["max-bytes", String(result.maxBytes)],
     ["types", result.mediaTypes.join(",")],
+  ]);
+
+/** The file's record; `--json` carries its bytes as base64 in `data`. */
+export const formatTurnAttachmentRead = ({
+  result,
+}: CliTurnAttachmentRead): string =>
+  fields([
+    ["session", result.sessionId],
+    ["name", result.attachment.name],
+    ["type", result.attachment.mediaType],
+    ["bytes", String(result.attachment.byteLength)],
+    ["sha256", result.attachment.sha256],
   ]);
 
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>

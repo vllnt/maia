@@ -110,6 +110,13 @@ export type ChildSessionRef = {
   readonly title: string;
 };
 
+/** A page or drawing a person's message carried, as the transcript names it. */
+export type AttachedFileRef = {
+  readonly mediaType: "image/svg+xml" | "text/html";
+  readonly name: string;
+  readonly sha256: string;
+};
+
 export type ConversationMessage =
   | {
       /** The Agent that wrote it, by principal id; its square avatar sits beside the reply. Absent shows no face. */
@@ -134,6 +141,8 @@ export type ConversationMessage =
             readonly unanswered?: true;
           }
         | { readonly status: "sending" };
+      /** The pages and drawings the message carried, each by the digest of its bytes; absent when none. */
+      readonly files?: readonly AttachedFileRef[];
       readonly id: string;
       /** The images the message carried, such as files sent with it; absent when none. */
       readonly images?: number;

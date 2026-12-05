@@ -72,6 +72,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * A turn whose input carries images keeps them on its user message, as
  * Codex does, and its reply names their media types after the words
  * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
+ * Each text input stays a text part of its own on the user message, as
+ * Codex keeps it; the words are the first, and a later one that opens with
+ * Maia's attachment header names its file in the reply
+ * ("Heard: <words> [files: chart.html]").
  *
  * It lists two models and a hidden one (`model/list`, {@link
  * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
@@ -93,7 +97,9 @@ const nextId = (prefix) => {
   writeFileSync(counterFile, String(next));
   return prefix + "_" + String(next).padStart(4, "0");
 };
-const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
+const textsOf = (params) => (params.input ?? []).filter((part) => part.type === "text" && typeof part.text === "string");
+const wordsOf = (params) => (textsOf(params)[0]?.text ?? "").trim();
+const filesOf = (params) => textsOf(params).slice(1).map(({ text }) => /^Attached file "([^"]*)"/u.exec(text)?.[1]).filter((name) => name !== undefined);
 const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 /** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
@@ -214,12 +220,13 @@ const fill = (threadId, turnId, words) => {
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
 const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
-const heardOf = (words, images) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + modelNote;
+const heardOf = (words, images, files = []) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNote;
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
   const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
+  const texts = textsOf(params).map(({ text }, index) => ({ text: index === 0 ? words : text, type: "text" }));
+  save(threadId, { ...state, items: [...state.items, { content: [...(texts.length === 0 ? [{ text: words, type: "text" }] : texts), ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
   if (launchModel?.startsWith("unserved-")) {
     const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };
@@ -264,7 +271,7 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, heardOf(words, images));
+    reply(threadId, turnId, heardOf(words, images, filesOf(params)));
   };
   if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
