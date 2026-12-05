@@ -35,6 +35,10 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
+## Who a message reaches
+
+`session_message_send` names its recipient by exact Session ID, and reaches any Session of the sender's Project: one in the same Workspace, or one in another Workspace of the Project, such as a Session with its own worktree. A recipient in another Project refuses the message as `session_message_cross_project` (the CLI exits 77). A delivered message names its sender as `senderSessionId`; its `workspaceId` is the recipient's Workspace, which keeps it.
+
 ## A message wakes its recipient
 
 `session_message_send` delivers the message, then queues one short notice turn on the recipient, so a Session that waits between turns reads the message without a person prompting it. The notice asks the recipient to read its inbox with `session_inbox_check`, do what the message asks and acknowledge it with `session_inbox_ack`. A recipient that is running gets the notice after its current turn, never in the middle of it. A recipient holds one waiting notice at most: further messages before it runs share it. A replay of the same send adds no notice, and a host-authority Session never takes one, because only a person prompts it. Its messages still wait in its inbox.

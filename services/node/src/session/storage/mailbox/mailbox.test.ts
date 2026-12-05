@@ -30,18 +30,20 @@ const actorId = "actor_local_user";
 
 const seedSession = (input: {
   readonly database: DatabaseSync;
+  readonly projectId?: string;
   readonly sessionId: string;
   readonly state?: string;
   readonly workspaceId?: string;
 }): void => {
   const workspaceId = input.workspaceId ?? "workspace_mailbox";
+  const projectId = input.projectId ?? "project_mailbox";
   const state = input.state ?? "running";
-  seedSessionTestProject(input.database, "project_mailbox", { recordedAt });
+  seedSessionTestProject(input.database, projectId, { recordedAt });
   input.database.exec(`
     INSERT OR IGNORE INTO workspaces(
       workspace_id, project_id, name, kind, state, revision, created_at, updated_at
     ) VALUES (
-      '${workspaceId}', 'project_mailbox', '${workspaceId}', 'local-main', 'ready', 1,
+      '${workspaceId}', '${projectId}', '${workspaceId}', 'local-main', 'ready', 1,
       '${recordedAt}', '${recordedAt}'
     );
     INSERT INTO sessions(
@@ -370,12 +372,18 @@ describe("Session mailbox storage", () => {
     }
   });
 
-  it("denies self, cross-Workspace, stopped-recipient, and digest spoofing", () => {
+  it("denies self, another Project, stopped-recipient, and digest spoofing, and reaches another Workspace of the Project (B4)", () => {
     const database = makeDatabase();
     seedSession({
       database,
       sessionId: "session_other",
       workspaceId: "workspace_other",
+    });
+    seedSession({
+      database,
+      projectId: "project_stranger",
+      sessionId: "session_stranger",
+      workspaceId: "workspace_stranger",
     });
     const self = {
       ...sendParameters("command_self"),
@@ -398,18 +406,18 @@ describe("Session mailbox storage", () => {
         recordedAt,
       ),
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
-    const cross = {
-      ...sendParameters("command_cross"),
-      recipientSessionId: "session_other",
-    };
-    expect(() =>
-      sendSessionMessage(
+    const sendTo = (recipientSessionId: string) => {
+      const parameters = {
+        ...sendParameters(`command_${recipientSessionId}`),
+        recipientSessionId,
+      };
+      return sendSessionMessage(
         database,
         {
           actorId,
-          parameters: cross,
+          parameters,
           requestDigest: sessionMessageRequestDigest({
-            parameters: cross,
+            parameters,
             senderSessionId: "session_sender",
             workspaceId: "workspace_mailbox",
           }),
@@ -417,8 +425,32 @@ describe("Session mailbox storage", () => {
           workspaceId: "workspace_mailbox",
         },
         recordedAt,
-      ),
-    ).toThrow(expect.objectContaining({ code: "resource_not_found" }));
+      );
+    };
+    const reached = sendTo("session_other");
+    expect(reached.delivery).toBe("new");
+    expect(reached.message).toMatchObject({
+      recipientSessionId: "session_other",
+      senderSessionId: "session_sender",
+      workspaceId: "workspace_other",
+    });
+    expect(
+      checkSessionInbox(
+        database,
+        {
+          parameters: {},
+          sessionId: "session_other",
+          workspaceId: "workspace_other",
+        },
+        recordedAt,
+      ).deliveries.map(({ message }) => message.senderSessionId),
+    ).toEqual(["session_sender"]);
+    expect(() => sendTo("session_stranger")).toThrow(
+      expect.objectContaining({ code: "session_message_cross_project" }),
+    );
+    expect(() => sendTo("session_missing")).toThrow(
+      expect.objectContaining({ code: "resource_not_found" }),
+    );
     database
       .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
       .run("session_recipient");

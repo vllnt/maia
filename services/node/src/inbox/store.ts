@@ -155,7 +155,7 @@ const INSERT_ITEM = `INSERT OR IGNORE INTO inbox_items(
 
 /**
  * A must-read item's statement: it alone names the title and text
- * columns (v137), so the other kinds' inserts keep to the columns they need.
+ * columns (v138), so the other kinds' inserts keep to the columns they need.
  */
 const INSERT_MUST_READ = `INSERT OR IGNORE INTO inbox_items(
     item_id, principal_id, kind, state, session_id, title, markdown,

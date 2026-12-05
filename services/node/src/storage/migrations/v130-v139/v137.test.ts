@@ -7,76 +7,66 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 137;
 const now = "2026-12-05T10:00:00.000Z";
+const digest = "a".repeat(64);
 
-const migrated = (version: number): DatabaseSync => {
+/** A store at `version`, foreign keys off so a message needs no Session rows. */
+const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
+  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const itemId = (digit: string) => `inbox_${digit.repeat(32)}`;
+const seedMessage = (database: DatabaseSync): void => {
+  database.exec(`
+    INSERT INTO session_messages(message_id, workspace_id, sender_session_id,
+      recipient_session_id, recipient_mailbox_id, subject, body, content_bytes,
+      content_digest, created_at)
+    VALUES ('message_1', 'workspace_a', 'session_a', 'session_b', 'mailbox_b',
+      'hi', 'hello', 7, '${digest}', '${now}');
+    INSERT INTO session_deliveries(delivery_id, mailbox_id, message_id,
+      mailbox_sequence, state, created_at)
+    VALUES ('delivery_1', 'mailbox_b', 'message_1', 1, 'pending', '${now}');
+  `);
+};
 
-/** An item's ID digit, kind, Session, title and text; an empty text stores NULL. */
-type Row = readonly [string, string, string, string, string];
-
-const insert = (
-  database: DatabaseSync,
-  [digit, kind, sessionId, title, markdown]: Row,
-) =>
-  database
-    .prepare(
-      `INSERT INTO inbox_items(item_id, principal_id, kind, state, session_id,
-         secret_name, title, markdown, created_at, updated_at)
-       VALUES (?, 'actor_local_user', ?, 'open', NULLIF(?, ''),
-         CASE WHEN ? = 'secret_request' THEN 'deploy_key' END,
-         NULLIF(?, ''), NULLIF(?, ''), ?, ?)`,
-    )
-    .run(itemId(digit), kind, sessionId, kind, title, markdown, now, now);
-
-const SELECT_ITEMS =
-  "SELECT item_id, kind, state, session_id, secret_name, created_at FROM inbox_items ORDER BY item_id";
-
-describe(`migration ${String(VERSION)} must-read inbox items`, () => {
-  it("keeps every item a v136 Node stores, with no title or text", () => {
-    const database = migrated(VERSION - 1);
-    database
-      .prepare(
-        `INSERT INTO inbox_items(item_id, principal_id, kind, state, session_id,
-           secret_name, created_at, updated_at)
-         VALUES (?, 'actor_local_user', 'secret_request', 'open', 'session_a',
-           'deploy_key', ?, ?), (?, 'actor_local_user', 'goal_drift',
-           'settled', 'session_b', NULL, ?, ?)`,
-      )
-      .run(itemId("1"), now, now, itemId("2"), now, now);
-    const before = database.prepare(SELECT_ITEMS).all();
+describe(`migration ${String(VERSION)} Session messages across Workspaces`, () => {
+  it("keeps every message and delivery, each message in one Workspace for both ends", () => {
+    const database = openAt(VERSION - 1);
+    seedMessage(database);
     applyMigrations(database, VERSION, now);
-    expect(database.prepare(SELECT_ITEMS).all()).toEqual(before);
     expect(
       database
         .prepare(
-          "SELECT count(*) AS n FROM inbox_items WHERE title IS NOT NULL OR markdown IS NOT NULL",
+          `SELECT m.message_id AS message, m.workspace_id AS recipient,
+             m.sender_workspace_id AS sender, d.delivery_id AS delivery,
+             d.state
+           FROM session_messages m JOIN session_deliveries d USING (message_id)`,
         )
-        .get(),
-    ).toEqual({ n: 0 });
+        .all(),
+    ).toEqual([
+      {
+        delivery: "delivery_1",
+        message: "message_1",
+        recipient: "workspace_a",
+        sender: "workspace_a",
+        state: "pending",
+      },
+    ]);
   });
 
-  it("stores a must-read item with its Session, title and text, and no other kind with either", () => {
-    const database = migrated(VERSION);
-    expect(() =>
-      insert(database, ["1", "must_read", "session_a", "Notes", "# Notes"]),
-    ).not.toThrow();
-    const refused: readonly Row[] = [
-      ["2", "must_read", "", "Notes", "# Notes"],
-      ["3", "must_read", "session_a", "", "# Notes"],
-      ["4", "must_read", "session_a", "Notes", ""],
-      ["5", "goal_drift", "session_a", "Notes", ""],
-      ["6", "goal_drift", "session_a", "", "# Notes"],
-      ["7", "must_read", "session_a", "x".repeat(121), "# Notes"],
-      ["8", "must_read", "session_a", "Notes", "é".repeat(32_769)],
-    ];
-    refused.forEach((row) => {
-      expect(() => insert(database, row)).toThrow(/CHECK constraint failed/u);
-    });
+  it("keeps messages immutable and deliveries retained", () => {
+    const database = openAt(VERSION - 1);
+    seedMessage(database);
+    applyMigrations(database, VERSION, now);
+    const run = (sql: string) => () => {
+      database.exec(sql);
+    };
+    expect(run("UPDATE session_messages SET subject = 'changed'")).toThrow(
+      /immutable/u,
+    );
+    expect(run("DELETE FROM session_messages")).toThrow(/retained/u);
+    expect(run("DELETE FROM session_deliveries")).toThrow(/retained/u);
   });
 });

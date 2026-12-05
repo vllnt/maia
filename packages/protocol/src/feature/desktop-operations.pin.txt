@@ -78,6 +78,8 @@ project.knowledge.list
 project.knowledge.remove.confirm
 project.knowledge.remove.preview
 project.list
+project.page.history
+project.page.show
 project.register
 project.show
 receipt.get

@@ -5,7 +5,7 @@ description: What a Project page is, the Home every Project starts with, and how
 
 A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
 
-The page operations are a source candidate: the protocol, the SDK methods, the Node store and the CLI's read commands are built and tested, but not release-qualified. The agent tools, the app's page view and the live evaluation of `live` blocks come in later slices.
+The page operations are a source candidate: the protocol, the SDK methods, the Node store and the CLI's read commands are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home and its history. The agent tools and the live evaluation of `live` blocks come in later slices.
 
 ## The Home page
 
@@ -58,6 +58,16 @@ maia project page history read --project <project-id> [--page <page-id>] [--befo
 - `history read` lists a page's revisions, newest first, 20 at a time unless `--limit` says otherwise: the revision, when, the operation, who made it and what it changed. With no `--page` it reads the Home's history. When there are older revisions, the last line says which `--before` continues.
 
 Each command takes `--json` and then prints the Node's result as the SDK returns it. Text output replaces control characters with a replacement mark, so text a person or agent wrote never moves the cursor.
+
+## Read a page in the app
+
+Each Project's dock has a pinned **Page** tab, in the web app and in Desktop. It shows the Project's Home:
+
+- its title and purpose, then its revision, who changed it last and how long ago;
+- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured, and links. A `live` block names its read; the app does not evaluate it yet;
+- **History**: the latest 20 revisions, newest first, each with who made it, when and what it changed. The count reads `20+` when there are older ones; `maia project page history read --before` lists them.
+
+The tab reads the page again every 15 seconds while it is open, so a change a person, a Session or a routine makes elsewhere appears without a reload. The tab only reads: change a page with the operations above.
 
 ## History and restore
 
