@@ -280,7 +280,7 @@ const executeSessionCommandControlRequest = (
   executeSessionCommandRequest(
     { ...turnRequestServices(services), database: services.database },
     request,
-  );
+  ).pipe(Effect.provide(NodeFileSystem.layer));
 
 /** A pause's interrupt of one turn, at the revision its Session stands at now: a turn before it may have moved it. */
 const pauseInterrupt =

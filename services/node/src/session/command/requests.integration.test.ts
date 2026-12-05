@@ -294,8 +294,7 @@ it.live.skipIf(
         },
         {
           code: "session_command_refused",
-          message:
-            "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+          message: "/login is refused: it changes login, which Maia owns.",
         },
       ]);
 
@@ -351,11 +350,7 @@ it.live.skipIf(
           true,
           "The claude-code executor declares no /review command at harness version 2.1.302.",
         ],
-        [
-          200,
-          true,
-          "/login is refused: it changes login, which Maia owns; use connection.login.start.",
-        ],
+        [200, true, "/login is refused: it changes login, which Maia owns."],
         [200, false, "confirmation_required"],
       ]);
       expect(yield* revisionOf(root, claude)).toBe(before);

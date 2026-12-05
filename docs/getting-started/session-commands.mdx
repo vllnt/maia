@@ -7,39 +7,37 @@ An executor's own slash commands, such as `/compact` on Claude Code or `/review`
 
 ## Classes
 
-| Class       | What the Node does                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| `read-only` | Sends it as the Session's next turn.                                                      |
-| `mutating`  | Returns a preview. Only a person's confirmation sends it.                                 |
-| `refused`   | Never runs it. It names what it changes and, where one exists, the Maia operation to use. |
+| Class       | What the Node does                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| `read-only` | Sends it as the Session's next turn.                                                                    |
+| `mutating`  | Returns a preview. Only a person's confirmation sends it.                                               |
+| `refused`   | Never runs it. The list names what it changes and, where one exists, the Maia operation to use.         |
+| `custom`    | The Project's own command. The Node only lists it: send it as a message, and the executor runs it then. |
 
-A command that changes permissions, login, the working directory or the MCP servers is refused: Maia owns those. For example, `/login` names `connection.login.start`.
+A command that changes permissions, login, the working directory or the MCP servers is refused: Maia owns those. For example, `/login` lists `connection.login.start` as the operation to use. The refusal message names no operation, since people read it.
+
+A runnable command can run alone: the list marks it `takesArguments: false`, and the Node refuses a preview or confirmation that adds text after it.
 
 ## What each executor declares
 
-| Executor      | From version | Runs                                       | Refused                                            |
-| ------------- | ------------ | ------------------------------------------ | -------------------------------------------------- |
-| `claude-code` | 2.1.302      | `compact` (mutating)                       | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
-| `codex-cli`   | 0.153.0      | `compact` (mutating), `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
+| Executor      | From version | Runs                                                                      | Refused                                            |
+| ------------- | ------------ | ------------------------------------------------------------------------- | -------------------------------------------------- |
+| `claude-code` | 2.1.302      | `compact`, `goal` (mutating)                                              | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
+| `codex-cli`   | 0.153.0      | `compact` (mutating, runs alone), `goal` (mutating), `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
 
-Codex's `/compact` takes no arguments: Codex compacts the whole thread. After either executor compacts, the next turn carries the Session's goal again ([what the agent receives](./session-goals.mdx#what-the-agent-receives)).
+Codex's `/compact` takes no arguments: Codex compacts the whole thread, and the Node refuses `/compact` with text after it at the preview. Claude Code's `/compact` takes instructions for its summary. After either executor compacts, the next turn carries the Session's goal again ([what the agent receives](./session-goals.mdx#what-the-agent-receives)).
 
 A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none and runs none. Other executors declare none.
 
-## List and send
+## A Project's own commands
 
-```sh
-maia session command list --session <session-id>
-maia session command send <session-id> compact --dry-run
-maia session command send <session-id> compact --yes
-maia session command send <session-id> review --arguments "focus on the tests" --yes
-```
+On Claude Code, the list also holds the Project's own commands: each Markdown file directly in `.claude/commands` of the Session's working directory (the Project's folder, or its worktree for a coding Session) whose name is a command name, such as `.claude/commands/release-notes.md` for `/release-notes`. Each comes after the native ones, sorted, with the `description` line of the file's front matter when it has one. The Node lists them only while the executor's native commands hold, from the harness version on. A file named like a native command stays the native command, subfolders are not read, and a file or folder whose real path leaves the working directory is skipped. Send one as a message, `/release-notes` as its text: the Node passes it through and Claude Code runs it. Codex reads no Project command, so its Sessions list none.
 
-`send` previews the command, then confirms it: at a terminal it asks you, `--yes` confirms at once, and `--dry-run` stops after the preview. Pipe that preview to `maia session command send --confirm-stdin` to confirm it later, within 30 seconds. Write the command without its slash; arguments go in `--arguments`. The confirmation prints the receipt of the turn that carries the command, which shows as `/compact` in the Session's history.
+Claude Code also reads commands in subfolders and in the person's own folder, which the list leaves out. A Claude Code built-in that Maia's table does not hold, such as `/clear`, may take the place of a Project file with the same name.
 
-Without `--expected-revision`, `send` reads the Session's revision before the preview, so you confirm the revision the Node compared. To act on the state you read, name it: `--expected-revision` is the Session's revision from `maia session show`. If the Session moved on, the Node refuses with a conflict (exit 75).
+## From the app
 
-`maia session start <session-id>` and `maia session turn send --session <session-id> --prompt-stdin` need no revision either: without `--expected-revision` each reads the Session's current revision and sends it, and the Node still refuses with the same conflict if the Session moved on in between. The command then reads the revision once more: if it moved, the message gives both revisions and the command to run again; any other conflict, such as a start of a Session that is not idle, keeps the Node's own message. Name the revision in a script that must act on the state it read. A script that retries passes both `--command-id` and `--expected-revision`: a retry without them sends at the new revision, which for `turn send` is a second message. `maia session command send`, `maia session pause`, `maia inbox settle`, `maia inbox snooze` and `maia node update policy set` read the revision the same way.
+A paired client and Desktop's renderer may call `session.command.list`, `session.command.preview` and `session.command.confirm`; Desktop asks for its native confirmation before a confirm, as for every consequential request. The app has no command menu yet.
 
 ## From a coordinator
 
@@ -55,7 +53,7 @@ A command the executor does not declare, or declares `refused`, fails with `sess
 
 ```text
 The claude-code executor declares no /review command at harness version 2.1.302.
-/login is refused: it changes login, which Maia owns; use connection.login.start.
+/login is refused: it changes login, which Maia owns.
 ```
 
 A turn or a steer whose text starts with a command the executor declares, in any class, fails the same way. This covers `maia session turn send` and `maia session turn steer` with `/compact` or `/login`, and a Run ledger dispatch whose Task brief starts with one, which fails before it records anything. So a command never skips its class. The Node reads the first word as a harness does: in any case, after leading and trailing whitespace and every code point Unicode marks as shown by nothing (`Default_Ignorable_Code_Point`: the zero-width space and joiners, the word joiner, the soft hyphen, the byte order mark and the bidirectional controls among them). So `/Compact now` is refused, and so is `/compact` behind a zero-width joiner or a right-to-left override. The same code point inside the text changes nothing: `see /compact` stays text.

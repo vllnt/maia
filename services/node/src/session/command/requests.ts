@@ -7,7 +7,7 @@ import {
   type SessionCommandPreviewResult,
   type SessionCommandSendResult,
 } from "@maiaos/protocol";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, type FileSystem } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -25,6 +25,8 @@ import {
   type TurnRequestServices,
 } from "../turn/application/index.js";
 import { confirmedCommandText } from "../turn/storage/index.js";
+
+import { readProjectCommands } from "./project-commands.js";
 
 type CommandRequest = Extract<
   LocalNodeRequestPayload,
@@ -44,7 +46,10 @@ type Bound = CommandParameters<"session.command.send">;
 
 export type SessionCommandServices = Omit<TurnRequestServices, "database"> & {
   readonly database: TurnRequestServices["database"] &
-    Pick<NodeDatabaseResource, "readSessionHarnessVersion">;
+    Pick<
+      NodeDatabaseResource,
+      "readSessionHarnessVersion" | "readSessionWorkingDirectory"
+    >;
 };
 
 /** The person at this Node: the CLI's and the confirmation's actor. */
@@ -95,7 +100,7 @@ const declaredFor = Effect.fn("SessionCommand.declared")(function* (
 /** The runnable command a request names; one the executor does not declare, or refuses, fails naming it. */
 const runnable = Effect.fn("SessionCommand.runnable")(function* (
   services: SessionCommandServices,
-  { command, sessionId }: Bound,
+  bound: Bound,
 ): Effect.fn.Return<
   {
     readonly class: "mutating" | "read-only";
@@ -103,6 +108,7 @@ const runnable = Effect.fn("SessionCommand.runnable")(function* (
   },
   NodeRuntimeError
 > {
+  const { command, sessionId } = bound;
   const declared = yield* declaredFor(services, sessionId);
   const found = declared.commands.find(({ name }) => name === command);
   if (found === undefined)
@@ -111,6 +117,10 @@ const runnable = Effect.fn("SessionCommand.runnable")(function* (
     );
   if (found.class === "refused")
     return yield* refused(refusedCommandMessage(found));
+  if (found.takesArguments === false && bound.arguments !== undefined)
+    return yield* refused(
+      `/${command} takes no instructions on the ${declared.executor} executor: send /${command} alone.`,
+    );
   return { class: found.class, executor: declared.executor };
 });
 
@@ -191,15 +201,57 @@ const queueCommand = (services: SessionCommandServices, bound: Bound) =>
     LOCAL_USER_ACTOR_ID,
   );
 
-const listCommands = (
+/**
+ * The Project's own commands in the Session's working directory, when its
+ * executor reads them from a folder; none while the executor's native
+ * commands do not hold, before or below the harness version they need.
+ */
+const customCommandsOf = (
+  services: SessionCommandServices,
+  sessionId: string,
+  { commands, executor }: Effect.Success<ReturnType<typeof declaredFor>>,
+) => {
+  const folder =
+    services.executors === undefined || commands.length === 0
+      ? undefined
+      : declaredCommands(services.executors, executor)?.projectCommands;
+  return folder === undefined
+    ? Effect.succeed([])
+    : Effect.flatMap(
+        services.database.readSessionWorkingDirectory(sessionId),
+        (workingDirectory) =>
+          workingDirectory === undefined
+            ? Effect.succeed([])
+            : readProjectCommands(
+                workingDirectory,
+                folder,
+                new Set(commands.map(({ name }) => name)),
+              ),
+      );
+};
+
+/**
+ * The executor's native commands at the Session's harness version, then the
+ * Project's own commands from its working directory, when the executor
+ * reads them.
+ */
+const listCommands = Effect.fn("SessionCommand.list")(function* (
   services: SessionCommandServices,
   { sessionId }: CommandParameters<"session.command.list">,
-): Effect.Effect<SessionCommandListResult, NodeRuntimeError> =>
-  Effect.map(declaredFor(services, sessionId), (declared) => ({
+): Effect.fn.Return<
+  SessionCommandListResult,
+  NodeRuntimeError,
+  FileSystem.FileSystem
+> {
+  const declared = yield* declaredFor(services, sessionId);
+  const custom = yield* customCommandsOf(services, sessionId, declared);
+  return {
     ...declared,
+    commands: [...declared.commands, ...custom],
     method: "session.command.list",
     sessionId,
-  }));
+  };
+});
 
 const previewCommand = (
   services: SessionCommandServices,
@@ -299,7 +351,8 @@ export const executeSessionCommandRequest = (
   | SessionCommandListResult
   | SessionCommandPreviewResult
   | SessionCommandSendResult,
-  NodeRuntimeError
+  NodeRuntimeError,
+  FileSystem.FileSystem
 > => {
   switch (request.method) {
     case "session.command.confirm":

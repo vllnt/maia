@@ -65,14 +65,24 @@ const VENDORS: readonly string[] = VENDOR_EXECUTOR_IDS;
 export const isVendorExecutor = (id: string): id is VendorExecutorKind =>
   VENDORS.includes(id);
 
+/** A command an executor declares itself; the Node reads a Project's own commands from its files. */
+export type NativeSessionCommand = Exclude<
+  SessionCommand,
+  { readonly class: "custom" }
+>;
+
 /**
  * The native slash commands an executor takes on its one transport (D-235),
  * by class, from the oldest harness version Maia verified them on: `from`.
  * The Node runs no command the table does not hold as runnable.
+ * `projectCommands` is the folder, inside a Session's working directory,
+ * whose Markdown files are the Project's own commands; absent when the
+ * executor runs none.
  */
 export type ExecutorCommands = {
-  readonly commands: readonly SessionCommand[];
+  readonly commands: readonly NativeSessionCommand[];
   readonly from: string;
+  readonly projectCommands?: string;
   readonly transport: string;
 };
 
@@ -111,13 +121,16 @@ export const declaredCommands = (
   registry.registrations.find((registration) => registration.id === id)
     ?.commands;
 
-/** Why a command the executor declares `refused` never runs: what it changes, which Maia owns, and the operation to use. */
+/**
+ * Why a command the executor declares `refused` never runs: what it changes,
+ * which Maia owns. People read it, so it names no operation; the listed
+ * command carries the operation to use for a client to offer.
+ */
 export const refusedCommandMessage = ({
   name,
-  operation,
   reason,
 }: Extract<SessionCommand, { class: "refused" }>): string =>
-  `/${name} is refused: it changes ${reason === "mcp-servers" ? "MCP servers" : reason.replace("-", " ")}, which Maia owns${operation === undefined ? "" : `; use ${operation}`}.`;
+  `/${name} is refused: it changes ${reason === "mcp-servers" ? "MCP servers" : reason.replace("-", " ")}, which Maia owns.`;
 
 /**
  * The commands a declaration holds for a Session at `version`: every one
@@ -127,7 +140,7 @@ export const refusedCommandMessage = ({
 export const commandsAt = (
   declared: ExecutorCommands | undefined,
   version: string | undefined,
-): readonly SessionCommand[] => {
+): readonly NativeSessionCommand[] => {
   const have = version === undefined ? undefined : coreOf(version);
   const need = declared === undefined ? undefined : coreOf(declared.from);
   if (declared === undefined || have === undefined || need === undefined)

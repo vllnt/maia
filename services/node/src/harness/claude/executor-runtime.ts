@@ -142,7 +142,9 @@ export const makeClaudeExecutorRuntime = (
  * a prompt, so Maia sends the command line as the turn's text. `/compact`
  * rewrites the conversation; `/goal` sets the harness's own goal, which is
  * never Maia's authority (D-235): the stored goal does not change. The
- * refused ones change what Maia owns.
+ * refused ones change what Maia owns. A Project's own commands are the
+ * Markdown files of its `.claude/commands` folder, which Claude Code runs
+ * when a message starts with one.
  */
 export const CLAUDE_CODE_COMMANDS: ExecutorCommands = {
   commands: [
@@ -160,6 +162,7 @@ export const CLAUDE_CODE_COMMANDS: ExecutorCommands = {
     { class: "refused", name: "permissions", reason: "permissions" },
   ],
   from: "2.1.302",
+  projectCommands: ".claude/commands",
   transport: "agent-sdk",
 };
 

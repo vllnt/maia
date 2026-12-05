@@ -539,7 +539,7 @@ describe("Run ledger dispatch failure paths", () => {
     );
     expect(outcome.mutating).toMatchObject({
       code: "session_command_refused",
-      message: expect.stringContaining("send it with session.command.send"),
+      message: expect.stringContaining("run it as a Session command"),
     });
     expect(outcome.after).toMatchObject({
       receipts: 0,
