@@ -137,6 +137,19 @@ describe("lastLineOf", () => {
     ).toBe("Ship it?");
   });
 
+  it("keeps a failed row's status line when it says more than the pill, as a stopped recovery does", () => {
+    const [stopped, failed] = homeRowsOf(
+      data([
+        project("web", [
+          session("r", "failed", { statusLine: "Recovery stopped" }),
+          session("f", "failed", { statusLine: "Failed" }),
+        ]),
+      ]),
+    );
+    expect(stopped?.line).toBe("Recovery stopped");
+    expect(failed?.line).toBe("");
+  });
+
   it("shows the first line of a failed turn's error, read from the turns", () => {
     const [row] = homeRowsOf(
       data([project("web", [session("f", "failed")])], {

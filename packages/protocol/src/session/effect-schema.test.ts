@@ -8,6 +8,8 @@ import {
 
 import {
   sessionCreateParametersSchema,
+  sessionForkConfirmParametersSchema,
+  sessionForkPreviewParametersSchema,
   sessionSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
@@ -261,5 +263,89 @@ describe("parent wake opt-in (SELF-3)", () => {
     expect(
       sessionSchema.safeParse({ ...session, wakeOnChildSettle: false }).success,
     ).toBe(false);
+  });
+});
+
+describe("a goal at Session create", () => {
+  const parameters = {
+    commandId: "command_child",
+    executor: "codex-cli",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("takes a goal's text and its definition of done, as goal.set does", () => {
+    expect(accepts({ ...parameters, goal: { text: "Fix the build." } })).toBe(
+      true,
+    );
+    expect(
+      accepts({
+        ...parameters,
+        goal: {
+          dod: [{ run: "pnpm test", text: "Tests pass." }, { text: "Docs." }],
+          text: "Fix the build.",
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a goal without text, with a budget or with a bare line", () => {
+    [
+      {},
+      { text: " " },
+      { budget: { limit: 3, unit: "turns" }, text: "Fix the build." },
+      { dod: ["Tests pass."], text: "Fix the build." },
+      { dod: [], text: "Fix the build." },
+    ].forEach((goal) => {
+      expect(accepts({ ...parameters, goal })).toBe(false);
+    });
+  });
+});
+
+const previews = (values: readonly unknown[]) =>
+  values.map(
+    (value) => sessionForkPreviewParametersSchema.safeParse(value).success,
+  );
+
+describe("session.fork rerun contract", () => {
+  const preview = {
+    commandId: "command_fork",
+    sessionId: "session_source",
+    turnId: "turn_02",
+  } as const;
+  const confirmation = {
+    ...preview,
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: "2026-10-03T12:00:00.000Z",
+  } as const;
+  it("previews a rerun of a named turn, its prompt again or an edited one", () => {
+    expect(
+      previews([
+        { ...preview, rerun: {} },
+        { ...preview, rerun: { text: "Ask it shorter" } },
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it("refuses a rerun without its turn, with empty text or with another field", () => {
+    const { turnId: _turn, ...unnamed } = preview;
+    expect(
+      previews([
+        { ...unnamed, rerun: {} },
+        { ...preview, rerun: { text: "" } },
+        { ...preview, rerun: { extra: true } },
+      ]),
+    ).toEqual([false, false, false]);
+  });
+
+  it("binds the rerun into the confirmation", () => {
+    expect(
+      sessionForkConfirmParametersSchema.safeParse({
+        ...confirmation,
+        rerun: { text: "Ask it shorter" },
+      }).success,
+    ).toBe(true);
   });
 });

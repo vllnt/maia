@@ -49,6 +49,10 @@ const childrenStanding = (facts: SessionToolFacts): Standing => {
   return facts.children > 0 || awaitsChild(facts) ? "offered" : "none";
 };
 
+/** A group that works on children the Session has: loaded on request once it has one. */
+const childAidStanding = (facts: SessionToolFacts): Standing =>
+  facts.children > 0 || awaitsChild(facts) ? "offered" : "none";
+
 const projectStanding = ({ manager, project }: SessionToolFacts): Standing => {
   if (!project) return "none";
   return manager ? "shown" : "offered";
@@ -64,9 +68,13 @@ const standings = (
   board: "offered",
   children: childrenStanding(facts),
   core: "shown",
-  goals: facts.children > 0 || awaitsChild(facts) ? "offered" : "none",
+  fork: "offered",
+  goals: childAidStanding(facts),
   mailbox: "offered",
   project: projectStanding(facts),
+  pulls: "offered",
+  queue: childAidStanding(facts),
+  routines: facts.project ? "offered" : "none",
   runtime: "offered",
   secrets: "offered",
   spawn: facts.canCreateChild ? "shown" : "none",

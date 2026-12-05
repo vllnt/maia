@@ -8,6 +8,7 @@ import { entryOf, FIXTURE_AT } from "../testing/session-fixtures";
 import {
   glyphOf,
   PAUSED_REASON,
+  RECOVERING,
   resultLineOf,
   sessionRowOf,
   statusLineOf,
@@ -105,6 +106,24 @@ describe("statusLineOf", () => {
     expect(statusLineOf(entryOf({ status: "idle" }))).toBe("Ready");
     expect(statusLineOf(entryOf({ status: "done" }))).toBe("");
   });
+
+  it("names a Session the Node recovers apart from one that starts", () => {
+    expect(
+      statusLineOf(entryOf({ state: "recovering", status: "starting" })),
+    ).toBe(RECOVERING);
+    expect(
+      statusLineOf(entryOf({ state: "starting", status: "starting" })),
+    ).toBe("Starting");
+    expect(
+      statusLineOf(
+        entryOf({
+          recovery: { code: "recovery_exhausted", message: "Gave up." },
+          state: "recovering",
+          status: "starting",
+        }),
+      ),
+    ).toBe("Recovery stopped");
+  });
 });
 
 describe("whenText", () => {
@@ -164,6 +183,21 @@ describe("sessionRowOf", () => {
     expect(row.title).toBe("Untitled session");
     expect(row.result).toBe("");
     expect(row).not.toHaveProperty("executorId");
+  });
+
+  it("marks a pinned and an archived Session, and leaves the marks off the rest", () => {
+    const row = sessionRowOf(
+      entryOf({
+        archivedAt: at(MINUTE),
+        pinnedAt: at(2 * MINUTE),
+        status: "done",
+      }),
+      NOW,
+    );
+    expect([row.archived, row.pinned]).toEqual([true, true]);
+    const plain = sessionRowOf(entryOf({ status: "done" }), NOW);
+    expect(plain).not.toHaveProperty("archived");
+    expect(plain).not.toHaveProperty("pinned");
   });
 
   it("summarises an idle row with its latest answer", () => {

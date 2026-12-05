@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { replyWithImages } from "../fixture.ts";
+import { replyWithFiles, replyWithImages } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
@@ -11,8 +11,20 @@ import { composer, openIn, ownWords, projectUrl, seededOf } from "./shell.ts";
  * and a drop each add a chip, the page refuses a file the Session cannot
  * take in plain words before it sends anything, and a sent image reaches
  * the stand-in Codex, which names its media type in the reply, while the
- * transcript shows the image on the person's message.
+ * transcript shows the image on the person's message. A page and a drawing
+ * reach it as text and show under the message: the drawing as an image,
+ * the page in a sandboxed frame that runs none of its scripts.
  */
+
+/** A page with a script that would mark itself if it ran. */
+const PAGE = Buffer.from(
+  '<!doctype html><title>Chart</title><p id="total">Total 42</p><script>document.body.append("SCRIPT RAN")</script>',
+);
+
+/** A drawing: one blue bar. */
+const DRAWING = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="80" height="40" fill="#2563eb"/></svg>',
+);
 
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
@@ -139,7 +151,7 @@ test.describe("files in the chat", { tag: "@flow:session-send" }, () => {
     await expect(
       page.getByRole("alert").filter({ hasText: "notes.pdf" }),
     ).toHaveText(
-      '"notes.pdf" is not a file this Session takes. It takes GIF, JPEG, PNG and WebP images.',
+      '"notes.pdf" is not a file this Session takes. It takes GIF, JPEG, PNG, SVG, WebP and HTML files.',
     );
     await page.getByRole("button", { name: "Remove pasted.png" }).click();
     await expect(chips(page).getByRole("listitem")).toHaveText([
@@ -150,5 +162,58 @@ test.describe("files in the chat", { tag: "@flow:session-send" }, () => {
     ).toBeHidden();
     // The page sent nothing: files wait for the message.
     expect(sent).toStrictEqual([]);
+  });
+
+  test("a page and a drawing reach the agent and show under the message, the page with no script", async ({
+    page,
+  }) => {
+    const sent = sentFiles(page);
+    await openWork(page);
+    await page.getByLabel("Attach files", { exact: true }).setInputFiles([
+      { buffer: PAGE, mimeType: "text/html", name: "chart.html" },
+      { buffer: DRAWING, mimeType: "image/svg+xml", name: "bar.svg" },
+    ]);
+    await expect(chips(page).getByRole("listitem")).toHaveText([
+      /chart\.html/u,
+      /bar\.svg/u,
+    ]);
+    const words = ownWords("Explain this chart");
+    await composer(page).fill(words);
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(
+      conversation(page).getByText(
+        replyWithFiles(words, ["chart.html", "bar.svg"]),
+      ),
+    ).toBeVisible({ timeout: 60_000 });
+    expect(sent).toContainEqual([
+      { mediaType: "text/html", name: "chart.html" },
+      { mediaType: "image/svg+xml", name: "bar.svg" },
+    ]);
+    const mine = conversation(page)
+      .getByRole("article", { name: "You" })
+      .filter({ hasText: words });
+    await expect(mine.getByText(words, { exact: true })).toBeVisible();
+    await expect(mine.getByText("Attached file")).toHaveCount(0);
+    const drawing = mine.getByRole("img", { name: "bar.svg" });
+    await expect(drawing).toBeVisible();
+    expect(
+      await drawing.evaluate((image) =>
+        image instanceof HTMLImageElement ? image.naturalWidth : 0,
+      ),
+    ).toBe(120);
+    const frame = mine.locator('iframe[title="HTML preview"]');
+    await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    const inner = mine
+      .frameLocator('iframe[title="HTML preview"]')
+      .locator('iframe[title="Page"]');
+    await expect(inner).toHaveAttribute("sandbox", "");
+    const shown = mine
+      .frameLocator('iframe[title="HTML preview"]')
+      .frameLocator('iframe[title="Page"]');
+    await expect(shown.getByText("Total 42")).toBeVisible();
+    await expect(shown.getByText("SCRIPT RAN")).toHaveCount(0);
+    await expect(page.locator("#total")).toHaveCount(0);
+    await expect(mine.getByText("chart.html")).toBeVisible();
+    await expectLayoutHolds(page);
   });
 });

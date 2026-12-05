@@ -35,7 +35,8 @@ import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
   defaultSessionTitle,
-  forkSessionTitle,
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -48,6 +49,7 @@ import {
   prepareTurnAttachments,
 } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
+import { listCompletedTurns } from "./completed.js";
 import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
 import { nowDeliveryResultJson } from "./steer.js";
 
@@ -59,6 +61,8 @@ type SendTurnInput = {
   readonly interruptRunning?: boolean;
   readonly parameters: TurnSendParameters;
   readonly requestDigest: string;
+  /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
+  readonly runsCommand?: boolean;
 };
 
 /** How a stored send reads back: the bare turn, or the turn beside the path it took. */
@@ -235,47 +239,77 @@ const makeSendCommand = (input: {
   targetType: "turn",
 });
 
-const decodeSource = Schema.decodeUnknownSync(
+const decodeHeld = Schema.decodeUnknownSync(
   Schema.UndefinedOr(
     Schema.Struct({
+      createdAt: Schema.String,
+      forkOf: Schema.String,
       forkTurn: Schema.NullOr(Schema.String),
-      title: Schema.NullOr(Schema.String),
     }),
   ),
 );
 
 /**
- * A fork or switch successor's title, read from its source when its first
- * turn lands, so a rename between the confirmation and a retry changes no
- * create: a switch keeps the source's title, a fork marks it "(fork)".
+ * A fork or switch that does not rerun a turn starts idle: its first message
+ * carries the source's completed turns up to the fork turn, or up to the
+ * successor's creation for a switch, then the message itself. A command line
+ * before it, whose text starts with `/` and which runs alone, leaves the
+ * turns held. Any later message, and a Session that is no successor, goes as
+ * sent.
  */
-const successorTitle = (
+const withHeldHandoff = (
   database: DatabaseSync,
-  sessionId: string,
-): string | undefined => {
-  const source = decodeSource(
+  parameters: TurnSendParameters,
+): TurnSendParameters => {
+  const held = readHeld(database, parameters.sessionId);
+  if (held === undefined) return parameters;
+  const turns = listCompletedTurns(database, {
+    asOf: held.createdAt,
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId: held.forkOf,
+    ...(held.forkTurn === null
+      ? {}
+      : { end: { throughTurnId: held.forkTurn } }),
+  });
+  const text = forkHandoff(held.forkOf, turns, parameters.input.text);
+  return { ...parameters, input: { ...parameters.input, text } };
+};
+
+/** A successor that still holds its source's turns: a fork or switch that reruns none, with no turn yet besides command lines. */
+const readHeld = (database: DatabaseSync, sessionId: string) =>
+  decodeHeld(
     database
       .prepare(
-        `SELECT source.title AS title,
-           json_extract(successor.labels_json, '$."fork-turn"') AS forkTurn
-         FROM sessions AS successor
-         JOIN sessions AS source
-           ON source.session_id = json_extract(successor.labels_json, '$."fork-of"')
-         WHERE successor.session_id = ?`,
+        `SELECT created_at AS createdAt,
+           json_extract(labels_json, '$."fork-of"') AS forkOf,
+           json_extract(labels_json, '$."fork-turn"') AS forkTurn
+         FROM sessions
+         WHERE session_id = ?1
+           AND json_extract(labels_json, '$."fork-of"') IS NOT NULL
+           AND json_extract(labels_json, '$."fork-rerun"') IS NULL
+           AND NOT EXISTS (SELECT 1 FROM session_turns
+             WHERE session_id = ?1 AND substr(input_text, 1, 1) <> '/')`,
       )
       .get(sessionId),
   );
-  if (source?.title === undefined || source.title === null) return undefined;
-  return source.forkTurn === null
-    ? source.title
-    : forkSessionTitle(source.title);
-};
 
-/** An untitled Session takes its title from its source or its first turn; this runs before the turn row exists. */
+/** The turn a send queues: its text, after the source's turns when the Session still holds them and the send is no command line. */
+const queuedTurn = (
+  database: DatabaseSync,
+  input: Pick<SendTurnInput, "parameters" | "runsCommand">,
+  queued: Omit<Parameters<typeof makeQueuedTurn>[0], "parameters">,
+): Turn =>
+  makeQueuedTurn({
+    ...queued,
+    parameters:
+      input.runsCommand === true
+        ? input.parameters
+        : withHeldHandoff(database, input.parameters),
+  });
+
+/** An untitled Session takes its title from its first turn; this runs before the turn row exists. */
 const titleFromFirstTurn = (database: DatabaseSync, turn: Turn): void => {
-  const title =
-    successorTitle(database, turn.sessionId) ??
-    defaultSessionTitle(turn.input.text);
+  const title = defaultSessionTitle(turn.input.text);
   if (title === undefined) return;
   database
     .prepare(
@@ -485,7 +519,7 @@ const sendTurnStored = (
   const files = prepareSentFiles(input);
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn({ files, parameters, recordedAt, session });
+  const turn = queuedTurn(database, input, { files, recordedAt, session });
   const result = commitTurnSend({
     authorize: consume,
     database,
@@ -537,7 +571,7 @@ export const queueTurnInCurrentTransaction = (
   const input = { ...rawInput, parameters };
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn({ parameters, recordedAt, session });
+  const turn = queuedTurn(database, input, { recordedAt, session });
   const result = commitCommandInCurrentTransaction(
     database,
     makeSendCommand({ command: input, session, turn }),

@@ -1,6 +1,7 @@
 export {
   type PreparedTurnAttachment,
   prepareTurnAttachments,
+  readSessionAttachment,
   readTurnAttachmentContent,
   type TurnAttachmentContent,
 } from "./attachments.js";
@@ -10,6 +11,7 @@ export {
   checkTurnText,
   confirmedCommandText,
 } from "./checked-text.js";
+export { listCompletedTurns, type TurnListEnd } from "./completed.js";
 export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
@@ -41,9 +43,9 @@ export {
   type TurnFailureState,
 } from "./lifecycle.js";
 export {
-  listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
 } from "./queries.js";
 export {
@@ -56,6 +58,7 @@ export {
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
+  turnPromoteDeliveryDigest,
   turnQueueEditRequestDigest,
   turnQueuePromoteRequestDigest,
   turnSendRequestDigest,

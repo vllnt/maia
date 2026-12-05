@@ -1,6 +1,7 @@
 import type {
   AgentRecord,
   ConnectionUsageShowResult,
+  InboxItem,
   Routine,
   RoutineFire,
   SessionHistoryMessage,
@@ -61,6 +62,8 @@ export type LiveSnapshot = {
   readonly byProject: ReadonlyMap<string, readonly SessionEntry[]>;
   /** The Node's Workspaces (`container.index.list`); absent when the Node refused it. */
   readonly containers?: readonly LiveContainer[];
+  /** The person's open Inbox items (`inbox.list`); absent when the Node refused the read. */
+  readonly inbox?: readonly InboxItem[];
   /** The models each gateway account listed, by connection id. */
   readonly models?: ModelLists;
   /** The lists that hold more than the shell read; absent when it read every list whole. */
@@ -306,6 +309,35 @@ const projectRowsOf = (
   }));
 };
 
+/**
+ * The person's open Inbox items of the Projects `ids`: those whose Session
+ * runs there, and those that name no Session (a bot's proposal), which every
+ * Workspace shows. Absent when the Node gave no list.
+ */
+const inboxIn = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+): PreviewData["inbox"] => {
+  if (live.inbox === undefined) return undefined;
+  const sessions = new Set(
+    [...ids].flatMap((id) =>
+      (live.byProject.get(id) ?? []).map(({ session }) => session.id),
+    ),
+  );
+  return live.inbox
+    .filter(
+      ({ sessionId }) => sessionId === undefined || sessions.has(sessionId),
+    )
+    .map(({ itemId, kind, revision, secretName, sessionId, updatedAt }) => ({
+      at: updatedAt,
+      id: itemId,
+      kind,
+      revision,
+      ...(secretName === undefined ? {} : { secretName }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }));
+};
+
 /** The Node's Routines whose Sessions run in the Projects `ids`. */
 const routinesIn = (live: LiveSnapshot, ids: ReadonlySet<string>) =>
   (live.routines ?? []).filter(({ template }) => ids.has(template.projectId));
@@ -393,8 +425,10 @@ export const shellDataOf = (
   const pickerOptions = pickerOptionsOf(usage, models);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
+  const inbox = inboxIn(live, ids);
   return withWaitingCounts({
     ...EMPTY_DATA,
+    ...(inbox === undefined ? {} : { inbox }),
     agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
     agentSessions: agentSessionsOf(live, agents),
     ...(pickerOptions === undefined ? {} : { pickerOptions }),

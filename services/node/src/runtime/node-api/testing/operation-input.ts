@@ -227,11 +227,13 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["execution.worktree.import", { rootPath: "/tmp/maia-matrix-worktree" }],
   ["execution.worktree.remove.apply", { planDigest: `sha256:${HEX}` }],
   ["inbox.respond", { decision: "approve" }],
+  ["pr.link", { url: "https://github.com/a/b/pull/1" }],
   ["presentation.session-list.show", { page: { limit: 1, projectId: "A" } }],
   ["project.page.show", { slug: "home" }],
   ["reference.resolve", { kind: "project" }],
   ["routine.create.confirm", ROUTINE],
   ["routine.create.preview", ROUTINE],
+  ["secret.http", { url: "https://api.invalid/matrix" }],
   ["session.agent-permission.confirm", { operationIds: ["session.list"] }],
   ["session.agent-permission.preview", { operationIds: ["session.list"] }],
   [

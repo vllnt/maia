@@ -131,24 +131,34 @@ const workerOperations = [
   "port.lease.list",
   "port.lease.release",
   "port.lease.renew",
+  "pr.link",
+  "pr.status",
+  "pr.unlink",
   "project.knowledge.search",
+  "routine.list",
+  "routine.runs",
+  "routine.show",
   "secret.http",
   "secret.reference",
   "secret.request",
+  "session.fork.preview",
   "session.inbox.ack",
   "session.inbox.check",
   "session.list",
   "session.message.send",
+  "session.switch.preview",
   "session.tools.show",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards, Session list and knowledge search, messages, secret
- * requests by name, and the board's tasks and threads in its own Workspace)
+ * Project's guards, Session list, knowledge search and routines, messages, secret
+ * requests by name, the board's tasks and threads in its own Workspace, and
+ * fork and switch proposals a person confirms, for itself or a child)
  * and, for an orchestrator, to its own child Sessions (D-151): it
- * creates, starts, steers, shows and stops those, reads their turns and
+ * creates, starts, steers, shows and stops those, reads their turns, lists,
+ * cancels and promotes their queued messages and edits the ones it queued, and
  * sets, marks and moves their goals (D-334), and no other Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is
  * `role_denied`.
@@ -172,6 +182,10 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "session.show",
     "session.start",
     "session.stop",
+    "turn.cancel",
+    "turn.queue.edit",
+    "turn.queue.list",
+    "turn.queue.promote",
     "turn.send",
     "turn.show",
   ] as const satisfies readonly LocalNodeRequestMethod[]),

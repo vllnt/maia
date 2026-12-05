@@ -52,9 +52,14 @@ const ENTRIES = [
   ["go-projects", { keys: ["G", "P"], label: "Projects" }],
   ["go-routines", { keys: ["G", "R"], label: "Routines" }],
   ["go-sessions", { keys: ["G", "S"], label: "Focus the panel" }],
+  ["inbox-done", { keys: ["D"], label: "Mark the item done" }],
   ["inbox-next", { keys: ["J"], label: "Next item" }],
   ["inbox-open", { keys: ["Enter"], label: "Open the item" }],
   ["inbox-previous", { keys: ["K"], label: "Previous item" }],
+  [
+    "inbox-snooze",
+    { keys: ["H"], label: "Snooze the item until tomorrow 9:00" },
+  ],
   ["inbox-unread", { keys: ["U"], label: "Mark read or unread" }],
   ["launcher", { keys: ["Mod", "K"], label: "Open the launcher" }],
   ["new-agent", { keys: [], label: "New Agent" }],
@@ -62,7 +67,13 @@ const ENTRIES = [
   ["new-loose-session", { keys: [], label: "New Session (no Project)" }],
   ["new-routine", { keys: [], label: "New Routine" }],
   ["new-session", { keys: ["N"], label: "New Session" }],
+  [
+    "row-archive",
+    { keys: ["E"], label: "Archive the focused Session (with Undo)" },
+  ],
   ["row-peek", { keys: ["Space"], label: "Peek at the focused Session" }],
+  ["row-pin", { keys: ["P"], label: "Pin or unpin the focused Session" }],
+  ["row-rename", { keys: ["R"], label: "Rename the focused Session" }],
   [
     "new-session-pick",
     { keys: ["Shift", "N"], label: "New Session in another Project" },

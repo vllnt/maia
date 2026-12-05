@@ -1053,6 +1053,49 @@ void test("turn.attachment.policy reads the limits the shared pre-upload check a
   );
 });
 
+void test("turn.attachment.read sends the Session and digest and decodes the file", async () => {
+  const sent: unknown[] = [];
+  const sha256 = "d".repeat(64);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      sent.push(envelope.payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_turn_attachment_read",
+        payload: {
+          ok: true,
+          result: {
+            attachment: {
+              byteLength: 3,
+              mediaType: "image/svg+xml",
+              name: "chart.svg",
+              sha256,
+            },
+            data: "PHN2",
+            method: "turn.attachment.read",
+            sessionId: "session_01",
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+  const read = await client.readTurnAttachment(
+    { sessionId: "session_01", sha256 },
+    { messageId: "request_turn_attachment_read" },
+  );
+  assert.equal(read.attachment.mediaType, "image/svg+xml");
+  assert.equal(read.data, "PHN2");
+  assert.deepEqual(sent, [
+    {
+      method: "turn.attachment.read",
+      parameters: { sessionId: "session_01", sha256 },
+    },
+  ]);
+});
+
 void test("session.wait sends its bounded parameters and decodes whether the state was reached", async () => {
   const payloads: unknown[] = [];
   const client = createLocalNodeClient({

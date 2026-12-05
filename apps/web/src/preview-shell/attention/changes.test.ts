@@ -9,6 +9,7 @@ import {
   encodeSeen,
   marksOf,
   watchedOf,
+  withoutSessions,
 } from "./changes";
 import { markSeen, readSeen, writeSeen } from "./last-seen";
 
@@ -136,5 +137,30 @@ describe("every change since a look", () => {
       a: { status: "idle" },
       b: { status: "done", updatedAt: T2 },
     });
+  });
+});
+
+/** One finished Session in no Project, archived or not. */
+const looseData = (archived: boolean) => ({
+  inboxUnread: 0,
+  looseSessions: [
+    {
+      ...row("a", "done", T1),
+      ...(archived ? { archived: true as const } : {}),
+    },
+  ],
+  projects: [],
+  workspaceId: "workspace_1",
+  workspaces: [],
+});
+
+const idsOf = ({ looseSessions }: ReturnType<typeof looseData>) =>
+  looseSessions.map(({ id }) => id);
+
+describe("the data without what an action hides", () => {
+  it("hides a held Session, and shows it in ARCHIVED once the Node lists it archived", () => {
+    const hidden = new Set(["a"]);
+    expect(idsOf(withoutSessions(looseData(false), hidden))).toEqual([]);
+    expect(idsOf(withoutSessions(looseData(true), hidden))).toEqual(["a"]);
   });
 });

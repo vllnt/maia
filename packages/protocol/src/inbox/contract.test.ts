@@ -274,9 +274,10 @@ describe("inbox operations", () => {
     ).toBe(false);
   });
 
-  it("lets a paired client read the person's items and keeps the three changes off its credential", () => {
+  it("lets a paired client read, settle and snooze the person's items and keeps the answer off its credential", () => {
     // A paired client acts for the person who paired it (WEB-R1a, #538): it
-    // reads that person's items and never answers or settles one.
+    // reads that person's items, marks one done or snoozes it, and never
+    // answers one: the answer goes through the request it holds.
     expect(
       INBOX_FEATURE.operations.map(({ method, projections }) => [
         method,
@@ -286,8 +287,8 @@ describe("inbox operations", () => {
       ["inbox.list", true],
       ["inbox.show", true],
       ["inbox.respond", false],
-      ["inbox.settle", false],
-      ["inbox.snooze", false],
+      ["inbox.settle", true],
+      ["inbox.snooze", true],
     ]);
   });
 

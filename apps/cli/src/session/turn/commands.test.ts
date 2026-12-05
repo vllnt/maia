@@ -1587,3 +1587,61 @@ void test("turn check shows what a send to the Session may attach", async () => 
     result: attachmentPolicy(),
   });
 });
+
+void test("turn read --attachment reads one file of the Session by its digest", async () => {
+  const sha256 = "e".repeat(64);
+  const asked: string[] = [];
+  const read = {
+    attachment: {
+      byteLength: 3,
+      mediaType: "text/html",
+      name: "chart.html",
+      sha256,
+    },
+    data: "PHA+",
+    method: "turn.attachment.read",
+    sessionId: turn.sessionId,
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      readTurnAttachment: (sessionId, digest) => {
+        asked.push(sessionId, digest);
+        return Effect.succeed({ ok: true, value: read });
+      },
+    }),
+  );
+  const text = createIo();
+  assert.equal(
+    await cli(
+      ["session", "turn", "read", turn.sessionId, "--attachment", sha256],
+      "0.0.0",
+      text.io,
+    ),
+    0,
+  );
+  assert.match(text.stdout.join(""), /^name: +chart\.html$/mu);
+  assert.match(text.stdout.join(""), /^type: +text\/html$/mu);
+  assert.doesNotMatch(text.stdout.join(""), /PHA\+/u);
+  const json = createIo();
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "read",
+        turn.sessionId,
+        "--attachment",
+        sha256,
+        "--json",
+      ],
+      "0.0.0",
+      json.io,
+    ),
+    0,
+  );
+  assert.deepEqual(JSON.parse(json.stdout.join("")).result, {
+    command: "turn.attachment.read",
+    result: read,
+  });
+  assert.deepEqual(asked, [turn.sessionId, sha256, turn.sessionId, sha256]);
+});

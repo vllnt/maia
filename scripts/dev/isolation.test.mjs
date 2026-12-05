@@ -93,6 +93,27 @@ void test("keeps the isolation beside the worktree's Git metadata", () => {
   }
 });
 
+void test("reads a record written through a link to the worktree", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const link = join(sandbox, "link");
+    symlinkSync(root, link, "dir");
+    writeIsolation(link, { name: "alpha", profile });
+    assert.equal(readIsolation(root)?.maiaHome, isolatedMaiaHome(root));
+    const path = String(isolationPath(root));
+    const record = /** @type {Record<string, unknown>} */ (
+      JSON.parse(readFileSync(path, "utf8"))
+    );
+    writeFileSync(
+      path,
+      JSON.stringify({ ...record, maiaHome: isolatedMaiaHome(sandbox) }),
+    );
+    assert.throws(() => readIsolation(root), /is invalid/u);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
 void test("writes the block's Session range into the dev Node's own config.toml, over a range the file held", () => {
   const { root, sandbox } = createLinkedWorktree();
   try {

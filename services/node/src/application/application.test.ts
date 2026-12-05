@@ -27,7 +27,10 @@ import {
 } from "../testing/database.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
-import { executeSessionPrincipalRequest } from "./session-request.js";
+import {
+  executeSessionPrincipalRequest,
+  type SessionPrincipalServices,
+} from "./session-request.js";
 import {
   driver,
   launched,
@@ -35,6 +38,7 @@ import {
   setGuards,
 } from "./testing/orchestrator.js";
 import {
+  registerOtherProject,
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
 } from "./testing/session-principal.js";
@@ -934,7 +938,10 @@ describe("a Session principal's Project list", () => {
             driveChild: unused,
             goals: {} as never,
             mailbox: {} as never,
+            previewSuccessor: unused,
+            propose: unused,
             readLineage: unused,
+            readRoutines: unused,
             readSubtree: unused,
             searchProjectKnowledge: unused,
             secretRecords: {} as never,
@@ -953,6 +960,7 @@ describe("a Session principal's Project list", () => {
             showProjectGuard: unused,
             showSession: unused,
             showTurn: unused,
+            steerGoal: unused,
           },
           {
             credentialId: "credential_01",
@@ -979,6 +987,92 @@ describe("a Session principal's Project list", () => {
           ["session_sibling", undefined, undefined],
         ]);
       }),
+  );
+});
+
+const ROUTINE_ID = `routine_${"a".repeat(32)}`;
+const ROUTINE_PRINCIPAL = {
+  credentialId: "credential_01",
+  depth: 0,
+  expiresAt: "2026-11-23T10:00:00.000Z",
+  issuedAt: "2026-11-23T09:00:00.000Z",
+  projectId: "project_01",
+  role: "worker" as const,
+  sessionId: "session_mine",
+  workspaceId: "workspace_01",
+};
+const fakeServices = (
+  overrides: Partial<SessionPrincipalServices>,
+): SessionPrincipalServices => ({
+  approvals: {} as never,
+  board: {} as never,
+  capsAdmitChild: unused,
+  createChild: unused,
+  driveChild: unused,
+  goals: {} as never,
+  mailbox: {} as never,
+  previewSuccessor: unused,
+  propose: unused,
+  readLineage: unused,
+  readRoutines: unused,
+  readSubtree: unused,
+  searchProjectKnowledge: unused,
+  secretRecords: {} as never,
+  sessions: {} as never,
+  showProjectGuard: unused,
+  showSession: unused,
+  showTurn: unused,
+  steerGoal: unused,
+  ...overrides,
+});
+
+describe("a Session principal's routine reads", () => {
+  it.effect("refuse a Session with no Project before any read", () =>
+    Effect.gen(function* () {
+      const refusal = yield* Effect.flip(
+        executeSessionPrincipalRequest(
+          fakeServices({}),
+          { ...ROUTINE_PRINCIPAL, projectId: "" },
+          { method: "routine.list", parameters: { limit: 10 } },
+        ),
+      );
+      expect(refusal).toMatchObject({
+        code: "role_denied",
+        message: expect.stringContaining("has no resolved Project scope."),
+      });
+    }),
+  );
+
+  it.effect("read the runs of the routine the Session proved its own", () =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      yield* executeSessionPrincipalRequest(
+        fakeServices({
+          readRoutines: (_actorId, request) => {
+            asked.push(request);
+            return request.method === "routine.show"
+              ? Effect.succeed({
+                  fires: [],
+                  method: "routine.show",
+                  routine: { template: { projectId: "project_01" } },
+                } as never)
+              : Effect.succeed({ items: [], method: "routine.runs" } as never);
+          },
+        }),
+        ROUTINE_PRINCIPAL,
+        {
+          method: "routine.runs",
+          parameters: { limit: 5, routineId: ROUTINE_ID },
+        },
+      );
+      expect(asked).toEqual([
+        { method: "routine.show", parameters: { routineId: ROUTINE_ID } },
+        {
+          method: "routine.runs",
+          parameters: { limit: 5, routineId: ROUTINE_ID },
+        },
+      ]);
+    }),
   );
 });
 
@@ -1018,6 +1112,313 @@ describe("an orchestrator Session's children that name a model", () => {
             });
           }),
         );
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A routine of `projectId`, created and confirmed as the person at the Node. */
+const createRoutine = (fixture: Fixture, projectId: string, name: string) =>
+  Effect.gen(function* () {
+    const template = { executor: "claude-code", projectId, prompt: name };
+    const schedule = { expression: "0 9 * * *", timezone: "UTC" };
+    const preview = yield* fixture.operator({
+      method: "routine.create.preview",
+      parameters: { commandId: `command_${name}`, name, schedule, template },
+    });
+    if (preview.method !== "routine.create.preview")
+      return yield* Effect.die("not a routine preview");
+    const confirmed = yield* fixture.operator({
+      method: "routine.create.confirm",
+      parameters: {
+        commandId: preview.commandId,
+        inputDigest: preview.inputDigest,
+        name,
+        proof: preview.proof,
+        schedule: preview.schedule,
+        template: preview.template,
+      },
+    });
+    if (confirmed.method !== "routine.create.confirm")
+      return yield* Effect.die("not a routine confirmation");
+    return confirmed.routine.id;
+  });
+
+/** Two routines, one of the worker's Project and one of another, and a running worker. */
+const routinesFixture = Effect.gen(function* () {
+  const fixture = yield* sessionPrincipalFixture;
+  const otherProjectId = yield* registerOtherProject(fixture.database);
+  const own = yield* createRoutine(fixture, fixture.projectId, "own-digest");
+  const other = yield* createRoutine(fixture, otherProjectId, "other-digest");
+  const worker = yield* launched(fixture, "command_routine_worker");
+  const asWorker = (request: Parameters<Fixture["asSession"]>[1]) =>
+    fixture.asSession(worker.credential, request);
+  /** The refusal of a request the Node turns down. */
+  const refusalOf = (request: Parameters<Fixture["asSession"]>[1]) =>
+    Effect.flip(asWorker(request));
+  return { asWorker, other, otherProjectId, own, refusalOf };
+});
+
+const denied = (reason: string) => ({
+  code: "role_denied",
+  message: expect.stringContaining(reason),
+});
+
+describe("a Session reads its own Project's routines", () => {
+  it.effect("lists the routines of its own Project alone", () =>
+    Effect.gen(function* () {
+      const { asWorker, otherProjectId, own, refusalOf } =
+        yield* routinesFixture;
+      const listed = yield* asWorker({
+        method: "routine.list",
+        parameters: { limit: 10 },
+      });
+      expect(listed).toMatchObject({
+        ok: true,
+        result: { items: [{ id: own }], method: "routine.list" },
+      });
+      expect(
+        yield* refusalOf({
+          method: "routine.list",
+          parameters: { limit: 10, projectId: otherProjectId },
+        }),
+      ).toMatchObject(denied("its own Project's routines only"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows and lists the runs of its own Project's routine, and no other",
+    () =>
+      Effect.gen(function* () {
+        const { asWorker, other, own, refusalOf } = yield* routinesFixture;
+        expect(
+          yield* asWorker({
+            method: "routine.show",
+            parameters: { routineId: own },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: { method: "routine.show", routine: { id: own } },
+        });
+        expect(
+          yield* asWorker({
+            method: "routine.runs",
+            parameters: { limit: 10, routineId: own },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: { items: [], method: "routine.runs" },
+        });
+        const refusals = yield* Effect.forEach(
+          [
+            { method: "routine.show", parameters: { routineId: other } },
+            {
+              method: "routine.show",
+              parameters: { routineId: `routine_${"0".repeat(32)}` },
+            },
+            {
+              method: "routine.runs",
+              parameters: { limit: 10, routineId: other },
+            },
+            { method: "routine.runs", parameters: { limit: 10 } },
+          ] as const,
+          refusalOf,
+        );
+        expect(refusals).toMatchObject([
+          denied("its own Project's routines only"),
+          denied("its own Project's routines only"),
+          denied("its own Project's routines only"),
+          denied("one routine of its own Project at a time"),
+        ]);
+      }).pipe(Effect.scoped),
+  );
+});
+
+const PROPOSED = {
+  confirmation: { by: "person", itemId: "inbox_01" },
+  preview: {
+    expiresAt: "2026-11-24T09:00:00.000Z",
+    input: { commandId: "command_01" },
+    requestDigest: "sha256:01",
+  },
+} as never;
+
+describe("a Session's fork proposal", () => {
+  it.effect(
+    "pins the turn its preview took, so a newer turn cannot change what the person confirms",
+    () =>
+      Effect.gen(function* () {
+        const stored: unknown[] = [];
+        const answer = yield* executeSessionPrincipalRequest(
+          fakeServices({
+            previewSuccessor: () =>
+              Effect.succeed({
+                method: "session.fork.preview",
+                turnId: "turn_newest",
+              } as never),
+            propose: (proposal) => {
+              stored.push(proposal);
+              return Effect.succeed(PROPOSED);
+            },
+          }),
+          ROUTINE_PRINCIPAL,
+          {
+            method: "session.fork.preview",
+            parameters: {
+              commandId: "command_fork",
+              sessionId: "session_mine",
+            },
+          },
+        );
+        expect(stored).toEqual([
+          {
+            bot: { principalId: "actor_session_mine", role: "session" },
+            operation: "session.fork.preview",
+            parameters: {
+              commandId: "command_fork",
+              sessionId: "session_mine",
+              turnId: "turn_newest",
+            },
+          },
+        ]);
+        expect(answer).toMatchObject({
+          commandId: "command_01",
+          proposal: { by: "person", itemId: "inbox_01" },
+          turnId: "turn_newest",
+        });
+      }),
+  );
+
+  it.effect("stores an orchestrator's proposal for its own child", () =>
+    Effect.gen(function* () {
+      const operations: string[] = [];
+      yield* executeSessionPrincipalRequest(
+        fakeServices({
+          previewSuccessor: () =>
+            Effect.succeed({ method: "session.switch.preview" } as never),
+          propose: ({ operation }) => {
+            operations.push(operation);
+            return Effect.succeed(PROPOSED);
+          },
+          readLineage: () =>
+            Effect.succeed({ parentSessionId: "session_mine" } as never),
+        }),
+        { ...ROUTINE_PRINCIPAL, role: "orchestrator" },
+        {
+          method: "session.switch.preview",
+          parameters: {
+            commandId: "command_switch_child",
+            sessionId: "session_child",
+            target: { model: "sonnet" },
+          },
+        },
+      );
+      expect(operations).toEqual(["session.switch.preview"]);
+    }),
+  );
+});
+
+const sessionCount = (fixture: Fixture) =>
+  fixture.raw.prepare("SELECT count(*) AS total FROM sessions").get();
+
+describe("a Session proposes a fork or a switch, and a person confirms it", () => {
+  it.effect(
+    "stores a switch of itself for its person, runs nothing until the person approves, and names the Session on the receipts",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const created = yield* fixture.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_proposing_worker",
+            connectionId: yield* fixture.connection(3),
+            expectedRevision: "0",
+            role: "worker",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        if (created.method !== "session.create")
+          return yield* Effect.die("Expected a Session.");
+        fixture.run(created.session.id);
+        const worker = {
+          ...(yield* fixture.launch(created.session.id)),
+          sessionId: created.session.id,
+        };
+        const before = sessionCount(fixture);
+        const proposed = yield* fixture.asSession(worker.credential, {
+          method: "session.switch.preview",
+          parameters: {
+            commandId: "command_switch_proposal",
+            sessionId: worker.sessionId,
+            target: { model: "sonnet" },
+          },
+        });
+        if (
+          !proposed.ok ||
+          proposed.result.method !== "session.switch.preview" ||
+          proposed.result.proposal === undefined
+        )
+          return yield* Effect.die("Expected a stored proposal.");
+        const { commandId, proposal } = proposed.result;
+        expect(proposal.by).toBe("person");
+        expect(sessionCount(fixture)).toEqual(before);
+        expect(commandId).toBe(
+          `command_${proposal.itemId.slice("inbox_".length)}`,
+        );
+
+        // The proposal outlives the Session's run and its credential.
+        const running = yield* fixture.database.showSession(worker.sessionId);
+        yield* fixture.operator({
+          method: "session.stop",
+          parameters: {
+            commandId: "command_stop_proposer",
+            expectedRevision: running.session.revision,
+            sessionId: worker.sessionId,
+          },
+        });
+        const decided = yield* fixture.operator({
+          method: "inbox.respond",
+          parameters: {
+            commandId: "command_person_approves_switch",
+            decision: "approve",
+            itemId: proposal.itemId,
+            requestDigest: proposal.requestDigest,
+          },
+        });
+        const proposedBy = `actor_${worker.sessionId}`;
+        expect(decided).toMatchObject({
+          confirmation: { principalId: proposedBy, status: "confirmed" },
+          executed: { method: "session.create", proposedBy },
+        });
+        expect(sessionCount(fixture)).toEqual({
+          total: (before as { total: number }).total + 1,
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a proposal for a Session that is neither itself nor its child, and stores nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launched(fixture, "command_worker_a");
+        const other = yield* launched(fixture, "command_worker_b");
+        const refusal = yield* Effect.flip(
+          fixture.asSession(worker.credential, {
+            method: "session.fork.preview",
+            parameters: {
+              commandId: "command_fork_other",
+              sessionId: other.sessionId,
+            },
+          }),
+        );
+        expect(refusal).toMatchObject(
+          denied("reaches its own child Sessions only"),
+        );
+        expect(
+          fixture.raw
+            .prepare("SELECT count(*) AS total FROM inbox_confirmations")
+            .get(),
+        ).toEqual({ total: 0 });
       }).pipe(Effect.scoped),
   );
 });

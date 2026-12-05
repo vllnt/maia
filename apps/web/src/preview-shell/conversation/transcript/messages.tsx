@@ -1,10 +1,13 @@
 import { AIToolCallDisplay } from "@vllnt/ui";
 import { ImageIcon } from "lucide-react";
 
-import type { ConversationMessage } from "../..";
+import type { ConversationMessage, ReadAttachedFile } from "../..";
 import { PrincipalAvatar } from "../../people";
+import { CommandChip, commandLineOf } from "../commands";
 import { HtmlPreviews, type LinkContext, MessageBody } from "../message";
 import type { MentionSource } from "../multiplayer";
+
+import { AttachedFiles } from "./attached-files";
 
 const BUBBLE =
   "max-w-[var(--shell-bubble-max-w)] rounded-[var(--shell-bubble-radius)] bg-[oklch(var(--shell-bubble-bg))] px-[var(--shell-bubble-pad-x)] py-[var(--shell-bubble-pad-y)]";
@@ -119,30 +122,74 @@ const principalIn = (
     : source?.principals.find((principal) => principal.id === id);
 
 /**
+ * The bubble of a person's message. One that starts with a command the
+ * Session runs shows the command as a chip, then the rest of its text; any
+ * other text shows as typed.
+ */
+const PersonBubble = ({
+  commandNames,
+  context,
+  message,
+}: {
+  readonly commandNames?: ReadonlySet<string> | undefined;
+  readonly context: LinkContext;
+  readonly message: Extract<ConversationMessage, { kind: "person" }>;
+}) => {
+  const className = `${BUBBLE} ${message.delivery?.status === "sending" ? "opacity-70" : ""}`;
+  const command = commandLineOf(message.text, commandNames);
+  if (command === undefined)
+    return (
+      <MessageBody
+        className={className}
+        context={context}
+        text={message.text}
+      />
+    );
+  return (
+    <div className={`${className} flex flex-col gap-y-1`}>
+      <CommandChip name={command.name} />
+      {command.rest === "" ? null : (
+        <MessageBody context={context} text={command.rest} />
+      )}
+    </div>
+  );
+};
+
+/**
  * A person's message. The person looking sees their own on the right in a
  * bubble; another person's sits on the left under their avatar and name.
  */
 export const PersonMessage = ({
+  commandNames,
   mentions,
   message,
   onRetry,
+  readFile,
   ...links
 }: MessageProps<"person"> & {
+  /** The commands the Session runs: a message that starts with one shows it as a chip. */
+  readonly commandNames?: ReadonlySet<string> | undefined;
   /** Sends a refused message again; absent shows no Retry. */
   readonly onRetry?: () => void;
+  /** Reads a page or drawing the message carried; absent shows its name alone. */
+  readonly readFile?: ReadAttachedFile;
 }) => {
   const author = principalIn(mentions, message.authorId);
   const context: LinkContext = { mentions, ...links };
   const text = (
     <>
-      <MessageBody
-        className={`${BUBBLE} ${message.delivery?.status === "sending" ? "opacity-70" : ""}`}
+      <PersonBubble
+        commandNames={commandNames}
         context={context}
-        text={message.text}
+        message={message}
       />
       <CutShort truncated={message.truncated} />
       <ImagesLine
         {...(message.images === undefined ? {} : { images: message.images })}
+      />
+      <AttachedFiles
+        {...(message.files === undefined ? {} : { files: message.files })}
+        {...(readFile === undefined ? {} : { read: readFile })}
       />
       {message.delivery === undefined ? null : (
         <DeliveryLine delivery={message.delivery} onRetry={onRetry} />

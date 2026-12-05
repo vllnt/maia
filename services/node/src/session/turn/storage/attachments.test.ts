@@ -8,11 +8,16 @@ import type {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { defaultTurnAttachmentLimits } from "../../../configuration/index.js";
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 
-import { readTurnAttachmentContent } from "./attachments.js";
+import {
+  prepareTurnAttachments,
+  readSessionAttachment,
+  readTurnAttachmentContent,
+} from "./attachments.js";
 import { claimNextQueuedTurn } from "./lifecycle.js";
 import { showTurn } from "./queries.js";
 import { turnSendRequestDigest } from "./request-digest.js";
@@ -283,5 +288,80 @@ describe("turn attachments in storage", () => {
         parameters(sessionId, "command_digest", [upload("a.png", png)]),
       ),
     ).not.toBe(turnSendRequestDigest(plain));
+  });
+});
+
+const digest = (bytes: readonly number[]) =>
+  createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+
+describe("pages and drawings as turn attachments (HTML-ATTACH)", () => {
+  let database: DatabaseSync;
+  let sessionId: string;
+  const page = [...Buffer.from("<!doctype html><title>Chart</title><p>42</p>")];
+  const drawing = [
+    ...Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'),
+  ];
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+    sessionId = makeReadySession(database);
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  it("admits an HTML page and an SVG drawing under the default limits", () => {
+    const prepared = prepareTurnAttachments(defaultTurnAttachmentLimits, [
+      upload("chart.html", page, "text/html"),
+      upload("chart.svg", drawing, "image/svg+xml"),
+    ]);
+    expect(prepared.map(({ record }) => record.mediaType)).toEqual([
+      "text/html",
+      "image/svg+xml",
+    ]);
+  });
+
+  it("refuses a page labelled as a drawing, and plain text labelled as a page", () => {
+    expect(() =>
+      prepareTurnAttachments(defaultTurnAttachmentLimits, [
+        upload("chart.svg", page, "image/svg+xml"),
+      ]),
+    ).toThrow(/labelled image\/svg\+xml but its bytes show text\/html/u);
+    expect(() =>
+      prepareTurnAttachments(defaultTurnAttachmentLimits, [
+        upload("notes.html", [...Buffer.from("just words")], "text/html"),
+      ]),
+    ).toThrow(/a type this Node does not read/u);
+  });
+
+  it("reads a stored page by its digest in its own Session alone", () => {
+    const sent = parameters(sessionId, "command_page", [
+      upload("chart.html", page, "text/html"),
+    ]);
+    sendTurn(
+      database,
+      {
+        actorId,
+        attachmentLimits: defaultTurnAttachmentLimits,
+        parameters: sent,
+        requestDigest: turnSendRequestDigest(sent),
+      },
+      recordedAt,
+    );
+    const read = readSessionAttachment(database, sessionId, digest(page));
+    expect(read.record).toEqual({
+      byteLength: page.length,
+      mediaType: "text/html",
+      name: "chart.html",
+      sha256: digest(page),
+    });
+    expect(Buffer.from(read.content).equals(Buffer.from(page))).toBe(true);
+    const other = makeReadySession(database, "_other");
+    expect(() => readSessionAttachment(database, other, digest(page))).toThrow(
+      expect.objectContaining({ code: "resource_not_found" }),
+    );
+    expect(() =>
+      readSessionAttachment(database, sessionId, digest(drawing)),
+    ).toThrow(expect.objectContaining({ code: "resource_not_found" }));
   });
 });

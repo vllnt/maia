@@ -17,6 +17,7 @@ import {
   supportsPermission,
 } from "../session/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { turnAttachmentFileReferencesEffectSchema } from "../turn/effect-schema.js";
 
 /** Stores Maia reads to find existing sessions. */
 export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
@@ -234,6 +235,12 @@ export const sessionHistoryReadParametersEffectSchema = Schema.Struct({
 export const MAX_HISTORY_MESSAGE_IMAGES = 999;
 
 export const sessionHistoryMessageEffectSchema = Schema.Struct({
+  /**
+   * The pages and drawings a user message carried as a turn's attachments,
+   * each by its digest; `turn.attachment.read` returns its bytes. Absent when
+   * it carried none.
+   */
+  files: Schema.optional(turnAttachmentFileReferencesEffectSchema),
   /** The images a user message carried, such as a turn's attachments; absent when it carried none. */
   images: Schema.optional(
     Schema.Int.check(
@@ -241,12 +248,25 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
     ),
   ),
   index: count,
-  role: Schema.Literals(["user", "assistant", "tool"]),
+  /**
+   * Who the message is from: the person, the agent, or a tool the agent
+   * ran. `compaction` marks where the executor compacted the conversation:
+   * what came before reaches the model as a summary, which `text` holds
+   * when the executor keeps one, and is empty otherwise.
+   */
+  role: Schema.Literals(["user", "assistant", "tool", "compaction"]),
   text: text(MAX_HISTORY_TEXT_CHARACTERS),
   toolName: Schema.optional(
     Schema.String.check(Schema.isBetweenLength(1, 128)),
   ),
   truncated: Schema.Boolean,
+  /**
+   * The Maia turn the message belongs to, when the Node can name it: the
+   * user message a turn sent and, where the native transcript groups them,
+   * that turn's replies and tools. Absent for a message no turn sent, such
+   * as a steer or a message from before the Session was Maia's.
+   */
+  turnId: Schema.optional(id),
 });
 
 /** A page of a native session's history; Node never stores or logs it. */

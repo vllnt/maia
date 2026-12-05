@@ -10,7 +10,7 @@ export {
   viewportWidth,
   writeStored,
 } from "./browser";
-export { FrameDrawer } from "./drawer";
+export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
 export type {
   CommandKeys,
   KeyBindings,
@@ -74,12 +74,18 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
+  AttachedFile,
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
   ControlPort,
+  InboxTarget,
   PausePreview,
+  QueuedChange,
+  QueuePort,
+  ReadAttachedFile,
   ReadFiles,
+  ReleaseChannel,
   SendOptions,
   SendOutcome,
   SessionControl,
@@ -96,6 +102,7 @@ export {
   CommandNotice,
   ShellSourceProvider,
   useShellBoot,
+  useShellChannel,
   useShellFailure,
   useShellNow,
   useShellSource,
@@ -109,4 +116,9 @@ export {
   withWorkspaceSuggestions,
 } from "./state";
 export type { DraftStore, PreviewStore } from "./store";
-export { PreviewStoreProvider, useFrameReload, usePreviewStore } from "./store";
+export {
+  PreviewStoreProvider,
+  useFrameData,
+  useFrameReload,
+  usePreviewStore,
+} from "./store";

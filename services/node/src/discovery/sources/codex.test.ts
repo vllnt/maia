@@ -305,13 +305,20 @@ describe("Codex threads through app-server", () => {
     expect(await Effect.runPromise(codex.show("thread_child"))).toBeUndefined();
     expect(await Effect.runPromise(codex.show("missing"))).toBeUndefined();
     const items = await Effect.runPromise(codex.items("thread_user"));
-    expect(items).toHaveLength(2);
+    expect(items).toMatchObject([
+      { item: { id: "i1" }, turnId: "turn_1" },
+      { item: { id: "i2" }, turnId: "turn_1" },
+    ]);
   });
 
   it("pages a paginated thread through thread/turns/list, oldest first", async () => {
     const codex = await store();
     const items = await Effect.runPromise(codex.items("thread_paged"));
-    expect(items).toMatchObject([{ id: "p1" }, { id: "p2" }, { id: "p3" }]);
+    expect(items).toEqual([
+      { item: expect.objectContaining({ id: "p1" }), turnId: "turn_0" },
+      { item: expect.objectContaining({ id: "p2" }), turnId: "turn_1" },
+      { item: expect.objectContaining({ id: "p3" }), turnId: "turn_2" },
+    ]);
     const log = await readFile(join(root, "driver.log"), "utf8");
     const pages = log
       .trim()

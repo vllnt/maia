@@ -34,6 +34,8 @@ const listQuery = (fields: string) =>
 
 export const PULL_REQUESTS_QUERY = listQuery(PULL_FIELDS);
 export const ISSUES_QUERY = listQuery(ISSUE_FIELDS);
+/** One pull request by number, with the same fields and the access check in the same request. */
+export const PULL_REQUEST_QUERY = `query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){viewerPermission pullRequest(number:$number){${PULL_FIELDS}}}}`;
 
 export type ListFilter = {
   readonly afterCursor?: string | undefined;
@@ -291,5 +293,50 @@ const pageOf =
 
 /** A pull request page's body as access and items; none when the body is not one. It leaves out each item that fails the protocol's checks. */
 export const pullRequestPageOf = pageOf(pullRequestOf);
+
+const pullRequestBody = Schema.fromJsonString(
+  Schema.Struct({
+    data: Schema.Struct({
+      repository: Schema.NullOr(
+        Schema.Struct({
+          pullRequest: Schema.NullOr(Schema.Unknown),
+          viewerPermission: Schema.NullOr(Schema.String),
+        }),
+      ),
+      viewer: viewerFields.viewer,
+    }),
+  }),
+);
+
+/** One pull request as the code host read it, with the access that read it. */
+export type PullRequestRead = {
+  readonly access: CodeHostAccess;
+  readonly pullRequest?: CodeHostPullRequest;
+};
+
+/**
+ * A pull request read's body as access and the pull request; none when the
+ * body is not one. The read leaves out a pull request that fails the
+ * protocol's checks and keeps the access, so the repository's lists stay
+ * cached.
+ */
+export const pullRequestReadOf = (
+  host: string,
+  repository: string,
+  body: string,
+): PullRequestRead | undefined =>
+  Option.getOrUndefined(
+    Option.map(
+      Schema.decodeUnknownOption(pullRequestBody)(body),
+      ({ data }): PullRequestRead => {
+        const access = accessOfViewer(host, repository, data);
+        const pullRequest =
+          access.state === "connected"
+            ? pullRequestOf(data.repository?.pullRequest)
+            : undefined;
+        return pullRequest === undefined ? { access } : { access, pullRequest };
+      },
+    ),
+  );
 /** An issue page's body as access and items; none when the body is not one. */
 export const issuePageOf = pageOf(issueOf);

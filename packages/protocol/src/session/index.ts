@@ -64,6 +64,10 @@ export {
   sessionMessageSendParametersSchema,
   type SessionMessageSendResult,
   sessionMessageSendResultSchema,
+  type SessionPinParameters,
+  sessionPinParametersSchema,
+  type SessionPinResult,
+  sessionPinResultSchema,
   type SessionRenameParameters,
   sessionRenameParametersSchema,
   type SessionRenameResult,
@@ -183,6 +187,20 @@ export {
   sessionPermissionModes,
 } from "./policy.js";
 export {
+  DEFAULT_SESSION_SEARCH_PAGE_SIZE,
+  MAX_SESSION_SEARCH_CURSOR_LENGTH,
+  MAX_SESSION_SEARCH_PAGE_SIZE,
+  MAX_SESSION_SEARCH_QUERY_BYTES,
+  MAX_SESSION_SEARCH_SNIPPET_LENGTH,
+  MAX_SESSION_SEARCH_SNIPPET_RANGES,
+  type SessionSearchHit,
+  sessionSearchHitSchema,
+  type SessionSearchParameters,
+  sessionSearchParametersSchema,
+  type SessionSearchResult,
+  sessionSearchResultSchema,
+} from "./search/index.js";
+export {
   type SessionRemoteChild,
   sessionRemoteChildSchema,
   type SessionResumeParameters,
@@ -198,6 +216,12 @@ export {
   type SessionStopResult,
   sessionStopResultSchema,
 } from "./stop-resume-contract.js";
+export {
+  type SessionUnarchiveParameters,
+  sessionUnarchiveParametersSchema,
+  type SessionUnarchiveResult,
+  sessionUnarchiveResultSchema,
+} from "./unarchive/index.js";
 export {
   LEGACY_SESSION_SCHEMA_VERSION,
   SESSION_EVENT_SCHEMA_VERSION,

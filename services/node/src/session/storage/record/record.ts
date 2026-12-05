@@ -113,6 +113,7 @@ const failureProjection = (
 
 const sessionRowSchema = Schema.Struct({
   activity: Schema.NullOr(Schema.String),
+  archivedAt: Schema.NullOr(Schema.String),
   containment: Schema.NullOr(Schema.Literal("none")),
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
@@ -124,6 +125,7 @@ const sessionRowSchema = Schema.Struct({
   latestTurnState: Schema.NullOr(Schema.String),
   parentSessionId: Schema.NullOr(Schema.String),
   permission: Schema.NullOr(Schema.String),
+  pinnedAt: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
   promptJson: Schema.NullOr(Schema.String),
@@ -183,6 +185,7 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.state, sessions.revision, sessions.title,
   sessions.labels_json AS labelsJson,
   sessions.wake_on_child_settle AS wakeOnChildSettle,
+  sessions.archived_at AS archivedAt, sessions.pinned_at AS pinnedAt,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -280,6 +283,14 @@ const creatorChoices = (
   ...(row.wakeOnChildSettle === 1n ? { wakeOnChildSettle: true } : {}),
 });
 
+/** When a person archived and pinned the Session; each absent until then. */
+const marks = (
+  row: SessionRow,
+): Pick<StoredSession, "archivedAt" | "pinnedAt"> => ({
+  ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
+  ...(row.pinnedAt === null ? {} : { pinnedAt: row.pinnedAt }),
+});
+
 export const sessionFromRow = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
@@ -306,6 +317,7 @@ export const sessionFromRow = (
     ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
     ...parentProjection(row.parentSessionId),
     ...creatorChoices(row),
+    ...marks(row),
     ...worktreeProjection(row.worktreeJson),
   };
 };

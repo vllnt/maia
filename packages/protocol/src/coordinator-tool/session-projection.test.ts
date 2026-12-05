@@ -50,8 +50,11 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(worker)).toEqual(CORE);
     expect(offered(worker)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "project",
+      "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -60,10 +63,17 @@ describe("the tools the Node shows each kind of Session", () => {
   it("offers no Project tools to a Session that belongs to no Project", () => {
     const facts = { ...worker, project: false };
     expect(shown(facts)).toEqual(CORE);
-    expect(offered(facts)).toEqual(["board", "mailbox", "runtime", "secrets"]);
-    expect(showSessionTools(facts, ["project"]).unavailable).toEqual([
-      "project",
+    expect(offered(facts)).toEqual([
+      "board",
+      "fork",
+      "mailbox",
+      "pulls",
+      "runtime",
+      "secrets",
     ]);
+    expect(
+      showSessionTools(facts, ["project", "routines"]).unavailable,
+    ).toEqual(["project", "routines"]);
   });
 
   it("shows a Project's main Session its Project and how to create a child", () => {
@@ -72,13 +82,16 @@ describe("the tools the Node shows each kind of Session", () => {
     );
     expect(offered(manager)).toEqual([
       "board",
+      "fork",
       "mailbox",
+      "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
   });
 
-  it("shows the tools that drive a child while one lives and offers its goals", () => {
+  it("shows the tools that drive a child while one lives and offers its goals and its queue", () => {
     const facts = { ...manager, children: 1, liveChildren: 1 };
     expect(shown(facts)).toEqual(
       sorted([
@@ -89,8 +102,20 @@ describe("the tools the Node shows each kind of Session", () => {
         ...CHILDREN,
       ]),
     );
-    expect(offered(facts)).toContain("goals");
+    expect(offered(facts)).toEqual(expect.arrayContaining(["goals", "queue"]));
     expect(offered(facts)).not.toContain("children");
+    expect(
+      showSessionTools(facts, ["queue"]).tools.filter((name) =>
+        name.startsWith("turn_"),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "turn_cancel",
+        "turn_queue_edit",
+        "turn_queue_list",
+        "turn_queue_promote",
+      ]),
+    );
   });
 
   it("drops the child tools once every child ended and keeps them offered", () => {
@@ -99,8 +124,12 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(facts)).toEqual([
       "board",
       "children",
+      "fork",
       "goals",
       "mailbox",
+      "pulls",
+      "queue",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -111,8 +140,11 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(CORE);
     expect(offered(facts)).toEqual([
       "board",
+      "fork",
       "mailbox",
       "project",
+      "pulls",
+      "routines",
       "runtime",
       "secrets",
     ]);
@@ -133,8 +165,11 @@ describe("loading a group", () => {
     const loaded = showSessionTools(worker, ["board", "secrets"]);
     expect(loaded.loaded).toEqual(["board", "secrets"]);
     expect(loaded.offered.map(({ group }) => group)).toEqual([
+      "fork",
       "mailbox",
       "project",
+      "pulls",
+      "routines",
       "runtime",
     ]);
     expect(loaded.tools).toHaveLength(CORE.length + 12 + 3);
@@ -163,6 +198,11 @@ describe("loading a group", () => {
     expect(groups.find(({ group }) => group === "project")?.tools).toEqual(
       PROJECT,
     );
+    expect(groups.find(({ group }) => group === "pulls")?.tools).toEqual([
+      "pr_link",
+      "pr_status",
+      "pr_unlink",
+    ]);
   });
 
   it("answers within the result schema for every role and standing", () => {

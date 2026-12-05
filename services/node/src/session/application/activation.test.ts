@@ -58,7 +58,10 @@ import {
 } from "../../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
-import { sessionWakeOnChildSettleColumnSql } from "../../storage/migrations/v120-v129/index.js";
+import {
+  migrationOneHundredTwentyEightSql,
+  sessionWakeOnChildSettleColumnSql,
+} from "../../storage/migrations/v120-v129/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -69,6 +72,7 @@ import {
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
   dropSessionLabelsSql,
+  dropSessionPinnedAtSql,
   dropSessionStartDirectoryColumnSql,
   dropSessionStatusSql,
   dropSessionTitleColumnSql,
@@ -527,7 +531,8 @@ describe("session activation application recovery", () => {
               migrationEightySql +
               addSessionStatusColumnsSql +
               migrationOneHundredOneSql +
-              sessionWakeOnChildSettleColumnSql,
+              sessionWakeOnChildSettleColumnSql +
+              migrationOneHundredTwentyEightSql,
           );
         } finally {
           fixtureSchema.close();
@@ -584,6 +589,7 @@ describe("session activation application recovery", () => {
       ${dropSessionStatusSql}
       ${dropSessionArchivedAtSql}
       ${dropSessionWakeOptInSql}
+      ${dropSessionPinnedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';
@@ -1373,7 +1379,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands 7 queued turns to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1470,9 +1476,17 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
+      // The start's resume note for the cut turn goes ahead of the queue.
+      const note = events[0]?.replace("dispatched:", "") ?? "";
+      const { turn: noteTurn } = await Effect.runPromise(
+        reopened.showTurn(note),
+      );
       expect(Option.isSome(handedOff)).toBe(true);
+      expect(noteTurn.input).toMatchObject({
+        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
+      });
       expect(events).toEqual(
-        queued.flatMap((turnId) => [
+        [note, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),

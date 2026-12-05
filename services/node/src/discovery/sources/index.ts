@@ -11,6 +11,7 @@ export {
 export {
   type CodexDiscoveryDependencies,
   type CodexThread,
+  type CodexThreadItem,
   type CodexThreadListing,
   type CodexThreadStore,
   makeCodexThreadStore,

@@ -5,6 +5,7 @@ import {
   call,
   cli,
   commandId,
+  runChild,
   settled,
   spawnChild,
   startSession,
@@ -14,13 +15,14 @@ import {
 
 /**
  * A parent gives its child a goal through its own goal tools: set, show,
- * mark a definition-of-done line with its evidence, transition and clear.
- * The person reads each step with `maia goal show`.
+ * mark a definition-of-done line with its evidence, update the lines as the
+ * next version, read the history, transition and clear. The person reads
+ * each step with `maia goal show`.
  */
 test.describe("primitive: a parent gives its child a goal", () => {
   const nodeOf = useNode();
 
-  test("the parent sets, shows, marks, pauses and clears the child's goal", async () => {
+  test("the parent sets, shows, marks, updates, pauses and clears the child's goal", async () => {
     const node = nodeOf();
     const parent = await startSession(node, "Plan the release");
     await settled(node, parent.turnId);
@@ -34,7 +36,10 @@ test.describe("primitive: a parent gives its child a goal", () => {
 
     const set = await call(parent, "goal_set", {
       commandId: commandId(),
-      dod: ["Notes drafted", "Notes reviewed"],
+      dod: [
+        { run: "test -s notes.md", text: "Notes drafted" },
+        { text: "Notes reviewed" },
+      ],
       sessionId,
       text: "Ship the release notes",
     });
@@ -55,6 +60,26 @@ test.describe("primitive: a parent gives its child a goal", () => {
     expect(at(marked, "dod", 0, "done", "evidence")).toBe("notes.md");
     expect(at(marked, "dod", 1, "done")).toBeNull();
 
+    // An update is the next version; the marked line keeps its mark.
+    await call(parent, "goal_update", {
+      commandId: commandId(),
+      dod: [
+        { run: "test -s notes.md", text: "Notes drafted" },
+        { text: "Notes reviewed" },
+        { run: "grep -q Release notes.md", text: "Notes name the release" },
+      ],
+      expectedRevision: await revision(),
+      sessionId,
+    });
+    const history = await call(parent, "goal_show", { history: 4, sessionId });
+    expect(at(history, "goal", "version")).toBe(2);
+    expect(at(history, "goal", "dod", 0, "done", "evidence")).toBe("notes.md");
+    expect(at(history, "history", 0, "version")).toBe(2);
+    expect(at(history, "history", 1, "version")).toBe(1);
+    expect(at(history, "history", 0, "dod", 2, "run")).toBe(
+      "grep -q Release notes.md",
+    );
+
     await call(parent, "goal_transition", {
       commandId: commandId(),
       expectedRevision: await revision(),
@@ -69,5 +94,30 @@ test.describe("primitive: a parent gives its child a goal", () => {
       sessionId,
     });
     expect(await goalOf()).toBeNull();
+  });
+
+  test("the parent gives the child its goal as it creates it, and the child's first turn starts with it", async () => {
+    const node = nodeOf();
+    const parent = await startSession(node, "Plan the docs");
+    await settled(node, parent.turnId);
+    const child = await spawnChild(parent, {
+      goal: {
+        dod: [{ run: "test -s docs.md", text: "Docs drafted" }],
+        text: "Write the docs",
+      },
+      title: "docs writer",
+    });
+    const shown = await call(parent, "goal_show", {
+      history: 2,
+      sessionId: child.sessionId,
+    });
+    expect(at(shown, "goal", "version")).toBe(1);
+    expect(at(shown, "history", 0, "dod", 0, "run")).toBe("test -s docs.md");
+    const { reply } = await settled(
+      node,
+      await runChild(parent, child, "Start."),
+    );
+    expect(reply).toContain('<maia-goal revision="1" version="1">');
+    expect(reply).toContain("1. [ ] Docs drafted Check: `test -s docs.md`");
   });
 });

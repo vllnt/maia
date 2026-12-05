@@ -119,7 +119,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 359);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 364);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -331,7 +331,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 145);
+  assert.equal(desktopOperations.length, 153);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -386,6 +386,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["webhooks.change.confirm", "consequential"],
       ["harness.install.confirm", "consequential"],
       ["harness.update.confirm", "consequential"],
+      ["session.command.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -801,7 +802,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "harness.update.preview",
       "hold.list",
       "inbox.list",
+      "inbox.settle",
       "inbox.show",
+      "inbox.snooze",
       "integration.status.antigravity",
       "integration.status.claude-code",
       "integration.status.codex",
@@ -834,6 +837,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "port.lease.renew",
       "pr.link",
       "pr.status",
+      "pr.unlink",
       "pr.watch",
       "presentation.catalog.show",
       "presentation.project-list.show",
@@ -902,6 +906,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.confirm",
       "session.adopt.preview",
       "session.archive",
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
       "session.create",
       "session.defaults.show",
       "session.diff",
@@ -914,9 +921,11 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.observe",
       "session.pause.confirm",
       "session.pause.preview",
+      "session.pin",
       "session.placement.show",
       "session.rename",
       "session.resume",
+      "session.search",
       "session.show",
       "session.spawn-caps.show",
       "session.spawn.confirm",
@@ -926,6 +935,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.stop",
       "session.switch.confirm",
       "session.switch.preview",
+      "session.unarchive",
       "session.wait",
       "skills.sync.confirm",
       "skills.sync.preview",
@@ -946,6 +956,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "terminal.session.signal",
       "terminal.show",
       "turn.attachment.policy",
+      "turn.attachment.read",
       "turn.cancel",
       "turn.interrupt",
       "turn.queue.edit",

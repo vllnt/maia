@@ -21,6 +21,7 @@ import {
   launchedCodingLead,
   sessionOf,
   setGuards,
+  startedChild,
 } from "./testing/orchestrator.js";
 import {
   registerOtherWorkspace,
@@ -121,10 +122,12 @@ describe("a worker Session's own credential", () => {
                 validUntil: "2026-11-19T10:00:30.000Z",
               },
             },
+            // Other Sessions' titles and turns are not a worker's to read.
+            { method: "session.search", parameters: { query: "deploy" } },
           ] as const,
           (payload) => errorOf(fixture.asSession(worker.credential, payload)),
         );
-        expect(denied).toEqual(Array.from({ length: 9 }).fill("role_denied"));
+        expect(denied).toEqual(Array.from({ length: 10 }).fill("role_denied"));
         expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
           1,
         );
@@ -342,36 +345,6 @@ describe("a worker Session's own credential", () => {
 });
 
 /** A child the orchestrator created, started and sent one turn; answers that turn's id. */
-const startedChild = (
-  fixture: Fixture,
-  lead: { readonly credential: Uint8Array },
-  named: { readonly connectionId: string; readonly name: string },
-) =>
-  Effect.gen(function* () {
-    const { connectionId, name } = named;
-    const drive = driver(fixture, lead);
-    const child = yield* drive.create(`command_${name}`, { connectionId });
-    yield* drive.start(child, `command_${name}_start`);
-    const shown = sessionOf(
-      yield* fixture.asSession(lead.credential, {
-        method: "session.show",
-        parameters: { sessionId: child.id },
-      }),
-    );
-    const sent = yield* fixture.asSession(lead.credential, {
-      method: "turn.send",
-      parameters: {
-        commandId: `command_${name}_turn`,
-        expectedRevision: shown.revision,
-        input: { text: "Begin.", type: "text" },
-        sessionId: child.id,
-      },
-    });
-    return (
-      sent as { readonly result: { readonly turn: { readonly id: string } } }
-    ).result.turn.id;
-  });
-
 const receiptMethods = (fixture: Fixture, actorId: string): string[] =>
   fixture.raw
     .prepare(

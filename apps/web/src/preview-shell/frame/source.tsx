@@ -84,7 +84,28 @@ export type ReadFiles = {
 };
 
 /** How a page reads what a Session takes and reads the files a person picks. */
+/** A page or drawing a turn carried, as the Node returned it, or why the page cannot show it. */
+export type AttachedFile =
+  | {
+      readonly mediaType: "image/svg+xml" | "text/html";
+      readonly status: "ready";
+      readonly text: string;
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** Reads one file a turn of a conversation's Session carried, by the digest of its bytes. */
+export type ReadAttachedFile = (
+  sha256: string,
+  onFile: (file: AttachedFile) => void,
+) => void;
+
 export type AttachmentPort = {
+  /** Reads a file a turn of the route's Session carried, by the digest of its bytes; absent shows its name alone. */
+  readonly file?: (
+    route: Route,
+    sha256: string,
+    onFile: (file: AttachedFile) => void,
+  ) => void;
   readonly policy: (
     route: Route,
     onPolicy: (policy: AttachmentPolicy) => void,
@@ -99,6 +120,39 @@ export type AttachmentPort = {
 export type WriteOutcome =
   | { readonly status: "done" }
   | { readonly status: "failed"; readonly text: string };
+
+/** What a person does to a message that waits in the queue: remove it, send it now, or replace its text. */
+export type QueuedChange =
+  | { readonly kind: "cancel" }
+  | { readonly kind: "edit"; readonly text: string }
+  | { readonly kind: "promote" };
+
+/** The messages waiting behind a route's running turn, each named by its turn and the revision the page read. */
+export type QueuePort = {
+  /** Removes, sends now or edits one (`turn.cancel`, `turn.queue.promote`, `turn.queue.edit`); `onOutcome` hears whether the Node did. */
+  readonly change: (
+    route: Route,
+    ask: {
+      readonly change: QueuedChange;
+      readonly queued: { readonly id: string; readonly revision: string };
+    },
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Reads one's whole text (`turn.show`) for an edit, since the queue lists its first 160 bytes. */
+  readonly text: (
+    route: Route,
+    turnId: string,
+    onText: (
+      outcome:
+        | {
+            readonly revision: string;
+            readonly status: "done";
+            readonly text: string;
+          }
+        | { readonly status: "failed"; readonly text: string },
+    ) => void,
+  ) => void;
+};
 
 /** Where a Session stands for Pause and Resume: stopped or not, and its open goal, which a pause holds. */
 export type SessionControl = {
@@ -190,25 +244,24 @@ export type StartedSession = {
   readonly title: string;
 };
 
+/** An item of the Node's Inbox at the revision the page read. */
+export type InboxTarget = { readonly id: string; readonly revision: string };
+
 export type ShellSource = {
   /**
    * Archives a Session the Node lists (`session.archive` at the revision the
    * Node holds now); absent where nothing can archive. It sends at once: the
    * caller holds it behind its Undo window. `onFailed` hears the Node's
-   * words when it refuses, so the caller can put the row back.
+   * words when it refuses, so the caller can put the row back; `onDone`
+   * hears that the Node archived it.
    */
   readonly archive?: (
     sessionId: string,
     onFailed: (text: string) => void,
+    onDone?: () => void,
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
-  /** Removes a message waiting behind the running turn (`turn.cancel`); `onOutcome` hears whether the Node removed it. */
-  readonly cancelQueued?: (
-    route: Route,
-    queued: { readonly id: string; readonly revision: string },
-    onOutcome?: (outcome: WriteOutcome) => void,
-  ) => void;
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ControlPort;
   /**
@@ -217,10 +270,29 @@ export type ShellSource = {
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /**
+   * The Node's Inbox item commands, each at the revision the page read:
+   * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
+   * send at once; the caller holds them behind its Undo window. Absent
+   * where nothing can change an item.
+   */
+  readonly inbox?: {
+    readonly settle: (
+      item: InboxTarget,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly snooze: (
+      item: InboxTarget,
+      until: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
   readonly now: string;
+  /** Removes, sends now or edits a message waiting behind the running turn; absent where nothing can. */
+  readonly queue?: QueuePort;
   /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
   readonly reconnecting?: boolean;
   /** Reads the Node again now, for a Retry after a read that failed. */
@@ -232,6 +304,28 @@ export type ShellSource = {
    * each Session the message starts and whether the page stays on its draft.
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
+  /**
+   * Renames (`session.rename`), pins or unpins (`session.pin`) and restores
+   * (`session.unarchive`) a Session at the revision the Node holds now;
+   * absent where nothing can. `onFailed` hears the Node's words, so the
+   * caller can put its row back.
+   */
+  readonly sessions?: {
+    readonly pin: (
+      sessionId: string,
+      pinned: boolean,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly rename: (
+      sessionId: string,
+      title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly unarchive: (
+      sessionId: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
   /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
@@ -247,12 +341,20 @@ const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
 const FailureContext = createContext<ShellFailure | undefined>(undefined);
 const BootContext = createContext<ShellBoot | undefined>(undefined);
+const ChannelContext = createContext<ReleaseChannel>("stable");
+
+/**
+ * The release channel of the app the person runs: the shell's own build, or
+ * in a browser the Node's release. Every channel but Stable wears a badge.
+ */
+export type ReleaseChannel = "dev" | "nightly" | "stable";
 
 const UnconfirmedSignOutContext = createContext(false);
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
   boot,
+  channel = "stable",
   children,
   failure,
   source,
@@ -261,6 +363,8 @@ export const ShellSourceProvider = ({
 }: {
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
+  /** The release channel the bar badges; Stable until the host knows. */
+  readonly channel?: ReleaseChannel;
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
@@ -274,17 +378,22 @@ export const ShellSourceProvider = ({
 }) => (
   <StatusContext value={status}>
     <BootContext value={boot}>
-      <FailureContext value={failure}>
-        <UnconfirmedSignOutContext value={unconfirmedSignOut}>
-          <SourceContext value={source}>{children}</SourceContext>
-        </UnconfirmedSignOutContext>
-      </FailureContext>
+      <ChannelContext value={channel}>
+        <FailureContext value={failure}>
+          <UnconfirmedSignOutContext value={unconfirmedSignOut}>
+            <SourceContext value={source}>{children}</SourceContext>
+          </UnconfirmedSignOutContext>
+        </FailureContext>
+      </ChannelContext>
     </BootContext>
   </StatusContext>
 );
 
 /** The boot screen while a shell hosting the page has no Node; none otherwise. */
 export const useShellBoot = () => use(BootContext);
+
+/** The release channel of the running app; Stable until the host knows. */
+export const useShellChannel = () => use(ChannelContext);
 
 /** True when the Node did not confirm it ended the session of this tab's last sign-out. */
 export const useShellUnconfirmedSignOut = () => use(UnconfirmedSignOutContext);

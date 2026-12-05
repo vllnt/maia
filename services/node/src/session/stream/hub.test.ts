@@ -77,21 +77,29 @@ const types = (records: readonly SessionStreamRecord[]) =>
 
 describe("Session stream hub", () => {
   effectIt.effect(
-    "publishes coalesced records 33 ms after a report and commits durable ones in one batch",
+    "publishes a burst's first records at once, coalesces the next 33 ms, commits durable ones in one batch and publishes at once again after a quiet period",
     () =>
       Effect.gen(function* () {
         const { counted, database, hub } = yield* setup();
         const attachment = yield* hub.attach(SESSION);
         const ingest = yield* hub.openIngest(SESSION);
         streamTurn(ingest, ["Hel", "lo"]);
+        const first = yield* Effect.forkChild(attachment.take);
+        yield* TestClock.adjust("0 millis");
+        expect(first.pollUnsafe()).toBeDefined();
+        expect(types(yield* Fiber.join(first))).toEqual([
+          "1:turn.started",
+          "2:item.started",
+          "3:item.delta",
+        ]);
+        ingest.items.itemDelta({ key: "msg", text: " the" });
+        ingest.items.itemDelta({ key: "msg", text: "re" });
         const waiting = yield* Effect.forkChild(attachment.take);
         yield* TestClock.adjust("32 millis");
         expect(waiting.pollUnsafe()).toBeUndefined();
         yield* TestClock.adjust("1 millis");
-        expect(types(yield* Fiber.join(waiting))).toEqual([
-          "1:turn.started",
-          "2:item.started",
-          "3:item.delta",
+        expect(yield* Fiber.join(waiting)).toMatchObject([
+          { delta: " there", sequence: 4, type: "item.delta" },
         ]);
         expect(stored(database)).toEqual([]);
         yield* TestClock.adjust("400 millis");
@@ -100,6 +108,13 @@ describe("Session stream hub", () => {
           "2:item.started",
         ]);
         expect(counted.commits).toEqual([2]);
+        ingest.items.itemDelta({ key: "msg", text: "!" });
+        const later = yield* Effect.forkChild(attachment.take);
+        yield* TestClock.adjust("0 millis");
+        expect(later.pollUnsafe()).toBeDefined();
+        expect(yield* Fiber.join(later)).toMatchObject([
+          { delta: "!", sequence: 5, type: "item.delta" },
+        ]);
       }).pipe(Effect.scoped),
   );
 

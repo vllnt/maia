@@ -9,6 +9,8 @@ import {
   turnAttachmentEffectSchema,
   turnAttachmentPolicyParametersEffectSchema,
   turnAttachmentPolicyResultEffectSchema,
+  turnAttachmentReadParametersEffectSchema,
+  turnAttachmentReadResultEffectSchema,
   turnAttachmentUploadEffectSchema,
   turnCancelParametersEffectSchema,
   turnCancelResultEffectSchema,
@@ -76,6 +78,20 @@ export type TurnAttachmentPolicyResult = InferRuntimeSchema<
   typeof turnAttachmentPolicyResultSchema
 >;
 
+export const turnAttachmentReadParametersSchema = makeEffectRuntimeSchema(
+  turnAttachmentReadParametersEffectSchema,
+);
+export type TurnAttachmentReadParameters = InferRuntimeSchema<
+  typeof turnAttachmentReadParametersSchema
+>;
+
+export const turnAttachmentReadResultSchema = makeEffectRuntimeSchema(
+  turnAttachmentReadResultEffectSchema,
+);
+export type TurnAttachmentReadResult = InferRuntimeSchema<
+  typeof turnAttachmentReadResultSchema
+>;
+
 export const turnCancelParametersSchema = makeEffectRuntimeSchema(
   turnCancelParametersEffectSchema,
 );
@@ -131,7 +147,7 @@ export type TurnQueuePromoteResult = {
   readonly delivery: TurnDelivery;
   readonly method: "turn.queue.promote";
   readonly outcome: "already_dispatched" | "promoted";
-  readonly path?: Extract<TurnSteerPath, "interrupt-restart">;
+  readonly path?: TurnSteerPath;
   readonly receipt: CommandReceipt;
   readonly sourceTurnId?: string;
   readonly turn: Turn;
@@ -246,6 +262,7 @@ export const turnSteerConfirmResultSchema: RuntimeSchema<TurnSteerConfirmResult>
 
 export type TurnResult =
   | TurnAttachmentPolicyResult
+  | TurnAttachmentReadResult
   | TurnCancelResult
   | TurnInterruptResult
   | TurnQueueEditResult

@@ -16,7 +16,7 @@ import {
   writeFailureOf,
   writeNode,
 } from "../../connection";
-import type { SwitchTarget } from "../../preview-shell";
+import type { ForkPoint, SwitchTarget } from "../../preview-shell";
 import type { PlacementRefusal } from "../../preview-shell/chat-tools";
 import { readPlacement } from "../machines";
 import { codingOf, type ReadingSessions } from "../review";
@@ -84,10 +84,14 @@ export const readPlacementRefusals = (executors: readonly string[]) =>
     ),
   );
 
-/** Asks the Node what forking a Session from its newest turn would do (`session.fork.preview`). Nothing changes yet. */
-export const previewFork = (sessionId: string) =>
+/** Asks the Node what forking a Session at `point`, or at its newest turn, would do (`session.fork.preview`). Nothing changes yet. */
+export const previewFork = (sessionId: string, point?: ForkPoint) =>
   writeNode((client, { commandId, options }) =>
-    client.call("session.fork.preview", { commandId, sessionId }, options),
+    client.call(
+      "session.fork.preview",
+      { commandId, sessionId, ...point },
+      options,
+    ),
   );
 
 /** How long one request of a handoff waits for the Node, as `writeNode` waits. */
@@ -126,10 +130,11 @@ const handOffFailureOf = (error: unknown): WriteFailure =>
     : writeFailureOf(error);
 
 /**
- * Starts the Session a confirmed fork or switch created and sends it the
- * handoff as its first turn: the SDK's `handOffToSuccessor`, the flow the
- * CLI runs. The confirmation's command id derives the IDs of both steps, so
- * a retry starts and sends nothing twice.
+ * Starts the Session a confirmed fork or switch created and, for a rerun,
+ * sends it the handoff as its first turn: the SDK's `handOffToSuccessor`, the
+ * flow the CLI runs. Any other successor waits idle for its first message.
+ * The confirmation's command id derives the IDs of both steps, so a retry
+ * starts and sends nothing twice.
  */
 const handedOff =
   (commandId: string) =>
@@ -153,19 +158,18 @@ const handedOff =
         },
         (prefix) => nextCompactId(prefix === "request" ? "panel" : prefix),
       );
-      const { turnId } = yield* handOffToSuccessor(
-        successor,
-        commandId,
-        confirmed,
-      ).pipe(Effect.mapError(handOffFailureOf), Effect.ensuring(forgetReads));
-      return { ...confirmed, turnId };
+      yield* handOffToSuccessor(successor, commandId, confirmed).pipe(
+        Effect.mapError(handOffFailureOf),
+        Effect.ensuring(forgetReads),
+      );
+      return confirmed;
     });
 
 /**
  * Confirms a previewed fork (`session.fork.confirm`): it repeats what the
  * preview bound, under the preview's own command id, so a retry reconciles
  * with the first attempt's receipt instead of forking twice. The new
- * Session then starts and takes the handoff.
+ * Session then starts, and a rerun sends its handoff.
  */
 export const confirmFork = (preview: ForkPreview) =>
   writeNode(
@@ -180,6 +184,7 @@ export const confirmFork = (preview: ForkPreview) =>
           expectedRevision: preview.expectedRevision,
           inputDigest: preview.inputDigest,
           proof: preview.proof,
+          ...(preview.rerun === undefined ? {} : { rerun: preview.rerun }),
           sessionId: preview.sessionId,
           turnId: preview.turnId,
           validUntil: preview.validUntil,
@@ -203,7 +208,7 @@ export const previewSwitch = (sessionId: string, target: SwitchTarget) =>
  * Confirms a previewed switch (`session.switch.confirm`) under the preview's
  * own command id, as a fork does: a retry reconciles with the first
  * attempt's receipt instead of starting a second Session. The new Session
- * then starts and takes the handoff.
+ * then starts and waits idle for its first message.
  */
 export const confirmSwitch = (preview: SwitchPreview) =>
   writeNode(

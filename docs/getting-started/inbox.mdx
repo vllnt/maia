@@ -18,6 +18,8 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 
 In the app, a Project's page shows the same state where you work. Under the Project chat, **Needs you** lists its Sessions that wait on you, each with why in a few words: "Asked you a question", "Approval needed", or the failure. On the Project's Home, an Agent whose chat waits on you says why the same way, and its **Chat** link reads **Answer**. Yellow means it waits on you; red means it failed and needs you to decide what happens next. One press opens the Session where you answer.
 
+The Inbox page lists only what waits on you. Under **All**, the Sessions whose turn runs follow in a **Working** section of their own: no count takes them, the keys pass them by, and one press opens one. A Session leaves the section when its turn ends, and comes into the list above if it then needs you.
+
 ## Answer a request
 
 ```sh
@@ -65,7 +67,31 @@ maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
 
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
 
+In the app, the Inbox lists the same items. Open one and press **Done** (D) to settle it, or **Snooze** (H) to hide it until 9:00 tomorrow; each leaves the list at once, with **Undo** for 5 seconds. An item whose Session waits on you is answered in the Session instead.
+
+An item about a Session can archive that Session in one press: hover its row and press the archive button, press **Archive Session** on the open item, or press E. On a touch screen the button stays on the row. The Session leaves the Inbox and the Sessions list for **Archived**, with **Undo** for 5 seconds.
+
 `session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.
+
+## Act on a Session from its row in the app
+
+Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle and H to snooze its Inbox item; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+
+A pinned Session shows under **Pinned**, after what needs you. An archived Session leaves every list for **Archived**, folded at the end of the panel. Its toast offers **Undo** for 5 seconds before the archive is sent, and for 5 seconds more once the Node has archived it. After that, **Restore** on its row in **Archived** brings it back. A restored Session comes back stopped and resumes as before. A coding Session gets its worktree back while the Node still keeps it: once the worktree's prune time has passed, restore is refused, and you start a new Session from the Session's branch instead.
+
+The same pin and restore from the CLI, at the revision `maia session show` printed:
+
+```sh
+maia session pin session_0123456789abcdef0123456789abcdef --expected-revision 2
+maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revision 3
+maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revision 4
+```
+
+## See a Session the Node recovers
+
+After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
+
+When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
 
 ## Fold the Sessions groups in the app
 

@@ -15,9 +15,10 @@ export type TurnQueueDatabase = Pick<
 export const cancelQueuedTurnRequest = (
   database: TurnQueueDatabase,
   parameters: TurnCancelParameters,
+  actorId: string = LOCAL_USER_ACTOR_ID,
 ): Effect.Effect<TurnCancelResult, NodeRuntimeError> =>
   database.cancelTurn({
-    actorId: LOCAL_USER_ACTOR_ID,
+    actorId,
     parameters,
     requestDigest: turnCancelRequestDigest(parameters),
   });

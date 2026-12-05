@@ -355,8 +355,11 @@ test.describe(
           ).toBeEnabled(),
         ),
       );
-      // The record carries no goal and no held tasks, so the pane shows none.
-      await expect(paneOf(page)).not.toContainText(/goal|held/iu);
+      // The Session has no goal yet and the record carries no held tasks.
+      await expect(
+        paneOf(page).getByRole("region", { name: "Goal" }),
+      ).toContainText("Goal: none yet.");
+      await expect(paneOf(page)).not.toContainText(/held/iu);
       await paneOf(page).getByRole("tab", { name: "Threads" }).click();
       await expect(paneOf(page).getByRole("heading", { level: 2 })).toHaveCount(
         4,

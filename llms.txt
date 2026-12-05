@@ -19,10 +19,11 @@
 - [Set the Node's limits and policy](docs/getting-started/node-settings.mdx): Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml.
 - [Serve the panel to another machine](docs/getting-started/serve-the-panel.mdx): Use the Node's local web panel from a browser on another machine of your private network, through one HTTPS address that you run in front of the Node.
 - [Pause, resume and roll back updates](docs/getting-started/control-updates.mdx): Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.
-- [Give a Session a goal](docs/getting-started/session-goals.mdx): Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
+- [Give a Session a goal](docs/getting-started/session-goals.mdx): Set, update and read a Session's goal, its definition of done and its budget, from the maia command, an agent's tools, the web app or the SDK.
 - [Send a Session a message now or queue it](docs/getting-started/session-messages.mdx): Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
 - [The tools a Session starts with](docs/getting-started/session-tools.mdx): Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
+- [Search Sessions](docs/getting-started/search-sessions.mdx): Find a Session by a word of its title or messages, from the maia command or the web sidebar, and how hits rank and page.
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.
 - [Give a Project knowledge files](docs/getting-started/project-knowledge.mdx): Add, list and remove the text files a Project keeps on the Node, and how a Session of that Project reads and searches them.
@@ -30,7 +31,7 @@
 - [Run each Session in its own worktree](docs/getting-started/session-worktrees.mdx): A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
 - [Fire a Routine from a signed webhook call](docs/getting-started/triggers.mdx): Add a signed inbound trigger to a Routine, sign each call, and know which calls the Node refuses.
 - [Send Node events to a signed webhook](docs/getting-started/webhooks.mdx): Add an outbound webhook, name the variable it signs with, and read why a delivery was not sent.
-- [Watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, and choose who may wake it.
+- [Link and watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 - [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set its value on the Node with maia secret set, and no event, hook, receipt, card or transcript carries the value.
 - [Post, claim and settle tasks on the agent work board](docs/getting-started/board.mdx): Post threads and tasks to a Workspace's board, claim a task on a lease, settle it, and read why the Node refused a change.
