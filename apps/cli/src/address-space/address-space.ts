@@ -47,6 +47,7 @@ const addressSpace = (
       bindNode &&
       ((name) => ({ ...context, dependencies: bindNode(name), node: name })),
     chosen: node !== undefined,
+    listPairedNodes: dependencies.listPairedNodes,
     listRemoteNodes: dependencies.listRemoteNodes,
     local: { node: node ?? LOCAL_NODE, reach: context },
   });
@@ -105,6 +106,7 @@ const everyFleetNode = ({ bindNode, dependencies }: CommandContext) => {
   return fleetNodes({
     bind: bindNode,
     chosen: false,
+    listPairedNodes: local.listPairedNodes,
     listRemoteNodes: local.listRemoteNodes,
     local: { node: LOCAL_NODE, reach: local },
   });

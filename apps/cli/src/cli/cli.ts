@@ -39,6 +39,7 @@ import type {
   CliNodeConnector,
   CliNodeOperations,
 } from "../local-node/index.js";
+import type { PairedNodeCliDependencies } from "../paired-node/index.js";
 import type { SshLayer } from "../remote-node/index.js";
 
 import type { EnvironmentOptions } from "./environment.js";
@@ -583,6 +584,7 @@ const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
+const loadPairedNode = () => import("../paired-node/index.js");
 const loadPrincipal = () => import("../principal/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
 const loadSkillsSync = () => import("../skills-sync/index.js");
@@ -620,6 +622,23 @@ const lazyDependencies = <
         ),
     ]),
   ) as Pick<CliDependencies, TNames[number]>;
+
+/** The Nodes this profile paired with, kept in this machine's files: listing them asks no Node. */
+const pairedNodeDependencies = (
+  profile: string | undefined,
+): PairedNodeCliDependencies => {
+  const client = Effect.map(Effect.promise(loadPairedNode), (module) =>
+    module.makePairedNodeClient(profile),
+  );
+  return {
+    addPairedNode: (input) =>
+      Effect.flatMap(client, (paired) => paired.addPairedNode(input)),
+    forgetPairedNode: (name) =>
+      Effect.flatMap(client, (paired) => paired.forgetPairedNode(name)),
+    listPairedNodes: () =>
+      Effect.flatMap(client, (paired) => paired.listPairedNodes()),
+  };
+};
 
 // eslint-disable-next-line max-lines-per-function -- The explicit inventory mechanically binds every Node-backed dependency.
 const makeDefaultCliDependencies = (
@@ -1228,6 +1247,7 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeStatusClient(node),
     { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
   ),
+  ...pairedNodeDependencies(binding.profile),
   startLocalNode: (profile, version) =>
     Effect.flatMap(Effect.promise(loadLaunch), (module) =>
       module.startLocalNode(profile, version),
@@ -1239,8 +1259,8 @@ const makeDefaultCliDependencies = (
  * connector replaces the SDK's Node discovery; tests use one to reach a
  * scripted Node.
  */
-/** A connector to `remote`, loaded with its first request; one bridge per invocation. */
-const remoteConnector = (
+/** A connector to the registered Node `remote`, loaded with its first request; one bridge per invocation. */
+const bridgeConnector = (
   remote: CliRemoteNode,
   local: CliNodeConnector | undefined,
   ssh: SshLayer | undefined,
@@ -1254,6 +1274,27 @@ const remoteConnector = (
           name: remote.name,
           scope: remote.scope,
           ...(ssh === undefined ? {} : { ssh }),
+        });
+        return cache.connector(options);
+      }),
+    );
+};
+
+/** The Node this profile paired as `remote`'s name, over HTTP; else the registered Node over its bridge. */
+const remoteConnector = (
+  remote: CliRemoteNode,
+  binding: { readonly local?: CliNodeConnector; readonly profile?: string },
+  ssh: SshLayer | undefined,
+): CliNodeConnector => {
+  const cache: { connector?: CliNodeConnector } = {};
+  const { local, profile } = binding;
+  return (options) =>
+    Effect.promise(loadPairedNode).pipe(
+      Effect.flatMap((module) => {
+        cache.connector ??= module.pairedOr({
+          fallback: bridgeConnector(remote, local, ssh),
+          name: remote.name,
+          ...(profile === undefined ? {} : { profile }),
         });
         return cache.connector(options);
       }),
@@ -1286,7 +1327,14 @@ export const makeCliDependencies =
       : {
           ...makeDefaultCliDependencies({
             ...binding,
-            connector: remoteConnector(remote, connector, ssh),
+            connector: remoteConnector(
+              remote,
+              {
+                ...(connector === undefined ? {} : { local: connector }),
+                ...(profile === undefined ? {} : { profile }),
+              },
+              ssh,
+            ),
             remote: true,
           }),
           runVendorLogin: remoteSignIn(remote, binding),
