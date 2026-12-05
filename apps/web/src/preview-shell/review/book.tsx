@@ -39,10 +39,10 @@ export type ReviewBook = {
   readonly connections?: readonly CodeHostConnection[];
   /** Follows one Session's changes and pull requests while the returned stop has not run. */
   readonly follow: (sessionId: string) => () => void;
-  /** Links an existing pull request to the Session (`pr.link`). */
+  /** Links an existing pull request to the Session (`pr.link`): through the named code-host connection, or the host's signed-in `gh` without one. */
   readonly link: (
     sessionId: string,
-    connectionId: string,
+    connectionId: string | undefined,
     ref: PullRequestRef,
   ) => void;
   /** The pull requests of every followed or watched Session, by Session id. */
@@ -59,9 +59,11 @@ export type ReviewBook = {
   ) => void;
   /** Turns "Watch CI and fix" on or off for one pull request (`pr.watch`), shown at once and undone on a refusal. */
   readonly setWatching: (pr: PrBadge, watching: boolean) => void;
+  /** Unlinks a pull request from its Session at the revision shown (`pr.unlink`); the Node stops showing and watching it. */
+  readonly unlink: (pr: PrBadge) => void;
   /** Watches the pull requests of the listed Sessions while the returned stop has not run. */
   readonly watchRows: (ids: readonly string[]) => () => void;
-  /** Writes under way or failed: `link:<sessionId>` and `watch:<linkId>`. */
+  /** Writes under way or failed: `link:<sessionId>`, `unlink:<linkId>` and `watch:<linkId>`. */
   readonly writes: ReadonlyMap<string, ReviewWrite>;
 };
 

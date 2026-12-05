@@ -48,12 +48,6 @@ const answer = (method: string, parameters: unknown): ScriptedAnswer => {
             operation: "connection.login.start",
             reason: "login",
           },
-          {
-            class: "custom",
-            description: "Reply with the marker",
-            name: "p9-marker",
-          },
-          { class: "custom", name: "plain" },
         ],
         executor: "claude-code",
         harnessVersion: "2.1.302",
@@ -190,7 +184,7 @@ const SEND = [
   "command_1",
 ];
 
-void test("session command list prints each declared command by class, a refused one with the operation to use and a Project's own with its description", async () => {
+void test("session command list prints each declared command by class, and a refused one with the operation to use", async () => {
   const { code, log, stdout } = await run([
     "session",
     "command",
@@ -203,7 +197,7 @@ void test("session command list prints each declared command by class, a refused
   assert.deepEqual(log, [["session.command.list", { sessionId: "session_1" }]]);
   assert.equal(
     stdout,
-    "claude-code 2.1.302\n/status\tread-only\n/compact\tmutating\n/login\trefused\tlogin\tconnection.login.start\n/p9-marker\tcustom\tReply with the marker\n/plain\tcustom\t-\n",
+    "claude-code 2.1.302\n/status\tread-only\n/compact\tmutating\n/login\trefused\tlogin\tconnection.login.start\n",
   );
 });
 

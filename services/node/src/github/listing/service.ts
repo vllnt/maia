@@ -1,6 +1,7 @@
 import type {
   CodeHostAccess,
   CodeHostPullRequest,
+  PrStatusResult,
   WorkspaceCodeHostAccessShowParameters,
   WorkspaceCodeHostAccessShowResult,
   WorkspaceCodeHostIssuesListParameters,
@@ -25,6 +26,7 @@ import {
   type CodeHostTarget,
   isTransient,
   refusedAccess,
+  repositoryNameOf,
   targetOf,
 } from "./access.js";
 import {
@@ -43,10 +45,20 @@ import {
   type ListFilter,
   type ListPage,
   listVariables,
+  PULL_REQUEST_QUERY,
   PULL_REQUESTS_QUERY,
   pullRequestPageOf,
+  type PullRequestRead,
+  pullRequestReadOf,
   searchQueryOf,
 } from "./queries.js";
+
+type PrStatus = PrStatusResult["statuses"][number];
+
+/** What `pr.status` shows of a pull request the host's `gh` reads: its summary, or why there is none. */
+export type PullRequestSummary =
+  | { readonly summary: NonNullable<PrStatus["summary"]> }
+  | { readonly summaryError: NonNullable<PrStatus["summaryError"]> };
 
 /** The reads a Workspace's code host panel makes: access, pull requests and issues. */
 export type CodeHostListing = {
@@ -56,6 +68,11 @@ export type CodeHostListing = {
   readonly issues: (
     parameters: WorkspaceCodeHostIssuesListParameters,
   ) => Effect.Effect<WorkspaceCodeHostIssuesListResult, NodeRuntimeError>;
+  /** One pull request on github.com by repository and number, behind the same cache and read budget. */
+  readonly pullRequest: (target: {
+    readonly number: number;
+    readonly repository: string;
+  }) => Effect.Effect<PullRequestSummary>;
   readonly pullRequests: (
     parameters: WorkspaceCodeHostPullRequestsListParameters,
   ) => Effect.Effect<WorkspaceCodeHostPullRequestsListResult, NodeRuntimeError>;
@@ -286,6 +303,64 @@ const accessShow = (
     return { ...freshnessOf(workspaceId, answer), access: value, method };
   });
 
+/** A link names a repository on github.com, the one host the Node reads (D-461). */
+const GITHUB_HOST = "github.com";
+
+type SummaryError = NonNullable<PrStatus["summaryError"]>;
+
+/** A Map, so an access state reads the refusals a status names and no other. */
+const SUMMARY_ERRORS: ReadonlyMap<string, SummaryError> = new Map(
+  (
+    [
+      "gh_missing",
+      "gh_signed_out",
+      "host_authority_off",
+      "no_access",
+      "rate_limited",
+      "unavailable",
+    ] satisfies readonly SummaryError[]
+  ).map((state) => [state, state]),
+);
+
+/** Why a read gave no pull request; a connected read that left it out was unavailable. */
+const summaryErrorOf = (access: CodeHostAccess): SummaryError =>
+  SUMMARY_ERRORS.get(access.state) ?? "unavailable";
+
+const summaryOf = (
+  { access, pullRequest }: PullRequestRead,
+  observedAt: string,
+): PullRequestSummary => {
+  if (pullRequest === undefined)
+    return { summaryError: summaryErrorOf(access) };
+  const { author: _author, number: _number, ...fields } = pullRequest;
+  return { summary: { ...fields, observedAt } };
+};
+
+const pullRequestSummary = (
+  input: Listing,
+  kind: Kind<PullRequestRead>,
+  {
+    number,
+    repository,
+  }: { readonly number: number; readonly repository: string },
+) =>
+  Effect.gen(function* () {
+    const name = repositoryNameOf(repository);
+    if (name === undefined)
+      return { summaryError: "unavailable" } satisfies PullRequestSummary;
+    const target = { host: GITHUB_HOST, name, repository };
+    const { answer, value } = yield* cachedAnswer(kind, target, {
+      key: keyOf(target, ["pull", number]),
+      read: readThrough(input, target, {
+        ...kind,
+        query: PULL_REQUEST_QUERY,
+        variables: { ...name, number },
+      }),
+      refresh: false,
+    });
+    return summaryOf(value, isoOf(answer.observedAtMilliseconds));
+  });
+
 const pageAccess = ({ access }: ListPage<unknown>) => access;
 
 const emptyPage =
@@ -330,6 +405,15 @@ const kindsOf = (budget: ReadBudget) =>
       }),
     ),
     issues: listKind(budget, decodedWith(issuePageOf), "issue"),
+    pull: Effect.map(
+      makeCodeHostCache<PullRequestRead>(budget),
+      (cache): Kind<PullRequestRead> => ({
+        accessOf: ({ access }) => access,
+        cache,
+        decode: decodedWith(pullRequestReadOf),
+        refused: (access) => ({ access }),
+      }),
+    ),
     pulls: listKind(budget, decodedWith(pullRequestPageOf), "pr"),
   });
 
@@ -351,10 +435,10 @@ export const makeCodeHostListing = (
 ): Effect.Effect<CodeHostListing, never, Scope.Scope> =>
   Effect.map(
     Effect.flatMap(makeReadBudget, kindsOf),
-    ({ access, issues, pulls }) => {
+    ({ access, issues, pull, pulls }) => {
       const listing: Listing = {
         ...input,
-        forget: forgetIn([access.cache, issues.cache, pulls.cache]),
+        forget: forgetIn([access.cache, issues.cache, pull.cache, pulls.cache]),
       };
       return {
         accessShow: (parameters) => accessShow(listing, access, parameters),
@@ -363,6 +447,7 @@ export const makeCodeHostListing = (
             ...page,
             method: "workspace.code-host.issues.list" as const,
           })),
+        pullRequest: (target) => pullRequestSummary(listing, pull, target),
         pullRequests: (parameters) =>
           Effect.flatMap(listPage(listing, pulls, parameters), (page) =>
             Effect.map(withSessions(listing, page), (items) => ({

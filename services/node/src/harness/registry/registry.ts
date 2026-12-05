@@ -65,24 +65,14 @@ const VENDORS: readonly string[] = VENDOR_EXECUTOR_IDS;
 export const isVendorExecutor = (id: string): id is VendorExecutorKind =>
   VENDORS.includes(id);
 
-/** A command an executor declares itself; the Node reads a Project's own commands from its files. */
-export type NativeSessionCommand = Exclude<
-  SessionCommand,
-  { readonly class: "custom" }
->;
-
 /**
  * The native slash commands an executor takes on its one transport (D-235),
  * by class, from the oldest harness version Maia verified them on: `from`.
  * The Node runs no command the table does not hold as runnable.
- * `projectCommands` is the folder, inside a Session's working directory,
- * whose Markdown files are the Project's own commands; absent when the
- * executor runs none.
  */
 export type ExecutorCommands = {
-  readonly commands: readonly NativeSessionCommand[];
+  readonly commands: readonly SessionCommand[];
   readonly from: string;
-  readonly projectCommands?: string;
   readonly transport: string;
 };
 
@@ -140,7 +130,7 @@ export const refusedCommandMessage = ({
 export const commandsAt = (
   declared: ExecutorCommands | undefined,
   version: string | undefined,
-): readonly NativeSessionCommand[] => {
+): readonly SessionCommand[] => {
   const have = version === undefined ? undefined : coreOf(version);
   const need = declared === undefined ? undefined : coreOf(declared.from);
   if (declared === undefined || have === undefined || need === undefined)

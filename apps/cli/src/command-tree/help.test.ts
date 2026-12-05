@@ -174,6 +174,8 @@ const NODE_HELP_BUDGET_BYTES = 5312;
  * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
  * issue leaves (PROJECT-GH; tree help 127,847 B).
  * 5 Dec: +1 KiB for the `session pin` leaf (tree help 128,167 B).
+ * 5 Dec: the `pr unlink` leaf and the address `pr link` takes fit within it
+ * (T3-13; tree help 128,493 B).
  */
 const TREE_HELP_BUDGET_BYTES = 126 * 1024;
 const ESCAPE = "\u001B";

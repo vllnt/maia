@@ -59,24 +59,13 @@ const wired = (context: CommandContext): CliNodeCall => {
   return call;
 };
 
-/** The cells after a command's name and class: what a refused one changes and the operation to use, a custom one's description. */
-const detailOf = (command: Listed["commands"][number]): string => {
-  switch (command.class) {
-    case "custom":
-      return `\t${cell(command.description ?? "-")}`;
-    case "mutating":
-    case "read-only":
-      return "";
-    case "refused":
-      return `\t${command.reason}\t${command.operation ?? "-"}`;
-  }
-};
-
-/** One row per command: its name, class and details; a Project's own commands come last, as the Node lists them. */
+/** One row per command: its name, class, and for a refused one what it changes and the operation to use. */
 const listText = ({ commands, executor, harnessVersion }: Listed): string => {
   const heading = `${cell(executor)} ${cell(harnessVersion ?? "(no harness version)")}\n`;
-  const rows = commands.map(
-    (command) => `/${command.name}\t${command.class}${detailOf(command)}\n`,
+  const rows = commands.map((command) =>
+    command.class === "refused"
+      ? `/${command.name}\trefused\t${command.reason}\t${command.operation ?? "-"}\n`
+      : `/${command.name}\t${command.class}\n`,
   );
   return heading + (rows.length === 0 ? "no commands\n" : rows.join(""));
 };

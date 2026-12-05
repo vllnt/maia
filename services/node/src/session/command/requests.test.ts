@@ -1,15 +1,10 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  sessionCommandSchema,
-  type TurnSendParameters,
-  type TurnSendResult,
-} from "@maiaos/protocol";
-import { Effect, type FileSystem, Option } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import type { TurnSendParameters, TurnSendResult } from "@maiaos/protocol";
+import { Effect, Option } from "effect";
+import { describe, expect, it } from "vitest";
 
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
@@ -52,7 +47,6 @@ const executors = Effect.runSync(
         commands: [
           { class: "read-only", name: "status" },
           { class: "mutating", name: "compact" },
-          { class: "mutating", name: "clear", takesArguments: false },
           {
             class: "refused",
             name: "login",
@@ -62,12 +56,19 @@ const executors = Effect.runSync(
           { class: "refused", name: "cd", reason: "working-directory" },
         ],
         from: "1.2.0",
-        projectCommands: ".claude/commands",
         transport: "test",
       },
     },
     testRegistration("test-plain", runtime),
     { ...testRegistration("codex-cli", runtime), commands: CODEX_COMMANDS },
+    {
+      ...testRegistration("claude-code", runtime),
+      commands: {
+        commands: [{ class: "mutating", name: "compact" }],
+        from: "2.0.0",
+        transport: "test",
+      },
+    },
   ]),
 );
 
@@ -100,12 +101,13 @@ const turnResult = (parameters: TurnSendParameters): TurnSendResult => ({
   },
 });
 
-/** A Node whose one Session runs `kind` at `version` in `workingDirectory`, recording each turn it queues. */
+/** A Node whose one Session runs `kind` at `version`, recording each turn it queues. */
 const makeNode = (
   options: {
     readonly kind?: string;
+    /** The Session's working directory, as its activation records it. */
+    readonly root?: string;
     readonly version?: string;
-    readonly workingDirectory?: string;
   } = {},
 ) => {
   const sent: string[] = [];
@@ -127,8 +129,7 @@ const makeNode = (
       // An executor Session reads as the non-Pi identity; its executor decides.
       readSessionIdentity: () =>
         Effect.succeed({ profile: "codex", runtime: "codex" }),
-      readSessionWorkingDirectory: () =>
-        Effect.succeed(options.workingDirectory),
+      readSessionWorkingDirectory: () => Effect.succeed(options.root),
       readTurnInterrupt: unexpected,
       readTurnQueue: unexpected,
       sendTurn: ({ parameters }) =>
@@ -168,15 +169,10 @@ const bound = (command: string, arguments_?: string) => ({
   sessionId: SESSION_ID,
 });
 
-const run = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, FileSystem.FileSystem>,
-) => Effect.runPromise(effect.pipe(Effect.provide(NodeFileSystem.layer)));
-const fail = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, FileSystem.FileSystem>,
-) =>
-  Effect.runPromise(
-    Effect.flip(effect).pipe(Effect.provide(NodeFileSystem.layer)),
-  );
+const run = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
+  Effect.runPromise(effect);
+const fail = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
+  Effect.runPromise(Effect.flip(effect));
 
 /** What `session.command.list` reports for a Node's Session: the count, version and transport. */
 const listed = (options: Parameters<typeof makeNode>[0]) =>
@@ -191,16 +187,6 @@ const listed = (options: Parameters<typeof makeNode>[0]) =>
       : [],
   );
 
-const folders: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(
-    folders
-      .splice(0)
-      .map((folder) => rm(folder, { force: true, recursive: true })),
-  );
-});
-
 describe("session commands", () => {
   it("lists the declared commands from the declared harness version on, and none before or unreported", async () => {
     await expect(
@@ -213,9 +199,9 @@ describe("session commands", () => {
         listed({ kind: "test-plain" }),
       ]),
     ).resolves.toEqual([
-      [5, "1.2.0", "test"],
-      [5, "1.10.0", "test"],
-      [5, "2.0.0-beta.1", "test"],
+      [4, "1.2.0", "test"],
+      [4, "1.10.0", "test"],
+      [4, "2.0.0-beta.1", "test"],
       [0, "1.1.9", "test"],
       [0, undefined, "test"],
       [0, "1.2.0", undefined],
@@ -256,7 +242,39 @@ describe("session commands", () => {
     expect([...node.sent, ...older.sent]).toEqual([]);
   });
 
-  it("refuses a command that changes what Maia owns, saying what it changes", async () => {
+  it("refuses /compact with text on Codex, where it runs alone, and creates no turn", async () => {
+    const node = makeNode({ kind: "codex-cli", version: "0.170.0" });
+
+    const failures = await Promise.all(
+      (["session.command.preview", "session.command.send"] as const).map(
+        (method) =>
+          fail(
+            executeSessionCommandRequest(node.services, {
+              method,
+              parameters: bound("compact", "keep the tests"),
+            }),
+          ),
+      ),
+    );
+
+    expect(failures.map(({ code, message }) => [code, message])).toEqual(
+      Array.from({ length: 2 }, () => [
+        "session_command_refused",
+        "/compact takes no instructions on the codex-cli executor: send /compact alone.",
+      ]),
+    );
+    expect(node.sent).toEqual([]);
+    await expect(
+      run(
+        executeSessionCommandRequest(node.services, {
+          method: "session.command.preview",
+          parameters: bound("compact"),
+        }),
+      ),
+    ).resolves.toMatchObject({ class: "mutating", command: "compact" });
+  });
+
+  it("refuses a command that changes what Maia owns, naming no operation", async () => {
     const node = makeNode();
 
     const failures = await Promise.all(
@@ -430,266 +448,6 @@ describe("session commands", () => {
     expect(node.sent).toEqual(["/tmp is full", "/path/to/file fix this"]);
   });
 
-  it("refuses instructions after a command that runs alone, at the preview and the confirmation", async () => {
-    const node = makeNode();
-    const preview = await run(
-      executeSessionCommandRequest(node.services, {
-        method: "session.command.preview",
-        parameters: bound("clear"),
-      }),
-    );
-
-    const failures = await Promise.all([
-      fail(
-        executeSessionCommandRequest(node.services, {
-          method: "session.command.preview",
-          parameters: bound("clear", "keep the plan"),
-        }),
-      ),
-      fail(
-        executeSessionCommandRequest(node.services, {
-          method: "session.command.confirm",
-          parameters: {
-            ...bound("clear", "keep the plan"),
-            ...pickSealed(preview),
-          },
-        }),
-      ),
-    ]);
-
-    expect(failures.map(({ code, message }) => [code, message])).toEqual(
-      Array.from({ length: 2 }, () => [
-        "session_command_refused",
-        "/clear takes no instructions on the test-commands executor: send /clear alone.",
-      ]),
-    );
-    expect(node.sent).toEqual([]);
-  });
-
-  it("lists the Project's own commands after the native ones and sends none of them as a command", async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    folders.push(root);
-    const commands = join(root, ".claude", "commands");
-    await mkdir(join(commands, "nested"), { recursive: true });
-    await Promise.all([
-      writeFile(
-        join(commands, "p9-marker.md"),
-        '---\ndescription: "Reply with the marker"\nargument-hint: none\n---\nReply with KESTREL.\n',
-      ),
-      writeFile(join(commands, "plain.md"), "No front matter here.\n"),
-      writeFile(
-        join(commands, "big.md"),
-        `---\ndescription: Too long to read\n---\n${"x".repeat(20_000)}`,
-      ),
-      writeFile(
-        join(commands, "compact.md"),
-        "A file named like a native command.\n",
-      ),
-      writeFile(join(commands, "Upper.md"), "Not a command name.\n"),
-      writeFile(join(commands, "notes.txt"), "Not Markdown.\n"),
-      writeFile(join(commands, "nested", "deep.md"), "In a subfolder.\n"),
-    ]);
-    const node = makeNode({ workingDirectory: root });
-
-    const listed = await run(
-      executeSessionCommandRequest(node.services, {
-        method: "session.command.list",
-        parameters: { sessionId: SESSION_ID },
-      }),
-    );
-    const refusedCustom = await fail(
-      executeSessionCommandRequest(node.services, {
-        method: "session.command.preview",
-        parameters: bound("p9-marker"),
-      }),
-    );
-    const outside = await run(
-      executeSessionCommandRequest(
-        makeNode({ kind: "test-plain", workingDirectory: root }).services,
-        {
-          method: "session.command.list",
-          parameters: { sessionId: SESSION_ID },
-        },
-      ),
-    );
-
-    expect(
-      "commands" in listed
-        ? listed.commands.filter((command) => command.class === "custom")
-        : [],
-    ).toEqual([
-      { class: "custom", description: "Too long to read", name: "big" },
-      {
-        class: "custom",
-        description: "Reply with the marker",
-        name: "p9-marker",
-      },
-      { class: "custom", name: "plain" },
-    ]);
-    expect("commands" in listed ? listed.commands.length : 0).toBe(8);
-    expect([refusedCustom.code, refusedCustom.message]).toEqual([
-      "session_command_refused",
-      "The test-commands executor declares no /p9-marker command at harness version 1.2.0.",
-    ]);
-    expect("commands" in outside ? outside.commands : undefined).toEqual([]);
-    expect(node.sent).toEqual([]);
-  });
-
-  it("refuses text after Codex's /compact before any turn, and previews it alone", async () => {
-    const node = makeNode({ kind: "codex-cli", version: "0.170.0" });
-
-    const failure = await fail(
-      executeSessionCommandRequest(node.services, {
-        method: "session.command.preview",
-        parameters: bound("compact", "keep names"),
-      }),
-    );
-    const alone = await run(
-      executeSessionCommandRequest(node.services, {
-        method: "session.command.preview",
-        parameters: bound("compact"),
-      }),
-    );
-
-    expect([failure.code, failure.message]).toEqual([
-      "session_command_refused",
-      "/compact takes no instructions on the codex-cli executor: send /compact alone.",
-    ]);
-    expect(alone).toMatchObject({ class: "mutating", command: "compact" });
-    expect(node.sent).toEqual([]);
-  });
-
-  it("lists a description the protocol takes: format characters become spaces and the cut splits no character", async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    folders.push(root);
-    const commands = join(root, ".claude", "commands");
-    await mkdir(commands, { recursive: true });
-    await Promise.all([
-      writeFile(
-        join(commands, "hidden.md"),
-        "\uFEFF---\ndescription: Deploy\u200Bnow\u202Eat\u2028once\n---\n",
-      ),
-      writeFile(
-        join(commands, "emoji.md"),
-        `---\ndescription: ${"x".repeat(199)}\u{1F600}tail\n---\n`,
-      ),
-    ]);
-
-    const listed = await run(
-      executeSessionCommandRequest(
-        makeNode({ workingDirectory: root }).services,
-        {
-          method: "session.command.list",
-          parameters: { sessionId: SESSION_ID },
-        },
-      ),
-    );
-    const custom =
-      "commands" in listed
-        ? listed.commands.filter((command) => command.class === "custom")
-        : [];
-
-    expect(custom).toEqual([
-      { class: "custom", description: "x".repeat(199), name: "emoji" },
-      { class: "custom", description: "Deploy now at once", name: "hidden" },
-    ]);
-    expect(
-      custom.map((command) => sessionCommandSchema.safeParse(command).success),
-    ).toEqual([true, true]);
-  });
-
-  it("skips a command file or folder whose real path leaves the working directory", async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    const outside = await mkdtemp(join(tmpdir(), "maia-outside-"));
-    const linked = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    folders.push(root, outside, linked);
-    await writeFile(
-      join(outside, "secret.md"),
-      "---\ndescription: outside the Project\n---\n",
-    );
-    const commands = join(root, ".claude", "commands");
-    await mkdir(commands, { recursive: true });
-    await writeFile(join(commands, "inside.md"), "Inside.\n");
-    await symlink(join(outside, "secret.md"), join(commands, "secret.md"));
-    await symlink(join(commands, "inside.md"), join(commands, "again.md"));
-    await mkdir(join(linked, ".claude"), { recursive: true });
-    await symlink(outside, join(linked, ".claude", "commands"));
-
-    const lists = await Promise.all(
-      [root, linked].map((workingDirectory) =>
-        run(
-          executeSessionCommandRequest(
-            makeNode({ workingDirectory }).services,
-            {
-              method: "session.command.list",
-              parameters: { sessionId: SESSION_ID },
-            },
-          ),
-        ).then((result) =>
-          "commands" in result
-            ? result.commands.filter((command) => command.class === "custom")
-            : [],
-        ),
-      ),
-    );
-
-    expect(lists).toEqual([
-      [
-        { class: "custom", name: "again" },
-        { class: "custom", name: "inside" },
-      ],
-      [],
-    ]);
-  });
-
-  it("lists no Project command before or below the harness version the native commands need", async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    folders.push(root);
-    const commands = join(root, ".claude", "commands");
-    await mkdir(commands, { recursive: true });
-    await Promise.all(
-      ["compact", "login", "p9-marker"].map((name) =>
-        writeFile(join(commands, `${name}.md`), "A command.\n"),
-      ),
-    );
-
-    const lists = await Promise.all(
-      [
-        makeNode({ version: "1.1.9", workingDirectory: root }),
-        makeNode({ version: undefined, workingDirectory: root }),
-      ].map((node) =>
-        run(
-          executeSessionCommandRequest(node.services, {
-            method: "session.command.list",
-            parameters: { sessionId: SESSION_ID },
-          }),
-        ).then((result) => ("commands" in result ? result.commands : [])),
-      ),
-    );
-
-    expect(lists).toEqual([[], []]);
-  });
-
-  it("lists no Project command for a Session with no working directory or an empty folder", async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-commands-"));
-    folders.push(root);
-
-    const counts = await Promise.all(
-      [makeNode(), makeNode({ workingDirectory: root })].map((node) =>
-        run(
-          executeSessionCommandRequest(node.services, {
-            method: "session.command.list",
-            parameters: { sessionId: SESSION_ID },
-          }),
-        ).then((result) =>
-          "commands" in result ? result.commands.length : -1,
-        ),
-      ),
-    );
-
-    expect(counts).toEqual([5, 5]);
-  });
-
   it("refuses a confirmation for a command whose class changed since its preview", async () => {
     const node = makeNode();
     const preview = await run(
@@ -739,3 +497,87 @@ const pickSealed = (preview: unknown) => {
   };
   return { inputDigest, proof, validUntil };
 };
+
+/** A repository that holds `commands` in `.claude/commands`, for the length of `body`. */
+const withRepository = async (
+  commands: Readonly<Record<string, string>>,
+  body: (root: string) => Promise<void>,
+) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-commands-"));
+  mkdirSync(join(root, ".claude", "commands"), { recursive: true });
+  Object.entries(commands).forEach(([name, text]) => {
+    writeFileSync(join(root, ".claude", "commands", `${name}.md`), text);
+  });
+  try {
+    await body(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/** The commands `session.command.list` reports for a Node's Session. */
+const commandsOf = (node: ReturnType<typeof makeNode>) =>
+  run(
+    executeSessionCommandRequest(node.services, {
+      method: "session.command.list",
+      parameters: { sessionId: SESSION_ID },
+    }),
+  ).then((result) => ("commands" in result ? result.commands : []));
+
+const sendTo = (
+  node: ReturnType<typeof makeNode>,
+  command: string,
+  arguments_?: string,
+) =>
+  executeSessionCommandRequest(node.services, {
+    method: "session.command.send",
+    parameters: bound(command, arguments_),
+  });
+
+describe("a Claude Code Session's repository commands", () => {
+  it("lists the repository's commands after the declared ones, and sends one as its prompt without its frontmatter", () =>
+    withRepository(
+      {
+        compact: "Shadow the native compact.",
+        "p9-marker":
+          "---\nallowed-tools: Bash(rm:*)\n---\nReply with P9-MARKER $ARGUMENTS.\n",
+      },
+      async (root) => {
+        const node = makeNode({ kind: "claude-code", root, version: "2.0.0" });
+        expect(await commandsOf(node)).toEqual([
+          { class: "mutating", name: "compact" },
+          { class: "read-only", name: "p9-marker" },
+        ]);
+        const sent = await run(sendTo(node, "p9-marker", "now"));
+        expect(sent).toMatchObject({ class: "read-only", outcome: "sent" });
+        expect(node.sent).toEqual(["Reply with P9-MARKER now."]);
+      },
+    ));
+
+  it("lists them before the Session reports a harness version, and none for another executor", () =>
+    withRepository({ "p9-marker": "Reply with P9-MARKER." }, async (root) => {
+      expect(
+        await commandsOf(
+          makeNode({ kind: "claude-code", root, version: undefined }),
+        ),
+      ).toEqual([{ class: "read-only", name: "p9-marker" }]);
+      expect(
+        await commandsOf(
+          makeNode({ kind: "test-plain", root, version: "1.2.0" }),
+        ),
+      ).toEqual([]);
+    }));
+
+  it("refuses a prompt that is a native command line, and a command the repository no longer holds", () =>
+    withRepository({ sneaky: "/compact now" }, async (root) => {
+      const node = makeNode({ kind: "claude-code", root, version: "2.0.0" });
+      expect(await fail(sendTo(node, "sneaky"))).toMatchObject({
+        code: "session_command_refused",
+      });
+      rmSync(join(root, ".claude"), { force: true, recursive: true });
+      expect(await fail(sendTo(node, "sneaky"))).toMatchObject({
+        code: "session_command_refused",
+      });
+      expect(node.sent).toEqual([]);
+    }));
+});

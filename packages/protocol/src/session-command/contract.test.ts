@@ -8,7 +8,6 @@ import {
 
 import {
   MAX_SESSION_COMMAND_ARGUMENT_BYTES,
-  MAX_SESSION_COMMAND_DESCRIPTION_LENGTH,
   MAX_SESSION_COMMANDS,
   parseSessionCommandLine,
   sessionCommandConfirmParametersSchema,
@@ -93,23 +92,14 @@ describe("session command contract", () => {
     ).toEqual([false, false, false, false, false, false, false]);
   });
 
-  it("declares a command that runs alone, and a Project's own command with a bounded description", () => {
+  it("declares a command that runs alone", () => {
     expect(
-      [
-        { class: "mutating", name: "compact", takesArguments: false },
-        { class: "custom", name: "p9-marker" },
-        {
-          class: "custom",
-          description: "Reply with the marker",
-          name: "p9-marker",
-        },
-        {
-          class: "custom",
-          description: "x".repeat(MAX_SESSION_COMMAND_DESCRIPTION_LENGTH),
-          name: "a",
-        },
-      ].map((command) => sessionCommandSchema.safeParse(command).success),
-    ).toEqual([true, true, true, true]);
+      sessionCommandSchema.safeParse({
+        class: "mutating",
+        name: "compact",
+        takesArguments: false,
+      }).success,
+    ).toBe(true);
     expect(
       [
         { class: "mutating", name: "compact", takesArguments: true },
@@ -119,17 +109,8 @@ describe("session command contract", () => {
           reason: "working-directory",
           takesArguments: false,
         },
-        { class: "custom", description: "", name: "p9-marker" },
-        { class: "custom", description: "two\nlines", name: "p9-marker" },
-        {
-          class: "custom",
-          description: "x".repeat(MAX_SESSION_COMMAND_DESCRIPTION_LENGTH + 1),
-          name: "a",
-        },
-        { class: "custom", name: "frontend:button" },
-        { class: "custom", name: "p9-marker", operation: "turn.send" },
       ].map((command) => sessionCommandSchema.safeParse(command).success),
-    ).toEqual([false, false, false, false, false, false, false]);
+    ).toEqual([false, false]);
   });
 
   it("lists at most the bound of commands, with no transport when the executor declares none", () => {

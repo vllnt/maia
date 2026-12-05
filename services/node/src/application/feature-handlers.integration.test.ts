@@ -1237,6 +1237,7 @@ describe("the tools the Node shows a Session", () => {
           "board",
           "mailbox",
           "project",
+          "pulls",
           "runtime",
           "secrets",
         ]);

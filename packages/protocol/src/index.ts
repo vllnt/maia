@@ -561,11 +561,16 @@ export {
   prStatusParametersSchema,
   type PrStatusResult,
   prStatusResultSchema,
+  type PrUnlinkParameters,
+  prUnlinkParametersSchema,
+  type PrUnlinkResult,
+  prUnlinkResultSchema,
   type PrWatchParameters,
   prWatchParametersSchema,
   type PrWatchResult,
   prWatchResultSchema,
   prWebUrlSchema,
+  pullRequestOfUrl,
   SESSION_PR_AGGREGATE_TYPE,
 } from "./github/index.js";
 export {
@@ -2021,7 +2026,6 @@ export {
 } from "./session/index.js";
 export {
   MAX_SESSION_COMMAND_ARGUMENT_BYTES,
-  MAX_SESSION_COMMAND_DESCRIPTION_LENGTH,
   MAX_SESSION_COMMANDS,
   parseSessionCommandLine,
   SESSION_COMMAND_CLASSES,

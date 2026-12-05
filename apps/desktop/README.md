@@ -69,7 +69,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 157 operations whose protocol feature
+  `node_request` admits only the 158 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -85,7 +85,8 @@ text works and microphone startup fails closed.
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
-  `session.adopt.confirm`, `session.fork.confirm`, `session.switch.confirm`,
+  `session.adopt.confirm`, `session.command.confirm`,
+  `session.fork.confirm`, `session.switch.confirm`,
   `terminal.create`, `terminal.session.close`, `terminal.session.signal`,
   `turn.steer.confirm`, `voice.managed-turn.confirm`, `voice.pi.relay`,
   `webhooks.change.confirm`) opens a native macOS sheet before dispatch.

@@ -1,12 +1,9 @@
 /**
  * How Maia treats a native slash command an executor declares (D-235): one
  * that reads passes through at once, a `mutating` one waits for a person to
- * confirm its preview, and a `refused` one never runs. A `custom` command is
- * the Project's own, a file in the folder its executor reads them from: it
- * reaches the executor as the text of a message, the way a person types it.
+ * confirm its preview, and a `refused` one never runs.
  */
 export const SESSION_COMMAND_CLASSES = [
-  "custom",
   "mutating",
   "read-only",
   "refused",
@@ -24,9 +21,6 @@ export const SESSION_COMMAND_REFUSAL_REASONS = [
 
 /** The most commands one executor declares. */
 export const MAX_SESSION_COMMANDS = 64;
-
-/** The longest description a Project's custom command shows. */
-export const MAX_SESSION_COMMAND_DESCRIPTION_LENGTH = 200;
 
 /** The arguments after the command name, as UTF-8 bytes. */
 export const MAX_SESSION_COMMAND_ARGUMENT_BYTES = 4096;

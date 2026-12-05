@@ -12,7 +12,6 @@ import { turnEffectSchema } from "../turn/effect-schema.js";
 
 import {
   MAX_SESSION_COMMAND_ARGUMENT_BYTES,
-  MAX_SESSION_COMMAND_DESCRIPTION_LENGTH,
   MAX_SESSION_COMMANDS,
   SESSION_COMMAND_NAME_PATTERN,
   SESSION_COMMAND_REFUSAL_REASONS,
@@ -48,26 +47,13 @@ const runnableClassEffectSchema = Schema.Literals(["mutating", "read-only"]);
 /**
  * One command a Session takes. A runnable one with `takesArguments: false`
  * runs alone: the Node refuses text after it. A refused one says what it
- * changes and, when Maia has one, the operation to use instead. A custom one
- * is the Project's own and carries the description its file gives.
+ * changes and, when Maia has one, the operation to use instead.
  */
 export const sessionCommandEffectSchema = Schema.Union([
   Schema.Struct({
     class: runnableClassEffectSchema,
     name: commandNameEffectSchema,
     takesArguments: Schema.optional(Schema.Literal(false)),
-  }),
-  Schema.Struct({
-    class: Schema.Literal("custom"),
-    description: Schema.optional(
-      Schema.String.check(
-        Schema.isBetweenLength(1, MAX_SESSION_COMMAND_DESCRIPTION_LENGTH),
-        Schema.makeFilter((value) => !hasControlCharacter(value), {
-          expected: "a description with no control character",
-        }),
-      ),
-    ),
-    name: commandNameEffectSchema,
   }),
   Schema.Struct({
     class: Schema.Literal("refused"),

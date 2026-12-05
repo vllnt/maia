@@ -36,6 +36,8 @@ const linkRowSchema = Schema.Struct({
   repository: Schema.String,
   revision: Schema.Number,
   sessionId: Schema.String,
+  /** Set once `pr.unlink` ended the link. */
+  unlinkedAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   watching: Schema.Number,
 });
@@ -53,7 +55,8 @@ export const LINK_COLUMNS = `link_id AS linkId, connection_id AS connectionId,
   session_id AS sessionId, repository, number,
   allowed_authors_json AS allowedAuthorsJson, watching, revision,
   created_at AS createdAt, updated_at AS updatedAt,
-  observation_json AS observationJson, poll_error AS pollError`;
+  observation_json AS observationJson, poll_error AS pollError,
+  unlinked_at AS unlinkedAt`;
 
 export type StoredLink = {
   readonly link: PrLink;
@@ -87,6 +90,7 @@ const storedLinkOf = (row: typeof linkRowSchema.Type): StoredLink => ({
     repository: row.repository,
     revision: String(row.revision),
     sessionId: row.sessionId,
+    ...(row.unlinkedAt === null ? {} : { unlinkedAt: row.unlinkedAt }),
     updatedAt: row.updatedAt,
     watching: row.watching === 1,
   }),
@@ -335,8 +339,9 @@ export type LinkedSessionsQuery = {
 
 /**
  * The Session of the Workspace that linked each of a repository's pull
- * requests by number, the latest link when more than one Session did; the
- * repository name matches without regard to case, as GitHub's does.
+ * requests by number, the latest link when more than one Session did; an
+ * unlinked one names none. The repository name matches without regard to
+ * case, as GitHub's does.
  */
 export const linkedSessionsOf = (
   database: DatabaseSync,
@@ -346,7 +351,7 @@ export const linkedSessionsOf = (
   const rows = database
     .prepare(
       `SELECT number, session_id AS sessionId FROM pr_links
-       WHERE repository = ? COLLATE NOCASE
+       WHERE repository = ? COLLATE NOCASE AND unlinked_at IS NULL
          AND number IN (SELECT value FROM json_each(?))
          AND session_id IN (SELECT session_id FROM sessions WHERE workspace_id = ?)
        ORDER BY created_at, link_id`,

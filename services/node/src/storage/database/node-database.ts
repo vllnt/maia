@@ -837,7 +837,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionStopRevision: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-    /** The folder the Session's executor works in, the Project's or its worktree's root; absent before its first activation. */
+    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
     readonly readSessionWorkingDirectory: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
