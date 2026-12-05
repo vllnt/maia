@@ -48,6 +48,9 @@ export const APPROVAL_SETTLED_CODE = "approval_settled";
 /** The refusal code of a wake whose parent a person archived before it went. */
 export const PARENT_ARCHIVED_CODE = "parent_archived";
 
+/** The refusal code of a wake for a turn a Node stop cut, which the Node's start resumed with a note. */
+export const TURN_RESUMED_CODE = "turn_resumed";
+
 const waitingRowSchema = Schema.Struct({
   sameChild: Schema.Number,
   waiting: Schema.Number,
@@ -359,6 +362,25 @@ export const refuseSettledApprovalWakes = (
         WHERE status <> 'pending' OR expires_at <= ?)`,
     )
     .run(APPROVAL_SETTLED_CODE, recordedAt, recordedAt);
+};
+
+/**
+ * Refuses with `turn_resumed` the pending wakes of a child turn a Node stop
+ * cut, once the start queued the child's resume note: the child goes on, and
+ * its parent wakes when the note's turn ends rather than for an outcome
+ * nobody knows. A wake already named in a batch stays with its batch.
+ */
+export const refuseResumedTurnWakes = (
+  database: DatabaseSync,
+  input: { readonly childTurnId: string; readonly recordedAt: string },
+): void => {
+  database
+    .prepare(
+      `UPDATE subscription_wakes SET outcome = 'refused',
+        refusal_code = ?, updated_at = ?
+      WHERE outcome = 'pending' AND batch_key IS NULL AND child_turn_id = ?`,
+    )
+    .run(TURN_RESUMED_CODE, input.recordedAt, input.childTurnId);
 };
 
 const revivedRowSchema = Schema.Struct({ rowId: Schema.Number });

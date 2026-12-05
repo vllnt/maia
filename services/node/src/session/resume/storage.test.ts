@@ -13,6 +13,8 @@ import {
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
+import { makeReadySession as makeTestSession } from "../../testing/ready-session.js";
+import { TURN_RESUMED_CODE } from "../parent-wake/storage/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -24,6 +26,7 @@ import {
 } from "../storage/index.js";
 import {
   claimNextQueuedTurn,
+  completeTurn,
   failTurn,
   markTurnRunning,
   prepareTurnInterrupt,
@@ -722,5 +725,80 @@ describe("automatic resume after a hard stop", () => {
       },
     ]);
     expect(turnCount()).toBe(1);
+  });
+});
+
+/** A parent with wakes on, and the Session under test as its child. */
+const linkParent = (): string => {
+  const parent = makeTestSession(database, "_parent", {
+    wakeOnChildSettle: true,
+  });
+  database
+    .prepare(
+      `INSERT INTO session_delegations(child_session_id, parent_session_id,
+        bound_host_authority, created_at) VALUES (?, ?, 0, ?)`,
+    )
+    .run(sessionId, parent, at(0));
+  return parent;
+};
+
+/** Each wake of the parent: the child turn it names, its outcome and refusal code. */
+const wakes = (): readonly unknown[] =>
+  database
+    .prepare(
+      `SELECT child_turn_id AS turnId, outcome,
+        COALESCE(refusal_code, '') AS refusalCode
+      FROM subscription_wakes ORDER BY rowid`,
+    )
+    .all()
+    .map((row) => ({ ...row }));
+
+describe("the parent of a Session whose turn a stop cut", () => {
+  it("refuses the wake of a cut turn it resumes, so the parent wakes when the note's turn ends instead", () => {
+    linkParent();
+    const cutId = startWork(1);
+
+    const [outcome] = restart(5);
+
+    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+    expect(wakes()).toEqual([
+      { outcome: "refused", refusalCode: TURN_RESUMED_CODE, turnId: cutId },
+    ]);
+    takeUp(6);
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_note", turnId: outcome.resumeTurnId },
+      at(6),
+    );
+    completeTurn(
+      database,
+      { responseText: "Done.", turnId: outcome.resumeTurnId },
+      at(7),
+    );
+    expect(wakes()).toEqual([
+      { outcome: "refused", refusalCode: TURN_RESUMED_CODE, turnId: cutId },
+      { outcome: "pending", refusalCode: "", turnId: outcome.resumeTurnId },
+    ]);
+  });
+
+  it("keeps the wake of a cut turn no note resumes", () => {
+    linkParent();
+    const cutId = startWork(1);
+
+    expect(restart(5, 0)).toEqual([skipped(cutId, "limit_reached")]);
+    expect(wakes()).toEqual([
+      { outcome: "pending", refusalCode: "", turnId: cutId },
+    ]);
+  });
+
+  it("keeps the wake of a cut turn whose queued message runs without a note", () => {
+    linkParent();
+    const cutId = startWork(1);
+    queueFollowUp(2);
+
+    expect(restart(5, 0)).toEqual([queuedBehind(cutId, "limit_reached")]);
+    expect(wakes()).toEqual([
+      { outcome: "pending", refusalCode: "", turnId: cutId },
+    ]);
   });
 });
