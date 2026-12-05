@@ -5,6 +5,8 @@ let seeded = 0;
 
 type EndedTurn = {
   readonly connectionId: string;
+  /** When the turn ended (its `updated_at`); the fixture's clock when absent. */
+  readonly endedAt?: string;
   /** The turn failed with this code; without one it completed. */
   readonly failureCode?: string;
   readonly model: string;
@@ -57,7 +59,7 @@ const insertTurn = (
       input.failureCode ?? "",
       failed ? "The turn failed." : "",
       AT,
-      AT,
+      input.endedAt ?? AT,
     );
 };
 

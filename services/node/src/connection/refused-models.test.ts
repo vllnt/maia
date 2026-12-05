@@ -51,6 +51,50 @@ describe("readRefusedModels", () => {
     expect(readRefusedModels(database, account)).toEqual([]);
   });
 
+  it("keeps a model hidden when a later turn on it fails for another reason", () => {
+    seedEndedTurn(database, {
+      connectionId: account,
+      failureCode: "model_rejected",
+      model: "gpt-5.5",
+    });
+    ["connection_failed", "authentication_failed", "runtime_failed"].forEach(
+      (failureCode) => {
+        seedEndedTurn(database, {
+          connectionId: account,
+          failureCode,
+          model: "gpt-5.5",
+        });
+      },
+    );
+    expect(readRefusedModels(database, account)).toEqual(["gpt-5.5"]);
+  });
+
+  it("decides by when a turn ended, not when it was queued", () => {
+    seedEndedTurn(database, {
+      connectionId: account,
+      endedAt: "1970-01-01T00:02:00.000Z",
+      model: "gpt-5.5",
+    });
+    seedEndedTurn(database, {
+      connectionId: account,
+      endedAt: "1970-01-01T00:01:00.000Z",
+      failureCode: "model_rejected",
+      model: "gpt-5.5",
+    });
+    seedEndedTurn(database, {
+      connectionId: account,
+      endedAt: "1970-01-01T00:01:00.000Z",
+      model: "gpt-6-sol",
+    });
+    seedEndedTurn(database, {
+      connectionId: account,
+      endedAt: "1970-01-01T00:02:00.000Z",
+      failureCode: "model_rejected",
+      model: "gpt-6-sol",
+    });
+    expect(readRefusedModels(database, account)).toEqual(["gpt-6-sol"]);
+  });
+
   it("reads only this account's Sessions", () => {
     const other = seedTestConnection(database, "codex-b");
     seedEndedTurn(database, {
