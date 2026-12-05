@@ -1634,17 +1634,15 @@ const runIn = (work, run, environment) =>
     env: { ["PATH"]: process.env.PATH ?? "/usr/bin:/bin", ...environment },
   }).status;
 
-/** The release jobs run on Linux, and their checks need GNU sha256sum's --check --strict, which macOS's lacks. */
-const gnuSha256sum = (
-  spawnSync("sha256sum", ["--version"], { encoding: "utf8" }).stdout ?? ""
-).includes("GNU coreutils");
-
 void test(
   "refuses a digest list that is not the one the build reported",
   {
-    skip: gnuSha256sum
-      ? false
-      : "this host's sha256sum is not GNU's, which the Linux release jobs run",
+    // The release jobs run on Linux; macOS's sha256sum cannot --check a
+    // list it reads from a pipe.
+    skip:
+      process.platform === "linux"
+        ? false
+        : "the release jobs that check the digest list run on Linux",
   },
   () => {
     withWork((work) => {

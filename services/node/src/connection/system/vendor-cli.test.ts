@@ -235,7 +235,8 @@ describe("installed vendor CLI detection", () => {
         );
         expect(texts).toHaveLength(3);
         texts.forEach((text) => {
-          expect(passedVariables(environmentKeys(text))).toEqual([
+          // The fakes' shell sets `_` to the command it runs.
+          expect(passedVariables(environmentKeys(text), ["_"])).toEqual([
             "HOME",
             "LANG",
             "PATH",

@@ -23,10 +23,12 @@ describe("launcher variables", () => {
     ).toEqual([]);
   });
 
-  it("leave the names Maia passed, sorted", () => {
+  it("leave the names Maia passed, sorted, and drop the ones a call names", () => {
     expect(passedVariables(["PATH", "SHLVL", "HOME", "_"])).toEqual([
       "HOME",
       "PATH",
+      "_",
     ]);
+    expect(passedVariables(["PATH", "_"], ["_"])).toEqual(["PATH"]);
   });
 });
