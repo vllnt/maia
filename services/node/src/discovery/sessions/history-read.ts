@@ -24,7 +24,7 @@ export type HistoryServices = {
   >;
 };
 
-/** The account folder a Codex read opens. */
+/** The account folder a read opens. */
 type ConfigRoot = Parameters<HistoryServices["codex"]["items"]>[1];
 
 /** The native session behind a Session, and the account it runs on. */
@@ -50,24 +50,17 @@ const unsupported = (message: string) =>
   Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
 
 /**
- * The folder a Session's transcript lives in: its own account's. Claude
- * Code's reader opens the user's own folder alone, and a gateway account
- * keeps each Session's transcript apart, so both refuse.
+ * The folder a Session's transcript lives in: its own account's. A gateway
+ * account keeps each Session's transcript apart, so it refuses.
  */
-const accountRoot = (
-  identity: NativeIdentity,
-): Effect.Effect<ConfigRoot, NodeRuntimeError> => {
-  const { account, executor } = identity;
-  if (account.kind === "gateway")
-    return unsupported(
-      "History reads do not support a Session on a gateway account.",
-    );
-  if (account.kind === "maia-managed" && executor === EXECUTOR_IDS.claudeCode)
-    return unsupported(
-      "History reads do not support a Claude Code Session on a Maia-managed account yet.",
-    );
-  return Effect.succeed(account);
-};
+const accountRoot = ({
+  account,
+}: NativeIdentity): Effect.Effect<ConfigRoot, NodeRuntimeError> =>
+  account.kind === "gateway"
+    ? unsupported(
+        "History reads do not support a Session on a gateway account.",
+      )
+    : Effect.succeed(account);
 
 type Page = { readonly limit: number; readonly offset: number };
 
@@ -142,7 +135,7 @@ const mapped = <TEntry>(
 
 /** The SDK pages Claude transcripts itself. */
 const claudePage = (services: HistoryServices, target: Target, page: Page) =>
-  services.claude.messages(target.nativeId, page).pipe(
+  services.claude.messages(target.nativeId, page, target.configRoot).pipe(
     Effect.map((entries) => ({
       messages: mapped(entries, {
         key: ({ uuid }) => uuid,
