@@ -79,6 +79,7 @@ import {
   codexHostApprovalPolicy,
   codexHostLaunch,
   codexInstructions,
+  codexLaunchDirectory,
   codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
@@ -274,10 +275,6 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
   return version;
 });
 
-/** Where the thread starts: the Session's start directory, else its root. */
-const launchDirectory = (activation: ExecutorSessionActivationInput): string =>
-  activation.startDirectory?.path ?? activation.workingDirectory;
-
 /**
  * A host-authority thread names its sandbox and approval policy on every
  * start and resume, so no persisted thread setting or user configuration
@@ -311,7 +308,7 @@ const openThread = (
           ? {
               method: "thread/start",
               params: {
-                cwd: launchDirectory(activation),
+                cwd: codexLaunchDirectory(activation),
                 ...hostPosture(activation),
               },
             }
@@ -319,7 +316,7 @@ const openThread = (
               budget: codexThreadHistoryBudget,
               method: "thread/resume",
               params: {
-                cwd: launchDirectory(activation),
+                cwd: codexLaunchDirectory(activation),
                 threadId: activation.request.runtimeThreadId,
                 ...hostPosture(activation),
               },
@@ -1184,7 +1181,7 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
         yield* channel.request({
           budget: codexConfigBudget,
           method: "config/read",
-          params: { cwd: launchDirectory(input.activation) },
+          params: { cwd: codexLaunchDirectory(input.activation) },
         }),
       );
     }),
