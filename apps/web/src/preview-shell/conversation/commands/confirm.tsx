@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { CommandRun, HarnessTools } from "../../chat-tools";
+import { TONE_TEXT } from "../../settings";
 
 export type CommandConfirmProps = Pick<
   HarnessTools,
@@ -71,7 +72,7 @@ const stepOf = (
         buttons: [["Dismiss", cancel]],
         role: "alert",
         words: (
-          <span className="text-[oklch(var(--status-failed))]">
+          <span className={TONE_TEXT.broken}>
             {line} did not run. {run.text}
           </span>
         ),
