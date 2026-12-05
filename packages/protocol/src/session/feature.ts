@@ -249,7 +249,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Search Sessions by title and message text; a hit holds every word. Without projectId, every Node's Projects. Next page: afterCursor set to nextCursor, one Node.",
+          "Search Session titles and messages for every word. No projectId: every Node. Next page: afterCursor on one Node.",
         destructive: false,
         readOnly: true,
       },
