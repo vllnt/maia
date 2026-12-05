@@ -17,8 +17,7 @@ colocated tests. From the repository root, verify this tree with
 `pnpm test:tooling`, `pnpm typecheck:tooling`, and
 `pnpm exec eslint scripts --max-warnings 0`; `pnpm lint:documentation` checks
 its required navigation coverage, that each count a document states about a
-registry matches the code, that no link points at the old site roadmap, and
-that every roadmap slice row is a full definition of done.
+registry matches the code, and that Git tracks no planning material.
 
 The [development guide](../docs/contributing/development.mdx) owns contributor commands,
 [repository rules](../AGENTS.md) own engineering gates, and the

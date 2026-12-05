@@ -5,8 +5,7 @@ description: The metrics catalog, snapshot format, comparison and regression pol
 
 Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pull
-requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) owns their order.
+requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead
@@ -602,7 +601,7 @@ for a 1-minute load below 4.
 
 ## Experience benchmark stories
 
-Status: source candidate for AX-1a to AX-1c ([roadmap](https://github.com/vllnt/maia/blob/main/roadmap/200-ax-1/README.md)).
+Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
 exist; nothing runs a story yet, because the fault injector (AX-1d) and the
 drivers (AX-1e) come later, and CI does not run the lint yet.
@@ -629,8 +628,8 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 | `tags`     | Kebab-case words for grouping.                                                                                                         |
 
 `bench:lint` fails naming the file and field on a missing or absent verifier,
-a missing budget, a duplicate id and an unknown key. Budgets other than the
-roadmap's first targets are first guesses until AX-1c measures a baseline.
+a missing budget, a duplicate id and an unknown key. Budgets are first
+guesses until AX-1c measures a baseline.
 
 The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that turns the CPU headroom check off or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
 

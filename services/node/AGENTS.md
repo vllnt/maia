@@ -5,7 +5,6 @@ Node is the highest-authority service: durable user authority, Sessions,
 workers, receipts and event order live here.
 
 Read before changing: the [Node README](./README.md), the
-[roadmap](../../ROADMAP.md) (current source status), the
 [Node architecture](https://maia-os.vllnt.com/en/docs/maia-node/architecture),
 [harness boundaries](./src/harness/README.md), the
 [telemetry scope](./src/telemetry/README.md) and the
@@ -142,7 +141,7 @@ Read before changing: the [Node README](./README.md), the
   loopback connections.
 - Add crash, cancellation, duplicate-command, malformed-input, permission and
   cleanup cases as each boundary activates.
-- Measure the budgets the [roadmap](../../ROADMAP.md) owns; never substitute a
+- Measure each stated budget at the real boundary; never substitute a
   mock or a documentation assertion for real-boundary evidence.
 - Assert that credentials and sensitive fields never reach readiness,
   observability files, process arguments or error payloads.

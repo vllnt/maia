@@ -1,1 +1,0 @@
-| Sessions | create, send, queue, interrupt, cancel, archive, resume, wait, diff, approvals; `session spawn` and orchestration runs; move to another Node from a summary (`session move`) | no steer or fork |

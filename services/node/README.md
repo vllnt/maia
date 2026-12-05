@@ -66,9 +66,7 @@ release as a per-user background service that the Desktop app attaches to
 ([install](../../docs/getting-started/install.mdx)); it is tested against a
 stand-in for the service manager and not yet proven on a Mac. The service
 commands write no receipt, like `maia-node release use`: the Node is not
-running when they run. Other systems are planned. The
-[roadmap](../../ROADMAP.md) tracks each
-slice.
+running when they run. Other systems are planned.
 
 ## Links
 
