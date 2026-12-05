@@ -3,13 +3,18 @@ import type { DatabaseSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import type {
   ApprovalListResult,
+  SessionAttachFrame,
   SessionEventsListResult,
   TurnShowResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { type Cause, Effect, Fiber, Queue, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { parentWakeText } from "../application/index.js";
@@ -21,10 +26,14 @@ import {
 } from "../storage/index.js";
 
 import {
+  callsForRead,
+  followedWatches,
   MAX_REMOTE_CHILD_DETAIL_BYTES,
   readRemoteChildren,
   remoteChildDetail,
   type RemoteChildReader,
+  startRemoteChildWakes,
+  STREAMS_UNSUPPORTED_CODE,
 } from "./index.js";
 
 const AT = "2026-08-10T08:00:10.000Z";
@@ -74,6 +83,9 @@ const shownTurn = (turnId: string, responseText: string): TurnShowResult =>
 
 const noTurn = () => Effect.die("The read names no ended turn.");
 
+/** A child Node whose bridge streams nothing. */
+const unfollowed = () => Stream.empty;
+
 /** A parent here that takes its wakes, with one child linked on Node `node-b`. */
 const remoteFamily = () => {
   const database = makeSessionTestDatabase();
@@ -120,6 +132,7 @@ describe("reading children on other Nodes", () => {
                   turnEvent("5", "turn.completed", "turn_remote"),
                 ]);
               }),
+            follow: unfollowed,
             turn: (node, turnId) =>
               Effect.sync(() => {
                 asked.push(`${node} turn ${turnId}`);
@@ -154,6 +167,7 @@ describe("reading children on other Nodes", () => {
             Effect.fail(
               makeNodeRuntimeError("transport_failed", "no bridge", true),
             ),
+          follow: unfollowed,
           turn: noTurn,
         }),
       );
@@ -183,6 +197,7 @@ describe("reading children on other Nodes", () => {
       const services = servicesOver(database, {
         approvals: () => Effect.succeed(question),
         events: () => Effect.succeed(page([])),
+        follow: unfollowed,
         turn: noTurn,
       });
       yield* readRemoteChildren(services);
@@ -214,4 +229,317 @@ describe("reading children on other Nodes", () => {
     );
     expect(remoteChildDetail("short")).toBe("short");
   });
+});
+
+/** A frame of the child's stream; the fixture keeps the fields the follower reads. */
+const frameOf = (kind: string, data: unknown): SessionAttachFrame =>
+  JSON.parse(
+    JSON.stringify({
+      correlationId: "request_follow",
+      data,
+      kind,
+      operationId: "session.attach",
+      streamId: "stream_follow",
+      terminal: false,
+    }),
+  ) as SessionAttachFrame;
+
+const recordOf = (type: string, extra: object) => ({
+  epoch: "epoch_1",
+  recordedAt: AT,
+  sequence: "1",
+  sessionId: "session_remote",
+  turnId: "turn_remote",
+  type,
+  ...extra,
+});
+
+const attached = frameOf("attached", {
+  epoch: "epoch_1",
+  mode: "snapshot",
+  sessionId: "session_remote",
+});
+const turnEnded = frameOf("records", {
+  records: [recordOf("turn.completed", { status: "completed" })],
+});
+const asked = frameOf("records", {
+  records: [
+    recordOf("item.started", {
+      item: { approvalId: "approval_q", kind: "approval_request" },
+      itemId: "item_ask",
+    }),
+  ],
+});
+const said = frameOf("records", {
+  records: [
+    recordOf("item.started", {
+      item: { kind: "message", text: "Working." },
+      itemId: "item_say",
+    }),
+  ],
+});
+const heartbeat = frameOf("heartbeat", { sequence: "1" });
+
+/** A Node whose journal commits nothing while the test runs. */
+const quiet = {
+  awaitAfter: () => Effect.never,
+  generation: Effect.succeed(0),
+};
+
+/** Waits, without the clock, until the loop has done what the test needs. */
+const until = (done: () => boolean) =>
+  Effect.gen(function* () {
+    yield* Effect.yieldNow;
+    if (!done()) return yield* Effect.fail("not yet");
+  }).pipe(Effect.eventually);
+
+/** A child Node whose reads count, and whose turn ends once the test says so. */
+const countedReader = (
+  follow: RemoteChildReader["follow"],
+  state: { ended: boolean; reads: number },
+): RemoteChildReader => ({
+  approvals: () => Effect.succeed(noRequests),
+  events: () =>
+    Effect.sync(() => {
+      state.reads += 1;
+      return page(
+        state.ended ? [turnEvent("5", "turn.completed", "turn_remote")] : [],
+      );
+    }),
+  follow,
+  turn: (_node, turnId) => Effect.succeed(shownTurn(turnId, "CHILD-DONE")),
+});
+
+describe("following children on other Nodes", () => {
+  it("reads at a new stream, a turn's end or a request, and at nothing else", () => {
+    expect([attached, turnEnded, asked].map(callsForRead)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([said, heartbeat].map(callsForRead)).toEqual([false, false]);
+  });
+
+  it("follows the last linked children of each Node, as many as one bridge streams", () => {
+    const watches = ["b", "b", "b", "b", "b", "c"].map((node, index) => ({
+      childSessionId: `session_${String(index)}`,
+      cursor: "0",
+      node,
+      parentSessionId: "session_parent",
+    }));
+    expect(
+      followedWatches(watches).map((watch) => watch.childSessionId),
+    ).toEqual([
+      "session_5",
+      "session_4",
+      "session_3",
+      "session_2",
+      "session_1",
+    ]);
+    expect(
+      followedWatches(watches, new Set(["b"])).map(
+        (watch) => watch.childSessionId,
+      ),
+    ).toEqual(["session_5"]);
+  });
+
+  it.effect(
+    "wakes the parent as soon as the child's stream reports the turn ended, with no interval elapsed",
+    () =>
+      Effect.gen(function* () {
+        const { database, parent } = remoteFamily();
+        const frames = yield* Queue.unbounded<SessionAttachFrame>();
+        const state = { ended: false, reads: 0 };
+        let nudges = 0;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(() => Stream.fromQueue(frames), state),
+            ),
+            Effect.sync(() => {
+              nudges += 1;
+            }),
+            quiet,
+          ),
+        );
+        yield* until(() => state.reads === 1);
+        state.ended = true;
+        yield* Queue.offer(frames, turnEnded);
+        yield* until(() => nudges === 1);
+        expect(listRemoteChildWatches(database)[0]?.cursor).toBe("5");
+        assignChildWakeBatches(database);
+        expect(listPendingChildWakes(database, 0)[0]?.parentSessionId).toBe(
+          parent,
+        );
+        yield* Fiber.interrupt(loop);
+      }),
+  );
+
+  it.effect(
+    "stops following a child whose parent no longer takes its wakes",
+    () =>
+      Effect.gen(function* () {
+        const { database, parent } = remoteFamily();
+        const frames = yield* Queue.unbounded<SessionAttachFrame>();
+        const state = { ended: false, reads: 0 };
+        let stopped = false;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(
+                () =>
+                  Stream.fromQueue(frames).pipe(
+                    Stream.ensuring(
+                      Effect.sync(() => {
+                        stopped = true;
+                      }),
+                    ),
+                  ),
+                state,
+              ),
+            ),
+            Effect.void,
+            quiet,
+          ),
+        );
+        yield* until(() => state.reads === 1);
+        database
+          .prepare("UPDATE sessions SET archived_at = ? WHERE session_id = ?")
+          .run(AT, parent);
+        yield* Queue.offer(frames, asked);
+        yield* until(() => stopped);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
+
+  it.effect(
+    "reads what a lost stream missed at once, then follows the child again after the interval",
+    () =>
+      Effect.gen(function* () {
+        const { database } = remoteFamily();
+        const lost = yield* Queue.unbounded<
+          SessionAttachFrame,
+          Cause.Done | NodeRuntimeError
+        >();
+        const state = { ended: false, reads: 0 };
+        let subscriptions = 0;
+        let nudges = 0;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(
+                () =>
+                  Stream.unwrap(
+                    Effect.sync(() => {
+                      subscriptions += 1;
+                      return subscriptions === 1
+                        ? Stream.fromQueue(lost)
+                        : Stream.never;
+                    }),
+                  ),
+                state,
+              ),
+            ),
+            Effect.sync(() => {
+              nudges += 1;
+            }),
+            quiet,
+          ),
+        );
+        yield* until(() => state.reads === 1 && subscriptions === 1);
+        state.ended = true;
+        yield* Queue.fail(
+          lost,
+          makeNodeRuntimeError("transport_failed", "The bridge closed.", true),
+        );
+        yield* until(() => nudges === 1);
+        expect(subscriptions).toBe(1);
+        yield* TestClock.adjust("5 seconds");
+        yield* until(() => subscriptions === 2);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
+
+  it.effect(
+    "follows no child of a Node whose bridge streams no Session, and reads it at the interval",
+    () =>
+      Effect.gen(function* () {
+        const { database } = remoteFamily();
+        const state = { ended: false, reads: 0 };
+        let subscriptions = 0;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(
+                () =>
+                  Stream.unwrap(
+                    Effect.sync(() => {
+                      subscriptions += 1;
+                      return Stream.fail(
+                        makeNodeRuntimeError(
+                          STREAMS_UNSUPPORTED_CODE,
+                          "Node node-b streams no Session over its bridge.",
+                        ),
+                      );
+                    }),
+                  ),
+                state,
+              ),
+            ),
+            Effect.void,
+            quiet,
+          ),
+        );
+        yield* until(() => subscriptions === 1 && state.reads === 2);
+        yield* TestClock.adjust("15 seconds");
+        yield* until(() => state.reads >= 5);
+        expect(subscriptions).toBe(1);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
+
+  it.effect(
+    "follows a child linked after the loop started at the next commit, with no interval elapsed",
+    () =>
+      Effect.gen(function* () {
+        const { database } = remoteFamily();
+        database.exec("UPDATE sessions SET wake_on_child_settle = 0");
+        const committed = yield* Queue.unbounded<true>();
+        const commits = {
+          awaitAfter: () => Queue.take(committed).pipe(Effect.asVoid),
+          generation: Effect.succeed(0),
+        };
+        const state = { ended: false, reads: 0 };
+        let subscriptions = 0;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(
+                () =>
+                  Stream.unwrap(
+                    Effect.sync(() => {
+                      subscriptions += 1;
+                      return Stream.concat(Stream.make(attached), Stream.never);
+                    }),
+                  ),
+                state,
+              ),
+            ),
+            Effect.void,
+            commits,
+          ),
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect([subscriptions, state.reads]).toEqual([0, 0]);
+        database.exec("UPDATE sessions SET wake_on_child_settle = 1");
+        yield* Queue.offer(committed, true);
+        yield* until(() => subscriptions === 1 && state.reads === 1);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
 });

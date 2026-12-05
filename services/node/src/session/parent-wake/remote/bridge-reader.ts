@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import type { MaiaClientError } from "@maiaos/sdk";
 import {
   bridgeScript,
   type NodeBridge,
@@ -11,6 +12,7 @@ import {
   type Layer,
   RcMap,
   type Scope,
+  Stream,
 } from "effect";
 
 import { RemoteCommand } from "../../../remote/command/index.js";
@@ -24,7 +26,7 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 
-import type { RemoteChildReader } from "./remote.js";
+import { type RemoteChildReader, STREAMS_UNSUPPORTED_CODE } from "./remote.js";
 
 /** A bridge no read used for this long closes; the next read opens one again. */
 const BRIDGE_IDLE = Duration.minutes(1);
@@ -106,9 +108,49 @@ const over =
     );
 
 /**
+ * A stream the Node's bridge can never serve, such as a bridge built before
+ * streams, keeps the SDK's code; another refusal concerns this stream alone.
+ */
+const streamFailure = (node: string, error: MaiaClientError) =>
+  error.remoteError?.code === STREAMS_UNSUPPORTED_CODE
+    ? makeNodeRuntimeError(
+        STREAMS_UNSUPPORTED_CODE,
+        `Node ${node} streams no Session over its bridge: ${error.message}`,
+      )
+    : unavailable(node, error.message);
+
+/**
+ * One child's frames over its Node's bridge, which the stream holds open. A
+ * failed stream drops the bridge once the bridge has closed, so a refusal of
+ * one stream leaves the others and the reads on it.
+ */
+const followOver = (bridges: Bridges) => (node: string, sessionId: string) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const bridge = yield* RcMap.get(bridges, node);
+      return bridge
+        .attachSession({ sessionId }, { messageId: yield* messageId })
+        .pipe(
+          Stream.mapError((error) => streamFailure(node, error)),
+          Stream.tapError(() =>
+            Effect.flatMap(bridge.closed, (closed) =>
+              closed ? RcMap.invalidate(bridges, node) : Effect.void,
+            ),
+          ),
+        );
+    }),
+  ).pipe(
+    Stream.mapError((error) =>
+      error instanceof NodeRuntimeError
+        ? error
+        : unavailable(node, "this Node holds its most bridges."),
+    ),
+  );
+
+/**
  * Reads children on other Nodes over one bridge per Node, kept open while
- * reads use it, through the Node's own `approval.list`,
- * `session.events.list` and `turn.show`.
+ * reads or streams use it, through the Node's own `approval.list`,
+ * `session.events.list`, `turn.show` and `session.attach`.
  */
 export const makeBridgeChildReader = (
   input: BridgeReaderInput,
@@ -128,6 +170,7 @@ export const makeBridgeChildReader = (
           options,
         ),
       ),
+    follow: followOver(bridges),
     turn: (node, turnId) =>
       over(bridges)(node, (bridge, options) =>
         bridge.client.showTurn({ turnId }, options),

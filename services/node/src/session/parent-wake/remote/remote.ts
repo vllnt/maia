@@ -1,11 +1,23 @@
-import type {
-  ApprovalListResult,
-  SessionEventsListResult,
-  TurnShowResult,
+import {
+  type ApprovalListResult,
+  MAX_BRIDGE_STREAMS,
+  type SessionAttachFrame,
+  type SessionEventsListResult,
+  type TurnShowResult,
 } from "@maiaos/protocol";
-import { Duration, Effect } from "effect";
+import {
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  FiberMap,
+  Option,
+  Queue,
+  Stream,
+} from "effect";
 
 import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ObservationCommitSignal } from "../../../storage/journal/index.js";
 import type {
   ChildWakeDatabaseOperations,
   ChildWakeEvent,
@@ -29,6 +41,14 @@ export type RemoteChildReader = {
     node: string,
     input: { readonly afterSessionCursor: string; readonly sessionId: string },
   ) => Effect.Effect<SessionEventsListResult, NodeRuntimeError>;
+  /**
+   * The child's live frames, which tell the parent's Node when to read; the
+   * reads alone decide what the parent owes.
+   */
+  readonly follow: (
+    node: string,
+    childSessionId: string,
+  ) => Stream.Stream<SessionAttachFrame, NodeRuntimeError>;
   /** One ended turn of the child, with its result. */
   readonly turn: (
     node: string,
@@ -190,32 +210,234 @@ const readChild = (services: RemoteWakeServices, watch: RemoteChildWatch) =>
  */
 export const readRemoteChildren = Effect.fn("ParentWake.readRemoteChildren")(
   function* (services: RemoteWakeServices) {
-    const watches = yield* services.database.listRemoteChildWatches();
-    const found = yield* Effect.forEach(watches, (watch) =>
-      readChild(services, watch),
+    return yield* readWatches(
+      services,
+      yield* services.database.listRemoteChildWatches(),
     );
-    return found.reduce((sum, count) => sum + count, 0);
   },
 );
 
+const readWatches = (
+  services: RemoteWakeServices,
+  watches: readonly RemoteChildWatch[],
+) =>
+  Effect.map(
+    Effect.forEach(watches, (watch) => readChild(services, watch)),
+    (found) => found.reduce((sum, count) => sum + count, 0),
+  );
+
 /**
- * Reads the watched children on other Nodes every interval for the life of
- * the caller's scope (row 15), and nudges the parent-wake sender after a
- * read that found a wake. The log records a failed read, and the next read retries.
+ * Whether a frame of a child's stream calls for a read now: a new
+ * subscription, which may follow a gap, a turn's end, or a question or
+ * approval the child opened. The child's Node records a settled turn and a
+ * new request before it streams them, so the read finds them; a turn whose
+ * prompt failed may stream first, and the interval read finds it.
+ */
+export const callsForRead = (frame: SessionAttachFrame): boolean =>
+  frame.kind === "attached" ||
+  (frame.kind === "records" &&
+    frame.data.records.some(
+      (record) =>
+        record.type === "turn.completed" ||
+        (record.type === "item.started" &&
+          record.item.kind === "approval_request"),
+    ));
+
+/** The code of a follow the child's Node can never serve: its bridge streams no Session. */
+export const STREAMS_UNSUPPORTED_CODE = "command_not_implemented";
+
+/**
+ * The watches the parent's Node follows live: the last linked of each Node
+ * that streams, up to the streams one bridge carries, since an
+ * older child has often ended. The interval read covers the others.
+ */
+export const followedWatches = (
+  watches: readonly RemoteChildWatch[],
+  unstreamed: ReadonlySet<string> = new Set(),
+): readonly RemoteChildWatch[] => {
+  const counts = new Map<string, number>();
+  return [...watches].reverse().filter(({ node }) => {
+    const count = counts.get(node) ?? 0;
+    counts.set(node, count + 1);
+    return !unstreamed.has(node) && count < MAX_BRIDGE_STREAMS;
+  });
+};
+
+const followKey = ({ childSessionId, node }: RemoteChildWatch) =>
+  `${node}/${childSessionId}`;
+
+/**
+ * The live followers, the reader they stream through, the ring that wakes the
+ * read loop, and the Nodes whose bridge streams no Session.
+ */
+type Following = {
+  readonly followers: FiberMap.FiberMap<string>;
+  readonly reader: RemoteChildReader;
+  readonly ring: Effect.Effect<void>;
+  readonly unstreamed: Set<string>;
+};
+
+/** Why a stream ended, as its error, if it failed with one. */
+const failureOf = (ended: Exit.Exit<void, NodeRuntimeError>) =>
+  Exit.isFailure(ended)
+    ? Option.getOrUndefined(Cause.findErrorOption(ended.cause))
+    : undefined;
+
+/**
+ * Logs why a stream ended and whether to follow its child again: a Node whose
+ * bridge streams no Session joins the unstreamed ones, which the interval
+ * read covers.
+ */
+const followsAgain = (
+  { unstreamed }: Following,
+  { node }: RemoteChildWatch,
+  ended: Exit.Exit<void, NodeRuntimeError>,
+): Effect.Effect<boolean> => {
+  const failure = failureOf(ended);
+  if (failure === undefined) return Effect.succeed(true);
+  const fields = new Map<string, unknown>([
+    ["code", failure.code],
+    ["node", node],
+  ]);
+  if (failure.code !== STREAMS_UNSUPPORTED_CODE)
+    return Effect.as(
+      Effect.logWarning("maia.node.remote_child_follow_failed", fields),
+      true,
+    );
+  unstreamed.add(node);
+  return Effect.as(
+    Effect.logWarning("maia.node.remote_child_follow_unsupported", fields),
+    false,
+  );
+};
+
+/**
+ * Follows one child until the loop stops its follower: each frame that calls
+ * for a read rings the loop. A stream that ends rings once more and, whatever
+ * ended it, subscribes again after the read interval, unless its Node streams
+ * no Session.
+ */
+const followChild = (
+  following: Following,
+  watch: RemoteChildWatch,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const { reader, ring } = following;
+    const ended = yield* reader.follow(watch.node, watch.childSessionId).pipe(
+      Stream.filter(callsForRead),
+      Stream.runForEach(() => ring),
+      Effect.exit,
+    );
+    yield* ring;
+    if (!(yield* followsAgain(following, watch, ended))) return;
+    yield* Effect.sleep(REMOTE_CHILD_READ_INTERVAL);
+    return yield* followChild(following, watch);
+  });
+
+/** Starts a follower for each followed watch that has none, and stops the followers of the others. */
+const syncFollowers = (
+  following: Following,
+  watches: readonly RemoteChildWatch[],
+) =>
+  Effect.gen(function* () {
+    const { followers, unstreamed } = following;
+    const wanted = new Map(
+      followedWatches(watches, unstreamed).map((watch) => [
+        followKey(watch),
+        watch,
+      ]),
+    );
+    const stale = [...followers]
+      .map(([key]) => key)
+      .filter((key) => !wanted.has(key));
+    yield* Effect.forEach(stale, (key) => FiberMap.remove(followers, key), {
+      discard: true,
+    });
+    yield* Effect.forEach(
+      wanted,
+      ([key, watch]) =>
+        FiberMap.run(followers, key, followChild(following, watch), {
+          onlyIfMissing: true,
+        }),
+      { discard: true },
+    );
+  });
+
+/** One pass of the loop: follow the watched children, read them, and nudge the sender after a read that found a wake. */
+const readPass = (
+  services: RemoteWakeServices,
+  following: Following,
+  nudge: Effect.Effect<void>,
+) =>
+  services.database.listRemoteChildWatches().pipe(
+    Effect.tap((watches) => syncFollowers(following, watches)),
+    Effect.flatMap((watches) => readWatches(services, watches)),
+    Effect.flatMap((found) => (found > 0 ? nudge : Effect.void)),
+    Effect.catch((error: NodeRuntimeError) =>
+      Effect.logWarning(
+        "maia.node.remote_child_read_failed",
+        new Map<string, unknown>([["code", error.code]]),
+      ),
+    ),
+  );
+
+/**
+ * Starts a follower for each child as soon as this Node links it: linking
+ * commits a journal event, so the follower set moves with every commit, and
+ * the new stream's start calls for the first read.
+ */
+const followOnCommit = (
+  services: RemoteWakeServices,
+  following: Following,
+  commits: ObservationCommitSignal,
+) =>
+  Effect.forever(
+    Effect.gen(function* () {
+      const generation = yield* commits.generation;
+      yield* services.database.listRemoteChildWatches().pipe(
+        Effect.flatMap((watches) => syncFollowers(following, watches)),
+        Effect.catch((error: NodeRuntimeError) =>
+          Effect.logWarning(
+            "maia.node.remote_child_read_failed",
+            new Map<string, unknown>([["code", error.code]]),
+          ),
+        ),
+      );
+      yield* commits.awaitAfter(generation);
+    }),
+  );
+
+/**
+ * Reads the watched children on other Nodes for the life of the caller's
+ * scope (row 15), at once when a child's stream calls for it and otherwise
+ * every interval, and nudges the parent-wake sender after a read that found a
+ * wake. A ring during a read runs one more read. The log records a failed
+ * read, and the next read retries.
  */
 export const startRemoteChildWakes = (
   services: RemoteWakeServices,
   nudge: Effect.Effect<void>,
+  commits: ObservationCommitSignal,
 ): Effect.Effect<never> =>
-  Effect.forever(
-    readRemoteChildren(services).pipe(
-      Effect.flatMap((found) => (found > 0 ? nudge : Effect.void)),
-      Effect.catch((error: NodeRuntimeError) =>
-        Effect.logWarning(
-          "maia.node.remote_child_read_failed",
-          new Map<string, unknown>([["code", error.code]]),
+  Effect.scoped(
+    Effect.gen(function* () {
+      const rings = yield* Queue.dropping<true>(1);
+      const following: Following = {
+        followers: yield* FiberMap.make<string>(),
+        reader: services.reader,
+        ring: Queue.offer(rings, true).pipe(Effect.asVoid),
+        unstreamed: new Set(),
+      };
+      yield* Effect.forkScoped(followOnCommit(services, following, commits));
+      return yield* Effect.forever(
+        readPass(services, following, nudge).pipe(
+          Effect.andThen(
+            Effect.raceFirst(
+              Effect.sleep(REMOTE_CHILD_READ_INTERVAL),
+              Queue.take(rings),
+            ),
+          ),
         ),
-      ),
-      Effect.andThen(Effect.sleep(REMOTE_CHILD_READ_INTERVAL)),
-    ),
+      );
+    }),
   );
