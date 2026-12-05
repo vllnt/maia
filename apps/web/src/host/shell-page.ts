@@ -74,6 +74,12 @@ export type HostPage = PageConnection & {
    * Node. `None` is a cancel.
    */
   readonly pickFolder?: Effect.Effect<Option.Option<string>, WriteFailure>;
+  /**
+   * A person may type a secret's value here (D-356): on the page of the
+   * Node on the host's own machine, in a shell that hides the value in its
+   * own confirmation. Every other page names the CLI command instead.
+   */
+  readonly secretEntry?: true;
   readonly shell?: ShellParts;
 };
 
@@ -164,6 +170,9 @@ const shellPagesOf = (
         nodes: choice,
         ...(own && shell.capabilities.folderPicker
           ? { pickFolder: folderChooserOf(bridge) }
+          : {}),
+        ...(own && shell.capabilities.secretEntry
+          ? { secretEntry: true as const }
           : {}),
         shell,
       };
