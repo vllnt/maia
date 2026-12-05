@@ -2,91 +2,205 @@
 
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@vllnt/ui";
-import { Archive, Ellipsis, ExternalLink, PanelTop } from "lucide-react";
+import {
+  AlarmClock,
+  Archive,
+  ArchiveRestore,
+  Check,
+  Ellipsis,
+  ExternalLink,
+  PanelTop,
+  Pencil,
+  Pin,
+  PinOff,
+} from "lucide-react";
+
+import type { RowActionId } from "./session-row";
+
+/** One thing a person does to a Session row: its words, its key and the call. */
+export type RowAction = {
+  readonly id: RowActionId;
+  /** The key on a focused row: `R`, `P`, `E`, `D`, `H`, `U`. */
+  readonly key: string;
+  /** The words of its menu item and tooltip: "Rename", "Unpin". */
+  readonly label: string;
+  /** The action undoes a state the row holds now (Unpin). */
+  readonly on?: true;
+  readonly run: () => void;
+};
 
 export type RowMenuProps = {
+  /** What the row offers, in menu order; empty leaves Open alone. */
+  readonly actions: readonly RowAction[];
   /** The row's link; absent turns "Open in new tab" off. */
   readonly href?: string;
-  /** Archives the Session behind a 5 s Undo; absent leaves Archive out. */
-  readonly onArchive?: () => void;
   readonly onOpen: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
-  /** The Session's title, for the button's name. */
+  /** The Session's title, for the buttons' names. */
   readonly title: string;
 };
 
 const ITEM = "gap-x-2 text-[length:var(--shell-fs-row)]";
 const ICON = "h-3.5 w-3.5";
+const BUTTON =
+  "h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]";
+
+/** An action's icon: Unpin shows the pin crossed out. */
+const ActionIcon = ({ action }: { readonly action: RowAction }) => {
+  switch (action.id) {
+    case "archive":
+      return <Archive aria-hidden="true" className={ICON} />;
+    case "done":
+      return <Check aria-hidden="true" className={ICON} />;
+    case "pin":
+      return action.on === true ? (
+        <PinOff aria-hidden="true" className={ICON} />
+      ) : (
+        <Pin aria-hidden="true" className={ICON} />
+      );
+    case "rename":
+      return <Pencil aria-hidden="true" className={ICON} />;
+    case "restore":
+      return <ArchiveRestore aria-hidden="true" className={ICON} />;
+    case "snooze":
+      return <AlarmClock aria-hidden="true" className={ICON} />;
+  }
+};
 
 /**
- * The "…" button at the end of a row and its menu: Open and Open in new tab,
- * then Archive (with Undo) where the Node can archive. The row opens the
- * same menu on right-click, a long press, the menu key or Shift+F10, so the
- * row holds the menu's open state.
+ * The actions a row shows as buttons, left to right, and the narrowest row
+ * each fits in; a row too narrow keeps it in the "…" menu. A touch screen
+ * has no hover, so it keeps every action in the menu.
+ */
+const INLINE: readonly {
+  readonly fits: string;
+  readonly id: RowActionId;
+}[] = [
+  { fits: "hidden [@container(min-width:22rem)]:inline-flex", id: "rename" },
+  { fits: "hidden [@container(min-width:18rem)]:inline-flex", id: "pin" },
+  { fits: "inline-flex", id: "done" },
+  { fits: "inline-flex", id: "archive" },
+  { fits: "inline-flex", id: "restore" },
+];
+
+/** One action as an icon button with its name, key and tooltip. */
+const ActionButton = ({
+  action,
+  fits,
+  title,
+}: {
+  readonly action: RowAction;
+  readonly fits: string;
+  readonly title: string;
+}) => {
+  const handleClick = action.run;
+  return (
+    <Button
+      aria-keyshortcuts={action.key}
+      aria-label={`${action.label} ${title}`}
+      className={cn(BUTTON, fits, "[@media(hover:none)]:hidden")}
+      onClick={handleClick}
+      size="icon"
+      // The list stays one Tab stop: the row's own keys reach every action.
+      tabIndex={-1}
+      title={`${action.label} (${action.key})`}
+      type="button"
+      variant="ghost"
+    >
+      <ActionIcon action={action} />
+    </Button>
+  );
+};
+
+/** One action in the "…" menu, with its key. */
+const ActionItem = ({ action }: { readonly action: RowAction }) => {
+  const handleSelect = action.run;
+  return (
+    <DropdownMenuItem className={ITEM} onSelect={handleSelect}>
+      <ActionIcon action={action} />
+      {action.label}
+      <DropdownMenuShortcut>{action.key}</DropdownMenuShortcut>
+    </DropdownMenuItem>
+  );
+};
+
+/** Open and Open in new tab: every row has them. */
+const OpenItems = ({ href, onOpen }: Pick<RowMenuProps, "href" | "onOpen">) => (
+  <>
+    <DropdownMenuItem className={ITEM} onSelect={onOpen}>
+      <PanelTop aria-hidden="true" className={ICON} strokeWidth={1.5} />
+      Open
+    </DropdownMenuItem>
+    {href === undefined ? (
+      <DropdownMenuItem className={ITEM} disabled>
+        <ExternalLink aria-hidden="true" className={ICON} strokeWidth={1.5} />
+        Open in new tab
+      </DropdownMenuItem>
+    ) : (
+      <DropdownMenuItem asChild className={ITEM}>
+        <a href={href} rel="noopener noreferrer" target="_blank">
+          <ExternalLink aria-hidden="true" className={ICON} strokeWidth={1.5} />
+          Open in new tab
+        </a>
+      </DropdownMenuItem>
+    )}
+  </>
+);
+
+/**
+ * The row's actions: the ones that fit the row's width as buttons, then the
+ * "…" button and its menu with Open, Open in new tab and every action with
+ * its key. The row opens the same menu on right-click, the menu key or
+ * Shift+F10, so the row holds the menu's open state.
  */
 export const RowMenu = ({
+  actions,
   href,
-  onArchive,
   onOpen,
   onOpenChange,
   open,
   title,
 }: RowMenuProps) => (
-  <DropdownMenu onOpenChange={onOpenChange} open={open}>
-    <DropdownMenuTrigger asChild>
-      <Button
-        aria-label={`More for ${title}`}
-        className="h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]"
-        size="icon"
-        // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
-        tabIndex={-1}
-        type="button"
-        variant="ghost"
+  <span className="flex items-center gap-x-0.5">
+    {INLINE.flatMap(({ fits, id }) => {
+      const action = actions.find((each) => each.id === id);
+      return action === undefined
+        ? []
+        : [<ActionButton action={action} fits={fits} key={id} title={title} />];
+    })}
+    <DropdownMenu onOpenChange={onOpenChange} open={open}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={`More for ${title}`}
+          className={BUTTON}
+          size="icon"
+          // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
+          tabIndex={-1}
+          type="button"
+          variant="ghost"
+        >
+          <Ellipsis aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="min-w-52 font-[family-name:var(--shell-font-sans)]"
       >
-        <Ellipsis aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="end"
-      className="min-w-52 font-[family-name:var(--shell-font-sans)]"
-    >
-      <DropdownMenuItem className={ITEM} onSelect={onOpen}>
-        <PanelTop aria-hidden="true" className={ICON} strokeWidth={1.5} />
-        Open
-      </DropdownMenuItem>
-      {href === undefined ? (
-        <DropdownMenuItem className={ITEM} disabled>
-          <ExternalLink aria-hidden="true" className={ICON} strokeWidth={1.5} />
-          Open in new tab
-        </DropdownMenuItem>
-      ) : (
-        <DropdownMenuItem asChild className={ITEM}>
-          <a href={href} rel="noopener noreferrer" target="_blank">
-            <ExternalLink
-              aria-hidden="true"
-              className={ICON}
-              strokeWidth={1.5}
-            />
-            Open in new tab
-          </a>
-        </DropdownMenuItem>
-      )}
-      {onArchive === undefined ? null : (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className={ITEM} onSelect={onArchive}>
-            <Archive aria-hidden="true" className={ICON} strokeWidth={1.5} />
-            Archive
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
+        <OpenItems href={href} onOpen={onOpen} />
+        {actions.length === 0 ? null : <DropdownMenuSeparator />}
+        {actions.map((action) => (
+          <ActionItem action={action} key={action.id} />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </span>
 );

@@ -72,7 +72,7 @@ const commandRefusal = (payload: {
   return command === "login"
     ? makeNodeRuntimeError(
         "session_command_refused",
-        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+        "/login is refused: it changes login, which Maia owns.",
       )
     : undefined;
 };
@@ -418,6 +418,48 @@ describe.skipIf(process.platform !== "linux")(
         ),
       ));
 
+    it("proposes a bot's Session as a worker unless it names a role (D-480)", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const operator = yield* node.addBot("operator", "back-office");
+            const create = {
+              commandId: "command_bot_session",
+              expectedRevision: "0",
+              workspaceId: "workspace_01",
+            };
+            const proposed = yield* node.send(
+              node.loopback,
+              operator.token,
+              toolCall("session_create", create),
+            );
+            expect(toolText(proposed)).toMatchObject({
+              operation: "session.create",
+              preview: {
+                input: {
+                  ...create,
+                  commandId: expect.any(String),
+                  role: "worker",
+                },
+              },
+              status: "confirmation_required",
+            });
+            const named = yield* node.send(
+              node.loopback,
+              operator.token,
+              toolCall("session_create", {
+                ...create,
+                commandId: "command_bot_lead",
+                role: "orchestrator",
+              }),
+            );
+            expect(toolText(named)).toMatchObject({
+              preview: { input: { role: "orchestrator" } },
+            });
+          }),
+        ),
+      ));
+
     it("gives neither role a spawn: no such tool is listed, and a call with a false parent claim proposes nothing and runs nothing", () =>
       run(
         withNode((node) =>
@@ -497,7 +539,7 @@ describe.skipIf(process.platform !== "linux")(
                 expect.objectContaining({
                   code: "session_command_refused",
                   message:
-                    "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+                    "/login is refused: it changes login, which Maia owns.",
                 }),
               ],
             ]);

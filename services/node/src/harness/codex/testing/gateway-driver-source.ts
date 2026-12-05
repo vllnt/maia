@@ -24,8 +24,8 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { codexHome: process.env.CODEX_HOME, platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/0.153.4 (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: { account: null, requiresOpenaiAuth: overrides.model_provider === undefined } });
-    } else if (message.method === "mcpServerStatus/list") {
-      send({ id: message.id, result: { data: [], nextCursor: null } });
+    } else if (message.method === "config/read") {
+      send({ id: message.id, result: { config: {}, origins: {} } });
     } else if (message.method === "thread/start") {
       send({ id: message.id, result: { sandbox: { type: "readOnly" }, thread: { id: "thread_gw" } } });
     } else if (message.method === "turn/start") {

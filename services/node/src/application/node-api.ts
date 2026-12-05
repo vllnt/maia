@@ -20,9 +20,11 @@ import { Effect } from "effect";
 import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
 import type { SkillsListService } from "../agents/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -34,6 +36,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScanner } from "../harness/installed/index.js";
@@ -51,6 +54,7 @@ import {
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
@@ -66,8 +70,10 @@ import {
   executeChildSessionCreate,
   executeChildSessionDrive,
   executeLocalControlRequest,
+  goalSteer,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
 import { configuredStatus, type StatusInput } from "./node-status.js";
 import {
@@ -77,6 +83,8 @@ import {
 
 export type NodeApiResources = {
   readonly availability: UpdateAvailability;
+  readonly browser?: BrowserService;
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -88,6 +96,7 @@ export type NodeApiResources = {
   readonly executors: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
   readonly githubHost?: GithubHostReader;
+  readonly harnessInstaller: HarnessInstallerService;
   readonly headrooms: Headrooms;
   readonly input: NodeApiInput;
   readonly inspector: RepositoryInspector["Service"];
@@ -102,6 +111,8 @@ export type NodeApiResources = {
   readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
+  /** A Session's one-use secret references and the requests that use them. */
+  readonly secretUse?: SecretUseService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
@@ -112,7 +123,24 @@ export type NodeApiResources = {
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 
+/** The installed vendor CLIs and the npm that installs and updates them. */
+const vendorTools = (resources: NodeApiResources) => ({
+  harnessInstaller: resources.harnessInstaller,
+  vendorCli: resources.vendorCli,
+});
+
+/** The host's `gh` reader and the code host lists over it, where the Node composes them. */
+const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
+  ...(githubHost === undefined ? {} : { githubHost }),
+  ...(codeHostListing === undefined ? {} : { codeHostListing }),
+});
+
+/** The Node's browser, when it runs one (BROWSER-1). */
+const optionalBrowser = ({ browser }: NodeApiResources) =>
+  browser === undefined ? {} : { browser };
+
 const optionalControlServices = (resources: NodeApiResources) => ({
+  ...optionalBrowser(resources),
   approvals: resources.database.approvals,
   availability: resources.availability,
   ...resources.headrooms,
@@ -122,13 +150,11 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   skillsList: resources.skillsList,
   skillsSync: resources.skillsSync,
   teamWorkspace: resources.teamWorkspace,
-  vendorCli: resources.vendorCli,
+  ...vendorTools(resources),
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
-  ...(resources.githubHost === undefined
-    ? {}
-    : { githubHost: resources.githubHost }),
+  ...githubTools(resources),
   ...(resources.input.options.definitions === undefined
     ? {}
     : { definitions: resources.input.options.definitions }),
@@ -183,17 +209,64 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
+/** The GitHub services a person's requests reach, for the Session's own pull requests, and the Node's browser. */
+const optionalSessionServices = (resources: NodeApiResources) => {
+  const github = githubRequestServicesOf(controlServices(resources));
+  return {
+    ...optionalBrowser(resources),
+    ...(github === undefined ? {} : { github }),
+  };
+};
+
 const sessionListServices = (resources: NodeApiResources) => ({
   ...sessionListReads(resources.database),
   executors: resources.executors,
   pi: resources.pi,
 });
 
+/** A Session's fork and switch proposals: previewed as the person, stored for them. */
+const successorProposals = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeControlRequest(resources, request, {
+      commandId: request.parameters.commandId,
+    }),
+  propose: resources.database.inbox.propose,
+});
+
+/** A Session's secret request cards, the store that decides whether a Session may post a request at all, and the one-use references and requests that spend a set secret. */
+const secretRequests = (
+  resources: NodeApiResources,
+): Pick<
+  SessionPrincipalServices,
+  "secretRecords" | "secretStore" | "secretUse"
+> => ({
+  secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
+  ...(resources.secretUse === undefined
+    ? {}
+    : { secretUse: resources.secretUse }),
+});
+
+/** A Session's searches of its own Project's knowledge files and Sessions. */
+const projectSearches = (
+  resources: NodeApiResources,
+): Pick<
+  SessionPrincipalServices,
+  "searchProjectKnowledge" | "searchSessions"
+> => ({
+  searchProjectKnowledge: resources.database.searchProjectKnowledge,
+  searchSessions: resources.database.searchSessions,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
+  ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
+  capsAdmitChild: resources.database.capsAdmitChildOf,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -205,13 +278,17 @@ const sessionPrincipalServices = (
   goals: resources.database,
   mailbox: resources.database,
   portLeases: resources.portLeases,
+  ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
-  searchProjectKnowledge: resources.database.searchProjectKnowledge,
-  secretRecords: resources.database.secretRecords,
+  readRoutines: resources.database.executeRoutineRequest,
+  readSubtree: resources.database.readSessionSubtree,
+  ...projectSearches(resources),
+  ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
+  steerGoal: goalSteer(controlServices(resources)),
 });
 
 /**

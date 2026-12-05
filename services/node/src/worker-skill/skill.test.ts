@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "fe46d352918d19ec385393f03ea8a0c9e054fa30a11a16be3040902410b65326";
+  "e490317998621f7bf5f6ca8d9384e9a0dc0412bf895fcc860b02bdd032b206e8";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -74,7 +74,10 @@ describe("the maia-worker Skill", () => {
       expect(markdown).toContain(`\`${tool}\``);
     });
     expect(markdown).toMatch(/Orchestrator only/u);
-    expect(markdown).toMatch(/own\s+children, 2 levels deep at most/u);
+    expect(markdown).toMatch(
+      /own\s+children, within the depth and child caps/u,
+    );
+    expect(markdown).toContain("`goal_set`");
     expect(markdown).toMatch(/`saturated`, wait; do not loop/u);
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
@@ -86,6 +89,23 @@ describe("the maia-worker Skill", () => {
       missing.map(([rule]) => rule),
       "board rules missing from the Skill",
     ).toEqual([]);
+  });
+
+  it("tells a coding worker the Git directory is read-only and archive commits", () => {
+    const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
+    expect(text).toContain(
+      "in a coding Session the worktree's Git directory is read-only, so `git commit` fails. Leave changes uncommitted: `session archive` commits them to the Session's branch. Never fail a task or ask for Git access for it.",
+    );
+  });
+
+  it("tells a Session its tools load in groups and how to load one", () => {
+    const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
+    expect(text).toContain(
+      "Tools below load by group. - `session_tools_show`: names the groups; `load: [group]` adds one.",
+    );
+    expect(workerToolDefinitions().map(({ name }) => name)).toContain(
+      "session_tools_show",
+    );
   });
 
   it("names only board tools the worker MCP registers, and a stray one is named", () => {

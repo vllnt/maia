@@ -1,3 +1,8 @@
+import {
+  detectedReadinessOf,
+  executorAccountOf,
+  REMOTE_NODE_STATE_TONE,
+} from "@maiaos/client-core/status-tone";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import type {
   ConnectionDetectResult,
@@ -18,7 +23,6 @@ import {
   type HarnessRow,
   type ImportGroup,
   type ImportView,
-  type MachineRow,
   type MachinesView,
   type OnboardingFacts,
   type ProjectsView,
@@ -96,12 +100,6 @@ const usable = (connection: Connection | undefined, now: number) =>
   connection?.state === "enabled" &&
   !(Date.parse(connection.limitedUntil ?? "") > now);
 
-/** The account the Node runs an executor's Sessions on: its system default, else its first. */
-const accountOf = (detected: Detected, connections: readonly Connection[]) =>
-  connections.find(
-    ({ connectionId }) => connectionId === detected.connection?.connectionId,
-  ) ?? connections.find(({ executor }) => executor === detected.executor);
-
 /** The name `maia integration` takes for each executor. */
 const INTEGRATION_NAME: Readonly<Record<Detected["executor"], string>> = {
   [EXECUTOR_IDS.claudeCode]: EXECUTOR_IDS.claudeCode,
@@ -115,7 +113,7 @@ export const executorRowsOf = (
   now: number,
 ): readonly ExecutorRow[] =>
   detected.executors.map((found) => {
-    const account = accountOf(found, connections);
+    const account = executorAccountOf(found, connections);
     return {
       ...(account === undefined
         ? {}
@@ -129,24 +127,13 @@ export const executorRowsOf = (
       executorId: found.executor,
       installed: found.binary.found,
       label: executorNameOf(found.executor),
+      readiness: detectedReadinessOf(found, account, now),
       signIn: signInOf(found.auth),
       ...(found.binary.found && found.binary.version !== undefined
         ? { version: found.binary.version }
         : {}),
     };
   });
-
-const HARNESS_STATUS: Readonly<
-  Record<
-    InstalledHarnessListResult["items"][number]["status"],
-    HarnessRow["status"]
-  >
-> = {
-  detected: "detected",
-  indeterminate: "indeterminate",
-  ["not_detected"]: "not-detected",
-  unsupported: "unsupported",
-};
 
 /** The other harness CLIs the Node looked for. */
 export const harnessRowsOf = (
@@ -155,7 +142,7 @@ export const harnessRowsOf = (
   result.items.map(({ displayName, harnessId, status }) => ({
     id: harnessId,
     label: displayName,
-    status: HARNESS_STATUS[status],
+    status,
   }));
 
 /** Why the Node's preview leaves a CLI alone, in the person's words. */
@@ -353,15 +340,13 @@ export const projectsViewOf = (
   worktrees: BLOCKED.worktrees,
 });
 
-const MACHINE_STATE: Readonly<
-  Record<RemoteRecord["state"], Pick<MachineRow, "state" | "tone">>
-> = {
-  ["install_failed"]: { state: "Install failed", tone: "failed" },
-  installing: { state: "Installing", tone: "needs-you" },
-  ready: { state: "Ready", tone: "done" },
-  ["remove_failed"]: { state: "Removal failed", tone: "failed" },
-  removed: { state: "Removed", tone: "muted" },
-  removing: { state: "Removing", tone: "muted" },
+const MACHINE_STATE: Readonly<Record<RemoteRecord["state"], string>> = {
+  ["install_failed"]: "Install failed",
+  installing: "Installing",
+  ready: "Ready",
+  ["remove_failed"]: "Removal failed",
+  removed: "Removed",
+  removing: "Removing",
 };
 
 /** The machines this Node registered, as `node.remote.list` reports them. */
@@ -374,7 +359,8 @@ export const machinesViewOf = (
       .filter(({ state }) => state === "available")
       .map(({ executor }) => executorNameOf(executor)),
     name: node.name,
-    ...MACHINE_STATE[node.state],
+    state: MACHINE_STATE[node.state],
+    tone: REMOTE_NODE_STATE_TONE[node.state],
     ...(node.maiaVersion === undefined ? {} : { version: node.maiaVersion }),
   })),
   pair: BLOCKED.pair,

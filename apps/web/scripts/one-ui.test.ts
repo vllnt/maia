@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,10 +8,11 @@ import { describe, expect, it } from "vitest";
  * the browser, Desktop and mobile shells all host, over the same SDK and Node
  * contract. A shell may adapt to its host (safe areas, exportable routes) but
  * never grows a screen tree of its own. These checks fail on the two ways that
- * rule breaks: a host-named screen tree here, or a parallel UI in apps/client.
+ * rule breaks: a host-named screen tree here, or a UI in apps/client, which is
+ * the iOS shell (3 Dec) and holds no UI file.
  */
 const WEB = join(import.meta.dirname, "..");
-const CLIENT_SRC = join(WEB, "..", "client", "src");
+const CLIENT = join(WEB, "..", "client");
 
 const SOURCE = /\.(?:ts|tsx)$/u;
 const TEST = /\.test\.(?:ts|tsx)$/u;
@@ -38,8 +39,23 @@ const HOST_IDENTITY_ALLOWED = new Set([
   "src/preview-shell/settings/sections/shortcuts-list.tsx",
 ]);
 
-/** apps/client UI files on 27 Nov. It hosts nothing new: this number goes down, never up. */
-const CLIENT_UI_BASELINE = 98;
+/** Folders of apps/client that hold no source of the shell: installs and generated native projects. */
+const CLIENT_GENERATED = new Set([".expo", "android", "ios", "node_modules"]);
+
+/** A file that draws UI: a component, a style sheet or a page. */
+const UI_FILE = /\.(?:css|html|jsx|scss|tsx)$/u;
+
+/** The shell's files that could draw UI, outside its installs and generated projects. */
+const clientUiFiles = () =>
+  readdirSync(CLIENT, { withFileTypes: true })
+    .filter((entry) => !CLIENT_GENERATED.has(entry.name))
+    .flatMap((entry) =>
+      entry.isDirectory()
+        ? filesUnder(join(CLIENT, entry.name))
+        : [join(CLIENT, entry.name)],
+    )
+    .filter((path) => UI_FILE.test(path))
+    .map((path) => relative(CLIENT, path).split(sep).join("/"));
 
 const webPath = (path: string) => relative(WEB, path).split(sep).join("/");
 
@@ -83,11 +99,14 @@ describe("one UI for every client", () => {
     ).toEqual([]);
   });
 
-  it("does not grow apps/client as a parallel UI", () => {
-    const ui = sourcesUnder(CLIENT_SRC).filter((path) => path.endsWith(".tsx"));
+  it("keeps apps/client a shell: no UI file and no screen tree", () => {
     expect(
-      ui.length,
-      "apps/client hosts no new screens; build them in apps/web and lower the baseline when it shrinks",
-    ).toBeLessThanOrEqual(CLIENT_UI_BASELINE);
+      clientUiFiles(),
+      "apps/client is the iOS shell; build every screen in apps/web",
+    ).toEqual([]);
+    expect(
+      existsSync(join(CLIENT, "src")),
+      "apps/client has no src/ tree: index.ts mounts the native view alone",
+    ).toBe(false);
   });
 });

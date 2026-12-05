@@ -27,6 +27,7 @@ import {
 } from "./definition.js";
 import { refusal, ServiceError } from "./error.js";
 import {
+  kickstart,
   load,
   readState,
   readTemporaryDirectory,
@@ -242,15 +243,16 @@ const targetOf = (service: UserService, uid: number): ServiceTarget => ({
 /**
  * What a Node does for the Sessions a stop cut, as its start recovery in
  * `session/resume` does it. The words name every outcome of that code: a
- * resume with a note, the two cases that carry the Session on without one
- * (`queued_behind`, `ledger_dispatch`) and the four that leave it to a person
+ * resume with a note, which goes ahead of a queued message, the Run that owns
+ * its retry (`ledger_dispatch`), the four that leave it to a person
  * (`written_since`, which a steer, an interrupt request or a cancel request of
  * the turn gives as a later write to the Session does, `waiting_on_person`,
- * `limit_reached`, `refused`). A cut turn with a later turn that is not queued
+ * `limit_reached`, `refused`), and the queued message that carries the
+ * Session on whenever no note goes (`queued_behind`). A cut turn with a later turn that is not queued
  * is no candidate of that code at all, so it waits for a person too.
  */
 const CUT_SESSIONS =
-  "a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, unless a message is queued behind the turn (that message runs instead) or a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume.";
+  "a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume. In each case that sends no note, a message queued behind the turn still runs as written.";
 
 const STOP_NOTICES = {
   install: `Applying restarts the Node: ${CUT_SESSIONS}`,
@@ -642,4 +644,29 @@ export const showService = (
       ...(pinnedPath === undefined ? {} : { pinnedPath }),
       profile: request.profile,
     } satisfies ServiceStatus;
+  });
+
+/** What a start found and did: whether Maia's definition is in place, and whether this start asked the manager to run it. */
+export type ServiceStart = {
+  readonly installed: boolean;
+  readonly label: string;
+  readonly started: boolean;
+};
+
+/**
+ * Starts the profile's installed service through the service manager: loads
+ * a definition the manager does not hold, or starts a loaded one whose
+ * process does not run. Without Maia's definition it changes nothing, so the
+ * caller may start the Node another way.
+ */
+export const startService = (
+  request: ServiceHost & { readonly profile: string },
+) =>
+  Effect.gen(function* () {
+    const { definitionPath, installed, label, loaded, running } =
+      yield* showService(request);
+    if (!installed || running) return { installed, label, started: false };
+    const target = { label, uid: request.uid };
+    yield* loaded ? kickstart(target) : load(target, definitionPath);
+    return { installed, label, started: true } satisfies ServiceStart;
   });

@@ -31,8 +31,8 @@ export type SessionWorktreeServiceInput = {
   readonly nodePrivateRoot: string;
   readonly pruneDelayMilliseconds?: number;
   readonly pruneIntervalMilliseconds?: number;
-  /** Present where the process manager admits Project commands. */
-  readonly setup?: SessionWorktreeSetupRunner;
+  /** The Node's contained script runner; it refuses each setup where this host cannot run it. */
+  readonly setup: SessionWorktreeSetupRunner;
   readonly worktrees: ExecutionWorktreeGitAdapter["Service"];
 };
 

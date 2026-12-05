@@ -1,4 +1,5 @@
 import type {
+  ConnectionDetectResult,
   NodeUpdateCheckResult,
   NodeUpdatePolicyGetResult,
   WebhooksListResult,
@@ -9,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  concernsSettings,
+  SETTINGS_PACE,
   type SettingsBase,
   settingsDataOf,
   type SettingsReading,
@@ -26,6 +29,7 @@ const NOTHING: SettingsReading = {
   check: Option.none(),
   connections: Option.none(),
   context: Option.none(),
+  detected: Option.none(),
   node: Option.none(),
   pairings: Option.none(),
   policy: Option.none(),
@@ -124,6 +128,56 @@ describe("settingsDataOf", () => {
     expect(data.connections?.[1]).not.toHaveProperty("usage");
   });
 
+  it("gives each detected CLI its status against its account, once the Node gave both", () => {
+    const work = usageResult("work", snapshotOf([]));
+    const found: ConnectionDetectResult = {
+      executors: [
+        {
+          auth: "none",
+          binary: {
+            found: true,
+            onNodePath: true,
+            path: "/usr/bin/claude",
+            version: "2.1.0",
+          },
+          executableApproved: true,
+          executor: "claude-code",
+        },
+        {
+          auth: "none",
+          binary: { found: false },
+          executableApproved: false,
+          executor: "codex-cli",
+        },
+      ],
+      method: "connection.detect",
+    };
+    const detected = Option.some(found);
+    expect(settingsDataOf({ ...NOTHING, detected }, BASE)).not.toHaveProperty(
+      "clis",
+    );
+    expect(
+      settingsDataOf(
+        { ...NOTHING, connections: Option.some([work.connection]), detected },
+        BASE,
+      ).clis,
+    ).toEqual([
+      {
+        executorId: "claude-code",
+        kind: "alpha",
+        name: "Claude Code",
+        readiness: "signed-out",
+        version: "2.1.0",
+      },
+      {
+        executorId: "codex-cli",
+        kind: "beta",
+        name: "Codex CLI",
+        readiness: "not-installed",
+      },
+    ]);
+  });
+
   it("shows the updater once the Node gave both its finding and its policy", () => {
     const check = Option.some(CHECK);
     expect(settingsDataOf({ ...NOTHING, check }, BASE)).not.toHaveProperty(
@@ -155,5 +209,29 @@ describe("settingsDataOf", () => {
         url: "https://hooks.example.com/hook_on",
       },
     ]);
+  });
+});
+
+describe("how Settings follows the Node", () => {
+  it("wakes on the Node's changes, not only on its 30 s poll", () => {
+    expect(SETTINGS_PACE.wake).toBeDefined();
+  });
+
+  /** The record types each Settings part commits (`node.update.policy.set` gave `node` on a seeded Node, 3 Dec). */
+  it.each([
+    ["the update policy, pause and private listener", "node"],
+    ["a paired device", "pairing"],
+    ["a provider account", "connection"],
+    ["an outbound webhook", "webhook"],
+  ])("reads again when %s changes", (_, type) => {
+    expect(concernsSettings({ aggregateTypes: [type], kind: "records" })).toBe(
+      true,
+    );
+  });
+
+  it("does not read again for a Session's change", () => {
+    expect(
+      concernsSettings({ aggregateTypes: ["session"], kind: "records" }),
+    ).toBe(false);
   });
 });

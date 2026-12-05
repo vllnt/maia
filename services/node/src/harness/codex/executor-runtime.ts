@@ -48,7 +48,7 @@ export const authorizedCodexExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Codex's approval on this node is fenced after a cleanup Maia could not prove. End any Codex or maia-process-host process left from before a crash, then run 'maia integration remove codex', 'plan' and 'apply'.",
+          "Codex's approval on this node is fenced after a cleanup Maia could not prove. End any leftover Codex or maia-process-host process, then run 'maia integration remove codex'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan codex' and 'apply'.",
         ),
       );
     if (shown?.authorization.state !== "active")
@@ -99,13 +99,14 @@ export const makeCodexExecutorRuntime = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "codex-app-server",
-      openConversation: ({ activation, items, preparation, signals }) =>
+      openConversation: ({ activation, items, preparation, signals, wakes }) =>
         openCodexConversation({
           activation,
           dependencies,
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
           ...(signals === undefined ? {} : { signals }),
+          ...(wakes === undefined ? {} : { wakes }),
         }),
       requireUsable: usableAt(dependencies),
       runtimeName: "codex_session",
@@ -121,13 +122,16 @@ export const makeCodexExecutorRuntime = (
 
 /**
  * Codex's native commands. The app-server takes a command as a request, so
- * the adapter starts `/review` with `review/start`; `/goal` reaches the
+ * the adapter starts `/review` with `review/start` and `/compact` with
+ * `thread/compact/start`, which 0.153.0 already has and which takes no
+ * instructions, so `/compact` runs alone; `/goal` reaches the
  * thread as text and is never Maia's authority (D-235); the refused ones
  * change what Maia owns. They hold from the oldest app-server protocol Maia
  * qualified.
  */
 export const CODEX_COMMANDS: ExecutorCommands = {
   commands: [
+    { class: "mutating", name: "compact", takesArguments: false },
     { class: "mutating", name: "goal" },
     { class: "read-only", name: "review" },
     { class: "refused", name: "cd", reason: "working-directory" },

@@ -124,10 +124,14 @@ describe("the words of a failed command", () => {
     });
   });
 
-  it("names a request the SDK refuses to send invalid", () => {
+  it("names a request the SDK refuses to send invalid, with the SDK's reason", () => {
     expect(
       failureOf(new MaiaClientError("invalid_request", "A field is missing.")),
-    ).toStrictEqual({ code: "invalid_request", reason: "invalid" });
+    ).toStrictEqual({
+      code: "invalid_request",
+      message: "A field is missing.",
+      reason: "invalid",
+    });
   });
 
   it.each([

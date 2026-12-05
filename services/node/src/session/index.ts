@@ -98,10 +98,12 @@ export {
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
 export {
+  bubblewrapReady,
   type ContainedScriptRunner,
   makeBubblewrapScriptRunner,
   makeContainedScriptRunner,
   makeSessionWorktreeService,
+  readFileInside,
   readSetupScript,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,

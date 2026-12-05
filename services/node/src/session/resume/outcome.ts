@@ -11,13 +11,18 @@ export type AutoResumeSkip =
   | "written_since";
 
 /**
- * What a Node start does for a Session whose turn it cut: resume it, leave it
- * for a person, or leave it to the message a person queued behind the cut turn.
+ * What a Node start does for a Session whose turn it cut: resume it, with the
+ * note ahead of any message queued behind the cut turn, leave it for a person,
+ * or, when no note may go, leave it to the message queued behind the cut turn.
  */
 export type AutoResumeOutcome =
   | {
-      /** A queued turn runs after this start, as written; the start sends no resume note. */
+      /** The Node's own error code when a refusal came from the turn send. */
+      readonly code?: string;
+      /** A queued turn runs after this start, as written, because no resume note may go first. */
       readonly outcome: "queued_behind";
+      /** Why no note went. */
+      readonly reason: AutoResumeSkip;
       readonly sessionId: string;
       readonly turnId: string;
     }

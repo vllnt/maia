@@ -4,14 +4,16 @@ import {
   type SessionRole,
 } from "../session-guard/index.js";
 
+export {
+  MAX_SESSION_INBOX_CHECK_LIMIT,
+  MAX_SESSION_MESSAGE_BODY_BYTES,
+  MAX_SESSION_MESSAGE_SUBJECT_BYTES,
+} from "./mailbox/index.js";
 export const MAX_SESSION_MAILBOX_DELIVERIES = 256;
-export const MAX_SESSION_MESSAGE_BODY_BYTES = 4096;
-export const MAX_SESSION_MESSAGE_SUBJECT_BYTES = 128;
 export const MAX_SESSION_MAILBOX_CONTENT_BYTES = 1024 * 1024;
 export const DEFAULT_SESSION_INBOX_CHECK_LIMIT = 8;
 /** The page size of a Session list that does not ask for one. */
 export const DEFAULT_SESSION_LIST_PAGE_SIZE = 20;
-export const MAX_SESSION_INBOX_CHECK_LIMIT = 16;
 export const MAX_SESSION_INBOX_CHECK_RESULT_BYTES = 64 * 1024;
 export const MAX_SESSION_OBSERVE_IDS = 32;
 export const MAX_SESSION_OBSERVE_ITEMS = 64;
@@ -81,6 +83,15 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
  * existing Session; the caller reattaches to it or resumes it instead.
  */
 export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;
+
+/**
+ * `session.defaults.show` refuses a stale default (UXF-8-r1): the person's
+ * last-used account in the Project no longer exists or no longer takes
+ * Sessions. The refusal names the account; the Node never picks another one
+ * in its place.
+ */
+export const SESSION_DEFAULT_STALE_ERROR_CODE =
+  "session_default_stale" as const;
 
 /**
  * The permission modes a host-authority Session passes through to its vendor
@@ -265,8 +276,8 @@ export const SESSION_EFFORT_LEVELS = {
  * How each vendor CLI takes the model a Session names: `launch-flag` on its
  * worker's command line, `config-option` as an ACP session configuration
  * option. Maia checks a model id's shape and the vendor CLI decides whether
- * it serves it, so no table lists models. A kind without an entry takes a
- * model from a gateway Connection alone.
+ * it serves it. A kind without an entry takes a model from a gateway
+ * Connection alone.
  */
 export const SESSION_MODEL_PASSING: Readonly<
   Record<string, "config-option" | "launch-flag">
@@ -278,6 +289,22 @@ export const SESSION_MODEL_PASSING: Readonly<
 /** Whether a Session of this executor kind may name its own model. */
 export const sessionAcceptsModel = (kind: string): boolean =>
   Object.hasOwn(SESSION_MODEL_PASSING, kind);
+
+/**
+ * The executor kinds whose running Session takes a new model and effort at
+ * its next turn, coding Sessions included: Claude Code through the Agent
+ * SDK's `setModel` and `applyFlagSettings`, Codex through `turn/start`'s
+ * `model` and `effort`. Any other kind changes them by a switch to a new
+ * Session.
+ */
+export const SESSION_SETTINGS_IN_PLACE: readonly string[] = [
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+];
+
+/** Whether `session.settings.set` may change this executor kind's Session. */
+export const sessionSettingsChangeInPlace = (kind: string): boolean =>
+  SESSION_SETTINGS_IN_PLACE.includes(kind);
 
 const levelsOf = (
   table: Readonly<Record<string, readonly string[]>>,

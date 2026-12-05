@@ -2,10 +2,11 @@ import { DateTime, Effect } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type {
-  AutoResumeOperation,
-  AutoResumeOutcome,
-  AutoResumeRequest,
+import {
+  type AutoResumeOperation,
+  type AutoResumeOutcome,
+  type AutoResumeRequest,
+  logAutoResumeOutcome,
 } from "../resume/index.js";
 
 /**
@@ -22,43 +23,47 @@ export const planAutoResume = Effect.fn("Session.planAutoResume")(
   },
 );
 
-const logOutcome = (outcome: AutoResumeOutcome) =>
-  outcome.outcome === "queued_behind"
-    ? Effect.void
-    : Effect.logInfo(
-        outcome.outcome === "resumed"
-          ? "maia.node.session_auto_resumed"
-          : "maia.node.session_left_cut",
-        new Map<string, unknown>([
-          ...(outcome.outcome === "resumed"
-            ? [["resumeTurnId", outcome.resumeTurnId] as const]
-            : [
-                ["code", outcome.code] as const,
-                ["reason", outcome.reason] as const,
-              ]),
-          ["sessionId", outcome.sessionId],
-          ["turnId", outcome.turnId],
-        ]),
-      );
+/** The start left the Session for the person: their answer, or the request's expiry, resumes it. */
+const waits = (outcome: AutoResumeOutcome): boolean =>
+  outcome.outcome !== "resumed" && outcome.reason === "waiting_on_person";
+
+/** The Session goes on, now or once its open request settles. */
+const continues = (outcome: AutoResumeOutcome): boolean =>
+  outcome.outcome !== "skipped" || waits(outcome);
+
+/** The cut turns whose requests stay open, and those of them that wait for the person. */
+export type CutTurnsKept = {
+  readonly continuing: ReadonlySet<string>;
+  readonly waiting: ReadonlySet<string>;
+};
+
+const turnsWhere = (
+  outcomes: readonly AutoResumeOutcome[],
+  keep: (outcome: AutoResumeOutcome) => boolean,
+): ReadonlySet<string> =>
+  new Set(
+    outcomes.flatMap((outcome) => (keep(outcome) ? [outcome.turnId] : [])),
+  );
 
 /**
  * Queues a resume note behind each Session this start cut, within the plan's
  * cap. It reads durable state alone, so it works after the process that held
  * the turn has ended. A Session it leaves cut waits for `maia session resume`
- * or a new turn. It answers the cut turns whose Session goes on: resumed, or
- * with a message queued behind the cut turn, which runs as written.
+ * or a new turn. It answers the cut turns whose requests stay open: resumed,
+ * with the note ahead of any message queued behind the cut turn; with no note,
+ * behind that message, which runs as written; or waiting for a person, whose
+ * answer, or the request's expiry, resumes the Session.
  */
 export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
   function* (
     database: { readonly resumeCutSessions: AutoResumeOperation },
     plan: AutoResumeRequest,
-  ): Effect.fn.Return<ReadonlySet<string>, NodeRuntimeError> {
+  ): Effect.fn.Return<CutTurnsKept, NodeRuntimeError> {
     const outcomes = yield* database.resumeCutSessions(plan);
-    yield* Effect.forEach(outcomes, logOutcome, { discard: true });
-    return new Set(
-      outcomes.flatMap((outcome) =>
-        outcome.outcome === "skipped" ? [] : [outcome.turnId],
-      ),
-    );
+    yield* Effect.forEach(outcomes, logAutoResumeOutcome, { discard: true });
+    return {
+      continuing: turnsWhere(outcomes, continues),
+      waiting: turnsWhere(outcomes, waits),
+    };
   },
 );

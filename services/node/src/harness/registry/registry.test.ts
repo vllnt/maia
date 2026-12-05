@@ -43,7 +43,7 @@ const runtime: ExecutorRuntimeService = {
 const testNodeRegistrations = Effect.gen(function* () {
   return yield* fakeExecutorRuntimes()(yield* makeSessionRuntimeAdmission(), {
     approvals: { ask: () => Effect.die("A registry test asks no approval.") },
-    sessionCredential: () => Effect.succeed({}),
+    sessionCredential: () => Effect.die("A registry test launches no Session."),
   });
 }).pipe(Effect.scoped);
 
@@ -422,6 +422,7 @@ it.effect(
         "permissions:refused:permissions",
       ]);
       expect(at("codex-cli", codex?.from)).toEqual([
+        "compact:mutating",
         "goal:mutating",
         "review:read-only",
         "cd:refused:working-directory",

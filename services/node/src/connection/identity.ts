@@ -32,6 +32,7 @@ const canonicalInput = (
       value.executor,
       value.configRootKind,
       value.maxConcurrentSessions ?? nullValue,
+      ...(value.endpointHost === undefined ? [] : [value.endpointHost]),
     ];
   }
   if (request.method === "connection.gateway.create")

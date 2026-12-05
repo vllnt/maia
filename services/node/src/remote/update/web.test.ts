@@ -827,7 +827,7 @@ describe("web step", () => {
         expect(report.web?.detail).toContain(
           `${label} ${path()} must be a real`,
         );
-        expect(report.web?.detail).toContain(`chmod go-w ${path()}`);
+        expect(report.web?.detail).toMatch(/run 'chmod go-w' on it\.$/u);
         expect(fetched).toEqual([]);
         expect(
           (yield* Effect.promise(() => swapCalls())).filter(

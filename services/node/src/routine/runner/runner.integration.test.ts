@@ -2,8 +2,18 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Clock, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -18,8 +28,10 @@ import {
   makeTestProcessResourceManager,
   ProcessResourceManager,
 } from "../../runtime/process/resource/index.js";
+import { bubblewrapReady } from "../../session/index.js";
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
+  interactionCliError,
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
@@ -123,11 +135,13 @@ const startNode = (
   input: {
     readonly executors?: MakeExecutorRuntimes;
     readonly launches?: Launches;
+    /** Composes the Node as `maia-node` does: no source-candidate test authority. */
+    readonly shipped?: true;
   },
 ) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const { executors, launches } = input;
+    const { executors, launches, shipped } = input;
     const processes = makeTestProcessResourceManager({
       admitRequest: (request) =>
         Effect.sync(() => {
@@ -143,7 +157,7 @@ const startNode = (
           ProcessResourceManager,
           ProcessResourceManager.of(processes.manager),
         ),
-        projectCommands: true,
+        ...(shipped === true ? {} : { projectCommands: true }),
       }).pipe(Scope.provide(scope)),
     );
     return { stop: pumped(Scope.close(scope, Exit.void)) };
@@ -401,6 +415,53 @@ describe("a routine precheck in the Node's contained runner", () => {
           ...(await readdir(join(repository, ".git"))),
         ]);
         expect(written).not.toContain("probe-written");
+        yield* node.stop;
+      }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
+    TIMEOUT_MILLISECONDS,
+  );
+});
+
+describe("a Node composed as it ships (PROJECT-SETUP-SHIPPED)", () => {
+  it.effect(
+    "has the contained script runner that Project setup scripts and routine prechecks share",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2027-01-04T09:58:00.000Z"));
+        const root = yield* fixtureRoot;
+        const node = yield* startNode(root, { shipped: true });
+        yield* pumped(setUpAsPerson(root, 4));
+        yield* Effect.promise(() =>
+          writeFile(join(root, "repository", "check.sh"), "exit 0\n"),
+        );
+        const [project] = idOf(yield* cli(root, ["project", "list"])).items;
+        const preview = yield* pumped(
+          runInteractionTestCli(root, ["routine", "create", "--dry-run"], {
+            commandId: "command_checked_job",
+            name: "checked-job",
+            precheck: { command: ["/bin/sh", "check.sh"], timeoutSeconds: 30 },
+            schedule: QUARTER_HOUR,
+            template: {
+              executor: "claude-code",
+              projectId: project?.id ?? "",
+              prompt: "Run when the check passes.",
+            },
+          }),
+        );
+        const host = yield* Effect.result(
+          bubblewrapReady({
+            fileSystem: yield* FileSystem.FileSystem.pipe(
+              Effect.provide(NodeFileSystem.layer),
+            ),
+          }),
+        );
+        // A host that can run the runner previews the create; one that cannot,
+        // such as macOS, refuses it at once with the cause, never as a Node
+        // that has no runner.
+        if (host._tag === "Success")
+          expect(interactionCliResult(preview)).toMatchObject({
+            method: "routine.create.preview",
+          });
+        else expect(interactionCliError(preview)).toBe(host.failure.code);
         yield* node.stop;
       }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
     TIMEOUT_MILLISECONDS,

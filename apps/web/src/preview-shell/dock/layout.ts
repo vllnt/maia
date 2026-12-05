@@ -8,10 +8,12 @@
 export type DockId = "bottom" | "right";
 
 export type PaneKind =
+  | "automation"
   | "browser"
   | "changes"
   | "checks"
   | "files"
+  | "github"
   | "home"
   | "logs"
   | "pullRequest"
@@ -22,6 +24,8 @@ export type PaneKind =
 /** Every pane, in the order the "+" menu lists them. */
 export const PANE_KINDS: readonly PaneKind[] = [
   "home",
+  "automation",
+  "github",
   "settings",
   "usage",
   "terminal",
@@ -38,10 +42,12 @@ export const PANE_KINDS: readonly PaneKind[] = [
  * layout: lists and reviews beside the work, streams of output under it.
  */
 export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
+  automation: "right",
   browser: "right",
   changes: "right",
   checks: "bottom",
   files: "right",
+  github: "right",
   home: "right",
   logs: "bottom",
   pullRequest: "right",
@@ -51,11 +57,17 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
 };
 
 /**
- * The Project's own panes, Home (its Sessions, Agents, Routines and goals)
- * and Settings: always in one of the docks. A person moves and reorders
- * them like any tab but cannot close them.
+ * The Project's own panes, Home (its Sessions and goals), Automation (its
+ * Agents and Routines), GitHub (its repository's pull requests and issues)
+ * and Settings: always in one of the docks. A person moves and reorders them
+ * like any tab but cannot close them.
  */
-export const PINNED_PANES: readonly PaneKind[] = ["home", "settings"];
+export const PINNED_PANES: readonly PaneKind[] = [
+  "home",
+  "automation",
+  "github",
+  "settings",
+];
 
 export const isPinned = (pane: PaneKind) => PINNED_PANES.includes(pane);
 
@@ -79,7 +91,7 @@ export type Place = { readonly dock: DockId; readonly index?: number };
 
 /**
  * The first visit: the right dock shows the Project's Home (its Sessions
- * first, as the reference draws them) and Settings; the bottom drawer holds
+ * first, as the reference draws them), Automation, GitHub and Settings; the bottom drawer holds
  * Terminal and Logs, folded.
  */
 export const DEFAULT_LAYOUT: DockLayout = {

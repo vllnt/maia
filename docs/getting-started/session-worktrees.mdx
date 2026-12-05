@@ -5,6 +5,20 @@ description: A coding Session works in its own Git worktree. Its setup script ru
 
 A coding Session works in its own Git worktree on its own branch, so two Sessions of one Project never write to the same files. The Project can name a setup script that prepares each new worktree (install dependencies, generate files). These commands are a source candidate: built and tested, but not release-qualified.
 
+## Ask for a worktree with `--base`
+
+Only a Session created with `--base` gets a worktree and may write. Without it, a sandboxed executor Session is a reading Session: it reads its Workspace and changes nothing, and a turn that asked for an edit still completes, with the agent saying it cannot write.
+
+```sh
+maia session create --harness codex-cli --base HEAD --text 'Fix the build'
+```
+
+`maia session create` and `maia session show` print the difference on the `access` line: `write (own worktree)` for a coding Session, `read-only (no worktree: create with --base to write)` for a reading one. In JSON, a reading Session's record has no `worktree`. A host-authority Session (`--host-authority`) has no `access` line: it runs outside the Maia sandbox in the folder you name.
+
+A child never gets more access than its parent ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). A reading Session creates reading children; when it asks for a child with a worktree, the Node refuses with `session_spawn_wider` and names the next step. To have children that write, start a coding Session yourself with `--base` and let it create them. A coding or host-authority Session may create both kinds.
+
+Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
+
 ## Name a setup script
 
 Put a `setup` command in the Project's `.maia/worktree.json`:
@@ -80,22 +94,42 @@ On Linux, the script runs in a bubblewrap sandbox:
 - `/tmp` and the scratch folder (`HOME` and `TMPDIR`) are in memory and vanish with the script.
 - The home folder of the operating-system user and the Node's state, runtime and observability roots (wherever `TMPDIR` or `XDG_*` put them) are empty. A root holds the folders of every profile and the temp folders and sockets of other Sessions, so the script sees none of them. It reads none of your keys, credentials or tool state, or the Node's own files, including its credential and socket. Tools installed in your home (version managers, a user-local `node` or `pnpm`) are hidden too, so the script needs tools installed system-wide or in the worktree.
 - The Git directory of the Project is read-only, so the script cannot commit. It is empty for the script, and Git commands in the worktree fail, when the configuration Git applies to the worktree holds a credential (a remote URL with a token or password, an `http.extraHeader`, a credential helper script) or Git cannot read it. A scan of the whole Git directory also empties it on any doubt: an `include.path` or `includeIf.*.path` setting in a configuration file (`config`, `config.worktree`, or a linked worktree's `config.worktree`), a `modules` folder (the repository has submodules), a configuration file that is not a plain file, or a credential in one of those files.
-- The script runs in its own user, process, IPC and host-name namespaces and stops with the Node.
+- The script runs in its own user, process, IPC, host-name and cgroup namespaces and stops with the Node.
 
 A script that runs past 15 minutes is stopped with the processes it started, and the Session's setup fails with `deadline_exceeded`.
 
-A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. A Node that admits no Project commands also refuses, and fails the setup with `command_not_implemented`.
+The Node runs the bubblewrap at `/usr/bin/bwrap` and never looks one up on `PATH`. Its process manager admits that file for Project commands alone, and only when root owns it, no group or other user can write it, and it is not a link. The process host then keeps its cgroup limits, its seccomp filter and Landlock's signal and socket scoping, and drops Landlock's write rules for that tree: they refuse the mounts bubblewrap makes, and bubblewrap's write-protected view stands in for them. A coding Claude Code Session's own sandbox runs the same way.
+
+A Node without that `bwrap` still starts. Before it launches anything, it refuses the script and fails the setup with the cause:
+
+- `host_bubblewrap_missing` when no regular file is at `/usr/bin/bwrap`, a link stands there, root does not own it, or a group or another user can write it.
+- `host_user_namespaces_restricted` when the kernel withholds user namespaces from bubblewrap: `kernel.apparmor_restrict_unprivileged_userns` is 1 and no AppArmor profile for `bwrap` is loaded. Set that sysctl to 0, or load the `bwrap-userns-restrict` profile.
+
+It never runs the script unconfined. Every Node has this contained runner, macOS included, where no `/usr/bin/bwrap` exists and every setup fails with `host_bubblewrap_missing`. The Node changes nothing on the host: the owner applies the fix.
 
 ### What the sandbox does not cover
 
-- **The network.** The script shares the Node's network and its abstract sockets. The vendor sandbox work (S47b) owns network isolation.
+- **The network.** The script shares the host's network: bubblewrap runs without `--unshare-net`. It reaches what the Node's user reaches, including services that listen on loopback (`127.0.0.1` and `::1`), hosts on the local network, and a cloud instance's metadata service (`169.254.169.254`), which can hand out the instance's credentials. It also reaches the Node's abstract sockets, such as X11's. Confirm a script only when you would let it make those requests. The vendor sandbox work (S47b) owns network isolation.
 - **Other readable files.** The script reads any file on the system that the user can read, except the folders above.
 - **What the files run.** The confirmation covers the command and the files it names, not what those files download or call. Confirm a script as you would run it yourself.
 - **A change between the check and the end of the run.** The Node checks the digest just before it launches the script. The worktree stays writable while the script runs, and a shell reads its script as it goes, so a file can change after the check for as long as the script runs, not only before the launch. Until S47b, treat the worktree as untrusted from the preview until the setup ends: nothing else should write to it.
 
 ## Keep unsaved work
 
-When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
+When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. The worker itself cannot commit: the Git directory is read-only inside its sandbox, and the `maia-worker` Skill tells it to leave its changes uncommitted for the archive. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
+
+## Start in a worktree you made
+
+`session create --cwd <path>` starts a Session in a folder of its Workspace. A sandboxed Session's folder must lie inside the Workspace root, because its sandbox never grows past the root. A host-authority Session (`--host-authority`) has no Maia sandbox, so it may also start in a Git worktree of the Project's repository kept elsewhere, for example one made with `git worktree add` outside the checkout:
+
+```sh
+git worktree add ../app-feature -b feature
+maia session create --workspace <workspace-id> --connection <connection-id> --host-authority --cwd "$(realpath ../app-feature)"
+```
+
+The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this each time the Session starts or resumes. Right before each launch it checks that the folder still has the same device and inode, so a folder swapped after the check fails the launch with `path_invalid`. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
+
+A worktree is a checkout of its Project, not a new Project: `project register` refuses it with `storage_conflict`.
 
 ## Read the Git state
 
@@ -112,3 +146,35 @@ Add `--json` before the command for the Node's result.
 - **`session git status`** (`session.git.status`) reads the coding Session's worktree: its branch (absent on a detached head), head revision, the number of changed files and whether the worktree is dirty, the commits ahead of and behind what the base ref names now, and, when the branch tracks one, its upstream with ahead and behind counts. A count the Node cannot read, such as against a base ref that no longer names a commit, is absent, never `0`. A Session without its own worktree is refused with `configuration_invalid`, which the Node API answers with HTTP `409`; `session diff` (`session.diff`) is refused the same way.
 - **`workspace branches list`** (`workspace.branches.list`) lists the local and remote-tracking branches of the Workspace's checkout, local ones first, each group sorted by name. Each branch shows its name, whether it is the checked-out one, its head revision, the upstream it tracks and the committer date of its tip. `--query` keeps the names that contain the text, ignoring case. A page holds at most 100 branches; pass its `nextCursor` back with `--after` for the next page.
 - **`workspace code-host show`** (`workspace.code-host.show`) names the code host of the remote the current branch's upstream uses, else `origin`: its kind, host, repository path and remote name. The kind is `github` for `github.com` and `unknown` for any other host, including a self-hosted one. The Node reads the host and path from the remote URL in the scp-like, `ssh://`, `https://` and `git://` forms, with or without `.git` and a port, and never returns the user name, password or token a URL holds. A checkout with neither remote answers `unknown` alone.
+
+## Read the repository's pull requests and issues
+
+When the Workspace's remote is on `github.com`, the Node reads its pull requests and issues through the `gh` CLI signed in on the Node's host. It uses `gh`'s own sign-in, never asks for a token and never prints one. These are reads too: the reader role, no receipt, nothing written to GitHub.
+
+```sh
+maia workspace code-host access show <workspace-id> [--refresh]
+maia workspace code-host pull-requests list --workspace <workspace-id> [--state <open|closed>] [--mine] [--draft <true|false>] [--limit <1..50>] [--after <cursor>] [--refresh]
+maia workspace code-host issues list --workspace <workspace-id> [--state <open|closed>] [--mine] [--limit <1..50>] [--after <cursor>] [--refresh]
+```
+
+- **`workspace code-host access show`** (`workspace.code-host.access.show`) answers one state. `connected` names the repository, the signed-in account and its permission: `read`, `triage`, `write`, `maintain` or `admin`. Otherwise the state says why Maia cannot read, with the command that fixes it where one exists:
+  - `gh_missing`: no `gh` on the Node's `PATH`.
+  - `gh_signed_out`: `gh` has no sign-in to the host. Run `gh auth login`.
+  - `no_access`: the account cannot see the repository (GitHub answers 404 or 403). Run `gh auth status` to see which account is signed in.
+  - `host_authority_off`: the Node runs without host authority, so it runs no `gh`.
+  - `rate_limited` or `unavailable`: GitHub refused for now; a later read can pass.
+  - `not_supported`: the remote is not on `github.com`. `no_remote`: the checkout has no remote.
+- **`workspace code-host pull-requests list`** (`workspace.code-host.pull-requests.list`) lists one page, the last updated first: number, title, author, state and draft, review decision, checks rollup, whether it merges cleanly, last update, link, and the Maia Session linked to it. `--mine` keeps the ones you opened and `--draft` keeps drafts or the others. GitHub's search index serves the list, so a pull request opened a moment ago can take a few seconds to appear.
+- **`workspace code-host issues list`** (`workspace.code-host.issues.list`) lists issues the same way: number, title, author, labels, assignees, comment count, last update and link.
+
+Each answer carries the access state, so a list that cannot be read says why instead of failing. A page holds at most 50 items; pass `nextCursor` back with `--after`.
+
+The Node keeps the answers in memory, never on disk, one entry per repository and filter. An answer younger than 30 seconds comes from memory. Up to 5 minutes old, the Node answers from memory at once with `refreshing` set and reads GitHub in the background; older, it waits for a new read. `--refresh` always waits for a new read. `observedAt` says when the Node read GitHub, and `refreshError` says why the last read failed while an older answer stands; a rate limit or an outage keeps the older answer, but `gh_signed_out`, `no_access` and the other refusals drop every answer the Node holds for the repository, so no list outlives the access it was read with. A key never has more than one read in flight. The Node runs at most 30 of these reads a minute, and the pull request watcher and these lists share one rest: after GitHub answers with a rate limit, every `gh` read of the Node waits 2, 4, 8, then 16 minutes, and the first read that passes ends it.
+
+### In the app
+
+A Project's page shows the same reads on its **GitHub** tab of the right panel, beside Home, Automation and Settings. The tab opens on the open pull requests, with no press. **Show** switches between pull requests and issues, **State** between open and closed, **Author** keeps the ones you opened (**Mine**), and **Draft** keeps drafts or the others on pull requests. Each row shows its number, title, author and age, and opens the item on GitHub in a new tab. A pull request row adds its draft mark, review decision, checks, whether it merges cleanly and the Maia Session that linked it, which opens inside the app. An issue row adds its labels, assignees and comment count. **Load more** adds the next page after the cursor.
+
+The tab says what the Node reads and as whom: the repository, the signed-in account and its permission. **Updated N s ago** counts from `observedAt`, **Refresh** reads GitHub now (`--refresh`), and **Refreshing** shows while the Node answers from memory and reads GitHub behind it; the tab asks again by itself until that read settles. When the last refresh failed, the tab says so quietly under the status and keeps the older list.
+
+When the Node cannot read the repository, the tab shows the reason and, where there is one, the fix as copyable text (`gh auth login`) in place of the lists. **Check again** asks GitHub now. A remote that is not on `github.com` and a checkout with no remote get a plain explanation. The tab is a source candidate: built and tested over a faked Node, not release-qualified.

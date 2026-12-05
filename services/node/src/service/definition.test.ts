@@ -85,6 +85,8 @@ const EXPECTED = `<?xml version="1.0" encoding="UTF-8"?>
     <string>/Users/ada/.maia/bin:/opt/tools/bin:/Users/ada/.maia/runtime/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>TMPDIR</key>
     <string>/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T</string>
+    <key>MAIA_HOME</key>
+    <string>/Users/ada/.maia</string>
   </dict>
   <key>WorkingDirectory</key>
   <string>/Users/ada/.maia</string>
@@ -164,20 +166,37 @@ describe("the per-user service definition", () => {
     );
   });
 
-  it("holds two environment entries, a PATH of pinned directories and the temporary directory, no secret, and drops the injected runtime variables", () => {
+  it("holds three environment entries, a PATH of pinned directories, the temporary directory and the Maia home, no secret, and drops the injected runtime variables", () => {
     const definition = renderDefinition(service());
     expect([...environmentOf(definition)]).toEqual([
       ["PATH", PINNED_PATH],
       ["TMPDIR", TEMPORARY],
+      ["MAIA_HOME", "/Users/ada/.maia"],
     ]);
     expect(pinnedPathOf(definition)).toBe(PINNED_PATH);
     expect(pinnedPathOf("<plist/>\n")).toBeUndefined();
-    expect(definition).not.toMatch(/TOKEN|SECRET|PASSWORD|KEY=|MAIA_/u);
+    expect(definition).not.toMatch(/TOKEN|SECRET|PASSWORD|KEY=/u);
+    expect(definition.match(/MAIA_[A-Z_]+/gu)).toEqual(["MAIA_HOME"]);
     ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"].forEach((name) => {
       expect(definition).toContain(
         `<string>-u</string>\n    <string>${name}</string>`,
       );
     });
+  });
+
+  it("pins the Maia home it runs, so a Nightly home's Node never reads ~/.maia", () => {
+    const nightly = renderDefinition(
+      service({
+        layout: layoutOf("/Users/ada/.maia-nightly"),
+        profile: "nightly",
+      }),
+    );
+    expect(environmentOf(nightly).get("MAIA_HOME")).toBe(
+      "/Users/ada/.maia-nightly",
+    );
+    expect(nightly).toContain(
+      "<string>/Users/ada/.maia-nightly/bin/maia-node</string>",
+    );
   });
 
   it("lists each PATH directory once, the home's bin first, the pinned ones in their order and the system directories last", () => {
@@ -266,7 +285,12 @@ describe("the per-user service definition", () => {
       ],
     ],
     ["the temporary directory alone", [["TMPDIR", TEMPORARY]]],
-    ["the two entries the other way round", service().environment.toReversed()],
+    ["the entries the other way round", service().environment.toReversed()],
+    ["no Maia home", service().environment.slice(0, 2)],
+    [
+      "a relative Maia home",
+      [...service().environment.slice(0, 2), ["MAIA_HOME", ".maia"]],
+    ],
   ])("refuses an environment of %s", (_name, environment) => {
     expect(isRenderable({ ...service(), environment })).toBe(false);
   });

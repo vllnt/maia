@@ -1,4 +1,6 @@
 import { Buffer } from "node:buffer";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import {
   type ApplySet,
@@ -43,3 +45,42 @@ export const setOf = (
 /** The digest a folder has as a skill of a set. */
 export const skillDigestOfFolder = (folder: SkillFolder): string =>
   skillDigestOf(digestsOfFolder(folder));
+
+/**
+ * Writes `folder` as skill `name` of the synced set `key` under a Node's
+ * skills sync `root`, where a confirmed apply leaves it.
+ */
+export const writeSyncedSkill = async (
+  root: string,
+  [key, name]: readonly [key: string, name: string],
+  folder: SkillFolder,
+): Promise<void> => {
+  await Promise.all(
+    folder.map(async ([path, text]) => {
+      const target = join(root, key, "skills", name, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, text);
+    }),
+  );
+};
+
+/**
+ * A synced Skill as a launch's preparation carries it: written as skill
+ * `name` of set `key` under `root`, with its digests.
+ */
+export const syncedSkillAt = async (
+  root: string,
+  [key, name]: readonly [key: string, name: string],
+  folder: SkillFolder,
+) => {
+  await writeSyncedSkill(root, [key, name], folder);
+  return {
+    digest: skillDigestOfFolder(folder),
+    directory: join(root, key, "skills", name),
+    files: digestsOfFolder(folder)
+      .map(({ digest, path }) => ({ digest, path }))
+      .toSorted((left, right) => (left.path < right.path ? -1 : 1)),
+    key,
+    name,
+  };
+};

@@ -1,3 +1,4 @@
+import type { ReleaseChannel } from "../frame";
 import type { InboxKind } from "../inbox";
 
 import type { UsageMeter } from "..";
@@ -55,7 +56,14 @@ export type RecentSession = {
   readonly title: string;
 };
 
+/** The badge beside `Maia` for each channel; Stable wears none. */
+export const CHANNEL_LABEL: Readonly<
+  Record<ReleaseChannel, string | undefined>
+> = { dev: "Dev", nightly: "Nightly", stable: undefined };
+
 export type TopBarData = {
+  /** The release channel of the running app; absent reads Stable. */
+  readonly channel?: ReleaseChannel;
   readonly node: NodeConnection;
   readonly notifications: readonly NotificationItem[];
   readonly recentSessions: readonly RecentSession[];

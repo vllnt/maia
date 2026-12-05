@@ -87,3 +87,20 @@ export const trailerValues = (log, key) =>
     .flatMap(([name, value]) =>
       name.toLowerCase() === key.toLowerCase() && value !== "" ? [value] : [],
     );
+
+/**
+ * The values of a key's trailers in a pull request description: its last
+ * paragraph alone, where the merge queue's squash message keeps trailers. A
+ * last paragraph whose first line is not a trailer has none.
+ * @param {string} description @param {string} key
+ * @returns {ReadonlyArray<string>}
+ */
+export const descriptionTrailerValues = (description, key) =>
+  trailerValues(
+    description
+      .replaceAll("\r\n", "\n")
+      .trimEnd()
+      .split(paragraphBreak)
+      .at(-1) ?? "",
+    key,
+  );

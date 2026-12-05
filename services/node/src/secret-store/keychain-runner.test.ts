@@ -1,7 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 
-import { Crypto, Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
@@ -136,15 +137,12 @@ const harness = (mode: Mode, barrier: Barrier) => {
 
 /** A random source with every byte fixed, so a test can name the launch ahead. */
 const fixedCrypto = Layer.succeed(
-  Crypto.Crypto,
-  Crypto.make({
-    digest: () => Effect.die("This test hashes nothing."),
-    randomBytes: (size) => new Uint8Array(size).fill(171),
-  }),
+  SecureRandom.SecureRandom,
+  SecureRandom.make((size) => new Uint8Array(size).fill(171)),
 );
 
 const run = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, TError, SecureRandom.SecureRandom>,
 ): Promise<TValue> =>
   Effect.runPromise(
     effect.pipe(Effect.provide(Layer.mergeAll(fixedCrypto, TestClock.layer()))),

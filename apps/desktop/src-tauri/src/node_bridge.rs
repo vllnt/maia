@@ -389,10 +389,10 @@ pub struct DesktopNodeProfile {
 
 impl DesktopNodeProfile {
     /// `MAIA_PROFILE`, the setting the CLI reads, selects a named profile; the
-    /// default is `default`. A still-set `MAIA_DESKTOP_PROFILE` is ignored with
-    /// one warning.
-    pub fn resolve() -> Self {
-        let choice = choose_profile(|name| env::var_os(name));
+    /// default is the release channel's profile (`fallback`). A still-set
+    /// `MAIA_DESKTOP_PROFILE` is ignored with one warning.
+    pub fn resolve(fallback: &str) -> Self {
+        let choice = choose_profile(|name| env::var_os(name), fallback);
         if let Some(warning) = choice.warning {
             eprintln!("{warning}");
         }
@@ -419,7 +419,9 @@ impl DesktopNodeContext {
 
     #[cfg(test)]
     pub fn discover() -> Self {
-        Self::new(&DesktopNodeProfile::resolve())
+        Self::new(&DesktopNodeProfile::resolve(
+            crate::profile_setting::DEFAULT_PROFILE,
+        ))
     }
 
     /// Reads the validated descriptor and credential for one observation.

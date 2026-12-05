@@ -5,9 +5,11 @@ import {
   isShortcutAction,
   pathOf,
   type PreviewStore,
+  type ProjectView,
   type Route,
   type ShellStatus,
   type ShortcutAction,
+  useShellChannel,
   useShellSource,
   useShellStatus,
   useShellUnconfirmedSignOut,
@@ -44,9 +46,16 @@ const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
     ],
   ]);
 
+/** The right panel tab each View menu command shows on a Project's page. */
+const TAB_VIEWS: ReadonlyMap<CommandId, ProjectView> = new Map([
+  ["tab-automation", "automation"],
+  ["tab-home", "home"],
+  ["tab-settings", "settings"],
+]);
+
 /**
  * The page a menu command opens, or nothing for a command that is not a
- * page. The Home and Settings tabs apply inside a Project, and "New
+ * page. The Home, Automation and Settings tabs apply inside a Project, and "New
  * Routine" from a Project's page opens the form on that page, its Project
  * picked.
  */
@@ -55,8 +64,9 @@ export const commandPathOf = (
   route: Route | undefined,
   workspaceId: string,
 ) => {
-  if ((id === "tab-home" || id === "tab-settings") && route?.kind === "project")
-    return pathOf({ ...route, view: id === "tab-home" ? "home" : "settings" });
+  const view = TAB_VIEWS.get(id);
+  if (view !== undefined && route?.kind === "project")
+    return pathOf({ ...route, view });
   if (id === "new-routine" && route !== undefined && "projectId" in route)
     return newRoutinePathOf(pathOf(route));
   return PAGE_OF.get(id)?.(workspaceId);
@@ -199,10 +209,12 @@ export const TopRow = ({
     unreachable: source?.unreachable === true,
   };
   const unconfirmed = useShellUnconfirmedSignOut();
+  const channel = useShellChannel();
   return (
     <TopBar
       data={{
         ...barOf(store, status, link),
+        ...(channel === "stable" ? {} : { channel }),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
           workspaceIdOf(store.route, store.data),

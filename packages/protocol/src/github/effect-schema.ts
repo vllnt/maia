@@ -7,6 +7,24 @@ import {
   recordedAtEffectSchema as at,
 } from "../envelope/effect-schema.js";
 
+const PULL_REQUEST_URL =
+  /^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/pull\/([1-9]\d{0,9})(?:[/?#][!-~]*)?$/u;
+
+/**
+ * The repository (`owner/name`) and number a pull request's address on
+ * github.com names (`https://github.com/<owner>/<name>/pull/<number>`,
+ * optionally followed by a tab, a query or a fragment), or nothing for any
+ * other text. The caller checks both against the rules `pr link` applies.
+ */
+export const pullRequestOfUrl = (
+  url: string,
+): undefined | { readonly number: number; readonly repository: string } => {
+  const [, repository, number] = PULL_REQUEST_URL.exec(url) ?? [];
+  return repository === undefined || number === undefined
+    ? undefined
+    : { number: Number(number), repository };
+};
+
 const MAX_GITHUB_ID = Number.MAX_SAFE_INTEGER;
 const MAX_PULL_NUMBER = 1_000_000_000;
 const MAX_PRIVATE_KEY_CHARS = 4096;
@@ -82,6 +100,8 @@ export const githubConnectionEffectSchema = Schema.Struct({
  * A Session's pull request. `watching` is the grant to wake the Session.
  * Without `connectionId` the Node reads it through the host's signed-in `gh`
  * CLI under host authority (D-461); with one, as that App installation.
+ * `unlinkedAt` marks a link `pr unlink` ended: the Node no longer shows,
+ * reads or watches it, and the Session may link the pull request again.
  */
 export const prLinkEffectSchema = Schema.Struct({
   allowedAuthors,
@@ -92,9 +112,31 @@ export const prLinkEffectSchema = Schema.Struct({
   repository,
   revision,
   sessionId: id,
+  unlinkedAt: Schema.optional(at),
   updatedAt: at,
   watching: Schema.Boolean,
 });
+
+/**
+ * A pull request's address on github.com, as a browser shows it:
+ * `https://github.com/<owner>/<name>/pull/<number>`, optionally followed by a
+ * tab (`/files`), a query or a fragment. The Node reads github.com alone
+ * (D-461), so this schema refuses an address on another host.
+ */
+export const prUrlEffectSchema = Schema.String.check(
+  Schema.isMaxLength(MAX_PR_WEB_URL_CHARS),
+  Schema.makeFilter(
+    (value) => {
+      const parts = pullRequestOfUrl(value);
+      return (
+        parts !== undefined &&
+        Schema.is(repository)(parts.repository) &&
+        Schema.is(pullNumber)(parts.number)
+      );
+    },
+    { expected: "a pull request address on github.com" },
+  ),
+);
 
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -121,7 +163,52 @@ const prObservation = Schema.Struct({
   webUrl: Schema.optional(prWebUrlEffectSchema),
 });
 
-/** One link as `pr status` shows it: the last reading, why a poll failed, and the wakes by outcome. */
+const MAX_PR_TITLE_BYTES = 1024;
+const utf8 = new TextEncoder();
+
+/**
+ * The pull request as the Workspace's code host read gives it
+ * (`workspace.code-host.pull-requests.list`, the same fields): its title,
+ * state, draft mark, the head commit's checks rolled up, the review decision
+ * and whether it merges cleanly, absent while GitHub has not computed it.
+ * The Node reads it through the host's `gh`, behind the same cache, whether or
+ * not it watches the link.
+ */
+const prSummary = Schema.Struct({
+  checks: Schema.optional(Schema.Literals(["failing", "passing", "pending"])),
+  draft: Schema.Boolean,
+  mergeable: Schema.optional(Schema.Literals(["conflicting", "mergeable"])),
+  observedAt: at,
+  review: Schema.optional(
+    Schema.Literals(["approved", "changes_requested", "review_required"]),
+  ),
+  state: Schema.Literals(["closed", "merged", "open"]),
+  title: Schema.String.check(
+    Schema.makeFilter(
+      (value) =>
+        value.length > 0 && utf8.encode(value).byteLength <= MAX_PR_TITLE_BYTES,
+      { expected: "a title of up to 1024 bytes" },
+    ),
+  ),
+  updatedAt: at,
+  url: prWebUrlEffectSchema,
+});
+
+/**
+ * Why the Node could not read the pull request's summary: the same reasons
+ * the Workspace's code host read gives (`gh_missing`, `gh_signed_out`,
+ * `host_authority_off`, `no_access`, `rate_limited`, `unavailable`).
+ */
+const prSummaryError = Schema.Literals([
+  "gh_missing",
+  "gh_signed_out",
+  "host_authority_off",
+  "no_access",
+  "rate_limited",
+  "unavailable",
+]);
+
+/** One link as `pr status` shows it: the pull request, the last poll's reading, why a poll failed, and the wakes by outcome. */
 const prStatus = Schema.Struct({
   link: prLinkEffectSchema,
   observation: Schema.optional(prObservation),
@@ -133,6 +220,9 @@ const prStatus = Schema.Struct({
       "unavailable",
     ]),
   ),
+  /** Absent for a link read through a GitHub App Connection, and when the read failed (`summaryError`). */
+  summary: Schema.optional(prSummary),
+  summaryError: Schema.optional(prSummaryError),
   wakes: Schema.Struct({
     /** Events sent to the Session in a turn. */
     delivered: count,
@@ -157,13 +247,32 @@ export const connectionGithubRevokeParametersEffectSchema = Schema.Struct({
   connectionId: id,
   expectedRevision: revision,
 });
+/**
+ * The pull request by its repository and number, or by its address on
+ * github.com (`url`), never both: one object, so a Session's tool takes it
+ * as its input schema.
+ */
 export const prLinkParametersEffectSchema = Schema.Struct({
   commandId: id,
   /** Omit to read through the host's signed-in `gh` CLI (D-461). */
   connectionId: Schema.optional(id),
-  number: pullNumber,
-  repository,
+  number: Schema.optional(pullNumber),
+  repository: Schema.optional(repository),
   sessionId: id,
+  url: Schema.optional(prUrlEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.url === undefined
+        ? value.repository !== undefined && value.number !== undefined
+        : value.repository === undefined && value.number === undefined,
+    { expected: "a url, or a repository and a number" },
+  ),
+);
+export const prUnlinkParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  expectedRevision: revision,
+  linkId: id,
 });
 export const prStatusParametersEffectSchema = Schema.Struct({
   sessionId: id,
@@ -204,6 +313,12 @@ const watching = Schema.Struct({
   expectedRevision: revision,
   link: prLinkEffectSchema,
   method: Schema.Literal("pr.watch"),
+});
+const unlinking = Schema.Struct({
+  ...mutation,
+  expectedRevision: revision,
+  link: prLinkEffectSchema,
+  method: Schema.Literal("pr.unlink"),
 });
 
 const receiptMatches = (value: {
@@ -277,8 +392,21 @@ export const prLinkResultEffectSchema = linking.check(
     (value) =>
       receiptMatches({ ...value, target: linkTarget(value) }) &&
       value.link.revision === "1" &&
-      !value.link.watching,
+      !value.link.watching &&
+      value.link.unlinkedAt === undefined,
   ),
+);
+/** An unlinked pull request is no longer watched. */
+export const prUnlinkResultEffectSchema = unlinking.check(
+  Schema.makeFilter((value) => {
+    const target = linkTarget(value);
+    return (
+      receiptMatches({ ...value, target }) &&
+      advancedByOne({ ...value, target }) &&
+      value.link.unlinkedAt !== undefined &&
+      !value.link.watching
+    );
+  }),
 );
 export const prWatchResultEffectSchema = watching.check(
   Schema.makeFilter((value) => {
@@ -297,7 +425,12 @@ export const prStatusResultEffectSchema = Schema.Struct({
   ),
 }).check(
   Schema.makeFilter((value) =>
-    value.statuses.every((status) => status.link.sessionId === value.sessionId),
+    value.statuses.every(
+      (status) =>
+        status.link.sessionId === value.sessionId &&
+        status.link.unlinkedAt === undefined &&
+        !(status.summary !== undefined && status.summaryError !== undefined),
+    ),
   ),
 );
 
@@ -323,6 +456,10 @@ export const githubRequestEffectSchema = Schema.Union([
     parameters: prStatusParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("pr.unlink"),
+    parameters: prUnlinkParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("pr.watch"),
     parameters: prWatchParametersEffectSchema,
   }),
@@ -333,5 +470,6 @@ export const githubResultEffectSchema = Schema.Union([
   connectionGithubRevokeResultEffectSchema,
   prLinkResultEffectSchema,
   prStatusResultEffectSchema,
+  prUnlinkResultEffectSchema,
   prWatchResultEffectSchema,
 ]);

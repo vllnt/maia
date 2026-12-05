@@ -100,30 +100,35 @@ const accountRoot = (
     ? ["system-default", ""]
     : ["maia-managed", `/private/accounts/${name}`];
 
+type TestConnectionOptions = {
+  readonly createdAt?: string;
+  readonly executor?: "claude-code" | "codex-cli";
+  readonly maxConcurrentSessions?: number;
+  /** The account runs on the user's own vendor configuration. */
+  readonly systemDefault?: boolean;
+};
+
 export const seedTestConnection = (
   database: DatabaseSync,
   name: string,
   {
     createdAt = FIXTURE_TIME,
+    executor = "codex-cli",
     maxConcurrentSessions = 2,
     systemDefault = false,
-  }: {
-    readonly createdAt?: string;
-    readonly maxConcurrentSessions?: number;
-    /** The account runs on the user's own vendor configuration. */
-    readonly systemDefault?: boolean;
-  } = {},
+  }: TestConnectionOptions = {},
 ): string => {
   const connectionId = `connection_${name.replaceAll("-", "_")}`;
   database
     .prepare(
       `INSERT INTO connections(connection_id, name, executor, config_root_kind,
          config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
-       VALUES (?, ?, 'codex-cli', ?, NULLIF(?, ''), 'enabled', ?, 1, ?, ?)`,
+       VALUES (?, ?, ?, ?, NULLIF(?, ''), 'enabled', ?, 1, ?, ?)`,
     )
     .run(
       connectionId,
       name,
+      executor,
       ...accountRoot(name, systemDefault),
       maxConcurrentSessions,
       createdAt,

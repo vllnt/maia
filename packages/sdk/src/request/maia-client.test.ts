@@ -71,7 +71,12 @@ void test("validates input and identifiers before calling transport", async () =
 
   await assert.rejects(
     client.request({ ...request, payload: { action: "invalid" } as never }),
-    isClientError("invalid_request"),
+    (error) =>
+      isClientError("invalid_request")(error) &&
+      error instanceof MaiaClientError &&
+      /^The Maia request failed runtime validation: Expected .*\["action"\]\.$/u.test(
+        error.message,
+      ),
   );
   await assert.rejects(
     client.request({ ...request, messageId: "invalid message id" }),

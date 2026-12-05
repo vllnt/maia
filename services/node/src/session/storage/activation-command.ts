@@ -29,7 +29,9 @@ import { sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionPiProviderSelection } from "./activation-record.js";
 import {
   readExecutorPlacement,
+  requireBindableConnection,
   requireExecutorCapacity,
+  type SessionEffort,
 } from "./executor/index.js";
 import {
   projectPersistedSession,
@@ -184,6 +186,51 @@ const requireActivationCapacity = (
   const active = countActiveActivations(database);
   if (active >= maximumActiveSessions)
     throw activeCapacityExhausted(active, maximumActiveSessions);
+};
+
+/** The binding a fork's or switch's successor would take; with no account, the Node picks one at the create. */
+export type SuccessorExecutor = {
+  readonly connectionId?: string;
+  readonly effort?: SessionEffort;
+  readonly kind: string;
+  readonly model?: string;
+};
+
+/**
+ * Whether this Node would create and start a successor on `executor` now,
+ * read without writing: the account it names serves that executor and has a
+ * free slot, or, naming none, some account can take it; and the Node runs
+ * fewer Sessions than its limit. Throws the error the create or the start
+ * would fail with, in their order, so a fork or switch refuses before its
+ * Session exists. The create and start check again, so this is a best
+ * effort against a race.
+ */
+export const requireSuccessorStart = (
+  database: DatabaseSync,
+  input: {
+    readonly executor: SuccessorExecutor;
+    readonly maximumActiveSessions: number;
+    readonly recordedAt: string;
+  },
+): void => {
+  const { connectionId, effort, kind, model } = input.executor;
+  if (connectionId === undefined) {
+    const { refusal } = readExecutorPlacement(database, {
+      kind,
+      recordedAt: input.recordedAt,
+    });
+    if (refusal !== undefined) throw refusal;
+    requireActivationCapacity(database, input.maximumActiveSessions);
+    return;
+  }
+  const bound = requireBindableConnection(database, {
+    connectionId,
+    executor: kind,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  });
+  requireActivationCapacity(database, input.maximumActiveSessions);
+  requireExecutorCapacity(database, bound, input.recordedAt);
 };
 
 type ActivationInsert = {

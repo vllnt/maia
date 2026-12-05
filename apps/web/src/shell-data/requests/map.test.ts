@@ -1,13 +1,7 @@
 import { type ApprovalShowResult, EXECUTOR_IDS } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
-import {
-  countedOf,
-  decisionOf,
-  heldOf,
-  peekOfEntry,
-  type ReadRequest,
-} from "./map";
+import { decisionOf, heldOf, peekOfEntry, type ReadRequest } from "./map";
 
 type Approval = ApprovalShowResult["approval"];
 
@@ -70,12 +64,152 @@ describe("heldOf", () => {
     });
   });
 
+  it("reads one question with its options' descriptions as hints (TP-11)", () => {
+    const held = heldOf(
+      approvalOf({
+        kind: "question",
+        options: [
+          { label: "Pin it", optionId: "option_1" },
+          { label: "Leave it", optionId: "option_2" },
+        ],
+        questions: [
+          {
+            options: [
+              {
+                description: "Same build each time.",
+                label: "Pin it",
+                optionId: "option_1",
+              },
+              { label: "Leave it", optionId: "option_2" },
+            ],
+            question: "Pin the version?",
+          },
+        ],
+        summary: "Pin the version?",
+      }),
+    );
+    expect(held).toMatchObject({
+      request: {
+        options: [
+          { hint: "Same build each time.", id: "option_1", label: "Pin it" },
+          { id: "option_2", label: "Leave it" },
+        ],
+      },
+    });
+    expect(held).not.toHaveProperty("request.questions");
+  });
+
+  it("keeps the option the worker recommends marked, in one question and in several", () => {
+    const recommending = {
+      options: [
+        { label: "Pin it", optionId: "option_1", recommended: true as const },
+        { label: "Leave it", optionId: "option_2" },
+      ],
+      question: "Pin the version?",
+    };
+    const marked = {
+      id: "option_1",
+      label: "Pin it",
+      recommended: true,
+    };
+    expect(
+      heldOf(
+        approvalOf({
+          kind: "question",
+          questions: [recommending],
+          summary: "Pin the version?",
+        }),
+      ),
+    ).toMatchObject({ request: { options: [marked, { id: "option_2" }] } });
+    expect(
+      heldOf(
+        approvalOf({
+          kind: "question",
+          questions: [recommending, { question: "Why?" }],
+          summary: "Pin the version?\n\nWhy?",
+        }),
+      ),
+    ).toMatchObject({
+      request: { questions: [{ options: [marked, { id: "option_2" }] }, {}] },
+    });
+  });
+
+  it("reads several questions, or one that takes several options, as questions answered each on its own (TP-11)", () => {
+    const questions = [
+      { header: "Store", question: "Which store?" },
+      {
+        multiSelect: true as const,
+        options: [
+          { label: "Lint", optionId: "option_1" },
+          {
+            description: "Unit and e2e.",
+            label: "Tests",
+            optionId: "option_2",
+          },
+        ],
+        question: "Which checks run?",
+      },
+    ];
+    const asked = [
+      {
+        header: "Store",
+        multiSelect: false,
+        options: [],
+        question: "Which store?",
+      },
+      {
+        multiSelect: true,
+        options: [
+          { id: "option_1", label: "Lint" },
+          { hint: "Unit and e2e.", id: "option_2", label: "Tests" },
+        ],
+        question: "Which checks run?",
+      },
+    ];
+    expect(
+      heldOf(approvalOf({ kind: "question", questions, summary: "Two" })),
+    ).toMatchObject({ request: { options: [], questions: asked } });
+    expect(
+      heldOf(
+        approvalOf({
+          kind: "question",
+          questions: questions.slice(1),
+          summary: "One",
+        }),
+      ),
+    ).toMatchObject({ request: { questions: asked.slice(1) } });
+  });
+
   it("reads anything but a pending request as settled", () => {
     expect(heldOf(approvalOf({ status: "approved" }))).toEqual({
       status: "settled",
     });
     expect(heldOf(approvalOf({ status: "expired" }))).toEqual({
       status: "settled",
+    });
+  });
+});
+
+describe("decisionOf with several questions", () => {
+  it("sends each question's answers with the one text they read as", () => {
+    expect(
+      decisionOf(
+        { answers: [["SQLite"], ["Lint", "e2e"]], kind: "answers" },
+        {
+          id: "approval_one",
+          kind: "question",
+          options: [],
+          questions: [
+            { multiSelect: false, options: [], question: "Which store?" },
+            { multiSelect: true, options: [], question: "Which checks run?" },
+          ],
+          summary: "Two",
+        },
+      ),
+    ).toEqual({
+      answer: "Which store?\nSQLite\n\nWhich checks run?\nLint, e2e",
+      answers: [["SQLite"], ["Lint", "e2e"]],
+      decision: "answer",
     });
   });
 });
@@ -138,16 +272,5 @@ describe("peekOfEntry", () => {
         sent: false,
       }),
     ).toEqual({ status: "unreadable", text: "The Node did not answer." });
-  });
-});
-
-describe("countedOf", () => {
-  it("keeps an id while any surface shows it, and drops it when the last one stops", () => {
-    const twice = countedOf(countedOf(new Map(), ["a"], 1), ["a", "b"], 1);
-    expect([...twice]).toEqual([
-      ["a", 2],
-      ["b", 1],
-    ]);
-    expect([...countedOf(twice, ["a", "b"], -1)]).toEqual([["a", 1]]);
   });
 });

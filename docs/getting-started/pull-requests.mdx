@@ -1,9 +1,9 @@
 ---
-title: Watch a Session's pull requests
-description: Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, and choose who may wake it.
+title: Link and watch a Session's pull requests
+description: Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
 ---
 
-A Session can watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, every check passes, the head commit conflicts, the pull request is merged or closed, or an allowed person approves, requests changes or comments. Maia reads GitHub and never writes to it; the Session's own git sign-in pushes and opens pull requests.
+A Session holds up to 5 linked pull requests at once: a person links one from the CLI or the Session's Pull request pane, and the Session's agent links its own with its Maia tools. Each link shows the pull request's title, state, checks and review, and unlinks in one step. A Session can also watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, every check passes, the head commit conflicts, the pull request is merged or closed, or an allowed person approves, requests changes or comments. Maia reads GitHub and never writes to it; the Session's own git sign-in pushes and opens pull requests.
 
 ## Let the Node read through `gh`
 
@@ -22,16 +22,36 @@ By default the Node reads through the GitHub CLI (`gh`) that is signed in on the
    host_authority = "enabled"
    ```
 
-The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read (`gh api --method GET`), bounded in bytes and time.
+The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read, bounded in bytes and time: a `gh api --method GET`, or a `gh api graphql` query, never a mutation, for the [Workspace's pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues).
 
-## Link and watch a pull request
+## Link, read and unlink a pull request
 
-Link a Session to a pull request, then turn watching on with the people whose words may wake it:
+Link a Session to a pull request by its address, or by repository and number, then read it:
 
 ```sh
-maia pr link <session-id> --repository example-org/example-repo --number 7
-maia pr watch <link-id> --expected-revision 1 --author alice --author bob
+maia pr link <session-id> https://github.com/example-org/example-repo/pull/7
+maia pr link <session-id> --repository example-org/example-repo --number 8
 maia pr status <session-id>
+```
+
+Each call links one pull request, with its own command ID and receipt. `pr status` shows every link with its title, state (open, draft, merged or closed), checks (passing, failing or pending), review and merge state. The Node reads them through `gh` and the Workspace's cached code host read, the same one as the [pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues), watched or not. When that read fails, the `READ` column names why instead, such as `gh_signed_out`.
+
+Unlink one at the revision `pr status` shows; the Node stops showing and watching it, and its place frees up:
+
+```sh
+maia pr unlink <link-id> --expected-revision 1
+```
+
+The Session's Pull request pane does the same: paste an address or `owner/name#7` to link, and press Unlink on a card.
+
+A Session's agent links, reads and unlinks its own pull requests with the `pr_link`, `pr_status` and `pr_unlink` tools of the `pulls` group (see [Session tools](./session-tools.mdx)). The Node refuses a call about another Session's links. Watching stays a person's choice, since it queues turns.
+
+## Watch a pull request
+
+Turn watching on with the people whose words may wake the Session:
+
+```sh
+maia pr watch <link-id> --expected-revision 1 --author alice --author bob
 ```
 
 `pr link` checks that the Node may read through `gh` before it records anything. It refuses, and names what is missing, when:

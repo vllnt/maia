@@ -15,7 +15,7 @@ const STORED: DockLayout = {
   right: {
     active: "files",
     collapsed: false,
-    panes: ["home", "settings", "files"],
+    panes: ["home", "automation", "github", "settings", "files"],
   },
 };
 
@@ -54,8 +54,45 @@ describe("layoutFrom", () => {
     expect(layout.right).toEqual({
       active: "settings",
       collapsed: false,
-      panes: ["settings", "home"],
+      panes: ["settings", "home", "automation", "github"],
     });
+  });
+
+  it("adds Automation to a layout stored before it existed, after the other tabs", () => {
+    const layout = layoutFrom({
+      bottom: { panes: ["terminal", "logs"] },
+      right: { active: "home", collapsed: false, panes: ["home", "settings"] },
+    });
+    expect(layout.right).toEqual({
+      active: "home",
+      collapsed: false,
+      panes: ["home", "settings", "automation", "github"],
+    });
+  });
+
+  it("adds GitHub to a layout stored before it existed, after the other tabs", () => {
+    const layout = layoutFrom({
+      bottom: { panes: ["terminal", "logs"] },
+      right: {
+        active: "settings",
+        collapsed: false,
+        panes: ["home", "automation", "settings"],
+      },
+    });
+    expect(layout.right).toEqual({
+      active: "settings",
+      collapsed: false,
+      panes: ["home", "automation", "settings", "github"],
+    });
+  });
+
+  it("keeps GitHub in the bottom dock when a person moved it there", () => {
+    const layout = layoutFrom({
+      bottom: { active: "github", panes: ["terminal", "github"] },
+      right: { panes: ["home", "automation", "settings"] },
+    });
+    expect(layout.bottom.panes).toEqual(["terminal", "github"]);
+    expect(layout.right.panes).toEqual(["home", "automation", "settings"]);
   });
 
   it("keeps a valid stored layout", () => {
@@ -84,7 +121,13 @@ describe("layoutFrom", () => {
         panes: ["home", "files", "files"],
       },
     });
-    expect(layout.right.panes).toEqual(["home", "files", "settings"]);
+    expect(layout.right.panes).toEqual([
+      "home",
+      "files",
+      "automation",
+      "github",
+      "settings",
+    ]);
     expect(layout.bottom).toEqual({
       active: "logs",
       collapsed: false,
@@ -107,13 +150,18 @@ describe("layoutFrom", () => {
       bottom: { panes: ["terminal", "settings"] },
       right: { active: "files", collapsed: false, panes: ["files"] },
     });
-    expect(layout.right.panes).toEqual(["files", "home"]);
+    expect(layout.right.panes).toEqual([
+      "files",
+      "home",
+      "automation",
+      "github",
+    ]);
     expect(layout.bottom.panes).toEqual(["terminal", "settings"]);
     const empty = layoutFrom({ bottom: { panes: [] }, right: { panes: [] } });
     expect(empty.right).toEqual({
       active: "home",
       collapsed: false,
-      panes: ["home", "settings"],
+      panes: ["home", "automation", "github", "settings"],
     });
   });
 

@@ -411,7 +411,7 @@ const badGaps = [
   [
     "a row that has no place in the roadmap",
     gapsFile({ ...betaGap, closedBy: "H99" }),
-    `${GAPS}: [gaps] beta-agent docs: row H99 has no place in ROADMAP.md`,
+    `${GAPS}: [gaps] beta-agent docs: row H99 has no place in the roadmap`,
   ],
   [
     "an entry with no reason",

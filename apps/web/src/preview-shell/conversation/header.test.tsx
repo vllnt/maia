@@ -73,4 +73,38 @@ describe("Header buttons", () => {
       }),
     ).toContain('aria-label="Archive"');
   });
+
+  it("offers Rename on the name where the page can rename, and a plain name elsewhere", () => {
+    expect(html()).not.toContain('aria-label="Rename');
+    const renamable = html({
+      onRename: () => {
+        // The page renames through session.rename.
+      },
+    });
+    expect(renamable).toContain('aria-label="Rename');
+    expect(renamable).toContain('aria-keyshortcuts="F2"');
+  });
+});
+
+describe("Header Compact context", () => {
+  it("shows the icon button with its name only when the Session offers it", () => {
+    const markup = html({
+      onCompact: () => {
+        // The markup alone is under test.
+      },
+    });
+    expect(markup).toMatch(
+      /<button aria-label="Compact context"[^>]*title="Compact context"/u,
+    );
+    expect(markup).toContain("h-[var(--shell-header-btn)]");
+    expect(html()).not.toContain("Compact context");
+    expect(markup).not.toContain('disabled=""');
+    const busy = html({
+      compactBusy: true,
+      onCompact: () => {
+        // The markup alone is under test.
+      },
+    });
+    expect(busy).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
+  });
 });

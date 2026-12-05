@@ -6,6 +6,10 @@ import {
 } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import {
+  BUBBLEWRAP_PATH,
+  BUBBLEWRAP_SANDBOX_FLAGS,
+} from "./bubblewrap-launch.js";
 import type { ProcessResourceLaunchRequest } from "./contract.js";
 import {
   normalizeProcessLaunch,
@@ -468,6 +472,56 @@ describe("process resource launch policy", () => {
   });
 });
 
+const ROOT = "/private/tmp/repository";
+const GIT = "/private/tmp/repository/.git";
+const AUTHORITY = {
+  gitCommonDevice: "1",
+  gitCommonDirectory: GIT,
+  gitCommonInode: "3",
+  rootDevice: "1",
+  rootInode: "2",
+  rootPath: ROOT,
+};
+
+/** The argument vector a contained script runs under, with one part changed. */
+const contained = (
+  change: {
+    readonly command?: readonly string[];
+    readonly git?: readonly string[];
+    readonly masks?: readonly string[];
+    readonly root?: string;
+    readonly worktree?: string;
+  } = {},
+): string[] => {
+  const root = change.root ?? ROOT;
+  return [
+    ...BUBBLEWRAP_SANDBOX_FLAGS,
+    ...(change.masks ?? ["--tmpfs", "/home/u", "--tmpfs", "/node/tmp"]),
+    change.worktree ?? "--bind",
+    root,
+    root,
+    ...(change.git ?? ["--ro-bind", GIT, GIT]),
+    "--chdir",
+    root,
+    "--",
+    ...(change.command ?? ["/bin/sh", "setup.sh"]),
+  ];
+};
+
+/** A Project command that runs bubblewrap at its one path in bubblewrap's own sandbox. */
+const sandboxed = (arguments_: readonly string[]) => ({
+  ...request(),
+  arguments_,
+  executable: BUBBLEWRAP_PATH,
+  filesystem: "vendor-sandbox" as const,
+  owner: {
+    commandId: "command_setup",
+    kind: "execution-command" as const,
+    workspaceId: "workspace_01",
+  },
+  repositoryAuthority: AUTHORITY,
+});
+
 const worker = (): ProcessResourceLaunchRequest => ({
   ...request(),
   owner: {
@@ -501,6 +555,58 @@ describe("helper lease policy", () => {
     expect(
       processResourcePolicy.helperLeaseDefaultMilliseconds,
     ).toBeLessThanOrEqual(processResourcePolicy.helperLeaseMaximumMilliseconds);
+  });
+});
+
+/** A `#define NAME 16U` or `#define NAME (256U * 1024U)` from the host's protocol header. */
+const hostDefinition = (name: string): number => {
+  const header = readFileSync(
+    new URL("../../../../../native/process-host/protocol.h", import.meta.url),
+    "utf8",
+  );
+  const value = new RegExp(`^#define ${name} (.+)$`, "mu").exec(header)?.[1];
+  if (value === undefined) throw new Error(`${name} is not defined`);
+  return value
+    .replaceAll(/[()]/gu, "")
+    .split("*")
+    .map((factor) => Number(/^\s*(\d+)U\s*$/u.exec(factor)?.[1]))
+    .reduce((product, factor) => product * factor, 1);
+};
+
+describe("stream limit policy", () => {
+  // The host refuses a launch above its own stream limits (P1-1), so the
+  // Node's policy holds the same values and refuses such a launch first.
+  it("holds the stream limits the process host enforces", () => {
+    expect({
+      dataChunk: processResourcePolicy.maximumDataChunkBytes,
+      interactiveDataChunk:
+        processResourcePolicy.maximumInteractiveDataChunkBytes,
+      pendingInput: processResourcePolicy.maximumPendingInputBytes,
+      pendingOutput: processResourcePolicy.maximumPendingOutputBytes,
+      pendingOutputChunks: processResourcePolicy.maximumPendingOutputChunks,
+    }).toEqual({
+      dataChunk: hostDefinition("MAIA_MAX_LEGACY_DATA_BYTES"),
+      interactiveDataChunk: hostDefinition("MAIA_MAX_DATA_BYTES"),
+      pendingInput: hostDefinition("MAIA_MAX_PENDING_INPUT_BYTES"),
+      pendingOutput: hostDefinition("MAIA_MAX_PENDING_OUTPUT_BYTES"),
+      pendingOutputChunks: hostDefinition("MAIA_MAX_PENDING_OUTPUT_CHUNKS"),
+    });
+  });
+
+  it("refuses pending output above the host's limit, naming the limit", () => {
+    expect(
+      validateProcessLaunch({
+        ...request(),
+        streamLimits: {
+          ...request().streamLimits,
+          maximumPendingOutputBytes: 1024 * 1024,
+        },
+      }),
+    ).toMatchObject({
+      code: "transport_failed",
+      message:
+        "The managed process pending output limit 1048576 exceeds the process host's 262144 bytes.",
+    });
   });
 });
 
@@ -730,6 +836,82 @@ describe("vendor sandbox mode", () => {
       request: { filesystem: "vendor-sandbox" },
       state: "valid",
     });
+  });
+
+  it("keeps the mode for a Project command that is bubblewrap at its one path, and for no other Project command", () => {
+    const sandboxed = {
+      ...request(),
+      arguments_: contained(),
+      executable: BUBBLEWRAP_PATH,
+      filesystem: "vendor-sandbox" as const,
+      owner: {
+        commandId: "command_setup",
+        kind: "execution-command" as const,
+        workspaceId: "workspace_01",
+      },
+      repositoryAuthority: {
+        gitCommonDevice: "1",
+        gitCommonDirectory: "/private/tmp/repository/.git",
+        gitCommonInode: "3",
+        rootDevice: "1",
+        rootInode: "2",
+        rootPath: "/private/tmp/repository",
+      },
+    };
+    expect(normalizeProcessLaunch(sandboxed)).toMatchObject({
+      request: { executable: BUBBLEWRAP_PATH, filesystem: "vendor-sandbox" },
+      state: "valid",
+    });
+    [
+      { ...sandboxed, executable: "/bin/sh" },
+      { ...sandboxed, executable: "/usr/local/bin/bwrap" },
+      { ...sandboxed, readDenials: ["/run/user/1000/maia"] },
+      {
+        ...request(),
+        executable: BUBBLEWRAP_PATH,
+        filesystem: "vendor-sandbox",
+      },
+    ].forEach((candidate) => {
+      expect(
+        normalizeProcessLaunch(candidate as ProcessResourceLaunchRequest),
+      ).toMatchObject({ state: "invalid" });
+    });
+  });
+
+  it("keeps the mode only for the argument vector a contained script runs under", () => {
+    [
+      contained(),
+      contained({ git: ["--tmpfs", GIT, "--remount-ro", GIT] }),
+      contained({ masks: [], worktree: "--ro-bind" }),
+    ].forEach((arguments_) => {
+      expect(normalizeProcessLaunch(sandboxed(arguments_)).state).toBe("valid");
+    });
+    [
+      // The whole file system writable: the escape the pinned flags rule out.
+      ["--bind", "/", "/", "sh", "-c", "touch /etc/escape"],
+      [...BUBBLEWRAP_SANDBOX_FLAGS, "--bind", "/", "/", "--", "/bin/sh"],
+      contained({ masks: ["--tmpfs", "/home/u", "--bind", "/", "/"] }),
+      contained({ masks: ["--tmpfs", "/"] }),
+      contained({ worktree: "--bind-try" }),
+      contained({ root: "/private/tmp/other" }),
+      contained({ git: ["--bind", GIT, GIT] }),
+      contained({ git: [] }),
+      contained({ command: [] }),
+      contained().filter((argument) => argument !== "--unshare-cgroup"),
+      contained().slice(1),
+    ].forEach((arguments_) => {
+      expect(
+        normalizeProcessLaunch(sandboxed(arguments_)),
+        arguments_.join(" "),
+      ).toMatchObject({ state: "invalid" });
+    });
+    // Without the mode the same vector is an ordinary Project command; the vouch policy decides.
+    expect(
+      normalizeProcessLaunch({
+        ...sandboxed(["--bind", "/", "/", "sh"]),
+        filesystem: undefined,
+      }).state,
+    ).toBe("valid");
   });
 
   it("refuses the mode for other owners, with read denials or by another name", () => {

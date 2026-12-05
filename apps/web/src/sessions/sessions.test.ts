@@ -1,7 +1,8 @@
+import { MAX_LIST_PAGES } from "@maiaos/sdk/browser/effect";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, makeConnection, MAX_LIST_PAGES } from "../connection";
+import { concerns, Connection, makeConnection } from "../connection";
 import {
   fakePage,
   listed,
@@ -10,7 +11,7 @@ import {
   succeeded,
 } from "../testing/fake-page";
 
-import { listProjectSessions, listSessions } from "./sessions";
+import { listProjectSessions, listSessions, TREE_INTEREST } from "./sessions";
 
 const run = <TValue, TFault>(
   page: ReturnType<typeof fakePage>,
@@ -127,5 +128,31 @@ describe("the Sessions of the Node", () => {
       listSessions("project_one").pipe(Effect.flip),
     );
     expect(fault).toBe("denied");
+  });
+});
+
+/**
+ * The batches the Node committed on a seeded Node (live-sync run, 3 Dec): a
+ * question raised in a running turn and its answer carry the request, the
+ * Inbox item and the Session's re-announced status, and no `session` record.
+ */
+const RAISED = ["inbox_item", "approval", "session-status"];
+const ANSWERED = ["inbox_item", "approval", "session-status"];
+
+describe("the Sessions tree's wake", () => {
+  it.each([
+    ["a question raised in a running turn", RAISED],
+    ["an answered question", ANSWERED],
+    ["a question kept as a record", ["interaction"]],
+  ])("reads again at %s", (_, aggregateTypes) => {
+    expect(concerns(TREE_INTEREST)({ aggregateTypes, kind: "records" })).toBe(
+      true,
+    );
+  });
+
+  it("does not read again at a change it shows nothing of", () => {
+    expect(
+      concerns(TREE_INTEREST)({ aggregateTypes: ["routine"], kind: "records" }),
+    ).toBe(false);
   });
 });

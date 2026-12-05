@@ -77,6 +77,8 @@ export type NodeHelpResult = {
 
 export type NodeVersionResult = {
   readonly command: "version";
+  /** The source commit a release build embeds; other builds have none. */
+  readonly commit?: string;
   readonly name: "maia-node";
   readonly version: string;
 };
@@ -101,6 +103,8 @@ export type NodeCliDependencies = {
 };
 
 export type RunNodeCliOptions = {
+  /** The source commit a release build embeds; other builds have none. */
+  readonly commit?: string;
   readonly dependencies?: NodeCliDependencies;
   readonly io: NodeCliIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
@@ -198,8 +202,12 @@ const createHelpResult = (version: string): NodeHelpResult => ({
   version,
 });
 
-const createVersionResult = (version: string): NodeVersionResult => ({
+const createVersionResult = (
+  version: string,
+  commit: string | undefined,
+): NodeVersionResult => ({
   command: "version",
+  ...(commit === undefined ? {} : { commit }),
   name: "maia-node",
   version,
 });
@@ -432,6 +440,7 @@ const desktopRuntimeOptions = (
   options: RunNodeCliOptions,
 ): RunDesktopNodeOptions => ({
   ...(parsed.bootstrapChannel === true ? { bootstrapChannel: true } : {}),
+  ...(options.commit === undefined ? {} : { commit: options.commit }),
   io: options.io,
   ...(options.nativeProcessHostIdentity === undefined
     ? {}
@@ -561,7 +570,7 @@ const runParsedCommand = (
     const result =
       parsed.command === "help"
         ? createHelpResult(options.version)
-        : createVersionResult(options.version);
+        : createVersionResult(options.version, options.commit);
     writeSuccess(result, parsed.json, options.io);
     return 0;
   });

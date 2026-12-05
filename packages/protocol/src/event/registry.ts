@@ -1,11 +1,16 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
+import { projectPageChangedSchema } from "../project-page/index.js";
 import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
 } from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
-import { secretRequestedSchema, secretSetSchema } from "../secret/index.js";
+import {
+  secretRequestedSchema,
+  secretSetSchema,
+  secretUsedSchema,
+} from "../secret/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
@@ -76,6 +81,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["approval", ["requested", "resolved"]],
+  ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
   [
     "connection",
     [
@@ -137,6 +143,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   ["drift", ["raised", "settled"]],
   ["goal", ["changed"]],
+  ["harness", ["installed", "updated"]],
   ["hold", ["placed", "released"]],
   ["inbox", ["posted", "settled", "snoozed"]],
   [
@@ -168,9 +175,10 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "context.recorded",
       "instructions.changed",
       "knowledge.changed",
+      "page.changed",
     ],
   ],
-  ["pr", ["linked", "status.changed", "watch.changed"]],
+  ["pr", ["linked", "status.changed", "unlinked", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
   [
     "remote_node",
@@ -207,15 +215,18 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "ledger.task.settled",
     ],
   ],
-  ["secret", ["requested", "set"]],
+  ["secret", ["requested", "set", "used"]],
   [
     "session",
     [
       "created",
       "spawned",
       "renamed",
+      "pinned",
+      "settings.changed",
       "stopped",
       "archived",
+      "unarchived",
       "start.requested",
       "resume.requested",
       "runtime.started",
@@ -274,6 +285,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.outcome-unknown",
       "interrupt.settled",
       "steered",
+      "promoted",
+      "promote.lost",
+      "edited",
     ],
   ],
   [
@@ -316,6 +330,8 @@ const LIFECYCLE_PAYLOAD_BYTES = 256;
 const SECRET_PAYLOAD_BYTES = 512;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
+/** Ids and a revision: a Page, its Project and up to 32 block ids. */
+const PAGE_PAYLOAD_BYTES = 3072;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
@@ -418,6 +434,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "project.page.changed",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageChangedSchema,
+    },
+  ],
+  [
     "secret.requested",
     {
       maxPayloadBytes: SECRET_PAYLOAD_BYTES,
@@ -427,6 +450,10 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "secret.set",
     { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretSetSchema },
+  ],
+  [
+    "secret.used",
+    { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretUsedSchema },
   ],
   [
     "session.activity.changed",

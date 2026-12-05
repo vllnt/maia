@@ -40,33 +40,62 @@ export type SetupFile = typeof setupFileSchema.Type;
 const stepSchema = Schema.Struct({
   /** The command a person runs for a step the run cannot do, where one exists. */
   command: Schema.optional(Schema.String),
-  executor,
+  /** The CLI of the step; a `project` step has none. */
+  executor: Schema.optional(executor),
   /**
    * `change`: the run does it; `done`: already so; `needs-person`: a CLI the
    * file lists that setup must leave alone; `skipped`: one it does not list.
    */
   state: Schema.Literals(["change", "done", "needs-person", "skipped"]),
-  step: Schema.Literals(["account", "executable", "use"]),
+  step: Schema.Literals(["account", "executable", "grant", "project", "use"]),
   text: Schema.String,
 });
 
+/** The Git repository root setup registers as a Project, or the Project it already is. */
+const projectSchema = Schema.Struct({
+  name: Schema.String,
+  /** A path on the Node's own machine, the one setup runs on. */
+  path: Schema.String,
+  pathScope: Schema.Literal("node-local"),
+  projectId: Schema.optional(Schema.String),
+});
+
 const planSchema = Schema.Struct({
-  /** One digest over the file's choices, the steps and the Node's input digest. */
+  /** One digest over the file's choices, the steps, the Project and the Node's input digest. */
   digest: Schema.String,
-  file: setupFileSchema,
+  file: Schema.optional(setupFileSchema),
+  /** Why the plan has no Project step, when it has none. */
+  noProject: Schema.optional(Schema.String),
+  project: Schema.optional(projectSchema),
   /** The command that runs the remaining steps, after a failure or a person's step. */
   resume: Schema.String,
   steps: Schema.Array(stepSchema),
 });
 
 type SetupStep = typeof stepSchema.Type;
-/** The plan of a setup from a file: its steps and their digest. */
+/** The plan of a setup: its steps and their digest. */
 export type SetupPlan = typeof planSchema.Type;
+
+/**
+ * What setup found of the working directory: the repository root it
+ * registers, with the Project and the accounts that Project grants once the
+ * Node knows it, or why it registers none.
+ */
+export type SetupProject =
+  | {
+      /** The accounts the Project already grants. */
+      readonly granted: readonly string[];
+      readonly name: string;
+      readonly path: string;
+      readonly projectId?: string;
+    }
+  | { readonly skipped: string };
 
 type SetupItem = ConnectionSystemPreviewResult["items"][number];
 
 /** The resume command names no path: the caller knows its own file. */
-const RESUME = "maia setup --non-interactive --config <path> --yes";
+const resumeOf = (file: SetupFile | undefined): string =>
+  `maia setup --non-interactive${file === undefined ? "" : " --config <path>"} --yes`;
 
 const invalidFile = (problem: string) =>
   new CliArgumentError(`Option '--config' ${problem}.`);
@@ -136,22 +165,29 @@ const normalized = (file: SetupFile): readonly unknown[] => [
 ];
 
 const digestOf = (
-  file: SetupFile,
-  steps: readonly SetupStep[],
+  plan: Omit<SetupPlan, "digest" | "resume">,
   inputDigest: unknown,
 ): string =>
   `sha256:${createHash("sha256")
     .update(
       JSON.stringify([
-        "maia.setup.plan/v1",
-        normalized(file),
-        steps.map((step) => [
-          step.executor,
+        "maia.setup.plan/v2",
+        plan.file === undefined ? "" : normalized(plan.file),
+        plan.steps.map((step) => [
+          step.executor ?? "",
           step.step,
           step.state,
           step.text,
           step.command ?? "",
         ]),
+        plan.project === undefined
+          ? ""
+          : [
+              plan.project.name,
+              plan.project.path,
+              plan.project.projectId ?? "",
+            ],
+        plan.noProject ?? "",
         inputDigest,
       ]),
     )
@@ -175,7 +211,7 @@ const personCommand = (item: SetupItem): string | undefined => {
 };
 
 const leftAlone = (
-  file: SetupFile,
+  file: SetupFile | undefined,
   item: SetupItem,
   describe: (item: SetupItem) => string,
 ): SetupStep => {
@@ -183,7 +219,10 @@ const leftAlone = (
   return {
     ...(command === undefined ? {} : { command }),
     executor: item.executor,
-    state: file.executors.includes(item.executor) ? "needs-person" : "skipped",
+    state:
+      file?.executors.includes(item.executor) === true
+        ? "needs-person"
+        : "skipped",
     step: "use",
     text: describe(item),
   };
@@ -191,7 +230,7 @@ const leftAlone = (
 
 /** The steps of one CLI: why setup leaves it alone, or its executable and account. */
 const stepsOf = (
-  file: SetupFile,
+  file: SetupFile | undefined,
   item: SetupItem,
   describe: (item: SetupItem) => string,
 ): readonly SetupStep[] => {
@@ -215,51 +254,129 @@ const stepsOf = (
   ];
 };
 
+type FoundProject = Extract<SetupProject, { readonly path: string }>;
+
+/** One grant per account setup uses, to this Project alone; done when the Project grants it already. */
+const grantSteps = (
+  project: FoundProject,
+  preview: ConnectionSystemPreviewResult,
+): readonly SetupStep[] =>
+  preview.items.flatMap(({ connection, executor: name }): SetupStep[] =>
+    connection === undefined
+      ? []
+      : [
+          {
+            executor: name,
+            state:
+              connection.action === "existing" &&
+              project.projectId !== undefined &&
+              project.granted.includes(connection.connectionId)
+                ? "done"
+                : "change",
+            step: "grant",
+            text: `grant account ${connection.name} to Project ${project.name}`,
+          },
+        ],
+  );
+
+/** Register the repository root unless the Node knows its Project, then grant that Project each account. */
+const projectSteps = (
+  project: FoundProject,
+  preview: ConnectionSystemPreviewResult,
+): readonly SetupStep[] => [
+  project.projectId === undefined
+    ? {
+        state: "change",
+        step: "project",
+        text: `register ${project.path} as Project ${project.name}`,
+      }
+    : {
+        state: "done",
+        step: "project",
+        text: `use Project ${project.name} (${project.projectId})`,
+      },
+  ...grantSteps(project, preview),
+];
+
+/** The plan's Project, or why it has none. */
+const projectOf = (project: SetupProject) =>
+  "skipped" in project
+    ? { noProject: project.skipped }
+    : {
+        project: {
+          name: project.name,
+          path: project.path,
+          pathScope: "node-local" as const,
+          ...(project.projectId === undefined
+            ? {}
+            : { projectId: project.projectId }),
+        },
+      };
+
 /**
- * The plan of a setup from a file: the Node's preview as steps, and one
- * digest over them. `describe` says why setup leaves a CLI alone.
+ * The plan of a setup: the Node's preview as steps, then the Project's, and
+ * one digest over them. `describe` says why setup leaves a CLI alone.
  */
 export const planSetup = (
-  file: SetupFile,
+  {
+    file,
+    project,
+  }: { readonly file?: SetupFile; readonly project: SetupProject },
   preview: ConnectionSystemPreviewResult,
   describe: (item: SetupItem) => string,
 ): SetupPlan => {
-  const steps = preview.items.flatMap((item) => stepsOf(file, item, describe));
+  const plan = {
+    ...(file === undefined ? {} : { file }),
+    ...projectOf(project),
+    steps: [
+      ...preview.items.flatMap((item) => stepsOf(file, item, describe)),
+      ...("skipped" in project ? [] : projectSteps(project, preview)),
+    ],
+  };
   return {
-    digest: digestOf(file, steps, preview.inputDigest),
-    file,
-    resume: RESUME,
-    steps,
+    ...plan,
+    digest: digestOf(plan, preview.inputDigest),
+    resume: resumeOf(file),
   };
 };
 
 const stalePlan = () =>
   new CliArgumentError(
-    "The piped plan does not match its digest or the file; preview again with '--config <path> --dry-run'.",
+    "The piped plan does not match its digest or the file; preview again with '--dry-run'.",
   );
+
+/** What a piped plan must keep: its digest, the preview's cap, the file's choices and `--no-project`. */
+type PipedChoices = { readonly file?: SetupFile; readonly noProject: boolean };
+
+const matches = (
+  plan: SetupPlan,
+  preview: object,
+  { file, noProject }: PipedChoices,
+): boolean =>
+  plan.digest === digestOf(plan, Reflect.get(preview, "inputDigest")) &&
+  (plan.file === undefined ||
+    plan.file.maxSessions === Reflect.get(preview, "maxConcurrentSessions")) &&
+  !(noProject && plan.project !== undefined) &&
+  (file === undefined ||
+    (plan.file !== undefined &&
+      JSON.stringify(normalized(file)) ===
+        JSON.stringify(normalized(plan.file))));
 
 /**
  * The plan a piped preview carries, checked before any confirmation: its
- * digest covers its own content, and its choices are those of the preview and
- * of the file, when `--config` names one. A preview without a plan confirms as
- * before, unless a file asks for one.
+ * digest covers its own content, and its choices match those of the preview,
+ * of the file when `--config` names one, and of `--no-project`. A preview
+ * without a plan confirms its accounts as before, unless a file asks for one.
  */
 export const pipedPlan = (
   preview: object,
-  file: SetupFile | undefined,
+  choices: PipedChoices,
 ): Effect.Effect<SetupPlan | undefined, CliArgumentError> =>
   Effect.gen(function* () {
     const carried: unknown = Reflect.get(preview, "plan");
-    if (carried === undefined && file === undefined) return;
+    if (carried === undefined && choices.file === undefined) return;
     const plan = yield* Effect.mapError(decodePlan(carried), stalePlan);
-    const matches =
-      plan.digest ===
-        digestOf(plan.file, plan.steps, Reflect.get(preview, "inputDigest")) &&
-      plan.file.maxSessions === Reflect.get(preview, "maxConcurrentSessions") &&
-      (file === undefined ||
-        JSON.stringify(normalized(file)) ===
-          JSON.stringify(normalized(plan.file)));
-    return matches ? plan : yield* stalePlan();
+    return matches(plan, preview, choices) ? plan : yield* stalePlan();
   });
 
 const STATES = {
@@ -270,11 +387,11 @@ const STATES = {
 } as const;
 
 const stepText = ({ command, executor: name, state, text }: SetupStep) =>
-  `  ${name}: ${STATES[state]}, ${text}${command === undefined ? "" : `; run '${command}'`}\n`;
+  `  ${name ?? "project"}: ${STATES[state]}, ${text}${command === undefined ? "" : `; run '${command}'`}\n`;
 
-/** The plan as a person reads it: one line per step, then its digest. */
+/** The plan as a person reads it: its digest, one line per step, then why it has no Project step. */
 export const planText = (plan: SetupPlan): string =>
-  `Plan ${plan.digest}:\n${plan.steps.map(stepText).join("")}`;
+  `Plan ${plan.digest}:\n${plan.steps.map(stepText).join("")}${plan.noProject === undefined ? "" : `  project: none, ${plan.noProject}\n`}`;
 
 type PersonError = {
   readonly code: "resource_not_found";
@@ -292,7 +409,7 @@ export const personError = (plan: SetupPlan): PersonError | undefined => {
         message: `Setup needs a person for ${waiting
           .map(
             ({ command, executor: name, text }) =>
-              `${name} (${text}${command === undefined ? "" : `; run '${command}'`})`,
+              `${name ?? "project"} (${text}${command === undefined ? "" : `; run '${command}'`})`,
           )
           .join(" and ")}; then run '${plan.resume}'.`,
         retryable: false,

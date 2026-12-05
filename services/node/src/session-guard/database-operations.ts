@@ -14,8 +14,10 @@ import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import {
   readSessionLineage,
+  readSessionSubtree,
   requireChildAdmission,
   type SessionLineage,
+  type SessionSubtree,
 } from "./admission.js";
 import { readProjectGuard } from "./limits.js";
 import { checkManagerAdmission } from "./manager.js";
@@ -85,6 +87,10 @@ export type ProjectGuardDatabaseOperations = {
   readonly readSessionLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  /** A Session's children and whether the depth guard admits another: the Node shows tools by them. */
+  readonly readSessionSubtree: (
+    sessionId: string,
+  ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
   /**
    * Runs `effect`, the work a child needs before its row exists (its
    * worktree), as the one such creation in flight for its parent. Depth and
@@ -113,6 +119,8 @@ const makeGuardReads = (database: DatabaseSync) => ({
     }),
   readSessionLineage: (sessionId: string) =>
     wrapStoreRead(() => readSessionLineage(database, sessionId)),
+  readSessionSubtree: (sessionId: string) =>
+    wrapStoreRead(() => readSessionSubtree(database, sessionId)),
   showProjectGuard: (projectId: string) =>
     wrapStoreRead(() => ({
       guard: readProjectGuard(database, projectId),

@@ -41,6 +41,7 @@ export const GITHUB_OPTIONS = {
   revoke: { ...NONE, allowed: new Set(CHANGE_OPTIONS) },
   show: NONE,
   status: NONE,
+  unlink: { ...NONE, allowed: new Set(CHANGE_OPTIONS) },
   watch: {
     allowed: new Set([...CHANGE_OPTIONS, "--author"]),
     allowedFlags: new Set(["--off"]),
@@ -111,22 +112,59 @@ export const readGithubConnectionRevoke = (tokens: readonly string[]) => {
   );
 };
 
+/** The pull request a link names: its address on github.com, or `--repository` and `--number`. */
+const linkTarget = (
+  options: ReadonlyMap<string, string>,
+  url: string | undefined,
+) => {
+  if (url === undefined)
+    return {
+      number: readPositiveInteger(options, "--number"),
+      repository: required(options, "--repository"),
+    };
+  if (options.has("--number") || options.has("--repository"))
+    throw new CliArgumentError(
+      "Name the pull request by its address or by '--repository' and '--number', not both.",
+    );
+  return { url };
+};
+
+/** `pr link <session-id> [<url>]`: the Node checks the address's grammar. */
 export const readPrLink = (tokens: readonly string[]) => {
   const { options, positionals } = parseOptionsWith(
     tokens,
     GITHUB_OPTIONS.link,
   );
-  requirePositionals(positionals, 1);
+  requirePositionals(positionals, positionals.length === 2 ? 2 : 1);
+  const [sessionId = "", url] = positionals;
   const connectionId = options.get("--connection");
   const input = {
     ...(connectionId === undefined ? {} : { connectionId }),
-    number: readPositiveInteger(options, "--number"),
-    repository: required(options, "--repository"),
-    sessionId: positionals[0] ?? "",
+    ...linkTarget(options, url),
+    sessionId,
   };
   return Effect.map(
     commandIdentifier(options.get("--command-id")),
     (commandId) => ({ ...input, commandId }),
+  );
+};
+
+export const readPrUnlink = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(
+    tokens,
+    GITHUB_OPTIONS.unlink,
+  );
+  requirePositionals(positionals, 1);
+  const expectedRevision = readExpectedRevision(
+    options.get("--expected-revision"),
+  );
+  return Effect.map(
+    commandIdentifier(options.get("--command-id")),
+    (commandId) => ({
+      commandId,
+      expectedRevision,
+      linkId: positionals[0] ?? "",
+    }),
   );
 };
 

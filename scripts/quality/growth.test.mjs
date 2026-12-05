@@ -262,3 +262,28 @@ void test("reads from the merge base, and says so, when the base is not an ances
     text,
   );
 });
+
+void test("accepts growth with a Growth-Accepted line in the last paragraph of the pull request description", (context) => {
+  const { root } = landedRepository(context, [
+    ["src/new.ts", failLines + 1, "feat: grow"],
+  ]);
+  assert.equal(growthVerdict(changeGrowth(root, "base")), "fail");
+  const accepted = (/** @type {string} */ description) =>
+    changeGrowth(root, "base", description).accepted;
+  assert.deepEqual(
+    accepted("Grows on purpose.\n\nGrowth-Accepted: the owner asked for it"),
+    ["the owner asked for it"],
+  );
+  // The merge queue keeps trailers in the last paragraph alone.
+  assert.deepEqual(accepted("Growth-Accepted: too early\n\nThe end."), []);
+});
+
+void test("names a reason once when a commit and the description both give it", (context) => {
+  const { root } = landedRepository(context, [
+    ["src/new.ts", failLines + 1, "feat: grow\n\nGrowth-Accepted: on purpose"],
+  ]);
+  assert.deepEqual(
+    changeGrowth(root, "base", "Text.\n\nGrowth-Accepted: on purpose").accepted,
+    ["on purpose"],
+  );
+});

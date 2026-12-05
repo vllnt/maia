@@ -185,6 +185,61 @@ describe("connection.detect", () => {
     ).toThrow();
   });
 
+  it("lets a client ask for the maia a Session runs, and carries its state", () => {
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.detect",
+        parameters: { sessionCli: true },
+      }),
+    ).toEqual({
+      method: "connection.detect",
+      parameters: { sessionCli: true },
+    });
+    const executors = [
+      {
+        auth: "unknown",
+        binary: { found: false },
+        executableApproved: false,
+        executor: "claude-code",
+      },
+      {
+        auth: "unknown",
+        binary: { found: false },
+        executableApproved: false,
+        executor: "codex-cli",
+      },
+    ];
+    const parse = (sessionCli: unknown) =>
+      detectResult.parse({
+        executors,
+        method: "connection.detect",
+        sessionCli,
+      });
+    expect(
+      parse({ path: "/usr/local/bin/maia", state: "broken" }).sessionCli,
+    ).toEqual({
+      path: "/usr/local/bin/maia",
+      state: "broken",
+    });
+    expect(parse({ state: "missing" }).sessionCli).toEqual({
+      state: "missing",
+    });
+    const mismatched = {
+      nodeVersion: "0.1.0",
+      path: "/usr/local/bin/maia",
+      state: "mismatched",
+      version: "0.0.9",
+    };
+    expect(parse(mismatched).sessionCli).toEqual(mismatched);
+    const { version: _version, ...unnamed } = mismatched;
+    expect(parse(unnamed).sessionCli).toEqual(unnamed);
+    expect(() => parse({ ...mismatched, version: "hello world" })).toThrow();
+    expect(() => parse({ ...mismatched, nodeVersion: undefined })).toThrow();
+    expect(() => parse({ state: "fine" })).toThrow();
+    expect(() => parse({ path: "/x/maia", state: "missing" })).toThrow();
+    expect(() => parse({ state: "ok" })).toThrow();
+  });
+
   it("is a read the coordinator may call; setup is for a person", () => {
     expect(
       localNodeRequestPayloadSchema.parse({
@@ -452,8 +507,11 @@ describe("connection.detect upkeep facts", () => {
     expect(() =>
       parseUpkeep({ ...upkeepClaude.upkeep, policy: "off" }),
     ).toThrow();
-    expect(() =>
+    expect(
       parseUpkeep({ ...upkeepClaude.upkeep, policy: "auto" }),
+    ).toBeDefined();
+    expect(() =>
+      parseUpkeep({ ...upkeepClaude.upkeep, policy: "always" }),
     ).toThrow();
   });
 });
@@ -527,13 +585,16 @@ describe("connection.upkeep preview and confirm", () => {
     proof,
   } as const;
 
-  it("sets only notify or off, for the two executors", () => {
+  it("sets only auto, notify or off, for the two executors", () => {
     expect(upkeepPreviewParameters.parse(input)).toEqual(input);
+    expect(
+      upkeepPreviewParameters.parse({ ...input, policy: "auto" }),
+    ).toBeDefined();
     expect(
       upkeepConfirmParameters.parse({ ...input, inputDigest, proof }),
     ).toBeDefined();
     expect(() =>
-      upkeepPreviewParameters.parse({ ...input, policy: "auto" }),
+      upkeepPreviewParameters.parse({ ...input, policy: "always" }),
     ).toThrow();
     expect(() =>
       upkeepPreviewParameters.parse({ ...input, executor: "pi" }),

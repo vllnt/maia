@@ -1,4 +1,5 @@
 import {
+  BROWSER_AGGREGATE_TYPE,
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
@@ -12,7 +13,7 @@ import {
   type LocalNodeEffectRequester,
   verifiedMutation,
 } from "../request/effect.js";
-import { MaiaClientError } from "../request/index.js";
+import { invalidRequestError, MaiaClientError } from "../request/index.js";
 
 import {
   LOCAL_NODE_CALL_ENTRIES,
@@ -42,10 +43,31 @@ const namedTargetId = (type: string, parameters: unknown): unknown => {
 };
 
 /**
- * A command's receipt echoes the command ID sent and targets the resource the
- * request named (`sessionId` for a `session` target) or the one target of a
- * Node-wide stream or the child a record names, or, when it belongs to another operation, the resource the
- * result carries. A result whose schema lets it carry no receipt is a preview,
+ * The resource a receipt has to target: the one the request named
+ * (`sessionId` for a `session` target), the one target of a Node-wide stream,
+ * the child a record names, or, when it belongs to another operation, the
+ * resource the result carries. A `browser` receipt targets the Session the
+ * request named, or the one the Node answered for when a Session's own
+ * credential named none.
+ */
+const expectedTargetId = (input: {
+  readonly method: string;
+  readonly parameters: unknown;
+  readonly receipt: unknown;
+  readonly result: unknown;
+  readonly type: string;
+}): unknown => {
+  const { method, parameters, receipt, result, type } = input;
+  if (type === BROWSER_AGGREGATE_TYPE)
+    return field(parameters, "sessionId") ?? field(result, "sessionId");
+  return field(receipt, "method") === method
+    ? (field(parameters, `${type}Id`) ?? namedTargetId(type, parameters))
+    : field(field(result, type), "id");
+};
+
+/**
+ * A command's receipt echoes the command ID sent and targets the expected
+ * resource. A result whose schema lets it carry no receipt is a preview,
  * which echoes the command ID instead. Otherwise it fails closed.
  */
 const receiptMatches = (
@@ -60,10 +82,13 @@ const receiptMatches = (
   const target = field(receipt, "target");
   const type = field(target, "type");
   if (typeof type !== "string") return false;
-  const expected =
-    field(receipt, "method") === method
-      ? (field(parameters, `${type}Id`) ?? namedTargetId(type, parameters))
-      : field(field(result, type), "id");
+  const expected = expectedTargetId({
+    method,
+    parameters,
+    receipt,
+    result,
+    type,
+  });
   return (
     field(receipt, "commandId") === commandId &&
     typeof expected === "string" &&
@@ -95,11 +120,7 @@ const parseCallResult = <TMethod extends LocalNodeCallMethod>(
 };
 
 const invalidCall = (method: string, cause?: unknown) =>
-  new MaiaClientError(
-    "invalid_request",
-    `The Maia request for ${method} failed runtime validation.`,
-    { cause },
-  );
+  invalidRequestError(`The Maia request for ${method}`, cause);
 
 /**
  * The typed call over a requester: the protocol validates the request and

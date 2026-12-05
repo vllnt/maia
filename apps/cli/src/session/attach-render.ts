@@ -54,10 +54,17 @@ const header = (item: SessionItem): string => {
     case "error":
       return "error: ";
     case "file_change":
+    case "html":
     case "usage":
       return "";
   }
 };
+
+/** The terminal names a page and never prints it: markup is not terminal text. */
+const htmlLine = (item: Extract<SessionItem, { kind: "html" }>): string =>
+  item.file === undefined
+    ? "html page\n"
+    : `html ${cell(item.file.path)} (${String(item.file.byteLength)} bytes)\n`;
 
 const footer = (record: CompletedRecord): string => {
   const { item } = record;
@@ -66,6 +73,7 @@ const footer = (record: CompletedRecord): string => {
     return `[exit ${String(item.exitCode)}]\n${status}`;
   if (item.kind === "file_change")
     return `${item.changes.map((change) => `${change.change} ${cell(change.path)}\n`).join("")}${status}`;
+  if (item.kind === "html") return `${htmlLine(item)}${status}`;
   if (item.kind === "usage")
     return `tokens: ${String(item.inputTokens)} in (${String(item.cachedInputTokens)} cached), ${String(item.outputTokens)} out${item.modelCallCount === undefined ? "" : `, ${String(item.modelCallCount)} model call${item.modelCallCount === 1 ? "" : "s"}`}\n`;
   return status;

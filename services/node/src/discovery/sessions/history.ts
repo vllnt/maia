@@ -1,11 +1,17 @@
 import {
+  MAX_HISTORY_MESSAGE_IMAGES,
   MAX_HISTORY_TEXT_CHARACTERS,
+  MAX_TURN_ATTACHMENTS,
   type SessionHistoryMessage,
 } from "@maiaos/protocol";
 
+import { attachmentTextReference } from "../../attachment-text/index.js";
+import { parseHandoff } from "../../session/handoff/index.js";
+
 /**
  * Maps native transcript entries to the history the caller sees: user and
- * assistant text, and each tool call as its name with a short argument.
+ * assistant text, each tool call as its name with a short argument, and
+ * where the executor compacted the conversation.
  * This module keeps nothing: no storage, no logs, no telemetry.
  */
 const TOOL_SUMMARY_CHARACTERS = 200;
@@ -34,6 +40,13 @@ const finish = (
   if (entry === undefined) return undefined;
   const truncated = entry.text.length > MAX_HISTORY_TEXT_CHARACTERS;
   return {
+    ...(entry.files === undefined ? {} : { files: entry.files }),
+    ...(entry.handoffFrom === undefined
+      ? {}
+      : { handoffFrom: entry.handoffFrom }),
+    ...(entry.images === undefined || entry.images === 0
+      ? {}
+      : { images: Math.min(entry.images, MAX_HISTORY_MESSAGE_IMAGES) }),
     index,
     role: entry.role,
     text: truncated
@@ -100,31 +113,158 @@ const claudeAssistant = (blocks: readonly unknown[]): Entry | undefined => {
   };
 };
 
+/** The tags of Claude Code's record of a command the person ran, such as `/compact`. */
+const COMMAND_TAG =
+  /<(command-name|command-message|command-args)>([\s\S]*?)<\/\1>/gu;
+
+/** Claude Code's record of what such a command printed. */
+const COMMAND_OUTPUT =
+  /^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/u;
+
+/** A record tag inside a tag's value: the text is not one plain record. */
+const NESTED_TAG = /<\/?(command-|local-command-)/u;
+
+/**
+ * The command line a Claude Code command record stands for, such as
+ * `/compact keep the test plan`; none for text that holds anything besides
+ * the record's tags, one tag twice, or a tag inside another.
+ */
+const commandLine = (text: string): string | undefined => {
+  if (text.replaceAll(COMMAND_TAG, "").trim() !== "") return undefined;
+  const found = Array.from(
+    text.matchAll(COMMAND_TAG),
+    ([, tag = "", value = ""]) => [tag, value.trim()] as const,
+  );
+  const tags = new Map(found);
+  if (
+    tags.size !== found.length ||
+    found.some(([, value]) => NESTED_TAG.test(value))
+  )
+    return undefined;
+  const name = tags.get("command-name");
+  if (name === undefined || name === "") return undefined;
+  const line = name.startsWith("/") ? name : `/${name}`;
+  const instructions = tags.get("command-args") ?? "";
+  return instructions === "" ? line : `${line} ${instructions}`;
+};
+
+/**
+ * What a command printed, as the output of a `command` tool: never as the
+ * agent's words, since a person's message can hold the same tags.
+ */
+const commandOutput = (printed: string): Entry | undefined => {
+  const output = printed.trim();
+  return output === ""
+    ? undefined
+    : { role: "tool", text: output, toolName: "command" };
+};
+
+/**
+ * A Claude user entry: the person's text, a command they ran as its
+ * command line, or what the command printed.
+ */
+const claudeUser = (
+  blocks: readonly unknown[],
+  handoffFrom?: string,
+): Entry | undefined => {
+  const printed = COMMAND_OUTPUT.exec(blockText(blocks))?.[2];
+  return printed === undefined || NESTED_TAG.test(printed)
+    ? userEntry(blocks, (text) => commandLine(text) ?? text, handoffFrom)
+    : commandOutput(printed);
+};
+
 /**
  * One Claude Agent SDK `SessionMessage`: user text, assistant text, or the
- * tool calls an assistant turn made. Tool results and system entries stay out.
+ * tool calls an assistant turn made. A compaction's summary marks the
+ * compaction, and a command the person ran shows as its command line and
+ * what it printed. Tool results and system entries stay out. `handoffFrom`
+ * names the source of the handoff the entry may carry, from the Node's record.
  */
 export const claudeHistoryMessage = (
   index: number,
-  entry: { readonly message: unknown; readonly type: string },
+  entry: {
+    /** Set on the summary Claude Code writes when it compacts; the SDK's type leaves it out. */
+    readonly isCompactSummary?: unknown;
+    readonly message: unknown;
+    readonly type: string;
+  },
+  handoffFrom?: string,
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(entry.message)) return undefined;
   const blocks = claudeBlocks(entry.message.content);
+  if (entry.isCompactSummary === true)
+    return finish(index, { role: "compaction", text: blockText(blocks) });
   if (entry.type === "user")
-    return finish(index, textEntry("user", blockText(blocks)));
+    return finish(index, claudeUser(blocks, handoffFrom));
   return entry.type === "assistant"
     ? finish(index, claudeAssistant(blocks))
     : undefined;
 };
 
-const userText = (content: unknown): string =>
-  Array.isArray(content)
-    ? content
-        .filter((part) => stringField(part, "type") === "text")
-        .map((part) => stringField(part, "text") ?? "")
-        .join("\n")
-        .trim()
-    : "";
+/** The image parts of a message: Claude's `image` blocks, Codex's `image` and `localImage` inputs. */
+const IMAGE_PARTS: ReadonlySet<string> = new Set(["image", "localImage"]);
+
+const imagesOf = (parts: unknown): number =>
+  Array.isArray(parts)
+    ? parts.filter((part) => IMAGE_PARTS.has(stringField(part, "type") ?? ""))
+        .length
+    : 0;
+
+/**
+ * A message's text without the context handoff it carried, and the source
+ * Session of that handoff: the source's turns stay in that Session's own
+ * history, so a fork or switch shows its first message once, not the turns
+ * before it. Turn-context blocks that led the handoff stay. A message
+ * carries one when the Node marked it (`handoffFrom`, its record's source).
+ */
+const withoutHandoff = (text: string, handoffFrom: string | undefined) => {
+  const handoff =
+    handoffFrom === undefined ? undefined : parseHandoff(text, handoffFrom);
+  if (handoff === undefined) return { text };
+  return {
+    handoffFrom,
+    text: [handoff.before, handoff.message]
+      .filter((part) => part !== "")
+      .join("\n\n"),
+  };
+};
+
+/**
+ * A person's message: its text, as `line` reads it, the pages and drawings
+ * it carried as attachments, each by the header Maia sent it under, and the
+ * count of images. An attachment's text stays out of the message's own text,
+ * and a context handoff's turns out of it too.
+ */
+const userEntry = (
+  parts: unknown,
+  line: (text: string) => string = (text) => text,
+  handoffFrom?: string,
+): Entry | undefined => {
+  const all = Array.isArray(parts) ? parts : [];
+  const texts = all
+    .filter((part) => stringField(part, "type") === "text")
+    .map((part) => stringField(part, "text") ?? "");
+  const files = texts
+    .map(attachmentTextReference)
+    .filter((file) => file !== undefined)
+    .slice(0, MAX_TURN_ATTACHMENTS);
+  const text = texts
+    .filter((part) => attachmentTextReference(part) === undefined)
+    .join("\n")
+    .trim();
+  const images = imagesOf(all);
+  const carried = withoutHandoff(line(text), handoffFrom);
+  const entry = textEntry("user", carried.text);
+  if (entry === undefined) return undefined;
+  return {
+    ...entry,
+    ...(carried.handoffFrom === undefined
+      ? {}
+      : { handoffFrom: carried.handoffFrom }),
+    ...(files.length === 0 ? {} : { files }),
+    ...(images === 0 ? {} : { images }),
+  };
+};
 
 const toolCall = (item: Readonly<Record<string, unknown>>): Entry => {
   const server = stringField(item, "server") ?? stringField(item, "namespace");
@@ -137,7 +277,13 @@ const toolCall = (item: Readonly<Record<string, unknown>>): Entry => {
 };
 
 const CODEX_ITEMS: Readonly<
-  Record<string, (item: Readonly<Record<string, unknown>>) => Entry | undefined>
+  Record<
+    string,
+    (
+      item: Readonly<Record<string, unknown>>,
+      handoffFrom?: string,
+    ) => Entry | undefined
+  >
 > = {
   agentMessage: (item) =>
     textEntry("assistant", stringField(item, "text") ?? ""),
@@ -146,6 +292,8 @@ const CODEX_ITEMS: Readonly<
     text: summary(stringField(item, "command")),
     toolName: "command",
   }),
+  /** Codex's thread read keeps the compaction's place, not its summary. */
+  contextCompaction: () => ({ role: "compaction", text: "" }),
   dynamicToolCall: toolCall,
   fileChange: (item) => ({
     role: "tool",
@@ -155,7 +303,8 @@ const CODEX_ITEMS: Readonly<
     toolName: "file_change",
   }),
   mcpToolCall: toolCall,
-  userMessage: (item) => textEntry("user", userText(item.content)),
+  userMessage: (item, handoffFrom) =>
+    userEntry(item.content, undefined, handoffFrom),
   webSearch: (item) => ({
     role: "tool",
     text: summary(stringField(item, "query")),
@@ -164,15 +313,17 @@ const CODEX_ITEMS: Readonly<
 };
 
 /**
- * One Codex thread item: user and agent messages, and commands, file
- * changes, MCP and web tools as summaries. Reasoning and bookkeeping items
- * keep their index and show nothing.
+ * One Codex thread item: user and agent messages, compactions, and
+ * commands, file changes, MCP and web tools as summaries. Reasoning and
+ * bookkeeping items keep their index and show nothing. `handoffFrom` names
+ * the source of the handoff the item may carry, from the Node's record.
  */
 export const codexHistoryMessage = (
   index: number,
   item: unknown,
+  handoffFrom?: string,
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(item)) return undefined;
   const map = CODEX_ITEMS[stringField(item, "type") ?? ""];
-  return map === undefined ? undefined : finish(index, map(item));
+  return map === undefined ? undefined : finish(index, map(item, handoffFrom));
 };

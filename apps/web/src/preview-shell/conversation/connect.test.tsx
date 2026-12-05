@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type ChatTools, ChatToolsProvider } from "../chat-tools";
 import { PREVIEW_DATA } from "../testing/workspace";
 
-import { answerOut, Conversation, sendOut } from "./connect";
+import { answerOut, chooseOf, Conversation, sendOut } from "./connect";
 import { type ConversationRef, subjectOf } from "./lookup";
 import type { SendOptions, SendOutcome } from "./outbox";
 import {
@@ -163,6 +163,17 @@ describe("a new chat on a Node with no room", () => {
     askAgain: IGNORE,
     cancelFork: IGNORE,
     checkPlacementAgain: IGNORE,
+    commands: {
+      askAgain: IGNORE,
+      cancel: IGNORE,
+      confirm: IGNORE,
+      lists: new Map(),
+      listsFailed: false,
+      retry: IGNORE,
+      run: { status: "idle" },
+      start: IGNORE,
+      watch: () => IGNORE,
+    },
     confirmFork: IGNORE,
     files: new Map(),
     fork: { status: "idle" },
@@ -190,5 +201,74 @@ describe("a new chat on a Node with no room", () => {
     expect(draft).toContain("Active Sessions 4 of 4.");
     expect(draft).toContain(">Try again<");
     expect(html(SYNC)).not.toContain(TEXT);
+  });
+});
+
+/** Picks `change` on `SYNC` with the picker showing `choice`; gives what reached the Node and the resets a refusal made. */
+const pick = (
+  changeable: { readonly effort?: boolean; readonly model?: boolean },
+  change: {
+    readonly kind: "effort" | "executor" | "model";
+    readonly value: string;
+  },
+  refuse = false,
+) => {
+  const found = subjectOf(PREVIEW_DATA, SYNC);
+  if (found === undefined) throw new Error("The fixture has no pantry-sync.");
+  const subject = { ...found, picker: { ...found.picker, changeable } };
+  const sent: object[] = [];
+  const picked: string[] = [];
+  const resets: unknown[] = [];
+  chooseOf(
+    subject,
+    (settings, onFailed) => {
+      sent.push(settings);
+      if (refuse) onFailed();
+    },
+    {
+      change: (next) => {
+        picked.push(`${next.kind}=${next.value}`);
+      },
+      choice: { effort: "medium", executor: "codex-cli", model: "gpt-a" },
+      setChoice: (next) => {
+        resets.push(next);
+      },
+    },
+  )(change);
+  return { picked, resets, sent };
+};
+
+describe("a started Session's model and effort", () => {
+  it("sends a changeable model or effort to the Node for the next turn", () => {
+    expect(
+      pick({ effort: true, model: true }, { kind: "effort", value: "high" }),
+    ).toEqual({
+      picked: ["effort=high"],
+      resets: [],
+      sent: [{ effort: "high" }],
+    });
+    expect(
+      pick({ effort: true, model: true }, { kind: "model", value: "gpt-b" })
+        .sent,
+    ).toEqual([{ model: "gpt-b" }]);
+  });
+
+  it("puts the picker back on what the Node holds when the Node refuses", () => {
+    expect(
+      pick({ effort: true }, { kind: "effort", value: "low" }, true).resets,
+    ).toEqual([undefined]);
+  });
+
+  it("sends nothing for an unchangeable field, the shown value or another section", () => {
+    expect(pick({}, { kind: "effort", value: "high" }).sent).toEqual([]);
+    expect(
+      pick({ effort: true }, { kind: "effort", value: "medium" }).sent,
+    ).toEqual([]);
+    expect(
+      pick(
+        { effort: true, model: true },
+        { kind: "executor", value: "claude-code" },
+      ).sent,
+    ).toEqual([]);
   });
 });

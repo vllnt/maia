@@ -4,6 +4,7 @@ import type {
   PermissionResult,
   SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { MAX_APPROVAL_QUESTIONS } from "@maiaos/protocol";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
@@ -15,6 +16,10 @@ import {
   ConversationActivityTracker,
   type ConversationAttachment,
   type ConversationSettlement,
+  type ConversationWakeSink,
+  firstQuestionFields,
+  questionHeaderOf,
+  questionOptionsOf,
   type TurnSignalSink,
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
@@ -39,7 +44,7 @@ import {
   type Realpath,
   type ToolDecision,
 } from "./policy.js";
-import { PromptQueue } from "./prompt-queue.js";
+import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
 
 /** Claude's built-in question tool; Maia answers it with a person's reply. */
 export const ASK_USER_QUESTION_TOOL = "AskUserQuestion";
@@ -63,7 +68,12 @@ const decodeQuestion = Schema.decodeUnknownOption(
       Schema.Struct({
         header: Schema.String,
         multiSelect: Schema.optional(Schema.Boolean),
-        options: Schema.Array(Schema.Struct({ label: Schema.String })),
+        options: Schema.Array(
+          Schema.Struct({
+            description: Schema.optional(Schema.String),
+            label: Schema.String,
+          }),
+        ),
         question: Schema.String,
       }),
     ),
@@ -75,33 +85,36 @@ type Base = Pick<
   "executor" | "sessionId" | "turnId" | "workspaceId"
 >;
 
-/** One single-choice question; Maia refuses a call that asks two or more. */
+/**
+ * Claude's questions as one request: each question with its header, its
+ * options and their descriptions, and whether it takes more than one
+ * answer, up to four. Maia refuses a call that asks none or more than four.
+ */
 export const claudeQuestionAsk = (
   toolInput: unknown,
   base: Base,
-): undefined | { readonly ask: WorkerApprovalAsk; readonly text: string } => {
+):
+  | undefined
+  | { readonly ask: WorkerApprovalAsk; readonly texts: readonly string[] } => {
   const decoded = decodeQuestion(toolInput);
   if (decoded._tag === "None") return;
-  const [question, ...rest] = decoded.value.questions;
-  if (
-    question === undefined ||
-    rest.length > 0 ||
-    question.multiSelect === true
-  )
-    return;
-  const options = question.options.map((option, index) => ({
-    label: option.label,
-    optionId: `option_${String(index + 1)}`,
+  const asked = decoded.value.questions;
+  if (asked.length === 0 || asked.length > MAX_APPROVAL_QUESTIONS) return;
+  const questions = asked.map((question) => ({
+    ...questionHeaderOf(question.header),
+    ...(question.multiSelect === true ? { multiSelect: true as const } : {}),
+    ...questionOptionsOf(question.options),
+    question: question.question,
   }));
   return {
     ask: {
       ...base,
       forSessionOffered: false,
       kind: "question",
-      ...(options.length >= 2 && options.length <= 8 ? { options } : {}),
-      summary: `${question.header}\n${question.question}`,
+      ...firstQuestionFields(questions),
+      questions,
     },
-    text: question.question,
+    texts: asked.map(({ question }) => question),
   };
 };
 
@@ -125,15 +138,29 @@ export const claudeToolAsk = (
   summary: `${call.tool} on ${call.target}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
 });
 
-/** Claude's tool input with the person's answer, keyed by the question text. */
+/**
+ * Claude's tool input with the person's answers, keyed by each question's
+ * text; a question with more than one answer joins them with commas, as Claude
+ * reads a multi-select answer. A reply with the answer text alone answers
+ * the sole question.
+ */
 export const answeredQuestionInput = (
   toolInput: unknown,
-  question: string,
+  questions: readonly string[],
   outcome: WorkerApprovalOutcome,
-): Readonly<Record<string, unknown>> | undefined =>
-  outcome.decision === "answer" && Predicate.isObject(toolInput)
-    ? { ...toolInput, answers: { [question]: outcome.answer } }
-    : undefined;
+): Readonly<Record<string, unknown>> | undefined => {
+  if (outcome.decision !== "answer" || !Predicate.isObject(toolInput)) return;
+  const answers = outcome.answers ?? [[outcome.answer]];
+  return {
+    ...toolInput,
+    answers: Object.fromEntries(
+      questions.map((question, index) => [
+        question,
+        (answers[index] ?? []).join(", "),
+      ]),
+    ),
+  };
+};
 
 export type ClaudeGuardInput = {
   readonly access: "read" | "write";
@@ -187,10 +214,45 @@ type ActiveTurn = {
   /** The turn's latest main-thread model call, the context in use. */
   lastCall?: ClaudeModelCall;
   limited: boolean;
-  readonly requestId: string;
-  /** The Maia turn, which an approval request names. */
-  readonly turnId: string;
+  /** Absent on a loop Claude started itself until a Maia turn adopts it. */
+  requestId?: string;
+  /** Set on a loop Claude started itself, which a wake turn adopts by it. */
+  readonly selfStarted?: string;
+  /** The Maia turn, which an approval request names; a loop Claude started gets it from the turn that adopts it. */
+  turnId?: string;
 };
+
+/** The most loops Claude started itself that wait for their wake turn. */
+const MAX_UNADOPTED_LOOPS = 8;
+/** The most task notifications one wake names. */
+const MAX_WAKE_TASKS = 4;
+
+/** The task a non-ambient task notification names, with how it ended. */
+const endedTask = (message: SDKMessage): string | undefined =>
+  message.type === "system" &&
+  message.subtype === "task_notification" &&
+  message.ambient !== true
+    ? `Task ${message.task_id}: ${message.status}`
+    : undefined;
+
+/** Claude's `init` frame opens each loop; its message ID names the loop. */
+const loopStartId = (message: SDKMessage): string | undefined =>
+  message.type === "system" && message.subtype === "init"
+    ? message.uuid
+    : undefined;
+
+/**
+ * The wake turn's text for a loop Claude started on its own after its
+ * background tasks ended. Claude already read its own notice of them, so the
+ * Node does not send this text; it records why the turn ran.
+ */
+export const claudeBackgroundWakeText = (tasks: readonly string[]): string =>
+  [
+    "[Maia background wake]",
+    "Background work you started in an earlier turn ended:",
+    ...tasks,
+    "Claude Code took its own notice of it, and this turn holds its answer.",
+  ].join("\n");
 
 type HookOutput = Awaited<ReturnType<HookCallback>>;
 
@@ -274,14 +336,14 @@ const turnFailure = (reason: "error" | "interrupted" | "limited") => {
 const hostDecision = (
   outcome: WorkerApprovalOutcome,
   toolInput: Record<string, unknown>,
-  question?: string,
+  questions?: readonly string[],
 ): PermissionResult => {
   const answered =
-    question === undefined
+    questions === undefined
       ? undefined
-      : answeredQuestionInput(toolInput, question, outcome);
+      : answeredQuestionInput(toolInput, questions, outcome);
   if (answered !== undefined) return permission(answered);
-  return question === undefined && outcome.decision === "approve"
+  return questions === undefined && outcome.decision === "approve"
     ? permission(toolInput)
     : refusal(denial(outcome));
 };
@@ -310,9 +372,15 @@ export class ClaudeTurns {
   #echoed = 0;
   #sent = 0;
 
+  /** Loops Claude started itself, by wake key, until a wake turn adopts each. */
+  readonly #unadopted = new Map<string, ActiveTurn>();
+  /** Task notifications Claude reported while no loop ran, which the next loop answers. */
+  #endedTasks: string[] = [];
+
   constructor(
     private readonly items?: ClaudeItemStream,
     private readonly signals?: TurnSignalSink,
+    private readonly wakes?: ConversationWakeSink,
   ) {}
 
   /** Ends the conversation and fails a turn that was still waiting. */
@@ -385,7 +453,7 @@ export class ClaudeTurns {
           person.base,
         );
       return person.approvals.ask(ask, signal).then(
-        (outcome) => hostDecision(outcome, toolInput, asked?.text),
+        (outcome) => hostDecision(outcome, toolInput, asked?.texts),
         () => refusal(GUARD_FAILED),
       );
     };
@@ -463,7 +531,7 @@ export class ClaudeTurns {
       return Promise.resolve(this.unanswered(toolUseId, QUESTION_REFUSED));
     return person.approvals.ask(asked.ask, signal).then(
       (outcome) => {
-        const answered = answeredQuestionInput(toolInput, asked.text, outcome);
+        const answered = answeredQuestionInput(toolInput, asked.texts, outcome);
         if (answered !== undefined) return allowedWith(answered);
         return this.unanswered(toolUseId, denial(outcome));
       },
@@ -512,13 +580,20 @@ export class ClaudeTurns {
     return true;
   }
 
-  /** Sends one user message and returns the conversation's count of sent messages. */
+  /** Sends one user message, named by its turn when it starts one, and returns the conversation's count of sent messages. */
   private push(
     text: string,
-    attachments?: readonly ConversationAttachment[],
+    turn?: {
+      readonly attachments?: readonly ConversationAttachment[];
+      readonly turnId: string;
+    },
   ): number {
     this.#sent += 1;
-    this.prompts.push(text, attachments);
+    this.prompts.push(
+      text,
+      turn?.attachments,
+      turn === undefined ? undefined : claudeTurnMessageId(turn.turnId),
+    );
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -540,6 +615,7 @@ export class ClaudeTurns {
     this.noteModelCall(message);
     this.reportSignal(message);
     if (isPromptReplay(message)) this.#echoed += 1;
+    if (this.#active === undefined) this.noteSelfStart(message);
     if (message.type === "rate_limit_event") {
       const limitedUntil = rejectedUntil(message);
       if (limitedUntil === undefined) return;
@@ -548,6 +624,47 @@ export class ClaudeTurns {
       return;
     }
     if (message.type === "result") this.settle(message);
+  }
+
+  /**
+   * With no turn running, a task notification is background work that ended,
+   * and the loop Claude then starts on its own answers it: the Node records
+   * that loop as a wake turn, which adopts it. Ambient tasks wake nothing.
+   */
+  private noteSelfStart(message: SDKMessage): void {
+    const task = endedTask(message);
+    if (task !== undefined && this.#endedTasks.length < MAX_WAKE_TASKS)
+      this.#endedTasks.push(task);
+    const loopId = loopStartId(message);
+    if (loopId !== undefined && this.#endedTasks.length > 0)
+      this.beginSelfLoop(`claude:${loopId}`);
+  }
+
+  private beginSelfLoop(key: string): void {
+    const loop: ActiveTurn = {
+      awaitedEchoes: this.#sent,
+      deferred: Deferred.makeUnsafe(),
+      interrupted: false,
+      limited: false,
+      selfStarted: key,
+    };
+    this.#active = loop;
+    this.#unadopted.set(key, loop);
+    const [oldest] = this.#unadopted.keys();
+    if (this.#unadopted.size > MAX_UNADOPTED_LOOPS && oldest !== undefined)
+      this.#unadopted.delete(oldest);
+    const text = claudeBackgroundWakeText(this.#endedTasks);
+    this.#endedTasks = [];
+    this.wakes?.({ adopted: true, key, text });
+  }
+
+  /** The loop Claude started itself and no turn adopted yet, while it runs. */
+  unadoptedLoop():
+    Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
+    const active = this.#active;
+    return active?.selfStarted !== undefined && active.turnId === undefined
+      ? active.deferred
+      : undefined;
   }
 
   /** Reports what the frame says about the running turn's signal. */
@@ -564,14 +681,23 @@ export class ClaudeTurns {
       active.lastCall = claudeModelCall(message, active.lastCall);
   }
 
-  /** Queues one prompt; undefined when a turn is already running. */
+  /**
+   * Queues one prompt; undefined when a turn is already running. A wake turn
+   * that names a loop Claude started itself takes that loop, running or
+   * ended, and sends nothing. A prompt that starts before such a loop takes
+   * Claude's notice of the ended tasks itself, so no loop answers them later.
+   */
   start(input: {
+    readonly adopt?: string;
     readonly attachments?: readonly ConversationAttachment[];
     readonly requestId: string;
     readonly text: string;
     readonly turnId: string;
   }): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
+    const adopted = this.adopt(input);
+    if (adopted !== undefined) return adopted;
     if (this.#active !== undefined) return;
+    this.#endedTasks = [];
     const deferred = Deferred.makeUnsafe<
       ConversationSettlement,
       NodeRuntimeError
@@ -585,8 +711,26 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text, attachments);
+    this.push(text, {
+      ...(attachments === undefined ? {} : { attachments }),
+      turnId,
+    });
     return deferred;
+  }
+
+  /** Gives a wake turn the loop Claude started itself that it names, running or ended. */
+  private adopt(input: {
+    readonly adopt?: string;
+    readonly requestId: string;
+    readonly turnId: string;
+  }) {
+    const loop =
+      input.adopt === undefined ? undefined : this.#unadopted.get(input.adopt);
+    if (input.adopt === undefined || loop === undefined) return;
+    this.#unadopted.delete(input.adopt);
+    loop.requestId = input.requestId;
+    loop.turnId = input.turnId;
+    return loop.deferred;
   }
 
   /**

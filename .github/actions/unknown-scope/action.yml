@@ -1,0 +1,24 @@
+name: Say whether the scope is known
+description: >-
+  Every CI job that waits for the scope job runs this right after its
+  checkout. A scope job that did not succeed (it failed, was cancelled or
+  overran its limit, as hosted runners did on 4 December) leaves what to run
+  unknown. The job then runs every check, as if every scope output were true:
+  more checks, never fewer. This step only says so, in a warning and in the
+  step summary, and never fails the job.
+inputs:
+  result:
+    description: The scope job's result, from needs.scope.result.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Say whether the scope is known
+      shell: bash
+      env:
+        SCOPE_RESULT: ${{ inputs.result }}
+      run: |
+        if [ "$SCOPE_RESULT" != success ]; then
+          echo "::warning title=Scope unknown::The scope job ended ${SCOPE_RESULT:-with no result}, so this job runs every check, as if every scope were true."
+          echo "**Scope unknown:** the scope job ended ${SCOPE_RESULT:-with no result}, so this job ran every check, as if every scope were true." >> "$GITHUB_STEP_SUMMARY"
+        fi

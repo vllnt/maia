@@ -5,6 +5,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import type {
   ConversationAttachment,
+  ConversationTurnSettings,
   RuntimeSessionObservation,
 } from "../conversation/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
@@ -49,6 +50,8 @@ export type PiManagedTurnOperations = {
     input: TurnSignalChange & { readonly turnId: string },
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onStarted: (input: {
+    /** The executor's own ID of the turn, when it names one. */
+    readonly nativeTurnId?: string;
     readonly runtimeTurnId: string;
     readonly turnId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
@@ -59,6 +62,14 @@ export type PiManagedTurnOperations = {
   readonly readAttachments?: (
     turnId: string,
   ) => Effect.Effect<readonly ConversationAttachment[], NodeRuntimeError>;
+  /**
+   * The model and effort the Session holds now, read as each turn
+   * dispatches, so a change a person made since the last turn takes effect.
+   */
+  readonly readSettings?: Effect.Effect<
+    ConversationTurnSettings | undefined,
+    NodeRuntimeError
+  >;
 };
 
 export type PiManagedProviderSelection = {
@@ -73,10 +84,13 @@ export type PiManagedSessionActivationInput = {
   readonly commandId: string;
   readonly nodePrivateRoot: string;
   /**
-   * Called when the tries of a recovering Session ran out, so the owner can
-   * record why it stays recovering. A failed record leaves a log line.
+   * Called with the last try's error when the tries of a recovering Session
+   * ran out, so the owner can record why it stays recovering. A failed record
+   * leaves a log line.
    */
-  readonly onExhausted?: Effect.Effect<void, NodeRuntimeError>;
+  readonly onExhausted?: (
+    cause: NodeRuntimeError,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onFailed: (
     reason: "activation_failed" | "runtime_exited",
     failure?: FailureDetail,
@@ -103,6 +117,11 @@ export type PiManagedSessionActivationInput = {
     | {
         /** Which try of a recovering resume this is; the first when absent. */
         readonly attempt?: number;
+        /**
+         * No turn has reached the runtime, so it holds no conversation under
+         * this identity: open a new one in its place.
+         */
+        readonly empty?: true;
         readonly kind: "resume";
         readonly runtimeSessionId: string;
         readonly runtimeThreadId: string;

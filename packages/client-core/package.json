@@ -99,6 +99,10 @@
     "./session-view": {
       "types": "./dist/session-view/index.d.ts",
       "import": "./dist/session-view/index.js"
+    },
+    "./status-tone": {
+      "types": "./dist/status-tone/index.d.ts",
+      "import": "./dist/status-tone/index.js"
     }
   },
   "files": [

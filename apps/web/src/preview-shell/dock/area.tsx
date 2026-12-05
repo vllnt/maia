@@ -46,7 +46,13 @@ import {
   PullRequestPane,
   TerminalPane,
 } from "./panes";
-import { HomePane, SettingsPane, UsagePane } from "./project";
+import {
+  AutomationPane,
+  GithubPane,
+  HomePane,
+  SettingsPane,
+  UsagePane,
+} from "./project";
 import { DockTabs, panelIdOf, tabIdOf } from "./tabs";
 
 const ICON_BUTTON =
@@ -220,6 +226,8 @@ export type DockAreaProps = {
   readonly agents?: readonly AgentView[];
   readonly className?: string;
   readonly dock: DockId;
+  /** What the GitHub tab shows: the Project's pull requests and issues; absent shows a note. */
+  readonly github?: ReactNode;
   /** Home's goals line: the goals view's `ProjectGoalsLine` for the Project; absent hides it. */
   readonly goals?: ReactNode;
   /** "+" showed a pane that lives in the other dock: a drawer covering that dock closes. */
@@ -240,7 +248,10 @@ export type DockAreaProps = {
   readonly usage?: ReactNode;
 };
 
-type ToolPane = Exclude<PaneKind, "home" | "settings" | "usage">;
+type ToolPane = Exclude<
+  PaneKind,
+  "automation" | "github" | "home" | "settings" | "usage"
+>;
 type OfferedPane = Exclude<ToolPane, "terminal">;
 
 /** What the Node would need to fill each tool pane, in plain words. */
@@ -306,6 +317,7 @@ const PaneBody = ({
   agentHref,
   agents,
   dock,
+  github,
   goals,
   pane,
   routines,
@@ -315,16 +327,16 @@ const PaneBody = ({
   tools,
   usage,
 }: BodyProps) => {
-  if (pane === "home")
+  if (pane === "home") return <HomePane goals={goals} sessions={sessions} />;
+  if (pane === "automation")
     return (
-      <HomePane
+      <AutomationPane
         agentHref={agentHref}
         agents={agents}
-        goals={goals}
         routines={routines}
-        sessions={sessions}
       />
     );
+  if (pane === "github") return <GithubPane content={github} />;
   if (pane === "settings") return <SettingsPane content={settings} />;
   if (pane === "usage") return <UsagePane content={usage} />;
   const given = toolPanes?.[pane];

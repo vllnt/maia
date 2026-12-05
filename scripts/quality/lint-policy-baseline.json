@@ -13,12 +13,6 @@
     "apps/cli/src/session/turn/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/terminal/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
-    "apps/client/eslint.config.mjs: local rule overrides are forbidden",
-    "apps/client/src/features/voice/cockpit/managed-session-selector.tsx: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/voice/managed-turn/controller.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/voice/managed-turn/voice-route.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/workspace/scope/boundary-model.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/platform/desktop/managed-turn.ts: inline ESLint configuration comments are forbidden",
     "apps/web/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "eslint.config.mjs: local rule overrides are forbidden",
     "packages/agent/src/managed-worker/main.ts: inline ESLint configuration comments are forbidden",
@@ -245,6 +239,20 @@
       "services/node/src/runtime/process/resource/tree/cleanup.ts": 1,
       "services/node/src/runtime/process/resource/tree/owned-tree.ts": 2,
       "services/node/src/voice/pi-relay-http-adapter.ts": 1
+    },
+    "maia-effect/recursive-loop": {
+      "apps/cli/src/login/menu.ts": 1,
+      "apps/cli/src/remote-node/lifecycle.ts": 1,
+      "apps/cli/src/session/attach.ts": 1,
+      "packages/client-core/src/boot/boot.ts": 1,
+      "packages/client-core/src/terminal/terminal.ts": 1,
+      "services/node/src/discovery/sources/repository.ts": 1,
+      "services/node/src/harness/conversation/scheduler.ts": 1,
+      "services/node/src/harness/pi-managed/session-service.ts": 2,
+      "services/node/src/node-update/idle/blockers.ts": 1,
+      "services/node/src/remote/update/run.ts": 3,
+      "services/node/src/session/application/wait.ts": 1,
+      "services/node/src/session/turn/application/wait.ts": 1
     },
     "maia-effect/restricted-imports": {
       "packages/agent/src/extensions/goal/extension.ts": 4,

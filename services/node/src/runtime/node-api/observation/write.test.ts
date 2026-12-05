@@ -1,4 +1,4 @@
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   NODE_API_OBSERVATION_QUEUE_BYTES,

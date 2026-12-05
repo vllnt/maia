@@ -7,11 +7,16 @@ apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
 # The web app's static export (`pnpm --filter @maiaos/web build:export`).
 apps/web/out/
+# The preview frame's document, byte for byte FRAME_DOCUMENT (apps/web/src/html-preview/document.test.ts).
+apps/web/public/html-preview/frame.html
 coverage/
 dist/
 node_modules/
 playwright-report/
 pnpm-lock.yaml
+# Slices of one document (scripts/lib/roadmap.mjs): a section keeps the blank line
+# that ends it, which prettier would drop from the joined roadmap.
+roadmap/
 test-results/
 # Written by scripts/quality/dependency-graph.mjs --prune, one cycle member per line.
 scripts/quality/dependency-graph-baseline.json

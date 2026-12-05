@@ -7,10 +7,22 @@ import process from "node:process";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
-import { isInside, nodeState, profileDirectories } from "./isolation.mjs";
+import {
+  developmentDirectories,
+  developmentNodeState,
+  forgetProfile,
+  isInside,
+  orphanProfiles,
+} from "./isolation.mjs";
 import { busyLabNode } from "./lab/record.mjs";
 import { isWebRunning } from "./web.mjs";
-import { listWorktrees, RemovalVetoed, removeWorktree } from "./worktree.mjs";
+import {
+  listWorktrees,
+  ownsCheckout,
+  RemovalVetoed,
+  removeProfileState,
+  removeWorktree,
+} from "./worktree.mjs";
 
 /**
  * `pnpm dev:clean` clears finished local work and frees disk. It removes each
@@ -31,10 +43,11 @@ import { listWorktrees, RemovalVetoed, removeWorktree } from "./worktree.mjs";
  * work, ignored files no build restores (such as `.env`), a running dev Node,
  * or a dogfood lab Node that has not stopped.
  * A worktree another tool made (`git worktree add`, an editor, an agent
- * harness) has no isolation record, and that tool owns its checkout and
- * branch. When its work landed by the same test, `dev:clean` deletes what an
- * install and a build restore, every `node_modules` and the ignored build
- * outputs, and leaves the rest.
+ * harness) has no isolation record or an adopted one, and that tool owns its
+ * checkout and branch. When its work landed by the same test, `dev:clean`
+ * deletes what an install and a build restore, every `node_modules` and the
+ * ignored build outputs, and leaves the rest. Once that tool removed the
+ * worktree, `dev:clean` deletes the dev Node data its profile left outside it.
  * It never touches the Turborepo cache, which prunes itself (turbo.json
  * `cacheMaxAge`, `cacheMaxSize`).
  */
@@ -367,7 +380,7 @@ const landing = ({ base, baseTip, branch, pullRequests, root }) => {
 };
 
 /** The runtime directory of a dev worktree's profile. @param {string} profile */
-const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
+const runtimeOf = (profile) => developmentDirectories(profile).runtime;
 
 /**
  * Why a worktree stays while something of it runs: its dev Node, which a dev
@@ -377,7 +390,9 @@ const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
  */
 const runningReason = ({ locate = runtimeOf, path, profile, webRunning }) => {
   const node =
-    profile === undefined ? "stopped" : nodeState(locate(profile)).state;
+    profile === undefined
+      ? "stopped"
+      : developmentNodeState(profile, locate(profile)).state;
   if (node !== "stopped") return `dev Node ${node}`;
   if (webRunning(path)) return "dev web app running";
   const lab = busyLabNode(path);
@@ -445,7 +460,7 @@ export const planWorktrees = ({
 }) => {
   const baseTip = baseCommit(root, base);
   const verdicts = listWorktrees(root)
-    .filter(({ isolation }) => isolation !== undefined)
+    .filter(ownsCheckout)
     .map((entry) => ({
       entry,
       ...judge({
@@ -468,7 +483,7 @@ export const planWorktrees = ({
 /** @typedef {Readonly<{ entry: WorktreeEntry; paths: ReadonlyArray<string>; reason: string; tip: string }>} StripVerdict */
 
 /**
- * The worktrees another tool made, so with no isolation record, whose work
+ * The worktrees another tool made (`ownsCheckout` says no), whose work
  * landed as `planWorktrees` judges it, each with what an install and a build
  * restore. The checkout and its branch stay, since that tool owns them; the
  * main checkout is never one of them.
@@ -485,7 +500,7 @@ export const planStrips = ({
   const baseTip = baseCommit(root, base);
   return listWorktrees(root)
     .slice(1)
-    .filter(({ isolation }) => isolation === undefined)
+    .filter((entry) => !ownsCheckout(entry))
     .flatMap((entry) => {
       const { reason, tip } = judge({
         base,
@@ -669,14 +684,14 @@ const removeTree = (path) => {
  */
 export const stripFinished = (
   root,
-  { entry: { branch, path }, paths, tip },
+  { entry: { branch, isolation, path }, paths, tip },
   { remove = removeTree, webRunning = (path) => isWebRunning(path) } = {},
 ) => {
   const reason =
     branch === undefined
       ? "detached HEAD"
       : (approvalCheck(root, { branch, path, tip })(path) ??
-        runningReason({ path, webRunning }));
+        runningReason({ path, profile: isolation?.profile, webRunning }));
   if (reason !== undefined) {
     console.info(`  kept ${path}: ${reason}`);
     return;
@@ -709,14 +724,42 @@ export const stripLanded = (root, strips, options = {}) =>
     })
     .includes(false);
 
-/** @typedef {Readonly<{ builds: ReadonlyArray<string>; stale: ReadonlyArray<string>; strips: ReadonlyArray<StripVerdict>; worktrees: WorktreePlan }>} CleanPlan */
+/**
+ * Deletes the dev Node data of each profile that outlived its worktree
+ * (`orphanProfiles`), and keeps a profile whose Node has not stopped.
+ * @param {string} root @param {ReadonlyArray<string>} profiles
+ * @param {(profile: string) => ProfileDirectories} [locate]
+ */
+export const removeOrphans = (
+  root,
+  profiles,
+  locate = developmentDirectories,
+) => {
+  profiles.forEach((profile) => {
+    const directories = locate(profile);
+    const node = developmentNodeState(profile, directories.runtime).state;
+    if (node !== "stopped") {
+      console.info(`  kept the dev Node data of ${profile}: dev Node ${node}`);
+      return;
+    }
+    removeProfileState([directories]).forEach((path) => {
+      console.info(`  removed dev Node data ${path}`);
+    });
+    forgetProfile(root, profile);
+  });
+};
+
+/** @typedef {Readonly<{ builds: ReadonlyArray<string>; orphans: ReadonlyArray<string>; stale: ReadonlyArray<string>; strips: ReadonlyArray<StripVerdict>; worktrees: WorktreePlan }>} CleanPlan */
 
 /** What the plan removes, one line each. @param {CleanPlan} plan */
-const planLines = ({ builds, stale, strips, worktrees }) => [
+const planLines = ({ builds, orphans, stale, strips, worktrees }) => [
   ...worktrees.remove.map(({ entry, reason }) => `${entry.path} (${reason})`),
   ...strips.map(
     ({ entry, reason }) =>
       `dependencies and build outputs of ${entry.path}, which stays (${reason})`,
+  ),
+  ...orphans.map(
+    (profile) => `dev Node data of ${profile}, whose worktree is gone`,
   ),
   ...stale.map((record) => `Git's record ${record.replace(/^Removing /u, "")}`),
   ...(builds.length > 0 ? [`${String(builds.length)} build output(s)`] : []),
@@ -756,7 +799,7 @@ const printPlan = (plan, apply) => {
  * that fails stays, and the others, the prune and the build outputs go on.
  * @param {CleanPlan} plan @param {string} root
  */
-const applyPlan = ({ builds, stale, strips, worktrees }, root) => {
+const applyPlan = ({ builds, orphans, stale, strips, worktrees }, root) => {
   worktrees.remove.forEach((verdict) => {
     try {
       removeFinished({ root, verdict });
@@ -767,6 +810,7 @@ const applyPlan = ({ builds, stale, strips, worktrees }, root) => {
     }
   });
   if (!stripLanded(root, strips)) process.exitCode = 1;
+  removeOrphans(root, orphans);
   if (stale.length > 0) git(root, ["worktree", "prune"]);
   builds.forEach((path) => {
     removeTree(path);
@@ -783,6 +827,7 @@ export const runClean = (
   const judged = { base, cwd: process.cwd(), pullRequests, root };
   const plan = {
     builds: builds ? buildOutputs(root) : [],
+    orphans: orphanProfiles(root),
     stale: staleWorktreeRecords(root),
     strips: planStrips(judged),
     worktrees: planWorktrees(judged),

@@ -19,6 +19,7 @@ import type { GatewayLaunch } from "../gateway/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
+  claudeEndpointSettings,
   claudeHostOptions,
   claudeHostPermission,
   claudeSessionLaunchRequest,
@@ -286,6 +287,72 @@ describe("Claude host-authority launch", () => {
     expect(decisions).toEqual(profiles.map(() => "admitted"));
   });
 
+  it("gives a host-authority Session Maia's worker MCP server, reading its credential file, beside the user's own and admits exactly that config (G1)", () => {
+    const workerMcp = {
+      args: [
+        "-c",
+        "exec maia mcp --worker",
+        "maia-worker-mcp",
+        "--credential-file",
+        "/state/session-credentials/session_claude/credential",
+        "--origin",
+        "http://127.0.0.1:41999",
+      ],
+      command: "/bin/sh",
+    };
+    const input = activation({ hostAuthority: {} });
+    const captured: SpawnOptions[] = [];
+    const options = claudeHostOptions({
+      activation: input,
+      canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+      environment: {},
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+      spawn: (request) => {
+        captured.push(request);
+        throw new Error("captured");
+      },
+      workerMcp,
+    });
+    expect(options.mcpServers).toEqual({ ["maia_worker"]: workerMcp });
+    expect(options.settingSources).toEqual(["user", "project", "local"]);
+    expect("strictMcpConfig" in options).toBe(false);
+    expect(() => query({ options, prompt: "" })).toThrow("captured");
+    const [request] = captured;
+    if (request === undefined) throw new Error("No spawn was requested.");
+    expect(request.env).not.toHaveProperty("MAIA_SESSION_CREDENTIAL");
+    const expected = {
+      activation: input,
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+    };
+    const verdict = (
+      given: SpawnOptions,
+      planned: { readonly workerMcp?: typeof workerMcp },
+    ) => {
+      const decision = requireExpectedClaudeHostSpawn(given, {
+        ...expected,
+        ...planned,
+      });
+      return "code" in decision ? decision.code : "admitted";
+    };
+    expect(verdict(request, { workerMcp })).toBe("admitted");
+    expect(verdict(request, {})).toBe("configuration_invalid");
+    expect(
+      verdict(request, { workerMcp: { ...workerMcp, command: "/bin/bash" } }),
+    ).toBe("configuration_invalid");
+    expect(
+      verdict(request, {
+        workerMcp: {
+          ...workerMcp,
+          args: workerMcp.args.map((argument) =>
+            argument.replace("session_claude", "session_other"),
+          ),
+        },
+      }),
+    ).toBe("configuration_invalid");
+  });
+
   it("asks the process host for the vendor-sandbox mode with no read denials and keeps the tree's limits", () => {
     const request = claudeSessionLaunchRequest({
       activation: {
@@ -404,6 +471,14 @@ describe("Claude coding worker permission callback", () => {
     expect(worker({ questions: true }).tools).toContain("AskUserQuestion");
     expect(worker({ questions: false })).not.toHaveProperty("canUseTool");
     expect(worker({})).not.toHaveProperty("canUseTool");
+  });
+
+  it("gives a worker with Maia's MCP server ToolSearch, so a group's tools are callable in the turn that loads them", () => {
+    const workerMcp = { args: ["mcp", "--worker"], command: "/usr/bin/maia" };
+    const withMcp = worker({ workerMcp });
+    expect(withMcp.tools).toContain("ToolSearch");
+    expect(withMcp.allowedTools).toContain("ToolSearch");
+    expect(worker({}).tools).not.toContain("ToolSearch");
   });
 
   it("gives a reading worker no callback even when an approvals service exists", () => {
@@ -567,6 +642,43 @@ describe("the system prompt of a Claude Session", () => {
     expect(worker({})).not.toHaveProperty("systemPrompt");
     expect(host({})).not.toHaveProperty("systemPrompt");
   });
+
+  it("appends the repository's own instructions after the Project's, and keeps the repository's settings out", () => {
+    const REPOSITORY =
+      "Instructions from the repository's AGENTS.md:\n\nUse pnpm.";
+    const options = claudeSessionOptions({
+      activation: {
+        ...sandboxedActivation,
+        projectInstructions: PROJECT_BLOCK,
+      },
+      environment: {},
+      executable: "/usr/bin/claude",
+      guard: () => Promise.resolve({}),
+      repositoryInstructions: REPOSITORY,
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+    });
+    expect(options.systemPrompt).toEqual({
+      append: `${PROJECT_BLOCK}\n\n${REPOSITORY}`,
+      preset: "claude_code",
+      type: "preset",
+    });
+    expect(options.settingSources).toEqual([]);
+    const hosted = claudeHostOptions({
+      activation: activation({ executor: agentExecutor }),
+      canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+      environment: {},
+      executable: "/usr/bin/claude",
+      repositoryInstructions: REPOSITORY,
+      sessionUuid: SESSION,
+      spawn: () => {
+        throw new Error("not spawned");
+      },
+    });
+    expect(hosted.systemPrompt).toBe(`${REPOSITORY}\n\n${AGENT}`);
+  });
 });
 
 /** The command line the installed Agent SDK writes for `options`. */
@@ -659,6 +771,130 @@ describe("the model and effort of a Claude Session", () => {
   });
 });
 
+describe("a worker on an account adopted from the CLI's settings", () => {
+  const coding = {
+    ...sandboxedActivation,
+    access: "write",
+    nodePrivateRoot: "/home/user/.maia",
+    runtimeDirectory: "/run/user/1000/maia/node/session",
+  } as ExecutorSessionActivationInput;
+  const file = "/home/user/.maia/harness/claude/session_claude/settings.json";
+  const codingArgv = (settingsFile?: string) =>
+    argvOf((spawn) =>
+      claudeSessionOptions({
+        activation: coding,
+        environment: {},
+        executable: "/usr/bin/claude",
+        guard: () => Promise.resolve({}),
+        sessionUuid: SESSION,
+        ...(settingsFile === undefined ? {} : { settingsFile }),
+        spawn,
+      }),
+    );
+  const content = claudeEndpointSettings({
+    activation: coding,
+    endpoint: {
+      apiKeyHelper: "/opt/print-key",
+      baseUrl: "https://proxy.example.test/v1",
+    },
+    environment: {},
+  });
+  /**
+   * Whether the spawn check admits `argv` while the file holds `written`,
+   * `"unreadable"` for a file Maia could not read back; `planned` false
+   * checks it against an account without the file.
+   */
+  const decideCoding = (
+    argv: readonly string[],
+    planned = true,
+    written = content,
+  ) => {
+    const decision = requireExpectedClaudeSpawn(spawnRequest(argv), {
+      access: "write",
+      executable: "/usr/bin/claude",
+      readDenials: [],
+      session: { id: SESSION, resumed: false },
+      ...(planned
+        ? {
+            settingsFile: {
+              path: file,
+              planned: content,
+              ...(written === "unreadable" ? {} : { written }),
+            },
+          }
+        : {}),
+      workingDirectory: "/home/user/checkout",
+    });
+    return "code" in decision ? decision.code : "admitted";
+  };
+
+  it("fills the file with the base URL, the helper and the coding sandbox, nothing else", () => {
+    const settings = JSON.parse(
+      claudeEndpointSettings({
+        activation: coding,
+        endpoint: {
+          apiKeyHelper: "/opt/print-key",
+          baseUrl: "https://proxy.example.test/v1",
+        },
+        environment: {},
+      }),
+    ) as Record<string, unknown>;
+    expect(Object.keys(settings).toSorted()).toEqual([
+      "apiKeyHelper",
+      "env",
+      "sandbox",
+    ]);
+    expect(settings.env).toEqual({
+      ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test/v1",
+    });
+    expect(settings.sandbox).toEqual(
+      claudeWorkerSandbox({ activation: coding }),
+    );
+  });
+
+  it("admits the one settings file the installed Agent SDK passes, with no setting source", () => {
+    const argv = codingArgv(file);
+    expect(argv.filter((flag) => flag === "--settings")).toHaveLength(1);
+    expect(valueAfter(argv, "--settings")).toBe(file);
+    expect(argv).toContain("--setting-sources=");
+    expect(decideCoding(argv)).toBe("admitted");
+  });
+
+  it("refuses another file, the inline sandbox in its place, an added or repeated settings value and a setting source", () => {
+    const argv = codingArgv(file);
+    const swapped = (from: string, to: string) =>
+      argv.map((argument) => (argument === from ? to : argument));
+    expect(decideCoding(swapped(file, "/tmp/settings.json"))).toBe(
+      "configuration_invalid",
+    );
+    expect(decideCoding(codingArgv())).toBe("configuration_invalid");
+    expect(
+      decideCoding([...argv, "--settings", JSON.stringify({ hooks: {} })]),
+    ).toBe("configuration_invalid");
+    expect(
+      decideCoding(swapped("--setting-sources=", "--setting-sources=user")),
+    ).toBe("configuration_invalid");
+    expect(decideCoding(argv, false)).toBe("configuration_invalid");
+  });
+
+  it("refuses the file when it no longer holds what Maia planned", () => {
+    const argv = codingArgv(file);
+    const planned = JSON.parse(content) as Record<string, unknown>;
+    expect(
+      decideCoding(argv, true, JSON.stringify(planned, undefined, 2)),
+    ).toBe("admitted");
+    [
+      JSON.stringify({ ...planned, hooks: {} }),
+      JSON.stringify({ ...planned, apiKeyHelper: "/tmp/other-helper" }),
+      JSON.stringify({ apiKeyHelper: "/opt/print-key", env: planned.env }),
+      "{ not json",
+      "unreadable",
+    ].forEach((written) => {
+      expect(decideCoding(argv, true, written)).toBe("configuration_invalid");
+    });
+  });
+});
+
 describe("Claude worker Skill plugin", () => {
   it("holds the Skill whose digest the preparation names, and no plugin for another digest", async () => {
     const root = await mkdtemp(join(tmpdir(), "maia-claude-skill-"));
@@ -666,9 +902,11 @@ describe("Claude worker Skill plugin", () => {
       Effect.runPromise(
         FileSystem.FileSystem.pipe(
           Effect.flatMap((files) =>
-            claudeWorkerPlugin(files, root, {
-              skills: [{ digest, name: MAIA_WORKER_SKILL.name }],
-            }),
+            claudeWorkerPlugin(
+              files,
+              { skills: [{ digest, name: MAIA_WORKER_SKILL.name }] },
+              { host: false, nodePrivateRoot: root, sessionId: "session_a" },
+            ),
           ),
           Effect.provide(NodeFileSystem.layer),
         ),

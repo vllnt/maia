@@ -6,6 +6,7 @@
   "concurrency": "2",
   "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [
+    "APPLE_SIGNING_IDENTITY",
     "CI",
     "GITHUB_ACTIONS",
     "GITHUB_REPOSITORY",
@@ -19,8 +20,10 @@
     "ImageVersion",
     "LOCALAPPDATA",
     "LOGNAME",
+    "npm_execpath",
     "MAIA_DARWIN_G2_CODEX_EXECUTABLE",
     "MAIA_DARWIN_G2_RELEASE_MANIFEST",
+    "MAIA_DESKTOP_NODE_RELEASE",
     "MAIA_GATE_CONCURRENCY",
     "MAIA_GATE_LOCKED",
     "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE",
@@ -79,7 +82,11 @@
     },
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_RELEASE_BUILD", "MAIA_RELEASE_VERSION"],
+      "env": [
+        "MAIA_RELEASE_BUILD",
+        "MAIA_RELEASE_VERSION",
+        "MAIA_SOURCE_REVISION"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
@@ -106,7 +113,14 @@
     "@maiaos/web#build": {
       "cache": false,
       "dependsOn": ["^build"],
-      "env": ["NEXT_TELEMETRY_DISABLED"]
+      "env": [
+        "MAIA_SOURCE_REVISION",
+        "MAIA_WEB_DIST_DIR",
+        "MAIA_WEB_OUTPUT",
+        "MAIA_WEB_PUBLIC_ORIGIN",
+        "NEXT_TELEMETRY_DISABLED",
+        "NODE_ENV"
+      ]
     },
     "@maiaos/web#build:export": {
       "dependsOn": ["^build"],
@@ -114,7 +128,7 @@
     },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/src/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/**"]
     },
     "@maiaos/protocol#build": {
       "dependsOn": ["^build"],
@@ -126,7 +140,7 @@
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^build", "^lint"],
+      "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -135,7 +149,7 @@
       ]
     },
     "@maiaos/node#lint": {
-      "dependsOn": ["build", "^lint"],
+      "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -165,6 +179,7 @@
       "cache": false,
       "dependsOn": ["build"],
       "env": [
+        "MAIA_BROWSER_TESTS",
         "MAIA_CLI_BUNDLE_*",
         "MAIA_DARWIN_G2_*",
         "MAIA_NODE_BUNDLE_*",

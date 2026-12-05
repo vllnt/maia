@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import { type CliDependencies, type CliIo, makeCli } from "@maiaos/cli";
 import {
   MAIA_PROTOCOL_VERSION,

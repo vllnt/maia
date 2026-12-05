@@ -19,6 +19,10 @@ import {
   boardThreadResultEffectSchema,
 } from "../board/effect-schema.js";
 import {
+  browserRequestEffectSchema,
+  browserResultEffectSchema,
+} from "../browser/effect-schema.js";
+import {
   makeReceiptListParametersEffectSchema,
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
@@ -63,6 +67,10 @@ import {
   goalRequestEffectSchema,
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
+import {
+  harnessInstallRequestEffectSchema,
+  harnessInstallResultEffectSchema,
+} from "../harness/install/effect-schema.js";
 import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
@@ -112,6 +120,10 @@ import {
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
 import {
+  projectPageRequestEffectSchema,
+  projectPageResultEffectSchema,
+} from "../project-page/effect-schema.js";
+import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
 } from "../project-workspace/effect-schema.js";
@@ -149,6 +161,10 @@ import {
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
 import {
+  sessionDefaultsShowRequestEffectSchema,
+  sessionDefaultsShowResultEffectSchema,
+} from "../session/defaults/effect-schema.js";
+import {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
   sessionRequestPayloadEffectSchema,
@@ -165,6 +181,14 @@ import {
   sessionPlacementShowResultEffectSchema,
 } from "../session/placement/effect-schema.js";
 import {
+  sessionSearchRequestEffectSchema,
+  sessionSearchResultEffectSchema,
+} from "../session/search/effect-schema.js";
+import {
+  sessionUnarchiveRequestEffectSchema,
+  sessionUnarchiveResultEffectSchema,
+} from "../session/unarchive/effect-schema.js";
+import {
   sessionCommandRequestEffectSchema,
   sessionCommandResultEffectSchema,
 } from "../session-command/effect-schema.js";
@@ -172,6 +196,10 @@ import {
   projectGuardRequestEffectSchema,
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
+import {
+  sessionToolsRequestPayloadEffectSchema,
+  sessionToolsShowResultEffectSchema,
+} from "../session-tool/effect-schema.js";
 import {
   skillsSyncRequestEffectSchema,
   skillsSyncResultEffectSchema,
@@ -242,6 +270,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
+  harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: emptyParametersEffectSchema,
@@ -272,6 +301,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardPlanRequestEffectSchema,
   boardManageRequestEffectSchema,
   boardThreadRequestEffectSchema,
+  browserRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
@@ -282,11 +312,16 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   runLedgerRequestEffectSchema,
   projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
+  projectPageRequestEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
+  sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
+  sessionSearchRequestEffectSchema,
+  sessionDefaultsShowRequestEffectSchema,
+  sessionUnarchiveRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
   sessionSpawnRecordRequestEffectSchema,
@@ -564,6 +599,10 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
       ),
     }),
   ),
+  /** The full source commit a release build embeds; other builds send none. */
+  commit: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)),
+  ),
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   /** Whether approval grants take effect: `off` is the Node's kill switch (D-199). */
   headlessApprovals: Schema.optional(Schema.Literals(["off", "on"])),
@@ -616,6 +655,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
+  typeof harnessInstallResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
   typeof localNodeShutdownResultEffectSchema,
   typeof monitorBootstrapCreateResultEffectSchema,
@@ -631,6 +671,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardTaskPlanResultEffectSchema,
   typeof boardManageResultEffectSchema,
   typeof boardThreadResultEffectSchema,
+  typeof browserResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
@@ -641,11 +682,16 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof runLedgerResultEffectSchema,
   typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
+  typeof projectPageResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
+  typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
+  typeof sessionSearchResultEffectSchema,
+  typeof sessionDefaultsShowResultEffectSchema,
+  typeof sessionUnarchiveResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
   typeof sessionSpawnRecordResultEffectSchema,
@@ -674,6 +720,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
+    harnessInstallResultEffectSchema,
     localNodeStatusResultEffectSchema,
     localNodeShutdownResultEffectSchema,
     monitorBootstrapCreateResultEffectSchema,
@@ -689,6 +736,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardTaskPlanResultEffectSchema,
     boardManageResultEffectSchema,
     boardThreadResultEffectSchema,
+    browserResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
@@ -699,11 +747,16 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     runLedgerResultEffectSchema,
     projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
+    projectPageResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
+    sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
+    sessionSearchResultEffectSchema,
+    sessionDefaultsShowResultEffectSchema,
+    sessionUnarchiveResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,
     sessionSpawnRecordResultEffectSchema,

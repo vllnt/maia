@@ -1,4 +1,5 @@
 import {
+  mergeNodePages,
   routineCreateConfirmParametersSchema,
   routineCreatePreviewParametersSchema,
   routineDisableConfirmParametersSchema,
@@ -39,7 +40,6 @@ import {
   TWO_PHASE_FLAGS,
   writeNodeResult,
 } from "../command-line/index.js";
-import { mergeLists } from "../fleet/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
@@ -57,6 +57,7 @@ import {
   ROUTINE_MOVE_OPTIONS,
   ROUTINE_TRANSITION_OPTIONS,
   ROUTINE_UPDATE_OPTIONS,
+  routineInputInvalid,
 } from "./input.js";
 import {
   formatRoutineList,
@@ -114,7 +115,7 @@ export const runRoutineList = (
           context,
           {
             command: "routine.list",
-            result: { ...mergeLists(answers), method: "routine.list" },
+            result: { ...mergeNodePages(answers), method: "routine.list" },
           },
           formatRoutineList,
         ),
@@ -445,6 +446,7 @@ export const runRoutineCreate = (
         confirm: bound.dependencies.confirmRoutineCreate,
         confirmSchema: routineCreateConfirmParametersSchema,
         context: bound,
+        invalidInput: routineInputInvalid,
         label: "routine input",
         preview: bound.dependencies.previewRoutineCreate,
         previewOnly: ["nextFires", "precheckDigest", "routineId"],

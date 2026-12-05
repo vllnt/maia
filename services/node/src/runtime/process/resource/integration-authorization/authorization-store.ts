@@ -191,7 +191,7 @@ const assertApplyAuthorizationGate = (
   if (latest?.state === "cleanup_unknown" || latest?.state === "revoking") {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The previous integration authorization is revoking or cleanup_unknown. End any vendor or maia-process-host process left from before a crash, run 'maia integration remove ${latest.integration}', then plan and apply.`,
+      `The previous integration authorization is revoking or cleanup_unknown. End any leftover vendor or maia-process-host process, then run 'maia integration remove ${latest.integration}'. If it settles cleanup_unknown again, restart the Node and run it once more; then plan and apply.`,
       true,
     );
   }

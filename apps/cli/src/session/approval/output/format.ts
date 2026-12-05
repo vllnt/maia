@@ -9,11 +9,11 @@ import type {
   InboxSettleResult,
   InboxShowResult,
   InboxSnoozeResult,
+  ListedNode,
 } from "@maiaos/sdk";
 
 import { formatMerged, nodeLines } from "../../../address-space/index.js";
 import { formatRows } from "../../../command-line/emit/index.js";
-import type { ListedNode } from "../../../fleet/index.js";
 
 export type ApprovalCliResult =
   ApprovalListResult | ApprovalRespondResult | ApprovalShowResult;
@@ -34,6 +34,16 @@ const indent = (text: string): string =>
     .map((line) => `    ${line}`)
     .join("\n");
 
+/** Each question of a request that asks up to four, with the option IDs `--answers` takes and the recommended one marked. */
+const questionLines = (approval: Approval): readonly string[] =>
+  (approval.questions ?? []).flatMap((question, index) => [
+    `  question ${String(index + 1)}${question.multiSelect === true ? " (one or more)" : ""}: ${question.question}`,
+    ...(question.options ?? []).map(
+      (option) =>
+        `    ${option.optionId}\t${option.label}${option.recommended === true ? " (recommended)" : ""}${option.description === undefined ? "" : `\t${option.description}`}`,
+    ),
+  ]);
+
 /** One request in full: what runs or changes, where, why and until when. */
 export const describeApproval = (approval: Approval): string =>
   [
@@ -43,6 +53,7 @@ export const describeApproval = (approval: Approval): string =>
     ...(approval.options ?? []).map(
       (option) => `  --option ${option.optionId}\t${option.label}`,
     ),
+    ...questionLines(approval),
     ...(approval.resolution === undefined
       ? []
       : [

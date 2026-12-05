@@ -7,8 +7,10 @@ export {
   runNodeList,
   runNodeRegister,
   runNodeRemove,
+  runNodeStart,
 } from "./commands.js";
 export {
+  isRegisteredNode,
   makeRemoteNodeConnector,
   remoteVendorLogin,
   type SshLayer,

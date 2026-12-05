@@ -18,13 +18,25 @@ import {
   errorOf,
   type Fixture,
   launched,
+  launchedCodingLead,
   sessionOf,
   setGuards,
+  startedChild,
 } from "./testing/orchestrator.js";
 import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
 } from "./testing/session-principal.js";
+
+/** The Session of each hit of a search answer, in order. */
+const hitSessionIds = (answer: unknown): readonly string[] =>
+  (
+    answer as {
+      readonly result: {
+        readonly items: readonly { readonly sessionId: string }[];
+      };
+    }
+  ).result.items.map(({ sessionId }) => sessionId);
 
 describe("a worker Session's own credential", () => {
   it.effect.each(["worker", "orchestrator"] as const)(
@@ -32,11 +44,7 @@ describe("a worker Session's own credential", () => {
     (role) =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const worker = yield* launched(
-          fixture,
-          "command_worker",
-          role === "worker" ? undefined : role,
-        );
+        const worker = yield* launched(fixture, "command_worker", role);
         const shown = yield* fixture.asSession(worker.credential, {
           method: "context.show",
           parameters: {},
@@ -124,10 +132,18 @@ describe("a worker Session's own credential", () => {
                 validUntil: "2026-11-19T10:00:30.000Z",
               },
             },
+            // Another Project's Sessions are not a worker's to search.
+            {
+              method: "session.search",
+              parameters: {
+                projectId: `project_${"e".repeat(32)}`,
+                query: "deploy",
+              },
+            },
           ] as const,
           (payload) => errorOf(fixture.asSession(worker.credential, payload)),
         );
-        expect(denied).toEqual(Array.from({ length: 9 }).fill("role_denied"));
+        expect(denied).toEqual(Array.from({ length: 10 }).fill("role_denied"));
         expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
           1,
         );
@@ -139,11 +155,7 @@ describe("a worker Session's own credential", () => {
     (role) =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const own = yield* launched(
-          fixture,
-          "command_own",
-          role === "worker" ? undefined : role,
-        );
+        const own = yield* launched(fixture, "command_own", role);
         expect(
           SESSION_ROLE_OPERATIONS[role].filter((method) =>
             method.startsWith("session.spawn."),
@@ -250,6 +262,51 @@ describe("a worker Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect.each(["worker", "orchestrator"] as const)(
+    "a %s searches its own Project's Sessions and never another Project's (SEARCH-ALL-NODES)",
+    (role) =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const elsewhere = yield* registerOtherWorkspace(fixture.database);
+        const own = yield* launched(fixture, "command_own", role);
+        const titled = (workspaceId: string, commandId: string) =>
+          Effect.map(
+            fixture.operator({
+              method: "session.create",
+              parameters: {
+                commandId,
+                expectedRevision: "0",
+                title: `zebra ${commandId}`,
+                workspaceId,
+              },
+            }),
+            (created) =>
+              (created as { readonly session: { readonly id: string } }).session
+                .id,
+          );
+        const sibling = yield* titled(fixture.workspaceId, "command_sibling");
+        const stranger = yield* titled(elsewhere, "command_stranger");
+        const strangerProject = (
+          (yield* fixture.operator({
+            method: "session.show",
+            parameters: { sessionId: stranger },
+          })) as { readonly session: { readonly projectId: string } }
+        ).session.projectId;
+        const search = (parameters: object) =>
+          fixture.asSession(own.credential, {
+            method: "session.search",
+            parameters: { query: "zebra", ...parameters },
+          });
+        expect(hitSessionIds(yield* search({}))).toEqual([sibling]);
+        expect(
+          hitSessionIds(yield* search({ projectId: fixture.projectId })),
+        ).toEqual([sibling]);
+        expect(strangerProject).not.toBe(fixture.projectId);
+        expect(yield* errorOf(search({ projectId: strangerProject }))).toBe(
+          "role_denied",
+        );
+      }).pipe(Effect.scoped),
+  );
   it.effect(
     "leases ports for itself only, within the Project's leases-per-Session guard",
     () =>
@@ -349,36 +406,6 @@ describe("a worker Session's own credential", () => {
 });
 
 /** A child the orchestrator created, started and sent one turn; answers that turn's id. */
-const startedChild = (
-  fixture: Fixture,
-  lead: { readonly credential: Uint8Array },
-  named: { readonly connectionId: string; readonly name: string },
-) =>
-  Effect.gen(function* () {
-    const { connectionId, name } = named;
-    const drive = driver(fixture, lead);
-    const child = yield* drive.create(`command_${name}`, { connectionId });
-    yield* drive.start(child, `command_${name}_start`);
-    const shown = sessionOf(
-      yield* fixture.asSession(lead.credential, {
-        method: "session.show",
-        parameters: { sessionId: child.id },
-      }),
-    );
-    const sent = yield* fixture.asSession(lead.credential, {
-      method: "turn.send",
-      parameters: {
-        commandId: `command_${name}_turn`,
-        expectedRevision: shown.revision,
-        input: { text: "Begin.", type: "text" },
-        sessionId: child.id,
-      },
-    });
-    return (
-      sent as { readonly result: { readonly turn: { readonly id: string } } }
-    ).result.turn.id;
-  });
-
 const receiptMethods = (fixture: Fixture, actorId: string): string[] =>
   fixture.raw
     .prepare(
@@ -574,7 +601,7 @@ describe("an orchestrator Session's own children", () => {
   );
 
   it.effect(
-    "refuses a child's own children at depth 3, even at guard depth 4",
+    "lets an orchestrator child create its own children at guard depth 4 (D-480)",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -586,17 +613,15 @@ describe("an orchestrator Session's own children", () => {
         fixture.run(middle.id);
         const inner = yield* fixture.launch(middle.id);
         expect(
-          yield* errorOf(
-            fixture.asSession(inner.credential, {
-              method: "session.create",
-              parameters: {
-                commandId: "command_grandchild",
-                expectedRevision: "0",
-                workspaceId: fixture.workspaceId,
-              },
-            }),
-          ),
-        ).toBe("guard_depth_exceeded");
+          yield* fixture.asSession(inner.credential, {
+            method: "session.create",
+            parameters: {
+              commandId: "command_grandchild",
+              expectedRevision: "0",
+              workspaceId: fixture.workspaceId,
+            },
+          }),
+        ).toMatchObject({ ok: true, result: { method: "session.create" } });
       }).pipe(Effect.scoped),
   );
 
@@ -675,7 +700,7 @@ describe("an orchestrator Session's own children", () => {
   );
 
   it.effect(
-    "launches an orchestrator child with its role and the worker Skill though it only reads, and a worker with neither",
+    "launches every child with its role and the worker Skill though it only reads (D-480)",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -696,7 +721,7 @@ describe("an orchestrator Session's own children", () => {
             sessionId: inner.id,
             skills: ["maia-worker"],
           },
-          { role: "worker", sessionId: worker.id, skills: [] },
+          { role: "worker", sessionId: worker.id, skills: ["maia-worker"] },
         ]);
       }).pipe(Effect.scoped),
   );
@@ -706,12 +731,17 @@ describe("an orchestrator Session's own children", () => {
       const fixture = yield* sessionPrincipalFixture;
       yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
       const connectionId = yield* fixture.connection(3);
-      const lead = yield* launched(fixture, "command_lead", "orchestrator");
+      const lead = yield* launchedCodingLead(
+        fixture,
+        "command_lead",
+        connectionId,
+      );
       yield* driver(fixture, lead).create("command_coding_child", {
         connectionId,
         worktree: CODING_WORKTREE,
       });
       expect(fixture.worktrees.created).toEqual([
+        { actorId: "actor_local_user", commandId: "command_lead" },
         {
           actorId: `actor_${lead.sessionId}`,
           commandId: "command_coding_child",
@@ -724,21 +754,26 @@ describe("an orchestrator Session's own children", () => {
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
       const connectionId = yield* fixture.connection(3);
-      const lead = yield* launched(fixture, "command_lead", "orchestrator");
+      const lead = yield* launchedCodingLead(
+        fixture,
+        "command_lead",
+        connectionId,
+      );
       const drive = driver(fixture, lead);
       const coding = (commandId: string) =>
         drive.create(commandId, { connectionId, worktree: CODING_WORKTREE });
+      yield* setGuards(fixture, { maxDepth: 1 });
       expect(yield* errorOf(coding("command_too_deep"))).toBe(
         "guard_depth_exceeded",
       );
-      yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 });
+      yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 }, "1");
       yield* coding("command_first");
       expect(yield* errorOf(coding("command_second"))).toBe(
         "guard_live_children_exceeded",
       );
       expect(
         fixture.worktrees.created.map(({ commandId }) => commandId),
-      ).toEqual(["command_first"]);
+      ).toEqual(["command_lead", "command_first"]);
     }).pipe(Effect.scoped),
   );
 
@@ -749,7 +784,11 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 2 });
         const connectionId = yield* fixture.connection(8);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const lead = yield* launchedCodingLead(
+          fixture,
+          "command_lead",
+          connectionId,
+        );
         const drive = driver(fixture, lead);
         const outcomes = yield* Effect.forEach(
           [1, 2, 3, 4, 5],
@@ -875,7 +914,11 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 });
         const connectionId = yield* fixture.connection(3);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const lead = yield* launchedCodingLead(
+          fixture,
+          "command_lead",
+          connectionId,
+        );
         const drive = driver(fixture, lead);
         const outcomes = yield* Effect.forEach(
           [1, 2],
@@ -893,7 +936,7 @@ describe("an orchestrator Session's own children", () => {
         );
         expect(new Set(outcomes).size).toBe(1);
         expect(outcomes[0]).toMatch(/^session_/u);
-        expect(fixture.worktrees.created).toHaveLength(1);
+        expect(fixture.worktrees.created).toHaveLength(2);
       }).pipe(Effect.scoped),
   );
 
@@ -904,15 +947,15 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
         const connectionId = yield* fixture.connection(8);
-        const slow = yield* launched(
+        const slow = yield* launchedCodingLead(
           fixture,
           "command_slow_lead",
-          "orchestrator",
+          connectionId,
         );
-        const fast = yield* launched(
+        const fast = yield* launchedCodingLead(
           fixture,
           "command_fast_lead",
-          "orchestrator",
+          connectionId,
         );
         const gate = yield* Deferred.make<true>();
         fixture.worktrees.holds.set("command_slow", Deferred.await(gate));
@@ -982,9 +1025,10 @@ describe("an orchestrator Session's own children", () => {
 });
 
 describe("an orchestrator Session's fan-out", () => {
-  it.effect("cannot create a child at the default depth limit of 1", () =>
+  it.effect("cannot create a child at a Project depth limit of 1", () =>
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
+      yield* setGuards(fixture, { maxDepth: 1 });
       const lead = yield* launched(fixture, "command_lead", "orchestrator");
       expect(
         yield* errorOf(

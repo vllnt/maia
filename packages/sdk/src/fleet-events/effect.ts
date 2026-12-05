@@ -295,7 +295,11 @@ const afterFailure = (
     pause(RETRY_AFTER),
   );
 
-/** One Node's items. A failed subscription shows `unknown`, and the Node gets asked again from the tracked cursor. */
+/**
+ * One Node's items. A failed subscription shows `unknown`, and the Node gets
+ * asked again from the tracked cursor. `Stream.forever` asks again in place:
+ * a stream that concats itself nests one level per try and keeps each one.
+ */
 const watchNode = (
   fleetNode: FleetNode,
   nextId: (prefix: "request") => Effect.Effect<string>,
@@ -307,17 +311,11 @@ const watchNode = (
         highWater: 0n,
         state: "unseen",
       }),
-      (seen) => {
-        const loop: Stream.Stream<FleetStreamItem> = connect(
-          fleetNode,
-          nextId,
-          seen,
-        ).pipe(
+      (seen) =>
+        connect(fleetNode, nextId, seen).pipe(
           Stream.catch((error) => afterFailure(fleetNode.node, seen, error)),
-          Stream.concat(Stream.suspend(() => loop)),
-        );
-        return loop;
-      },
+          Stream.forever,
+        ),
     ),
   );
 

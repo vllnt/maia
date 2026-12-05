@@ -15,6 +15,12 @@ export const MAX_APPROVAL_PAGE_SIZE = 50;
 export const MAX_APPROVAL_SUMMARY_BYTES = 8192;
 export const MAX_APPROVAL_REASON_BYTES = 1024;
 export const MAX_APPROVAL_ANSWER_BYTES = 4096;
+/** The most questions one request asks at once, as Claude Code's AskUserQuestion does. */
+export const MAX_APPROVAL_QUESTIONS = 4;
+/** The longest option description a question shows, and each answer a person gives it. */
+export const MAX_APPROVAL_QUESTION_BYTES = 1024;
+/** The longest option label a request shows. */
+export const MAX_APPROVAL_OPTION_LABEL_BYTES = 240;
 
 const utf8 = new TextEncoder();
 const TAB = 9;
@@ -76,12 +82,63 @@ export const approvalDecisionEffectSchema = Schema.Literals([
   "deny",
 ]);
 export const approvalOptionEffectSchema = Schema.Struct({
-  label: text(240),
+  label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u)),
 });
 const optionsEffectSchema = Schema.optional(
   Schema.Array(approvalOptionEffectSchema).check(Schema.isBetweenLength(2, 8)),
 );
+
+/** One answer a question offers, with the worker's own description of it. */
+export const approvalQuestionOptionEffectSchema = Schema.Struct({
+  description: Schema.optional(text(MAX_APPROVAL_QUESTION_BYTES)),
+  label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
+  optionId: approvalOptionEffectSchema.fields.optionId,
+  /** The answer the worker recommends: a question's first option, and no other. */
+  recommended: Schema.optional(Schema.Literal(true)),
+});
+
+/**
+ * One question of a request that asks up to four at once: a short header, the
+ * question, its options and whether a person may pick more than one. A
+ * person may always answer in their own words instead. A header and question
+ * share the summary's budget, as a single question always did: the summary
+ * holds every one of them.
+ */
+export const approvalQuestionEffectSchema = Schema.Struct({
+  header: Schema.optional(text(MAX_APPROVAL_SUMMARY_BYTES)),
+  multiSelect: Schema.optional(Schema.Literal(true)),
+  options: Schema.optional(
+    Schema.Array(approvalQuestionOptionEffectSchema).check(
+      Schema.isBetweenLength(2, 8),
+      Schema.makeFilter(
+        (options) =>
+          options.every(
+            (option, index) => option.recommended === undefined || index === 0,
+          ),
+        { expected: "the recommended option first, and no other" },
+      ),
+    ),
+  ),
+  question: text(MAX_APPROVAL_SUMMARY_BYTES),
+});
+
+const questionsEffectSchema = Schema.optional(
+  Schema.Array(approvalQuestionEffectSchema).check(
+    Schema.isBetweenLength(1, MAX_APPROVAL_QUESTIONS),
+  ),
+);
+
+/**
+ * A person's answer to each question of a request that asks up to four, in
+ * order: the labels they picked, or their own words. An answer to a
+ * single-select question holds one entry.
+ */
+export const approvalAnswersEffectSchema = Schema.Array(
+  Schema.Array(text(MAX_APPROVAL_QUESTION_BYTES)).check(
+    Schema.isBetweenLength(1, 8),
+  ),
+).check(Schema.isBetweenLength(1, MAX_APPROVAL_QUESTIONS));
 const revision = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[12]$/u),
 );
@@ -90,6 +147,8 @@ const resolutionEffectSchema = Schema.Struct({
   /** The person who decided, or `node` for an expiry or a stop. */
   actorId: id,
   answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
+  /** Each question's answer, for a request that names its questions. */
+  answers: Schema.optional(approvalAnswersEffectSchema),
   forSession: Schema.optional(Schema.Literal(true)),
   /** The Project guard revision whose grant admitted a coordinator's answer (D-199). */
   guardRevision: Schema.optional(aggregateRevisionEffectSchema),
@@ -138,6 +197,8 @@ export const approvalEffectSchema = Schema.Struct({
   forSessionOffered: Schema.Boolean,
   kind: approvalKindEffectSchema,
   options: optionsEffectSchema,
+  /** The questions one by one, with their options' descriptions; a question request alone names them. */
+  questions: questionsEffectSchema,
   /** The worker's own explanation, when it gave one. */
   reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
   requestDigest: approvalDigestEffectSchema,
@@ -154,6 +215,9 @@ export const approvalEffectSchema = Schema.Struct({
     (value) =>
       Date.parse(value.expiresAt) > Date.parse(value.createdAt) &&
       (value.options === undefined || value.kind === "question") &&
+      (value.questions === undefined || value.kind === "question") &&
+      (value.resolution?.answers === undefined ||
+        value.resolution.answers.length === value.questions?.length) &&
       resolutionMatches(value),
     { expected: "a consistent approval lifecycle" },
   ),
@@ -188,6 +252,8 @@ export const approvalShowParametersEffectSchema = Schema.Struct({
 /** What a person decides about a request; an inbox answer repeats these fields. */
 export const approvalDecisionFieldsEffectSchema = {
   answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
+  /** Each question's answer, in order, for a request that names its questions; `answer` still holds them as one text. */
+  answers: Schema.optional(approvalAnswersEffectSchema),
   commandId: id,
   decision: approvalDecisionEffectSchema,
   reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
@@ -197,10 +263,12 @@ export const approvalDecisionFieldsEffectSchema = {
 export const approvalDecisionConsistentEffectFilter = Schema.makeFilter(
   (value: {
     readonly answer?: string;
+    readonly answers?: readonly (readonly string[])[];
     readonly decision: typeof approvalDecisionEffectSchema.Type;
     readonly reason?: string;
   }) =>
     (value.answer !== undefined) === (value.decision === "answer") &&
+    (value.answers === undefined || value.decision === "answer") &&
     (value.reason === undefined || value.decision === "deny"),
   { expected: "an answer only to answer, a reason only to deny" },
 );

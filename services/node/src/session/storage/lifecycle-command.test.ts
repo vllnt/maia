@@ -46,13 +46,15 @@ const threadIdentity = {
   runtimeThreadId: "runtime_thread_lifecycle",
 };
 
-const createStartedSession = (database: DatabaseSync): string => {
-  seedSessionTestPrimaryCheckout(database, {
-    path: "/workspace/project",
-    workspaceId: "workspace_01",
-  });
+/** A started Session; a `suffix` adds another one beside the first, in the same checkout. */
+const createStartedSession = (database: DatabaseSync, suffix = ""): string => {
+  if (suffix === "")
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
   const createParameters = {
-    commandId: "command_lifecycle_create",
+    commandId: `command_lifecycle_create${suffix}`,
     expectedRevision: "0",
     workspaceId: "workspace_01",
   } as const;
@@ -66,7 +68,7 @@ const createStartedSession = (database: DatabaseSync): string => {
     sessionTestRecordedAt,
   ).session.id;
   const startParameters = {
-    commandId: "command_lifecycle_start",
+    commandId: `command_lifecycle_start${suffix}`,
     expectedRevision: "1",
     sessionId,
   } as const;
@@ -87,8 +89,8 @@ const createStartedSession = (database: DatabaseSync): string => {
   return sessionId;
 };
 
-const makeReadySession = (database: DatabaseSync): string => {
-  const sessionId = createStartedSession(database);
+const makeReadySession = (database: DatabaseSync, suffix = ""): string => {
+  const sessionId = createStartedSession(database, suffix);
   claimQueuedSessionActivation(database, sessionId, "2026-08-10T08:00:02.000Z");
   completeSessionActivation(
     database,
@@ -269,22 +271,62 @@ describe("Session stop and resume storage", () => {
       status: "recovering",
       ...threadIdentity,
     });
-    expect(() =>
-      completeSessionActivation(
-        database,
-        {
-          executableVersion: "0.147.0",
-          runtimeSessionId: "other",
-          runtimeThreadId: "other",
-          sessionId,
-        },
-        "2026-08-10T08:00:21.000Z",
-      ),
-    ).toThrow("The resumed runtime identity does not match");
     expect(
       completeSessionActivation(
         database,
         { executableVersion: "0.147.0", sessionId, ...threadIdentity },
+        "2026-08-10T08:00:21.000Z",
+      ).state,
+    ).toBe("running");
+  });
+
+  it("holds a resume to the recorded identity once a turn reached the runtime, and frees it before", () => {
+    const resumeStopped = (sessionId: string, suffix: string) => {
+      stop(database, {
+        commandId: `command_stop_${suffix}`,
+        expectedRevision: readSession(database, sessionId).revision,
+        sessionId,
+      });
+      resume(database, {
+        commandId: `command_resume_${suffix}`,
+        expectedRevision: readSession(database, sessionId).revision,
+        sessionId,
+      });
+    };
+    const other = {
+      executableVersion: "0.147.0",
+      runtimeSessionId: "other",
+      runtimeThreadId: "other",
+    };
+    const used = makeReadySession(database);
+    const turn = send(database, {
+      commandId: "command_turn_reached",
+      expectedRevision: "3",
+      sessionId: used,
+    });
+    claimNextQueuedTurn(database, used, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    resumeStopped(used, "used");
+    expect(readActivation(database, used)).not.toHaveProperty("empty");
+    expect(() =>
+      completeSessionActivation(
+        database,
+        { ...other, sessionId: used },
+        "2026-08-10T08:00:21.000Z",
+      ),
+    ).toThrow("The resumed runtime identity does not match");
+
+    const idle = makeReadySession(database, "_idle");
+    resumeStopped(idle, "idle");
+    expect(readActivation(database, idle)).toMatchObject({ empty: true });
+    expect(
+      completeSessionActivation(
+        database,
+        { ...other, sessionId: idle },
         "2026-08-10T08:00:21.000Z",
       ).state,
     ).toBe("running");

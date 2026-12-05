@@ -15,16 +15,36 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
+import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, vi } from "vitest";
 
+import type { GithubHostReader } from "../github/host/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 import { errorOf } from "./testing/board-session.js";
-import { sessionPrincipalFixtureWithHeadroom } from "./testing/session-principal.js";
+import {
+  CODING_WORKTREE,
+  count,
+  driver,
+  launched,
+  setGuards,
+} from "./testing/orchestrator.js";
+import {
+  fixedCrypto,
+  joined,
+  post,
+  serveFixture,
+} from "./testing/session-fixture-http.js";
+import {
+  sessionPrincipalFixture,
+  sessionPrincipalFixtureWithHeadroom,
+} from "./testing/session-principal.js";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -849,7 +869,7 @@ describe("a person's pause on a goal with a turn budget", () => {
         yield* asLead("goal.set", {
           budget: { limit: 2, unit: "turns" },
           commandId: "command_goal_set",
-          dod: ["Tests pass."],
+          dod: [{ text: "Tests pass." }],
           sessionId: child,
           text: "Ship the slice.",
         });
@@ -968,7 +988,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
           Effect.sync(() => seen.add(goal.state));
 
         yield* drive
-          .set({ dod: ["Tests pass.", "Docs updated."] })
+          .set({ dod: [{ text: "Tests pass." }, { text: "Docs updated." }] })
           .pipe(Effect.tap(record));
 
         // The child never marks its own lines or moves its own goal.
@@ -1085,7 +1105,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         expect(
           goalDeliveryFor(yield* restarted.readSessionGoal(child))?.block,
         ).toBe(
-          `<maia-goal revision="${spent.revision}" state="budget">\nShip the slice.\n</maia-goal>`,
+          `<maia-goal revision="${spent.revision}" version="4" state="budget">\nShip the slice.\n</maia-goal>`,
         );
         expect((yield* restarted.showSession(child)).session.state).toBe(
           "stopped",
@@ -1146,7 +1166,7 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         const context = yield* family;
         const { child, node } = context;
         const drive = parentDriver(context);
-        yield* drive.set({ dod: ["Tests pass."] });
+        yield* drive.set({ dod: [{ text: "Tests pass." }] });
         const before = yield* node.database.executeGoalRequest(OPERATOR, {
           method: "goal.show",
           parameters: { sessionId: child },
@@ -1196,5 +1216,305 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         expect(after).toEqual(before);
       }).pipe(Effect.scoped),
     GOAL_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("a person's Session and its children create their own children (D-480)", () => {
+  it.effect(
+    "lets a child create a grandchild and set its goal, and refuses the generation past the spawn depth cap",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(8);
+        const created = yield* fixture.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_root",
+            expectedRevision: "0",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        if (created.method !== "session.create")
+          return yield* Effect.die("A create result was expected.");
+        fixture.run(created.session.id);
+        const root = {
+          ...(yield* fixture.launch(created.session.id)),
+          sessionId: created.session.id,
+        };
+        const lineageOf = (sessionId: string) =>
+          fixture.raw
+            .prepare(
+              "SELECT role, depth FROM session_lineage WHERE session_id = ?",
+            )
+            .get(sessionId);
+        expect(lineageOf(root.sessionId)).toEqual({
+          depth: 1,
+          role: "orchestrator",
+        });
+        const child = yield* driver(fixture, root).create("command_child", {
+          connectionId,
+        });
+        fixture.run(child.id);
+        const childLaunch = yield* fixture.launch(child.id);
+        const grandchild = yield* driver(fixture, childLaunch).create(
+          "command_grandchild",
+          { connectionId },
+        );
+        const goal = yield* fixture.asSession(childLaunch.credential, {
+          method: "goal.set",
+          parameters: {
+            commandId: "command_grandchild_goal",
+            sessionId: grandchild.id,
+            text: "Review the slice.",
+          },
+        });
+        expect(goal).toMatchObject({
+          ok: true,
+          result: { goal: { text: "Review the slice." }, method: "goal.set" },
+        });
+        expect(lineageOf(grandchild.id)).toEqual({
+          depth: 3,
+          role: "orchestrator",
+        });
+        fixture.run(grandchild.id);
+        const grandchildLaunch = yield* fixture.launch(grandchild.id);
+        const leaf = yield* driver(fixture, grandchildLaunch).create(
+          "command_leaf",
+          { connectionId, role: "orchestrator" },
+        );
+        fixture.run(leaf.id);
+        const refused = yield* driver(fixture, yield* fixture.launch(leaf.id))
+          .create("command_too_deep", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
+        expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("the spawn caps on an orchestrator's own children (D-338)", () => {
+  it.effect(
+    "refuses a 5th live child at the spawn concurrency cap, below the Session guard's 8 (D-338)",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const drive = driver(fixture, lead);
+        yield* Effect.forEach(
+          [1, 2, 3, 4],
+          (index) =>
+            drive.create(`command_child_${String(index)}`, { connectionId }),
+          { discard: true },
+        );
+        const refused = yield* drive
+          .create("command_child_5", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_concurrency_exceeded" });
+        expect(refused.message).toMatch(/concurrency cap is 4/u);
+        // The Node refuses a coding child before it provisions the worktree.
+        expect(
+          yield* errorOf(
+            drive.create("command_child_coding", {
+              connectionId,
+              worktree: CODING_WORKTREE,
+            }),
+          ),
+        ).toBe("spawn_concurrency_exceeded");
+        expect(fixture.worktrees.created).toEqual([]);
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
+            lead.sessionId,
+          ),
+        ).toBe(4);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets the lower limit win: a Session guard below the cap names its own limit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 2 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const drive = driver(fixture, lead);
+        yield* drive.create("command_child_1", { connectionId });
+        yield* drive.create("command_child_2", { connectionId });
+        expect(
+          yield* errorOf(drive.create("command_child_3", { connectionId })),
+        ).toBe("guard_live_children_exceeded");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a child at spawn depth 4 through the Session path, naming the depth cap",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        // The orchestrator sits at spawn depth 3, as a delegation records it.
+        fixture.raw
+          .prepare(
+            `INSERT INTO session_delegations(
+              child_session_id, parent_session_id, bound_host_authority,
+              created_at, depth
+            ) VALUES (?, 'session_elsewhere', 0, '2026-11-26T00:00:00.000Z', 3)`,
+          )
+          .run(lead.sessionId);
+        const refused = yield* driver(fixture, lead)
+          .create("command_grandchild", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
+        expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** What the host's `gh` answers a one-pull-request read: open, failing checks, a review required. */
+const pullRequestBody = (number: number | string | undefined) =>
+  JSON.stringify({
+    data: {
+      repository: {
+        pullRequest: {
+          author: { login: "octo" },
+          commits: {
+            nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }],
+          },
+          isDraft: false,
+          mergeable: "MERGEABLE",
+          number: Number(number),
+          reviewDecision: "REVIEW_REQUIRED",
+          state: "OPEN",
+          title: "Fix the build",
+          updatedAt: "2026-12-04T09:00:00Z",
+          url: `https://github.com/example-org/example-repo/pull/${String(number)}`,
+        },
+        viewerPermission: "WRITE",
+      },
+      viewer: { login: "octo" },
+    },
+  });
+
+/** The host's `gh` at its boundary: ready, and answering GraphQL reads; a poll never runs here. */
+const githubHost: GithubHostReader = {
+  graphql: (_query, variables) =>
+    Effect.succeed(pullRequestBody(variables.number)),
+  readPullRequest: () =>
+    Effect.die("A link that is not watched is not polled."),
+  ready: Effect.void,
+};
+
+const requestOptions = (id: string) => ({ messageId: `request_${id}` });
+
+/** A Node whose host `gh` answers every pull request as open with failing checks. */
+const serveWithGithub = Effect.gen(function* () {
+  const codeHostListing = yield* makeCodeHostListing({
+    database: { linkedPrSessions: () => Effect.succeed(new Map()) },
+    githubHost,
+    sessionWorktrees: {
+      codeHost: () => Effect.die("A pull request summary reads no checkout."),
+    },
+  });
+  return yield* serveFixture(
+    sessionPrincipalFixtureWithHeadroom(Effect.void, {
+      github: { codeHostListing, githubHost },
+    }),
+  );
+});
+
+describe("a Session's pull requests", () => {
+  it.effect(
+    "an agent links pull requests to its Session by address, reads their state and checks, and unlinks one; a person unlinks the other",
+    () =>
+      Effect.gen(function* () {
+        const served = yield* serveWithGithub;
+        const agent = yield* joined(served, "agent");
+        const other = yield* joined(served, "other");
+        const connection = yield* connectSessionNodeApiEffect({
+          credential: agent.authorization[1].replace("Maia-Session ", ""),
+          origin: served.origin,
+        }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto));
+        const link = (number: number) =>
+          connection.client
+            .linkPullRequest(
+              {
+                commandId: `command_pr_${String(number)}`,
+                sessionId: agent.id,
+                url: `https://github.com/example-org/example-repo/pull/${String(number)}`,
+              },
+              requestOptions(`link_${String(number)}`),
+            )
+            .pipe(Effect.map(({ link: linked }) => linked));
+        const [first, second] = yield* Effect.all([link(12), link(13)]);
+        const elsewhere = yield* Effect.flip(
+          connection.client.linkPullRequest(
+            {
+              commandId: "command_pr_other",
+              number: 14,
+              repository: "example-org/example-repo",
+              sessionId: other.id,
+            },
+            requestOptions("link_other"),
+          ),
+        );
+        expect(elsewhere.remoteError).toMatchObject({ code: "role_denied" });
+        const status = () =>
+          connection.client.showPullRequestStatus(
+            { sessionId: agent.id },
+            requestOptions("status"),
+          );
+        const linked = (yield* status()).statuses.toSorted(
+          (left, right) => left.link.number - right.link.number,
+        );
+        expect(linked).toMatchObject(
+          [12, 13].map((number) => ({
+            link: { number, repository: "example-org/example-repo" },
+            summary: {
+              checks: "failing",
+              review: "review_required",
+              state: "open",
+              title: "Fix the build",
+            },
+          })),
+        );
+        expect(
+          yield* post(served.origin, [other.authorization], {
+            method: "pr.unlink",
+            parameters: {
+              commandId: "command_unlink_foreign",
+              expectedRevision: "1",
+              linkId: first?.linkId,
+            },
+          }),
+        ).toBe(403);
+        const unlinked = yield* connection.client.unlinkPullRequest(
+          {
+            commandId: "command_unlink_own",
+            expectedRevision: "1",
+            linkId: first?.linkId ?? "",
+          },
+          requestOptions("unlink_own"),
+        );
+        expect(unlinked.receipt.actorId).toBe(`actor_${agent.id}`);
+        const byPerson = yield* served.fixture.operator({
+          method: "pr.unlink",
+          parameters: {
+            commandId: "command_unlink_person",
+            expectedRevision: "1",
+            linkId: second?.linkId ?? "",
+          },
+        });
+        expect(byPerson).toMatchObject({
+          link: { unlinkedAt: expect.any(String), watching: false },
+          receipt: { actorId: "actor_local_user" },
+        });
+        expect((yield* status()).statuses).toEqual([]);
+      }).pipe(Effect.scoped),
   );
 });

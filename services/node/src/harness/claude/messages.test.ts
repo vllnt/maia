@@ -41,7 +41,11 @@ const FIXTURES: readonly (readonly [
     system("status", { status: JSON.parse("null") }),
     { clear: "compacting" },
   ],
-  ["the boundary arrives", system("compact_boundary"), { clear: "compacting" }],
+  [
+    "the boundary arrives",
+    system("compact_boundary"),
+    { clear: "compacting", compacted: true },
+  ],
   ["a 429 retry", retry("429"), { set: "rate_limited" }],
   ["a 500 retry", retry("500"), undefined],
   ["a retry without a status", retry("null"), undefined],
@@ -97,7 +101,7 @@ describe("Claude signals", () => {
     turns.observe(system("session_state_changed"));
     expect(reports).toEqual([
       ["turn_1", { set: "compacting" }],
-      ["turn_1", { clear: "compacting" }],
+      ["turn_1", { clear: "compacting", compacted: true }],
     ]);
   });
 });

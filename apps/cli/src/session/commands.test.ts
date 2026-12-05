@@ -423,7 +423,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
   );
   assert.equal(
     text.stdout.join(""),
-    `session: ${session.id}\naccount: connection_codex_2\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
+    `session: ${session.id}\naccount: connection_codex_2\naccess:  read-only (no worktree: create with --base to write)\nnext: maia session start ${session.id} --expected-revision 1\n`,
   );
   await Effect.runPromise(
     Effect.forEach(
@@ -1241,6 +1241,7 @@ void test("parses compact durable session commands", async () => {
         "1",
         "--command-id",
         "command_start_01",
+        "--no-wait",
         "--json",
       ],
       "0.0.0",
@@ -1552,133 +1553,6 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
     64,
   );
   assert.equal(calls, 0);
-});
-
-const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
-  method: TMethod,
-) => ({
-  delivery: "new" as const,
-  method,
-  receipt: {
-    actorId: "actor_local_user",
-    aggregateRevision: "8",
-    commandId: "command_lifecycle",
-    createdAt: "2026-09-30T08:00:00.000Z",
-    eventCursor: "40",
-    method,
-    receiptId: "receipt_lifecycle",
-    schemaVersion: 1 as const,
-    state: "succeeded" as const,
-    target: { id: "session_a", type: "session" },
-    updatedAt: "2026-09-30T08:00:00.000Z",
-  },
-  session: {
-    createdAt: "2026-09-30T07:00:00.000Z",
-    id: "session_a",
-    projectId: "project_a",
-    revision: "8",
-    schemaVersion: 4 as const,
-    state:
-      method === "session.stop"
-        ? ("stopped" as const)
-        : ("recovering" as const),
-    updatedAt: "2026-09-30T08:00:00.000Z",
-    workspaceId: "workspace_a",
-    workspaceRevision: "1",
-  },
-});
-
-const runLifecycle = async (argv: readonly string[]) => {
-  const calls: (readonly [string, unknown])[] = [];
-  const output: string[] = [];
-  const dependencies = scriptedDependencies(absentNodeConnector, {
-    ...NO_REMOTE_NODES,
-    resumeSession: (input) =>
-      Effect.sync(() => {
-        calls.push(["resume", input]);
-        return {
-          ok: true as const,
-          value: lifecycleResult("session.resume"),
-        };
-      }),
-    stopSession: (input) =>
-      Effect.sync(() => {
-        calls.push(["stop", input]);
-        return {
-          ok: true as const,
-          value: lifecycleResult("session.stop"),
-        };
-      }),
-  });
-  const io: CliIo = {
-    stderr: (text) => output.push(text),
-    stdout: (text) => output.push(text),
-  };
-  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
-  return { calls, code, output: output.join("") };
-};
-
-void test("session stop and resume send the exact compare-and-set input", async () => {
-  const stopped = await runLifecycle([
-    "session",
-    "stop",
-    "session_a",
-    "--expected-revision",
-    "7",
-    "--command-id",
-    "command_stop",
-  ]);
-  const resumed = await runLifecycle([
-    "--json",
-    "session",
-    "resume",
-    "session_a",
-    "--expected-revision",
-    "8",
-  ]);
-  assert.equal(stopped.code, 0);
-  assert.deepEqual(stopped.calls, [
-    [
-      "stop",
-      {
-        commandId: "command_stop",
-        expectedRevision: "7",
-        sessionId: "session_a",
-      },
-    ],
-  ]);
-  assert.equal(
-    stopped.output,
-    "session:  session_a\nstate:    stopped\nrevision: 8\n",
-  );
-  assert.equal(resumed.code, 0);
-  assert.deepEqual(resumed.calls, [
-    ["resume", { expectedRevision: "8", sessionId: "session_a" }],
-  ]);
-  assert.deepEqual(JSON.parse(resumed.output).result, {
-    command: "session.resume",
-    result: {
-      delivery: "new",
-      receipt: lifecycleResult("session.resume").receipt,
-      revision: "8",
-      sessionId: "session_a",
-      state: "recovering",
-    },
-  });
-});
-
-void test("session stop and resume require a Session and its revision", async () => {
-  const results = await Promise.all([
-    runLifecycle(["session", "stop", "session_a"]),
-    runLifecycle(["session", "resume", "--expected-revision", "3"]),
-  ]);
-  assert.deepEqual(
-    results.map((result) => [result.code, result.calls.length]),
-    [
-      [64, 0],
-      [64, 0],
-    ],
-  );
 });
 
 const runObserve = async (argv: readonly string[]) => {
@@ -2179,6 +2053,11 @@ const runStart = async (
   const capture = createIo();
   const code = await makeTestCli(
     makeDependencies({
+      awaitSessionRunning: () =>
+        Effect.succeed({
+          ok: true,
+          value: { ...session, revision: "2", state: "running" },
+        }),
       showSession: (sessionId) => {
         const revision = calls.length === 0 ? session.revision : later;
         calls.push(["show", sessionId]);

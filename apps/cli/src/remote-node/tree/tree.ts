@@ -10,10 +10,10 @@ const bootstrap = () => import("../../team-workspace/index.js");
 
 const nodeStatus = [status, "runNodeStatus"] as const;
 
-/** This Node's status, admin page and first owner, and the remote Nodes it installs or registers over SSH. */
+/** This Node's status, admin page and first owner, the remote Nodes it installs or registers over SSH, and the Nodes this client paired with. */
 export const NODE_TREE: TreeFragment = {
   groups: [
-    ["node", "This Node, and remote Nodes over SSH (--node <name>)."],
+    ["node", "This Node, and remote or paired Nodes (--node <name>)."],
     ...PAIRING_TREE.groups,
     ...REACH_TREE.groups,
     ...NODE_UPDATE_TREE.groups,
@@ -32,6 +32,18 @@ export const NODE_TREE: TreeFragment = {
       "node.status",
       "Show whether the Node is ready.",
       { example: "maia --json node status", run: nodeStatus },
+    ],
+    [
+      "node start",
+      0,
+      "node.status",
+      "Start this machine's Node in the background, unless one runs.",
+      {
+        example: "maia node start",
+        kind: "composite",
+        remote: false,
+        run: [remote, "runNodeStart"],
+      },
     ],
     [
       "node monitor",

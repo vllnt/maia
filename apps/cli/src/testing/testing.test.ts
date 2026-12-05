@@ -20,6 +20,7 @@ import type { CliDependencyResolver } from "../index.js";
 import { makeCli } from "../index.js";
 
 import { fakeSsh } from "./fake-ssh.js";
+import { assertPinned } from "./pins.js";
 import { registeredNode } from "./remote-node.js";
 import {
   exactReference,
@@ -34,14 +35,13 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 283;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 20,
-  file: 1,
+  confirmation: 21,
+  file: 2,
   input: 15,
   person: 6,
-  stdin: 11,
+  stdin: 12,
 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
@@ -133,7 +133,6 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 223;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -270,9 +269,10 @@ const NAMED_RUN = observe(["--node", NODE_NAME, "--json"]);
 const ACCEPTED_RUN = observe(["--json"], accept);
 const ACCEPTED_NAMED_RUN = observe(["--node", NODE_NAME, "--json"], accept);
 
-void test("derives the leaves --node applies to from the command tree", () => {
-  assert.equal(REMOTE_LEAVES.length, REMOTE_LEAF_COUNT);
-  assert.equal(new Set(REMOTE_LEAVES.map(label)).size, REMOTE_LEAF_COUNT);
+void test("derives the leaves --node applies to from the command tree, as pinned", (context) => {
+  const labels = REMOTE_LEAVES.map(label);
+  assert.equal(new Set(labels).size, labels.length);
+  assertPinned(context, labels, "testing/remote-leaves.pin.txt");
 });
 
 void test("every Node-backed leaf binds the Node --node names, and the local Node without it", async () => {
@@ -293,13 +293,17 @@ void test("every Node-backed leaf binds the Node --node names, and the local Nod
   );
 });
 
-void test("a leaf that reaches this machine's Node sends the same operations over the remote transport, and only a registry lookup to this machine, under --node", async () => {
+void test("a pinned leaf that reaches this machine's Node sends the same operations over the remote transport, and only a registry lookup to this machine, under --node", async (context) => {
   const [named, local] = await Promise.all([NAMED_RUN, LOCAL_RUN]);
   const routed = local.filter(
     ({ leaf, observed }) =>
       reached(observed) && !SIGNS_IN_OVER_SSH.has(label(leaf)),
   );
-  assert.equal(routed.length, REACHING_LEAF_COUNT);
+  assertPinned(
+    context,
+    routed.map(({ leaf }) => label(leaf)),
+    "testing/reaching-leaves.pin.txt",
+  );
   assert.deepEqual(
     routed.flatMap(({ leaf, observed }) => {
       const seen = named.find((item) => item.leaf === leaf)?.observed;
@@ -726,6 +730,7 @@ void test("setup and node list print one ok:true line under --json", async () =>
   const local = await execSetup([
     "--json",
     "setup",
+    "--no-project",
     "--command-id",
     "command_setup",
   ]);
@@ -769,6 +774,8 @@ const ONE_OF = /Use one of '--confirm-stdin', '--dry-run', '--yes'\./u;
 const UNKNOWN_OPTION = /unknown option/iu;
 /** These preview before they refuse, because no change or an unreachable host needs no confirmation; their own tests hold the refusal. */
 const PREVIEWS_FIRST = new Set([
+  "connection install",
+  "connection update",
   "connection update-policy set",
   "node install",
   "node remove",

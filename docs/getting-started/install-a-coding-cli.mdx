@@ -1,0 +1,58 @@
+---
+title: Install and update a coding CLI
+description: Let the Node install Claude Code or Codex for this user with npm, approve it, and keep it current, with a preview, one confirmation and a receipt.
+---
+
+Status: Source candidate.
+
+The Node can install Claude Code (`claude-code`) or Codex (`codex-cli`) on its own machine, approve the new binary as `maia setup` does, and later update it. No step needs admin rights, and none writes `~/.claude`, `~/.codex` or any other existing CLI config.
+
+## Install a CLI
+
+```sh
+maia connection install codex-cli --dry-run
+maia connection install codex-cli
+```
+
+The preview shows the exact plan: the vendor's npm package, the release, its publish date, the folder and the whole npm command. The Node installs the newest stable release that was published at least 7 days ago, never a newer one. The confirmation runs that command, checks that the CLI now reports that release, approves the binary through the same integration plan and apply that `maia integration` uses, and records one receipt for the whole change.
+
+```text
+codex-cli: install 0.172.0, released 2026-11-24, into <home>/.local
+  npm install --global --prefix <home>/.local --registry https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.172.0
+  No admin rights; Maia then approves the new binary.
+codex-cli: 0.172.0 at <home>/.local/bin/codex, approved (receipt receipt_…)
+```
+
+The folder is the first per-user bin folder on the Node's PATH, `~/.local/bin` or `~/.npm-global/bin`, so every Session finds the CLI there. npm runs with the Node's PATH, the public registry and an empty home of its own, so no npm config, cache or install script reaches your home, and npm reads no config file of yours, not even one in that folder's `etc`. The vendor's own install scripts run, as its documented install runs them.
+
+Like every two-phase command, `install` asks at a terminal, confirms at once with `--yes`, or confirms a piped preview with `--confirm-stdin`. A confirmation whose plan changed since the preview (a new eligible release, another folder, a CLI that appeared) fails, and nothing runs; preview again.
+
+## Update a CLI
+
+```sh
+maia connection update claude-code --dry-run
+maia connection update claude-code
+```
+
+An update installs the newest stable release at least 7 days old over the one npm installed for this user, then approves the updated binary. A CLI installed another way, such as by Homebrew or the vendor's own installer, is not the Node's to update: the preview says so and names the vendor's update command.
+
+## Update automatically
+
+```sh
+maia connection update-policy set codex-cli auto
+```
+
+Automatic updates are off until you turn them on for a CLI. Under `auto` the Node runs the same update itself, when it starts and every 6 hours, whenever a newer release at least 7 days old exists. It previews and confirms as its own automation actor on your behalf, so each update has its receipt, and it runs one install or update of a CLI at a time. `notify` (the default) only shows that an update is available, in `maia connection detect`, and `off` stops proposing it.
+
+## When there is nothing to confirm
+
+The preview says why instead of offering a confirmation:
+
+- `already-installed`: the CLI is on this machine; nothing changed.
+- `no-eligible-version`: no newer release is at least 7 days old; nothing changed.
+- `not-installed`: there is nothing to update; install it first.
+- `installed-another-way`: update it the way it was installed.
+- `not-on-node-path`: the Node's PATH holds no per-user bin folder.
+- `npm-missing`: the Node finds no npm on its PATH.
+
+The first two exit 0; the others exit 1. With `--json` every answer carries the preview, its `state` and `reason`.

@@ -19,6 +19,7 @@ import type { Machine, MachineSession } from "./model";
 import {
   capacityText,
   executorText,
+  executorTone,
   healthRows,
   MACHINES_HREF,
   nameText,
@@ -32,9 +33,9 @@ import {
   versionText,
 } from "./view";
 
+import { StatusChip, TONE_TEXT } from "..";
 import {
   Block,
-  Chip,
   Field,
   FieldList,
   FOCUS,
@@ -48,9 +49,7 @@ import {
   ROW_TEXT,
   SECONDARY,
   TextLink,
-  TONE_TEXT,
 } from "..";
-
 /** Where rollbacks and the updater's history live. */
 const UPDATES_HREF = "/updates";
 
@@ -177,11 +176,11 @@ const StatusBlock = ({
     <Block title="Machine">
       <FieldList>
         <Field label="Status">
-          <Chip tone={state.tone}>{state.label}</Chip>
+          <StatusChip tone={state.tone}>{state.label}</StatusChip>
         </Field>
         {machine.error === undefined ? null : (
           <Field label="Error">
-            <span className={TONE_TEXT.failed}>{machine.error}</span>
+            <span className={TONE_TEXT.broken}>{machine.error}</span>
           </Field>
         )}
         <Field label="Reached by">{transportText(machine.transport)}</Field>
@@ -255,9 +254,9 @@ const ExecutorsBlock = ({ machine }: { readonly machine: Machine }) => (
             key={executor.id}
           >
             <span className={cn(ROW_TEXT, PRIMARY)}>{executor.name}</span>
-            <span className={cn("text-right", META_TEXT, SECONDARY)}>
+            <StatusChip plain tone={executorTone(executor)}>
               {executorText(executor)}
-            </span>
+            </StatusChip>
           </Item>
         ))
       )}

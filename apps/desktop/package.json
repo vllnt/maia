@@ -25,8 +25,10 @@
   },
   "scripts": {
     "build:native": "tauri build --no-bundle",
-    "build:app": "tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "build:app": "node scripts/node-bundle.mjs && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "build:nightly": "node scripts/channel-build.mjs nightly",
     "build:renderer": "pnpm exec turbo run build:export --filter=@maiaos/web",
+    "build:stable": "node scripts/channel-build.mjs stable",
     "check:native": "pnpm lint && pnpm test && pnpm build:renderer && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml --locked && pnpm build:native",
     "dev": "node scripts/development.mjs",
     "lint": "eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",

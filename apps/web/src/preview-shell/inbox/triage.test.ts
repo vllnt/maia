@@ -10,6 +10,7 @@ import {
   inboxFilterOf,
   inboxKeyOf,
   inboxViewOf,
+  snoozeUntilOf,
   triageItem,
 } from "./triage";
 
@@ -64,11 +65,29 @@ const press = (key: string, typing = false) =>
   inboxKeyOf({ altKey: false, ctrlKey: false, key, metaKey: false, typing });
 
 describe("keys", () => {
-  it("maps j, k, u and Enter, leaves e and s (settle and snooze need the Node), and ignores typing", () => {
-    expect(["j", "k", "U", "Enter", "e", "s"].map((key) => press(key))).toEqual(
-      ["next", "previous", "toggle-unread", "open", undefined, undefined],
-    );
+  it("maps j, k, u, Enter, d (done), h (snooze) and e (archive), leaves the rest, and ignores typing", () => {
+    expect(
+      ["j", "k", "U", "Enter", "d", "H", "E", "s"].map((key) => press(key)),
+    ).toEqual([
+      "next",
+      "previous",
+      "toggle-unread",
+      "open",
+      "done",
+      "snooze",
+      "archive",
+      undefined,
+    ]);
     expect(press("u", true)).toBeUndefined();
+  });
+
+  it("snoozes until 9:00 tomorrow, the person's own morning", () => {
+    expect(snoozeUntilOf(new Date(2026, 11, 4, 22, 30).toISOString())).toBe(
+      new Date(2026, 11, 5, 9).toISOString(),
+    );
+    expect(snoozeUntilOf(new Date(2026, 11, 31, 1).toISOString())).toBe(
+      new Date(2027, 0, 1, 9).toISOString(),
+    );
   });
 
   it("keeps the active row in range after the list shrinks", () => {

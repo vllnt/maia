@@ -13,6 +13,7 @@ import {
 } from "../testing/release-fixture.js";
 
 import {
+  executorEnvironmentOf,
   guardManagedStart,
   managedInstallsOf,
   updatesSelectingThisNode,
@@ -467,6 +468,53 @@ layer(platformLayer)("the updates that selected this Node", (it) => {
           profile: PROFILE,
         }),
       ).toEqual([]);
+    }),
+  );
+});
+
+layer(platformLayer)("the environment a Node gives its executors", (it) => {
+  it.effect(
+    "leads PATH with a managed home's bin, once, so a broken maia earlier on the caller's PATH loses",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const layout = yield* homeWith(CANARY_2);
+        const modulePath = yield* installTree(layout.root, CANARY_2);
+        const bin = join(yield* fileSystem.realPath(layout.root), "bin");
+        const environment = {
+          ["HOME"]: "/home/user",
+          ["PATH"]: "/broken:/usr/bin",
+        };
+        expect(yield* executorEnvironmentOf(modulePath, environment)).toEqual({
+          ["HOME"]: "/home/user",
+          ["PATH"]: `${bin}:/broken:/usr/bin`,
+        });
+        expect(
+          yield* executorEnvironmentOf(modulePath, {
+            ["PATH"]: `/broken:${bin}:/usr/bin`,
+          }),
+        ).toEqual({ ["PATH"]: `${bin}:/broken:/usr/bin` });
+        expect(yield* executorEnvironmentOf(modulePath, {})).toEqual({
+          ["PATH"]: bin,
+        });
+      }),
+  );
+
+  it.effect("leaves a Node outside a managed home as it was started", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "maia-source-",
+      });
+      const modulePath = join(root, "maia-node.mjs");
+      yield* fileSystem.writeFileString(modulePath, "");
+      const environment = { ["PATH"]: "/broken:/usr/bin" };
+      expect(yield* executorEnvironmentOf(modulePath, environment)).toBe(
+        environment,
+      );
+      expect(yield* executorEnvironmentOf(undefined, environment)).toBe(
+        environment,
+      );
     }),
   );
 });

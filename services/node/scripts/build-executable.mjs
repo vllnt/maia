@@ -5,7 +5,10 @@ import { basename, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { releaseBuildFromEnvironment } from "../../../scripts/lib/release-build.mjs";
+import {
+  releaseBuildFromEnvironment,
+  sourceCommitFromEnvironment,
+} from "../../../scripts/lib/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
@@ -154,6 +157,7 @@ await buildStandaloneExecutable({
   commonJsRequireCompatibility: true,
   displayName: "Maia Node",
   embeddedDefineValues: Object.fromEntries([
+    ["MAIA_NODE_COMMIT", sourceCommitFromEnvironment(process.env)],
     [
       "MAIA_NODE_PROCESS_HOSTS",
       serializeNativeProcessHosts(nativeHosts.map(({ identity }) => identity)),
@@ -178,6 +182,9 @@ await buildStandaloneExecutable({
   embeddedNodeVersionIdentifier: "MAIA_NODE_NODE_VERSION",
   embeddedVersionIdentifier: "MAIA_NODE_VERSION",
   entryPoint: "src/bin/maia-node.ts",
+  // Playwright loads its own files and driver at run time; it stays a
+  // package dependency and the Node imports it on the first browser.open.
+  external: ["playwright-core"],
   generatorPath: "services/node/scripts/build-executable.mjs",
   launcher: "scripts/maia-node-launcher.mjs",
   legacyArtifacts: ["maia-node.js", "maia-node.js.map"],

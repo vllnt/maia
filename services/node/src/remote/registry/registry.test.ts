@@ -11,6 +11,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Redacted,
   Semaphore,
   Sink,
   Stream,
@@ -33,6 +34,10 @@ import {
 } from "./contract.js";
 import { makeRemoteNodeJobs } from "./jobs.js";
 import { makeRemoteNodeStore } from "./store.js";
+
+/** A command word as the process sees it: a redacted word's own value. */
+const plainWord = (word: Redacted.Redacted | string): string =>
+  Redacted.isRedacted(word) ? Redacted.value(word) : word;
 
 const HOST = "lab-1";
 const HOME = "/home/lab";
@@ -102,7 +107,8 @@ const fakeSsh = (
   const scripts: string[] = [];
   const spawner = Spawner.make((command) =>
     Effect.sync(() => {
-      const arguments_ = command._tag === "StandardCommand" ? command.args : [];
+      const arguments_ =
+        command._tag === "StandardCommand" ? command.args.map(plainWord) : [];
       spawned.push(arguments_);
       const script = Buffer.from(arguments_.at(-1) ?? "", "base64").toString(
         "utf8",

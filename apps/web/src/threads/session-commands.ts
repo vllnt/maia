@@ -1,6 +1,12 @@
+import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { readNode, type WriteFailure, writeNode } from "../connection";
+import {
+  type Connection,
+  readNode,
+  type WriteFailure,
+  writeNode,
+} from "../connection";
 
 /** What a command on one Session names: the Session and the revision the page read. */
 export type SessionTarget = {
@@ -42,19 +48,92 @@ export const archiveSession = ({ revision, sessionId }: SessionTarget) =>
     ),
   );
 
-/**
- * Archives a Session at the revision the Node holds now (`session.show`,
- * then `session.archive`), so a turn that ran since the page's last read
- * does not turn the archive into a revision conflict.
- */
-export const archiveCurrent = (sessionId: string) =>
+/** The Session's revision the Node holds now (`session.show`), so a turn that ran since the page's last read never turns a command into a revision conflict. */
+const atCurrent = <TValue>(
+  sessionId: string,
+  refused: string,
+  command: (
+    target: SessionTarget,
+  ) => Effect.Effect<TValue, WriteFailure, Connection>,
+) =>
   readNode((client, options) =>
     client.showSession({ sessionId }, options),
   ).pipe(
     Effect.mapError((): WriteFailure => ({
-      text: "The Node did not say where the Session stands, so it was not archived.",
+      text: `The Node did not say where the Session stands, so it was not ${refused}.`,
     })),
     Effect.flatMap(({ session }) =>
-      archiveSession({ revision: session.revision, sessionId }),
+      command({ revision: session.revision, sessionId }),
+    ),
+  );
+
+/** Archives a Session at the revision the Node holds now. */
+export const archiveCurrent = (sessionId: string) =>
+  atCurrent(sessionId, "archived", archiveSession);
+
+/** Renames a Session at the revision the Node holds now. */
+export const renameCurrent = (sessionId: string, title: string) =>
+  atCurrent(sessionId, "renamed", (target) => renameSession(target, title));
+
+/**
+ * Restores an archived Session (`session.unarchive`) at the revision the Node
+ * holds now: it comes back stopped, with its worktree while the Node keeps it.
+ */
+export const unarchiveCurrent = (sessionId: string) =>
+  atCurrent(sessionId, "restored", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.unarchive",
+        { commandId, expectedRevision: revision, sessionId },
+        options,
+      ),
+    ),
+  );
+
+/** The model, the effort or both a running Session's next turn takes, as the picker names them. */
+export type SessionSettings = {
+  readonly effort?: string;
+  readonly model?: string;
+};
+
+/** An effort level the protocol names; another reaches the Node as no effort. */
+const effortOf = (value: string | undefined) =>
+  SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find((level) => level === value);
+
+/**
+ * Sets the model or effort a running Claude Code or Codex Session's next
+ * turn takes (`session.settings.set`) at the revision the Node holds now.
+ */
+export const settingsCurrent = (
+  sessionId: string,
+  { effort, model }: SessionSettings,
+) => {
+  const level = effortOf(effort);
+  return atCurrent(sessionId, "changed", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.settings.set",
+        {
+          commandId,
+          expectedRevision: revision,
+          sessionId,
+          ...(level === undefined ? {} : { effort: level }),
+          ...(model === undefined ? {} : { model }),
+        },
+        options,
+      ),
+    ),
+  );
+};
+
+/** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
+export const pinCurrent = (sessionId: string, pinned: boolean) =>
+  atCurrent(sessionId, pinned ? "pinned" : "unpinned", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.pin",
+        { commandId, expectedRevision: revision, pinned, sessionId },
+        options,
+      ),
     ),
   );

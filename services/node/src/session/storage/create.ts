@@ -9,6 +9,7 @@ import {
   sessionCreateParametersSchema,
   type SessionCreateResult,
   sessionCreateResultSchema,
+  type SessionRole,
   sessionSchema,
 } from "@maiaos/protocol";
 import {
@@ -18,15 +19,24 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { requirePersonWhilePaused } from "../../goal/index.js";
+import {
+  createGoalCommandId,
+  PERSON_ACTOR_ID,
+  requirePersonWhilePaused,
+  setGoalInCreate,
+} from "../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  createsWritingSession,
+  guardAdmitsChildOf,
   insertSessionLineage,
   MANAGER_OWNER_LABEL,
+  readSessionLineage,
   requireChildAdmission,
+  requireLiveParent,
   requireManagerSlot,
   type SessionLineage,
 } from "../../session-guard/index.js";
@@ -37,7 +47,9 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
+import { ensureDefaultSubscription } from "../parent-wake/storage/index.js";
 import {
+  capsAdmitChildAt,
   requireSessionChildCaps,
   requireSpawnCaps,
   type SpawnClaim,
@@ -55,12 +67,16 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
+
+/** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
+export { readSessionDefaults } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
 } from "./projection/index.js";
 import {
+  forkSessionTitle,
   managerSessionTitle,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -212,10 +228,14 @@ const sessionSelection = (
   | "labels"
   | "permission"
   | "title"
+  | "wakeOnChildSettle"
 > => ({
   ...(parameters.definitionRef === undefined
     ? {}
     : { agentDefinitionRef: parameters.definitionRef }),
+  ...(parameters.wakeOnChildSettle === true
+    ? { wakeOnChildSettle: true as const }
+    : {}),
   ...(executor === undefined ? {} : { executor }),
   ...(parameters.title === undefined ? {} : { title: parameters.title }),
   ...(parameters.labels === undefined ? {} : { labels: parameters.labels }),
@@ -346,6 +366,7 @@ const sessionInsertValues = (
   host.hostAuthority === true ? 1 : 0,
   host.permission ?? "",
   session.labels === undefined ? "" : JSON.stringify(session.labels),
+  session.wakeOnChildSettle === true ? 1 : 0,
 ];
 
 const insertSession = (
@@ -358,8 +379,8 @@ const insertSession = (
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
         revision, title, created_at, updated_at, start_directory,
-        host_authority, permission_mode, labels_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''))`,
+        host_authority, permission_mode, labels_json, wake_on_child_settle
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
     )
     .run(...sessionInsertValues(session, host));
   markSessionActivity(database, session.id, session.createdAt);
@@ -386,23 +407,110 @@ const decodePersistedSessionCreate = (
 };
 
 /**
- * A child a Session's credential creates passes its parent's Session guard
- * (D-151) and the spawn caps (D-338) inside the create transaction, so the
- * lower limit wins; an operator's Session starts a lineage at depth 1.
+ * A child a Session's credential creates passes the spawn caps (D-338) and
+ * its parent's Session guard (D-151) inside the create transaction, so the
+ * lower limit wins; the caps name a refusal first when both trip. A child
+ * that names no role takes its parent's while both depth limits admit a
+ * child of its own, and is a worker at either limit (D-480).
  */
+const admitChild = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+  parentSessionId: string,
+): SessionLineage => {
+  requireLiveParent(database, parentSessionId, parameters.workspaceId);
+  const spawnDepth = requireSessionChildCaps(database, parentSessionId);
+  const lineage = requireChildAdmission(database, {
+    parentSessionId,
+    role: parameters.role ?? readSessionLineage(database, parentSessionId).role,
+    workspaceId: parameters.workspaceId,
+    writes: createsWritingSession(parameters),
+  });
+  return parameters.role !== undefined ||
+    (capsAdmitChildAt(database, spawnDepth) &&
+      guardAdmitsChildOf(database, { ...lineage, parentSessionId }))
+    ? lineage
+    : { ...lineage, role: "worker" };
+};
+
+/** An operator's Session starts a lineage at depth 1. */
 const admitLineage = (
   database: DatabaseSync,
   input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
-): SessionLineage => {
-  const role = input.parameters.role ?? "worker";
-  if (input.parentSessionId === undefined) return { depth: 1, role };
-  const lineage = requireChildAdmission(database, {
-    parentSessionId: input.parentSessionId,
-    role,
-    workspaceId: input.parameters.workspaceId,
-  });
-  requireSessionChildCaps(database, input.parentSessionId);
-  return lineage;
+): SessionLineage =>
+  input.parentSessionId === undefined
+    ? { depth: 1, role: input.parameters.role ?? "worker" }
+    : admitChild(database, input.parameters, input.parentSessionId);
+
+/**
+ * The role a top-level create that names none takes (D-480): a person's
+ * sandboxed Session is an orchestrator; a host-authority Session, a spawn, a
+ * routine and every other actor's create stay workers, so a host-authority
+ * parent still spawns children on other Nodes (D-346). The coordinator and a
+ * bot's confirmed proposal name `worker` before they reach the Node's create.
+ */
+const impliedTopLevelRole = (
+  input: Pick<CreateSessionInput, "actorId" | "delegation" | "parentSessionId">,
+  parameters: SessionCreateParameters,
+): SessionRole | undefined =>
+  input.actorId === PERSON_ACTOR_ID &&
+  input.delegation === undefined &&
+  input.parentSessionId === undefined &&
+  parameters.hostAuthority !== true
+    ? "orchestrator"
+    : undefined;
+
+/**
+ * Whether a create claims a manager slot (D-201): a top-level orchestrator
+ * that names the role, or one that takes it by the Node's default and has an
+ * `owner` label (D-480). The application checks it before it makes a
+ * checkout; the create transaction decides.
+ */
+export const claimsManagerSlot = (
+  input: Pick<
+    CreateSessionInput,
+    "actorId" | "delegation" | "parameters" | "parentSessionId"
+  >,
+): boolean => {
+  const { parameters, parentSessionId } = input;
+  if (parentSessionId !== undefined) return false;
+  if (parameters.role !== undefined) return parameters.role === "orchestrator";
+  return (
+    impliedTopLevelRole(input, parameters) === "orchestrator" &&
+    parameters.labels?.[MANAGER_OWNER_LABEL] !== undefined
+  );
+};
+
+type Creation = {
+  readonly input: CreateSessionInput;
+  readonly parameters: SessionCreateParameters;
+  readonly recordedAt: string;
+};
+
+/**
+ * The create with the Node's defaults (D-480): the implied top-level role,
+ * and parent wakes on for an orchestrator unless the caller turned them off.
+ * It admits the lineage first, so a tripped guard names its limit before
+ * account selection can fail. The request digest stays the caller's, so a
+ * retry replays its receipt.
+ */
+const withCreateDefaults = (
+  database: DatabaseSync,
+  { input, parameters: requested, recordedAt }: Creation,
+) => {
+  const role = requested.role ?? impliedTopLevelRole(input, requested);
+  const parameters = { ...requested, ...(role === undefined ? {} : { role }) };
+  const lineage = admitLineage(database, { ...input, parameters });
+  return {
+    ...input,
+    impliedRole: requested.role === undefined,
+    parameters: {
+      ...parameters,
+      wakeOnChildSettle:
+        parameters.wakeOnChildSettle ?? lineage.role === "orchestrator",
+    },
+    recordedAt,
+  };
 };
 
 /** The deferred foreign key lets the binding admit the reserved runtime pair. */
@@ -461,9 +569,29 @@ type PersistInput = Pick<
   CreateSessionInput,
   "actorId" | "delegation" | "parameters" | "parentSessionId"
 > & {
+  /** The Node chose the role: a top-level orchestrator without an owner label then holds no manager slot. */
+  readonly impliedRole?: boolean;
   readonly recordedAt: string;
   readonly session: StoredSession;
   readonly worktree?: CreateSessionWorktree;
+};
+
+/**
+ * Links a new Session to its parent, if any: its lineage, its delegation, and
+ * the default subscription a parent that opted in to its children's wakes
+ * holds on it (SUB-1), all in the create transaction.
+ */
+const linkSessionParent = (
+  database: DatabaseSync,
+  input: Pick<PersistInput, "delegation" | "recordedAt" | "session">,
+  lineage: SessionLineage,
+): void => {
+  insertSessionLineage(database, input.session.id, lineage);
+  insertSessionDelegation(database, input.session, input.delegation);
+  ensureDefaultSubscription(database, {
+    childSessionId: input.session.id,
+    recordedAt: input.recordedAt,
+  });
 };
 
 /** A child is work under its parent: a person's pause there admits that person alone (D-364). */
@@ -480,24 +608,40 @@ const requireChildUnderPause = (
     requirePersonWhilePaused(database, { actorId, sessionId: parent });
 };
 
-export const persistSessionAndMailbox = (
+/**
+ * A top-level orchestrator claims its manager slot (D-201); one that took the
+ * role by the Node's default holds a slot when it has an `owner` label (D-480).
+ */
+const requireManagerSlotIfClaimed = (
   database: DatabaseSync,
-  input: PersistInput,
+  { impliedRole, session }: Pick<PersistInput, "impliedRole" | "session">,
+  lineage: SessionLineage,
 ): void => {
-  const { delegation, parameters, recordedAt, session, worktree } = input;
-  requireChildUnderPause(database, input);
-  requireUnchangedWorkspace(database, session);
-  requireSessionAdmission(database, session);
-  const lineage = admitLineage(database, input);
+  if (
+    impliedRole === true &&
+    session.labels?.[MANAGER_OWNER_LABEL] === undefined
+  )
+    return;
   requireManagerSlot(database, {
     labels: session.labels,
     lineage,
     projectId: session.projectId,
   });
+};
+
+export const persistSessionAndMailbox = (
+  database: DatabaseSync,
+  input: PersistInput,
+): void => {
+  const { parameters, recordedAt, session, worktree } = input;
+  requireChildUnderPause(database, input);
+  requireUnchangedWorkspace(database, session);
+  requireSessionAdmission(database, session);
+  const lineage = admitLineage(database, input);
+  requireManagerSlotIfClaimed(database, input, lineage);
   insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session, parameters);
-  insertSessionLineage(database, session.id, lineage);
-  insertSessionDelegation(database, session, delegation);
+  linkSessionParent(database, input, lineage);
   if (worktree !== undefined)
     insertSessionWorktree(database, {
       recordedAt,
@@ -717,6 +861,45 @@ export const withManagerTitle = (
     : { ...parameters, title: managerSessionTitle(name, owner) };
 };
 
+const decodeSourceTitle = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(Schema.Struct({ title: Schema.NullOr(Schema.String) })),
+);
+
+/**
+ * A fork or switch successor without a title takes its source's at its
+ * creation: a switch keeps it, a fork marks it "(fork)". The create digest
+ * leaves the title out, so a rename of the source before a retry changes no
+ * create.
+ */
+const withSuccessorTitle = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+): SessionCreateParameters => {
+  const source = parameters.labels?.["fork-of"];
+  if (parameters.title !== undefined || source === undefined) return parameters;
+  const title = decodeSourceTitle(
+    database
+      .prepare("SELECT title FROM sessions WHERE session_id = ?")
+      .get(source),
+  )?.title;
+  if (title === undefined || title === null) return parameters;
+  return {
+    ...parameters,
+    title:
+      parameters.labels?.["fork-turn"] === undefined
+        ? title
+        : forkSessionTitle(title),
+  };
+};
+
+/** The title rules a create applies: a manager's, then a successor's. */
+const titled = (
+  database: DatabaseSync,
+  input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
+  projectId: string,
+): SessionCreateParameters =>
+  withSuccessorTitle(database, withManagerTitle(database, input, projectId));
+
 type PrepareInput = Pick<
   CreateSessionInput,
   "delegation" | "parameters" | "parentSessionId"
@@ -734,7 +917,7 @@ const prepareSession = (
   const parentSessionId = input.parentSessionId ?? delegation?.parentSessionId;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
-  const parameters = withManagerTitle(database, input, projectId);
+  const parameters = titled(database, input, projectId);
   const { agent } = agentFor(database, { ...input, projectId });
   const chosen = chosenExecutor(database, {
     ...(agent === undefined ? {} : { agent }),
@@ -757,19 +940,45 @@ const prepareSession = (
   };
 };
 
+/**
+ * The goal a create names, set with the Session in its transaction by the
+ * creator: a parent for its child, else the person. The goal keeps its own
+ * receipt, so `goal.show` and `goal.update` treat it as any set.
+ */
+const setFirstGoal = (
+  database: DatabaseSync,
+  { input, parameters, recordedAt }: Creation,
+  sessionId: string,
+): void => {
+  if (parameters.goal === undefined) return;
+  setGoalInCreate(
+    {
+      ...(input.parentSessionId === undefined
+        ? {}
+        : { actingSessionId: input.parentSessionId }),
+      actorId: input.actorId,
+      database,
+      now: recordedAt,
+    },
+    {
+      commandId: createGoalCommandId(parameters.commandId),
+      ...(parameters.goal.dod === undefined
+        ? {}
+        : { dod: parameters.goal.dod }),
+      sessionId,
+      text: parameters.goal.text,
+    },
+  );
+};
+
 const commitSessionCreation = (
   database: DatabaseSync,
-  creation: {
-    readonly input: CreateSessionInput;
-    readonly parameters: SessionCreateParameters;
-    readonly recordedAt: string;
-  },
+  creation: Creation,
 ): PersistedCommandResult => {
-  const { input, parameters, recordedAt } = creation;
-  const snapshot = requireDefinitionSnapshot(input, parameters);
-  const creating = { ...input, parameters, recordedAt };
-  // A tripped guard names its limit before account selection can fail first.
-  admitLineage(database, creating);
+  const { input, recordedAt } = creation;
+  const snapshot = requireDefinitionSnapshot(input, creation.parameters);
+  const creating = withCreateDefaults(database, creation);
+  const { parameters } = creating;
   const { agent, session } = prepareSession(database, creating);
   const cwd = hostLaunchDirectory(database, session, parameters);
   return commitCommandWithMutation({
@@ -784,6 +993,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
+      setFirstGoal(database, creation, session.id);
     },
     recordedAt,
   });

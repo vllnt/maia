@@ -1,7 +1,7 @@
 import type { RemoteNodeRecord } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import * as Clock from "effect/Clock";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -116,7 +116,7 @@ const observeBridge = (node: RemoteNodeRecord, ssh?: SshLayer) =>
 const checkReachability = (
   node: RemoteNodeRecord,
   ssh?: SshLayer,
-): Effect.Effect<Observed, never, Crypto.Crypto> =>
+): Effect.Effect<Observed, never, SecureRandom.SecureRandom> =>
   node.state === "ready"
     ? observeBridge(node, ssh).pipe(
         Effect.scoped,

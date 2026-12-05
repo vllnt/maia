@@ -2,14 +2,23 @@
  * The viewer's Inbox for a Workspace, its one counter and its route. The
  * items are the Sessions that wait on the person (`waitingOf`), so the rail's
  * Inbox row, the bell, the Inbox page, the Project badges and the Sessions
- * panel's NEEDS YOU group count the same Sessions.
+ * panel's NEEDS YOU group count the same Sessions; then the Node's own items
+ * no waiting Session stands for (`nodeOnlyOf`).
  */
 
 import { FAILED_VERB } from "../../words";
 
 import type { InboxItem, InboxKind } from "./model";
 
-import { type PreviewData, type SessionRow, type Waiting, waitingOf } from "..";
+import {
+  groupOf,
+  type NodeInboxEntry,
+  nodeOnlyOf,
+  type PreviewData,
+  type SessionRow,
+  type Waiting,
+  waitingOf,
+} from "..";
 
 /** The Inbox route (owner decision 31): `/preview/w/[workspaceId]/inbox`. */
 export const inboxPath = (workspaceId: string) =>
@@ -67,9 +76,94 @@ const itemOf = (
   };
 };
 
-/** The items the viewer may see in a Workspace: each Session that waits on them. */
-export const inboxItemsOf = (
-  data: Pick<PreviewData, "looseSessions" | "projects">,
+/** What a Node item asks of the person, in the Inbox's kinds and words. */
+const nodeAskOf = (
+  entry: NodeInboxEntry,
+): { readonly kind: InboxKind; readonly summary: string } => {
+  switch (entry.kind) {
+    case "approval":
+      return { kind: "approval", summary: "asks for your approval" };
+    case "confirmation":
+      return { kind: "proposal", summary: "wants you to confirm a change" };
+    case "failed_turn":
+      return { kind: "failure", summary: FAILED_VERB };
+    case "finished_session":
+      return { kind: "finished", summary: "finished" };
+    case "goal_drift":
+      return { kind: "drift", summary: "drifted from its goal" };
+    case "question":
+      return { kind: "question", summary: "asked you a question" };
+    case "secret_request":
+      return {
+        kind: "secret",
+        summary: `asks for the secret ${entry.secretName ?? ""}`.trim(),
+      };
+  }
+};
+
+/** Where each listed Session sits: its row and its Project. */
+const placesOf = (data: Pick<PreviewData, "looseSessions" | "projects">) =>
+  new Map<string, { readonly projectId?: string; readonly row: SessionRow }>([
+    ...data.projects.flatMap(({ id, sessions }) =>
+      sessions.map((row) => [row.id, { projectId: id, row }] as const),
+    ),
+    ...(data.looseSessions ?? []).map((row) => [row.id, { row }] as const),
+  ]);
+
+/** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names none. */
+const nodeItemOf = (
+  entry: NodeInboxEntry,
+  place: ReturnType<typeof placesOf>,
   workspaceId: string,
-): readonly InboxItem[] =>
-  waitingOf(data).map((waiting) => itemOf(waiting, workspaceId));
+): InboxItem => {
+  const at =
+    entry.sessionId === undefined ? undefined : place.get(entry.sessionId);
+  return {
+    actorId:
+      at?.row.title ?? (entry.sessionId === undefined ? "A bot" : "A Session"),
+    at: entry.at,
+    id: `inbox:${entry.id}`,
+    ...nodeAskOf(entry),
+    node: { id: entry.id, revision: entry.revision },
+    place: {
+      ...(at?.projectId === undefined ? {} : { projectId: at.projectId }),
+      ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+      workspaceId,
+    },
+    state: "open",
+    unread: true,
+  };
+};
+
+/** Whether a Session's turn runs: an archived Session runs no turn. */
+const runs = ({ archived, status }: SessionRow) =>
+  archived !== true && groupOf(status) === "working";
+
+/**
+ * The Sessions a turn runs in, for the Inbox's Working section: each Project's,
+ * then those in no Project. They wait on no one, so no counter takes them.
+ */
+export const runningOf = (
+  data: Pick<PreviewData, "looseSessions" | "projects">,
+): readonly Waiting[] => [
+  ...data.projects.flatMap(({ id, sessions }) =>
+    sessions
+      .filter(runs)
+      .map((session): Waiting => ({ projectId: id, session })),
+  ),
+  ...(data.looseSessions ?? [])
+    .filter(runs)
+    .map((session): Waiting => ({ session })),
+];
+
+/** The items the viewer may see in a Workspace: each Session that waits on them, then the Node's own items. */
+export const inboxItemsOf = (
+  data: Pick<PreviewData, "inbox" | "looseSessions" | "projects">,
+  workspaceId: string,
+): readonly InboxItem[] => {
+  const place = placesOf(data);
+  return [
+    ...waitingOf(data).map((waiting) => itemOf(waiting, workspaceId)),
+    ...nodeOnlyOf(data).map((entry) => nodeItemOf(entry, place, workspaceId)),
+  ];
+};

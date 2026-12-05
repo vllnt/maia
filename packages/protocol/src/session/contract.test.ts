@@ -1306,8 +1306,13 @@ describe("session.fork contract", () => {
     });
   });
 
-  it("returns the new Session under a create receipt, and no other path", () => {
-    expect(sessionForkConfirmResultSchema.safeParse(forked).success).toBe(true);
+  it("returns the new Session under a create receipt, with a handoff for a rerun alone, and no other path", () => {
+    const { handoff: _handoff, ...idle } = forked;
+    expect(
+      [forked, idle].map(
+        (value) => sessionForkConfirmResultSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true]);
     expect(localNodeSuccessResultSchema.safeParse(forked).success).toBe(true);
     expect(
       sessionForkConfirmResultSchema.safeParse({ ...forked, path: "native" })
@@ -1531,7 +1536,6 @@ describe("session.switch contract", () => {
   } as const;
   const switched = {
     delivery: "new",
-    handoff: "Earlier turns of session_source.",
     method: "session.switch.confirm",
     path: "context-handoff",
     receipt: {
@@ -2110,21 +2114,44 @@ describe("host-authority Session creation", () => {
     ).toEqual([false, false, false, false]);
   });
 
-  it("takes the orchestrator role only with an owner label", () => {
+  it("takes the worker role, the Node's default for it, or the orchestrator role only with an owner label", () => {
     const manager = {
       ...parameters,
       labels: { owner: "ana" },
       role: "orchestrator",
     };
-    expect(accepts(manager)).toBe(true);
+    expect(
+      [
+        manager,
+        { ...parameters, role: "worker" },
+        { ...manager, role: "worker" },
+        {
+          ...parameters,
+          executor: "claude-code",
+          permission: "default",
+          role: "worker",
+          wakeOnChildSettle: true,
+        },
+      ].map(accepts),
+    ).toEqual([true, true, true, true]);
     expect(
       [
         { ...manager, labels: undefined },
         { ...manager, labels: { team: "core" } },
-        { ...manager, role: "worker" },
         { ...manager, role: "reviewer" },
       ].map(accepts),
-    ).toEqual([false, false, false, false]);
+    ).toEqual([false, false, false]);
+  });
+
+  it("names the host-authority rule when it refuses an orchestrator without an owner label", () => {
+    expect(() =>
+      sessionCreateParametersSchema.parse({
+        ...parameters,
+        role: "orchestrator",
+      }),
+    ).toThrow(
+      /^Expected host authority only for an executor Session .* in the worker role or as an orchestrator with an owner label;/u,
+    );
   });
 
   it("requires an executor or an account so a Session never guesses its launcher", () => {

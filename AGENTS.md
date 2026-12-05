@@ -108,7 +108,8 @@ an agent asks follows the same protocol:
 - One product UI (D-381): `apps/web` is the UI of every client. Desktop and
   mobile are native shells that host it over `@maiaos/sdk/shell`; host chrome
   and native capabilities may differ, pages, layout and interaction do not
-  fork by platform, and `apps/client` is not developed as a second UI.
+  fork by platform, and `apps/client` is the iOS shell, with no UI file of
+  its own.
 - The CLI is the first complete client. UI work is never a prerequisite for
   Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real
@@ -234,7 +235,7 @@ an agent asks follows the same protocol:
 
 - Bind the Node to loopback by default. A person can confirm one explicit,
   authenticated private-network listener
-  ([D-230](./ROADMAP.md#decisions-and-owner-questions)):
+  ([D-230](./roadmap/450-decisions-and-owner-questions/README.md)):
   a private IPv4 address and an explicit port, off until confirmed, serving the
   operator's bearer alone. Tailnet reachability never replaces Maia
   authentication or authorization. Never bind a wildcard or public address, and
@@ -309,4 +310,5 @@ it.
   the layout. When vocabulary, commands, schemas or protocol support change,
   update the page in `docs/` in the same pull request, and put a decision under
   `### Decision` in the pull request body. A pull request that changes a
-  slice's status updates [`ROADMAP.md`](./ROADMAP.md) in the same pull request.
+  slice's status updates its row file under [`roadmap/`](./roadmap) in the
+  same pull request; `pnpm roadmap` prints the whole roadmap.

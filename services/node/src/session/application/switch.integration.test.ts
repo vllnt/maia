@@ -11,6 +11,7 @@ import { expect } from "vitest";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
@@ -246,11 +247,7 @@ it.effect(
         ["fork-of"]: context.source.id,
         ["fork-path"]: "context-handoff",
       });
-      expect(
-        toSecond.handoff.startsWith(
-          `Context handoff from Session ${context.source.id}.`,
-        ),
-      ).toBe(true);
+      expect(toSecond.handoff).toBeUndefined();
 
       const back = yield* confirmed(
         context,
@@ -272,6 +269,60 @@ it.effect(
         revision: context.source.revision,
       });
       expect(yield* sessionCount(context)).toBe(3);
+    }),
+);
+
+it.effect(
+  "carries the source's role and parent wakes to its successor, so a worker's successor stays a worker (D-480)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const created = Effect.fn("created")(function* (
+        commandId: string,
+        extra: { readonly role?: "worker"; readonly wakeOnChildSettle?: false },
+      ) {
+        const result = yield* executeSessionRequest(context.services, {
+          method: "session.create",
+          parameters: {
+            commandId,
+            connectionId: context.first,
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+            ...extra,
+          },
+        });
+        if (result.method !== "session.create")
+          return yield* Effect.die("A create result was expected.");
+        return result.session;
+      });
+      const sources = [
+        yield* created("command_worker", { role: "worker" }),
+        yield* created("command_quiet", { wakeOnChildSettle: false }),
+        context.source,
+      ];
+      const successors = yield* Effect.forEach(sources, (source) =>
+        Effect.gen(function* () {
+          const switched = yield* confirmed(
+            context,
+            confirmation(
+              yield* preview(
+                { ...context, source },
+                { connectionId: context.second },
+                `command_switch_${source.id}`,
+              ),
+            ),
+          );
+          const { role } = yield* context.services.database.readSessionLineage(
+            switched.session.id,
+          );
+          return [role, switched.session.wakeOnChildSettle];
+        }),
+      );
+      expect(successors).toEqual([
+        ["worker", undefined],
+        ["orchestrator", undefined],
+        ["orchestrator", true],
+      ]);
     }),
 );
 
@@ -310,6 +361,47 @@ it.effect("replays a confirmed switch after its preview expires", () =>
     expect(retried.session.id).toBe(first.session.id);
     expect(yield* sessionCount(context)).toBe(2);
   }),
+);
+
+it.effect(
+  "previews a switch this command already created again on a full Node, so its retry replays",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const target = { connectionId: context.second };
+      const first = yield* confirmed(
+        context,
+        confirmation(yield* preview(context, target)),
+      );
+      const full = {
+        ...context,
+        services: {
+          ...context.services,
+          database: {
+            ...context.services.database,
+            requireSuccessorStart: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "saturated",
+                  "The active session capacity is exhausted.",
+                  true,
+                ),
+              ),
+          },
+        },
+      };
+
+      const retried = yield* confirmed(
+        full,
+        confirmation(yield* preview(full, target)),
+      );
+      const other = yield* Effect.flip(preview(full, target, "command_other"));
+
+      expect(retried.session.id).toBe(first.session.id);
+      expect(retried.delivery).toBe("duplicate");
+      expect(other.code).toBe("saturated");
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
 );
 
 it.effect("refuses an expired preview and creates nothing", () =>
@@ -432,16 +524,33 @@ it.effect("refuses a switch that leaves the Session where it runs", () =>
   }),
 );
 
-it.effect("refuses an account the Node does not have at the confirmation", () =>
+it.effect("refuses an account the Node does not have at the preview", () =>
   Effect.gen(function* () {
     const context = yield* fixture;
-    const parameters = confirmation(
-      yield* preview(context, { connectionId: "connection_missing" }),
-    );
 
-    const refused = yield* Effect.flip(confirm(context, parameters));
+    const refused = yield* Effect.flip(
+      preview(context, { connectionId: "connection_missing" }),
+    );
 
     expect(refused.code).toBe("resource_not_found");
     expect(yield* sessionCount(context)).toBe(1);
   }),
+);
+
+it.effect(
+  "refuses at the preview an account of another executor, with the reason a create gives",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+
+      const refused = yield* Effect.flip(
+        preview(context, { connectionId: context.other }),
+      );
+
+      expect(refused).toMatchObject({
+        code: "configuration_invalid",
+        message: "The connection is a claude-code account, not codex-cli.",
+      });
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
 );

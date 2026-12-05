@@ -24,6 +24,7 @@ import {
   readKnowledge,
   readNativeIdentity,
   readTarget,
+  readTurnKeys,
   readWorkspacesAt,
 } from "./reads.js";
 
@@ -99,6 +100,8 @@ export const makeDiscoveryDatabaseOperations = (
   confirmAdoption: confirmAdoption(database, semaphore),
   readAdoptionWorkspacesAt: (checkoutPath) =>
     wrapStoreRead(() => readWorkspacesAt(database, checkoutPath)),
+  readSessionTurnKeys: (sessionId) =>
+    wrapStoreRead(() => readTurnKeys(database, sessionId)),
   reissueDiscoveryPreview: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       reissuePreview(database, input, now);

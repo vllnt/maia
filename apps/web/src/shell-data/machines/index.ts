@@ -4,5 +4,10 @@ export {
   MachinesWidgetLive,
   useThisMachineLoad,
 } from "./live";
-export { hostSource, type Placement, readPlacement } from "./reads";
+export {
+  hostSource,
+  PLACED_EXECUTORS,
+  type Placement,
+  readPlacement,
+} from "./reads";
 export { pickerLoadOf } from "./view";

@@ -15,7 +15,7 @@ import {
   resumeSupervised as resumeSupervisedSession,
   type SupervisedFleet,
 } from "@maiaos/sdk/node/effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -65,7 +65,7 @@ const unavailable = (message: string): CliNodeResult<never> => ({
 const parentCalls = ({
   call,
   showSession,
-}: SupervisedNode): ParentNodeCalls<Crypto.Crypto> => ({
+}: SupervisedNode): ParentNodeCalls<SecureRandom.SecureRandom> => ({
   record: (parameters) =>
     call === undefined
       ? Effect.succeed(unavailable("Child supervision is unavailable."))
@@ -80,7 +80,7 @@ const fleetOf = ({
   bindNode,
   names,
   node,
-}: SupervisionRoute): SupervisedFleet<Crypto.Crypto> => ({
+}: SupervisionRoute): SupervisedFleet<SecureRandom.SecureRandom> => ({
   names: [...new Set([node, ...names])],
   node: (name) => {
     const bound = bindNode(name);
@@ -114,7 +114,7 @@ const asChildStop = (line: DescendantSupervision): ChildStop => {
 export const cancelChildren = (
   route: SupervisionRoute,
   parentSessionId: string,
-): Effect.Effect<readonly ChildStop[], never, Crypto.Crypto> =>
+): Effect.Effect<readonly ChildStop[], never, SecureRandom.SecureRandom> =>
   Effect.map(
     cancelSubtree(fleetOf(route), {
       node: route.node,
@@ -175,7 +175,7 @@ export const linkChild = (
 export const resumeSupervised = (
   everyNode: EveryNode<SupervisedNode>,
   calls: Pick<
-    ResumeCalls<Crypto.Crypto>,
+    ResumeCalls<SecureRandom.SecureRandom>,
     "claim" | "resumeSession" | "showSession"
   >,
   input: ResumeRequest,

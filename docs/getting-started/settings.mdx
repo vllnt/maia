@@ -34,7 +34,7 @@ A proxy URL can hold a password, and `config.toml` is a plain text file. Keep th
 
 `maia-node` reads the setting once at start, and it covers every outbound call the Node makes through the platform `fetch`:
 
-- the release source, which reads npm dist-tags and GitHub release files for `maia-node release`;
+- the release source, which reads npm dist-tags and GitHub release files for `maia-node release`: from the release's public download address, or through the GitHub API with `GH_TOKEN` when the environment sets it;
 - update downloads from the npm registry;
 - the version check for supported coding-agent CLIs;
 - the model list of a gateway Connection.

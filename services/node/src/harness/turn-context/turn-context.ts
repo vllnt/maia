@@ -39,11 +39,56 @@ export const openTurnContext = (
   );
 
 /**
+ * Returns a live conversation to what its launch carries, after the executor
+ * compacted its context: every other block is due again on the next turn.
+ */
+export const reopenTurnContext = (
+  delivered: Map<string, string>,
+  sources: readonly TurnContextSource[] = [],
+): void => {
+  delivered.clear();
+  openTurnContext(sources).forEach((revision, name) => {
+    delivered.set(name, revision);
+  });
+};
+
+/** A block due from one source, with the source's name. */
+export type DueTurnContextBlock = TurnContextBlock & { readonly name: string };
+
+/**
+ * The block of each source that has one due for a conversation that received
+ * `delivered`, in the sources' order. Each source reads once.
+ */
+export const dueTurnContext = Effect.fn("TurnContext.due")(function* (
+  delivered: ReadonlyMap<string, string>,
+  sources: readonly TurnContextSource[],
+) {
+  const read = yield* Effect.forEach(sources, (source) =>
+    source
+      .read(delivered.get(source.name))
+      .pipe(Effect.map((block) => ({ block, name: source.name }))),
+  );
+  return read.flatMap(({ block, name }) =>
+    block === undefined ? [] : [{ ...block, name }],
+  );
+});
+
+/** Counts each block as received by the conversation, once its runtime took it. */
+export const markTurnContextDelivered = (
+  delivered: Map<string, string>,
+  due: readonly DueTurnContextBlock[],
+): void => {
+  due.forEach(({ name, revision }) => {
+    delivered.set(name, revision);
+  });
+};
+
+/**
  * Sends one turn led by the block of each source that has one due, in the
  * sources' order and ahead of the turn's text. Each source reads once, before
- * the send, so a change made while the turn runs reaches the next turn. A
- * revision counts as received when `send` succeeds, never before: a refused
- * prompt leaves the block due.
+ * the send, so a change made while the turn runs reaches the next turn or a
+ * steer. A revision counts as received when `send` succeeds, never before: a
+ * refused prompt leaves the block due.
  */
 export const sendWithTurnContext = Effect.fn("TurnContext.send")(function* <
   TSent,
@@ -57,19 +102,10 @@ export const sendWithTurnContext = Effect.fn("TurnContext.send")(function* <
   readonly sources: readonly TurnContextSource[];
   readonly text: string;
 }) {
-  const read = yield* Effect.forEach(input.sources, (source) =>
-    source
-      .read(input.delivered.get(source.name))
-      .pipe(Effect.map((block) => ({ block, name: source.name }))),
-  );
-  const due = read.flatMap(({ block, name }) =>
-    block === undefined ? [] : [{ ...block, name }],
-  );
+  const due = yield* dueTurnContext(input.delivered, input.sources);
   const sent = yield* input.send(
     [...due.map(({ block }) => block), input.text].join("\n\n"),
   );
-  due.forEach(({ name, revision }) => {
-    input.delivered.set(name, revision);
-  });
+  markTurnContextDelivered(input.delivered, due);
   return sent;
 });

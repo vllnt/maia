@@ -1,4 +1,4 @@
-export type { Message, Steer, SteerPreview } from "./commands";
+export type { Message, MessageFile, Steer, SteerPreview } from "./commands";
 export {
   confirmSteer,
   previewSteer,

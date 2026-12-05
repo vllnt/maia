@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Crypto, Effect, Fiber } from "effect";
+import { Cause, type Duration, Effect, Exit, Fiber, Ref } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { TestClock } from "effect/testing";
 
 import { createLocalNodeEffectClient } from "../client/effect.js";
@@ -566,6 +567,124 @@ void test("awaitSessionRunning resolves to the running Session, or to the last s
   assert.equal(last.state, "starting");
 });
 
+const SHOWN: Session = sessionShowResultSchema.parse({
+  method: "session.show",
+  session: {
+    createdAt: at,
+    id: "session_shown",
+    projectId: "project_alpha",
+    revision: "2",
+    schemaVersion: 4,
+    state: "running",
+    updatedAt: at,
+    workspaceId: "workspace_main",
+    workspaceRevision: "1",
+  },
+}).session;
+
+/**
+ * Runs `awaitSessionRunningWith` over a `session.show` that answers each call
+ * with the next of `answers` (the last one repeats) and advances the test
+ * clock by `elapse`. It returns the exit and each request's message ID.
+ */
+const showScripted = (
+  answers: readonly (MaiaClientError | Session)[],
+  elapse: Duration.Input,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const sent = yield* Ref.make<readonly string[]>([]);
+      const minted = yield* Ref.make(0);
+      const fiber = yield* Effect.forkChild(
+        awaitSessionRunningWith(
+          {
+            showSession: (_parameters, { messageId }) =>
+              Ref.modify(sent, (previous) => [
+                answers[Math.min(previous.length, answers.length - 1)] ?? SHOWN,
+                [...previous, messageId],
+              ]).pipe(
+                Effect.flatMap((answer) =>
+                  answer instanceof MaiaClientError
+                    ? Effect.fail(answer)
+                    : Effect.succeed({
+                        method: "session.show" as const,
+                        session: answer,
+                      }),
+                ),
+              ),
+          },
+          SHOWN.id,
+          {
+            deadlineMilliseconds: 5000,
+            nextId: (prefix) =>
+              Ref.updateAndGet(minted, (count) => count + 1).pipe(
+                Effect.map((count) => `${prefix}_${String(count)}`),
+              ),
+          },
+        ),
+      );
+      yield* TestClock.adjust(elapse);
+      const exit = yield* Fiber.await(fiber);
+      return { exit, sent: yield* Ref.get(sent) };
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+const unreachable = () =>
+  new MaiaClientError("transport_failure", "The Node did not answer.");
+
+void test("awaitSessionRunning asks again while the Node is offline, each time with a fresh message ID", async () => {
+  const { exit, sent } = await showScripted(
+    [unreachable(), unreachable(), SHOWN],
+    "1 second",
+  );
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.state, "running");
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent).size, 3);
+});
+
+void test("awaitSessionRunning keeps asking while a Session recovers, and ends once the Node stops retrying", async () => {
+  const recovering: Session = { ...SHOWN, state: "recovering" };
+  const exhausted: Session = {
+    ...recovering,
+    recovery: { code: "recovery_exhausted", message: "No try is left." },
+  };
+  const { exit, sent } = await showScripted(
+    [recovering, recovering, exhausted],
+    "10 seconds",
+  );
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value.recovery, exhausted.recovery);
+  assert.equal(sent.length, 3);
+});
+
+void test("awaitSessionRunning stops at the first refusal the Node answers with", async () => {
+  const missing = new MaiaClientError("remote_error", "No such Session.", {
+    remoteError: {
+      code: "resource_not_found",
+      message: "No such Session.",
+      retryable: false,
+    },
+  });
+  const { exit, sent } = await showScripted([missing], "10 seconds");
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(Cause.squash(exit.cause), missing);
+  assert.equal(sent.length, 1);
+});
+
+void test("awaitSessionRunning fails at the deadline when the Node never answered once", async () => {
+  const { exit, sent } = await showScripted([unreachable()], "6 seconds");
+  assert.ok(Exit.isFailure(exit));
+  const error = Cause.squash(exit.cause);
+  assert.ok(error instanceof MaiaClientError);
+  assert.equal(error.code, "deadline_exceeded");
+  assert.equal(
+    error.message,
+    "The Session did not answer before the deadline.",
+  );
+  assert.ok(sent.length > 1);
+});
+
 void test("a previous outcome from another plan sends nothing and is refused as a mismatch", async () => {
   const node = makeNode();
   const newId = ids();
@@ -668,11 +787,8 @@ void test("until created stops once the Session exists; a later run of the plan 
   );
 });
 
-/** A deterministic Crypto service: every random byte is 171. */
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+/** A deterministic SecureRandom service: every random byte is 171. */
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 void test("the public Effect entry passes until created on: the Node sees a create and no start and no turn", async () => {
   const methods: string[] = [];
@@ -739,9 +855,50 @@ void test("the public Effect entry passes until created on: the Node sees a crea
         workspaceId: "workspace_main",
       },
       { until: "created" },
-    ).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto)),
+    ).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto)),
   );
   assert.equal(outcome?.stage, "created");
   assert.equal(outcome?.sessionId, created.id);
   assert.deepEqual(methods, ["session.create"]);
+});
+
+void test("a create the protocol refuses sends nothing and names the rule it broke", async () => {
+  const methods: string[] = [];
+  const transport: MaiaTransport = {
+    request: (envelope) => {
+      methods.push(envelope.messageId);
+      return Promise.reject(new Error("must not be called"));
+    },
+  };
+  const [outcome] = await Effect.runPromise(
+    createSessionsEffect(createLocalNodeEffectClient(transport), {
+      items: [
+        {
+          commands: {
+            create: "command_1",
+            send: "command_2",
+            start: "command_3",
+          },
+          index: 0,
+          line: 1,
+          task: "Run the Project.",
+        },
+      ],
+      refusals: [],
+      session: {
+        cwd: "/work/repo",
+        executor: "claude-code",
+        hostAuthority: true,
+        role: "orchestrator",
+      },
+      workspaceId: "workspace_main",
+    }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto)),
+  );
+  assert.deepEqual(methods, []);
+  assert.equal(outcome?.stage, "refused");
+  assert.equal(outcome?.error?.code, "invalid_request");
+  assert.match(
+    outcome?.error?.message ?? "",
+    /^The Maia request failed runtime validation: Expected host authority .* in the worker role or as an orchestrator with an owner label;/u,
+  );
 });

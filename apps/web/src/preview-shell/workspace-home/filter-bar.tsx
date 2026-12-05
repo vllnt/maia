@@ -38,7 +38,8 @@ type ChoicesProps = {
   readonly projects: readonly ProjectChoice[];
 };
 
-const Chip = ({
+/** One choice of a row: a pressed chip when on. */
+export const Chip = ({
   label,
   on,
   onPress,
@@ -58,7 +59,7 @@ const Chip = ({
 );
 
 /** One row of choices: a label and its chips, wrapping, never wider than the page. */
-const ChoiceRow = ({
+export const ChoiceRow = ({
   children,
   label,
 }: {

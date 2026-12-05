@@ -12,8 +12,9 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * the `MAIA_GEN_DENYLIST` secret, one per line, and on a developer machine
  * also from the file `MAIA_GEN_DENYLIST_FILE` names. A term matches as a whole
  * word, ignoring case.
- * The scan covers every tracked file, and on request commit messages, pull
- * request text and the files a range changes (`--changes`), which it reads
+ * The scan covers every tracked file, and on request the commits of a range
+ * (`--commits`: each message and the files each commit adds or changes),
+ * pull request text and the files a range changes (`--changes`), all read
  * from Git without a checkout. Nothing prints, logs or writes a term: a finding names a file
  * and a line. Without a term the scan reports "unverified" and never passes.
  * Exit 0: scanned, no match. Exit 1: a match. Exit 2: unverified.
@@ -189,27 +190,25 @@ const fileFindings = (root, paths, matches) =>
   );
 
 /**
- * The files a `base...head` range adds or changes, read as Git objects: the
- * checkout holds no file of the range, so none of its code can run. A link, a
- * submodule and a binary file count by name alone, as a tracked one does.
- * Each side is a full commit id: Git reads an empty side as the checkout,
- * which would scan nothing and pass.
- * @param {string} root @param {string} range @param {Matcher} matches
+ * The files a diff adds or changes, read as Git objects: the checkout holds
+ * no file of it, so none of its code can run. A link, a submodule and a
+ * binary file count by name alone, as a tracked one does.
+ * `diff` holds the `git` arguments that print it; `label` is how a finding
+ * names a file whose path cannot print.
+ * @param {string} root
+ * @param {Readonly<{ diff: ReadonlyArray<string>; label: string }>} source
+ * @param {Matcher} matches
  */
-const changeFindings = (root, range, matches) => {
-  if (!/^[0-9a-f]{40,64}\.{3}[0-9a-f]{40,64}$/u.test(range)) {
-    throw new Unverified("--changes takes two full commit ids");
-  }
+const diffFindings = (root, { diff, label }, matches) => {
   // Each change is two modes, the old and the new blob id and a status, then its path.
   const fields = gitOutput(root, [
-    "diff",
+    ...diff.slice(0, 1),
     "--raw",
     "-z",
     "--no-abbrev",
     "--no-renames",
     "--diff-filter=d",
-    "--end-of-options",
-    range,
+    ...diff.slice(1),
   ]).split("\0");
   return fields.flatMap((change, index) => {
     const [, mode = "", , blob = ""] = change.split(" ");
@@ -220,7 +219,7 @@ const changeFindings = (root, range, matches) => {
     return pathFindings(
       {
         path: fields[index + 1] ?? "",
-        place: `changed file ${String(index / 2 + 1)}`,
+        place: `${label} ${String(index / 2 + 1)}`,
         text: text.includes("\0") ? "" : text,
       },
       matches,
@@ -228,15 +227,62 @@ const changeFindings = (root, range, matches) => {
   });
 };
 
+/**
+ * The files a `base...head` range adds or changes. Each side is a full commit
+ * id: Git reads an empty side as the checkout, which would scan nothing and
+ * pass.
+ * @param {string} root @param {string} range @param {Matcher} matches
+ */
+const changeFindings = (root, range, matches) => {
+  if (!/^[0-9a-f]{40,64}\.{3}[0-9a-f]{40,64}$/u.test(range)) {
+    throw new Unverified("--changes takes two full commit ids");
+  }
+  return diffFindings(
+    root,
+    { diff: ["diff", "--end-of-options", range], label: "changed file" },
+    matches,
+  );
+};
+
+/**
+ * The files one commit adds or changes against its first parent. A pull
+ * request's commits stay readable on the host after a squash merge, so a
+ * term a later commit removes still counts.
+ * @param {string} root @param {string} sha @param {Matcher} matches
+ */
+const commitFileFindings = (root, sha, matches) =>
+  diffFindings(
+    root,
+    {
+      diff: [
+        "diff-tree",
+        "-r",
+        "--no-commit-id",
+        "--root",
+        "-m",
+        "--first-parent",
+        sha,
+      ],
+      label: `commit ${sha} file`,
+    },
+    matches,
+  ).map((finding) =>
+    finding.startsWith(`commit ${sha}`) ? finding : `commit ${sha}: ${finding}`,
+  );
+
 /** @param {string} root @param {string} range @param {Matcher} matches */
 const commitFindings = (root, range, matches) =>
   gitOutput(root, ["log", "-z", "--format=%H%n%B", "--end-of-options", range])
     .split("\0")
     .flatMap((record) => {
       const [sha = "", ...message] = record.trim().split("\n");
-      return matches(message.join("\n")).map(
-        (line) => `commit ${sha}: line ${String(line)}`,
-      );
+      if (sha === "") return [];
+      return [
+        ...matches(message.join("\n")).map(
+          (line) => `commit ${sha}: line ${String(line)}`,
+        ),
+        ...commitFileFindings(root, sha, matches),
+      ];
     });
 
 /** @param {string} path @param {Matcher} matches */

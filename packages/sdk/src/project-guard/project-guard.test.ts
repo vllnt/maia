@@ -15,6 +15,7 @@ const limits = {
 } as const;
 const guard = {
   approvalGrants: { coordinator: "none" },
+  browserNetwork: "public",
   limits,
   projectId: "project_01",
   revision: "1",
@@ -37,8 +38,10 @@ const previewResult = {
   ...confirmation,
   actorId: "actor_local_user",
   approvalGrants: { coordinator: "none" },
+  browserNetwork: "public",
   current: {
     approvalGrants: { coordinator: "none" },
+    browserNetwork: "public",
     limits: { ...limits, maxDepth: 1 },
     projectId: "project_01",
     revision: "0",
