@@ -27,6 +27,9 @@ export const SESSION_TOOL_GROUPS = {
   goals: {
     summary: "Your child Sessions' goals: set, show, mark, move and clear.",
   },
+  inbox: {
+    summary: "Show your user a text they must read, in their inbox.",
+  },
   mailbox: {
     summary: "Messages to and from the Sessions of your Workspace.",
   },
@@ -68,6 +71,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "core",
   "fork",
   "goals",
+  "inbox",
   "mailbox",
   "project",
   "pulls",

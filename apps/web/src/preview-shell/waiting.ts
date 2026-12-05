@@ -39,7 +39,8 @@ export const waitingOf = (
  * The Node's open Inbox items a waiting Session does not already stand for:
  * a finished Session to look at, a failed turn, a goal that drifted, a
  * secret to set, a bot's proposal. A waiting Session's own item leaves with
- * the answer; an archived Session's items wait on no one.
+ * the answer; an archived Session's items wait on no one. A must-read text
+ * waits until the person reads it, whatever its Session does.
  */
 export const nodeOnlyOf = (
   data: Pick<PreviewData, "inbox" | "looseSessions" | "projects">,
@@ -54,7 +55,10 @@ export const nodeOnlyOf = (
       .map(({ id }) => id),
   );
   return (data.inbox ?? []).filter(
-    ({ sessionId }) => sessionId === undefined || !covered.has(sessionId),
+    ({ kind, sessionId }) =>
+      kind === "must_read" ||
+      sessionId === undefined ||
+      !covered.has(sessionId),
   );
 };
 

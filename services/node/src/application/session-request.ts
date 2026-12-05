@@ -147,6 +147,8 @@ export type SessionPrincipalServices = {
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
   readonly portLeases?: PortLeaseService;
+  /** Posts a Session's must-read text for its person (MUSTREAD-1). */
+  readonly postToInbox: InboxService["post"];
   /** A fork or switch preview, run as the person to check it before a proposal stores it. */
   readonly previewSuccessor: (
     request: SuccessorProposal,
@@ -976,6 +978,11 @@ export const executeSessionPrincipalRequest = (
     return showOwnTools(services, principal, request.parameters);
   const own = executeOwnResource(services, principal, request);
   if (own !== undefined) return own;
+  if (request.method === "inbox.post")
+    return services.postToInbox(
+      { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+      request.parameters,
+    );
   if (isSecretRequest(request))
     return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);

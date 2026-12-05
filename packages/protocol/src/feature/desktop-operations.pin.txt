@@ -37,6 +37,10 @@ harness.install.preview
 harness.installed.list
 harness.update.confirm
 harness.update.preview
+inbox.list
+inbox.settle
+inbox.show
+inbox.snooze
 interaction.cancel
 interaction.list
 interaction.respond

@@ -3,9 +3,9 @@ title: Answer what waits for you
 description: Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 ---
 
-Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified. When the worker is a child Session whose parent has parent wakes on, as an orchestrator has by default, its question or approval also wakes the parent: the parent may answer a question, and an approval stays yours. See [Wake the parent when a child needs it](./spawn-a-child.mdx#wake-the-parent-when-a-child-needs-it).
+Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that posts a text you must read, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified. When the worker is a child Session whose parent has parent wakes on, as an orchestrator has by default, its question or approval also wakes the parent: the parent may answer a question, and an approval stays yours. See [Wake the parent when a child needs it](./spawn-a-child.mdx#wake-the-parent-when-a-child-needs-it).
 
-An item names its source by ID and holds no text. `maia inbox show` reads the request itself from the Node.
+An item names its source by ID and holds no text, except a must-read item's title. `maia inbox show` reads the request itself from the Node.
 
 ## Read your inbox
 
@@ -54,6 +54,19 @@ A bot you added proposes a change instead of making it ([give a bot access over 
 ## Set a secret an agent asked for
 
 A secret request names the secret and holds no value. You cannot approve, deny or answer it: an answer cannot carry a value, and the CLI stops with the command that does. [Give an agent a secret by name](./secrets.mdx) shows how to set it with `maia secret set <name>`.
+
+## Read a text a Session posted
+
+A Session can put a text in your inbox that you must read: a draft, a report, or what a question refers to. It calls its `inbox_post` tool with a one-line `title` (up to 120 characters) and the text as Markdown (up to 64 KiB). The item is a `must_read` item: the list shows its title, and `maia inbox show` prints the text and the Session it came from. It stays open until you read it:
+
+```sh
+maia inbox show inbox_0123456789abcdef0123456789abcdef
+maia inbox settle inbox_0123456789abcdef0123456789abcdef
+```
+
+In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived.
+
+The text stays on the Node, in the item alone: its event, its receipt and webhooks never carry the title or the text. A Session holds at most 16 unread must-read items; a 17th post is refused with `inbox_post_limit` until you read one. A Session posts with its own credential alone, so neither you nor a bot can post one. A read item keeps its text on the Node: `maia inbox list --state settled` lists it and `maia inbox show` still prints it. Never put a secret in a must-read text.
 
 ## Settle or snooze a result
 

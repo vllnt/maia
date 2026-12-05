@@ -32,6 +32,8 @@ export type InboxPosting = {
   /** What makes a bot's proposal one item: the bot's command ID, or the digest of its input (B4). */
   readonly confirmationKey?: string;
   readonly kind: InboxItem["kind"];
+  /** A `must_read` item's text, which `inbox.show` alone reads back. */
+  readonly markdown?: string;
   /** When the Node raised a `goal_drift` item's drift: a later drift makes a new item. */
   readonly openedAt?: string;
   readonly principalId: string;
@@ -40,6 +42,8 @@ export type InboxPosting = {
   readonly requestId?: string;
   readonly secretName?: string;
   readonly sessionId?: string;
+  /** A `must_read` item's one-line title. */
+  readonly title?: string;
   readonly turnId?: string;
 };
 
@@ -48,8 +52,8 @@ const hash = (value: unknown): string =>
 
 /**
  * One source makes one item, so a retried post finds the item it made. A
- * secret request has the command that asked for its source; the other kinds
- * keep the sources they had.
+ * secret request and a must-read text have the command that posted them for
+ * their source; the other kinds keep the sources they had.
  */
 const sourceOf = ({
   approvalId,
@@ -64,6 +68,7 @@ const sourceOf = ({
   turnId,
 }: InboxPosting): readonly unknown[] => {
   if (kind === "goal_drift") return [kind, principalId, sessionId, openedAt];
+  if (kind === "must_read") return [kind, principalId, sessionId, requestId];
   if (confirmationKey !== undefined)
     return [kind, principalId, proposedBy, confirmationKey];
   return secretName === undefined
@@ -85,6 +90,7 @@ const rowSchema = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
   snoozedUntil: Schema.NullOr(Schema.String),
   state: Schema.String,
+  title: Schema.NullOr(Schema.String),
   turnId: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
 });
@@ -93,7 +99,7 @@ const decodeRow = Schema.decodeUnknownSync(rowSchema);
 const SELECT = `SELECT i.item_id AS itemId, i.principal_id AS principalId,
     i.kind AS kind, i.state AS state, i.approval_id AS approvalId,
     i.secret_name AS secretName, i.session_id AS sessionId, i.turn_id AS turnId,
-    i.snoozed_until AS snoozedUntil, i.created_at AS createdAt,
+    i.snoozed_until AS snoozedUntil, i.title AS title, i.created_at AS createdAt,
     i.updated_at AS updatedAt, CAST(r.revision AS TEXT) AS revision
   FROM inbox_items i
   JOIN aggregate_revisions r
@@ -121,6 +127,7 @@ const itemOf = (raw: unknown, now: string): InboxItem => {
         secretName: row.secretName,
         sessionId: row.sessionId,
         snoozedUntil: woke ? undefined : row.snoozedUntil,
+        title: row.title,
         turnId: row.turnId,
       }),
       createdAt: row.createdAt,
@@ -146,7 +153,16 @@ const INSERT_ITEM = `INSERT OR IGNORE INTO inbox_items(
     secret_name, created_at, updated_at
   ) VALUES (?, ?, ?, 'open', NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?)`;
 
-/** The event of a new item: the IDs of its source, no text. */
+/**
+ * A must-read item's statement: it alone names the title and text
+ * columns (v137), so the other kinds' inserts keep to the columns they need.
+ */
+const INSERT_MUST_READ = `INSERT OR IGNORE INTO inbox_items(
+    item_id, principal_id, kind, state, session_id, title, markdown,
+    created_at, updated_at
+  ) VALUES (?, ?, 'must_read', 'open', ?, ?, ?, ?, ?)`;
+
+/** The event of a new item: the IDs of its source, no title and no text. */
 const postedPayload = ({
   approvalId,
   kind,
@@ -168,6 +184,34 @@ const postedPayload = ({
     }),
   );
 
+/** The statement and values that store `posting`, without its ID and times. */
+const insertOf = ({
+  approvalId,
+  kind,
+  markdown,
+  principalId,
+  secretName,
+  sessionId,
+  title,
+  turnId,
+}: InboxPosting): readonly [string, readonly string[]] =>
+  kind === "must_read"
+    ? [
+        INSERT_MUST_READ,
+        [principalId, sessionId ?? "", title ?? "", markdown ?? ""],
+      ]
+    : [
+        INSERT_ITEM,
+        [
+          principalId,
+          kind,
+          approvalId ?? "",
+          sessionId ?? "",
+          turnId ?? "",
+          secretName ?? "",
+        ],
+      ];
+
 /** Adds an item for a source that has none; a source that already has one adds nothing. */
 export const postInboxItem = (
   database: DatabaseSync,
@@ -175,21 +219,10 @@ export const postInboxItem = (
   now: string,
 ): void => {
   const itemId = inboxItemIdOf(posting);
-  const { approvalId, kind, principalId, secretName, sessionId, turnId } =
-    posting;
+  const [statement, values] = insertOf(posting);
   const { changes } = database
-    .prepare(INSERT_ITEM)
-    .run(
-      itemId,
-      principalId,
-      kind,
-      approvalId ?? "",
-      sessionId ?? "",
-      turnId ?? "",
-      secretName ?? "",
-      now,
-      now,
-    );
+    .prepare(statement)
+    .run(itemId, ...values, now, now);
   if (changes === 0) return;
   appendDerivedEvent(database, {
     aggregateId: itemId,
@@ -212,6 +245,38 @@ export const countOpenSecretRequests = (
       )
       .get(sessionId),
   ).open;
+
+/** Must-read texts a Session posted that its person has not read yet. */
+export const countUnreadMustRead = (
+  database: DatabaseSync,
+  sessionId: string,
+): number =>
+  Schema.decodeUnknownSync(Schema.Struct({ open: Schema.Number }))(
+    database
+      .prepare(
+        "SELECT count(*) AS open FROM inbox_items WHERE kind = 'must_read' AND state <> 'settled' AND session_id = ?",
+      )
+      .get(sessionId),
+  ).open;
+
+/** The text a `must_read` item holds; `inbox.show` alone reads it. */
+export const readInboxMarkdown = (
+  database: DatabaseSync,
+  itemId: string,
+): string => {
+  const row = database
+    .prepare(
+      "SELECT markdown FROM inbox_items WHERE item_id = ? AND kind = 'must_read'",
+    )
+    .get(itemId);
+  const markdown = row?.markdown;
+  if (typeof markdown !== "string")
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The stored must-read item has no text.",
+    );
+  return markdown;
+};
 
 /**
  * Settles every unsettled request for a secret once it holds a value, whoever
