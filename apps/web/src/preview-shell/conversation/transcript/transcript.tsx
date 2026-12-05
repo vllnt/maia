@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 
 import { WindowedList } from "../../../windowed-list";
-import type { ConversationMessage, TurnState } from "../..";
+import type { ConversationMessage, ForkPoint, TurnState } from "../..";
 import { RequestPeekCard } from "../../requests";
 import { type Answer, AnswerCard } from "../answer";
 import {
@@ -41,8 +41,8 @@ export type TranscriptProps = Pick<
     readonly messages: readonly ConversationMessage[];
     /** Called with what the person answers on the question card; absent shows the question as text. */
     readonly onAnswer?: (answer: Answer) => void;
-    /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled. */
-    readonly onFork?: () => void;
+    /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled. */
+    readonly onFork?: (point: ForkPoint) => void;
     /** Called with the child Session's id when the person opens its row. */
     readonly onOpenSession?: (sessionId: string) => void;
     /** Sends a message the Node refused again, by its id; absent shows no Retry. */
@@ -116,7 +116,7 @@ type EntryProps = Pick<
   readonly links: Pick<LinkContext, "files" | "onOpenFile">;
   readonly mentions?: MentionSource;
   readonly messages: readonly ConversationMessage[];
-  readonly onFork?: () => void;
+  readonly onFork?: (point: ForkPoint) => void;
   readonly onRetry?: (messageId: string) => void;
   readonly running: readonly string[];
 };
