@@ -30,7 +30,7 @@ import {
   type CliNodeOperations,
   makeCliNodeOperations,
 } from "../local-node/index.js";
-import { runWithCliServices } from "../testing/cli.js";
+import { runtimeRootHome, runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   answeringTransport,
@@ -815,7 +815,7 @@ const spawnBuiltMcp = (
     const lines = yield* Queue.unbounded<unknown>();
     const environment = { ...process.env };
     environment.MAIA_TEST_MODE = "1";
-    environment.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
+    environment.MAIA_HOME = runtimeRootHome(runtimeRoot);
     const child = spawn(process.execPath, [CLI_BIN_PATH, ...options, "mcp"], {
       env: environment,
     });

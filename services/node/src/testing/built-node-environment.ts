@@ -13,25 +13,37 @@ import { join } from "node:path";
 export const builtNodeConfig =
   "[node]\ncompile_cache = false\nheadroom_enabled = false\n";
 
+/** `builtNodeConfig` with `runtime.root`, when the test gives one. */
+export const builtNodeConfigWith = (runtimeRoot?: string): string =>
+  runtimeRoot === undefined
+    ? builtNodeConfig
+    : `${builtNodeConfig}\n[runtime]\nroot = ${JSON.stringify(runtimeRoot)}\n`;
+
 /**
  * Writes `builtNodeConfig` as the `config.toml` of the Maia home `home`,
  * creating the folder, and returns `home`. A built Node started with
  * `MAIA_HOME` set to it reads no setting from the developer's own
- * `~/.maia/config.toml`.
+ * `~/.maia/config.toml`. `runtimeRoot` sets `runtime.root`: the Node, and
+ * the CLI that reads the same home, keep every file of a profile under
+ * `<runtimeRoot>/<hash>/`, and in test mode the Node runs its test runtime.
  */
-export const writeBuiltNodeHome = (home: string): string => {
+export const writeBuiltNodeHome = (
+  home: string,
+  runtimeRoot?: string,
+): string => {
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, "config.toml"), builtNodeConfig);
+  writeFileSync(join(home, "config.toml"), builtNodeConfigWith(runtimeRoot));
   return home;
 };
 
 /**
  * The environment entry every test that starts the built Node passes: its
- * `MAIA_HOME`, written by `writeBuiltNodeHome`. Where a test sets `HOME`,
- * `join(HOME, ".maia")` keeps the home the Node would use anyway.
+ * `MAIA_HOME`, written by `writeBuiltNodeHome` with the optional
+ * `runtime.root`. Where a test sets `HOME`, `join(HOME, ".maia")` keeps the
+ * home the Node would use anyway.
  */
-export const builtNodeHomeEnvironment = (home: string) =>
-  ({ ["MAIA_HOME"]: writeBuiltNodeHome(home) }) as const;
+export const builtNodeHomeEnvironment = (home: string, runtimeRoot?: string) =>
+  ({ ["MAIA_HOME"]: writeBuiltNodeHome(home, runtimeRoot) }) as const;
 
 /**
  * A Maia home in a new temporary folder, written by `writeBuiltNodeHome`, with

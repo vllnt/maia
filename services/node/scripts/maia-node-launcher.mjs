@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Enables Node's compile cache in the state folder, then loads the bundle, so
-// Node reuses the compiled bundle instead of parsing 4 MB of source again.
-// `compile_cache = false` under [node] in config.toml, or a folder not private
-// to this user, turns the cache off (one line on stderr). Keep all other logic
-// out of this file.
+// Enables Node's compile cache in the state folder, or in `runtime.root` when
+// config.toml sets it, then loads the bundle, so Node reuses the compiled
+// bundle instead of parsing 4 MB of source again. `compile_cache = false`
+// under [node] in config.toml, or a folder not private to this user, turns
+// the cache off (one line on stderr). Keep all other logic out of this file.
 import { lstatSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 import { constants, enableCompileCache } from "node:module";
 import { homedir } from "node:os";
@@ -11,12 +11,6 @@ import { isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { URL } from "node:url";
 
-const xdg = process.env.XDG_STATE_HOME ?? "";
-const state =
-  process.platform === "darwin"
-    ? join(homedir(), "Library", "Application Support", "Maia")
-    : join(isAbsolute(xdg) ? xdg : join(homedir(), ".local", "state"), "maia");
-const directory = join(state, "compile-cache");
 /** @param {string} text */
 const say = (text) => {
   try {
@@ -47,20 +41,35 @@ const read = (path) => {
     return "";
   }
 };
-// The Node checks the whole file at start; here one line is enough.
-const fileTurnsCacheOff = () => {
-  const home = resolve(process.env.MAIA_HOME ?? join(homedir(), ".maia"));
+// The Node checks the whole file at start; here a line each is enough.
+const home = resolve(process.env.MAIA_HOME ?? join(homedir(), ".maia"));
+/** The value of each `key = value` line of the file, keyed `table.key`. */
+const settings = (() => {
   let table = "";
-  return read(join(home, "config.toml"))
+  /** @type {Map<string, string>} */
+  const found = new Map();
+  read(join(home, "config.toml"))
     .split(/\r?\n/u)
-    .some((raw) => {
+    .forEach((raw) => {
       const line = raw.trim();
       table = /^\[([A-Za-z0-9_-]+)\]\s*(?:#.*)?$/u.exec(line)?.[1] ?? table;
-      return (
-        table === "node" && /^compile_cache\s*=\s*false\s*(?:#.*)?$/u.test(line)
-      );
+      const entry = /^([A-Za-z0-9_-]+)\s*=\s*(.+?)\s*(?:#.*)?$/u.exec(line);
+      if (entry !== null) found.set(`${table}.${entry[1]}`, entry[2] ?? "");
     });
+  return found;
+})();
+const fileTurnsCacheOff = () => settings.get("node.compile_cache") === "false";
+/** `runtime.root`, when it is one absolute double-quoted path. */
+const runtimeRoot = () => {
+  const value = /^"([^"\\]+)"$/u.exec(settings.get("runtime.root") ?? "")?.[1];
+  return value !== undefined && isAbsolute(value) ? value : undefined;
 };
+const xdg = process.env.XDG_STATE_HOME ?? "";
+const state =
+  process.platform === "darwin"
+    ? join(homedir(), "Library", "Application Support", "Maia")
+    : join(isAbsolute(xdg) ? xdg : join(homedir(), ".local", "state"), "maia");
+const directory = join(runtimeRoot() ?? state, "compile-cache");
 const off = fileTurnsCacheOff();
 const found = off || process.platform === "win32" ? undefined : problem();
 if (found !== undefined) {

@@ -15,7 +15,10 @@ import { guardManagedStart } from "../release/index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
-import { withProcessSettings } from "../settings/index.js";
+import {
+  CurrentRuntimeSettings,
+  withProcessSettings,
+} from "../settings/index.js";
 
 import { runCommand } from "./exit.js";
 
@@ -45,11 +48,6 @@ const io = {
     process.stdout.write(text);
   },
 };
-
-const runtimeRootOverride =
-  process.env.MAIA_TEST_MODE === "1"
-    ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
-    : undefined;
 
 const modulePath = fileURLToPath(import.meta.url);
 
@@ -92,14 +90,19 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
   );
 
 if (process.versions.node === runtime.nodeVersion) {
-  const main = runNodeCli(process.argv.slice(2), {
-    dependencies: {
-      startDesktop: (options) =>
-        startDesktopWithProcessHost(options).pipe(withConfiguredDesktopParent),
-    },
-    io,
-    ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
-    version: runtime.version,
+  const main = Effect.gen(function* () {
+    const { root } = yield* CurrentRuntimeSettings;
+    return yield* runNodeCli(process.argv.slice(2), {
+      dependencies: {
+        startDesktop: (options) =>
+          startDesktopWithProcessHost(options).pipe(
+            withConfiguredDesktopParent,
+          ),
+      },
+      io,
+      ...(root === undefined ? {} : { runtimeRootOverride: root }),
+      version: runtime.version,
+    });
   });
 
   runCommand(

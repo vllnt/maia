@@ -1979,7 +1979,7 @@ mod tests {
     /// Spawns a real built Node in an isolated runtime root, proves it through
     /// the production probe, then stops it.
     #[test]
-    #[ignore = "requires MAIA_DESKTOP_LIFECYCLE_EXECUTABLE, MAIA_NODE_TEST_RUNTIME_ROOT and a temporary MAIA_HOME"]
+    #[ignore = "requires MAIA_DESKTOP_LIFECYCLE_EXECUTABLE and a temporary MAIA_HOME whose config.toml sets runtime.root"]
     fn built_node_is_spawned_probed_and_stopped() {
         let executable = PathBuf::from(
             env::var_os("MAIA_DESKTOP_LIFECYCLE_EXECUTABLE").expect("built maia-node wrapper"),

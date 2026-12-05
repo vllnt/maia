@@ -132,7 +132,8 @@ if (command === "--version") {
   let schemaVersion;
   let declared = true;
   try {
-    const [found, schema] = readFileSync(join(process.env.MAIA_NODE_TEST_RUNTIME_ROOT, "verdict"), "utf8").trim().split(" ");
+    const root = /^root = "(.+)"$/mu.exec(readFileSync(join(process.env.MAIA_HOME, "config.toml"), "utf8"))[1];
+    const [found, schema] = readFileSync(join(root, "verdict"), "utf8").trim().split(" ");
     verdict = found;
     schemaVersion = schema === undefined ? undefined : Number(schema);
   } catch {}
@@ -219,7 +220,8 @@ const writeFakeTools = (base: string, binDirectory: string, log: string) =>
   });
 
 /**
- * A temporary Maia home beside a runtime root and a `pnpm` that pretends to
+ * A temporary Maia home whose `config.toml` sets `runtime.root` to a folder
+ * beside it, and a `pnpm` that pretends to
  * install: it checks its arguments, logs its environment and lays down the
  * same tree a frozen install of the release does.
  */
@@ -234,6 +236,10 @@ export const releaseWorld = (behavior: PnpmBehavior = "ok") =>
     const runtimeRoot = join(base, "rt");
     yield* Effect.forEach([home, binDirectory, runtimeRoot], (path) =>
       fileSystem.makeDirectory(path, { mode: 0o700 }),
+    );
+    yield* fileSystem.writeFileString(
+      join(home, "config.toml"),
+      `[runtime]\nroot = ${JSON.stringify(runtimeRoot)}\n`,
     );
     const log = join(base, "pnpm.log");
     yield* (yield* writeFakeTools(base, binDirectory, log))(behavior);

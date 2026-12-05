@@ -180,6 +180,7 @@ import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.
 import {
   processResourceLayer,
   ProcessResourceManager,
+  testRuntimeRoot,
   withCodexIntegrationAuthorization,
 } from "../runtime/process/resource/index.js";
 import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/launch/index.js";
@@ -821,7 +822,7 @@ const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
 };
 
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
-  (input.options.runtimeRootOverride === undefined &&
+  (testRuntimeRoot(input.options.runtimeRootOverride) === undefined &&
     vendorIntegrationsSupported(input)) ||
   (process.env.MAIA_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");

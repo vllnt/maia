@@ -633,7 +633,7 @@ layer(platformLayer)("maia-node release install", (it) => {
       const error = yield* refusalOf(install(world, NIGHTLY_1));
 
       expect(error.message).toContain("private");
-      expect(yield* names(world.layout.root)).toEqual([]);
+      expect(yield* names(world.layout.root)).toEqual(["config.toml"]);
     }),
   );
 

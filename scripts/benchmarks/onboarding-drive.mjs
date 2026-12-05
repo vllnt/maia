@@ -178,7 +178,6 @@ const shimOf = (script) =>
 const environmentOf = (root, bin, source) => ({
   ["HOME"]: root,
   ["LANG"]: "C.UTF-8",
-  ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: join(root, "bin", "codex"),
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
@@ -187,7 +186,6 @@ const environmentOf = (root, bin, source) => ({
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: CODEX_DRIVER_VERSION,
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["NODE_ENV"]: "test",
   ["PATH"]: [
@@ -225,7 +223,7 @@ const writeFixture = async (root, bin, headroom) => {
   await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\n${headroom ? "" : "headroom_enabled = false\n"}host_authority = "enabled"\n`,
+    `[node]\n${headroom ? "" : "headroom_enabled = false\n"}host_authority = "enabled"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({

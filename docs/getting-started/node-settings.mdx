@@ -120,6 +120,63 @@ Run `maia panel open --origin https://panel.example.internal` on the Node's mach
 
 For the whole set-up, the user service, the proxy's contract and troubleshooting, see [Serve the panel to another machine](./serve-the-panel.mdx).
 
+## Run a second Node: profiles and `runtime.root`
+
+A profile is the unit of isolation. Each profile keeps its own database, logs,
+socket, lock and token in folders named after a hash of your user ID and the
+profile name, so two profiles never share a file. `--profile` picks the
+profile (`MAIA_PROFILE` stands in for it), and `default` is the profile when
+neither is set. A second Node on the same machine needs nothing else set:
+
+```sh
+maia-node --profile dev2        # starts a Node for the profile dev2
+maia --profile dev2 status      # reaches that Node, and no other
+```
+
+With no `runtime.root`, the folders are the platform's own:
+
+| Files                              | Linux                                                                      | macOS                                    |
+| ---------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
+| Database and logs                  | `$XDG_STATE_HOME/maia/{state,observability}/<hash>`, else `~/.local/state` | `~/Library/Application Support/Maia/...` |
+| Socket, lock, token and descriptor | `$XDG_RUNTIME_DIR/maia/<hash>`, else `<tmp>/maia-<uid>/<hash>`             | `<tmp>/maia-<uid>/<hash>`                |
+
+`runtime.root` puts all of a profile's files in one folder you can remove:
+
+```toml
+[runtime]
+root = "/srv/maia-dev2"
+```
+
+| Key               | Allowed values                    | Default | What it does                                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.root`    | an absolute path, 1 to 4096 bytes | unset   | The Node keeps every file of the profile under `<root>/<hash>/`: database, observability, socket, lock, token and descriptor. The launcher keeps its compile cache in `<root>/compile-cache`. The `maia` command reads the same key to find the Node. |
+| `runtime.profile` | deprecated                        | unset   | Nothing reads it. A Node whose file sets it starts and warns once; remove the key. It goes in a later canary.                                                                                                                                         |
+
+A Unix socket path holds at most 100 bytes, so `<root>/<hash>/control.sock`
+must fit: about 70 bytes are left for the root itself. A root that is too
+long stops the Node at start with exit code 70, and the message names
+`runtime.root`. The Node and the CLI read the key at start, so a change takes
+a Node restart. The Desktop app does not read `runtime.root` yet and looks
+for its Node in the platform folders: leave the key unset for a profile that
+Desktop runs.
+
+For now every profile of a Maia home reads the same `config.toml`, so a
+`runtime.root` there holds the files of each profile, each under its own
+`<hash>`. Two Nodes on one machine also share `node.port_range` until each
+profile has its own file; give them distinct ranges in the meantime.
+
+One rule decides a setting: **a command-line flag, then the profile's
+`config.toml`, then the default**. No `MAIA_` variable stands in for a
+`config.toml` key; `MAIA_HOME`, `MAIA_PROFILE`, `MAIA_NODE` and
+`MAIA_NO_INPUT` only say which file, profile or Node a command uses. The one
+exception is the three standard network variables, which win over their keys
+([the proxy and certificate settings](./settings.mdx)).
+
+**Planned:** each profile other than `default` reads its own file,
+`<home>/profiles/<name>/config.toml`, whole and with no merging; `default`
+keeps `<home>/config.toml`. For one canary, a profile with no file of its own
+reads `<home>/config.toml` and warns once, naming the file to create.
+
 ## Move off the environment variables
 
 Up to canary 65 of the 0.1.0 line, an environment variable could set most `[node]` keys as a deprecated alias. Later builds read none of them and warn of none: set the key in `config.toml` instead.

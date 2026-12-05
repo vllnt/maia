@@ -16,7 +16,11 @@ import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 
 import { type CliIo, makeCli } from "../index.js";
-import { runWithCliServices, testEnvironment } from "../testing/cli.js";
+import {
+  runtimeRootHome,
+  runWithCliServices,
+  testEnvironment,
+} from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   answeringTransport,
@@ -563,7 +567,7 @@ void test("the test node origin joins discovery in CLI test mode only", async ()
   const origin = "http://127.0.0.2:47001";
   const testMode = sessionCli([
     ["MAIA_TEST_MODE", "1"],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", "/tmp/maia-test-root"],
+    ["MAIA_HOME", runtimeRootHome("/tmp/maia-test-root")],
     ["MAIA_CLI_TEST_NODE_ORIGIN", origin],
   ]);
   assert.equal(await testMode.run(["--json", "status"]), 0);
