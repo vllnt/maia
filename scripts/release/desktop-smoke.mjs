@@ -36,8 +36,8 @@ import { fileURLToPath } from "node:url";
  * Usage: node scripts/release/desktop-smoke.mjs --dmg <path> [--profile <name>] [--timeout <seconds>]
  *
  * @typedef {Readonly<{ diskImage: string; profile?: string; timeoutSeconds: number }>} Options
- * @typedef {Readonly<{ channel: string; identifier: string; profile: string; home: string }>} Channel
- * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; launched?: boolean; socket?: string; created: Array<string> }} Run
+ * @typedef {Readonly<{ channel: string; productName: string; identifier: string; profile: string; home: string }>} Channel
+ * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; launched?: boolean; dataFolder?: string; socket?: string; created: Array<string> }} Run
  */
 
 const repositoryRoot = resolve(
@@ -220,14 +220,23 @@ const installApp = (source, work, state) => {
   return app;
 };
 
-/** @param {string} app */
-const identifierOf = (app) =>
-  run("plutil", [
-    "-extract",
-    "CFBundleIdentifier",
-    "raw",
-    join(app, "Contents/Info.plist"),
-  ]).output;
+/** @param {string} app @param {string} key */
+const bundleValue = (app, key) =>
+  run("plutil", ["-extract", key, "raw", join(app, "Contents/Info.plist")])
+    .output;
+
+/** The app's channel, by its bundle identifier; its name must be the channel's. @param {string} app */
+const channelOfApp = (app) => {
+  const channel = channelOf(bundleValue(app, "CFBundleIdentifier"));
+  const names = [basename(app, ".app"), bundleValue(app, "CFBundleName")];
+  if (names.some((name) => name !== channel.productName)) {
+    throw new Error(
+      `The ${channel.channel} app is named ${names.join(" / ")}, not ${channel.productName}.`,
+    );
+  }
+  report("identity", `${channel.productName}, ${channel.identifier}`);
+  return channel;
+};
 
 /** The folders outside the scratch home a run writes: the Node's, keyed by profile, and the app's web storage, keyed by identifier. @param {Channel} channel @param {string} profile */
 const realHomeFolders = (channel, profile) => {
@@ -343,6 +352,19 @@ const appProcesses = (state) =>
     .output.split("\n")
     .filter((line) => line.trim() !== "");
 
+/** The running app keeps its own data folder, named by its identifier, and its wake socket. @param {Run} state */
+const checkOwnFolders = (state) => {
+  if (!existsSync(state.dataFolder ?? "")) {
+    throw new Error(
+      `The app keeps no data folder at ${state.dataFolder ?? ""}.`,
+    );
+  }
+  report("data-folder", `its own, ${basename(state.dataFolder ?? "")}`);
+  if (!existsSync(state.socket ?? "")) {
+    throw new Error(`The first app listens on no ${state.socket ?? ""}.`);
+  }
+};
+
 /** Opens the same app again: it must bring the first window forward and exit, never stay as a second copy. @param {Run} state */
 const checkSingleInstance = async (state) => {
   run("open", state.launch ?? [], { environment: visitorEnvironment() });
@@ -357,9 +379,7 @@ const checkSingleInstance = async (state) => {
     "single-instance",
     `a second launch exited; only pid ${String(state.pid)} runs`,
   );
-  if (!existsSync(state.socket ?? "")) {
-    throw new Error(`The first app listens on no ${state.socket ?? ""}.`);
-  }
+  checkOwnFolders(state);
   const woken = await waitFor(
     () =>
       setupLog(state).some((line) => line.includes(WOKEN)) ? true : undefined,
@@ -487,13 +507,12 @@ const prepareHome = (options, state, { channel, work }) => {
     ["HOME"]: join(work, "home"),
     ["MAIA_HOME"]: state.maiaHome,
   };
-  state.socket = join(
-    tmpdir(),
-    wakeSocketName(
-      join(work, "home/Library/Application Support", channel.identifier),
-      profile,
-    ),
+  state.dataFolder = join(
+    work,
+    "home/Library/Application Support",
+    channel.identifier,
   );
+  state.socket = join(tmpdir(), wakeSocketName(state.dataFolder, profile));
   state.created.push(...folders.web, ...folders.node, state.socket);
   report(
     "channel",
@@ -511,7 +530,7 @@ const smoke = async (options) => {
   try {
     const app = installApp(mountQuarantined(options, work, state), work, state);
     prepareHome(options, state, {
-      channel: channelOf(identifierOf(app)),
+      channel: channelOfApp(app),
       work,
     });
     await openApp(options, state, work);

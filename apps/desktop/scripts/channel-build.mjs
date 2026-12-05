@@ -16,9 +16,11 @@ import { fileURLToPath } from "node:url";
  * Builds one release channel's app and disk image: `pnpm --filter
  * @maiaos/desktop build:nightly` (or `build:stable`). The channel's name,
  * bundle identifier and icons come from `src-tauri/channels.json`, the one
- * file the shell also reads for the channel's profile and Maia home. The build
- * signs the app ad hoc, which Apple silicon requires to open a downloaded
- * app at all; a Developer ID signature is a later, separate step.
+ * file the shell also reads for the channel's profile and Maia home. It
+ * bundles the Node first (`MAIA_DESKTOP_NODE_RELEASE` picks the release, as
+ * for `build:app`) and signs with `APPLE_SIGNING_IDENTITY`, ad hoc (`-`)
+ * when unset: Apple silicon opens no unsigned downloaded app. The disk image
+ * folder keeps the one image this build made.
  *
  * @typedef {Readonly<{ channel: string; productName: string; identifier: string; profile: string; home: string; icons: string }>} Channel
  * @typedef {{ app: { windows: Array<Record<string, unknown>> }; bundle: { icon: Array<string>; macOS: { signingIdentity: string } }; identifier: string; productName: string }} Overlay
@@ -64,13 +66,14 @@ export const channelNamed = (name) => {
 
 /**
  * The Tauri configuration merged over `tauri.conf.json` and the bundle
- * overlay: the channel's name, identifier, window title and icons, and an
- * ad-hoc signature (`-`).
+ * overlay: the channel's name, identifier, window title and icons, and the
+ * signing identity, ad hoc (`-`) unless the caller names one.
  * @param {Channel} channel
  * @param {{ app: { windows: ReadonlyArray<Record<string, unknown>> } }} base
+ * @param {string} [signingIdentity]
  * @returns {Overlay}
  */
-export const channelOverlay = (channel, base) => ({
+export const channelOverlay = (channel, base, signingIdentity = "-") => ({
   app: {
     windows: base.app.windows.map((window) => ({
       ...window,
@@ -79,7 +82,7 @@ export const channelOverlay = (channel, base) => ({
   },
   bundle: {
     icon: ICON_FILES.map((file) => `${channel.icons}/${file}`),
-    macOS: { signingIdentity: "-" },
+    macOS: { signingIdentity },
   },
   identifier: channel.identifier,
   productName: channel.productName,
@@ -127,8 +130,8 @@ const makeDiskImage = (channel, outputs) => {
   mkdirSync(staging, { recursive: true });
   run("ditto", [outputs.app, join(staging, `${channel.productName}.app`)]);
   symlinkSync("/Applications", join(staging, "Applications"));
+  rmSync(dirname(outputs.diskImage), { force: true, recursive: true });
   mkdirSync(dirname(outputs.diskImage), { recursive: true });
-  rmSync(outputs.diskImage, { force: true });
   run("hdiutil", [
     "create",
     "-quiet",
@@ -159,7 +162,15 @@ const writeOverlay = (channel) => {
   mkdirSync(dirname(overlay), { recursive: true });
   writeFileSync(
     overlay,
-    `${JSON.stringify(channelOverlay(channel, base), undefined, 2)}\n`,
+    `${JSON.stringify(
+      channelOverlay(
+        channel,
+        base,
+        process.env.APPLE_SIGNING_IDENTITY?.trim() || "-",
+      ),
+      undefined,
+      2,
+    )}\n`,
   );
   return overlay;
 };

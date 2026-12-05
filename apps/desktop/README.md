@@ -447,8 +447,9 @@ identifier it was built with.
   menu bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
-- Nightly is the Desktop app of the canary line, built locally for now
-  (D-288 keeps canary the only release channel); Stable has no release yet.
+- Nightly is the Desktop app of the canary line (D-288 keeps canary the
+  only release channel); Stable has no release yet.
+- Nightly .dmg on each canary release (Source candidate).
 - `pnpm dev:desktop` runs with the Stable identity, so it shares the profile,
   lock and Node of an installed `Maia.app`: a second copy wakes that app and
   exits. Set `MAIA_PROFILE` (and `MAIA_HOME`) to run beside it, or build Dev

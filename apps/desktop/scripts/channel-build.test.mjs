@@ -96,6 +96,14 @@ void test("the overlay names the channel's app and signs it ad hoc", () => {
     "icons/nightly/icon.icns",
   ]);
   assert.equal(overlay.bundle.macOS.signingIdentity, "-");
+  assert.equal(
+    channelOverlay(
+      channelNamed("nightly"),
+      base,
+      "Developer ID Application: Example (TEAM123456)",
+    ).bundle.macOS.signingIdentity,
+    "Developer ID Application: Example (TEAM123456)",
+  );
 });
 
 void test("the build leaves the app and the disk image the release publishes", () => {
