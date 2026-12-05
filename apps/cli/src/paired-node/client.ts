@@ -21,6 +21,7 @@ import {
   listPairedNodes,
   type PairedNode,
   type PairedNodeAddition,
+  readPairedNode,
 } from "./store.js";
 
 /** What the client reports of a pairing step: the Node's answer, the store's words, or why no answer arrived. */
@@ -76,6 +77,20 @@ export const makePairedNodeClient = (profile: string | undefined) => ({
 
 export type PairedNodeCliDependencies = ReturnType<typeof makePairedNodeClient>;
 
+/** A name both paired and registered over SSH: `--node` reaches neither, as a read of every Node refuses it. */
+const bothNamed = (name: string) =>
+  new MaiaClientError(
+    "transport_failure",
+    "the name is paired and registered",
+    {
+      remoteError: {
+        code: "invalid_argument",
+        message: `Node ${name} is both registered over SSH and paired: remove one with 'maia node pair remove ${name}' or 'maia node remove ${name}'.`,
+        retryable: false,
+      },
+    },
+  );
+
 /**
  * Reaches the Node `name` with its paired credential over HTTP when this
  * profile paired one by that name, else through `fallback` (the SSH bridge
@@ -86,6 +101,10 @@ export const pairedOr = (input: {
   readonly fallback: CliNodeConnector;
   readonly name: string;
   readonly profile?: string;
+  /** Whether a Node registered over SSH holds the name too. */
+  readonly registered: (
+    options: Parameters<CliNodeConnector>[0],
+  ) => Effect.Effect<boolean, never, Crypto.Crypto>;
 }): CliNodeConnector => {
   const cache: { connection?: CliNodeConnection } = {};
   return (options) =>
@@ -93,6 +112,12 @@ export const pairedOr = (input: {
       const coordinator = options.principal !== undefined;
       if (!coordinator && cache.connection !== undefined)
         return cache.connection;
+      const known = yield* readPairedNode(input.profile, input.name).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      );
+      if (Option.isNone(known)) return yield* input.fallback(options);
+      if (yield* input.registered(options))
+        return yield* Effect.fail(bothNamed(input.name));
       const paired = yield* connectPairedNode({
         coordinator,
         name: input.name,

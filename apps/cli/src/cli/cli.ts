@@ -1294,6 +1294,14 @@ const remoteConnector = (
         cache.connector ??= module.pairedOr({
           fallback: bridgeConnector(remote, local, ssh),
           name: remote.name,
+          registered: (options) =>
+            Effect.flatMap(Effect.promise(loadRemoteNode), (remoteNode) =>
+              remoteNode.isRegisteredNode({
+                ...(local === undefined ? {} : { local }),
+                name: remote.name,
+                options,
+              }),
+            ),
           ...(profile === undefined ? {} : { profile }),
         });
         return cache.connector(options);

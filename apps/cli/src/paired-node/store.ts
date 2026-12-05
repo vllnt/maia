@@ -81,7 +81,7 @@ const pathsOf = (directory: string, name: string) => ({
 
 const unreadable = (name: string) =>
   invalid(
-    `The files of paired Node ${name} are not files this user alone can read: remove it with 'maia node pair remove ${name}' and pair it again.`,
+    `The files of paired Node ${name} are not as pairing wrote them, or other users can reach them: remove it with 'maia node pair remove ${name}' and pair it again.`,
   );
 
 const FOLDER_REFUSED = invalid(
@@ -348,15 +348,18 @@ const coordinatorDenied = (name: string) =>
     },
   );
 
-/** The connection to `node` with `credential`; an error the Node did not send is the Node's silence. */
+/** The connection to `node` with `credential`: a credential or origin the SDK refuses is the files' fault, and any other error the Node did not send is its silence. */
 const connectAs = ({ name, origin }: PairedNode, credential: string) =>
   Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
     Effect.flatMap((sdk) =>
       sdk.connectPairedNodeApiEffect({ credential, origin }),
     ),
-    Effect.mapError((error) =>
-      error.remoteError === undefined ? unanswered(name, origin) : error,
-    ),
+    Effect.mapError((error) => {
+      if (error.remoteError !== undefined) return error;
+      return error.code === "invalid_request"
+        ? unreadable(name)
+        : unanswered(name, origin);
+    }),
   );
 
 /**

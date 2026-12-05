@@ -29,9 +29,9 @@ Redeem the code under the name you will use for that Node. The code comes from s
 maia node pair redeem http://192.0.2.10:4100 --client laptop --name studio --code-stdin
 ```
 
-`--client` names this machine to the other Node, which shows it in its `maia node pair list`. The name follows the rule of Node names: lowercase letters, digits and `-`, and never `local`. A name you already paired, or the name of a Node registered over SSH, is refused before the code is used. If you later register a Node over SSH under a paired name, `--node <name>` reaches the paired one and a read of every Node is refused until you remove one.
+`--client` names this machine to the other Node, which shows it in its `maia node pair list`. The name follows the rule of Node names: lowercase letters, digits and `-`, and never `local`. A name you already paired, or the name of a Node registered over SSH, is refused before the code is used. If you later register a Node over SSH under a paired name, `--node <name>` and a read of every Node are refused until you remove one.
 
-The credential goes to a new file that only you can read, in `$MAIA_HOME/clients/<profile>/nodes/` (`~/.maia` when `MAIA_HOME` is unset), beside a small record of the Node's origin, role, pairing ID and expiry. Every read checks the folder and both files: a link, a file or folder of another user, or one other users can read is refused with a message that names the Node, and the credential is never sent. A pairing lasts 90 days.
+The credential goes to a new file that only you can read, in `$MAIA_HOME/clients/<profile>/nodes/` (`~/.maia` when `MAIA_HOME` is unset), beside a small record of the Node's origin, role, pairing ID and expiry. Every read checks the folder and both files: a link, a file or folder of another user, one other users can read, or a credential that is not one pairing wrote is refused with a message that names the Node, and the credential is never sent. A pairing lasts 90 days.
 
 ## 3. Use it
 

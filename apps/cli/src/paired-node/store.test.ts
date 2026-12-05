@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
+import { pairedOr } from "./client.js";
 import {
   addPairedNode,
   connectPairedNode,
@@ -200,4 +201,48 @@ void test("forget removes a record other users can read, and a credential left w
     name: "studio",
   });
   assert.deepEqual(await readdir(lone), []);
+});
+
+void test("a damaged credential fails as the paired Node's files, never as its silence", async () => {
+  const folder = await seed("damaged");
+  await writeFile(join(folder, "studio.credential"), "not a credential\n");
+  const damaged = await failure(
+    connectPairedNode({
+      coordinator: false,
+      name: "studio",
+      profile: "damaged",
+    }),
+  );
+  assert.ok(damaged instanceof MaiaClientError);
+  assert.equal(damaged.code, "invalid_request");
+  assert.match(damaged.message, /maia node pair remove studio/u);
+});
+
+void test("--node refuses a name both paired and registered over SSH before any request, and reaches a name paired alone", async () => {
+  await seed("both");
+  const reached: string[] = [];
+  const connector = (registered: boolean) =>
+    pairedOr({
+      fallback: () => {
+        reached.push("bridge");
+        return Effect.die("the bridge is not reached");
+      },
+      name: "studio",
+      profile: "both",
+      registered: () => {
+        reached.push("registry");
+        return Effect.succeed(registered);
+      },
+    });
+  const both = await failure(connector(true)({}));
+  assert.ok(both instanceof MaiaClientError);
+  assert.equal(both.remoteError?.code, "invalid_argument");
+  assert.match(
+    both.remoteError?.message ?? "",
+    /maia node pair remove studio/u,
+  );
+  assert.deepEqual(reached, ["registry"]);
+  const alone = await failure(connector(false)({}));
+  assert.ok(alone instanceof MaiaClientError);
+  assert.equal(alone.remoteError?.code, "node_unavailable");
 });
