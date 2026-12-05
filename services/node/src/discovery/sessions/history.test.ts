@@ -4,7 +4,7 @@ import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { attachmentText } from "../../attachment-text/index.js";
-import { forkHandoff } from "../../session/storage/record/index.js";
+import { forkHandoff } from "../../session/handoff/index.js";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 

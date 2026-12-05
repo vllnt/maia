@@ -32,10 +32,8 @@ import {
   steerUnsupported,
   testRegistration,
 } from "../../testing/executor-registry.js";
-import {
-  parseHandoff,
-  sessionStartRequestDigest,
-} from "../storage/record/index.js";
+import { parseHandoff } from "../handoff/index.js";
+import { sessionStartRequestDigest } from "../storage/record/index.js";
 import { turnSendRequestDigest } from "../turn/storage/index.js";
 
 import { executeSessionRequest } from "./requests.js";

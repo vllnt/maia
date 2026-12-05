@@ -1,6 +1,6 @@
 import { MAX_TURN_INPUT_BYTES } from "@maiaos/protocol";
 
-import { utf8Suffix } from "../../stream/index.js";
+import { utf8Suffix } from "../stream/index.js";
 
 export type HandoffTurn = {
   readonly inputText: string;

@@ -6,7 +6,7 @@ import {
 } from "@maiaos/protocol";
 
 import { attachmentTextReference } from "../../attachment-text/index.js";
-import { parseHandoff } from "../../session/storage/record/index.js";
+import { parseHandoff } from "../../session/handoff/index.js";
 
 /**
  * Maps native transcript entries to the history the caller sees: user and

@@ -24,6 +24,7 @@ import {
 } from "../../runtime/errors/index.js";
 import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../handoff/index.js";
 import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
@@ -49,8 +50,6 @@ import {
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
-  FORK_HANDOFF_TURN_LIMIT,
-  forkHandoff,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionPinRequestDigest,
