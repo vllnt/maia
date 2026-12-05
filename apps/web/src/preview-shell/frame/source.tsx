@@ -231,11 +231,13 @@ export type ShellSource = {
    * Archives a Session the Node lists (`session.archive` at the revision the
    * Node holds now); absent where nothing can archive. It sends at once: the
    * caller holds it behind its Undo window. `onFailed` hears the Node's
-   * words when it refuses, so the caller can put the row back.
+   * words when it refuses, so the caller can put the row back; `onDone`
+   * hears that the Node archived it.
    */
   readonly archive?: (
     sessionId: string,
     onFailed: (text: string) => void,
+    onDone?: () => void,
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
@@ -282,9 +284,10 @@ export type ShellSource = {
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
   /**
-   * Renames (`session.rename`) and pins or unpins (`session.pin`) a Session
-   * at the revision the Node holds now; absent where nothing can. `onFailed`
-   * hears the Node's words, so the caller can put its row back.
+   * Renames (`session.rename`), pins or unpins (`session.pin`) and restores
+   * (`session.unarchive`) a Session at the revision the Node holds now;
+   * absent where nothing can. `onFailed` hears the Node's words, so the
+   * caller can put its row back.
    */
   readonly sessions?: {
     readonly pin: (
@@ -295,6 +298,10 @@ export type ShellSource = {
     readonly rename: (
       sessionId: string,
       title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly unarchive: (
+      sessionId: string,
       onFailed: (text: string) => void,
     ) => void;
   };
@@ -313,12 +320,20 @@ const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
 const FailureContext = createContext<ShellFailure | undefined>(undefined);
 const BootContext = createContext<ShellBoot | undefined>(undefined);
+const ChannelContext = createContext<ReleaseChannel>("stable");
+
+/**
+ * The release channel of the app the person runs: the shell's own build, or
+ * in a browser the Node's release. Every channel but Stable wears a badge.
+ */
+export type ReleaseChannel = "dev" | "nightly" | "stable";
 
 const UnconfirmedSignOutContext = createContext(false);
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
   boot,
+  channel = "stable",
   children,
   failure,
   source,
@@ -327,6 +342,8 @@ export const ShellSourceProvider = ({
 }: {
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
+  /** The release channel the bar badges; Stable until the host knows. */
+  readonly channel?: ReleaseChannel;
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
@@ -340,17 +357,22 @@ export const ShellSourceProvider = ({
 }) => (
   <StatusContext value={status}>
     <BootContext value={boot}>
-      <FailureContext value={failure}>
-        <UnconfirmedSignOutContext value={unconfirmedSignOut}>
-          <SourceContext value={source}>{children}</SourceContext>
-        </UnconfirmedSignOutContext>
-      </FailureContext>
+      <ChannelContext value={channel}>
+        <FailureContext value={failure}>
+          <UnconfirmedSignOutContext value={unconfirmedSignOut}>
+            <SourceContext value={source}>{children}</SourceContext>
+          </UnconfirmedSignOutContext>
+        </FailureContext>
+      </ChannelContext>
     </BootContext>
   </StatusContext>
 );
 
 /** The boot screen while a shell hosting the page has no Node; none otherwise. */
 export const useShellBoot = () => use(BootContext);
+
+/** The release channel of the running app; Stable until the host knows. */
+export const useShellChannel = () => use(ChannelContext);
 
 /** True when the Node did not confirm it ended the session of this tab's last sign-out. */
 export const useShellUnconfirmedSignOut = () => use(UnconfirmedSignOutContext);

@@ -9,6 +9,7 @@ import {
   type Route,
   type ShellStatus,
   type ShortcutAction,
+  useShellChannel,
   useShellSource,
   useShellStatus,
   useShellUnconfirmedSignOut,
@@ -208,10 +209,12 @@ export const TopRow = ({
     unreachable: source?.unreachable === true,
   };
   const unconfirmed = useShellUnconfirmedSignOut();
+  const channel = useShellChannel();
   return (
     <TopBar
       data={{
         ...barOf(store, status, link),
+        ...(channel === "stable" ? {} : { channel }),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
           workspaceIdOf(store.route, store.data),

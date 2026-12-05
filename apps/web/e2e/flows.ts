@@ -379,10 +379,16 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "review-pull-request",
-    operations: ["connection.github.show", "pr.link", "pr.status", "pr.watch"],
+    operations: [
+      "connection.github.show",
+      "pr.link",
+      "pr.status",
+      "pr.unlink",
+      "pr.watch",
+    ],
     routeKinds: ["session", "project"],
     title:
-      "Review: link and watch a pull request, and group Sessions by branch",
+      "Review: link, read, watch and unlink a pull request, and group Sessions by branch",
     userFlow: "F4",
   }),
   // F5 Run a Project's Sessions
@@ -486,10 +492,11 @@ export const FLOWS: readonly Flow[] = [
       "session.pin",
       "session.rename",
       "session.show",
+      "session.unarchive",
     ],
     routeKinds: ["project", "session"],
     title:
-      "Rename, pin and archive a Session from its row, and rename it from its header",
+      "Rename, pin, archive and restore a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals
@@ -794,8 +801,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
   ["review-comments"]:
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
-  ["review-pull-request"]:
-    "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",

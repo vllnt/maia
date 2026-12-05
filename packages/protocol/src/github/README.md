@@ -8,17 +8,21 @@ and the Node's existing git login commit, push and open pull requests.
 
 ## Operations
 
-| Method                     | Kind     | Exposure | Receipt |
-| -------------------------- | -------- | -------- | ------- |
-| `connection.github.create` | mutation | CLI only | yes     |
-| `connection.github.show`   | read     | CLI only | no      |
-| `connection.github.revoke` | mutation | CLI only | yes     |
-| `pr.link`                  | mutation | CLI only | yes     |
-| `pr.status`                | read     | CLI only | no      |
-| `pr.watch`                 | mutation | CLI only | yes     |
+| Method                     | Kind     | Exposure                       | Receipt |
+| -------------------------- | -------- | ------------------------------ | ------- |
+| `connection.github.create` | mutation | CLI only                       | yes     |
+| `connection.github.show`   | read     | CLI, web                       | no      |
+| `connection.github.revoke` | mutation | CLI only                       | yes     |
+| `pr.link`                  | mutation | CLI, web, Session tool `pulls` | yes     |
+| `pr.status`                | read     | CLI, web, Session tool `pulls` | no      |
+| `pr.unlink`                | mutation | CLI, web, Session tool `pulls` | yes     |
+| `pr.watch`                 | mutation | CLI, web                       | yes     |
 
-No operation opens, pushes, merges or comments. Only an authenticated operator
-without an Invocation attachment may call these operations.
+No operation opens, pushes, merges or comments. An authenticated operator
+without an Invocation attachment may call every operation. A Session may call
+`pr.link`, `pr.status` and `pr.unlink` for its own links alone, through its
+Maia tools (`pulls` group); the Node refuses any other Session's with
+`role_denied`. Watching stays a person's grant, since it queues turns.
 
 ## Connection
 
@@ -34,13 +38,19 @@ without an Invocation attachment may call these operations.
 
 ## Link and watch
 
-- `pr.link` binds one Session to one pull request (`owner/name` and a number).
-  Without `connectionId` the Node reads it through the host's `gh`; it refuses
-  the link, recording nothing, while host authority is off
+- `pr.link` binds one Session to one pull request: `owner/name` and a number,
+  or its github.com address (`url`, any trailing path such as `/files`), never
+  both. Without `connectionId` the Node reads it through the host's `gh`; it
+  refuses the link, recording nothing, while host authority is off
   (`host_authority_disabled`) or `gh` is missing or signed out
   (`configuration_invalid`, naming which). With `connectionId` it reads
-  through that App Connection. A Session links at most 5 pull requests. A new
-  link is not watching and names no author.
+  through that App Connection. A Session links at most 5 pull requests at
+  once. A new link is not watching and names no author.
+- `pr.unlink` ends one link at an exact revision: it stops watching, records
+  `unlinkedAt` and advances the revision by one. An unlinked link leaves
+  `pr.status` and the watch, frees its place among the 5, and the same pull
+  request can be linked again as a new link. Unlinking one already unlinked
+  is a `storage_conflict`.
 - `pr.watch` turns watching on or off at an exact revision and replaces the
   allow-list of comment and review authors (at most 20 logins,
   case-insensitive). The Node polls at most 16 watched links, and at most 4
@@ -48,9 +58,15 @@ without an Invocation attachment may call these operations.
   with everything else the person runs; each poll makes five reads.
   `pr.watch` refuses a link past either cap with `storage_conflict`, naming
   it.
-- `pr.status` shows, per link, what the Node last read, why the last poll
+- `pr.status` shows, per live link, what the Node last read, why the last poll
   failed (`not_found`, `rate_limited`, `unauthorized`, `unavailable`) and how
-  many events woke the Session (`delivered`) or did not (`skipped`).
+  many events woke the Session (`delivered`) or did not (`skipped`). A link
+  read through the host's `gh` also carries `summary`, watched or not: the
+  title, state, draft, checks, review, merge state and address, through the
+  Workspace's cached code host read, which shares its 30 reads a minute with
+  the pull request and issue lists. When that read fails, `summaryError`
+  names why (`gh_missing`, `gh_signed_out`, `host_authority_off`,
+  `no_access`, `rate_limited`, `unavailable`) instead; never both.
 
 ## The pull request's address
 

@@ -17,6 +17,7 @@ import {
   renameSession,
   type SessionTarget,
   stopSession,
+  unarchiveCurrent,
 } from "./session-commands";
 
 const TARGET: SessionTarget = { revision: "4", sessionId: "session_one" };
@@ -125,6 +126,12 @@ describe("Session commands", () => {
       fields: { pinned: false },
       method: "session.pin",
       name: "unpins",
+    },
+    {
+      command: () => Effect.asVoid(unarchiveCurrent("session_one")),
+      fields: {},
+      method: "session.unarchive",
+      name: "restores",
     },
   ] as const)(
     "$name at the revision the Node holds now and says why the Node refused",

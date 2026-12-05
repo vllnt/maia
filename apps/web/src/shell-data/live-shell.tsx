@@ -30,6 +30,7 @@ import {
   HostProvider,
   type LiveSource as ScreenSource,
   useBootScreen,
+  useChannel,
   useCommand,
   useFollowed,
   useHost,
@@ -43,6 +44,7 @@ import {
   type AttachmentPort,
   pathOf,
   type QueuePort,
+  type ReleaseChannel,
   type Route,
   routeOfSegments,
   type ShellBoot,
@@ -80,7 +82,12 @@ import {
   SettingsSourceProvider,
 } from "../preview-shell/settings";
 import { hasHistory } from "../stream";
-import { archiveCurrent, pinCurrent, renameCurrent } from "../threads";
+import {
+  archiveCurrent,
+  pinCurrent,
+  renameCurrent,
+  unarchiveCurrent,
+} from "../threads";
 
 import {
   agentEntriesOf,
@@ -619,12 +626,13 @@ const stopOf =
     );
   };
 
-/** Runs one command; a refusal tells `onFailed` the Node's words, and the page reads the Node again either way. */
+/** Runs one command; a refusal tells `onFailed` the Node's words, a success `onDone`, and the page reads the Node again either way. */
 const runTelling =
   ({ command, refresh }: Pick<SourceParts, "command" | "refresh">) =>
   (
     program: Effect.Effect<unknown, WriteFailure, Connection>,
     onFailed: (text: string) => void,
+    onDone?: () => void,
   ) => {
     command.run(
       program.pipe(
@@ -634,7 +642,10 @@ const runTelling =
           }),
         ),
       ),
-      refresh,
+      () => {
+        onDone?.();
+        refresh();
+      },
     );
   };
 
@@ -652,8 +663,8 @@ const sourceOf = ({
   const executor = executorOf(live.usage);
   const run = runTelling({ command, refresh });
   return {
-    archive: (sessionId, onFailed) => {
-      run(archiveCurrent(sessionId), onFailed);
+    archive: (sessionId, onFailed, onDone) => {
+      run(archiveCurrent(sessionId), onFailed, onDone);
     },
     control: controlPortOf({
       fork,
@@ -697,6 +708,9 @@ const sourceOf = ({
       },
       rename: (sessionId, title, onFailed) => {
         run(renameCurrent(sessionId, title), onFailed);
+      },
+      unarchive: (sessionId, onFailed) => {
+        run(unarchiveCurrent(sessionId), onFailed);
       },
     },
     ...(started.value === undefined
@@ -815,6 +829,19 @@ const LiveBoot = ({
   useEffect(() => {
     onBoot(boot);
   }, [boot, onBoot]);
+  return null;
+};
+
+/** Hands the shell the release channel the bar badges. */
+const LiveChannel = ({
+  onChannel,
+}: {
+  readonly onChannel: (channel: ReleaseChannel) => void;
+}) => {
+  const channel = useChannel();
+  useEffect(() => {
+    onChannel(channel);
+  }, [channel, onChannel]);
   return null;
 };
 
@@ -962,6 +989,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
+  const [channel, setChannel] = useState<ReleaseChannel>("stable");
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
@@ -970,11 +998,13 @@ export const LiveShellProvider = ({
         <LiveReconnecting onReconnecting={setReconnecting} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
+        <LiveChannel onChannel={setChannel} />
         <LiveNodes onNodes={setNodes} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}
+        channel={channel}
         {...(parts.source === undefined
           ? {}
           : { source: withReconnecting(reconnecting, parts.source) })}

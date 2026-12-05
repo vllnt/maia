@@ -181,6 +181,9 @@ const unpublished = "nothing is published, so no registry holds the canary";
 
 /** The jobs of the release workflow the path mirrors no step of, each with its reason. */
 export const leftOutJobs = Object.freeze({
+  desktop:
+    "it builds the macOS app on a macOS runner; the path installs no app",
+  ["desktop-release"]: "a local canary gets no pre-release to attach to",
   latest: unpublished,
   plan: "it plans a release's version and channel; a local canary's two versions are fixed",
   publish: unpublished,
