@@ -15,9 +15,11 @@ const maximumDeclarationBytes = 256 * 1024;
  * types instead of expanding them in every result (73 KB down to 15 KB), and
  * the code host results name their access, item and freshness types the same
  * way; the three code host reads' registry descriptors account for the rest.
+ * Re-measured at 2,164,097 B after the `queue` Session tool group, the
+ * child queue tools' descriptions and promote's `native` path (DLV-1a).
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_154_310 + 8 * 1024;
+const maximumGraphBytes = 2_164_097 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
