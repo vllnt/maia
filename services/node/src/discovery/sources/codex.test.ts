@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,8 @@ import { type CodexThreadStore, makeCodexThreadStore } from "./codex.js";
 import type { ListingWindow, Position } from "./window.js";
 
 const now = 1_790_000_000;
+/** The user's own Codex account folder. */
+const own = { kind: "system-default" } as const;
 let root = "";
 
 const windowOf = (since: number, after?: Position): ListingWindow => ({
@@ -304,16 +306,46 @@ describe("Codex threads through app-server", () => {
     expect(shown?.id).toBe("thread_user");
     expect(await Effect.runPromise(codex.show("thread_child"))).toBeUndefined();
     expect(await Effect.runPromise(codex.show("missing"))).toBeUndefined();
-    const items = await Effect.runPromise(codex.items("thread_user"));
+    const items = await Effect.runPromise(codex.items("thread_user", own));
     expect(items).toMatchObject([
       { item: { id: "i1" }, turnId: "turn_1" },
       { item: { id: "i2" }, turnId: "turn_1" },
     ]);
   });
 
+  it("reads a thread's items from the account folder it is given, never the user's own", async () => {
+    const account = join(root, "accounts", "codex-work");
+    await mkdir(account, { recursive: true });
+    await writeFile(
+      join(account, "threads.json"),
+      JSON.stringify({
+        items: {
+          ["thread_user"]: [
+            { id: "w1", text: "Work account.", type: "agentMessage" },
+          ],
+        },
+        threads: [
+          codexThread({ cwd: "/work/app", id: "thread_user", updatedAt: now }),
+        ],
+      }),
+    );
+    const codex = await store();
+    const managed = await Effect.runPromise(
+      codex.items("thread_user", { kind: "maia-managed", path: account }),
+    );
+    const user = await Effect.runPromise(codex.items("thread_user", own));
+    expect(managed.map(({ item }) => item)).toEqual([
+      { id: "w1", text: "Work account.", type: "agentMessage" },
+    ]);
+    expect(user.map(({ item }) => item)).toMatchObject([
+      { id: "i1" },
+      { id: "i2" },
+    ]);
+  });
+
   it("pages a paginated thread through thread/turns/list, oldest first", async () => {
     const codex = await store();
-    const items = await Effect.runPromise(codex.items("thread_paged"));
+    const items = await Effect.runPromise(codex.items("thread_paged", own));
     expect(items).toEqual([
       { item: expect.objectContaining({ id: "p1" }), turnId: "turn_0" },
       { item: expect.objectContaining({ id: "p2" }), turnId: "turn_1" },
@@ -390,7 +422,7 @@ describe("a harness that never answers a discovery read", () => {
     {
       method: "thread/read",
       name: "items",
-      read: (codex) => codex.items("thread_user"),
+      read: (codex) => codex.items("thread_user", own),
     },
   ])(
     "ends $name at its deadline with a retryable refusal, the process released and no reader left",

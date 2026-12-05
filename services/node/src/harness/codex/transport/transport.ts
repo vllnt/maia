@@ -1,4 +1,8 @@
 import {
+  MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_INPUT_BYTES,
+} from "@maiaos/protocol";
+import {
   Cause,
   Effect,
   Option,
@@ -49,6 +53,15 @@ const codexStreamLimits = {
   maximumPendingInputBytes: 64 * 1024,
   maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
+
+/**
+ * The bytes the transport's input queue holds before the writer hands them to
+ * the process. It fits one `turn/start` carrying the largest turn the Node
+ * admits, with headroom for the records around it: the text and attachments at
+ * their caps, each byte at most 6 once JSON escapes it (`\u0001`).
+ */
+const maximumQueuedCodexInputBytes =
+  6 * (MAX_TURN_INPUT_BYTES + MAX_TURN_ATTACHMENT_BYTES) + 64 * 1024;
 
 export type CodexProbeFailureReason =
   "executable_not_found" | "handshake_failed" | "protocol_invalid";
@@ -624,8 +637,7 @@ const offerCodexInput = (
 ): boolean => {
   if (
     state.released ||
-    state.pendingBytes + bytes.byteLength >
-      codexStreamLimits.maximumPendingInputBytes
+    state.pendingBytes + bytes.byteLength > maximumQueuedCodexInputBytes
   ) {
     return false;
   }
@@ -653,6 +665,29 @@ const acceptRuntimeFailure = (
     ),
   );
 
+/**
+ * Writes one record in order, in chunks no larger than the process input
+ * takes at once: the process host refuses a larger chunk, and a turn with an
+ * image is a record of tens of kilobytes.
+ */
+const writeCodexRecord = (input: ManagedProcessInput, bytes: Uint8Array) =>
+  Effect.forEach(
+    Array.from(
+      {
+        length: Math.ceil(
+          bytes.byteLength / codexStreamLimits.maximumDataChunkBytes,
+        ),
+      },
+      (_, index) =>
+        bytes.subarray(
+          index * codexStreamLimits.maximumDataChunkBytes,
+          (index + 1) * codexStreamLimits.maximumDataChunkBytes,
+        ),
+    ),
+    (chunk) => input.write(chunk),
+    { discard: true },
+  );
+
 const runCodexInputWriter = (context: {
   readonly input: ManagedProcessInput;
   readonly pendingInput: Queue.Queue<Uint8Array>;
@@ -662,7 +697,7 @@ const runCodexInputWriter = (context: {
   Effect.forever(
     Queue.take(context.pendingInput).pipe(
       Effect.flatMap((bytes) =>
-        context.input.write(bytes).pipe(
+        writeCodexRecord(context.input, bytes).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               context.state.pendingBytes -= bytes.byteLength;
@@ -764,7 +799,8 @@ const superviseCodexExit = (
     }),
   );
 
-const makeCodexTransport = Effect.fn("CodexTransport.make")(function* (
+/** The JSON-line transport over one managed Codex process's streams. */
+export const makeCodexTransport = Effect.fn("CodexTransport.make")(function* (
   process_: ManagedOrdinaryProcess,
 ) {
   const input = process_.standardInput;

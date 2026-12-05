@@ -7,6 +7,7 @@ import {
   type AdoptionTargetRow,
   type MaiaKnowledge,
   nativeKey,
+  type SessionAccount,
   type SessionNativeIdentity,
   type SessionTurnKey,
   type SystemDefaultConnection,
@@ -178,9 +179,20 @@ export const readConnection = (
 
 const identitySchema = Schema.Struct({
   executor: executorSchema,
+  gateway: Schema.Literals([0, 1]),
   nativeId: Schema.NullOr(Schema.String),
-  rootKind: Schema.String,
+  rootKind: Schema.Literals(["maia-managed", "system-default"]),
+  rootPath: Schema.NullOr(Schema.String),
 });
+
+/** The account a Session runs on; a Maia-managed account always names its folder. */
+const accountOf = (decoded: typeof identitySchema.Type): SessionAccount => {
+  if (decoded.gateway === 1) return { kind: "gateway" };
+  if (decoded.rootKind === "system-default") return { kind: "system-default" };
+  if (decoded.rootPath === null)
+    throw new Error("A Maia-managed account has no folder.");
+  return { kind: "maia-managed", path: decoded.rootPath };
+};
 
 export const readNativeIdentity = (
   database: DatabaseSync,
@@ -190,9 +202,13 @@ export const readNativeIdentity = (
     .prepare(
       `SELECT binding.executor AS executor,
          activation.runtime_thread_id AS nativeId,
-         connections.config_root_kind AS rootKind
+         connections.config_root_kind AS rootKind,
+         connections.config_root_path AS rootPath,
+         gateway.connection_id IS NOT NULL AS gateway
        FROM session_executor_bindings AS binding
        JOIN connections ON connections.connection_id = binding.connection_id
+       LEFT JOIN connection_gateways AS gateway
+         ON gateway.connection_id = connections.connection_id
        LEFT JOIN session_runtime_activations AS activation
          ON activation.session_id = binding.session_id
        WHERE binding.session_id = ?`,
@@ -201,9 +217,9 @@ export const readNativeIdentity = (
   if (row === undefined) return undefined;
   const decoded = Schema.decodeUnknownSync(identitySchema)(row);
   return {
+    account: accountOf(decoded),
     executor: decoded.executor,
     ...(decoded.nativeId === null ? {} : { nativeId: decoded.nativeId }),
-    systemDefault: decoded.rootKind === "system-default",
   };
 };
 

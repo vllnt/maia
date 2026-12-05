@@ -118,12 +118,17 @@ const registerProject = (database: NodeDatabaseResource) => {
     );
 };
 
-type Placement = { readonly connectionId?: string };
+type Placement = {
+  readonly connectionId?: string;
+  /** The harness and model a gateway account needs named. */
+  readonly executor?: "claude-code" | "codex-cli";
+  readonly model?: string;
+};
 
 /** An account-bound Session, or one the Node binds to a codex account. */
 const createOperation =
   (database: NodeDatabaseResource, workspaceId: string) =>
-  ({ connectionId }: Placement = {}) => {
+  ({ connectionId, executor, model }: Placement = {}) => {
     const parameters = {
       commandId: unique("command_create"),
       expectedRevision: "0" as const,
@@ -131,6 +136,8 @@ const createOperation =
       ...(connectionId === undefined
         ? { executor: "codex-cli" as const }
         : { connectionId }),
+      ...(executor === undefined ? {} : { executor }),
+      ...(model === undefined ? {} : { model }),
     };
     return database.createSession({
       actorId,
@@ -170,6 +177,8 @@ const startOperation =
   };
 
 type ConnectOptions = {
+  /** The account's harness; a Codex account unless named. */
+  readonly executor?: "claude-code" | "codex-cli";
   readonly granted?: boolean;
   readonly maxConcurrentSessions?: number;
 };
@@ -184,7 +193,7 @@ const createAccount = (
     parameters: {
       commandId: unique(`command_connection_${name}`),
       configRootKind: "maia-managed",
-      executor: "codex-cli",
+      executor: options.executor ?? "codex-cli",
       maxConcurrentSessions: options.maxConcurrentSessions ?? 2,
       name,
     },
@@ -225,14 +234,17 @@ const connectionOperations = (
 });
 
 const activationOperations = (database: NodeDatabaseResource) => ({
-  /** Takes a started executor Session to a ready activation without a live runtime. */
-  ready: (sessionId: string) =>
+  /**
+   * Takes a started executor Session to a ready activation without a live
+   * runtime, on the native thread named, or a fresh one.
+   */
+  ready: (sessionId: string, runtimeThreadId = unique("runtime_thread")) =>
     Effect.gen(function* () {
       yield* database.claimQueuedSessionActivation(sessionId);
       yield* database.completeSessionActivation({
         executableVersion: "0.147.0",
         runtimeSessionId: unique("runtime_session"),
-        runtimeThreadId: unique("runtime_thread"),
+        runtimeThreadId,
         sessionId,
       });
     }),

@@ -1,4 +1,12 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +23,7 @@ import {
 
 import {
   claudeConfigRoot,
+  MAXIMUM_ACCOUNT_TRANSCRIPT_BYTES,
   MAXIMUM_CLAUDE_RAW_ROWS,
   MAXIMUM_CLAUDE_SESSIONS,
   readLiveClaudeSessions,
@@ -33,6 +42,8 @@ const listingCalls = () =>
     .mocked(listSessions)
     .mock.calls.map(([options]) => [options?.limit, options?.offset]);
 
+/** The user's own Claude Code folder. */
+const own = { kind: "system-default" } as const;
 const interactive = "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const scripted = "1e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 let root = "";
@@ -170,11 +181,123 @@ describe("Claude Code sessions through the Agent SDK", () => {
 
   it("reads one bounded page of messages", async () => {
     const page = await Effect.runPromise(
-      sdkClaudeSessionStore.messages(interactive, { limit: 1, offset: 1 }),
+      sdkClaudeSessionStore.messages(interactive, { limit: 1, offset: 1 }, own),
     );
     expect(page.map((entry) => entry.type)).toEqual(["assistant"]);
   });
+});
 
+/** The text of each person message on a page. */
+const prompts = (page: readonly ClaudeSdk.SessionMessage[]) =>
+  page.flatMap(({ message, type }) =>
+    type === "user" ? [JSON.stringify(message)] : [],
+  );
+
+const readFrom = (
+  configRoot: Parameters<typeof sdkClaudeSessionStore.messages>[2],
+  sessionId = interactive,
+) =>
+  Effect.runPromise(
+    sdkClaudeSessionStore.messages(
+      sessionId,
+      { limit: 10, offset: 0 },
+      configRoot,
+    ),
+  );
+
+/** A Maia-managed account's folder in the test's scratch directory. */
+const accountOf = (name: string) => join(root, "accounts", name);
+
+describe("a Claude Code session on a Maia-managed account", () => {
+  const modifiedAt = new Date("2026-10-01T12:00:00.000Z");
+
+  it("reads the session from the account folder it is given, never the user's own", async () => {
+    const account = accountOf("claude-work");
+    await writeClaudeSession(account, {
+      cwd: "/work/other",
+      modifiedAt,
+      prompt: "From the work account",
+      sessionId: interactive,
+    });
+    const managed = await readFrom({ kind: "maia-managed", path: account });
+    const user = await readFrom(own);
+    expect(prompts(managed)).toEqual([
+      expect.stringContaining("From the work account"),
+    ]);
+    expect(prompts(user)).toEqual([
+      expect.stringContaining("Fix the login bug"),
+    ]);
+  });
+
+  it("finds nothing for a session the account folder does not hold", async () => {
+    const account = accountOf("claude-empty");
+    await mkdir(join(account, "projects", "-work-app"), { recursive: true });
+    expect(await readFrom({ kind: "maia-managed", path: account })).toEqual([]);
+  });
+
+  it("follows no link out of the account folder", async () => {
+    const account = accountOf("claude-linked");
+    const projects = join(account, "projects");
+    const userTranscript = join(
+      root,
+      "projects",
+      "-work-app",
+      `${interactive}.jsonl`,
+    );
+    await mkdir(join(projects, "-work-file"), { recursive: true });
+    await mkdir(join(projects, "-work-hard"), { recursive: true });
+    await symlink(
+      join(root, "projects", "-work-app"),
+      join(projects, "-work-app"),
+    );
+    await symlink(
+      userTranscript,
+      join(projects, "-work-file", `${interactive}.jsonl`),
+    );
+    await link(
+      userTranscript,
+      join(projects, "-work-hard", `${interactive}.jsonl`),
+    );
+    expect(await readFrom({ kind: "maia-managed", path: account })).toEqual([]);
+  });
+
+  it("skips a stray file and an empty transcript beside the real one", async () => {
+    const account = accountOf("claude-stray");
+    const projects = join(account, "projects");
+    await writeClaudeSession(account, {
+      cwd: "/work/app",
+      modifiedAt,
+      prompt: "Beside the strays",
+      sessionId: interactive,
+    });
+    await writeFile(join(projects, ".DS_Store"), "x");
+    await mkdir(join(projects, "-a"));
+    await writeFile(join(projects, "-a", `${interactive}.jsonl`), "");
+    expect(
+      prompts(await readFrom({ kind: "maia-managed", path: account })),
+    ).toEqual([expect.stringContaining("Beside the strays")]);
+  });
+
+  it("refuses a transcript over its bound without reading it", async () => {
+    const account = accountOf("claude-large");
+    const path = await writeClaudeSession(account, {
+      cwd: "/work/app",
+      modifiedAt,
+      prompt: "Too large",
+      sessionId: scripted,
+    });
+    await truncate(path, MAXIMUM_ACCOUNT_TRANSCRIPT_BYTES + 1);
+    await expect(
+      readFrom({ kind: "maia-managed", path: account }, scripted),
+    ).rejects.toMatchObject({
+      code: "repository_unavailable",
+      message: "The Claude Code session history is larger than Maia reads.",
+      retryable: false,
+    });
+  });
+});
+
+describe("Claude Code liveness and config root", () => {
   it("reads liveness from pid records alone", async () => {
     const live = await Effect.runPromise(
       FileSystem.FileSystem.pipe(

@@ -82,10 +82,13 @@ const registerWith =
 export type DiscoveryHarness = Awaited<ReturnType<typeof makeDiscoveryHarness>>;
 
 /**
- * A Node database, a Git repository with a worktree, an empty Claude config
- * root and a scripted Codex, all in one temporary directory.
+ * A scripted Codex in `root`: the user's own threads come from
+ * `root/codex.json`, a Maia-managed account's from its folder.
  */
-const codexStore = async (root: string, fileSystem: FileSystem.FileSystem) => {
+export const scriptedCodexStore = async (
+  root: string,
+  fileSystem: FileSystem.FileSystem,
+) => {
   await writeFile(join(root, "driver.mjs"), CODEX_DRIVER_SOURCE);
   return makeCodexThreadStore({
     environment: Object.fromEntries([["PATH", process.env.PATH]]),
@@ -105,6 +108,10 @@ const codexStore = async (root: string, fileSystem: FileSystem.FileSystem) => {
   });
 };
 
+/**
+ * A Node database, a Git repository with a worktree, an empty Claude config
+ * root and a scripted Codex, all in one temporary directory.
+ */
 const servicesFor = async (
   root: string,
   database: NodeDatabaseResource,
@@ -115,7 +122,7 @@ const servicesFor = async (
   return {
     claude: sdkClaudeSessionStore,
     claudeConfigRoot: join(root, "claude"),
-    codex: await codexStore(root, fileSystem),
+    codex: await scriptedCodexStore(root, fileSystem),
     database,
     fileSystem,
     processRoot: join(root, "proc"),
