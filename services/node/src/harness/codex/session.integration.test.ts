@@ -565,6 +565,37 @@ describe("Codex worker approvals", () => {
     });
   });
 
+  it.each([
+    ["a coding worker", askingConversation],
+    ["a host-authority Session", hostAsking],
+  ])(
+    "answers each question of one request, one in a person's own words, on %s",
+    async (_, asking) => {
+      const asked = await asking("ask-questions");
+      const { approval, settled } = await askedTurn(asked, (pending) =>
+        asked.approvals.respond("actor_local_user", {
+          answer: "Which one?\nSQLite\n\nWhich port?\n8080",
+          answers: [["SQLite"], ["8080"]],
+          approvalId: pending.approvalId,
+          commandId: "command_answers",
+          decision: "answer",
+          requestDigest: pending.requestDigest,
+        }),
+      );
+      expect(approval.questions).toMatchObject([
+        { header: "Database", question: "Which one?" },
+        { header: "Port", question: "Which port?" },
+      ]);
+      expect(await replyTo(asked)).toEqual({
+        id: "server_1",
+        result: {
+          answers: { db: { answers: ["SQLite"] }, port: { answers: ["8080"] } },
+        },
+      });
+      expect(settled).toBe("Success");
+    },
+  );
+
   it("denies a pending request when its turn is interrupted", async () => {
     const asking = await askingConversation("ask-question");
     const { approval, settled } = await askedTurn(asking, () => Effect.void, {

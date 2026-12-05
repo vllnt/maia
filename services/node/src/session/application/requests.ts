@@ -136,6 +136,8 @@ export type SessionRequestServices = {
     readonly runtimeDirectory: string;
     readonly stateDirectory?: string;
   };
+  /** The synced Skills a Session launching now gets; absent without a skills sync. */
+  readonly syncedSkills?: SessionActivationServices["syncedSkills"];
   /** Coding Sessions; a Node without it refuses them. */
   readonly worktrees?: SessionWorktreeService;
 };
@@ -1383,6 +1385,9 @@ const activationServices = (services: SessionRequestServices) => ({
     ? {}
     : { queueWake: services.queueWake }),
   runtime: services.runtime,
+  ...(services.syncedSkills === undefined
+    ? {}
+    : { syncedSkills: services.syncedSkills }),
   ...(services.worktrees === undefined
     ? {}
     : { worktrees: services.worktrees }),

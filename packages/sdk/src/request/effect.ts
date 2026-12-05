@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { platformStoppedBeforeDispatch } from "./classify.js";
-import { MaiaClientError } from "./client-error.js";
+import { invalidRequestError, MaiaClientError } from "./client-error.js";
 import { localNodeRequestPayloadParser } from "./envelope-schema.js";
 import type {
   CancellationSignal,
@@ -115,12 +115,7 @@ const createRequestEnvelope = <TInput, TOutput>(
   request: MaiaRequest<TInput, TOutput>,
 ): Effect.Effect<ProtocolRequestEnvelope<TInput>, MaiaClientError> =>
   Effect.try({
-    catch: (error) =>
-      new MaiaClientError(
-        "invalid_request",
-        "The Maia request failed runtime validation.",
-        { cause: error },
-      ),
+    catch: (error) => invalidRequestError("The Maia request", error),
     try: () => {
       const envelope = {
         kind: "request",

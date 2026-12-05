@@ -271,6 +271,26 @@ export const codexInstructions = (
   return present.length === 0 ? {} : { instructions: present.join("\n\n") };
 };
 
+/**
+ * Names a coding worker's synced Skills in its instructions, since Codex's
+ * own Skills list stays off: that list would also show the person's own
+ * Skills. None without synced Skills (D-234).
+ */
+export const codexSyncedSkillsInstructions = (
+  skills: readonly { readonly description?: string; readonly name: string }[],
+): string | undefined =>
+  skills.length === 0
+    ? undefined
+    : [
+        "# Synced Skills",
+        "",
+        "Your Maia Node synced these Skills into this worktree. Before a task one of them fits, read its `.agents/skills/<name>/SKILL.md` and follow it.",
+        "",
+        ...skills.map(({ description, name }) =>
+          description === undefined ? `- ${name}` : `- ${name}: ${description}`,
+        ),
+      ].join("\n");
+
 /** The profile's instructions as developer instructions, replacing the user's own. */
 const instructionArguments = (
   profile: Pick<CodexWorkerProfile, "instructions">,

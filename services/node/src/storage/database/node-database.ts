@@ -44,6 +44,7 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
+  Session,
   SessionCreateResult,
   SessionEventsListParameters,
   SessionEventsListResult,
@@ -264,6 +265,7 @@ import {
   readPlacement,
   readSessionActivation,
   readSessionDefaults,
+  recordSyncedSkills,
   requireSuccessorStart,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
@@ -871,6 +873,11 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
         readonly acknowledgementDigest: string;
       },
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    /** Records, or with none clears, the synced Skills a Session's launch got and skipped. */
+    readonly recordSyncedSkills: (
+      sessionId: string,
+      syncedSkills?: Session["syncedSkills"],
+    ) => Effect.Effect<void, NodeRuntimeError>;
     /** Names, ID prefixes and folders resolved to exact IDs. */
     readonly references: ReferenceStore;
     readonly release: Effect.Effect<void, NodeRuntimeError>;
@@ -1318,6 +1325,7 @@ type SessionActivationOperations = Pick<
   | "listSessionActivations"
   | "readSessionHarnessVersion"
   | "readSessionStopRevision"
+  | "recordSyncedSkills"
   | "setRecoveryExhausted"
 >;
 
@@ -1348,6 +1356,24 @@ const makeSessionActivationClaimOperations = (
       "The session recovery could not be claimed.",
       (recordedAt) =>
         claimReadySessionRecovery(database, sessionId, recordedAt),
+    ),
+});
+
+const makeSyncedSkillsOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionActivationOperations, "recordSyncedSkills"> => ({
+  recordSyncedSkills: (sessionId, syncedSkills) =>
+    withSessionWrite(
+      semaphore,
+      "The Session's synced Skills could not be recorded.",
+      (recordedAt) => {
+        recordSyncedSkills(database, {
+          recordedAt,
+          sessionId,
+          ...(syncedSkills === undefined ? {} : { syncedSkills }),
+        });
+      },
     ),
 });
 
@@ -1430,6 +1456,7 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationCompletionOperations(database, semaphore),
   ...makeSessionActivationRejectionOperation(database, semaphore),
   ...makeSessionRecoveryReasonOperation(database, semaphore),
+  ...makeSyncedSkillsOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
   readSessionHarnessVersion: (sessionId) =>

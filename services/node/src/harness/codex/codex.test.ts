@@ -46,6 +46,7 @@ import {
   type NativeProcessHostProcess,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
 } from "../../runtime/process/resource/native-host/index.js";
+import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
@@ -101,11 +102,16 @@ const connection = (): Connection => ({
   updatedAt: "2026-09-29T20:00:00.000Z",
 });
 
+type Launch = {
+  readonly role?: ExecutorSessionActivationInput["role"];
+  readonly syncedSkills?: readonly SessionSkill[];
+};
+
 /** Opens a read-access Session on the fake app-server in `mode`, with the worker Skill. */
 const open = (
   name: string,
   mode: string,
-  role?: ExecutorSessionActivationInput["role"],
+  { role, syncedSkills }: Launch = {},
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -160,6 +166,7 @@ const open = (
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+          ...(syncedSkills === undefined ? {} : { syncedSkills }),
         },
       }),
     ),
@@ -168,16 +175,16 @@ const open = (
 /** The app-server arguments of a read-access launch that got the worker Skill. */
 const launchArguments = async (
   name: string,
-  role?: ExecutorSessionActivationInput["role"],
+  launch: Launch = {},
 ): Promise<string[]> => {
-  await open(name, "mcp-worker", role);
+  await open(name, "mcp-worker", launch);
   const log = join(directory, `${name}.log.launch`);
   return (JSON.parse(await readFile(log, "utf8")) as { argv: string[] }).argv;
 };
 
 it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
   const [orchestrator, worker] = await Promise.all([
-    launchArguments("orchestrator", "orchestrator"),
+    launchArguments("orchestrator", { role: "orchestrator" }),
     launchArguments("worker"),
   ]);
   const server = `mcp_servers.${WORKER_MCP_SERVER}=`;
@@ -212,6 +219,34 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   );
   expect(worker).toContain('default_permissions="maia-read"');
   expect(worker).toContain(launched);
+});
+
+it("names the synced Skills in the instructions and keeps Codex's Skills list off (D-234)", async () => {
+  const skill = {
+    digest: `sha256:${"a".repeat(64)}`,
+    directory: join(directory, "synced"),
+    files: [],
+    key: "team",
+  };
+  const argv = await launchArguments("synced", {
+    syncedSkills: [
+      { ...skill, description: "Writes team notes.", name: "team-notes" },
+      { ...skill, name: "review" },
+    ],
+  });
+  const launched = argv.find((value) =>
+    value.startsWith("developer_instructions="),
+  );
+  const instructions = JSON.parse(
+    launched?.slice("developer_instructions=".length) ?? "null",
+  ) as string;
+  expect(instructions).toContain(
+    `${MAIA_WORKER_SKILL.instructions}\n\n# Synced Skills\n`,
+  );
+  expect(instructions).toContain(
+    "read its `.agents/skills/<name>/SKILL.md` and follow it.\n\n- team-notes: Writes team notes.\n- review",
+  );
+  expect(argv).toContain("skills.include_instructions=false");
 });
 
 it("says how the app-server ended when it exits before it answers", async () => {

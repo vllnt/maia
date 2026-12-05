@@ -174,6 +174,25 @@ describe("a request that asks several questions", () => {
     });
   });
 
+  it("marks one recommended option, and only as the first", () => {
+    const [first, second] = asked.questions[0].options;
+    const recommending = (options: readonly object[]) => ({
+      ...asked,
+      questions: [{ ...asked.questions[0], options }, asked.questions[1]],
+    });
+    const marked = recommending([{ ...first, recommended: true }, second]);
+    expect(approvalSchema.parse(marked)).toEqual(marked);
+    [
+      recommending([first, { ...second, recommended: true }]),
+      recommending([
+        { ...first, recommended: true },
+        { ...second, recommended: true },
+      ]),
+    ].forEach((record) => {
+      expect(approvalSchema.safeParse(record).success).toBe(false);
+    });
+  });
+
   it("lets a question and its header use the summary's budget, as a single question always could", () => {
     const long = {
       ...asked,

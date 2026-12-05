@@ -2,6 +2,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  SESSION_SKILL_SKIP_REASONS as skipReasons,
   SKILLS_SYNC_LIMITS as limits,
   skillsSyncConfirmParametersEffectSchema,
   skillsSyncConfirmResultEffectSchema,
@@ -64,3 +65,12 @@ export const SKILLS_SYNC_LIMITS: {
   readonly setBytes: 393_216;
   readonly skills: 64;
 } = limits;
+
+/** Why a Session did not get a synced Skill; `Session.syncedSkills` lists each. */
+export const SESSION_SKILL_SKIP_REASONS: readonly [
+  "name_taken",
+  "no_worktree",
+  "over_limit",
+  "repository_path",
+  "unreadable",
+] = skipReasons;
