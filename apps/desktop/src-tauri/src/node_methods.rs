@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 153] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 156] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -134,6 +134,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 153] = [
     ("session.adopt.confirm", DesktopRisk::Consequential),
     ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.archive", DesktopRisk::Reversible),
+    ("session.command.confirm", DesktopRisk::Consequential),
+    ("session.command.list", DesktopRisk::Read),
+    ("session.command.preview", DesktopRisk::Reversible),
     ("session.create", DesktopRisk::Reversible),
     ("session.diff", DesktopRisk::Read),
     ("session.events.list", DesktopRisk::Read),
@@ -244,6 +247,7 @@ mod tests {
                 "routine.disable.confirm",
                 "routine.run.confirm",
                 "session.adopt.confirm",
+                "session.command.confirm",
                 "session.fork.confirm",
                 "session.switch.confirm",
                 "terminal.create",
@@ -297,6 +301,7 @@ mod tests {
                 "routine.disable.confirm",
                 "routine.run.confirm",
                 "session.adopt.confirm",
+                "session.command.confirm",
                 "session.fork.confirm",
                 "session.switch.confirm",
                 "terminal.create",
