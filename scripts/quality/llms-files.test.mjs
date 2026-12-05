@@ -140,10 +140,10 @@ void test("a nav.json change, a missing index and a missing linked file each fai
   assert.deepEqual(checkLlmsFiles({ root }), [drift]);
   generate(root);
   rmSync(join(root, "llms.txt"));
-  rmSync(join(root, "ROADMAP.md"));
+  rmSync(join(root, "SUPPORT.md"));
   assert.deepEqual(checkLlmsFiles({ root }), [
     drift,
-    "scripts/quality/llms-files.mjs:1: [llms-files] ROADMAP.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
+    "scripts/quality/llms-files.mjs:1: [llms-files] SUPPORT.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
   ]);
 });
 

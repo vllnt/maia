@@ -136,7 +136,7 @@ hold the list, and each fails naming the leaf or the rule:
   run. It fails when a listed leaf
   is not in the command tree or no CLI test runs it, when the list is shorter
   than the 46 leaves it named on 24 November, and when it lacks a leaf that the
-  roadmap row of B7 names (start, send, read, queue, interrupt, resume,
+  B7 slice requires (start, send, read, queue, interrupt, resume,
   archive, diff). A CLI test runs a leaf when a test file calls the CLI (a call
   to the CLI test support, a helper that makes one, or the built executable)
   with an argument list that spells the whole leaf path, after any global
@@ -153,7 +153,7 @@ hold the list, and each fails naming the leaf or the rule:
 
 `node scripts/quality/cli-qualification.mjs --log` prints the qualification
 log: the commit, and for each leaf what uses it and the tests that run it. Its
-pass at the recorded commit is the CLI qualification of the roadmap's B7 slice.
+pass at the recorded commit is the CLI qualification of the B7 slice.
 
 ## Fixtures, snapshots and flakes
 

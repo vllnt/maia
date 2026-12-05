@@ -141,8 +141,8 @@ The gate and the root scripts keep memory low on a shared host:
 
 A `tsconfig` file does not turn off a type check the shared TypeScript preset
 turns on. The projects that predate a check are listed in
-`scripts/quality/lint-policy-baseline.json`, and that list only shrinks
-(roadmap DX-STRICT); `pnpm lint:policy` fails on a new one.
+`scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
+`pnpm lint:policy` fails on a new one.
 
 ### Lean-development check
 
@@ -349,13 +349,13 @@ empty `## [Unreleased]`. The canary release job renders the next
 `## [x.y.z-canary.n] - YYYY-MM-DD` heading, with one `- title (#PR)` entry per
 pull request merged since the previous canary tag, into one commit that
 changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
-tag ([D-250](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). Read the headings in the copy at a tag. A finding
+tag ([D-250](https://maia-os.vllnt.com/en/docs/decisions#d-250)). Read the headings in the copy at a tag. A finding
 names the file, the line and the rule.
 
 ### Release assets
 
 Each canary release carries five files and their index
-([D-259](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The build job
+([D-259](https://maia-os.vllnt.com/en/docs/decisions#d-259)). The build job
 writes `cli-help.json`, `config-schema.json` and `sdk-api.json` (schema
 `maia.reference/v1`, canonical JSON). After the changelog tag, the release job
 runs `scripts/release/documentation-bundle.mjs write`, which adds
@@ -1039,7 +1039,7 @@ pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
 past 7 days or 500 MB (`turbo.json`). `pnpm store prune` drops packages that no
 project on the machine uses.
 
-Agents building the roadmap in parallel follow the unit-of-work, lane and
+Agents working in parallel follow the unit-of-work, lane and
 shared-file rules in [Maia builds Maia](https://maia-os.vllnt.com/en/docs/self-hosting#working-in-parallel).
 
 ## Dogfood lab
@@ -1971,8 +1971,7 @@ manager keeps the lost helper's launch slot fenced until the Node restarts.
 Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
-does (ZU1a-3b-2b in the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The start-up
+does (ZU1a-3b-2b). The start-up
 option `keepTerminals` forces a lease for every Terminal; the restart test turns
 it on and a Node you install leaves it off. An installed Node keeps a Terminal
 exactly when its helper can live in the helper unit (ZU1a-3c, below).

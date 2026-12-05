@@ -5,8 +5,7 @@ description: The metrics catalog, snapshot format, comparison and regression pol
 
 Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pull
-requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) owns their order.
+requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead
@@ -497,7 +496,7 @@ for a 1-minute load below 4.
 
 ## Experience benchmark stories
 
-Status: source candidate for AX-1a to AX-1c ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md#ax-1-experience-benchmark-suite)).
+Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
 exist; nothing runs a story yet, because the fault injector (AX-1d) and the
 drivers (AX-1e) come later, and CI does not run the lint yet.
@@ -524,8 +523,8 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 | `tags`     | Kebab-case words for grouping.                                                                                                         |
 
 `bench:lint` fails naming the file and field on a missing or absent verifier,
-a missing budget, a duplicate id and an unknown key. Budgets other than the
-roadmap's first targets are first guesses until AX-1c measures a baseline.
+a missing budget, a duplicate id and an unknown key. Budgets are first
+guesses until AX-1c measures a baseline.
 
 A verifier reads the Node's own records through the public CLI with `--json`
 (`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one

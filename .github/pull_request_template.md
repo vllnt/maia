@@ -23,7 +23,6 @@ Delete this comment and every section that does not apply.
 - [ ] Conventional Commits, one atomic change, no secrets.
 - [ ] Tests at the lowest useful boundary.
 - [ ] Pages in `docs/` updated when user-facing text changes.
-- [ ] `ROADMAP.md` updated when a slice's status changes.
 
 ### Not observed
 

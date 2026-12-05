@@ -14,7 +14,6 @@ collaboration faster, more reliable or easier to trust.
 
 Read the smallest document that owns your change.
 
-- [Roadmap](./ROADMAP.md): what is planned, in which order.
 - [Decision log](https://maia-os.vllnt.com/en/docs/decisions): why something was chosen.
 - [Documentation index](https://maia-os.vllnt.com/en/docs): every document.
 - [Architecture](https://maia-os.vllnt.com/en/docs/architecture): ownership, layers, `.maia` scopes.
@@ -234,7 +233,7 @@ an agent asks follows the same protocol:
 
 - Bind the Node to loopback by default. A person can confirm one explicit,
   authenticated private-network listener
-  ([D-230](./ROADMAP.md#decisions-and-owner-questions)):
+  ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230)):
   a private IPv4 address and an explicit port, off until confirmed, serving the
   operator's bearer alone. Tailnet reachability never replaces Maia
   authentication or authorization. Never bind a wildcard or public address, and
@@ -308,5 +307,5 @@ it.
   (D-242). The [contract](./scripts/quality/documentation-contract.mjs) names
   the layout. When vocabulary, commands, schemas or protocol support change,
   update the page in `docs/` in the same pull request, and put a decision under
-  `### Decision` in the pull request body. A pull request that changes a
-  slice's status updates [`ROADMAP.md`](./ROADMAP.md) in the same pull request.
+  `### Decision` in the pull request body. A slice's status lives in its pull
+  request; planning material stays outside this repository.

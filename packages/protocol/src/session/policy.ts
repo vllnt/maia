@@ -201,7 +201,7 @@ export const goalBudgetWithin = (
  * The caps a Node holds every spawned child to (CAP, D-320), counted across
  * Nodes: `depth` spawns below the root Session of a tree, `fanOut` children
  * of one parent in any state, and `concurrency` children of one parent that
- * have not ended. No ROADMAP row names a concurrency number; 4 is the stated
+ * have not ended. No decision names a concurrency number; 4 is the stated
  * default.
  */
 export const DEFAULT_SESSION_SPAWN_CAPS = {

@@ -4,7 +4,7 @@ about: A need Maia does not meet today
 title: ""
 ---
 
-<!-- Read ROADMAP.md first: the slice may already be planned. -->
+<!-- Search the open issues first: someone may already have asked for it. -->
 
 ### The need
 
@@ -21,4 +21,4 @@ title: ""
 ### Scope
 
 - Component (CLI, Node, SDK, agent, Desktop, web):
-- Roadmap row, if one covers it:
+- Related issue or pull request, if any:

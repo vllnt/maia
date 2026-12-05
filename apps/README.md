@@ -25,4 +25,4 @@ Tauri, Expo, voice, or agent-extension handlers. The complete voice-first,
 single-cockpit, infinite Swarm Canvas, streaming, mobile, and qualification
 contract is in
 [`docs/clients/architecture.md`](https://maia-os.vllnt.com/en/docs/clients/architecture). See also
-[architecture](https://maia-os.vllnt.com/en/docs/architecture) and [roadmap](../ROADMAP.md).
+[architecture](https://maia-os.vllnt.com/en/docs/architecture).

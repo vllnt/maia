@@ -64,7 +64,6 @@
 - [README](README.md): status by area, a quick start and the repository map
 - [Repository rules](AGENTS.md): the rules of every change, with the documentation and component maps
 - [Architecture](ARCHITECTURE.md): a one-page map of the pieces, state ownership and folders
-- [Roadmap](ROADMAP.md): what is planned, in which order
 - [Contributing](CONTRIBUTING.md): set up, checks and pull requests
 - [Code of conduct](CODE_OF_CONDUCT.md): expected behaviour and how to report
 - [Support](SUPPORT.md): where to ask a question or report a bug
