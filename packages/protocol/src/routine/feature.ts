@@ -38,7 +38,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Your Project's routines: each one's schedule, state, next fire and revision. Next page: afterCursor set to the result nextCursor.",
+          "Your Project's routines, limit (1 to 100) at a time: each one's schedule, state, next fire and revision. Next page: afterCursor set to the result nextCursor.",
         group: "routines",
         readOnly: true,
       },
@@ -118,7 +118,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "The runs of one routine of your Project (routineId), newest first: each run's trigger, time, outcome, reason, Session and first turn. Next page: afterCursor set to the result nextCursor.",
+          "The runs of one routine of your Project (routineId), limit (1 to 100) at a time, newest first: each run's trigger, time, outcome, reason, Session and first turn. Next page: afterCursor set to the result nextCursor.",
         group: "routines",
         readOnly: true,
       },

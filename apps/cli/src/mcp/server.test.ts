@@ -509,7 +509,7 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * gets every group, so its budget grows with each tool: +1 KiB each for the
  * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
  * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
- * reads (TOOLS-PARITY) bring them to 26,563 B and 46,152 B.
+ * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
