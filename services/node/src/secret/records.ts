@@ -41,7 +41,6 @@ import {
   type SecretUser,
   type SecretUseRecord,
   storedBinding,
-  storedInputDigest,
 } from "./store.js";
 
 /** The Session that asks, as its receipt names it. */
@@ -120,7 +119,7 @@ const confirmResult = (
     ...storedBinding(parameters),
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
-    inputDigest: storedInputDigest(persisted.resultJson),
+    inputDigest: parameters.inputDigest,
     method: "secret.set.confirm",
     name: parameters.name,
     receipt: commandReceiptFromPersisted(parameters.commandId, persisted),

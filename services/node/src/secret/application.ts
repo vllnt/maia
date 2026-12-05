@@ -171,26 +171,29 @@ const unsetBinding = (
     Effect.map((scope) => ({ ...parameters, ...scope })),
   );
 
-const BINDING_KEYS = ["header", "origin", "projectId", "workspaceId"] as const;
-
 /**
- * A retry of a set its command already confirmed previews the binding that
- * set stored; an origin, header or scope it names otherwise is a conflict.
+ * A retry of a set its command already confirmed names the origin and header
+ * of that set again, and previews its stored scope; another origin, header,
+ * Workspace or Project is a conflict.
  */
 const sameBinding = (
   parameters: SecretSetPreviewParameters,
   prior: SecretBinding,
-): Effect.Effect<SecretBinding, NodeRuntimeError> =>
-  BINDING_KEYS.every(
-    (key) => parameters[key] === undefined || parameters[key] === prior[key],
-  )
+): Effect.Effect<SecretBinding, NodeRuntimeError> => {
+  const { header, origin }: SecretBinding = storedBinding(parameters);
+  const { name, projectId, workspaceId } = parameters;
+  return origin === prior.origin &&
+    header === prior.header &&
+    (projectId === undefined || projectId === prior.projectId) &&
+    (workspaceId === undefined || workspaceId === prior.workspaceId)
     ? Effect.succeed(prior)
     : Effect.fail(
         makeNodeRuntimeError(
           "storage_conflict",
-          `The command identifier set ${parameters.name} with another origin, header or scope.`,
+          `The command identifier set ${name} with another origin, header or scope.`,
         ),
       );
+};
 
 /** The preview a person reads: the name, the binding and the digest a confirmation repeats. */
 const previewResult = ({

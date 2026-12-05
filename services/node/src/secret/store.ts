@@ -268,14 +268,6 @@ export const readSetOfCommand = (
   return bindingOf(row.resultJson);
 };
 
-const digestSchema = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ inputDigest: Schema.String })),
-);
-
-/** The digest of the preview the first confirmation carried, which a replay returns. */
-export const storedInputDigest = (resultJson: string): string =>
-  digestSchema(resultJson).inputDigest;
-
 /** Who sets which name under which command. */
 export type SecretSetCommand = {
   readonly actorId: string;
@@ -321,7 +313,7 @@ export const commitSecretSet = (
   database: DatabaseSync,
   { actorId, now, parameters }: SecretSetWrite,
 ): PersistedCommandResult => {
-  const { inputDigest, name } = parameters;
+  const { name } = parameters;
   if (readSecretRevision(database, name) !== "0") throw secretAlreadySet(name);
   return commitCommandWithMutation({
     database,
@@ -332,11 +324,7 @@ export const commitSecretSet = (
       eventPayloadJson: JSON.stringify({ actorId, name }),
       eventType: "secret.set",
       expectedRevision: 0n,
-      resultJson: JSON.stringify({
-        inputDigest,
-        name,
-        ...storedBinding(parameters),
-      }),
+      resultJson: JSON.stringify({ name, ...storedBinding(parameters) }),
       targetId: name,
       targetType: SECRET_AGGREGATE_TYPE,
     },

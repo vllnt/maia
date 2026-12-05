@@ -607,22 +607,24 @@ describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => 
       }),
   );
 
-  it.effect("keeps the origin the first set bound", () =>
-    Effect.gen(function* () {
-      const fixture = yield* setup();
-      const parameters = {
-        commandId: "command_origin",
-        name: NAME,
-        origin: ORIGIN,
-      };
-      yield* setUnder(fixture, parameters);
-      const [named, unnamed] = yield* Effect.forEach(
-        [parameters, { commandId: "command_origin", name: NAME }],
-        (retry) => setUnder(fixture, retry),
-      );
-      expect(named).toMatchObject({ delivery: "duplicate", origin: ORIGIN });
-      expect(unnamed).toEqual(named);
-    }),
+  it.effect(
+    "replays a retry that names the same origin and refuses one that leaves it out",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const parameters = {
+          commandId: "command_origin",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        yield* setUnder(fixture, parameters);
+        const named = yield* setUnder(fixture, parameters);
+        const unnamed = yield* failure(
+          previewWith(fixture, { commandId: "command_origin", name: NAME }),
+        );
+        expect(named).toMatchObject({ delivery: "duplicate", origin: ORIGIN });
+        expect(unnamed.code).toBe("storage_conflict");
+      }),
   );
 
   it.effect(
@@ -647,27 +649,32 @@ describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => 
       }),
   );
 
-  it.effect(
-    "answers a replay with the digest of the first preview, not one the retry made up",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* setup();
-        const preview = yield* previewOf(fixture);
-        const first = yield* fixture.run(
-          confirmationOf(preview, {
-            commandId: "command_digest",
-            secretValue: FAKE_VALUE,
-          }),
-        );
-        const replayed = yield* fixture.run(
-          confirmationOf(preview, {
-            commandId: "command_digest",
-            inputDigest: `sha256:${"0".repeat(64)}`,
-            secretValue: FAKE_VALUE,
-          }),
-        );
-        expect(replayed).toEqual({ ...first, delivery: "duplicate" });
-      }),
+  it.effect("replays before it checks the digest, and stores nothing new", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const preview = yield* previewOf(fixture);
+      const first = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      const replayed = yield* fixture.run(
+        confirmationOf(preview, {
+          commandId: "command_digest",
+          inputDigest: `sha256:${"0".repeat(64)}`,
+          secretValue: FAKE_VALUE,
+        }),
+      );
+      // The SDK checks that a result echoes the digest its request carried.
+      expect(replayed).toMatchObject({
+        delivery: "duplicate",
+        inputDigest: `sha256:${"0".repeat(64)}`,
+        receipt:
+          first.method === "secret.set.confirm" ? first.receipt : undefined,
+      });
+      expect(receiptCount(fixture.database, "secret.set.confirm")).toBe(1);
+    }),
   );
 
   it.effect(
