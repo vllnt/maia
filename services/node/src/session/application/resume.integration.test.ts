@@ -455,7 +455,7 @@ describe("a Session cut by a hard stop", () => {
 
   describe("with a request waiting for a person", () => {
     it.effect(
-      "keeps the request and resumes with a note asking for the same action again",
+      "keeps the request open and leaves the Session for the person's answer",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -467,19 +467,8 @@ describe("a Session cut by a hard stop", () => {
             yield* startNode(paths);
 
             const rows = yield* readTurns(paths);
-            expect(rows.map(({ state }) => state)).toEqual([
-              "outcome-unknown",
-              "dispatching",
-            ]);
-            expect(rows[1]).toMatchObject({
-              commandId: `auto-resume.${cutId}`,
-            });
-            expect(rows[1]?.text).toContain(
-              "- command: git push origin feature",
-            );
-            expect(rows[1]?.text).toContain(
-              "request the same action again, unchanged",
-            );
+            expect(notes(rows)).toEqual([]);
+            expect(rows.map(({ state }) => state)).toEqual(["outcome-unknown"]);
             expect(yield* readApprovals(paths)).toEqual([before]);
             expect(before).toMatchObject({ status: "pending", turnId: cutId });
           }),
@@ -530,7 +519,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "keeps the request, and puts the note ahead of a message queued behind its turn",
+      "keeps the request, and holds a message queued behind its turn until the request expires",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -544,20 +533,125 @@ describe("a Session cut by a hard stop", () => {
             yield* minutes(2);
             yield* startNode(paths);
 
-            const rows = yield* readTurns(paths);
-            expect(
-              rows.map(({ commandId, state }) => ({ commandId, state })),
-            ).toEqual([
+            const states = () =>
+              readTurns(paths).pipe(
+                Effect.map((rows) =>
+                  rows.map(({ commandId, state }) => ({ commandId, state })),
+                ),
+              );
+            expect(yield* states()).toEqual([
               { commandId: "command_work_1", state: "outcome-unknown" },
-              { commandId: `auto-resume.${cutId}`, state: "dispatching" },
               { commandId: "command_follow_up", state: "queued" },
             ]);
-            expect(rows[1]?.text).toContain(
-              "- command: git push origin feature",
-            );
-            expect(rows[2]?.text).toBe("Also update the docs.");
             expect(yield* readApprovals(paths)).toEqual([before]);
             expect(before).toMatchObject({ status: "pending", turnId: cutId });
+
+            yield* minutes(9);
+            yield* inNode(paths, (database) =>
+              database.claimNextQueuedTurn(sessionId),
+            );
+            expect(yield* states()).toEqual([
+              { commandId: "command_work_1", state: "outcome-unknown" },
+              { commandId: "command_follow_up", state: "dispatching" },
+            ]);
+            expect((yield* readTurns(paths))[1]?.text).toBe(
+              "Also update the docs.",
+            );
+          }),
+        ),
+    );
+
+    it.effect(
+      "resumes when the kept request expires unanswered after the start, the note before the held message",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { paths, sessionId } = yield* scene;
+            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
+            yield* inNode(paths, (database) =>
+              queueFollowUp(database, sessionId),
+            );
+            yield* minutes(2);
+
+            const claimed = yield* inNode(paths, (database) =>
+              Effect.gen(function* () {
+                yield* reconcileSessionActivations({
+                  database,
+                  inspector: healthyInspector,
+                  pi: makeRuntime(),
+                  runtime: {
+                    maiaVersion: "0.0.0-test",
+                    runtimeDirectory: paths.runtimeDirectory,
+                  },
+                });
+                yield* Effect.forkChild(database.approvals.expireKept);
+                yield* Effect.yieldNow;
+                yield* minutes(9);
+                const first = yield* database.claimNextQueuedTurn(sessionId);
+                return first?.id;
+              }),
+            );
+
+            const rows = yield* readTurns(paths);
+            expect(rows.map(({ commandId }) => commandId)).toEqual([
+              "command_work_1",
+              `auto-resume.${cutId}`,
+              "command_follow_up",
+            ]);
+            expect(claimed).toBe(rows[1]?.turnId);
+            expect(rows[1]?.text).toContain("Maia automatic resume 1 of");
+            expect(rows[2]?.state).toBe("queued");
+            expect(yield* readApprovals(paths)).toMatchObject([
+              { reason: "No person answered in time.", status: "expired" },
+            ]);
+          }),
+        ),
+    );
+
+    it.effect(
+      "resumes on the answer after the start reactivated the Session, the note before the held message",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { paths, sessionId } = yield* scene;
+            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
+            yield* inNode(paths, (database) =>
+              queueFollowUp(database, sessionId),
+            );
+            const [asked] = yield* readApprovals(paths);
+            yield* minutes(2);
+
+            const claimed = yield* inNode(paths, (database) =>
+              Effect.gen(function* () {
+                yield* reconcileSessionActivations({
+                  database,
+                  inspector: healthyInspector,
+                  pi: makeRuntime(),
+                  runtime: {
+                    maiaVersion: "0.0.0-test",
+                    runtimeDirectory: paths.runtimeDirectory,
+                  },
+                });
+                yield* Effect.yieldNow;
+                yield* database.approvals.respond(actorId, {
+                  approvalId: asked?.approvalId ?? "",
+                  commandId: "command_answer_after_start",
+                  decision: "approve",
+                  requestDigest: asked?.requestDigest ?? "",
+                });
+                const first = yield* database.claimNextQueuedTurn(sessionId);
+                return first?.id;
+              }),
+            );
+
+            const rows = yield* readTurns(paths);
+            expect(rows.map(({ commandId }) => commandId)).toEqual([
+              "command_work_1",
+              `auto-resume.${cutId}`,
+              "command_follow_up",
+            ]);
+            expect(claimed).toBe(rows[1]?.turnId);
+            expect(rows[2]?.state).toBe("queued");
           }),
         ),
     );

@@ -117,6 +117,11 @@ export type PiManagedSessionActivationInput = {
     | {
         /** Which try of a recovering resume this is; the first when absent. */
         readonly attempt?: number;
+        /**
+         * No turn has reached the runtime, so it holds no conversation under
+         * this identity: open a new one in its place.
+         */
+        readonly empty?: true;
         readonly kind: "resume";
         readonly runtimeSessionId: string;
         readonly runtimeThreadId: string;
