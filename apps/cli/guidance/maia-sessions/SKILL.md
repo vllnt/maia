@@ -59,7 +59,7 @@ maia --json session defaults show --project <project-id>
 maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
 maia --json session stop <session-id> --expected-revision <revision> --children
 maia --json session reconcile <session-id>
-maia --json session start <session-id> --wait
+maia --json session start <session-id>
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
 maia --json session approval list --session <session-id>
