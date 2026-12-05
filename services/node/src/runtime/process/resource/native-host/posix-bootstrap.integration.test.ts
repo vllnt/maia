@@ -350,6 +350,11 @@ describeDarwin("darwin-arm64 host internals", () => {
       title:
         "gives up a flush after eight interruptions and keeps the frame queued for the next one",
     },
+    {
+      check: "stdin-hold",
+      title:
+        "holds a stdin chunk the pending input has no room for, then takes it whole once the target read",
+    },
   ])("$title", async ({ check }) => {
     const result = await execFilePromise(fixture.hostTestFixturePath, [check]);
     expect(result.stdout).toBe("");

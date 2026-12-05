@@ -170,8 +170,8 @@ type RowProps = {
 };
 
 /**
- * The resizable row: rail, centre card and (on desktop) the right dock. The
- * dock decides whether its pane shows; a maximized right dock fills the card.
+ * The resizable row: rail, centre and (on desktop) the right dock. The dock
+ * decides whether its pane shows; a maximized right dock fills the centre.
  * A phone keeps the same row with the centre alone (its rails are drawers),
  * so the page keeps its place when the server's desktop render gives way to
  * the phone layout after hydration.
@@ -211,11 +211,7 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
         <PaneHandle label="Resize the sidebar" orientation="vertical" />
       )}
       <Pane group={row} id="centre">
-        <CentreCard
-          closedLeft={row.collapsed("rail")}
-          closedRight={!withPanel || row.collapsed("panel")}
-          flat={phone}
-        >
+        <CentreCard closedLeft={row.collapsed("rail")} flat={phone}>
           {maximized ? <FrameDock dock="right" store={store} /> : centre}
         </CentreCard>
       </Pane>
