@@ -98,5 +98,13 @@ describe("Header Compact context", () => {
     );
     expect(markup).toContain("h-[var(--shell-header-btn)]");
     expect(html()).not.toContain("Compact context");
+    expect(markup).not.toContain('disabled=""');
+    const busy = html({
+      compactBusy: true,
+      onCompact: () => {
+        // The markup alone is under test.
+      },
+    });
+    expect(busy).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
   });
 });

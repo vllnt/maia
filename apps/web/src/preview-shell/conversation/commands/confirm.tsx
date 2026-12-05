@@ -24,7 +24,7 @@ const BUTTON =
 const MONO = "font-mono text-[oklch(var(--shell-text-primary))]";
 
 /** What the status line says while the Node works on a command, or once it took it. */
-export const statusLineOf = (
+const statusLineOf = (
   run: Extract<CommandRun, { status: "confirming" | "done" | "previewing" }>,
 ): string => {
   if (run.status === "previewing") return `Asking the Node about ${run.line}…`;
@@ -98,7 +98,7 @@ const Ready = ({
   );
 };
 
-/** An offer that ran out before Run: nothing went, and the person can ask again. */
+/** An offer that ran out or that a change of the Session voided: nothing went, and the person can ask again. */
 const Expired = ({
   askAgain: handleAskAgain,
   cancel: handleCancel,
@@ -108,8 +108,8 @@ const Expired = ({
 }) => (
   <div aria-label={`Run ${line}`} className={BAR} role="group">
     <p className="m-0 min-w-0 flex-1" role="status">
-      The offer to run <span className={MONO}>{line}</span> ran out. Nothing
-      went to the Session.
+      The offer to run <span className={MONO}>{line}</span> no longer holds: it
+      ran out, or the Session changed. Nothing went to the Session.
     </p>
     <BarButton onEscape={handleCancel} onPress={handleAskAgain}>
       Ask again

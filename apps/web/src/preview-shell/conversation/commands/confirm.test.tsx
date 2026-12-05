@@ -21,6 +21,9 @@ const markup = (run: CommandRun) =>
 
 const AT = { line: "/compact", sessionId: "session_one" } as const;
 
+/** An operation ID, such as `session.command.list`. */
+const OPERATION_ID = /\b[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+\b/u;
+
 describe("CommandConfirm", () => {
   it("shows nothing while no command runs", () => {
     expect(markup({ status: "idle" })).toBe("");
@@ -55,6 +58,21 @@ describe("CommandConfirm", () => {
     const html = markup({ ...AT, status: "expired" });
     expect(html).toContain("ran out");
     expect(html).toContain(">Ask again<");
+  });
+
+  it("names no operation ID in any step", () => {
+    const steps: CommandRun[] = [
+      { ...AT, does: "It summarizes.", status: "ready" },
+      { ...AT, status: "previewing" },
+      { ...AT, status: "confirming" },
+      { ...AT, status: "done" },
+      { ...AT, status: "expired" },
+    ];
+    const words = steps
+      .map((step) => markup(step))
+      .join(" ")
+      .replaceAll(/<[^>]*>/gu, " ");
+    expect(words).not.toMatch(OPERATION_ID);
   });
 
   it("says a refusal in plain words as an alert", () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { statusLineOf } from "../../preview-shell/conversation/commands";
 import { CLAUDE_LIST } from "../../testing/session-command-fixtures";
 
 import {
@@ -8,9 +7,9 @@ import {
   type CommandList,
   doesOf,
   entryOf,
-  EXPIRED_WORDS,
   failureWordsOf,
   harnessOf,
+  isConflict,
   lineOf,
   NO_EXECUTOR_WORDS,
   OPERATION_ID,
@@ -37,17 +36,6 @@ describe("entryOf", () => {
     expect(
       entryOf({ class: "mutating", name: "compact", takesArguments: false }),
     ).toMatchObject({ takesArguments: false });
-    expect(
-      entryOf({ class: "custom", description: "Deploy", name: "ship" }),
-    ).toEqual({
-      class: "custom",
-      name: "ship",
-      summary: "Deploy",
-      takesArguments: true,
-    });
-    expect(entryOf({ class: "custom", name: "ship" }).summary).toBe(
-      "This Project's own command",
-    );
   });
 
   it.each([
@@ -86,10 +74,7 @@ describe("harnessOf", () => {
       LIST.commands.map(({ name }) => name),
     );
     expect(harnessOf({ ...LIST, executor: "codex-cli" }).executor).toBe(
-      "Codex",
-    );
-    expect(harnessOf({ ...LIST, executor: "other-cli" }).executor).toBe(
-      "other-cli",
+      "Codex CLI",
     );
   });
 });
@@ -102,13 +87,6 @@ describe("failureWordsOf", () => {
       {
         code: "storage_conflict",
         text: "The command confirmation has expired; preview the command again.",
-      },
-      EXPIRED_WORDS,
-    ],
-    [
-      {
-        code: "storage_conflict",
-        text: "The command confirmation no longer matches its preview.",
       },
       CHANGED_WORDS,
     ],
@@ -123,6 +101,12 @@ describe("failureWordsOf", () => {
     ],
   ])("says %j as %s", (failure, words) => {
     expect(failureWordsOf(failure)).toBe(words);
+  });
+
+  it("tells a conflict by its code, never by its words", () => {
+    expect(isConflict({ code: "conflict", text: "x" })).toBe(true);
+    expect(isConflict({ code: "storage_conflict", text: "x" })).toBe(true);
+    expect(isConflict({ text: "The offer has expired." })).toBe(false);
   });
 });
 
@@ -144,14 +128,10 @@ describe("the words a person reads", () => {
       ...harnessOf(LIST).entries.map(({ summary }) => summary),
       REFUSED_WORDS,
       CHANGED_WORDS,
-      EXPIRED_WORDS,
       NO_EXECUTOR_WORDS,
       failureWordsOf({ text: "Use connection.login.start instead." }),
       doesOf("compact"),
       doesOf("review"),
-      statusLineOf({ line: "/compact", sessionId: "s", status: "previewing" }),
-      statusLineOf({ line: "/compact", sessionId: "s", status: "confirming" }),
-      statusLineOf({ line: "/compact", sessionId: "s", status: "done" }),
     ];
     expect(OPERATION_ID.test("session.command.list")).toBe(true);
     expect(shown.filter((words) => OPERATION_ID.test(words))).toEqual([]);

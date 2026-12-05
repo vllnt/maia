@@ -8,9 +8,14 @@ import {
   useRef,
 } from "react";
 
+import { parseSessionCommandLine } from "@maiaos/protocol";
 import { Server } from "lucide-react";
 
-import type { HarnessCommands, HarnessTools } from "../chat-tools";
+import {
+  type HarnessCommands,
+  type HarnessTools,
+  isRunBusy,
+} from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
@@ -20,6 +25,7 @@ import type { ComposerAttach } from "./attachments";
 import {
   CommandConfirm,
   type CommandName,
+  type Outcome,
   type PanelTab,
   type Reach,
   resolveCommand,
@@ -84,6 +90,8 @@ export type ConversationViewProps = {
   readonly onChoose: (change: PickerChange) => void;
   /** Runs `/new`, `/goal`, `/agent` and `/routine`; absent leaves them out of the menu. */
   readonly onCommand?: (name: CommandName, arguments_: string) => void;
+  /** The Node took an executor command sent from the draft: the draft empties while it still holds that line. */
+  readonly onCommandSent?: (line: string) => void;
   readonly onDraftChange: (value: string) => void;
   /** Saves the edited goal; absent shows the goal as plain text. */
   readonly onEditGoal?: (text: string) => void;
@@ -147,13 +155,27 @@ const runnableNamesOf = (
           .map(({ name }) => name),
       );
 
-/** Whether the executor runs `/compact` here (declared, not refused, not a Project's own). */
+/** Whether the executor runs `/compact` here (declared and not refused). */
 const compactsOf = (list: HarnessCommands | undefined): boolean =>
   list?.entries.some(
-    (entry) =>
-      entry.name === "compact" &&
-      (entry.class === "mutating" || entry.class === "read-only"),
+    (entry) => entry.name === "compact" && entry.class !== "refused",
   ) === true;
+
+/**
+ * Whether Send holds the line for the Session's executor: a command is on
+ * its way, or the line starts with a `/word` the Session's list (not read
+ * yet) may declare, which never goes as text.
+ */
+const holdsFor = (
+  harness: HarnessTools | undefined,
+  outcome: Outcome,
+  text: string,
+): boolean =>
+  harness !== undefined &&
+  (isRunBusy(harness.run) ||
+    (harness.list === undefined &&
+      outcome.kind === "text" &&
+      parseSessionCommandLine(text) !== undefined));
 
 const reachOf = ({
   onCommand,
@@ -207,6 +229,7 @@ const Top = ({
         {...(harness === undefined || !compactsOf(harness.list)
           ? {}
           : {
+              compactBusy: isRunBusy(harness.run),
               onCompact: () => {
                 harness.start({ name: "compact" });
               },
@@ -259,17 +282,19 @@ const inBackgroundOf = (
       };
 
 /**
- * What Send does with a line: plain text and a Project's own command go to
- * `onSend`; Maia's command runs or opens its tab; an executor command goes
- * to its preview, and the draft stays until the Node took it; a line that
- * holds (no text yet, refused, text after a command that runs alone) sends
+ * What Send does with a line: plain text goes to `onSend`; Maia's command
+ * runs or opens its tab; an executor command goes to its preview, and the
+ * draft stays until the Node took it; a line that holds (no text yet,
+ * refused, text after a command that runs alone, see `holdsFor`) sends
  * nothing.
  */
 export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
-    const { harness, onCommand, onDraftChange, onOpenPanel, onSend } = props;
+    const { harness, onCommand, onCommandSent, onDraftChange } = props;
+    const { onOpenPanel, onSend } = props;
     const outcome = resolveCommand(text, reach, harness?.list);
+    if (holdsFor(harness, outcome, text)) return;
     switch (outcome.kind) {
       case "alone":
       case "needs-args":
@@ -283,7 +308,7 @@ export const sendOf =
         harness?.start({
           name: outcome.entry.name,
           onDone: () => {
-            onDraftChange("");
+            onCommandSent?.(text);
           },
           ...(outcome.args === undefined ? {} : { text: outcome.args }),
         });
@@ -297,6 +322,29 @@ export const sendOf =
     }
   };
 
+/** The command bar over the composer; Run, Cancel and Esc hand the focus back to the field. */
+const CommandBar = ({ harness }: { readonly harness: HarnessTools }) => {
+  const bar = useRef<HTMLDivElement>(null);
+  const refocus = () => {
+    bar.current?.parentElement?.querySelector("textarea")?.focus();
+  };
+  return (
+    <div ref={bar}>
+      <CommandConfirm
+        {...harness}
+        cancel={() => {
+          harness.cancel();
+          refocus();
+        }}
+        confirm={() => {
+          harness.confirm();
+          refocus();
+        }}
+      />
+    </div>
+  );
+};
+
 const Foot = ({
   onLeave,
   ...props
@@ -308,10 +356,16 @@ const Foot = ({
   const reach = reachOf(props);
   const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
+  const line = draft.trim();
+  const holds = holdsFor(
+    harness,
+    resolveCommand(line, reach, harness?.list),
+    line,
+  );
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       {control === undefined ? null : <ControlBar {...control} />}
-      {harness === undefined ? null : <CommandConfirm {...harness} />}
+      {harness === undefined ? null : <CommandBar harness={harness} />}
       <Composer
         {...(attach === undefined ? {} : { attach })}
         draft={draft}
@@ -331,7 +385,7 @@ const Foot = ({
         queued={queued ?? subject.queue}
         reach={reach}
         {...(refusal === undefined ? {} : { refusal })}
-        {...(sending === undefined ? {} : { sending })}
+        sending={sending === true || holds}
         {...(sendMode === undefined ? {} : { sendMode })}
         target={
           subject.target === undefined ? undefined : (

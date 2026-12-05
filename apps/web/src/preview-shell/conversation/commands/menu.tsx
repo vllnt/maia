@@ -51,7 +51,10 @@ const Row = ({
         tabIndex={-1}
         type="button"
       >
-        <span className="shrink-0 font-[var(--shell-fw-medium)]">
+        <span
+          className="max-w-[50%] shrink-0 truncate font-[var(--shell-fw-medium)]"
+          title={usageOf(item)}
+        >
           {usageOf(item)}
         </span>
         <span

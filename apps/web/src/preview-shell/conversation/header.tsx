@@ -18,6 +18,8 @@ import { NameField } from "./name-field";
 export type HeaderProps = {
   /** Set for an Agent's chat: adds a Profile button that stays inert until `onOpen` arrives. */
   readonly agent?: { readonly onOpen?: () => void };
+  /** Holds the Compact button while a command is on its way to the Node. */
+  readonly compactBusy?: boolean;
   /** The shell's buttons for the end of the header: the Sessions panel's openers. */
   readonly end?: ReactNode;
   /** The chip of the machine the Session runs on, after the name. */
@@ -163,6 +165,7 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
  */
 export const Header = ({
   agent,
+  compactBusy = false,
   end,
   machine,
   mark,
@@ -206,7 +209,8 @@ export const Header = ({
       {onCompact === undefined ? null : (
         <button
           aria-label="Compact context"
-          className={BUTTON}
+          className={`${BUTTON} disabled:opacity-50`}
+          disabled={compactBusy}
           onClick={onCompact}
           title="Compact context"
           type="button"

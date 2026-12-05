@@ -27,9 +27,5 @@ export {
   summaryOf,
   usageOf,
 } from "./commands";
-export {
-  CommandConfirm,
-  type CommandConfirmProps,
-  statusLineOf,
-} from "./confirm";
+export { CommandConfirm, type CommandConfirmProps } from "./confirm";
 export { CommandMenu, optionIdOf } from "./menu";

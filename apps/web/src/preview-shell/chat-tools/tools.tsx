@@ -57,18 +57,14 @@ export type PlacementRefusal = {
   readonly text: string;
 };
 
-/**
- * How Maia treats a command a Session's executor declares: one that reads
- * runs as the next turn at once, `mutating` waits for the person's confirmation,
- * `refused` never runs, and `custom` (the Project's own) goes as a message.
- */
-export type HarnessClass = "custom" | "mutating" | "read-only" | "refused";
+/** How Maia runs an executor's command: at once when it reads, after the person's Run when it changes the Session, or never. */
+export type HarnessClass = "mutating" | "read-only" | "refused";
 
 /** One command of a Session's executor, as the composer's menu lists it. */
 export type HarnessEntry = {
   readonly class: HarnessClass;
   readonly name: string;
-  /** What the row says: a custom command's description, what a runnable one does, or what to do instead of a refused one. */
+  /** What the row says: how a runnable one runs, or what to do instead of a refused one. */
   readonly summary: string;
   /** False for a command that runs alone: the composer holds text after its name. */
   readonly takesArguments: boolean;
@@ -84,11 +80,15 @@ export type HarnessCommands = {
 /** One command to run on a Session: its name, the text after it, and what to do once the Node took it. */
 export type CommandRequest = {
   readonly name: string;
-  /** Runs once the Node confirmed the command: the composer empties its draft. */
+  /** Runs once the Node took the command: the composer settles its draft. */
   readonly onDone?: () => void;
   /** The text after the name: `focus on tests` in `/review focus on tests`. */
   readonly text?: string;
 };
+
+/** Whether a run is on its way to the Node, so a second ask waits. */
+export const isRunBusy = (run: CommandRun): boolean =>
+  run.status === "previewing" || run.status === "confirming";
 
 /**
  * Where running one command stands, over the composer: asking the Node

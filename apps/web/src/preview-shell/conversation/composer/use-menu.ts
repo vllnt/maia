@@ -60,7 +60,8 @@ export const useCommandMenu = (
   const row = rowOf(active, items.length);
   const pick = (item: MenuItem) => {
     const picked = pickOf(item);
-    if (picked !== undefined) applyPick(picked, effects);
+    if (picked === undefined) return;
+    applyPick(picked, effects);
     setActive(0);
   };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {

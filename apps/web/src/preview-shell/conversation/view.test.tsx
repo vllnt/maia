@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   CommandRequest,
+  CommandRun,
   HarnessCommands,
   HarnessEntry,
   HarnessTools,
@@ -663,25 +664,24 @@ const LIST: HarnessCommands = {
       summary: "Sign in from Settings › CLIs and accounts.",
       takesArguments: false,
     },
-    {
-      class: "custom",
-      name: "deploy-docs",
-      summary: "Deploy the docs",
-      takesArguments: true,
-    },
   ],
   executor: "Claude Code",
 };
 
-/** Harness tools that record each command the view starts. */
-const harnessWith = (list: HarnessCommands | undefined = LIST) => {
+const IDLE_RUN: CommandRun = { status: "idle" };
+
+/** Harness tools that record each command the view starts; `unread` stands for a list the Node has not answered yet. */
+const harnessWith = (
+  list: "unread" | HarnessCommands = LIST,
+  run: CommandRun = IDLE_RUN,
+) => {
   const started: CommandRequest[] = [];
   const tools: HarnessTools = {
     askAgain: ignore,
     cancel: ignore,
     confirm: ignore,
-    ...(list === undefined ? {} : { list }),
-    run: { status: "idle" },
+    ...(list === "unread" ? {} : { list }),
+    run,
     start: (request) => {
       started.push(request);
     },
@@ -689,27 +689,28 @@ const harnessWith = (list: HarnessCommands | undefined = LIST) => {
   return { started, tools };
 };
 
-/** The view's Send over `line`: what reached `onSend`, what started, and the draft changes. */
-const sendLine = (line: string) => {
-  const { started, tools } = harnessWith();
+/** The view's Send over `line`: what reached `onSend`, what started, and the lines the Node took. */
+const sendLine = (line: string, harness = harnessWith()) => {
+  const { started, tools } = harness;
   const sent: string[] = [];
   const drafts: string[] = [];
-  const props = {
+  const props: Partial<ConversationViewProps> = {
     draft: line,
     harness: tools,
-    onDraftChange: (value: string) => {
+    onCommandSent: (value: string) => {
       drafts.push(value);
     },
+    onDraftChange: ignore,
     onSend: (text: string) => {
       sent.push(text);
     },
-  } as ConversationViewProps;
-  sendOf(props, { command: true, panel: true })(line);
+  };
+  sendOf(props as ConversationViewProps, { command: true, panel: true })(line);
   return { drafts, sent, started };
 };
 
 describe("A typed or picked executor command", () => {
-  it("never sends a typed /compact as a message: it goes to its preview and the draft stays", () => {
+  it("never sends a typed /compact as a message: it goes to its preview and the draft settles once the Node took it", () => {
     const { drafts, sent, started } = sendLine("/compact keep the tests");
     expect(sent).toEqual([]);
     expect(started).toMatchObject([
@@ -717,12 +718,25 @@ describe("A typed or picked executor command", () => {
     ]);
     expect(drafts).toEqual([]);
     started[0]?.onDone?.();
-    expect(drafts).toEqual([""]);
+    expect(drafts).toEqual(["/compact keep the tests"]);
   });
-  it("sends a Project's own command as a message", () => {
-    const { sent, started } = sendLine("/deploy-docs now");
-    expect(sent).toEqual(["/deploy-docs now"]);
-    expect(started).toEqual([]);
+  it("sends nothing while a command is on its way", () => {
+    const busy = harnessWith(LIST, {
+      line: "/compact",
+      sessionId: "s",
+      status: "previewing",
+    });
+    expect(sendLine("/review", busy)).toMatchObject({ sent: [], started: [] });
+    expect(sendLine("hello", busy)).toMatchObject({ sent: [], started: [] });
+  });
+  it("holds a /word line until the Session's list answered, and sends plain text", () => {
+    expect(sendLine("/compact", harnessWith("unread"))).toMatchObject({
+      sent: [],
+      started: [],
+    });
+    expect(sendLine("hello", harnessWith("unread"))).toMatchObject({
+      sent: ["hello"],
+    });
   });
   it("holds a refused command: nothing goes", () => {
     const { sent, started } = sendLine("/login");
@@ -770,6 +784,16 @@ describe("The composer and header with the executor's commands", () => {
     expect(html).toContain('aria-label="Run /compact"');
     expect(html).toContain(">Run<");
     expect(html).not.toContain('role="dialog"');
+  });
+  it("holds Send and Compact context while a command is on its way", () => {
+    const busy = harnessWith(LIST, {
+      line: "/compact",
+      sessionId: "pantry-sync",
+      status: "confirming",
+    });
+    const html = markup(SESSION_REF, { harness: busy.tools }, "/review");
+    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+    expect(html).toMatch(/aria-label="Compact context"[^>]*disabled=""/u);
   });
 });
 

@@ -18,9 +18,11 @@ import {
   confirmOf,
   confirmStep,
   IDLE,
+  keptOf,
   type Run,
   type RunContext,
   runProgram,
+  startedOf,
 } from "./live";
 import type { CommandPreview } from "./map";
 
@@ -41,7 +43,7 @@ const recorded = (request: Asked, stands = true) => {
         calls.push("draft emptied");
       },
     },
-    settle: (_attempt, next) => {
+    settle: (next) => {
       steps.push(next);
     },
     stands: () => stands,
@@ -174,21 +176,21 @@ describe("confirmStep", () => {
     expect(calls).toEqual([]);
   });
 
-  it("says a confirmation the Node refused as changed or expired", async () => {
-    const page = commandNodePage({
-      confirmFails: {
-        code: "storage_conflict",
-        message:
-          "The command confirmation has expired; preview the command again.",
-      },
-    });
-    const { context, steps } = recorded(ask("compact"));
-    await runOn(page, confirmStep(context, PREVIEW));
-    expect(steps.at(-1)?.view).toMatchObject({
-      status: "failed",
-      text: "The offer ran out before you chose Run. Ask again.",
-    });
-  });
+  it.each(["conflict", "storage_conflict"])(
+    "offers to ask again after a %s on confirm, keeping the draft",
+    async (code) => {
+      const page = commandNodePage({
+        confirmFails: { code, message: "The Session moved on." },
+      });
+      const { calls, context, steps } = recorded(ask("compact"));
+      await runOn(page, confirmStep(context, PREVIEW));
+      expect(steps.at(-1)).toMatchObject({
+        preview: PREVIEW,
+        view: { status: "expired" },
+      });
+      expect(calls).toEqual([]);
+    },
+  );
 });
 
 /** A fresh recorded context for whichever attempt asks. */
@@ -208,6 +210,50 @@ describe("confirmOf", () => {
 
   it("confirms nothing before an offer is ready", () => {
     expect(confirmOf(IDLE, makeConfirmLatch(), contextOf)).toBeUndefined();
+  });
+});
+
+describe("startedOf", () => {
+  it("starts a new attempt, except while a run is on its way", () => {
+    expect(startedOf(IDLE, ask("compact"))).toMatchObject({
+      attempt: 1,
+      view: { line: "/compact", status: "previewing" },
+    });
+    expect(startedOf(READY, ask("compact"))?.attempt).toBe(2);
+    const asking = startedOf(IDLE, ask("compact")) ?? IDLE;
+    expect(startedOf(asking, ask("compact"))).toBeUndefined();
+    const sending: Run = {
+      ...READY,
+      view: { line: "/compact", sessionId: SESSION, status: "confirming" },
+    };
+    expect(startedOf(sending, ask("review"))).toBeUndefined();
+  });
+});
+
+const LISTS = new Map([[SESSION, { entries: [], executor: "Claude Code" }]]);
+
+describe("keptOf", () => {
+  it("keeps the last good lists through any state but a ready read", () => {
+    const kept = keptOf(
+      { lists: new Map() },
+      { status: "ready", value: LISTS },
+    );
+    expect(kept.lists.get(SESSION)?.executor).toBe("Claude Code");
+    expect(keptOf(kept, { status: "loading" })).toBe(kept);
+    expect(keptOf(kept, { fault: "offline", status: "failed" })).toBe(kept);
+    expect(keptOf(kept, { status: "ready", value: LISTS })).toBe(kept);
+  });
+
+  it("keeps a Session's list when a newer read leaves it out", () => {
+    const kept = keptOf(
+      { lists: new Map() },
+      { status: "ready", value: LISTS },
+    );
+    const other = new Map([
+      ["session_two", { entries: [], executor: "Codex CLI" }],
+    ]);
+    const next = keptOf(kept, { status: "ready", value: other });
+    expect([...next.lists.keys()]).toEqual([SESSION, "session_two"]);
   });
 });
 

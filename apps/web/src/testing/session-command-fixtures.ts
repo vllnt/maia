@@ -46,7 +46,6 @@ export const CLAUDE_LIST = {
     { class: "refused", name: "mcp", reason: "mcp-servers" },
     { class: "refused", name: "permissions", reason: "permissions" },
     { class: "refused", name: "add-dir", reason: "working-directory" },
-    { class: "custom", description: "Deploy the docs", name: "deploy-docs" },
   ],
   executor: "claude-code",
   harnessVersion: "2.1.302",

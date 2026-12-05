@@ -309,7 +309,8 @@ const LOGIN = entry("login", {
   summary: "Sign in from Settings › CLIs and accounts.",
   takesArguments: false,
 });
-const DEPLOY = entry("deploy-docs", { class: "custom", summary: "Deploys" });
+/** A repository's own command, which the Node lists as one that reads. */
+const DEPLOY = entry("deploy-docs", { class: "read-only" });
 /** The executor's own `/goal`, which Maia's `/goal` hides. */
 const EXECUTOR_GOAL = entry("goal");
 
@@ -336,7 +337,7 @@ describe("the executor's commands in the menu", () => {
   });
 
   it("filters by the start of a name with digits and hyphens", () => {
-    expect(namesOf("/deploy-", BOTH, HARNESS)).toEqual(["deploy-docs"]);
+    expect(namesOf("/rev", BOTH, HARNESS)).toEqual(["review"]);
     expect(namesOf("/c", BOTH, HARNESS)).toEqual(["compact", "clear"]);
     expect(namesOf("/compact now", BOTH, HARNESS)).toEqual([]);
   });
@@ -353,10 +354,6 @@ describe("the executor's commands in the menu", () => {
     expect(pickOf({ entry: CLEAR, kind: "harness" })).toEqual({
       kind: "run",
       text: "/clear",
-    });
-    expect(pickOf({ entry: DEPLOY, kind: "harness" })).toEqual({
-      draft: "/deploy-docs ",
-      kind: "complete",
     });
     expect(pickOf({ entry: LOGIN, kind: "harness" })).toBeUndefined();
   });
@@ -407,9 +404,8 @@ describe("resolveCommand with the executor's commands", () => {
     });
   });
 
-  it("sends a Project's own command, plain text and an unknown name as text", () => {
+  it("sends plain text and an unknown name as text", () => {
     const text: Outcome = { kind: "text" };
-    expect(resolveCommand("/deploy-docs now", BOTH, HARNESS)).toEqual(text);
     expect(resolveCommand("/unknown", BOTH, HARNESS)).toEqual(text);
     expect(resolveCommand("compact", BOTH, HARNESS)).toEqual(text);
     expect(heldHintOf(text)).toBeUndefined();

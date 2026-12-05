@@ -192,7 +192,7 @@ export const Composer = (props: ComposerProps) => {
   const menus = useMenus({ ...props, reach });
   const { commands, links, onCaret, onKey, placeAt } = menus;
   const { onChange } = commands;
-  const hint = heldHintOf(resolveCommand(draft, reach, harness));
+  const hint = heldHintOf(resolveCommand(textToSend(draft), reach, harness));
   const running = turn.kind === "working";
   const mode = running ? sendMode : "queue";
   const held = hint !== undefined || sending || refusal !== undefined;

@@ -15,7 +15,6 @@ import type { CommandPreview } from "./map";
 import {
   confirmCommand,
   confirmUnlessExpired,
-  makeCommandCache,
   previewCommand,
   readCommandList,
   readCommandLists,
@@ -60,22 +59,17 @@ describe("readCommandList", () => {
 });
 
 describe("readCommandLists", () => {
-  it("keeps a Session's last good list when a read fails", async () => {
-    const cache = makeCommandCache();
-    const first = await Effect.runPromise(
-      readCommandLists([SESSION], cache).pipe(
-        Effect.provide(layerOf(commandNodePage())),
-      ),
-    );
+  it("lists each Session it read, and none whose read failed", async () => {
+    const read = (page: Page) =>
+      Effect.runPromise(
+        readCommandLists([SESSION]).pipe(Effect.provide(layerOf(page))),
+      );
+    const lists = await read(commandNodePage());
+    expect(lists.get(SESSION)?.executor).toBe("Claude Code");
     const failing = commandNodePage({ listFails: true });
-    const second = await Effect.runPromise(
-      readCommandLists([SESSION, "session_two"], cache).pipe(
-        Effect.provide(layerOf(failing)),
-      ),
-    );
-    expect(sentOf(failing, "session.command.list")).toHaveLength(2);
-    expect(second.get(SESSION)).toEqual(first.get(SESSION));
-    expect(second.has("session_two")).toBe(false);
+    const none = await read(failing);
+    expect(none.has(SESSION)).toBe(false);
+    expect(sentOf(failing, "session.command.list")).toHaveLength(1);
   });
 });
 

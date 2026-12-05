@@ -12,47 +12,26 @@ import type { HarnessCommands } from "../../preview-shell/chat-tools";
 
 import { type CommandPreview, harnessOf } from "./map";
 
-/** The commands a Session's executor declares, and the Project's own (`session.command.list`). */
+/** The commands a Session's executor declares (`session.command.list`). */
 export const readCommandList = (sessionId: string) =>
   readNode((client, options) =>
     client.call("session.command.list", { sessionId }, options),
   ).pipe(Effect.map(harnessOf));
 
-/** The last good list of each Session: a read that fails keeps it. */
-export type CommandCache = Map<string, HarnessCommands>;
-
-export const makeCommandCache = (): CommandCache => new Map();
-
-/**
- * The command list of each Session, read side by side. A read that fails
- * keeps the Session's last good list from `cache`, and a Session with none
- * yet lists nothing.
- */
-export const readCommandLists = (
-  sessionIds: readonly string[],
-  cache: CommandCache,
-) =>
+/** The command list of each Session, read side by side; a Session whose read fails lists nothing this time. */
+export const readCommandLists = (sessionIds: readonly string[]) =>
   Effect.forEach(
     sessionIds,
     (sessionId) =>
       readCommandList(sessionId).pipe(
-        Effect.tap((list) =>
-          Effect.sync(() => {
-            cache.set(sessionId, list);
-          }),
-        ),
-        Effect.orElseSucceed(() => cache.get(sessionId)),
-        Effect.map((list) => [sessionId, list] as const),
+        Effect.map((list) => [[sessionId, list] as const]),
+        Effect.orElseSucceed(() => []),
       ),
     { concurrency: "unbounded" },
   ).pipe(
     Effect.map(
       (entries): ReadonlyMap<string, HarnessCommands> =>
-        new Map(
-          entries.flatMap(([sessionId, list]) =>
-            list === undefined ? [] : [[sessionId, list] as const],
-          ),
-        ),
+        new Map(entries.flat()),
     ),
   );
 

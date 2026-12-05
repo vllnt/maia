@@ -10,6 +10,7 @@ export {
   type HarnessCommands,
   type HarnessEntry,
   type HarnessTools,
+  isRunBusy,
   type PlacementRefusal,
   type ShownRefusal,
   useChatTools,

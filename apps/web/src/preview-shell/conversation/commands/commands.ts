@@ -29,7 +29,7 @@ export type Reach = { readonly command: boolean; readonly panel: boolean };
  * executor command never goes as plain text, since the Node refuses that
  * send: a runnable one goes to its preview (`harness`), a refused one
  * (`refused`) or one that runs alone with text after it (`alone`) holds
- * Send. A Project's own command goes as text.
+ * Send.
  */
 export type Outcome =
   | {
@@ -161,15 +161,14 @@ export const menuOf = (
   return [...app, ...executor];
 };
 
-/** What a line naming an executor command does: preview it, hold Send, or go as text (a Project's own). */
+/** What a line naming an executor command does: preview it, or hold Send. */
 const harnessOutcomeOf = (line: string, harness?: HarnessCommands): Outcome => {
   const parsed = parseSessionCommandLine(line);
   const entry =
     parsed === undefined
       ? undefined
       : harness?.entries.find(({ name }) => name === parsed.name);
-  if (parsed === undefined || entry === undefined || entry.class === "custom")
-    return TEXT;
+  if (parsed === undefined || entry === undefined) return TEXT;
   if (entry.class === "refused") return { entry, kind: "refused" };
   const { arguments: arguments_ } = parsed;
   if (arguments_ === undefined) return { entry, kind: "harness" };
@@ -181,8 +180,8 @@ const harnessOutcomeOf = (line: string, harness?: HarnessCommands): Outcome => {
 /**
  * What sending the line does. Maia's own command first; then a command the
  * Session's executor declares, which never goes as text (the Node refuses
- * it). Plain text, an unknown name, a Project's own command and a command
- * the conversation cannot reach go as text.
+ * it). Plain text, an unknown name and a command the conversation cannot
+ * reach go as text.
  */
 export const resolveCommand = (
   line: string,

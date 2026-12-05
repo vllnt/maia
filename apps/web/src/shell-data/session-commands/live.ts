@@ -8,54 +8,67 @@ import type { Connection, Fault, WriteFailure } from "../../connection";
 import {
   type ConfirmLatch,
   type LiveSource,
+  type Loaded,
   makeConfirmLatch,
   shownAgain,
   useHost,
   useLiveSource,
   whenShown,
 } from "../../host";
-import type {
-  CommandRequest,
-  CommandRun,
-  HarnessCommands,
+import {
+  type CommandRequest,
+  type CommandRun,
+  type HarnessCommands,
+  isRunBusy,
 } from "../../preview-shell/chat-tools";
 import { countedOf } from "../requests";
 
-import { type CommandPreview, doesOf, failureWordsOf, lineOf } from "./map";
 import {
-  type Confirmed,
+  type CommandPreview,
+  doesOf,
+  failureWordsOf,
+  isConflict,
+  lineOf,
+} from "./map";
+import {
   confirmUnlessExpired,
-  makeCommandCache,
   previewCommand,
   readCommandLists,
 } from "./programs";
 
 type Lists = ReadonlyMap<string, HarnessCommands>;
 
-/** How often a shown Session's command list reads again. */
-const EVERY = "30 seconds";
 const NO_LISTS: Lists = new Map();
 
-/** The live source of the watched Sessions' lists: every 30 seconds while the page shows, and at once when it shows again. */
-const listsSource = (
-  key: string,
-  cache: ReturnType<typeof makeCommandCache>,
-): LiveSource<Lists, Fault> => {
+/** The watched Sessions' lists: every 30 seconds while the page shows, and at once when it shows again. */
+const listsSource = (key: string): LiveSource<Lists, Fault> => {
   const ids = key === "" ? [] : key.split("\n");
   return ids.length === 0
     ? { onDefect: "offline", read: Effect.succeed(NO_LISTS) }
     : {
-        every: EVERY,
+        every: "30 seconds",
         onDefect: "offline",
-        read: Effect.andThen(whenShown, readCommandLists(ids, cache)),
+        read: Effect.andThen(whenShown, readCommandLists(ids)),
         wake: shownAgain,
       };
 };
 
+/** The lists a chat shows, and the read they last took in. */
+export type Kept = { readonly from?: Lists; readonly lists: Lists };
+
+/**
+ * A ready read's lists over the last good ones; any other state (a read
+ * again for a changed set of Sessions, a fault) keeps them, and so does a
+ * Session whose own read failed.
+ */
+export const keptOf = (kept: Kept, state: Loaded<Lists, Fault>): Kept =>
+  state.status !== "ready" || state.value === kept.from
+    ? kept
+    : { from: state.value, lists: new Map([...kept.lists, ...state.value]) };
+
 /**
  * The command list of each Session some chat shows, read while it shows and
- * after a confirmed command (`refreshCommands`). A read that fails keeps
- * the Session's last good list.
+ * after a confirmed command (`refreshCommands`), the last good one kept.
  */
 export const useCommandLists = () => {
   const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
@@ -68,12 +81,15 @@ export const useCommandLists = () => {
     };
   }, []);
   const key = [...counts.keys()].toSorted().join("\n");
-  const cache = useMemo(() => makeCommandCache(), []);
-  const source = useMemo(() => listsSource(key, cache), [cache, key]);
-  const followed = useLiveSource(source);
-  const commandLists =
-    followed.state.status === "ready" ? followed.state.value : NO_LISTS;
-  return { commandLists, refreshCommands: followed.refresh, watchCommands };
+  const followed = useLiveSource(useMemo(() => listsSource(key), [key]));
+  const [kept, setKept] = useState<Kept>({ lists: NO_LISTS });
+  const next = keptOf(kept, followed.state);
+  if (next !== kept) setKept(next);
+  return {
+    commandLists: next.lists,
+    refreshCommands: followed.refresh,
+    watchCommands,
+  };
 };
 
 /** What the person asked to run, on which Session. */
@@ -89,16 +105,14 @@ export type Run = {
 
 export const IDLE: Run = { attempt: 0, view: { status: "idle" } };
 
-/** Settles the Node's answer to one attempt while that attempt still stands. */
-export type Settle = (attempt: number, next: Omit<Run, "attempt">) => void;
-
 /** What a run's programs need from the screen. */
 export type RunContext = {
   readonly attempt: number;
   /** Runs after the Node took a command: the lists read again. */
   readonly onConfirmed: () => void;
   readonly request: Asked;
-  readonly settle: Settle;
+  /** Shows the Node's answer to this attempt while it still stands. */
+  readonly settle: (next: Omit<Run, "attempt">) => void;
   /** Whether this attempt still stands: a cancel or a newer ask drops it. */
   readonly stands: () => boolean;
 };
@@ -110,7 +124,7 @@ const baseOf = ({ name, sessionId, text }: Asked) => ({
 
 const settled = (context: RunContext, next: Omit<Run, "attempt">) =>
   Effect.sync(() => {
-    context.settle(context.attempt, next);
+    context.settle(next);
   });
 
 const failedRun = (request: Asked, failure: WriteFailure) => ({
@@ -122,17 +136,14 @@ const failedRun = (request: Asked, failure: WriteFailure) => ({
   },
 });
 
-/** The run once the Node answered a confirmation: sent, or an offer that ran out with nothing sent. */
-export const confirmedRun = (
-  request: Asked,
-  preview: CommandPreview,
-  outcome: Confirmed,
-): Omit<Run, "attempt"> =>
-  outcome === "expired"
-    ? { preview, request, view: { ...baseOf(request), status: "expired" } }
-    : { request, view: { ...baseOf(request), status: "done" } };
+/** An offer that no longer holds: nothing went, and Ask again previews anew. */
+const expiredRun = (request: Asked, preview: CommandPreview) => ({
+  preview,
+  request,
+  view: { ...baseOf(request), status: "expired" as const },
+});
 
-/** Confirms the preview: sent (the draft empties and the lists read again), expired or refused. */
+/** Confirms the preview: sent (the draft settles and the lists read again), ran out or changed (ask again), or refused. */
 export const confirmStep = (
   context: RunContext,
   preview: CommandPreview,
@@ -140,17 +151,25 @@ export const confirmStep = (
   const { onConfirmed, request } = context;
   return Effect.matchEffect(confirmUnlessExpired(preview), {
     onFailure: (failure) =>
-      settled(context, { ...failedRun(request, failure), preview }),
+      settled(
+        context,
+        isConflict(failure)
+          ? expiredRun(request, preview)
+          : { ...failedRun(request, failure), preview },
+      ),
     onSuccess: (outcome) =>
-      Effect.andThen(
-        settled(context, confirmedRun(request, preview, outcome)),
-        outcome === "sent"
-          ? Effect.sync(() => {
+      outcome === "expired"
+        ? settled(context, expiredRun(request, preview))
+        : Effect.andThen(
+            settled(context, {
+              request,
+              view: { ...baseOf(request), status: "done" },
+            }),
+            Effect.sync(() => {
               request.onDone?.();
               onConfirmed();
-            })
-          : Effect.void,
-      ),
+            }),
+          ),
   });
 };
 
@@ -189,6 +208,16 @@ export const runProgram = (
   );
 };
 
+/** A new attempt that asks the Node, showing previewing; none while a run is on its way, so a second press sends nothing. */
+export const startedOf = (current: Run, request: Asked): Run | undefined =>
+  isRunBusy(current.view)
+    ? undefined
+    : {
+        attempt: current.attempt + 1,
+        request,
+        view: { ...baseOf(request), status: "previewing" },
+      };
+
 /**
  * Run on a ready offer: the run shows it confirming and the program sends
  * the confirmation. None before an offer is ready, and none for a second
@@ -215,84 +244,101 @@ export const cancelled = (current: Run): Run =>
     ? current
     : { attempt: current.attempt + 1, view: { status: "idle" } };
 
-/** The run React shows, and the attempt that stands now, which a program reads to tell a dropped attempt. */
-const useRunState = () => {
-  const [run, setRun] = useState<Run>(IDLE);
-  const current = useRef(0);
-  const settle = useCallback<Settle>((attempt, next) => {
-    setRun((shown) =>
-      shown.attempt === attempt ? { attempt, ...next } : shown,
-    );
-  }, []);
-  const show = useCallback((next: Run) => {
-    current.current = next.attempt;
-    setRun(next);
-  }, []);
-  return { current, run, settle, show };
-};
-
-/** The context of one attempt, which stands while no cancel or newer ask moved past it. */
-const useContextOf = (
-  current: RefObject<number>,
-  settle: Settle,
-  onConfirmed: () => void,
-) =>
-  useCallback(
-    (attempt: number, request: Asked): RunContext => ({
-      attempt,
-      onConfirmed,
-      request,
-      settle,
-      stands: () => current.current === attempt,
-    }),
-    [current, onConfirmed, settle],
-  );
-
-/** The run, and the start of an attempt: a new attempt shows previewing and its program asks the Node. */
-const useStartedRun = (onConfirmed: () => void) => {
-  const { runtime } = useHost();
-  const { current, run, settle, show } = useRunState();
-  const latch = useRef(makeConfirmLatch());
-  const contextOf = useContextOf(current, settle, onConfirmed);
-  const start = (request: Asked) => {
-    const attempt = current.current + 1;
-    latch.current.open();
-    show({
-      attempt,
-      request,
-      view: { ...baseOf(request), status: "previewing" },
-    });
-    runtime.runFork(runProgram(contextOf(attempt, request)));
+/** What the presses need: the run the programs read (`current`) and React shows (`setRun`), the latch and the runtime that forks a program. */
+type Presses = {
+  readonly current: RefObject<Run>;
+  readonly latch: ConfirmLatch;
+  readonly onConfirmed: () => void;
+  readonly runtime: {
+    readonly runFork: (
+      program: Effect.Effect<void, never, Connection>,
+    ) => unknown;
   };
-  return { contextOf, latch, run, runtime, show, start };
+  readonly setRun: (next: Run) => void;
 };
 
-/**
- * The one command run of the chat: preview, then a mutating command's Run
- * or the confirmation at once of a command that reads, then the Node's answer.
- * The run drops an answer that arrives after Cancel or a newer ask; a Run
- * after the offer ran out sends nothing and offers to ask again.
- */
-export const useCommandRun = (onConfirmed: () => void) => {
-  const { contextOf, latch, run, runtime, show, start } =
-    useStartedRun(onConfirmed);
-  const { request, view } = run;
+/** Moves the run the presses and programs read, and shows it. */
+const showOn = ({ current, setRun }: Presses, next: Run) => {
+  current.current = next;
+  setRun(next);
+};
+
+/** The context of one attempt: its answer shows while no cancel or newer ask moved past it. */
+const contextFor =
+  (presses: Presses) =>
+  (attempt: number, request: Asked): RunContext => ({
+    attempt,
+    onConfirmed: presses.onConfirmed,
+    request,
+    settle: (next) => {
+      if (presses.current.current.attempt === attempt)
+        showOn(presses, { attempt, ...next });
+    },
+    stands: () => presses.current.current.attempt === attempt,
+  });
+
+/** The presses that move the run: ask, ask again, cancel and Run. */
+const pressesOf = (presses: Presses) => {
+  const { current, latch, runtime } = presses;
+  const contextOf = contextFor(presses);
+  const start = (request: Asked | undefined) => {
+    const next =
+      request === undefined ? undefined : startedOf(current.current, request);
+    if (next?.request === undefined) return;
+    latch.open();
+    showOn(presses, next);
+    runtime.runFork(runProgram(contextOf(next.attempt, next.request)));
+  };
   return {
     askCommandAgain: () => {
-      if (request !== undefined) start(request);
+      start(current.current.request);
     },
     cancelCommand: () => {
-      show(cancelled(run));
+      showOn(presses, cancelled(current.current));
     },
-    commandRun: view,
     confirmCommand: () => {
-      const step = confirmOf(run, latch.current, contextOf);
+      const step = confirmOf(current.current, latch, contextOf);
       if (step === undefined) return;
-      show(step.next);
+      showOn(presses, step.next);
       runtime.runFork(step.program);
     },
     startCommand: (sessionId: string, asked: CommandRequest) => {
       start({ ...asked, sessionId });
+    },
+  };
+};
+
+/**
+ * The one command run of the chat: preview, then a mutating command's Run
+ * or the confirmation at once of a command that reads, then the Node's
+ * answer. The presses read the run from a ref, never the render.
+ */
+export const useCommandRun = (onConfirmed: () => void) => {
+  const { runtime } = useHost();
+  const [run, setRun] = useState<Run>(IDLE);
+  const current = useRef<Run>(IDLE);
+  const latch = useRef(makeConfirmLatch());
+  const presses = () =>
+    pressesOf({
+      current,
+      latch: latch.current,
+      onConfirmed,
+      runtime,
+      setRun,
+    });
+  return {
+    askCommandAgain: () => {
+      presses().askCommandAgain();
+    },
+    cancelCommand: () => {
+      presses().cancelCommand();
+    },
+    commandRun: run.view,
+    confirmCommand: () => {
+      presses().confirmCommand();
+    },
+    startCommand: (sessionId: string, asked: CommandRequest) => {
+      presses().startCommand(sessionId, asked);
     },
   };
 };
