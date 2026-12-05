@@ -168,6 +168,7 @@ import {
   migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySevenSql,
   migrationOneHundredThirtySixSql,
   migrationOneHundredThirtySql,
   migrationOneHundredThirtyThreeSql,
@@ -1643,6 +1644,12 @@ const migrations: readonly Migration[] = [
     name: "session-executor-settings",
     sql: migrationOneHundredThirtySixSql,
     version: 136,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySevenSql),
+    name: "session-messages-across-workspaces",
+    sql: migrationOneHundredThirtySevenSql,
+    version: 137,
   },
 ];
 
