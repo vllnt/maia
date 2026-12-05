@@ -179,8 +179,9 @@ export const readConnection = (
   };
 };
 
+/** Any harness a Session runs: a gateway account serves the vendor CLIs and every other harness. */
 const identitySchema = Schema.Struct({
-  executor: executorSchema,
+  executor: Schema.String,
   gateway: Schema.Literals([0, 1]),
   nativeId: Schema.NullOr(Schema.String),
   rootKind: Schema.Literals(["maia-managed", "system-default"]),

@@ -3,7 +3,7 @@ import type {
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
 } from "@maiaos/protocol";
-import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -71,6 +71,18 @@ const accountRoot = ({
       )
     : Effect.succeed(account);
 
+/** The vendor CLI whose transcript a read opens; every other harness keeps none Maia reads. */
+const vendorExecutor = ({
+  executor,
+}: NativeIdentity): Effect.Effect<NativeExecutor, NodeRuntimeError> => {
+  const vendor = VENDOR_EXECUTOR_IDS.find((id) => id === executor);
+  return vendor === undefined
+    ? unsupported(
+        `History reads support Claude Code and Codex Sessions; this Session runs ${executor}.`,
+      )
+    : Effect.succeed(vendor);
+};
+
 type Page = { readonly limit: number; readonly offset: number };
 
 /**
@@ -106,11 +118,12 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
       ),
     );
   const configRoot = yield* accountRoot(identity);
+  const executor = yield* vendorExecutor(identity);
   const keys = yield* services.database.readSessionTurnKeys(sessionId);
   const handoff = handoffOf(keys);
   return {
     configRoot,
-    executor: identity.executor,
+    executor,
     ...(handoff === undefined ? {} : { handoff }),
     nativeId: identity.nativeId,
     turns: turnsByKey(keys),
