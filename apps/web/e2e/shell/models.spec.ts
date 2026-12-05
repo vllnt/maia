@@ -95,7 +95,7 @@ test.describe(
   "a vendor executor's models in the picker",
   { tag: ["@flow:session-picker", "@flow:session-fork-switch"] },
   () => {
-    test("a new Session lists the Codex models after Default, starts on the picked one, and a switch moves the conversation to another", async ({
+    test("a new Session lists the Codex models after Default, starts on the picked one, and a pick on the started Session takes its next turn to another", async ({
       page,
     }) => {
       await openIn(page, await projectUrl("web", "/s/new"));
@@ -123,15 +123,11 @@ test.describe(
 
       await pickerOf(page).click();
       await choiceOf(page, LARGE).click();
-      const dialog = page.getByRole("dialog", { name: "Switch this Session" });
-      await dialog.getByRole("button", { name: "Switch Session" }).click();
-      await dialog
-        .getByRole("button", { name: "Open the new Session" })
-        .click();
-      await expect(page).not.toHaveURL(new RegExp(sessionId, "u"));
-      const successor = await sessionIdOf(page);
+      await closeChoices(page);
+      await expect(pickerOf(page)).toHaveAccessibleName(new RegExp(LARGE, "u"));
+      await expect(page).toHaveURL(new RegExp(sessionId, "u"));
       await sendAndHear(page, ownWords("Hello on the large model"), LARGE);
-      expect(await recordedModel(successor)).toBe(LARGE);
+      expect(await recordedModel(sessionId)).toBe(LARGE);
     });
 
     test("Other model takes a typed id, and a model the provider does not serve fails the turn with the model's name", async ({

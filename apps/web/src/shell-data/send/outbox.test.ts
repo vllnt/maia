@@ -65,6 +65,13 @@ const TURN_ENDED = {
     "The turn is completed, not running: send a turn to the Session instead of steering.",
 };
 
+/** The Node's words when a send carries a revision a change moved since. */
+const REVISION_MOVED = {
+  code: "storage_conflict",
+  message:
+    "The session revision changed before the turn was accepted: it is now 9; retry at that revision with the same command id.",
+};
+
 /**
  * A Node in memory: it answers each method from `answers`, refuses a method
  * once per entry queued with `refuse`, refuses a steer once `endTurn` ended
@@ -301,6 +308,22 @@ describe("deliver", () => {
     expect(second?.commandId).toBe(first?.commandId);
     expect(second?.expectedRevision).toBe("9");
     expect(node.methods()).toContain("session.show");
+  });
+
+  it("sends once more at the revision the Node holds now when a change moved it since the page read it", async () => {
+    const node = makeNode();
+    node.refuse("turn.send", 1, REVISION_MOVED);
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
+    expect(result).toMatchObject({ _tag: "Success", success: "started" });
+    const [first, second] = node.sent("turn.send");
+    expect(first?.expectedRevision).toBe("4");
+    expect(second).toMatchObject({
+      commandId: first?.commandId,
+      expectedRevision: "9",
+    });
   });
 
   it("says a message to a running turn queued behind it", async () => {

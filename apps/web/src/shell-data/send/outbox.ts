@@ -147,6 +147,22 @@ const sendNow = ({ commandId, ...message }: Message) =>
   );
 
 /**
+ * A queued send that met a newer revision, such as a model or effort the
+ * picker set a moment before, goes once more at the revision the Node holds
+ * now, under the same command id, as the Node's refusal asks.
+ */
+const queueAtRevisionNow = (message: Message) =>
+  queue(message).pipe(
+    Effect.catchIf(
+      (failure) => failure.code === "storage_conflict",
+      () =>
+        Effect.flatMap(revisionNow(message.sessionId), (revision) =>
+          queue({ ...message, revision }),
+        ),
+    ),
+  );
+
+/**
  * Sends a message to a Session under one command id: `turn.send`, which
  * starts a turn or queues behind the running one, or a steer of the running
  * turn. A retry keeps the id and reads the Session's revision again.
@@ -175,7 +191,8 @@ export const deliver = (
         sessionId: session.id,
         text,
       };
-      return yield* mode === "steer" ? steer(message) : queue(message);
+      if (mode === "steer") return yield* steer(message);
+      return yield* retry ? queue(message) : queueAtRevisionNow(message);
     }),
   );
 

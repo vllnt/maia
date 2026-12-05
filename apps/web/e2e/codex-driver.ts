@@ -81,9 +81,11 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * It lists two models and a hidden one (`model/list`, {@link
  * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
  * replies end with that model ("Heard: <words> [model: <id>]"), so a test
- * sees which model reached the CLI. A launch model named `unserved-…` fails
- * every turn as Codex 0.170 refuses a model no provider of its configuration
- * serves (`modelNotFound`, "unknown provider for model <id>").
+ * sees which model reached the CLI. A `turn/start` that names a `model`
+ * replaces it for that turn and the thread's later ones, as Codex keeps it.
+ * A model named `unserved-…` fails every turn as Codex 0.170 refuses a
+ * model no provider of its configuration serves (`modelNotFound`, "unknown
+ * provider for model <id>").
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -228,16 +230,18 @@ const fill = (threadId, turnId, words) => {
 };
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
-const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
-const heardOf = (words, images, files = []) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNote;
+const modelNoteOf = (model) => model === undefined ? "" : " [model: " + model + "]";
+const heardOf = (words, images, files = [], model = launchModel) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNoteOf(model);
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
   const texts = textsOf(params).map(({ text }, index) => ({ text: index === 0 ? words : text, type: "text" }));
   save(threadId, added(stateOf(threadId), turnId, [{ content: [...(texts.length === 0 ? [{ text: words, type: "text" }] : texts), ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }]));
   usage(threadId, turnId, words);
-  if (launchModel?.startsWith("unserved-")) {
-    const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };
+  if (typeof params.model === "string") save(threadId, { ...stateOf(threadId), model: params.model });
+  const model = stateOf(threadId).model ?? launchModel;
+  if (model?.startsWith("unserved-")) {
+    const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + model };
     send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });
     send({ method: "turn/completed", params: { threadId, turn: { error: refusal, id: turnId, status: "failed" } } });
     return;
@@ -279,7 +283,7 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, heardOf(words, images, filesOf(params)));
+    reply(threadId, turnId, heardOf(words, images, filesOf(params), model));
   };
   if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
