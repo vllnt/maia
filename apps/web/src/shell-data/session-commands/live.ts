@@ -15,6 +15,7 @@ import {
   shownAgain,
   useCommand,
   useLiveSource,
+  useWatched,
   whenShown,
 } from "../../host";
 import {
@@ -24,7 +25,6 @@ import {
   type HarnessCommands,
   isRunBusy,
 } from "../../preview-shell/chat-tools";
-import { useWatched } from "../requests";
 
 import { type CommandPreview, doesOf, lineOf } from "./map";
 import {

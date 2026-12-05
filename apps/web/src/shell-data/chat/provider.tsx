@@ -15,6 +15,7 @@ import { Clock, Effect } from "effect";
 import type { Connection, Fault, WriteFailure } from "../../connection";
 import {
   type ConfirmLatch,
+  countedOf,
   hasExpired,
   HostProvider,
   type LiveSource,
@@ -31,7 +32,6 @@ import {
   type ForkState,
   type PlacementRefusal,
 } from "../../preview-shell/chat-tools";
-import { countedOf } from "../requests";
 import { makeReadingSessions } from "../review";
 import { useSessionCommands } from "../session-commands";
 

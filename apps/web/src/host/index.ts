@@ -11,7 +11,7 @@ export {
   useUnconfirmedSignOut,
 } from "./context";
 export type { LiveSource } from "./live-source";
-export { useLiveSource } from "./live-source";
+export { countedOf, useLiveSource, useWatched } from "./live-source";
 export type { Loaded, Put, Resource } from "./resource";
 export { LOADING, makeResource, readsOf, stepOf, store } from "./resource";
 export type { HostPage, NodeChoice } from "./shell-page";
