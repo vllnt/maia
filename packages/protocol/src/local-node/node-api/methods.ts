@@ -261,6 +261,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "run.task.list",
   "run.task.show",
   "runtime.probe",
+  "secret.http",
+  "secret.reference",
   "secret.request",
   "secret.set.confirm",
   "secret.set.preview",

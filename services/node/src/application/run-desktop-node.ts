@@ -187,6 +187,7 @@ import {
   nativeHostPlatformForTarget,
   type NativeProcessHostReleaseIdentity,
 } from "../runtime/process/resource/native-host/artifact/index.js";
+import { makeHostSecretUse } from "../secret/index.js";
 import {
   keychainStoreFor,
   loginKeychainPath,
@@ -1548,6 +1549,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
     ),
+    secretUse: makeHostSecretUse(base),
     skillsList: acquireSkillsList(input, base),
     skillsSync: acquireSkillsSync(
       base.storage.database,
