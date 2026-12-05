@@ -421,6 +421,7 @@ const inventoryRows = [
   [1, "session.placement.show", "call"],
   [1, "session.defaults.show", "call"],
   [1, "session.rename", "call"],
+  [1, "session.settings.set", "call"],
   [1, "session.pin", "call"],
   [1, "session.unarchive", "call"],
   [1, "session.search", "call"],
