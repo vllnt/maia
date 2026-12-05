@@ -23,7 +23,7 @@ import {
 import { NodeDrain } from "./drain.js";
 import { RemoteInstallError } from "./error.js";
 import { rollbackHeld } from "./lifecycle.js";
-import { assertNotPaused, defaultPauseFile } from "./pause.js";
+import { assertNotPaused, pauseFileOf } from "./pause.js";
 import {
   asNotReady,
   liveSessions,
@@ -510,7 +510,7 @@ type InstallInput = {
   ) => Effect.Effect<void, RemoteInstallError>;
   readonly artifacts: ReleaseArtifacts;
   readonly executables?: ExecutableOverrides;
-  /** The kill-switch flag file; the machine's default when absent. */
+  /** The kill-switch flag file; the one of the installed profile on this machine when absent. */
   readonly pauseFile?: string;
   readonly request: InstallRequest;
   readonly root: RootSpec;
@@ -534,7 +534,8 @@ export const installRemoteNode = (
 > =>
   timed(
     Effect.gen(function* () {
-      const pauseFile = input.pauseFile ?? (yield* defaultPauseFile);
+      const pauseFile =
+        input.pauseFile ?? (yield* pauseFileOf(input.request.profile));
       yield* assertNotPaused(pauseFile);
       const [facts, probeMs] = yield* timed(
         probeFor(input).pipe(logStep("probe")),

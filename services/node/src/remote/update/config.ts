@@ -192,3 +192,19 @@ export const nodeProfile = (node: UpdaterNode): string =>
   node.profile ?? DEFAULT_INSTALL_PROFILE;
 export const nodeRootText = (node: UpdaterNode): string =>
   node.root ?? DEFAULT_INSTALL_ROOT;
+
+/**
+ * The profile whose updater files a tick uses: the one asked for, else the
+ * profile of the config's `local` Node, else `default`. So the updater of a
+ * machine writes where that machine's own Node reads (`node.update.*`).
+ */
+export const updaterProfileOf = (
+  config: UpdaterConfig,
+  given: string | undefined,
+): string => {
+  const local = config.nodes.find((node) => "local" in node);
+  return (
+    given ??
+    (local === undefined ? DEFAULT_INSTALL_PROFILE : nodeProfile(local))
+  );
+};

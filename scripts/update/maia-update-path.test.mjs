@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { sectionDirectives } from "./unit-directives.mjs";
 
-const DOORBELL = "%h/.local/state/maia/update-requested";
+const DOORBELL = "%h/.local/state/maia/profiles/default/update-requested";
 
 /**
  * @param {string} name

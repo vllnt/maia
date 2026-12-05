@@ -289,7 +289,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
           applied: false,
           command: "service.install",
           plan: {
-            actions: ["write", "load"],
+            actions: ["write", "load", "writeUpdater", "loadUpdater"],
             definitionPath,
             digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
             executors: [
@@ -301,6 +301,11 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
             pinnedPath,
             profile: "default",
             temporaryDirectory: SERVICE_TEMPORARY,
+            updaterDefinitionPath: join(
+              made.request.userHome,
+              "Library/LaunchAgents/dev.maia.update.default.plist",
+            ),
+            updaterLabel: "dev.maia.update.default",
           },
           schema: "maia.user-service/v1",
         },
@@ -328,7 +333,10 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         result: {
           applied: true,
           command: "service.remove",
-          plan: { actions: ["unload", "delete"], operation: "remove" },
+          plan: {
+            actions: ["unloadUpdater", "deleteUpdater", "unload", "delete"],
+            operation: "remove",
+          },
         },
       });
       expect((yield* run(["show"])).output).toEqual({

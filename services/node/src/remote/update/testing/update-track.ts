@@ -35,9 +35,9 @@ export const NODE_A: UpdaterNode = {
 export const NODE_B: UpdaterNode = { host: "b", name: "b" };
 export const KEY_A = stateKey(NODE_A);
 
-/** Where a Node started with this home keeps the updater's files: state, policy, pause flag and doorbell. */
+/** Where a Node of the test profile started with this home keeps the updater's files: state, policy, pause flag and doorbell. */
 export const updaterFolder = (home: string): string =>
-  join(home, ".local", "state", "maia");
+  join(home, ".local", "state", "maia", "profiles", interactionTestProfile);
 
 export const stateFileOf = (home: string): string =>
   join(updaterFolder(home), "update-state.json");

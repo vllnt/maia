@@ -628,7 +628,7 @@ describe("updater listing", () => {
     });
   });
 
-  it("reads this machine's default files under HOME", async () => {
+  it("reads the files a release before per-profile state left under HOME, moved into the profile's folder", async () => {
     const state = join(directory, ".local", "state", "maia");
     await mkdir(state, { mode: 0o700, recursive: true });
     await writeFile(
@@ -638,7 +638,7 @@ describe("updater listing", () => {
     );
     await writeFile(join(state, "update-paused"), "release freeze");
     const listing = await run(
-      readHostListing.pipe(
+      readHostListing("default").pipe(
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({ env: { ["HOME"]: directory } }),
@@ -655,7 +655,7 @@ describe("updater listing", () => {
 
   it("fails with a reason, and does not stop, on a machine without HOME", async () => {
     const failure = await refusal(
-      readHostListing.pipe(
+      readHostListing("default").pipe(
         Effect.provide(
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
         ),

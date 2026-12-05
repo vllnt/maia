@@ -10,10 +10,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { layer } from "@effect/vitest";
 import { ConfigProvider, Duration, Effect, Layer, Logger, Ref } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { serviceWorld } from "../../testing/user-service.js";
 import { RemoteCommand } from "../command/index.js";
 import {
   planInstall,
@@ -25,6 +28,7 @@ import {
   type installRemoteNode,
   NodeDrain,
   NodeHealth,
+  pauseUpdates,
   readReleaseArtifacts,
   type ReadyReport,
 } from "../install/index.js";
@@ -38,6 +42,7 @@ import { writeReleaseStage } from "../testing/release.js";
 
 import { nodeProfile } from "./config.js";
 import { contractAnswer } from "./contract.js";
+import { readCheck, requestRollback } from "./control.js";
 import {
   forwardOnly,
   installedVersionOf,
@@ -46,11 +51,14 @@ import {
   NodeInstaller,
   withDrain,
 } from "./live.js";
+import { runUpdate } from "./run.js";
+import { readState, stateKey } from "./state.js";
 import {
   CRASHED_PROFILE,
   schemaVersionOf,
   updateIntoCrashLoop,
 } from "./testing/crashed-node.js";
+import { MAC_FROM, MAC_TO, macWorld } from "./testing/mac-node.js";
 
 let stage: string;
 
@@ -62,6 +70,11 @@ afterEach(async () => {
   await rm(stage, { force: true, recursive: true });
 });
 
+/** The Linux operations, whatever machine runs the test, with a pause flag no test sets. */
+const LINUX = {
+  pauseFile: join(tmpdir(), "maia-live-unpaused", "update-paused"),
+  platform: "linux",
+} as const;
 const node = { local: true, name: "a" } as const;
 
 /** The config file the operations come from; the web step alone reads it, and these tests run no web step. */
@@ -126,6 +139,7 @@ describe("liveOperations", () => {
             nodes: [{ local: true, name: "a" }],
           },
           CONFIG_FILE,
+          LINUX,
         );
         return yield* operations.resolve("canary");
       }).pipe(
@@ -160,6 +174,7 @@ describe("liveOperations", () => {
             nodes: [node],
           },
           CONFIG_FILE,
+          LINUX,
         );
         return yield* operations.stage("1.0.0-canary.1");
       }).pipe(
@@ -210,6 +225,7 @@ describe("liveOperations", () => {
             nodes: [node],
           },
           CONFIG_FILE,
+          LINUX,
         );
         return yield* operations.install(node, {
           idleWait: Duration.zero,
@@ -433,6 +449,7 @@ describe("liveOperations", () => {
               nodes: [crashed],
             },
             CONFIG_FILE,
+            LINUX,
           );
           const crashes = yield* operations.crashes(crashed);
           const rolledBack = yield* operations.rollBackCrashed(crashed);
@@ -551,6 +568,7 @@ line(${JSON.stringify({ ok: true, result: { command: "remote.install", pid: 7, .
             nodes: [target],
           },
           CONFIG_FILE,
+          LINUX,
         );
         return yield* operations.install(target, {
           idleWait: Duration.minutes(7),
@@ -746,5 +764,180 @@ process.exitCode = 1;`,
   ])("$name", async ({ body, expected }) => {
     const { outcome } = await update(launcher(body));
     expect(outcome).toStrictEqual(expected);
+  });
+});
+
+const MAC_LABEL = "gui/501/dev.maia.node.default";
+
+/** The updater's files in a folder of their own: its pause flag and state. */
+const filesIn = (base: string) => ({
+  pause: join(base, "updater", "update-paused"),
+  state: join(base, "updater", "update-state.json"),
+});
+
+/** One run on a Mac, a run after it, and `crashes` unclean starts of the Node between them. */
+const crashTick = (crashes: number) =>
+  Effect.gen(function* () {
+    const mac = yield* macWorld();
+    const files = filesIn(mac.node.userHome);
+    const tick = runUpdate({
+      config: { nodes: [mac.updaterNode] },
+      operations: mac.operations(files.pause),
+      stateFile: files.state,
+    });
+    yield* tick;
+    const switched = yield* mac.switchedAt;
+    mac.unclean.push(
+      switched - 60_000,
+      ...Array.from(
+        { length: crashes },
+        (_, index) => switched + (index + 1) * 120_000,
+      ),
+    );
+    mac.steps.length = 0;
+    return { mac, report: yield* tick };
+  });
+
+layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
+  it.effect(
+    "sends a local Node on macOS to its Maia home's selection, not to the Linux install",
+    () =>
+      Effect.gen(function* () {
+        const { request } = yield* serviceWorld();
+        const node = {
+          local: true,
+          name: "mac",
+          profile: request.profile,
+          root: request.layout.root,
+        } as const;
+        const operations = yield* liveOperations(
+          { nodes: [node] },
+          CONFIG_FILE,
+          {
+            ...LINUX,
+            platform: "darwin",
+          },
+        );
+        const version = yield* operations
+          .installedVersion(node)
+          .pipe(Effect.provide(platformLayer));
+        expect(version).toBe(MAC_FROM);
+      }),
+  );
+
+  describe("a run", () => {
+    it.effect(
+      "records the macOS Node under its local identity and profile, so check and a rollback request find it",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld();
+          const files = filesIn(mac.node.userHome);
+          const report = yield* runUpdate({
+            config: { nodes: [mac.updaterNode] },
+            operations: mac.operations(files.pause),
+            stateFile: files.state,
+          });
+          expect(report.nodes).toEqual([{ name: "mac", outcome: "updated" }]);
+          const state = yield* readState(files.state);
+          expect(Object.keys(state.nodes)).toEqual([
+            `mac|local|${mac.node.layout.root}|default`,
+          ]);
+          expect(state.nodes[stateKey(mac.updaterNode)]).toMatchObject({
+            version: MAC_TO,
+            watch: MAC_TO,
+          });
+          const check = yield* readCheck(files, "default");
+          expect(check.node).toBe("mac");
+          yield* requestRollback(files, "mac", MAC_TO);
+        }),
+    );
+
+    it.effect(
+      "carries out a confirmed rollback once: release use previous between a launchd stop and start",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld();
+          const files = filesIn(mac.node.userHome);
+          const tick = runUpdate({
+            config: { nodes: [mac.updaterNode] },
+            operations: mac.operations(files.pause),
+            stateFile: files.state,
+          });
+          yield* tick;
+          yield* requestRollback(files, "mac", MAC_TO);
+          mac.steps.length = 0;
+          const report = yield* tick;
+          expect(report.nodes).toEqual([
+            {
+              detail: `Rolled back ${MAC_TO} to ${MAC_FROM} on request.`,
+              name: "mac",
+              outcome: "held",
+            },
+          ]);
+          expect(mac.steps).toEqual([
+            `launchctl bootout ${MAC_LABEL}`,
+            "maia-node release use previous --profile default --yes",
+            `launchctl enable ${MAC_LABEL}`,
+            `launchctl bootstrap gui/501 ${mac.node.userHome}/Library/LaunchAgents/dev.maia.node.default.plist`,
+          ]);
+          const state = yield* readState(files.state);
+          expect(state.nodes[stateKey(mac.updaterNode)]).toMatchObject({
+            failed: MAC_TO,
+            version: MAC_FROM,
+          });
+          expect(
+            state.nodes[stateKey(mac.updaterNode)]?.rollback,
+          ).toBeUndefined();
+          mac.steps.length = 0;
+          yield* tick;
+          expect(mac.steps).toEqual([]);
+        }),
+    );
+
+    it.effect("installs nothing while updates are paused", () =>
+      Effect.gen(function* () {
+        const mac = yield* macWorld();
+        const files = filesIn(mac.node.userHome);
+        yield* pauseUpdates(files.pause, "demo freeze");
+        const report = yield* runUpdate({
+          config: { nodes: [mac.updaterNode] },
+          operations: mac.operations(files.pause),
+          stateFile: files.state,
+        });
+        expect(report).toEqual({ nodes: [], paused: true });
+        expect(mac.steps).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "rolls back after 3 unclean starts within 600 seconds of the switch",
+      () =>
+        Effect.gen(function* () {
+          const { mac, report } = yield* crashTick(3);
+          expect(report.nodes).toEqual([
+            {
+              detail: `Rolled back ${MAC_TO} to ${MAC_FROM} after 3 crashes in 10 min.`,
+              name: "mac",
+              outcome: "failed",
+            },
+          ]);
+          expect(mac.steps).toEqual([
+            `launchctl bootout ${MAC_LABEL}`,
+            "maia-node release use previous --profile default --yes",
+            `launchctl enable ${MAC_LABEL}`,
+            `launchctl bootstrap gui/501 ${mac.node.userHome}/Library/LaunchAgents/dev.maia.node.default.plist`,
+          ]);
+        }),
+    );
+
+    it.effect(
+      "keeps the release after 2 unclean starts, and counts none from before the switch",
+      () =>
+        Effect.gen(function* () {
+          const { mac, report } = yield* crashTick(2);
+          expect(report.nodes).toEqual([{ name: "mac", outcome: "current" }]);
+          expect(mac.steps).toEqual([]);
+        }),
+    );
   });
 });

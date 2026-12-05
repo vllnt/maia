@@ -264,6 +264,7 @@ const formatPlan = (plan: ServicePlan): string =>
     row("definition", plan.definitionPath),
     row("executable", plan.executable),
     row("log", plan.logPath),
+    row("updater", plan.updaterDefinitionPath),
     ...formatPins(plan),
     row("actions", plan.actions.join(", ")),
     row("digest", plan.digest),

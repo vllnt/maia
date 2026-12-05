@@ -1,4 +1,4 @@
-import { Effect, type FileSystem } from "effect";
+import { Effect, FileSystem } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { LOCAL_HOST, type RemoteCommand } from "./command/index.js";
@@ -15,9 +15,9 @@ import {
   withoutTerminalControls,
 } from "./host/index.js";
 import {
-  defaultPauseFile,
   installRemoteNode,
   type InstallReport,
+  pauseFileOf,
   pauseUpdates,
   probeHost,
   readReleaseArtifacts,
@@ -34,16 +34,18 @@ import { factsSummary, planSummary } from "./registry/index.js";
 import {
   clearRepair,
   contractAnswer,
-  defaultStateFile,
+  doorbellPathOf,
   installForUpdate,
   liveOperations,
   type LivePlatform,
   lockPathOf,
   readUpdaterConfig,
   runUpdate,
+  stateFileOf,
   type UpdateDrain,
   type UpdaterConfig,
   type UpdateReport,
+  updaterProfileOf,
   withUpdateLock,
 } from "./update/index.js";
 
@@ -271,22 +273,31 @@ export const installReply = (
     })),
   );
 
-/** `remote pause` and `remote resume`: set or clear the machine's update kill switch. */
+/** `remote pause` and `remote resume`: set or clear the update kill switch of one profile on this machine. */
 export const switchReply = (
   command:
-    | { readonly command: "pause"; readonly reason: string }
-    | { readonly command: "resume" },
+    | {
+        readonly command: "pause";
+        readonly profile: string;
+        readonly reason: string;
+      }
+    | { readonly command: "resume"; readonly profile: string },
 ): Effect.Effect<Reply, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const file = yield* defaultPauseFile;
+    const file = yield* pauseFileOf(command.profile);
     const paused = command.command === "pause";
     yield* paused ? pauseUpdates(file, command.reason) : resumeUpdates(file);
     return {
       code: EXIT_OK,
       human: paused
-        ? `Updates are paused on this machine (${file}).\n`
-        : "Updates are running again on this machine.\n",
-      result: { command: `remote.${command.command}`, file, paused },
+        ? `Updates of profile ${command.profile} are paused on this machine (${file}).\n`
+        : `Updates of profile ${command.profile} are running again on this machine.\n`,
+      result: {
+        command: `remote.${command.command}`,
+        file,
+        paused,
+        profile: command.profile,
+      },
     };
   });
 
@@ -351,13 +362,20 @@ const repairedReply = (
     };
   });
 
+/** `remote update`: its config, the profile whose updater files it uses, and the repair it closes. */
+type UpdateCommand = {
+  readonly config: string;
+  readonly profile?: string;
+  readonly repaired?: string;
+};
+
 /**
  * `remote update`: one tick of the updater. It exits 70 when a Node failed and
  * 75 when a Node was busy; waiting, paused and already-current Nodes exit 0.
  * The timer tries again on its next tick.
  */
 export const updateReply = (
-  command: { readonly config: string; readonly repaired?: string },
+  command: UpdateCommand,
   operationsFor: typeof liveOperations = liveOperations,
 ): Effect.Effect<
   Reply,
@@ -366,11 +384,15 @@ export const updateReply = (
 > =>
   Effect.gen(function* () {
     const config = yield* readUpdaterConfig(command.config);
-    const stateFile = yield* defaultStateFile;
+    const profile = updaterProfileOf(config, command.profile);
+    const stateFile = yield* stateFileOf(profile);
     if (command.repaired !== undefined) {
       return yield* repairedReply(config, stateFile, command.repaired);
     }
-    const operations = yield* operationsFor(config, command.config);
+    yield* ringOff(stateFile);
+    const operations = yield* operationsFor(config, command.config, {
+      pauseFile: yield* pauseFileOf(profile),
+    });
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
       runUpdate({ config, operations, stateFile }),
@@ -381,6 +403,16 @@ export const updateReply = (
       result: { command: "remote.update", ...report },
     };
   });
+
+/**
+ * Removes the doorbell as the tick starts, so the next request creates it
+ * again and wakes the next tick: the launchd agent watches for a change, and
+ * the systemd unit removes it as well before it starts the tick.
+ */
+const ringOff = (stateFile: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.remove(doorbellPathOf(stateFile), { force: true }),
+  ).pipe(Effect.ignore);
 
 /** The sentence for a manual rollback: the release switch, and that the database stays as found. */
 export const rollbackSentence = (

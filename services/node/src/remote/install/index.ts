@@ -3,8 +3,10 @@ export {
   BusyRestartRequest,
   DEFAULT_DRAIN,
   type DrainClient,
+  type DrainOptions,
   drainToIdle,
   NodeDrain,
+  reconnecting,
   withIdleWait,
 } from "./drain.js";
 export {
@@ -32,13 +34,18 @@ export {
 } from "./lifecycle.js";
 export {
   assertNotPaused,
-  defaultPauseFile,
+  DOORBELL_FILE,
+  pauseFileOf,
   pauseUpdates,
   resumeUpdates,
+  UPDATER_FILES,
+  updaterDirectoryOf,
+  updaterFolderOf,
 } from "./pause.js";
 export { type ReleaseDefault, releaseManifestOf } from "./release-default.js";
 export {
   awaitNodeReady,
+  lockNonce,
   NodeHealth,
   probeHost,
   readServiceState,

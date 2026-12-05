@@ -34,6 +34,12 @@ import {
   NodeInstaller,
 } from "./update/index.js";
 
+/** The Linux operations, whatever machine runs the test, with a pause flag no test sets. */
+const LINUX = {
+  pauseFile: join(tmpdir(), "maia-live-unpaused", "update-paused"),
+  platform: "linux",
+} as const;
+
 /** A hand-made install of release `r` on `vps` with `flags` added. */
 const installWith = (...flags: string[]): string[] => [
   "remote",
@@ -151,11 +157,28 @@ describe("remote command line", () => {
   it("parses the update kill switch without a host", () => {
     expect(
       parseRemoteCommandLine(["remote", "pause", "--reason", "bad canary"]),
-    ).toEqual({ command: "pause", json: false, reason: "bad canary" });
+    ).toEqual({
+      command: "pause",
+      json: false,
+      profile: "default",
+      reason: "bad canary",
+    });
     expect(parseRemoteCommandLine(["remote", "resume", "--json"])).toEqual({
       command: "resume",
       json: true,
+      profile: "default",
     });
+    expect(
+      parseRemoteCommandLine(["remote", "pause", "--profile", "nightly"]),
+    ).toEqual({
+      command: "pause",
+      json: false,
+      profile: "nightly",
+      reason: "",
+    });
+    expect(
+      parseRemoteCommandLine(["remote", "resume", "--profile", "../x"]),
+    ).toBe("The profile name is invalid.");
     expect(parseRemoteCommandLine(["remote", "resume", "vps"])).toEqual(
       expect.stringContaining("takes"),
     );
@@ -174,6 +197,21 @@ describe("remote command line", () => {
         "--json",
       ]),
     ).toEqual({ command: "update", config: "/c/u.json", json: true });
+    expect(
+      parseRemoteCommandLine([
+        "remote",
+        "update",
+        "--config",
+        "/c/u.json",
+        "--profile",
+        "nightly",
+      ]),
+    ).toEqual({
+      command: "update",
+      config: "/c/u.json",
+      json: false,
+      profile: "nightly",
+    });
     expect(parseRemoteCommandLine(["remote", "update"])).toEqual(
       expect.stringContaining("--config"),
     );
@@ -575,6 +613,7 @@ describe("the install contract from the installer's writer to the updater's read
               nodes: [node],
             },
             "/unused/updater.json",
+            LINUX,
           );
           return yield* operations.install(node, {
             idleWait: Duration.zero,

@@ -21,6 +21,12 @@ The answer says whether updates are paused and why, then lists each Node the upd
 
 The updater keeps this state in one file, `update-state.json`, which it writes for its owner alone. A run carries out the requests the file holds, so every run, and every command that reads the file, first checks that it is a real file (not a link) that you own and that the group and others cannot write. If it is not, the command or the run stops and says so, and nothing installs or rolls back until you repair or remove the file.
 
+### Where the updater keeps its files
+
+Each profile has its own updater files, in `~/.local/state/maia/profiles/<profile>/`, a folder readable by its owner alone: the state `update-state.json`, the pause flag `update-paused`, the policy `update-policy` and the request file `update-requested`. So two profiles on one machine, such as `default` and a Nightly profile, never share a pause, a policy or a record. A Node uses the folder of the profile it serves. `maia-node remote update` uses the folder its `--profile` names, else the profile of the config's `local` Node, else `default`. `maia-node remote pause` and `maia-node remote resume` take `--profile` as well, with `default` when it is absent.
+
+A release before this one kept the first three files in `~/.local/state/maia/` itself. The first time a profile reads its folder, each of those files moves into it, unless the folder already holds a file of that name, which is never overwritten. A file moves once, to the first profile that asks for it, so a `manual` policy or a pause you set before the upgrade still holds after it. On a machine with more than one profile, the files move to whichever profile reads first, usually the one whose Node starts first: check `maia node update show` and `policy show` on each profile after the upgrade. A file that cannot move fails the command or the run, so an old pause is never read as absent.
+
 ## Check for a release
 
 ```sh
@@ -90,14 +96,14 @@ Under `automatic` a request changes nothing: the updater installs the release an
 
 ### Start the updater at once
 
-The updater runs on a timer, so a request waits for the next run. To start a run as soon as a person confirms, the Node also creates the file `update-requested` beside the updater's state, and the repository ships a systemd path unit that watches it. These files are static templates in `scripts/update/`: the repository installs nothing, so you copy them yourself.
+The updater runs on a timer, so a request waits for the next run. To start a run as soon as a person confirms, the Node also creates the file `update-requested` beside the updater's state, and the repository ships a systemd path unit that watches it. On macOS the updater's own agent watches it (see [The updater on macOS](#the-updater-on-macos)). These files are static templates in `scripts/update/`: the repository installs nothing, so you copy them yourself.
 
 ```sh
 cp scripts/update/maia-update.{service,timer,path} ~/.config/systemd/user/
 systemctl --user enable --now maia-update.timer maia-update.path
 ```
 
-`maia-update.path` starts `maia-update.service` while the file exists, and the service removes it as it starts, so one request starts one run. The state file itself cannot be watched, because every run rewrites it. Without the path unit, or when the Node cannot create the file, nothing is lost: the timer's next run finds the request.
+`maia-update.path` starts `maia-update.service` while the file exists, and the service removes it as it starts, so one request starts one run. Both templates name the folder of the profile `default`; for a Node of another profile, put its name in place of `default` in both files. A path unit copied before per-profile folders watches `~/.local/state/maia/update-requested`, which no Node creates any more, so copy both files again; until then the timer's next run still finds the request. The state file itself cannot be watched, because every run rewrites it. Without the path unit, or when the Node cannot create the file, nothing is lost: the timer's next run finds the request.
 
 Copy the service unit together with the path unit. A service unit from before this change never removes the file: systemd then starts the service 5 times in a row and stops the path unit with `unit-start-limit-hit`, until you run `systemctl --user reset-failed maia-update.path maia-update.service` and start the path unit again.
 
@@ -245,6 +251,20 @@ A confirmation holds for 30 seconds and only for the Node and version the previe
 Confirming does not roll the Node back at once. It records the request, and the next update run carries it out: it restores the database backup the last update made, switches to the previous release and marks the version you left as rolled back. Data written since the update stays in a kept database, and the report lists it.
 
 A rollback restarts the Node, as an update does, and the Node is down between the stop and the start of the previous release. What happens to a Terminal Session's program depends on the database. When the rollback restores no backup, because the update never migrated the database, only the Node stops, and the rollback itself does not end a Terminal Session's program. A program the Node keeps through an update then waits for a Node under its lease, which is 10 minutes: the previous release's Node takes it back when it starts within that time, and with no Node to take it back the program ends when the lease does. That holds for a rollback you confirm and for one the updater makes itself after a release that never got ready or that crash-loops. When the rollback restores a backup, it ends those programs first: they belong to the database it replaces.
+
+## The updater on macOS
+
+On a Mac, `maia-node service install` also writes a second agent beside the Node's: `~/Library/LaunchAgents/dev.maia.update.<profile>.plist`, readable by you alone. It runs `<Maia home>/bin/maia-node remote update --config <Maia home>/updater.json --profile <profile>` every 900 seconds, like the Linux timer, and at once when the profile's `update-requested` file appears, like the Linux path unit. Its output goes to `~/Library/Logs/Maia/update-<profile>.log`. It is not kept alive and does not run at login. `maia-node service remove` unloads and deletes it before the Node's own agent, and both commands refuse an agent file at that path that Maia did not write. Without `updater.json` each tick fails and logs why, and nothing changes. This is a source candidate: tested with a stand-in for `launchctl` and for the `release` commands, and not yet proven on a Mac.
+
+The updater acts on a `local` Node of its config whose Maia home has the service of `maia-node service install`. It refuses a profile without that service, before any command. An install of a release runs, in order:
+
+1. `maia-node release install <version>` while the Node still runs. A release that does not install changes nothing.
+2. The drain, with the idle wait and the busy restart above.
+3. A stop of the Node's service (`launchctl bootout`).
+4. `maia-node release update <version> --profile <profile> --yes` on the stopped profile. When it refuses, for example because the release migrates the profile's data, the updater starts the Node again on the version it ran, and holds the release as rolled back.
+5. A start of the service. The updater then waits up to 2 minutes for the Node to answer ready on the new version, from the process the service manager names. When it never does, the updater stops the service, runs `maia-node release use previous --profile <profile> --yes`, starts it again and marks the release as rolled back.
+
+A confirmed rollback (`maia node update rollback <node> --yes`) runs in the next tick as `release use previous` between a stop and a start of the service; it does not restore a database backup on macOS. The crash watch counts the starts of the Node, in its own journal, that followed a stop that was not clean, from the moment the release was selected: 3 within 10 minutes roll the Node back the same way. A release that crashes before the Node writes its start to the journal is not counted, but then it never answers ready, so step 5 rolls it back. A restart of a running Node goes through the service manager (`launchctl kickstart -k`).
 
 ## Roll back by hand
 
