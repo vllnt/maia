@@ -1,1 +1,5 @@
-export { runMigratePlan } from "./commands.js";
+export {
+  runMigrateApply,
+  runMigratePlan,
+  runMigrateVerify,
+} from "./commands.js";

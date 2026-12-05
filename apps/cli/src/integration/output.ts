@@ -92,10 +92,19 @@ export const formatIntegrationApply = ({
 }: CliIntegrationApply): string =>
   `${result.integration}\t${result.authorization.state}\t${result.authorization.revision}\n`;
 
+/**
+ * A remove that settles cleanup_unknown again means the running Node still
+ * holds a tree it fenced, which it forgets when it restarts.
+ */
 export const formatIntegrationRemove = ({
   result,
-}: CliIntegrationRemove): string =>
-  `${result.integration}\t${result.outcome}\t${result.authorization.revision}\n`;
+}: CliIntegrationRemove): string => {
+  const recovery =
+    result.outcome === "cleanup_unknown"
+      ? `\nnext: end any leftover ${result.integration} or maia-process-host process, restart the Node, then maia integration remove ${result.integration} once more, plan and apply`
+      : "";
+  return `${result.integration}\t${result.outcome}\t${result.authorization.revision}${recovery}\n`;
+};
 
 export const formatIntegrationStatus = ({
   result,
@@ -105,7 +114,7 @@ export const formatIntegrationStatus = ({
     return `${result.integration}\tunavailable\t${item.reason}\t${item.nextAction}\n`;
   const recovery =
     item.nextAction === "inspect_cleanup_unknown"
-      ? `\nnext: end any ${result.integration} or maia-process-host process left from before a crash, then maia integration remove ${result.integration}, plan and apply`
+      ? `\nnext: end any leftover ${result.integration} or maia-process-host process, then maia integration remove ${result.integration}; if it settles cleanup_unknown again, restart the Node and remove once more; then plan and apply`
       : "";
   return `${result.integration}\t${item.authorization.state}\t${item.authorization.revision}\t${item.nextAction}${recovery}\n`;
 };

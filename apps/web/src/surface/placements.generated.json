@@ -23,6 +23,7 @@
     "connection.detect": [
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts",
+      "shell-data/settings.ts",
       "shell-data/skills/reads.ts"
     ],
     "connection.github.show": ["shell-data/review/programs.ts"],
@@ -39,10 +40,7 @@
     "connection.system.confirm": ["shell-data/onboarding/commands.ts"],
     "connection.system.preview": ["shell-data/onboarding/commands.ts"],
     "connection.usage.show": ["usage/usage.ts"],
-    "container.index.list": [
-      "shell-data/new-project/commands.ts",
-      "shell-data/read.ts"
-    ],
+    "container.index.list": ["shell-data/read.ts"],
     "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
     "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
     "goal.set": ["goal/commands.ts"],
@@ -107,6 +105,8 @@
       "shell-data/project-settings/commands.ts"
     ],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
+    "project.page.history": ["shell-data/project-page/programs.ts"],
+    "project.page.show": ["shell-data/project-page/programs.ts"],
     "project.register": ["shell-data/new-project/commands.ts"],
     "receipt.get": ["shell-data/chat/programs.ts"],
     "routine.create.confirm": ["shell-data/routines/create.ts"],
@@ -123,6 +123,8 @@
       "shell-data/opened/opened.ts",
       "shell-data/routines/commands.ts"
     ],
+    "secret.set.confirm": ["shell-data/secret/commands.ts"],
+    "secret.set.preview": ["shell-data/secret/commands.ts"],
     "session.adopt.confirm": ["shell-data/onboarding/commands.ts"],
     "session.adopt.preview": ["shell-data/onboarding/commands.ts"],
     "session.archive": ["threads/session-commands.ts"],
@@ -149,11 +151,13 @@
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
     "session.search": ["shell-data/search/search.ts"],
+    "session.settings.set": ["threads/session-commands.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/chat/programs.ts",
       "shell-data/commands.ts",
       "shell-data/control/programs.ts",
+      "shell-data/nodes/programs.ts",
       "shell-data/opened/opened.ts",
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",

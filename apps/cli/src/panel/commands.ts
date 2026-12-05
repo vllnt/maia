@@ -5,7 +5,7 @@ import {
   type PairingConfirmResult,
   type PairingPreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -38,7 +38,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: Partial<PairingCliDependencies & PanelCliDependencies>;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** What `maia panel open` reports: the sign-in page it paired, and whether a local browser opened the panel. */
 export type PanelOpened = {
@@ -123,7 +127,7 @@ const confirmAndOpen =
   ): Effect.Effect<
     CliNodeResult<PanelOpened>,
     CliArgumentError,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   > =>
     Effect.gen(function* () {
       const parameters = yield* operatorPairing(preview);

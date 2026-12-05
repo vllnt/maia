@@ -1,7 +1,10 @@
 import type { RouteKind } from "@maiaos/client-core/cockpit";
 import {
+  askEveryNode,
   type CoordinatorToolOperation,
   localNodeRequestPayloadSchema,
+  mergeNodePages,
+  type NodeAnswer,
   type ProtocolError,
   type SessionResumeParameters,
   type SessionShowResult,
@@ -11,17 +14,15 @@ import {
   resumeSupervised,
   type SupervisedResume,
 } from "@maiaos/sdk/node/effect";
-import { type Crypto, Effect, Predicate, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
-  askEach,
   failureOf,
   type Fleet,
   type FleetNode,
   fleetNodes,
   holderIn,
-  mergeLists,
-  type NodeAnswer,
   refused,
   routes,
 } from "../fleet/index.js";
@@ -154,6 +155,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["session.rename", held("session", "sessionId")],
     ["session.resume", held("session", "sessionId")],
     ["session.search", held("project", "projectId", true)],
+    ["session.settings.set", held("session", "sessionId")],
     ["session.show", held("session", "sessionId")],
     ["session.start", held("session", "sessionId")],
     ["session.stop", held("session", "sessionId")],
@@ -282,7 +284,7 @@ const observationOf = (result: CliNodeResult<unknown>): object => {
 const mergedAnswer =
   (operation: CoordinatorToolOperation) =>
   (answers: readonly NodeAnswer<unknown>[]): ToolAnswer => {
-    const lists = mergeLists(
+    const lists = mergeNodePages(
       answers.map(({ node, result }) => ({
         node,
         result: pageOf(node, result),
@@ -308,7 +310,7 @@ const mergedList = (
   nodes: readonly ToolNode[],
   operation: CoordinatorToolOperation,
   input: unknown,
-): Effect.Effect<ToolAnswer, never, Crypto.Crypto> =>
+): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> =>
   continues(input)
     ? Effect.succeed(
         refused(
@@ -317,7 +319,7 @@ const mergedList = (
         ),
       )
     : Effect.map(
-        askEach(nodes, (reach) => reach(operation, input)),
+        askEveryNode(nodes, (reach) => reach(operation, input)),
         mergedAnswer(operation),
       );
 
@@ -351,7 +353,7 @@ const resumeOn =
         claim: () => Effect.succeed({ ok: true, value: parameters.parent }),
         parentShows: (sessionId) =>
           Effect.map(
-            askEach(nodes, (asked) => shownOn(asked, sessionId)),
+            askEveryNode(nodes, (asked) => shownOn(asked, sessionId)),
             (answers) => ({
               ok: true as const,
               value: answers.map(({ result }) => result),
@@ -370,7 +372,7 @@ const routeAmong =
     operation: CoordinatorToolOperation,
     input: unknown,
     send: Send,
-  ): Effect.Effect<ToolAnswer, never, Crypto.Crypto> => {
+  ): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> => {
     const ids = held === undefined ? [] : heldIds(held, input);
     if (held !== undefined && ids.length > 0)
       return Effect.flatMap(holderOfAll(nodes, held.kind, ids), (holder) =>
@@ -402,7 +404,7 @@ export const routeToolCall = (
   fleet: Fleet<ToolReach>,
   operation: CoordinatorToolOperation,
   input: unknown,
-): Effect.Effect<ToolAnswer, never, Crypto.Crypto> => {
+): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> => {
   const route = TOOL_ROUTES.get(operation) ?? LOCAL;
   const { local } = fleet;
   if (route.held === undefined && route.merged === undefined)

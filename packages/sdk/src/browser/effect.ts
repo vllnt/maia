@@ -3,6 +3,12 @@ export {
   type LocalNodeEffectClient,
 } from "../client/effect.js";
 export {
+  type EveryPage,
+  type ListPage,
+  MAX_LIST_PAGES,
+  readEveryPage,
+} from "../list-pages/effect.js";
+export {
   makeNodeChangeSource,
   type NodeChangeRelays,
   type NodeChangeSource,

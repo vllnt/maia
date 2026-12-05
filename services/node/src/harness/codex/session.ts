@@ -35,6 +35,7 @@ import {
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
+  type ConversationTurnSettings,
   type ConversationWakeSink,
   type ExecutorSessionActivationInput,
   injectsWorkerSkill,
@@ -66,6 +67,7 @@ import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { codexRejection } from "./rejection/index.js";
 import {
+  codexConfigBudget,
   type CodexRpcRecord,
   type CodexServerRequest,
   CodexSessionChannel,
@@ -87,7 +89,7 @@ import {
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
-import { listCodexMcpServerNames } from "./session-mcp.js";
+import { codexMcpServerNames } from "./session-mcp.js";
 import {
   codexErrorNotification,
   codexFailureDetail,
@@ -305,7 +307,7 @@ const openThread = (
   confirmLaunchDirectory(activation).pipe(
     Effect.andThen(() =>
       channel.request(
-        activation.request.kind === "start"
+        activation.request.kind === "start" || activation.request.empty === true
           ? {
               method: "thread/start",
               params: {
@@ -823,6 +825,7 @@ type PromptInput = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
@@ -842,14 +845,26 @@ export const freshTurnState = (
   usage,
 });
 
-/** The Session's effort rides every turn, so a resumed thread keeps it. */
-const turnParameters = (context: PromptContext, input: PromptInput) => ({
-  ...(context.activation.executor.effort === undefined
-    ? {}
-    : { effort: context.activation.executor.effort }),
-  input: codexTurnInput(input.message, input.attachments),
-  threadId: context.threadId,
-});
+/** The model the turn runs: what the Session holds now, else its launch model. */
+const turnModel = (context: PromptContext, input: PromptInput) =>
+  input.settings?.model ?? context.activation.executor.model;
+
+/**
+ * The Session's effort rides every turn, so a resumed thread keeps it. A
+ * model the Session holds rides too: Codex keeps a turn's model and effort
+ * for the turns after it, so a change a person made since the last turn
+ * (`session.settings.set`) takes effect here, and a change back as well.
+ */
+const turnParameters = (context: PromptContext, input: PromptInput) => {
+  const effort = input.settings?.effort ?? context.activation.executor.effort;
+  const model = input.settings?.model;
+  return {
+    ...(effort === undefined ? {} : { effort }),
+    input: codexTurnInput(input.message, input.attachments),
+    ...(model === undefined ? {} : { model }),
+    threadId: context.threadId,
+  };
+};
 
 /**
  * What starts the turn. Codex takes its native commands as requests, not as
@@ -888,10 +903,7 @@ const freshDeferreds = (): TurnDeferreds => ({
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
-  const state = freshTurnState(
-    context.usage,
-    context.activation.executor.model,
-  );
+  const state = freshTurnState(context.usage, turnModel(context, input));
   const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
   const handler = reportingSignals(
@@ -1153,7 +1165,7 @@ type PreparedLaunch = Omit<
   "disabledMcpServers"
 >;
 
-/** A short-lived app-server names the MCP servers; no thread starts them. */
+/** A short-lived app-server names the MCP servers from its configuration; nothing starts them. */
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1163,7 +1175,18 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
       );
       const channel = new CodexSessionChannel(owned.transport);
       yield* handshake(channel, input.dependencies.maiaVersion);
-      return yield* listCodexMcpServerNames(channel);
+      /*
+       * Names from the configuration alone: listing the servers' status
+       * starts each one and returns its whole tool catalog, which a large
+       * server pushes past any exchange's bound.
+       */
+      return yield* codexMcpServerNames(
+        yield* channel.request({
+          budget: codexConfigBudget,
+          method: "config/read",
+          params: { cwd: launchDirectory(input.activation) },
+        }),
+      );
     }),
   );
 

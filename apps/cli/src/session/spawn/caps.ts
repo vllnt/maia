@@ -5,7 +5,7 @@ import {
   sessionSpawnCapsConfirmParametersSchema,
   type SessionSpawnCapsRecord,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -152,7 +152,7 @@ const confirmed: NodeResultPresenter<
 export const runSessionSpawnCapsShow = (
   tokens: readonly string[],
   context: CapsContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     requirePositionals(parseOptionsWith(tokens, SHOW_OPTIONS).positionals, 0);
     const result = yield* callOf(context)("session.spawn-caps.show", {});
@@ -197,7 +197,7 @@ const readSetMode = (parsed: ParsedOptions, context: CapsContext) => {
 export const runSessionSpawnCapsSet = (
   tokens: readonly string[],
   context: CapsContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, SET_OPTIONS);
   const mode = readSetMode(parsed, context);
   const call = callOf(context);

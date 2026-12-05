@@ -6,6 +6,10 @@ import {
 } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import {
+  BUBBLEWRAP_PATH,
+  BUBBLEWRAP_SANDBOX_FLAGS,
+} from "./bubblewrap-launch.js";
 import type { ProcessResourceLaunchRequest } from "./contract.js";
 import {
   normalizeProcessLaunch,
@@ -468,6 +472,56 @@ describe("process resource launch policy", () => {
   });
 });
 
+const ROOT = "/private/tmp/repository";
+const GIT = "/private/tmp/repository/.git";
+const AUTHORITY = {
+  gitCommonDevice: "1",
+  gitCommonDirectory: GIT,
+  gitCommonInode: "3",
+  rootDevice: "1",
+  rootInode: "2",
+  rootPath: ROOT,
+};
+
+/** The argument vector a contained script runs under, with one part changed. */
+const contained = (
+  change: {
+    readonly command?: readonly string[];
+    readonly git?: readonly string[];
+    readonly masks?: readonly string[];
+    readonly root?: string;
+    readonly worktree?: string;
+  } = {},
+): string[] => {
+  const root = change.root ?? ROOT;
+  return [
+    ...BUBBLEWRAP_SANDBOX_FLAGS,
+    ...(change.masks ?? ["--tmpfs", "/home/u", "--tmpfs", "/node/tmp"]),
+    change.worktree ?? "--bind",
+    root,
+    root,
+    ...(change.git ?? ["--ro-bind", GIT, GIT]),
+    "--chdir",
+    root,
+    "--",
+    ...(change.command ?? ["/bin/sh", "setup.sh"]),
+  ];
+};
+
+/** A Project command that runs bubblewrap at its one path in bubblewrap's own sandbox. */
+const sandboxed = (arguments_: readonly string[]) => ({
+  ...request(),
+  arguments_,
+  executable: BUBBLEWRAP_PATH,
+  filesystem: "vendor-sandbox" as const,
+  owner: {
+    commandId: "command_setup",
+    kind: "execution-command" as const,
+    workspaceId: "workspace_01",
+  },
+  repositoryAuthority: AUTHORITY,
+});
+
 const worker = (): ProcessResourceLaunchRequest => ({
   ...request(),
   owner: {
@@ -782,6 +836,82 @@ describe("vendor sandbox mode", () => {
       request: { filesystem: "vendor-sandbox" },
       state: "valid",
     });
+  });
+
+  it("keeps the mode for a Project command that is bubblewrap at its one path, and for no other Project command", () => {
+    const sandboxed = {
+      ...request(),
+      arguments_: contained(),
+      executable: BUBBLEWRAP_PATH,
+      filesystem: "vendor-sandbox" as const,
+      owner: {
+        commandId: "command_setup",
+        kind: "execution-command" as const,
+        workspaceId: "workspace_01",
+      },
+      repositoryAuthority: {
+        gitCommonDevice: "1",
+        gitCommonDirectory: "/private/tmp/repository/.git",
+        gitCommonInode: "3",
+        rootDevice: "1",
+        rootInode: "2",
+        rootPath: "/private/tmp/repository",
+      },
+    };
+    expect(normalizeProcessLaunch(sandboxed)).toMatchObject({
+      request: { executable: BUBBLEWRAP_PATH, filesystem: "vendor-sandbox" },
+      state: "valid",
+    });
+    [
+      { ...sandboxed, executable: "/bin/sh" },
+      { ...sandboxed, executable: "/usr/local/bin/bwrap" },
+      { ...sandboxed, readDenials: ["/run/user/1000/maia"] },
+      {
+        ...request(),
+        executable: BUBBLEWRAP_PATH,
+        filesystem: "vendor-sandbox",
+      },
+    ].forEach((candidate) => {
+      expect(
+        normalizeProcessLaunch(candidate as ProcessResourceLaunchRequest),
+      ).toMatchObject({ state: "invalid" });
+    });
+  });
+
+  it("keeps the mode only for the argument vector a contained script runs under", () => {
+    [
+      contained(),
+      contained({ git: ["--tmpfs", GIT, "--remount-ro", GIT] }),
+      contained({ masks: [], worktree: "--ro-bind" }),
+    ].forEach((arguments_) => {
+      expect(normalizeProcessLaunch(sandboxed(arguments_)).state).toBe("valid");
+    });
+    [
+      // The whole file system writable: the escape the pinned flags rule out.
+      ["--bind", "/", "/", "sh", "-c", "touch /etc/escape"],
+      [...BUBBLEWRAP_SANDBOX_FLAGS, "--bind", "/", "/", "--", "/bin/sh"],
+      contained({ masks: ["--tmpfs", "/home/u", "--bind", "/", "/"] }),
+      contained({ masks: ["--tmpfs", "/"] }),
+      contained({ worktree: "--bind-try" }),
+      contained({ root: "/private/tmp/other" }),
+      contained({ git: ["--bind", GIT, GIT] }),
+      contained({ git: [] }),
+      contained({ command: [] }),
+      contained().filter((argument) => argument !== "--unshare-cgroup"),
+      contained().slice(1),
+    ].forEach((arguments_) => {
+      expect(
+        normalizeProcessLaunch(sandboxed(arguments_)),
+        arguments_.join(" "),
+      ).toMatchObject({ state: "invalid" });
+    });
+    // Without the mode the same vector is an ordinary Project command; the vouch policy decides.
+    expect(
+      normalizeProcessLaunch({
+        ...sandboxed(["--bind", "/", "/", "sh"]),
+        filesystem: undefined,
+      }).state,
+    ).toBe("valid");
   });
 
   it("refuses the mode for other owners, with read denials or by another name", () => {

@@ -958,15 +958,19 @@ const withOwnedProcess = <TValue>(
       input.owner,
     ).pipe(Effect.flatMap(use)),
   ).pipe(
-    // Effect keeps a probe failure beside a cleanup defect, and typed handlers
-    // then drop the defect. An unknown process-tree cleanup must surface.
-    Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.hasDies(cause)
-          ? Cause.fromReasons(cause.reasons.filter(Cause.isDieReason))
-          : cause,
-      ),
-    ),
+    // A cleanup defect sits beside the probe's own failure, which Effect also
+    // turns into a defect once a finalizer dies; typed handlers would surface
+    // the probe failure. An unknown process-tree cleanup must surface instead.
+    Effect.catchCause((cause) => {
+      const cleanupDefects = cause.reasons.filter(
+        (reason) =>
+          Cause.isDieReason(reason) &&
+          !(reason.defect instanceof CodexProbeFailure),
+      );
+      return Effect.failCause(
+        cleanupDefects.length > 0 ? Cause.fromReasons(cleanupDefects) : cause,
+      );
+    }),
   );
 
 type CodexProbeResponse =

@@ -89,10 +89,11 @@ lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
 and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
 
-`pnpm check:changed --quick` runs the checks that build no package and run no
-test: Prettier on the changed files, ESLint on the changed scripts, the
-policy checks, the tooling typecheck when a script changed, and the growth
-budget. The pre-push hook runs it. It takes no host lock and reads no memory
+`pnpm check:changed --quick` runs the checks that build no package:
+Prettier on the changed files, ESLint on the changed scripts, the policy
+checks, the tooling typecheck when a script changed, the
+[related tests](#git-hooks) from source, and the growth budget. The pre-push
+hook runs it. It takes no host lock and reads no memory
 floor, so a push never waits for another gate. Run the tests of the package
 you changed while you work (`pnpm --filter <package> test`, and `lint` and
 `typecheck` the same way); CI runs every check the change can affect and is the gate a pull request must pass to merge
@@ -194,6 +195,25 @@ page is produced on demand, at a path you name:
 the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
+
+### Roadmap
+
+The roadmap is split so that two pull requests that touch different rows
+touch different files and never conflict. `ROADMAP.md` holds the introduction
+and a contents list. Each `## ` section is a folder,
+`roadmap/<NNN>-<slug>/README.md`, whose tables keep only their header and
+separator lines. Each table row is a file of one line,
+`roadmap/<NNN>-<slug>/table-<k>/<PPPP>-<id>.md`, for the k-th table of the
+section. Rows join in file order: a new row takes the next free number, ten
+after the last row or one between two neighbours, and its file name ends in
+the row's ID in lower-case words (`D-228 (D-FLEET)` is `d-228-d-fleet`).
+Change a slice's status in its row file. `pnpm roadmap` prints the whole
+roadmap as one document, the text every roadmap check reads; after you add,
+rename or move a section, `pnpm roadmap --write` rewrites the contents list.
+The documentation contract fails a part that breaks this layout, naming the
+file and the fix, and `scripts/quality/roadmap-policy.mjs` names the row file
+of an incomplete slice. Relative links in the parts resolve from the
+repository root, where the whole roadmap sits.
 
 ### CLI grammar
 
@@ -445,11 +465,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                                                                                                                                                                  | Measured time                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                              |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                            | under 0.1 s                                                                                                              |
-| `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, and the growth budget. No package build and no test: CI runs those. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 74 s for a `scripts/` change on a 12-core host at load 21 (48 s of it the lint policy); the same push took 44 min before |
+| Hook         | What it checks                                                                                                                                                                                                                                                                                                                                                                 | Measured time                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                               | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                                                                                |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                                                                           | under 0.1 s                                                                                                                                                                                |
+| `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, the [related tests](#git-hooks) from source, and the growth budget. No package build: CI runs that and every test. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 224 s for this hook's own change on a 12-core host at load 6 to 38, 205 s of it the related tests (40 tooling, 28 web and 19 Node files); 74 s before them; 44 min before the quick checks |
 
 - **Signatures:** every commit must be signed; the repository refuses unsigned
   pushes ([D-135](https://maia-os.vllnt.com/en/docs/decisions#d-135)). Before the gate, pre-push stops a
@@ -484,11 +504,10 @@ directory that predates the hand-over (for example a bare clone's leftover
   staged files from the index. Typed rules need the workspace packages a file
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; CI lints them.
-- **pre-push** runs the quick checks alone: nothing that builds a package or
-  runs a test, no host lock and no memory floor, so pushes never queue behind
-  one another. Lint, typecheck, build and
-  test of the affected packages run in CI, which a pull request must pass to
-  merge. The hook checks the working tree, not only the pushed commits, so
+- **pre-push** runs the quick checks alone: nothing that builds a package,
+  no host lock and no memory floor, so pushes never queue behind one another.
+  Lint, typecheck, build and every test of the affected packages run in CI,
+  which a pull request must pass to merge. The hook checks the working tree, not only the pushed commits, so
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
   counts commits only. A follow-up push to a branch the remote already has
   passes `--since <remote commit>`, so a documentation commit on a large
@@ -499,6 +518,40 @@ directory that predates the hand-over (for example a bare clone's leftover
   on main to the formatter or to its configuration is not run against the
   branch's older files here: CI formats everything. A new branch, a force
   push, a tag, or a push of two or more refs checks the whole change.
+- **Related tests:** the quick checks run the tests the change relates to,
+  from source, so a failing test shows at the push and not in CI
+  (`scripts/quality/related-tests.mjs`). A test relates to a change when it
+  changed, imports a changed module however far, or names a changed file in a
+  string literal: a path from the repository root or from its package, or,
+  in a module the test imports, a folder of two segments or more
+  (`join(root, "packages/protocol")`) or a glob's folder. A module that names
+  a changed file reaches the tests that import it and no further. The nearest
+  run first: at most 40 tooling `node --test` files and 30 files per Vitest
+  package; the hook prints the rest with the command that runs them. They run in a clean environment, as on a CI runner: `HOME`,
+  `PATH`, `TMPDIR`, the locale, the user, the shell and a throwaway
+  `MAIA_HOME`, so no variable of the shell or agent that pushes decides a
+  test. A Vitest package whose workspace dependencies' `dist` is older than
+  their source runs none of them and names the build to run
+  (`pnpm --filter <package> build`). Integration tests, tests that name
+  `../dist/`, and the packages that compile their tests first (agent,
+  client-core, sdk, cli) run in CI. Without a merge base with the base
+  branch (a shallow clone), the change is unknown and no test runs; CI runs
+  them all. The tests run with two Vitest workers and take no host lock, so
+  two pushes at once on a loaded host each take longer, not one after the
+  other.
+- **Known host failures:** `scripts/quality/known-test-failures.json` lists
+  the tests that fail on one kind of host and pass in CI. Each entry names
+  the test (`<file> > <name>`), the host (a `process.platform` value such as
+  `darwin`), the reason and the roadmap row that fixes it. A listed test
+  that fails on its host prints as known and does not stop the push; any
+  other failure does, and so does a failure no test names (an error outside
+  any test or in a hook, a crash, or a runner over its 10-minute limit),
+  even beside a known one. `node scripts/quality/known-test-failures.mjs`, which
+  `pnpm check:static` and the quick checks run, fails on an entry the base
+  does not list: the list only shrinks, so fix a new host failure instead.
+  CI's static checks compare with the pull request's base, the merge
+  group's or the commit before the push (`KNOWN_FAILURES_BASE`), and fail
+  when that commit is missing; a local run compares with `origin/main`.
 - **Nothing to check:** a push of branch deletions alone runs no check, since
   a delete carries no objects. Every other push gets them: a tag can carry
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
@@ -507,7 +560,11 @@ directory that predates the hand-over (for example a bare clone's leftover
 - **Gate stamp:** a `pnpm check:changed`, with or without `--quick`, that passes on a clean working tree
   records the commit's tree, the base it compared against, the Node version
   with the real path of its executable, and the variables `turbo.json` hashes
-  in the worktree's Git directory. Each gate replaces the worktree's stamp, so
+  in the worktree's Git directory. A gate without `--quick` also keeps its own
+  time in whole seconds, the change set's local loop time (DX-3.1): the push
+  names it as a `Loop-Time: <n> s` line for the last paragraph of the pull
+  request description, so the squash commit records it for the phase exit.
+  Each gate replaces the worktree's stamp, so
   a push of an older gated tip runs the quick checks again. A push skips them when
   each pushed tip matches the stamp on those four, the stamp is under 24 hours
   old and the working tree is clean. The base must be the one the push would
@@ -871,20 +928,23 @@ gains a check that no CI job runs, or when this table lacks one.
 | CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
 | Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
+| Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
 | Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
+| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 40 and 30     | test jobs (every test)                                                             |
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
-`pnpm check:changed` runs the pre-push column plus the tooling tests and the
-affected packages' lint, typecheck, build and tests, on demand. The `CI result`
+`pnpm check:changed` runs the pre-push column, with every tooling test in
+place of the related tests, plus the affected packages' lint, typecheck,
+build and tests, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
 check run nowhere yet: both are planned ([agent gates](#agent-gates-planned)),
@@ -1579,7 +1639,7 @@ reports and a daily workflow records a canary update (both below).
 | ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- | ------------------------------------ |
 | 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | `collect --canary-timing` with `--ship-result`     | 10%                                  |
 | 2. PR CI wall time                    | `prCiTime`: `median`, `p90` minutes                       | `collect`, successful runs, created to last update | 10% each                             |
-| 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --gate-seconds`                           | 10%                                  |
+| 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --loop-times` or `--gate-seconds`         | 10%                                  |
 | 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed after a job failed    | `collect`, `attempt > 1`, `earlierFailedJobs`      | any rise                             |
 | 5. Failed or rolled-back Node updates | `updateFailures`: `failedOrRolledBack`, `sessionsDropped` | `collect --ship-result`                            | any rise                             |
 
@@ -1596,7 +1656,8 @@ gh run list --workflow ci.yml --event pull_request --created <from>..<to> \
 done | jq -s . > runs.json
 node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
   --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
-  [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] \
+  [--gate-seconds <n> ... --change-set <text> | --loop-times <file|->] \
+  [--ship-result <file>] \
   [--canary-timing <file>] [--phase-exit] > <report>
 node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
@@ -1620,8 +1681,11 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   its `window`, the `sha` it measured, and either `values` or
   `"status": "unmeasured"` with a `reason`. A metric with no measurement is
   `unmeasured`, never 0. `collect` fills metrics 2 and 4, metric 3 when it
-  gets `--gate-seconds`, and metrics 1 and 5 when it gets the two files of one
-  recorded canary, `--canary-timing` and `--ship-result`. A metric without its
+  gets `--gate-seconds` or `--loop-times`, and metrics 1 and 5 when it gets the two files of one
+  recorded canary, `--canary-timing` and `--ship-result`. `--loop-times` reads
+  the output of `git log -z --format=%B <last phase exit>..<sha>`, whose
+  `Loop-Time` lines give one number per change set; `--change-set` names the
+  range. A metric without its
   input stays `unmeasured`, to record by editing the report. `--runs -` reads
   standard input, and `--phase-exit` marks the report as the exit of a phase.
 - **Recorded canary (metrics 1 and 5).** One command makes a recorded local
@@ -1900,10 +1964,14 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   `acceptedExceptions` for that metric. The gate cannot tell who accepted it;
   the reference is what a reviewer checks.
 - **Phase exit.** A report with `"phaseExit": true` also fails when it improves
-  no number, and when its local loop time is `unmeasured`: a phase exit records
-  `pnpm check:changed` on its change set with `collect --gate-seconds`, and no
-  accepted exception stands in for that measurement. The gate then exits 1 with
-  `localLoop.median is unmeasured in a phase-exit report`.
+  no number, and when its local loop time is `unmeasured`: a phase exit
+  collects the `Loop-Time` lines of the change sets merged since the last one
+  with `collect --loop-times`, and no accepted exception stands in for that
+  measurement. The gate then exits 1 with
+  `localLoop.median is unmeasured in a phase-exit report` and names that
+  command. A loop time more than 10% over
+  the report it is compared with fails too, naming the fix: speed up the slow
+  step of the gate, or accept the regression as above.
 
 ## CI
 

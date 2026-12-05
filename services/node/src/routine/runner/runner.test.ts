@@ -103,6 +103,7 @@ const setupPrecheck = (script: string, timeoutSeconds = 30) =>
       fileSystem: yield* FileSystem.FileSystem.pipe(
         Effect.provide(NodeFileSystem.layer),
       ),
+      ready: Effect.void,
       run: makeContainedScriptRunner({
         contain: (launch) =>
           Effect.sync(() => {

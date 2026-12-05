@@ -14,7 +14,8 @@ import {
 import { MaiaClientError } from "@maiaos/sdk";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { FileSystem } from "effect";
-import { Crypto, Effect, Fiber } from "effect";
+import { Effect, Fiber } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { Scope } from "effect/Scope";
 import { TestClock } from "effect/testing";
@@ -48,10 +49,7 @@ import {
 } from "./testing/session-http.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 const contextShow = { method: "context.show", parameters: {} } as const;
 
@@ -198,7 +196,7 @@ it.effect(
       const connection = yield* connectSessionNodeApiEffect({
         credential,
         origin,
-      }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto));
+      }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto));
       expect(
         yield* connection.client.showCurrentContext(
           {},
@@ -879,7 +877,7 @@ const scopedSessionClient = (
     return yield* connectSessionNodeApiEffect({
       credential: Buffer.from(credential).toString("base64url"),
       origin,
-    }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto));
+    }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto));
   });
 
 (["worker", "orchestrator"] as const).forEach((role) => {

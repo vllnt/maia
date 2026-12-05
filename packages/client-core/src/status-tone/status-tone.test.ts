@@ -4,11 +4,15 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import type { DetectedExecutor } from "@maiaos/sdk";
+
 import {
   APPROVAL_STATUS_TONE,
   CONNECTION_STATE_TONE,
-  EXECUTOR_AUTH_TONE,
+  detectedReadinessOf,
   EXECUTOR_READINESS,
+  type ExecutorAccount,
+  executorAccountOf,
   type ExecutorFacts,
   executorReadinessOf,
   INBOX_STATE_TONE,
@@ -139,12 +143,6 @@ const MAPS: readonly (readonly [
       ),
   ],
   [
-    "executor auth",
-    EXECUTOR_AUTH_TONE,
-    () =>
-      literalsAfter("connection/system-effect-schema.ts", "authEffectSchema ="),
-  ],
-  [
     "installed harness status",
     INSTALLED_HARNESS_TONE,
     () => statusLiteralsIn("harness/installed/effect-schema.ts"),
@@ -243,7 +241,16 @@ void test("a CLI's readiness names the most blocking fact first", () => {
       "custom-endpoint",
     ],
     [{ approved: true, customEndpoint: false, installed: true }, "no-account"],
-    [{ ...READY, account: { signedOut: true, usable: true } }, "signed-out"],
+    [{ ...READY, signedOut: true }, "signed-out"],
+    [
+      {
+        approved: true,
+        customEndpoint: false,
+        installed: true,
+        signedOut: true,
+      },
+      "signed-out",
+    ],
     [{ ...READY, account: { usable: false } }, "account-off"],
     [{ ...READY, updateAvailable: true }, "update-available"],
     [READY, "ready"],
@@ -254,10 +261,117 @@ void test("a CLI's readiness names the most blocking fact first", () => {
   );
 });
 
-void test("ready alone is green; a CLI that is not installed is gray", () => {
+void test("ready alone is green; a missing or signed-out CLI is red, an update yellow", () => {
   const green = Object.entries(EXECUTOR_READINESS)
     .filter(([, { tone }]) => tone === "ok")
     .map(([readiness]) => readiness);
   assert.deepEqual(green, ["ready"]);
-  assert.equal(EXECUTOR_READINESS["not-installed"].tone, "off");
+  assert.equal(EXECUTOR_READINESS["not-installed"].tone, "broken");
+  assert.equal(EXECUTOR_READINESS["signed-out"].tone, "broken");
+  assert.equal(EXECUTOR_READINESS["update-available"].tone, "needs-you");
+});
+
+const FOUND: DetectedExecutor = {
+  auth: "vendor-login",
+  binary: { found: true, onNodePath: true, path: "/usr/local/bin/claude" },
+  executableApproved: true,
+  executor: "claude-code",
+};
+
+const NOW = Date.parse("2026-12-05T12:00:00.000Z");
+
+/** The Node writes "no limit" as `null`, which the source rules do not allow as a literal. */
+const NO_LIMIT = JSON.parse("null") as null;
+
+const account = (fields: Partial<ExecutorAccount> = {}): ExecutorAccount => ({
+  configRoot: { kind: "system-default" },
+  connectionId: "connection_system",
+  executor: "claude-code",
+  limitedUntil: NO_LIMIT,
+  state: "enabled",
+  ...fields,
+});
+
+const MANAGED = account({
+  configRoot: { kind: "maia-managed", path: "/home/example/.maia/claude" },
+  connectionId: "connection_managed",
+});
+
+void test("a detected CLI reads signed out from its own status for the system account, and from a refused read for any", () => {
+  const signedOutCli = { ...FOUND, auth: "none" as const };
+  const refused = {
+    usage: {
+      checkedAt: "2026-12-05T11:00:00.000Z",
+      unavailable: { reason: "signed_out" as const },
+      windows: [],
+    },
+  };
+  const cases: readonly (readonly [
+    DetectedExecutor,
+    ExecutorAccount | undefined,
+    string,
+  ])[] = [
+    [FOUND, account(), "ready"],
+    [signedOutCli, account(), "signed-out"],
+    [signedOutCli, undefined, "signed-out"],
+    // A `maia login` account keeps its own sign-in: the CLI's is not its.
+    [signedOutCli, MANAGED, "ready"],
+    [FOUND, account(refused), "signed-out"],
+    [FOUND, { ...MANAGED, ...refused }, "signed-out"],
+    [
+      FOUND,
+      account({ limitedUntil: "2026-12-05T13:00:00.000Z" }),
+      "account-off",
+    ],
+    [{ ...FOUND, binary: { found: false } }, undefined, "not-installed"],
+    [
+      {
+        ...FOUND,
+        upkeep: {
+          approved: { launchable: "yes" },
+          policy: "notify",
+          proposal: {
+            command: "maia connection update claude-code",
+            kind: "update-available",
+          },
+        },
+      },
+      account(),
+      "update-available",
+    ],
+  ];
+  assert.deepEqual(
+    cases.map(([found, own]) => detectedReadinessOf(found, own, NOW)),
+    cases.map((entry) => entry[2]),
+  );
+});
+
+void test("a CLI's account is its system default, else its first enabled, else its first", () => {
+  const off = account({ connectionId: "connection_off", state: "disabled" });
+  const on = account({ connectionId: "connection_on" });
+  const codex = account({
+    connectionId: "connection_codex",
+    executor: "codex-cli",
+  });
+  const system = {
+    connectionId: "connection_on",
+    name: "on",
+    state: "enabled" as const,
+  };
+  assert.equal(
+    executorAccountOf(FOUND, [codex, off, on])?.connectionId,
+    "connection_on",
+  );
+  assert.equal(
+    executorAccountOf(
+      { ...FOUND, connection: { ...system, connectionId: "connection_off" } },
+      [on, off],
+    )?.connectionId,
+    "connection_off",
+  );
+  assert.equal(
+    executorAccountOf(FOUND, [codex, off])?.connectionId,
+    "connection_off",
+  );
+  assert.equal(executorAccountOf(FOUND, [codex]), undefined);
 });

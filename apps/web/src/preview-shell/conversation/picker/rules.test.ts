@@ -18,6 +18,7 @@ import {
   MODEL_SHAPE,
   NEW_ONLY_NOTE,
   NEW_SESSION_WITH,
+  NEXT_TURN_NOTE,
   phaseOf,
   type PickerOffer,
   pickerSections,
@@ -427,11 +428,46 @@ describe("pickerSections in a started Session", () => {
     expect(
       section(sections, "effort")?.items.every((item) => !item.disabled),
     ).toBe(true);
-    expect(section(sections, "effort")?.note).toBeUndefined();
+    expect(section(sections, "effort")?.note).toBe(NEXT_TURN_NOTE);
     expect(
       section(sections, "model")?.items.every((item) => item.disabled),
     ).toBe(true);
     expect(section(sections, "model")?.note).toBe(FIXED_NOTE);
+  });
+
+  it("changes a running Session's model in place from its next turn, with no Default to pick", () => {
+    const model = section(
+      pickerSections({
+        changeable: { effort: true, model: true },
+        choice: { ...choice, executor: "exec-any", model: "model-a" },
+        options: {
+          executors: [
+            {
+              anyModel: true,
+              efforts: ["low", "high"],
+              glyph: "alpha",
+              id: "exec-any",
+              label: "Exec Any",
+              models: ["model-a", "model-b"],
+            },
+          ],
+        },
+        phase: "started",
+      }),
+      "model",
+    );
+    expect(model?.note).toBe(NEXT_TURN_NOTE);
+    expect(model?.switches).toBeUndefined();
+    expect(
+      model?.items.map(({ checked, disabled, value }) => [
+        value,
+        checked,
+        disabled,
+      ]),
+    ).toEqual([
+      ["model-a", true, false],
+      ["model-b", false, false],
+    ]);
   });
 
   it("names an executor missing from the options by its id", () => {
@@ -802,6 +838,37 @@ describe("the Node's offer", () => {
     expect(
       executor?.items.find(({ value }) => value === "exec-two"),
     ).toMatchObject({ disabled: true, reason: "Signed out" });
+  });
+
+  it("shows a startable executor's status under it, in its tone, and the reason in the status tone when it cannot start", () => {
+    const statuses = {
+      ["exec-one"]: { label: "Update available", tone: "needs-you" },
+      ["exec-two"]: { label: "Signed out", tone: "broken" },
+    } as const;
+    const executor = pickerSections({
+      choice: NEW_CHOICE,
+      options: {
+        ...OFFER,
+        executors: OFFER.executors.map((offer) =>
+          offer.id in statuses
+            ? { ...offer, status: statuses[offer.id as keyof typeof statuses] }
+            : offer,
+        ),
+      },
+      phase: "new",
+    }).find(({ id }) => id === "executor");
+    expect(
+      executor?.items.map(({ disabled, reason, tone, value }) => [
+        value,
+        disabled,
+        reason,
+        tone,
+      ]),
+    ).toEqual([
+      ["exec-one", false, "Update available", "needs-you"],
+      ["exec-two", true, "Signed out", "broken"],
+      ["gateway", false, undefined, undefined],
+    ]);
   });
 
   it("disables an online machine the Node cannot place a Session on, with why", () => {

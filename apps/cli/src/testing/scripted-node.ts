@@ -192,7 +192,8 @@ const NO_DEFAULT: ScriptedAnswer = {
  * The CLI's production dependencies over `connector`, with `overrides`
  * replacing single members. Its typed call resolves each reference a test
  * types to itself, as the Node resolves an exact ID; a test of resolution
- * overrides `call`.
+ * overrides `call`. The client paired with no Node, so no test reads the
+ * paired Nodes of the user who runs it.
  */
 export const scriptedDependencies =
   (
@@ -202,6 +203,7 @@ export const scriptedDependencies =
   (profile, remote) => ({
     ...makeCliDependencies(connector)(profile, remote),
     call: scriptedCall((payload) => exactReference(payload) ?? NO_DEFAULT),
+    listPairedNodes: () => Effect.succeed({ ok: true, value: [] }),
     ...overrides,
   });
 

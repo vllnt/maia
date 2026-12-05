@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { codexTransportError } from "./session-channel.js";
-import { CodexTransportFailure } from "./transport/index.js";
+import {
+  CodexSessionChannel,
+  codexTransportError,
+  codexTurnBudget,
+} from "./session-channel.js";
+import {
+  CodexJsonLineTransport,
+  CodexTransportFailure,
+} from "./transport/index.js";
 
 describe("Codex transport failures as Session errors", () => {
   it.each([
@@ -29,5 +36,34 @@ describe("Codex transport failures as Session errors", () => {
 
     expect(error).toMatchObject({ code: "frame_invalid" });
     expect(error.processExit).toBeUndefined();
+  });
+});
+
+const noOperation = (): void => undefined;
+
+describe("a turn's route", () => {
+  it("releases once: a late second release leaves the next turn's route holding the channel", () => {
+    const channel = new CodexSessionChannel(
+      new CodexJsonLineTransport(() => true),
+    );
+    const route = () =>
+      channel.route({
+        budget: codexTurnBudget,
+        onFailure: noOperation,
+        onRecord: noOperation,
+      });
+    const first = route();
+    first.release();
+    const next = route();
+
+    // An interrupted turn settles twice: once in its own run, once for the interrupt.
+    expect(() => {
+      first.release();
+    }).not.toThrow();
+    expect(route).toThrow(
+      "The Codex JSON transport already has an active route.",
+    );
+    next.release();
+    expect(route).not.toThrow();
   });
 });

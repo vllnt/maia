@@ -1,4 +1,5 @@
-import { type Crypto, Effect, type FileSystem } from "effect";
+import { Effect, type FileSystem } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
@@ -27,7 +28,7 @@ export const systemdCredsStoreFor =
   ): Effect.Effect<
     SecretStoreService,
     NodeRuntimeError,
-    Crypto.Crypto | FileSystem.FileSystem
+    FileSystem.FileSystem | SecureRandom.SecureRandom
   > =>
     makeToolRunner(manager, CREDS_TOOL).pipe(
       Effect.flatMap((run) =>

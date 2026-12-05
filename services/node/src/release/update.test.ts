@@ -251,7 +251,7 @@ const binOnItsOwnDevice = Layer.mergeAll(
             .stat(path)
             .pipe(
               Effect.map((info) =>
-                path.endsWith("/bin") ? { ...info, dev: info.dev + 1 } : info,
+                path.endsWith("/bin") ? { ...info, dev: info.dev + 1n } : info,
               ),
             ),
       }),

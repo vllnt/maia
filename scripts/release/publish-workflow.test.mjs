@@ -1634,25 +1634,36 @@ const runIn = (work, run, environment) =>
     env: { ["PATH"]: process.env.PATH ?? "/usr/bin:/bin", ...environment },
   }).status;
 
-void test("refuses a digest list that is not the one the build reported", () => {
-  withWork((work) => {
-    const list = join(work, "SHA256SUMS");
-    const output = join(work, "output");
-    writeFileSync(list, "0a  maiaos-node-0.1.0-canary.9.tgz\n");
-    const record = stepsOf("build").find(({ id }) => id === "digests");
-    const written = { ["ARTIFACTS"]: work, ["GITHUB_OUTPUT"]: output };
-    assert.equal(runIn(work, record?.run, written), 0);
-    const reported = /^sha256=([0-9a-f]{64})\n$/u.exec(
-      readFileSync(output, "utf8"),
-    )?.[1];
-    assert.ok(reported, "the build reports a SHA-256 digest");
-    assert.equal(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
-    // A build that reported nothing proves nothing.
-    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: "" }), 0);
-    writeFileSync(list, "0b  maiaos-node-0.1.0-canary.9.tgz\n");
-    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
-  });
-});
+void test(
+  "refuses a digest list that is not the one the build reported",
+  {
+    // The release jobs run on Linux; macOS's sha256sum cannot --check a
+    // list it reads from a pipe.
+    skip:
+      process.platform === "linux"
+        ? false
+        : "the release jobs that check the digest list run on Linux",
+  },
+  () => {
+    withWork((work) => {
+      const list = join(work, "SHA256SUMS");
+      const output = join(work, "output");
+      writeFileSync(list, "0a  maiaos-node-0.1.0-canary.9.tgz\n");
+      const record = stepsOf("build").find(({ id }) => id === "digests");
+      const written = { ["ARTIFACTS"]: work, ["GITHUB_OUTPUT"]: output };
+      assert.equal(runIn(work, record?.run, written), 0);
+      const reported = /^sha256=([0-9a-f]{64})\n$/u.exec(
+        readFileSync(output, "utf8"),
+      )?.[1];
+      assert.ok(reported, "the build reports a SHA-256 digest");
+      assert.equal(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+      // A build that reported nothing proves nothing.
+      assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: "" }), 0);
+      writeFileSync(list, "0b  maiaos-node-0.1.0-canary.9.tgz\n");
+      assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+    });
+  },
+);
 
 const FIRST_PULL = { number: 10, title: "feat(node): add a" };
 const SECOND_PULL = { number: 11, title: "fix(sdk): fix b" };

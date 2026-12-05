@@ -9,7 +9,8 @@ import {
   type SecretSetConfirmResult,
   secretSetConfirmResultSchema,
 } from "@maiaos/protocol";
-import { Crypto, Effect, type Semaphore } from "effect";
+import { Effect, type Semaphore } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
@@ -32,11 +33,13 @@ import {
   readSecretBinding,
   readSecretRevision,
   readSecretUser,
+  readSetOfCommand,
   readUnfinishedSecretUses,
   readWorkspaceProject,
   type SecretBinding,
   type SecretRequestCommit,
   type SecretScope,
+  type SecretSetCommand,
   type SecretUseCommand,
   type SecretUser,
   type SecretUseRecord,
@@ -91,6 +94,10 @@ export type SecretRecords = {
   ) => Effect.Effect<readonly SecretScope[], NodeRuntimeError>;
   /** `0` while the name holds no value, `1` once it does. */
   readonly revision: (name: string) => Effect.Effect<string, NodeRuntimeError>;
+  /** The binding the actor's set under the command stored; a command used otherwise is a conflict. */
+  readonly setOfCommand: (
+    command: SecretSetCommand,
+  ) => Effect.Effect<SecretBinding | undefined, NodeRuntimeError>;
   /** Records each request a stopped Node left without an end as `unknown`, and counts them. */
   readonly settleUnfinishedUses: () => Effect.Effect<number, NodeRuntimeError>;
   /** Writes the intent of one request before it leaves. */
@@ -165,6 +172,8 @@ const secretReads = (
   requestScopes: (name) =>
     wrapStoreRead(() => readRequestScopes(database, name)),
   revision: (name) => wrapStoreRead(() => readSecretRevision(database, name)),
+  setOfCommand: (command) =>
+    wrapStoreRead(() => readSetOfCommand(database, command)),
   user: (sessionId) => wrapStoreRead(() => readSecretUser(database, sessionId)),
   workspaceProject: (workspaceId) =>
     wrapStoreRead(() => readWorkspaceProject(database, workspaceId)),
@@ -200,8 +209,8 @@ const secretWrites = ({
 
 /** A command ID no Session can guess, for a use whose own ID another operation took. */
 const fallbackCommandId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return `secret.used:${yield* Effect.orDie(crypto.randomUUIDv4)}`;
+  const crypto = yield* SecureRandom.SecureRandom;
+  return `secret.used:${yield* Effect.orDie(crypto.uuidV4())}`;
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 const recordUseOf =

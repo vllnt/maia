@@ -48,6 +48,7 @@ export type {
   BrowserNode,
   ConnectionRecord,
   ConnectionUsage,
+  DetectedCli,
   ExecutorKind,
   InvocationContext,
   NamedEntry,

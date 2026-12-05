@@ -6,7 +6,7 @@ import {
   MAX_BOARD_THREAD_PAGE_SIZE,
   MIN_BOARD_LEASE_SECONDS,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type { SecureRandom } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import type { CliIo } from "../command-line/emit/index.js";
@@ -221,7 +221,7 @@ const CLAIM_OPTIONS = [
 /** One task by id at its revision, or the oldest ready task under a path. */
 export const readClaim = (
   tokens: readonly string[],
-): Effect.Effect<BoardTaskClaimParameters, never, Crypto.Crypto> => {
+): Effect.Effect<BoardTaskClaimParameters, never, SecureRandom> => {
   const { options, positionals } = parse(tokens, CLAIM_OPTIONS);
   if (positionals.length > 1) requirePositionals(positionals, 1);
   const taskId = positionals[0];

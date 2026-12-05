@@ -491,6 +491,36 @@ void test("bounds default list output and neutralizes terminal controls", async 
   assert.equal(humanCapture.stdout.join("").includes("\nforged"), false);
 });
 
+void test("a human list the Node continues past its page names the next page", async () => {
+  const createdAt = "2026-08-09T20:00:00.000Z";
+  const dependencies = makeDependencies({
+    listProjects: () =>
+      Effect.succeed({
+        ok: true,
+        value: {
+          items: [
+            {
+              createdAt,
+              id: "project_01",
+              name: "project-01",
+              revision: "1",
+              schemaVersion: 1 as const,
+              updatedAt: createdAt,
+            },
+          ],
+          method: "project.list",
+          nextCursor: "20",
+        },
+      }),
+  });
+  const capture = createIo();
+  assert.equal(
+    await makeTestCli(dependencies)(["project", "list"], "0.0.0", capture.io),
+    0,
+  );
+  assert.match(capture.stdout.join(""), /\nnext: --after 20\n$/u);
+});
+
 void test("parses the exact W2 worktree and checkpoint command surface", async () => {
   const calls: { readonly input: unknown; readonly name: string }[] = [];
   const succeed = (name: string) => (input: unknown) => {

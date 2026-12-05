@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import type {
   InvocationContextShowResult,
@@ -11,9 +11,8 @@ import type {
   SessionMessageSendParameters,
   SessionMessageSendResult,
 } from "@maiaos/protocol";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as PlatformError from "effect/PlatformError";
 
 import type { LocalNodeClient } from "../client/index.js";
 import { MaiaClientError } from "../request/index.js";
@@ -56,39 +55,15 @@ export type DiscoveredNodeApiConnection = NodeApiConnection & {
 
 export type LocalNodeConnection = DiscoveredNodeApiConnection;
 
-const digestAlgorithms = {
-  ["SHA-1"]: "sha1",
-  ["SHA-256"]: "sha256",
-  ["SHA-384"]: "sha384",
-  ["SHA-512"]: "sha512",
-} as const;
-
-/** The Crypto service of the Promise facade; Effect callers provide their own. */
-const facadeCrypto = Crypto.make({
-  digest: (algorithm, data) =>
-    Effect.try({
-      catch: (cause) =>
-        PlatformError.systemError({
-          _tag: "Unknown",
-          cause,
-          description: "Could not compute digest",
-          method: "digest",
-          module: "Crypto",
-        }),
-      try: () =>
-        Uint8Array.from(
-          createHash(digestAlgorithms[algorithm]).update(data).digest(),
-        ),
-    }),
-  randomBytes: (size) => randomBytes(size),
-});
+/** The secure random service of the Promise facade; Effect callers provide their own. */
+const facadeRandom = SecureRandom.make((size) => randomBytes(size));
 
 const runFacade = <TValue>(
-  program: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  program: Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   signal?: AbortSignal,
 ): Promise<TValue> =>
   Effect.runPromise(
-    Effect.provideService(program, Crypto.Crypto, facadeCrypto),
+    Effect.provideService(program, SecureRandom.SecureRandom, facadeRandom),
     signal === undefined ? undefined : { signal },
   );
 

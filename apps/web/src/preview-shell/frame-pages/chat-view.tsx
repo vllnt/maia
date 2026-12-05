@@ -36,7 +36,7 @@ import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
 import { NotFoundPanel } from "./states";
 
-import type { ForkPoint, PreviewData, SwitchTarget } from "..";
+import type { ForkPoint, PreviewData, SettingsChange, SwitchTarget } from "..";
 
 const ICON_LINK =
   "grid size-7 place-items-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]";
@@ -197,8 +197,9 @@ const projectSwitchOf = (
 /**
  * Archive and Rename in a Session's header: Archive (`session.archive`,
  * with Undo) goes back where the Session came from; Rename
- * (`session.rename`) keeps the page. A refusal shows the Node's words.
- * Nothing for any other conversation.
+ * (`session.rename`) keeps the page. The picker's in-place model and effort
+ * (`session.settings.set`) go the same way. A refusal shows the Node's
+ * words. Nothing for any other conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const navigate = useNavigate();
@@ -226,6 +227,9 @@ const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
       : {
           onRename: (next: string, onFailed: () => void) => {
             edits.rename({ id: sessionId, title }, next, onFailed);
+          },
+          onSettings: (change: SettingsChange, onFailed: () => void) => {
+            edits.settings({ id: sessionId, title }, change, onFailed);
           },
         }),
   };

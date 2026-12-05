@@ -14,9 +14,6 @@ import test from "node:test";
 import { checkDocumentationPolicy } from "./documentation-policy.mjs";
 
 const importantFolders = [
-  ".agents",
-  ".agents/rules",
-  ".maia",
   ".github",
   ".githooks",
   "apps",
@@ -330,51 +327,6 @@ void test("rejects missing important-folder README coverage", () => {
     rmSync(join(root, ".github", "README.md"));
     assert.deepEqual(checkDocumentationPolicy({ root }), [
       ".github/README.md: required navigation README is missing; document purpose, ownership, child shape, navigation, verification, and canonical links",
-    ]);
-  });
-});
-
-void test("accepts repository-visible .agents navigation coverage at both levels", () => {
-  withRepository((root) => {
-    assert.deepEqual(checkDocumentationPolicy({ root }), []);
-  });
-});
-
-void test("rejects missing .agents navigation README", () => {
-  withRepository((root) => {
-    rmSync(join(root, ".agents", "README.md"));
-    assert.deepEqual(checkDocumentationPolicy({ root }), [
-      ".agents/README.md: required navigation README is missing; document purpose, ownership, child shape, navigation, verification, and canonical links",
-    ]);
-  });
-});
-
-void test("rejects missing .agents/rules navigation README", () => {
-  withRepository((root) => {
-    rmSync(join(root, ".agents", "rules", "README.md"));
-    assert.deepEqual(checkDocumentationPolicy({ root }), [
-      ".agents/rules/README.md: required navigation README is missing; document purpose, ownership, child shape, navigation, verification, and canonical links",
-    ]);
-  });
-});
-
-void test("requires repository-visible .maia navigation coverage", () => {
-  withRepository((root) => {
-    rmSync(join(root, ".maia", "README.md"));
-    assert.deepEqual(checkDocumentationPolicy({ root }), [
-      ".maia/README.md: required navigation README is missing; document purpose, ownership, child shape, navigation, verification, and canonical links",
-    ]);
-  });
-});
-
-void test("does not follow a symbolic-link .maia navigation README", () => {
-  withRepository((root) => {
-    const readme = join(root, ".maia", "README.md");
-    rmSync(readme);
-    writeFileSync(join(root, "outside-maia.md"), "# outside\n");
-    symlinkSync(join(root, "outside-maia.md"), readme);
-    assert.deepEqual(checkDocumentationPolicy({ root }), [
-      ".maia/README.md: navigation README must be a regular file and must not be a symbolic link",
     ]);
   });
 });

@@ -21,7 +21,7 @@ import {
 } from "@maiaos/client-core/node-registry";
 import { pollingNodeChangesLayer } from "@maiaos/client-core/presentation";
 import type { NodeApiEffectDiscoveryOptions } from "@maiaos/sdk/node/effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -79,12 +79,12 @@ export const openNodeCockpit = (
   registry: NodeRegistry,
   node: NodeEntry,
   open: OpenConnection,
-): Effect.Effect<NodeCockpit, never, Crypto.Crypto | Scope.Scope> =>
+): Effect.Effect<NodeCockpit, never, Scope.Scope | SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const held = yield* holdConnection(open);
     const client = makeCockpitClient(
       held,
-      yield* Effect.context<Crypto.Crypto>(),
+      yield* Effect.context<SecureRandom.SecureRandom>(),
     );
     const admit = (yield* Semaphore.make(READS_IN_FLIGHT)).withPermits(1);
     const cockpit = yield* makeCockpit({
@@ -220,7 +220,11 @@ const followRemotes = (dashboard: Dashboard, local: NodeCockpit) =>
  */
 export const dashboardCockpits = (
   nodes: DashboardNodes,
-): Effect.Effect<DashboardCockpits, never, Crypto.Crypto | Scope.Scope> =>
+): Effect.Effect<
+  DashboardCockpits,
+  never,
+  Scope.Scope | SecureRandom.SecureRandom
+> =>
   Effect.gen(function* () {
     const registry = yield* makeNodeRegistry([LOCAL_NODE]);
     const states = yield* SubscriptionRef.make<

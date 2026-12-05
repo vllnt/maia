@@ -1328,7 +1328,7 @@ describe("a Session's mailbox through its own credential", () => {
   );
 
   it.effect(
-    "reaches only Sessions of its own Workspace, and neither itself nor a stopped Session",
+    "refuses another Project's Session, itself and a stopped Session",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -1358,8 +1358,8 @@ describe("a Session's mailbox through its own credential", () => {
           ),
         );
         expect(failures).toEqual([
-          "resource_not_found",
-          "resource_not_found",
+          "session_message_cross_project",
+          "session_message_cross_project",
           "resource_not_found",
           "storage_conflict",
           "storage_conflict",

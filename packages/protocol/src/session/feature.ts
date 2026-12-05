@@ -499,6 +499,40 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "call" },
   },
   {
+    method: "session.settings.set",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session changes yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "Change the model, the effort or both that a Claude Code or Codex Session's next turn runs with, at its current revision; the Session, its conversation and its worktree stay. Use it when an account hits a limit or a turn needs more or less reasoning.",
+        destructive: false,
+        readOnly: false,
+        target: "sessionId",
+      },
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.pin",
     nodeHandler: "session",
     policy: {
@@ -1267,7 +1301,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: false,
       session: {
         description:
-          "Message another Session in your Workspace by its exact sessionId (see session_list). The Node names you as sender. Subject up to 128 bytes, body up to 4096. commandId: a fresh UUID, reused only to retry. Refused for another Workspace and for an ended Session; 60 a minute. A recipient without Maia tools never reads it.",
+          "Message another Session of your Project by its exact sessionId (see session_list). The Node names you as sender. Subject up to 128 bytes, body up to 4096. commandId: a fresh UUID, reused only to retry. Refused for another Project (session_message_cross_project) and for an ended Session; 60 a minute. A recipient without Maia tools never reads it.",
         group: "mailbox",
       },
       voice: false,

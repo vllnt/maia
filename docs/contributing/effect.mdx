@@ -22,6 +22,7 @@ orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 | `promise-orchestration` | `new Promise`, `Promise.all/race/allSettled/any/withResolvers/try`, `async` functions, `await`          | `Effect.fn`, `Effect.gen`, `Effect.all`, `Effect.race`, `Effect.callback`                                                 |
 | `restricted-imports`    | `node:child_process`, `node:fs`, `fs/promises`, `node:http(s)`, `node:events`, `xstate`, `jsonc-parser` | `ChildProcess` (`effect/process`), `FileSystem`, `HttpClient` and `HttpServer` (`effect/http`), `PubSub`/`Queue`/`Stream` |
 | `raw-globals`           | `fetch`, `setTimeout`, `setInterval`, `queueMicrotask`                                                  | `HttpClient`, `Effect.sleep`, `Effect.timeout`, `Schedule`, `Effect.yieldNow`                                             |
+| `recursive-loop`        | `return yield* self(…)` inside `self`; `Stream.concat(Stream.suspend(() => self))`                      | `Effect.repeat`, `Effect.whileLoop`, `Effect.forever`, `Stream.forever`                                                   |
 | `ambient-reads`         | `process.env`, `JSON.parse`, `Date.now()`, `new Date()`, `Math.random`, `randomUUID`                    | `Config`, `Schema.fromJsonString`, `Clock`, `DateTime`, `Random`, `Crypto`                                                |
 | `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                                    |
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
@@ -73,14 +74,28 @@ per pass and keeps it, about 1 KB each, and so does a `return yield* self()`
 loop in `Effect.gen`: a page that resubscribes all day grows without bound.
 The SDK's stream tests measure the heap over 2,000 passes to hold that bound.
 
+The `recursive-loop` rule reports both shapes. It reads syntax: it sees
+`return yield* self(…)` inside the function that `self` names, also through
+`?:`, a trailing `.pipe(…)` and `Effect.suspend(() => self(…))`, and
+`Stream.concat(Stream.suspend(() => self))` inside the constant or function
+that `self` names. It misses a loop through a second function, a method or a
+property, and a `yield*` that is not returned (a tree walk recurses that way
+and ends). Measured on Effect 4.1.7 over 3,000 passes, heap after a full
+collection: the generator loop keeps about 0.8 KB a pass and an `Effect.fn`
+one about 3 KB, while `Effect.repeat` keeps nothing. A combinator that calls
+itself (`step.pipe(Effect.flatMap((next) => self(next)))`) keeps nothing
+either, so the rule leaves it; it keeps about 0.35 KB a pass once
+`Effect.ensuring` wraps that call, which reviewers still check. Loops that
+predate the rule sit in the [baseline](#baseline) and only shrink.
+
 ## Ambient reads
 
 Configuration comes from `Config` with a `ConfigProvider` layer; tests provide
 one instead of setting variables. JSON is decoded with
 `Schema.decodeUnknownEffect(Schema.fromJsonString(schema))`. Time comes from
 `Clock.currentTimeMillis` or `DateTime.now`, random numbers from `Random`, and
-identifiers from the `Crypto` service or one `IdGenerator` service per
-package (client-core and the client each define one as a context reference
+identifiers from the `SecureRandom` service (`effect/crypto/SecureRandom`)
+or one `IdGenerator` service per package (client-core and the client each define one as a context reference
 whose default draws from `Random`, so tests seed or replace it).
 
 ## Module state
@@ -93,6 +108,12 @@ creates.
 
 Declare each failure with `Data.TaggedError` or `Schema.TaggedError` and fail
 through the Effect error channel, so callers match it by `_tag`.
+
+A finalizer that dies (`Effect.ensuring`, `Effect.onExit`, `acquireRelease` or
+a scope finalizer) turns the typed failure beside it into a defect too, so no
+typed handler sees it. Code that must report a failed cleanup reads the cause:
+the Codex probe keeps the defects that are not its own failure, and a test
+reads the first failure with `Cause.squash`.
 
 ## Logging and output
 

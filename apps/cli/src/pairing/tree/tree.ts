@@ -26,11 +26,28 @@ export const PAIRING_TREE = {
       { kind: "two-phase", run: [pairing, "runPairRevoke"] },
     ],
     [
-      "node pair redeem <origin> --client <id> --credential-file <path> --code-stdin [--command-id <id>]",
+      "node pair redeem <origin> --client <id> (--credential-file <path> | --name <name>) --code-stdin [--command-id <id>]",
       1,
       "node.pairing.redeem",
-      "Redeem a code from standard input into a new credential file.",
-      { remote: false, run: [pairing, "runPairRedeem"] },
+      "Redeem a code into a credential file, or as a paired Node.",
+      {
+        example:
+          "maia node pair redeem http://192.0.2.10:4100 --client laptop --name studio --code-stdin",
+        remote: false,
+        run: [pairing, "runPairRedeem"],
+      },
+    ],
+    [
+      "node pair remove <name>",
+      0,
+      "",
+      "Drop a paired Node's credential from this machine.",
+      {
+        kind: "local",
+        node: true,
+        remote: false,
+        run: [pairing, "runPairRemove"],
+      },
     ],
   ],
 } as const;

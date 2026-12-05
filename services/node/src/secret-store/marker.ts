@@ -2,7 +2,8 @@ import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Crypto, Effect, FileSystem, Option, Schema, Scope } from "effect";
+import { Effect, FileSystem, Option, Schema, Scope } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -261,12 +262,12 @@ export const createSecretStoreMarker = (
 ): Effect.Effect<
   void,
   NodeRuntimeError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const crypto = yield* Crypto.Crypto;
-    const suffix = yield* crypto.randomUUIDv4;
+    const crypto = yield* SecureRandom.SecureRandom;
+    const suffix = yield* crypto.uuidV4();
     const temporary = join(
       stateDirectory,
       `${SECRET_STORE_MARKER_FILE}.${suffix}.tmp`,

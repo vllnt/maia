@@ -124,7 +124,7 @@ export const ambientReads = applicationRule({
     jsonParse: `Decode JSON with Schema.decodeUnknownEffect(Schema.fromJsonString(schema)), not JSON.parse, so malformed input is a typed failure (${effectLink("ambientReads")}).`,
     processEnv: `Read configuration through Config with a ConfigProvider layer, not process.env; tests provide a ConfigProvider instead of setting variables (${effectLink("ambientReads")}).`,
     random: `Draw random numbers from Random (Random.next, Random.nextIntBetween), so tests can seed them (${effectLink("ambientReads")}).`,
-    uuid: `Create identifiers through the Crypto service (crypto.randomUUIDv4) or a package IdGenerator service, not randomUUID (${effectLink("ambientReads")}).`,
+    uuid: `Create identifiers through the SecureRandom service (random.uuidV4()) or a package IdGenerator service, not randomUUID (${effectLink("ambientReads")}).`,
   },
   name: "ambient-reads",
 });

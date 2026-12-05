@@ -3,9 +3,10 @@ import {
   SESSION_STATUS_SUBJECT_TYPE,
 } from "@maiaos/protocol";
 import type { SessionListResult } from "@maiaos/sdk";
+import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect } from "effect";
 
-import { type Interest, readEveryPage, readNode } from "../connection";
+import { type Interest, readNode } from "../connection";
 import type { SessionEntry } from "../session-state";
 
 /**

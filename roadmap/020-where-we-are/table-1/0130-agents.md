@@ -1,0 +1,1 @@
+| Agents | cron, once, interval and manual Routines with bounded catch-up and an overlap skip (A6) and a contained precheck before a time fire (A6b); a Routine runs a Project Agent (`template.agentId`, A1) or continues the Agent's home Session (`mode: continue`, A2), all source candidates | no inbound triggers (B5), no brief card (A4) |

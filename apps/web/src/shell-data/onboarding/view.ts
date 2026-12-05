@@ -1,5 +1,6 @@
 import {
-  executorReadinessOf,
+  detectedReadinessOf,
+  executorAccountOf,
   REMOTE_NODE_STATE_TONE,
 } from "@maiaos/client-core/status-tone";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
@@ -99,33 +100,11 @@ const usable = (connection: Connection | undefined, now: number) =>
   connection?.state === "enabled" &&
   !(Date.parse(connection.limitedUntil ?? "") > now);
 
-/** The account the Node runs an executor's Sessions on: its system default, else its first. */
-const accountOf = (detected: Detected, connections: readonly Connection[]) =>
-  connections.find(
-    ({ connectionId }) => connectionId === detected.connection?.connectionId,
-  ) ?? connections.find(({ executor }) => executor === detected.executor);
-
 /** The name `maia integration` takes for each executor. */
 const INTEGRATION_NAME: Readonly<Record<Detected["executor"], string>> = {
   [EXECUTOR_IDS.claudeCode]: EXECUTOR_IDS.claudeCode,
   [EXECUTOR_IDS.codex]: "codex",
 };
-
-/** Where a detected CLI stands with Maia, from what the Node reported and its account. */
-const readinessOf = (
-  found: Detected,
-  account: Connection | undefined,
-  now: number,
-) =>
-  executorReadinessOf({
-    ...(account === undefined
-      ? {}
-      : { account: { usable: usable(account, now) } }),
-    approved: found.executableApproved,
-    customEndpoint: found.auth === "custom-endpoint",
-    installed: found.binary.found,
-    updateAvailable: found.upkeep?.proposal?.kind === "update-available",
-  });
 
 /** Each vendor CLI `connection.detect` reports, with its account. */
 export const executorRowsOf = (
@@ -134,7 +113,7 @@ export const executorRowsOf = (
   now: number,
 ): readonly ExecutorRow[] =>
   detected.executors.map((found) => {
-    const account = accountOf(found, connections);
+    const account = executorAccountOf(found, connections);
     return {
       ...(account === undefined
         ? {}
@@ -148,7 +127,7 @@ export const executorRowsOf = (
       executorId: found.executor,
       installed: found.binary.found,
       label: executorNameOf(found.executor),
-      readiness: readinessOf(found, account, now),
+      readiness: detectedReadinessOf(found, account, now),
       signIn: signInOf(found.auth),
       ...(found.binary.found && found.binary.version !== undefined
         ? { version: found.binary.version }

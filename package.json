@@ -33,7 +33,7 @@
     "check:changed": "node scripts/quality/check-changed.mjs",
     "check:growth": "node scripts/quality/growth.mjs",
     "check:quality": "pnpm check:static && node scripts/quality/change-scope.mjs turbo run lint typecheck build",
-    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/cli-grammar.mjs && node scripts/quality/cli-qualification.mjs && node scripts/quality/headless-surface.mjs && node scripts/quality/environment-variables.mjs && node scripts/quality/add-harness.mjs && node scripts/quality/test-quarantine.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
+    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/cli-grammar.mjs && node scripts/quality/cli-qualification.mjs && node scripts/quality/headless-surface.mjs && node scripts/quality/environment-variables.mjs && node scripts/quality/add-harness.mjs && node scripts/quality/test-quarantine.mjs && node scripts/quality/known-test-failures.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
     "check:desktop": "pnpm --filter @maiaos/desktop check:native",
     "coverage": "node scripts/metrics/collect/collect.mjs --build --suite coverage",
     "dev:clean": "node scripts/dev/clean.mjs",
@@ -54,6 +54,7 @@
     "metrics:canary": "node scripts/metrics/dx/canary.mjs",
     "metrics:compare": "node scripts/metrics/compare/compare.mjs",
     "metrics:flakes": "node scripts/metrics/flakes/flakes.mjs",
+    "roadmap": "node scripts/dev/roadmap.mjs",
     "public:check": "node scripts/quality/public-check/public-check.mjs",
     "prepare": "node scripts/hooks/install.mjs",
     "format": "prettier --write --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"docs/**/*\" \"{apps,packages,services}/**/*\"",
@@ -69,7 +70,8 @@
     "test:resource-diagnostic": "pnpm --filter @maiaos/node test:resource-diagnostic",
     "test:tooling": "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 \"scripts/**/*.test.mjs\"",
     "typecheck": "pnpm typecheck:tooling && turbo run typecheck",
-    "typecheck:tooling": "tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/tooling.tsbuildinfo"
+    "typecheck:tooling": "tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/tooling.tsbuildinfo",
+    "pins:write": "pnpm --filter @maiaos/protocol exec vitest run --maxWorkers=1 src/feature/registry.test.ts --update && pnpm --filter @maiaos/cli pins:write"
   },
   "devDependencies": {
     "@types/node": "catalog:",

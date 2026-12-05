@@ -1,5 +1,5 @@
 import type { SessionAttachFrame } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
@@ -19,7 +19,7 @@ export type AttachSessionInput = {
 export type SessionAttachStream = Stream.Stream<
   SessionAttachFrame,
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 >;
 
 /** The remote Node's attach stream over its SSH bridge. */

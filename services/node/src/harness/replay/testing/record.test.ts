@@ -5,7 +5,15 @@ import process from "node:process";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Config, Effect, FileSystem, Option, Schema } from "effect";
+import {
+  Cause,
+  Config,
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  Schema,
+} from "effect";
 import { expect } from "vitest";
 
 import {
@@ -155,12 +163,15 @@ it.live(
       yield* fileSystem.writeFileString(launches, stale);
       const simple = SCENARIOS.find(({ name }) => name === "simple");
       if (simple === undefined) return expect.unreachable();
-      const refusal = yield* Effect.flip(
+      const replayed = yield* Effect.exit(
         Effect.flatMap(readFixture(directory, executorId, "simple"), (text) =>
           replayScenario(executorId, simple, text),
         ),
       );
-      expect(refusal.message).toContain(
+      if (Exit.isSuccess(replayed)) return expect.unreachable();
+      // The stale launch fails the replay first; the end-of-recording check
+      // dies beside it, and Effect then reports both as defects.
+      expect(String(Cause.squash(replayed.cause))).toContain(
         "The claude-code simple adapter left its recording at wire line 1",
       );
       yield* writeLaunches(directory, [executorId]);
