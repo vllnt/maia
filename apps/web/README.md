@@ -614,7 +614,7 @@ If one let a sandboxed page move the frame around it, this app's own
 request is a cross-site `GET` without the session cookie
 (`SameSite=Strict`), and the count of loads would take the frame out of the
 page. CI does not run either suite yet (it runs the `@maiaos/client` browser
-suite; row HTML-2a in `ROADMAP.md`); run them with
+suite; row HTML-2a of the roadmap); run them with
 `pnpm --filter @maiaos/web test:e2e` and `test:e2e:export`.
 
 A written `.html` file is not previewed yet: the transcript carries the
