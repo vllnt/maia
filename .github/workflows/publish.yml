@@ -742,12 +742,13 @@ jobs:
         with:
           run_install: false
           version: 11.20.0
+      # No package cache: a cache this job wrote could reach a later run on
+      # main, and the app takes no bytes from one.
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The app carries this checkout's installer, built like the npm
