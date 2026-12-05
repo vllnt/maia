@@ -25,6 +25,7 @@ const goal = {
   setAt: AT,
   state: "active",
   text: TEXT,
+  version: 1,
 } as const;
 const receiptOf = (method: string, aggregateRevision: string) =>
   ({
@@ -41,26 +42,40 @@ const receiptOf = (method: string, aggregateRevision: string) =>
     updatedAt: AT,
   }) as const;
 
+const DOD = [{ run: "pnpm test", text: "Tests pass." }] as const;
 const setInput = {
   commandId: "command_01",
+  dod: DOD,
   sessionId: "session_01",
   text: TEXT,
 } as const;
+const dodLines = [{ done: NONE, line: 1, ...DOD[0] }];
 const setResult = {
   commandId: "command_01",
   delivery: "new",
-  goal,
+  goal: { ...goal, dod: dodLines },
   method: "goal.set",
   receipt: receiptOf("goal.set", "1"),
 } as const;
 const showResult = {
   goal,
+  history: [
+    {
+      digest: DIGEST,
+      dod: DOD,
+      setAt: AT,
+      setBy: "actor_local_user",
+      text: TEXT,
+      version: 1,
+    },
+  ],
   method: "goal.show",
   revision: "1",
   sessionId: "session_01",
 } as const;
 const updateInput = {
   commandId: "command_01",
+  dod: DOD,
   expectedRevision: "1",
   sessionId: "session_01",
   text: NEXT_TEXT,
@@ -69,7 +84,7 @@ const updateResult = {
   commandId: "command_01",
   delivery: "new",
   expectedRevision: "1",
-  goal: { ...goal, revision: "2", text: NEXT_TEXT },
+  goal: { ...goal, dod: dodLines, revision: "2", text: NEXT_TEXT },
   method: "goal.update",
   receipt: receiptOf("goal.update", "2"),
 } as const;
@@ -176,7 +191,7 @@ void test("Goal SDK maps its set, show, update and clear operations to their met
   );
   assert.deepEqual(
     await clientFor(showResult, seen).showGoal(
-      { sessionId: "session_01" },
+      { history: 1, sessionId: "session_01" },
       options,
     ),
     showResult,
@@ -191,10 +206,19 @@ void test("Goal SDK maps its set, show, update and clear operations to their met
   );
   assert.deepEqual(seen, [
     { method: "goal.set", parameters: setInput },
-    { method: "goal.show", parameters: { sessionId: "session_01" } },
+    {
+      method: "goal.show",
+      parameters: { history: 1, sessionId: "session_01" },
+    },
     { method: "goal.update", parameters: updateInput },
     { method: "goal.clear", parameters: clearInput },
   ]);
+});
+
+void test("an update of the definition of done alone keeps the text it answers", async () => {
+  const { text: _text, ...dodOnly } = updateInput;
+  const kept = { ...updateResult, goal: { ...updateResult.goal, text: TEXT } };
+  assert.deepEqual(await clientFor(kept).updateGoal(dodOnly, options), kept);
 });
 
 void test("show decodes a cleared goal and a Session that never had one", async () => {
@@ -270,6 +294,13 @@ void test("a mutation whose result differs from its request is an unknown outcom
       clientFor({
         ...updateResult,
         goal: { ...updateResult.goal, text: TEXT },
+      }).updateGoal(updateInput, options),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor({
+        ...updateResult,
+        goal: { ...updateResult.goal, dod: [{ ...dodLines[0], run: "true" }] },
       }).updateGoal(updateInput, options),
       failsWith("outcome_unknown"),
     ),

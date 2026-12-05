@@ -23,6 +23,7 @@ import {
   sessionStatusEffectSchema,
 } from "../event/effect-schema.js";
 import { EXECUTOR_IDS } from "../executor/index.js";
+import { goalSpecEffectSchema } from "../goal/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
@@ -545,6 +546,12 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
+  /**
+   * The Session's first goal, set with the Session in one step, as `goal.set`
+   * would by its creator: a parent for its child, else the person. The Node
+   * refuses it for a runtime that takes no goal.
+   */
+  goal: Schema.optional(goalSpecEffectSchema),
   hostAuthority: Schema.optional(Schema.Literal(true)),
   labels: Schema.optional(sessionLabelsEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),

@@ -263,3 +263,39 @@ describe("parent wake opt-in (SELF-3)", () => {
     ).toBe(false);
   });
 });
+
+describe("a goal at Session create", () => {
+  const parameters = {
+    commandId: "command_child",
+    executor: "codex-cli",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("takes a goal's text and its definition of done, as goal.set does", () => {
+    expect(accepts({ ...parameters, goal: { text: "Fix the build." } })).toBe(
+      true,
+    );
+    expect(
+      accepts({
+        ...parameters,
+        goal: {
+          dod: [{ run: "pnpm test", text: "Tests pass." }, { text: "Docs." }],
+          text: "Fix the build.",
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a goal without text, with a budget or with a bare line", () => {
+    [
+      {},
+      { text: " " },
+      { budget: { limit: 3, unit: "turns" }, text: "Fix the build." },
+      { dod: ["Tests pass."], text: "Fix the build." },
+      { dod: [], text: "Fix the build." },
+    ].forEach((goal) => {
+      expect(accepts({ ...parameters, goal })).toBe(false);
+    });
+  });
+});
