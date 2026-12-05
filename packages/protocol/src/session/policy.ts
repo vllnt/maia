@@ -196,6 +196,13 @@ export const sessionGrantWithin = (
 export const SESSION_SPAWN_WIDER_ERROR_CODE = "session_spawn_wider" as const;
 
 /**
+ * A Session messages the Sessions of its own Project alone: a recipient in
+ * another Project refuses the message.
+ */
+export const SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE =
+  "session_message_cross_project" as const;
+
+/**
  * Whether a goal budget a parent sets on its child stays inside the turns the
  * parent has left (D-363). A parent without a budget bounds none. Under a
  * parent with one, a child without a budget is wider than any finite one, and
@@ -212,7 +219,7 @@ export const goalBudgetWithin = (
  * The caps a Node holds every spawned child to (CAP, D-320), counted across
  * Nodes: `depth` spawns below the root Session of a tree, `fanOut` children
  * of one parent in any state, and `concurrency` children of one parent that
- * have not ended. No ROADMAP row names a concurrency number; 4 is the stated
+ * have not ended. No decision names a concurrency number; 4 is the stated
  * default.
  */
 export const DEFAULT_SESSION_SPAWN_CAPS = {
@@ -289,6 +296,22 @@ export const SESSION_MODEL_PASSING: Readonly<
 /** Whether a Session of this executor kind may name its own model. */
 export const sessionAcceptsModel = (kind: string): boolean =>
   Object.hasOwn(SESSION_MODEL_PASSING, kind);
+
+/**
+ * The executor kinds whose running Session takes a new model and effort at
+ * its next turn, coding Sessions included: Claude Code through the Agent
+ * SDK's `setModel` and `applyFlagSettings`, Codex through `turn/start`'s
+ * `model` and `effort`. Any other kind changes them by a switch to a new
+ * Session.
+ */
+export const SESSION_SETTINGS_IN_PLACE: readonly string[] = [
+  EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.codex,
+];
+
+/** Whether `session.settings.set` may change this executor kind's Session. */
+export const sessionSettingsChangeInPlace = (kind: string): boolean =>
+  SESSION_SETTINGS_IN_PLACE.includes(kind);
 
 const levelsOf = (
   table: Readonly<Record<string, readonly string[]>>,

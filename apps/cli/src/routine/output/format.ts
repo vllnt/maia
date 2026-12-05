@@ -1,4 +1,5 @@
 import type {
+  ListedNode,
   Routine,
   RoutineCreateConfirmResult,
   RoutineCreatePreviewResult,
@@ -20,7 +21,6 @@ import type {
 
 import { formatMerged } from "../../address-space/index.js";
 import { cell, formatRows, withNextPage } from "../../command-line/index.js";
-import type { ListedNode } from "../../fleet/index.js";
 
 /** A schedule in one cell, as `routine list` and `routine show` print it. */
 const scheduleText = ({ schedule }: Pick<Routine, "schedule">): string => {

@@ -29,7 +29,7 @@ import { checkLlmsFiles } from "./llms-files.mjs";
  * file or a file in `docs/assets/` by relative path, or to another site over
  * https. A published page cannot link to a draft.
  *
- * Link a file outside `docs/` (a rule, a script, the roadmap) over https at
+ * Link a file outside `docs/` (a rule, a script, the changelog) over https at
  * its place in the public repository, as
  * `https://github.com/vllnt/maia/blob/main/<path>`: the docs site imports
  * `docs/` alone, so a relative path out of it would not resolve there.

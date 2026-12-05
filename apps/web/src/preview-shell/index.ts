@@ -60,6 +60,7 @@ export type {
   SessionRow,
   SessionStatus,
   SessionWait,
+  SettingsChange,
   SwitchTarget,
   TranscriptRead,
   TurnState,

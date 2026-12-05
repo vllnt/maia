@@ -1,4 +1,5 @@
-import { Crypto, Effect } from "effect";
+import { Effect } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -76,7 +77,9 @@ describe("bootstrap binding", () => {
       Effect.gen(function* () {
         const reserved = yield* reserveIdentities;
         return { preview: yield* reservePreviewId, reserved };
-      }).pipe(Effect.provideService(Crypto.Crypto, sequentialCrypto())),
+      }).pipe(
+        Effect.provideService(SecureRandom.SecureRandom, sequentialCrypto()),
+      ),
     );
 
     const values = [...Object.values(identities.reserved), identities.preview];

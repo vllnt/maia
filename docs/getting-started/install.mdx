@@ -32,6 +32,10 @@ pnpm add -g @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
+`@maiaos/node` carries the `@maiaos/cli` of its own version, and runs Sessions' tools from that copy. The first command still matters: it puts `maia` on your `PATH`.
+
+`maia --json version` and `maia-node --json version` also name the `commit` the release was built from, the full Git commit hash; `maia status` prints the Node's version and commit, and `maia doctor` the client's. A build from a checkout names no commit. The text of `maia --version` and `maia-node --version` stays the version alone.
+
 ## 3. Start a Node
 
 ```sh
@@ -86,6 +90,8 @@ maia-node service install --profile default          # preview: changes nothing,
 maia-node service install --profile default --yes    # or --confirm-digest <digest> to apply that exact plan
 maia-node service show --profile default
 ```
+
+`maia-node release install` runs the exact pnpm the release was tested with (11.20.0 today) and refuses any other. The release names that version in its project's `packageManager`, so pnpm 11 or 12 on your `PATH`, installed or through Corepack, runs it for you. It downloads that pnpm into the install's own temporary folder on each install, so a newer pnpm needs the npm registry within reach. An older release whose `maia-install.json` has no `packageManager` still needs pnpm 11.20.0 itself on `PATH`.
 
 `maia-node release install <version> --from <archive>` installs a release from a local archive of an installed release tree instead of downloading it, with the same lock, layout, record and digest checks and no `pnpm` run; the archive's record must name `<version>`, and the path must be absolute. The Desktop app installs the Node it carries this way.
 

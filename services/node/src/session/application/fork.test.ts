@@ -188,4 +188,18 @@ describe("fork binding", () => {
         });
       }),
   );
+
+  effectIt.effect(
+    "names the in-place change when a coding Session's switch is refused",
+    () =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(
+          forkBinding(registry, source({ worktree }), { model: "model_b" }),
+        );
+
+        expect(refused.message).toContain(
+          "maia session set session_source --model <id> --effort <level> --expected-revision <revision>",
+        );
+      }),
+  );
 });

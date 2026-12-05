@@ -57,7 +57,7 @@ const directoryInfo = (owner: number): FileSystem.File.Info => ({
   birthtime: Option.none(),
   blksize: Option.none(),
   blocks: Option.none(),
-  dev: 0,
+  dev: 0n,
   gid: Option.some(owner),
   ino: Option.none(),
   mode: 0o4_0755,

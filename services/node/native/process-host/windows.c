@@ -86,6 +86,8 @@ typedef struct {
   uint8_t *pending_input;
   size_t pending_input_length;
   size_t input_in_flight;
+  /* A stdin chunk waits in the parser for room in the pending input. */
+  bool input_held;
   bool input_close_requested;
   bool input_broken;
   bool target_exit_observed;
@@ -342,15 +344,25 @@ static DWORD WINAPI maia_output_writer(void *context) {
   }
 }
 
-static bool maia_input_capacity_available(maia_host *host) {
-  if (!host->launch.pipe_standard_input) {
-    return true;
+/*
+ * The Node sends stdin chunks without waiting for the target to read them. A
+ * chunk the pending input has no room for stays in the parser, and the frames
+ * after it wait behind it, until the writer drains the input.
+ */
+static bool maia_input_waits(maia_host *host, const maia_frame *frame) {
+  if (host->phase != MAIA_PHASE_RUNNING ||
+      frame->type != MAIA_MESSAGE_STDIN_DATA ||
+      !host->launch.pipe_standard_input || host->input_close_requested ||
+      frame->payload_length > host->launch.maximum_data_chunk_bytes) {
+    return false;
   }
   EnterCriticalSection(&host->input_lock);
-  const bool available = host->pending_input_length + host->input_in_flight <
+  const bool waits = !host->input_broken && host->target_stdin != NULL &&
+                     host->pending_input_length + host->input_in_flight +
+                             frame->payload_length >
                          host->launch.maximum_pending_input_bytes;
   LeaveCriticalSection(&host->input_lock);
-  return available;
+  return waits;
 }
 
 static DWORD WINAPI maia_input_writer(void *context) {
@@ -808,6 +820,21 @@ static int maia_protocol_failure(maia_host *host) {
   return -1;
 }
 
+static int maia_handle_control_frames(maia_host *host) {
+  maia_frame frame;
+  for (;;) {
+    const int parsed = maia_parser_next(&host->parser, &frame);
+    host->input_held = parsed > 0 && maia_input_waits(host, &frame);
+    if (parsed == 0 || host->input_held) {
+      return 0;
+    }
+    if (parsed < 0 || maia_handle_frame(host, &frame) != 0) {
+      return maia_protocol_failure(host);
+    }
+    maia_parser_consume(&host->parser, &frame);
+  }
+}
+
 static int maia_read_control(maia_host *host, bool *control_eof) {
   DWORD available = 0U;
   if (!PeekNamedPipe(host->control_input, NULL, 0U, NULL, &available, NULL)) {
@@ -839,17 +866,7 @@ static int maia_read_control(maia_host *host, bool *control_eof) {
       maia_parser_append(&host->parser, buffer, (size_t)bytes) != 0) {
     return -1;
   }
-  maia_frame frame;
-  for (;;) {
-    const int parsed = maia_parser_next(&host->parser, &frame);
-    if (parsed < 0 || (parsed > 0 && maia_handle_frame(host, &frame) != 0)) {
-      return maia_protocol_failure(host);
-    }
-    if (parsed == 0) {
-      return 0;
-    }
-    maia_parser_consume(&host->parser, &frame);
-  }
+  return maia_handle_control_frames(host);
 }
 
 static int maia_read_target_output(maia_host *host, HANDLE *pipe,
@@ -1073,9 +1090,14 @@ static int maia_event_loop(maia_host *host) {
         maia_terminate(host);
       }
     }
+    /* A chunk held for room in the pending input goes once the writer drains. */
+    if (!control_eof && host->input_held &&
+        maia_handle_control_frames(host) != 0) {
+      (void)maia_protocol_failure(host);
+    }
+    /* A full parser stops the reads, so the Node's writes wait in the pipe. */
     if (!control_eof && host->phase != MAIA_PHASE_FINISHING &&
-        (host->phase != MAIA_PHASE_RUNNING ||
-         maia_input_capacity_available(host))) {
+        host->parser.length < sizeof(host->parser.bytes)) {
       if (maia_read_control(host, &control_eof) != 0) {
         (void)maia_protocol_failure(host);
       }

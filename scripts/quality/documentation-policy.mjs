@@ -7,7 +7,6 @@ import {
   lstatSync,
   opendirSync,
   openSync,
-  readFileSync,
   readSync,
 } from "node:fs";
 import { resolve } from "node:path";
@@ -17,13 +16,10 @@ import { TextDecoder } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 import { checkDocumentationDrift } from "./documentation-drift.mjs";
-import { checkRoadmap } from "./roadmap-policy.mjs";
+import { checkPlanningMaterial } from "./planning-material.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
-  ".agents",
-  ".agents/rules",
-  ".maia",
   ".github",
   ".githooks",
   "apps",
@@ -712,9 +708,7 @@ const run = () => {
   const findings = [
     ...checkDocumentationPolicy(),
     ...checkDocumentationDrift(),
-    ...checkRoadmap(
-      readFileSync(resolve(repositoryRoot, "ROADMAP.md"), "utf8"),
-    ),
+    ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {
     console.error(message);

@@ -42,6 +42,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.setup.preview", "none"],
   ["session.setup.confirm", "command-id"],
   ["session.rename", "command-id"],
+  ["session.settings.set", "command-id"],
   ["session.pin", "command-id"],
   ["session.unarchive", "command-id"],
   ["session.git.status", "none"],

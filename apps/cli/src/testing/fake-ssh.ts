@@ -11,6 +11,7 @@ import { systemError } from "effect/PlatformError";
 import type * as ChildProcess from "effect/process/ChildProcess";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
@@ -296,11 +297,15 @@ const handleFor = (host: FakeHost, { count, recorded, replies }: Pipes) =>
     unref: Effect.succeed(Effect.void),
   });
 
+/** A command word as the process sees it: a redacted word's own value. */
+const plainWord = (word: Redacted.Redacted | string): string =>
+  Redacted.isRedacted(word) ? Redacted.value(word) : word;
+
 /** What a spawn asked `ssh` to do: the host after `--` and the script in the last word. */
 const spawnOf = (command: ChildProcess.Command): SpawnedSsh => {
   const { args: words, command: program } =
     command._tag === "StandardCommand"
-      ? command
+      ? { args: command.args.map(plainWord), command: command.command }
       : { args: [] as readonly string[], command: "" };
   return {
     args: words,

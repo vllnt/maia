@@ -486,3 +486,41 @@ void test("node pair redeem refuses --node and takes no Node of its own", async 
   assert.equal(await output.run(["--node", "probe-node", ...REDEEM]), 64);
   assert.deepEqual(calls, []);
 });
+
+void test("node pair redeem --name refuses the name of a Node registered over SSH before the code reaches any Node", async () => {
+  const at = "2026-12-05T00:00:00.000Z";
+  const registered = {
+    createdAt: at,
+    executors: [],
+    host: "ubuntu@studio.example.com",
+    launcherPath: "/home/u/.maia/profiles/default/bridge",
+    maiaVersion: "0.1.0-nightly.20261023.1",
+    name: "studio",
+    profile: "default",
+    releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
+    revision: "1",
+    root: "/home/u/.maia",
+    schemaVersion: "maia.remote-node/v1",
+    state: "ready",
+    unitName: "maia-node-default.service",
+    updatedAt: at,
+  };
+  const seen = answering(
+    { method: "node.remote.list", nodes: [registered] },
+    { input: "c".repeat(43) },
+  );
+  const code = await seen.run([
+    "node",
+    "pair",
+    "redeem",
+    "http://192.0.2.10:4100",
+    "--client",
+    "laptop",
+    "--name",
+    "studio",
+    "--code-stdin",
+  ]);
+  assert.equal(code, 64);
+  assert.match(seen.stderr.join(""), /maia node remove studio/u);
+  assert.deepEqual(methods(seen), ["node.remote.list"]);
+});

@@ -6,7 +6,7 @@ import {
   sessionSpawnConfirmParametersSchema,
   sessionSpawnPreviewParametersSchema,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -234,7 +234,7 @@ type Holder = {
 const linkedOnHolder = (
   holder: Holder,
   created: Spawned,
-): Effect.Effect<CliNodeResult<Spawned>, never, Crypto.Crypto> =>
+): Effect.Effect<CliNodeResult<Spawned>, never, SecureRandom.SecureRandom> =>
   created.node === holder.node
     ? Effect.succeed({ ok: true, value: created })
     : Effect.map(
@@ -264,7 +264,11 @@ const linkedOnHolder = (
 const confirmSpawn = (
   { destination, everyNode, holder }: Route & { readonly holder: Holder },
   preview: object,
-): Effect.Effect<CliNodeResult<Spawned>, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<
+  CliNodeResult<Spawned>,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+> =>
   Effect.gen(function* () {
     const confirmation = yield* confirmParameters(
       sessionSpawnConfirmParametersSchema,
@@ -382,7 +386,7 @@ const requirePipedNodeOnly = ({
 export const runSessionSpawn = (
   tokens: readonly string[],
   context: SpawnContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, SPAWN_OPTIONS);
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin") requirePipedNodeOnly(parsed);

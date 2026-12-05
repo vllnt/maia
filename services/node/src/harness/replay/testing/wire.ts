@@ -444,6 +444,17 @@ export type WireCodec = {
   readonly played: (text: string) => WireLine;
   /** The fixture text of a recorded line, each minted value named by its first appearance. */
   readonly recorded: (line: WireLine) => string;
+  /**
+   * The text a launch line takes when a refresh of the launches accepts what
+   * the adapter launched: the recorded text when it matches, else the observed
+   * one with each id as its token. A new id the adapter minted takes the
+   * recorded line's next unbound token, in order; undefined when the two lines
+   * hold different numbers of such ids, which needs a new recording.
+   */
+  readonly relaunched: (
+    recordedText: string,
+    observedText: string,
+  ) => string | undefined;
   /** Whether an adapter's line matches the recorded one, binding the tokens it mints. */
   readonly same: (recordedText: string, observedText: string) => boolean;
   /**
@@ -460,6 +471,34 @@ const boundIds = (bound: ReadonlyMap<string, string>) =>
   [...bound]
     .filter(([token]) => token.startsWith(UUID_TOKEN))
     .map(([token, live]) => [live, token] as const);
+
+const UUID =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu;
+
+/** See `WireCodec.relaunched`. */
+const relaunch = (
+  bound: Map<string, string>,
+  recorded: string,
+  observed: string,
+) => {
+  if (unify(bound, recorded, observed)) return recorded;
+  const named = replaceEach(observed, boundIds(bound));
+  const fresh = [...new Set(named.match(UUID) ?? [])];
+  const open = [
+    ...new Set(
+      (recorded.match(TOKEN) ?? []).filter((token) => !bound.has(token)),
+    ),
+  ];
+  if (
+    open.length !== fresh.length ||
+    open.some((token) => !token.startsWith(UUID_TOKEN))
+  )
+    return;
+  open.forEach((token, index) => {
+    bound.set(token, fresh[index] ?? "");
+  });
+  return replaceEach(named, boundIds(bound));
+};
 
 export const makeWireCodec = (
   places: readonly Place[],
@@ -481,6 +520,8 @@ export const makeWireCodec = (
     played: (text) =>
       decodeWireLine(replaceEach(liveText(bound, text), toLive)),
     recorded: (line) => nameTokens(names, observed(line)),
+    relaunched: (recordedText, observedText) =>
+      relaunch(bound, recordedText, observedText),
     same: (recordedText, observedText) =>
       unify(bound, recordedText, observedText),
     /* A replay holds each token's live value, a recording the name of each value it met. */

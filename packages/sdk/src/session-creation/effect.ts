@@ -8,7 +8,7 @@ import type {
   TurnSendParameters,
   Workspace,
 } from "@maiaos/protocol";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -17,6 +17,7 @@ import * as Schedule from "effect/Schedule";
 
 import type { LocalNodeEffectCallClient } from "../call/index.js";
 import type { LocalNodeClient } from "../client/index.js";
+import { readEveryPage } from "../list-pages/effect.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
@@ -122,15 +123,16 @@ const chooseWorkspace = <TError>(
     return workspaceId === undefined
       ? Effect.fail(invalid("Name a Project or a Workspace."))
       : Effect.succeed(workspaceId);
-  return nextId("request").pipe(
-    Effect.flatMap((messageId) =>
-      client.listWorkspaces(
-        { afterCursor: "0", limit: WORKSPACE_PAGE, projectId },
-        { messageId },
+  return readEveryPage((afterCursor = "0") =>
+    nextId("request").pipe(
+      Effect.flatMap((messageId) =>
+        client.listWorkspaces(
+          { afterCursor, limit: WORKSPACE_PAGE, projectId },
+          { messageId },
+        ),
       ),
     ),
-    Effect.flatMap((page) => pickWorkspace(page.items, workspaceId)),
-  );
+  ).pipe(Effect.flatMap(({ items }) => pickWorkspace(items, workspaceId)));
 };
 
 const NAMED_SELECTION = [
@@ -156,17 +158,19 @@ const defaultsTarget = (
     : { workspaceId: input.workspaceId };
 };
 
-/** The session on the person's last-used executor; a named model or effort wins. */
+/** The session on the person's last-used executor; a named model or effort wins, and a worktree needs one. */
 const withDefault = (
   session: SessionCreationTemplate,
   executor: SessionDefaultsShowResult["executor"],
 ): Effect.Effect<SessionCreationTemplate, MaiaClientError> => {
   if (executor === undefined)
-    return session.effort === undefined && session.model === undefined
+    return session.effort === undefined &&
+      session.model === undefined &&
+      session.worktree === undefined
       ? Effect.succeed(session)
       : Effect.fail(
           invalid(
-            "The Project has no last-used harness for this person: name a harness or an account with the model or effort.",
+            "The Project has no last-used harness for this person: name a harness or an account with the model, effort or base.",
           ),
         );
   const model = session.model ?? executor.model;
@@ -644,43 +648,52 @@ export const createSessionsWith = <TError>(
     return yield* Effect.forEach(outcomes, Ref.get);
   });
 
-/** Command and request IDs from the Crypto service: `<prefix>_` and 32 hex digits. */
+/** Command and request IDs from the SecureRandom service: `<prefix>_` and 32 hex digits. */
 const cryptoIdentifier =
-  (crypto: Crypto.Crypto): NextIdentifier =>
+  (crypto: SecureRandom.SecureRandom["Service"]): NextIdentifier =>
   (prefix) =>
     Effect.map(
-      Effect.orDie(crypto.randomUUIDv4),
+      Effect.orDie(crypto.uuidV4()),
       (uuid) => `${prefix}_${uuid.replaceAll("-", "")}`,
     );
 
 const withCrypto = <TValue, TError>(
   program: (nextId: NextIdentifier) => Effect.Effect<TValue, TError>,
-): Effect.Effect<TValue, TError, Crypto.Crypto> =>
-  Effect.flatMap(Crypto.Crypto, (crypto) => program(cryptoIdentifier(crypto)));
+): Effect.Effect<TValue, TError, SecureRandom.SecureRandom> =>
+  Effect.flatMap(SecureRandom.SecureRandom, (crypto) =>
+    program(cryptoIdentifier(crypto)),
+  );
 
-/** `planSessionCreation` for Effect programs; IDs come from the Crypto service. */
+/** `planSessionCreation` for Effect programs; IDs come from the SecureRandom service. */
 export const planSessionCreationEffect = (
   client: SessionCreationEffectClient,
   input: SessionCreationInput,
-): Effect.Effect<SessionCreationPlan, MaiaClientError, Crypto.Crypto> =>
-  withCrypto((nextId) => planSessionCreationWith(client, input, nextId));
+): Effect.Effect<
+  SessionCreationPlan,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> => withCrypto((nextId) => planSessionCreationWith(client, input, nextId));
 
-/** `createSessions` for Effect programs; IDs come from the Crypto service. */
+/** `createSessions` for Effect programs; IDs come from the SecureRandom service. */
 export const createSessionsEffect = (
   client: SessionCreationEffectClient,
   plan: SessionCreationPlan,
   options: Omit<RunOptions, "nextId"> = {},
-): Effect.Effect<readonly SessionCreationOutcome[], never, Crypto.Crypto> =>
+): Effect.Effect<
+  readonly SessionCreationOutcome[],
+  never,
+  SecureRandom.SecureRandom
+> =>
   withCrypto((nextId) =>
     createSessionsWith(client, plan, { ...options, nextId }),
   );
 
-/** `awaitSessionRunning` for Effect programs; IDs come from the Crypto service. */
+/** `awaitSessionRunning` for Effect programs; IDs come from the SecureRandom service. */
 export const awaitSessionRunningEffect = (
   client: Pick<SessionCreationEffectClient, "showSession">,
   sessionId: string,
   deadlineMilliseconds: number,
-): Effect.Effect<Session, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<Session, MaiaClientError, SecureRandom.SecureRandom> =>
   withCrypto((nextId) =>
     awaitSessionRunningWith(client, sessionId, {
       deadlineMilliseconds,

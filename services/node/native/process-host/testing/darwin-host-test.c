@@ -460,6 +460,89 @@ done:
   return result;
 }
 
+#define MAIA_TEST_INPUT_CHUNK_BYTES (16U * 1024U)
+#define MAIA_TEST_PENDING_INPUT_BYTES (64U * 1024U)
+
+/* Puts one STDIN_DATA frame of `fill` bytes in the parser, as a read does. */
+static void parse_input_chunk(maia_host *host, uint8_t fill) {
+  uint8_t *frame = host->parser.bytes + host->parser.length;
+  memcpy(frame, maia_magic, sizeof(maia_magic));
+  maia_write_u16(frame + 8U, MAIA_PROTOCOL_VERSION);
+  maia_write_u16(frame + 10U, MAIA_MESSAGE_STDIN_DATA);
+  maia_write_u32(frame + 12U, MAIA_TEST_INPUT_CHUNK_BYTES);
+  memset(frame + 16U, 0, MAIA_NONCE_BYTES);
+  memset(frame + MAIA_FRAME_HEADER_BYTES, fill, MAIA_TEST_INPUT_CHUNK_BYTES);
+  host->parser.length += MAIA_FRAME_HEADER_BYTES + MAIA_TEST_INPUT_CHUNK_BYTES;
+}
+
+/*
+ * `stdin-hold`: one read hands the host three 16 KiB chunks while 32 KiB of
+ * input still waits for the target. The third has no room: the host keeps it
+ * in the parser instead of failing, and takes it, whole and last, once the
+ * target read the rest.
+ */
+static int check_stdin_hold(void) {
+  int control[2] = {-1, -1};
+  int target[2] = {-1, -1};
+  maia_host *host = calloc(1U, sizeof(*host));
+  uint8_t *pending = calloc(1U, MAIA_TEST_PENDING_INPUT_BYTES);
+  int result = 0;
+  /* An empty control pipe: a read finds nothing, the parser holds the frames. */
+  if (host == NULL || pending == NULL || pipe(control) != 0 ||
+      pipe(target) != 0 || fcntl(control[0], F_SETFL, O_NONBLOCK) != 0 ||
+      dup2(control[0], STDIN_FILENO) < 0) {
+    result = 1;
+    goto done;
+  }
+  host->terminal_master = -1;
+  host->target_stdin = target[1];
+  host->target_stdout = -1;
+  host->target_stderr = -1;
+  host->phase = MAIA_PHASE_RUNNING;
+  host->nonce_set = true;
+  host->launch.maximum_data_chunk_bytes = MAIA_TEST_INPUT_CHUNK_BYTES;
+  host->launch.maximum_pending_input_bytes = MAIA_TEST_PENDING_INPUT_BYTES;
+  host->pending_input = pending;
+  host->pending_input_length = MAIA_TEST_PENDING_INPUT_BYTES / 2U;
+  parse_input_chunk(host, 'a');
+  parse_input_chunk(host, 'b');
+  parse_input_chunk(host, 'c');
+  bool control_eof = false;
+  bool output_eof = false;
+  if (maia_read_control(host, &control_eof, &output_eof) != 0 ||
+      host->terminal_sent || host->phase != MAIA_PHASE_RUNNING ||
+      host->pending_input_length != MAIA_TEST_PENDING_INPUT_BYTES ||
+      host->parser.length !=
+          MAIA_FRAME_HEADER_BYTES + MAIA_TEST_INPUT_CHUNK_BYTES) {
+    result = 2;
+    goto done;
+  }
+  /* The target read all of it: the held chunk goes in next. */
+  host->pending_input_length = 0U;
+  host->pending_input_offset = 0U;
+  if (maia_read_control(host, &control_eof, &output_eof) != 0 ||
+      host->terminal_sent || host->parser.length != 0U ||
+      host->pending_input_length != MAIA_TEST_INPUT_CHUNK_BYTES ||
+      pending[0] != 'c' || pending[MAIA_TEST_INPUT_CHUNK_BYTES - 1U] != 'c') {
+    result = 3;
+  }
+done:
+  if (host != NULL) {
+    maia_queue_destroy(&host->outbound);
+  }
+  free(pending);
+  free(host);
+  for (size_t index = 0U; index < 2U; index += 1U) {
+    if (control[index] >= 0) {
+      (void)close(control[index]);
+    }
+    if (target[index] >= 0) {
+      (void)close(target[index]);
+    }
+  }
+  return result;
+}
+
 int main(int argument_count, char **arguments) {
   if (argument_count != 2) {
     return 99;
@@ -469,6 +552,9 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "flush-interrupted") == 0) {
     return check_flush_interrupted();
+  }
+  if (strcmp(arguments[1], "stdin-hold") == 0) {
+    return check_stdin_hold();
   }
   const size_t count = sizeof(drain_cases) / sizeof(*drain_cases);
   for (size_t index = 0U; index < count; index += 1U) {

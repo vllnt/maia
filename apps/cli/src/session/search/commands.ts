@@ -1,5 +1,4 @@
 import type { LocalNodeCallResult } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
 import {
@@ -14,17 +13,18 @@ import {
 } from "../../command-line/input/index.js";
 import type { CliNodeCall } from "../../local-node/index.js";
 
-/** What `session search` needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
+/** What `session search` needs of the CLI's context, kept structural so this file stays out of the command-tree cycle; `session list`'s module runs the search on every Node. */
 type SearchContext = OutputContext & {
   readonly dependencies: { readonly call?: CliNodeCall };
 };
 
-type Found = LocalNodeCallResult<"session.search">;
+export type SessionSearchPage = LocalNodeCallResult<"session.search">;
+type Hit = SessionSearchPage["items"][number];
 
 /** The most hits one page holds. */
 const MAX_PAGE = 50;
 
-const readSearch = (tokens: readonly string[]) => {
+export const readSessionSearch = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--after", "--limit", "--project"]),
@@ -45,8 +45,10 @@ const readSearch = (tokens: readonly string[]) => {
   };
 };
 
+type Search = ReturnType<typeof readSessionSearch>;
+
 /** One hit as `<session>`, where it matched (`title`, or the role of the message) and its snippet. */
-const hitLine = (hit: Found["items"][number]): string =>
+export const hitCells = (hit: Hit): string =>
   `${hit.sessionId}\t${hit.field === "title" ? "title" : hit.role}\t${cell(hit.snippet.text)}`;
 
 /** The query as one shell word when it holds more than letters, digits and spaces. */
@@ -55,11 +57,13 @@ const quoted = (query: string): string =>
     ? query
     : `'${query.replaceAll("'", String.raw`'\''`)}'`;
 
+export const NO_MATCH = "No Session matches.";
+
 const searchText = (
-  { items, nextCursor }: Found,
-  input: ReturnType<typeof readSearch>,
+  { items, nextCursor }: SessionSearchPage,
+  input: Search,
 ): string => {
-  if (items.length === 0) return "No Session matches.\n";
+  if (items.length === 0) return `${NO_MATCH}\n`;
   const more =
     nextCursor === undefined
       ? []
@@ -68,30 +72,30 @@ const searchText = (
             input.projectId === undefined ? "" : ` --project ${input.projectId}`
           } --after ${nextCursor}`,
         ];
-  return `${[...items.map((hit) => hitLine(hit)), ...more].join("\n")}\n`;
+  return `${[...items.map((hit) => hitCells(hit)), ...more].join("\n")}\n`;
 };
 
+/** One Node's search. */
+export const searchOn =
+  (input: Search) =>
+  ({ call }: SearchContext["dependencies"]) =>
+    call === undefined
+      ? Effect.die(new Error("Session search is unavailable."))
+      : call("session.search", input);
+
 /**
- * `maia session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]`:
+ * One Node's page of `maia session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]`:
  * the Sessions whose title or messages hold every word of the query, the
  * closer matches first, one hit per line. The words of the query join with a
  * space; the Node ranks and pages the hits.
  */
-export const runSessionSearch = (
-  tokens: readonly string[],
-  context: SearchContext,
-): Effect.Effect<number, never, Crypto.Crypto> => {
-  const input = readSearch(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    throw new CliArgumentError("Session search is unavailable.");
-  return Effect.map(call("session.search", input), (result) =>
+export const writeSearch =
+  (context: SearchContext, input: Search) =>
+  (result: Effect.Success<ReturnType<ReturnType<typeof searchOn>>>) =>
     writeNodeResult(result, context, {
       toResult: (value) => ({
         command: "session.search" as const,
         result: value,
       }),
       toText: ({ result: value }) => searchText(value, input),
-    }),
-  );
-};
+    });

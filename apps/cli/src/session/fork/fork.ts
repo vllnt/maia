@@ -13,7 +13,7 @@ import {
   type SuccessorClient,
   SuccessorNotRunning,
 } from "@maiaos/sdk/node/effect";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -108,10 +108,10 @@ type Refused = Extract<CliNodeResult<never>, { readonly ok: false }>;
 
 /** A dependency as the SDK's handoff takes it: the Node's refusal fails it. */
 const failing =
-  (crypto: Crypto.Crypto) =>
+  (crypto: SecureRandom.SecureRandom["Service"]) =>
   <TValue>(effect: CliNodeEffect<TValue>): Effect.Effect<TValue, Refused> =>
     effect.pipe(
-      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(SecureRandom.SecureRandom, crypto),
       Effect.flatMap((result) =>
         result.ok ? Effect.succeed(result.value) : Effect.fail(result),
       ),
@@ -158,7 +158,7 @@ const writesOf = (
 /** The CLI's dependencies as the SDK's handoff client. */
 const successorClient = (
   dependencies: Wired,
-  crypto: Crypto.Crypto,
+  crypto: SecureRandom.SecureRandom["Service"],
 ): SuccessorClient<Refused> => {
   const run = failing(crypto);
   return {
@@ -191,7 +191,7 @@ export const startAndHandOff = (
   commandId: string,
   forked: Fork,
 ): CliNodeEffect<Forked> =>
-  Effect.flatMap(Crypto.Crypto, (crypto) =>
+  Effect.flatMap(SecureRandom.SecureRandom, (crypto) =>
     handOffToSuccessor(
       successorClient(dependencies, crypto),
       commandId,
@@ -324,7 +324,7 @@ const confirmed: NodeResultPresenter<
 export const runSessionFork = (
   tokens: readonly string[],
   context: ForkContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, FORK_OPTIONS);
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin")

@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { repositoryRoot } from "../dev/environment.mjs";
-import { runChecked } from "../lib/process.mjs";
 
 import {
   parseDesktopConfirmationExemptions,
@@ -18,7 +17,6 @@ const numberWords =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
     " ",
   );
-const siteRoadmapPattern = /maia-os\.vllnt\.com\/(?:[a-z]{2}\/)?docs\/roadmap/u;
 
 /**
  * @typedef {Readonly<{
@@ -152,45 +150,11 @@ const checkCountClaim = (
       ];
 };
 
-/** @param {string} root */
-const listMarkdownPaths = (root) =>
-  runChecked({
-    arguments: [
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      "*.md",
-    ],
-    command: "git",
-    cwd: root,
-  })
-    .split("\0")
-    .filter((path) => path.length > 0 && existsSync(resolve(root, path)));
-
-/** @param {string} root @param {string} path */
-const checkSiteRoadmapLinks = (root, path) =>
-  (readText(root, path) || "")
-    .split("\n")
-    .flatMap((line, index) =>
-      siteRoadmapPattern.test(line)
-        ? [
-            `${path}:${String(index + 1)}: link to the old site roadmap; link the repository ROADMAP.md with a relative path instead`,
-          ]
-        : [],
-    );
-
 /**
- * Findings for a stated count that differs from the code, and for a Markdown
- * link to the old site roadmap.
+ * Findings for a stated count that differs from the code.
  * @param {Readonly<{ root?: string }>} [options]
  * @returns {ReadonlyArray<string>}
  */
 export const checkDocumentationDrift = ({ root = repositoryRoot } = {}) => [
   ...countClaims.flatMap((claim) => checkCountClaim(root, claim)),
-  ...listMarkdownPaths(root).flatMap((path) =>
-    checkSiteRoadmapLinks(root, path),
-  ),
 ];

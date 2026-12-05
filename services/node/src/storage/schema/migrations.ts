@@ -165,8 +165,11 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySevenSql,
+  migrationOneHundredThirtySixSql,
   migrationOneHundredThirtySql,
   migrationOneHundredThirtyThreeSql,
   migrationOneHundredThirtyTwoSql,
@@ -1629,6 +1632,24 @@ const migrations: readonly Migration[] = [
     name: "project-guard-browser-network",
     sql: migrationOneHundredThirtyFourSql,
     version: 134,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFiveSql),
+    name: "secret-use-intents",
+    sql: migrationOneHundredThirtyFiveSql,
+    version: 135,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySixSql),
+    name: "session-executor-settings",
+    sql: migrationOneHundredThirtySixSql,
+    version: 136,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySevenSql),
+    name: "session-messages-across-workspaces",
+    sql: migrationOneHundredThirtySevenSql,
+    version: 137,
   },
 ];
 

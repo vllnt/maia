@@ -3,10 +3,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { HANDOFF_FROM_SQL } from "../../session/handoff/index.js";
+
 import {
   type AdoptionTargetRow,
   type MaiaKnowledge,
   nativeKey,
+  type SessionAccount,
   type SessionNativeIdentity,
   type SessionTurnKey,
   type SystemDefaultConnection,
@@ -176,11 +179,23 @@ export const readConnection = (
   };
 };
 
+/** Any harness a Session runs: a gateway account serves the vendor CLIs and every other harness. */
 const identitySchema = Schema.Struct({
-  executor: executorSchema,
+  executor: Schema.String,
+  gateway: Schema.Literals([0, 1]),
   nativeId: Schema.NullOr(Schema.String),
-  rootKind: Schema.String,
+  rootKind: Schema.Literals(["maia-managed", "system-default"]),
+  rootPath: Schema.NullOr(Schema.String),
 });
+
+/** The account a Session runs on; a Maia-managed account always names its folder. */
+const accountOf = (decoded: typeof identitySchema.Type): SessionAccount => {
+  if (decoded.gateway === 1) return { kind: "gateway" };
+  if (decoded.rootKind === "system-default") return { kind: "system-default" };
+  if (decoded.rootPath === null)
+    throw new Error("A Maia-managed account has no folder.");
+  return { kind: "maia-managed", path: decoded.rootPath };
+};
 
 export const readNativeIdentity = (
   database: DatabaseSync,
@@ -190,9 +205,13 @@ export const readNativeIdentity = (
     .prepare(
       `SELECT binding.executor AS executor,
          activation.runtime_thread_id AS nativeId,
-         connections.config_root_kind AS rootKind
+         connections.config_root_kind AS rootKind,
+         connections.config_root_path AS rootPath,
+         gateway.connection_id IS NOT NULL AS gateway
        FROM session_executor_bindings AS binding
        JOIN connections ON connections.connection_id = binding.connection_id
+       LEFT JOIN connection_gateways AS gateway
+         ON gateway.connection_id = connections.connection_id
        LEFT JOIN session_runtime_activations AS activation
          ON activation.session_id = binding.session_id
        WHERE binding.session_id = ?`,
@@ -201,18 +220,19 @@ export const readNativeIdentity = (
   if (row === undefined) return undefined;
   const decoded = Schema.decodeUnknownSync(identitySchema)(row);
   return {
+    account: accountOf(decoded),
     executor: decoded.executor,
     ...(decoded.nativeId === null ? {} : { nativeId: decoded.nativeId }),
-    systemDefault: decoded.rootKind === "system-default",
   };
 };
 
 const turnKeySchema = Schema.Struct({
+  handoffFrom: Schema.NullOr(Schema.String),
   nativeTurnId: Schema.NullOr(Schema.String),
   turnId: Schema.String,
 });
 
-/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one. */
+/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one and the source of the handoff it may carry. */
 export const readTurnKeys = (
   database: DatabaseSync,
   sessionId: string,
@@ -221,13 +241,17 @@ export const readTurnKeys = (
     turnKeySchema,
     database
       .prepare(
-        `SELECT turn_id AS turnId, native_turn_id AS nativeTurnId
-         FROM session_turns WHERE session_id = ? ORDER BY sequence`,
+        `SELECT t.turn_id AS turnId, t.native_turn_id AS nativeTurnId,
+           ${HANDOFF_FROM_SQL} AS handoffFrom
+         FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
+         WHERE t.session_id = ? ORDER BY t.sequence`,
       )
       .all(sessionId),
-  ).map(({ nativeTurnId, turnId }) =>
-    nativeTurnId === null ? { turnId } : { nativeTurnId, turnId },
-  );
+  ).map(({ handoffFrom, nativeTurnId, turnId }) => ({
+    turnId,
+    ...(nativeTurnId === null ? {} : { nativeTurnId }),
+    ...(handoffFrom === null ? {} : { handoffFrom }),
+  }));
 
 const adoptionSchema = Schema.Struct({
   executor: executorSchema,

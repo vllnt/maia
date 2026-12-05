@@ -102,6 +102,7 @@ type TurnRequestDatabase = Pick<
   Partial<
     Pick<
       NodeDatabaseResource,
+      | "approvals"
       | "checkTurnSend"
       | "launches"
       | "readSessionAttachment"
@@ -295,6 +296,16 @@ export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
         ),
       ),
 );
+
+/** Wakes the runtime that runs a Session's queue, if one does: a queued turn may run now. */
+export const wakeSessionQueue = (
+  services: TurnRequestServices,
+  sessionId: string,
+): Effect.Effect<void> =>
+  selectTurnRuntime(services, sessionId).pipe(
+    Effect.flatMap((runtime) => wakeQueuedTurn(runtime, sessionId)),
+    Effect.ignore,
+  );
 
 /**
  * Selects the runtime that will run a turn queued outside turn.send, such as
@@ -1381,10 +1392,7 @@ const finishPromote = Effect.fn("Turn.finishPromote")(function* (
   if (result.path === "native" && result.outcome === "promoted")
     yield* deliverPromotedText(services, promoted);
   if (result.turn.state === "queued")
-    yield* selectTurnRuntime(services, sessionId).pipe(
-      Effect.flatMap((runtime) => wakeQueuedTurn(runtime, sessionId)),
-      Effect.ignore,
-    );
+    yield* wakeSessionQueue(services, sessionId);
   if (interruptAt !== undefined && result.sourceTurnId !== undefined)
     yield* interruptForNow(
       services,

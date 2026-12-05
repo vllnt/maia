@@ -94,15 +94,22 @@ On Linux, the script runs in a bubblewrap sandbox:
 - `/tmp` and the scratch folder (`HOME` and `TMPDIR`) are in memory and vanish with the script.
 - The home folder of the operating-system user and the Node's state, runtime and observability roots (wherever `TMPDIR` or `XDG_*` put them) are empty. A root holds the folders of every profile and the temp folders and sockets of other Sessions, so the script sees none of them. It reads none of your keys, credentials or tool state, or the Node's own files, including its credential and socket. Tools installed in your home (version managers, a user-local `node` or `pnpm`) are hidden too, so the script needs tools installed system-wide or in the worktree.
 - The Git directory of the Project is read-only, so the script cannot commit. It is empty for the script, and Git commands in the worktree fail, when the configuration Git applies to the worktree holds a credential (a remote URL with a token or password, an `http.extraHeader`, a credential helper script) or Git cannot read it. A scan of the whole Git directory also empties it on any doubt: an `include.path` or `includeIf.*.path` setting in a configuration file (`config`, `config.worktree`, or a linked worktree's `config.worktree`), a `modules` folder (the repository has submodules), a configuration file that is not a plain file, or a credential in one of those files.
-- The script runs in its own user, process, IPC and host-name namespaces and stops with the Node.
+- The script runs in its own user, process, IPC, host-name and cgroup namespaces and stops with the Node.
 
 A script that runs past 15 minutes is stopped with the processes it started, and the Session's setup fails with `deadline_exceeded`.
 
-A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. A Node that admits no Project commands also refuses, and fails the setup with `command_not_implemented`.
+The Node runs the bubblewrap at `/usr/bin/bwrap` and never looks one up on `PATH`. Its process manager admits that file for Project commands alone, and only when root owns it, no group or other user can write it, and it is not a link. The process host then keeps its cgroup limits, its seccomp filter and Landlock's signal and socket scoping, and drops Landlock's write rules for that tree: they refuse the mounts bubblewrap makes, and bubblewrap's write-protected view stands in for them. A coding Claude Code Session's own sandbox runs the same way.
+
+A Node without that `bwrap` still starts. Before it launches anything, it refuses the script and fails the setup with the cause:
+
+- `host_bubblewrap_missing` when no regular file is at `/usr/bin/bwrap`, a link stands there, root does not own it, or a group or another user can write it.
+- `host_user_namespaces_restricted` when the kernel withholds user namespaces from bubblewrap: `kernel.apparmor_restrict_unprivileged_userns` is 1 and no AppArmor profile for `bwrap` is loaded. Set that sysctl to 0, or load the `bwrap-userns-restrict` profile.
+
+It never runs the script unconfined. Every Node has this contained runner, macOS included, where no `/usr/bin/bwrap` exists and every setup fails with `host_bubblewrap_missing`. The Node changes nothing on the host: the owner applies the fix.
 
 ### What the sandbox does not cover
 
-- **The network.** The script shares the Node's network and its abstract sockets. The vendor sandbox work (S47b) owns network isolation.
+- **The network.** The script shares the host's network: bubblewrap runs without `--unshare-net`. It reaches what the Node's user reaches, including services that listen on loopback (`127.0.0.1` and `::1`), hosts on the local network, and a cloud instance's metadata service (`169.254.169.254`), which can hand out the instance's credentials. It also reaches the Node's abstract sockets, such as X11's. Confirm a script only when you would let it make those requests. The vendor sandbox work (S47b) owns network isolation.
 - **Other readable files.** The script reads any file on the system that the user can read, except the folders above.
 - **What the files run.** The confirmation covers the command and the files it names, not what those files download or call. Confirm a script as you would run it yourself.
 - **A change between the check and the end of the run.** The Node checks the digest just before it launches the script. The worktree stays writable while the script runs, and a shell reads its script as it goes, so a file can change after the check for as long as the script runs, not only before the launch. Until S47b, treat the worktree as untrusted from the preview until the setup ends: nothing else should write to it.

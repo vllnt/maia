@@ -1,5 +1,5 @@
 import type { LocalNodeCallResult } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -55,7 +55,7 @@ const statusText = ({ providers }: Status): string =>
 export const runSourceControlStatus = (
   tokens: readonly string[],
   context: StatusContext,
-): Effect.Effect<number, never, Crypto.Crypto> => {
+): Effect.Effect<number, never, SecureRandom.SecureRandom> => {
   requirePositionals(parseOptions(tokens, new Set()).positionals, 0);
   const { call } = context.dependencies;
   if (call === undefined)

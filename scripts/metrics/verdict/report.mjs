@@ -152,7 +152,7 @@ export const workflowAnnotations = (rows) =>
         : ` changed by ${formatDelta(row.delta, row.metric)}${row.relative === undefined ? "" : ` (${formatPercent(row.relative)})`}`;
     const command = row.verdict === "fail" ? "error" : "warning";
     return [
-      `::${command} title=Metrics ${row.verdict}::${escapeData(`${row.key}${change}; fix it or accept it with a "Metrics-Accepted: ${row.key} <reason>" commit trailer (docs/contributing/benchmarks.mdx)`)}`,
+      `::${command} title=Metrics ${row.verdict}::${escapeData(`${row.key}${change}; fix it or accept it with a "Metrics-Accepted: ${row.key} <reason>" commit trailer or line in the last paragraph of the pull request description (docs/contributing/benchmarks.mdx)`)}`,
     ];
   });
 

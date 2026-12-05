@@ -16,6 +16,7 @@ import {
   renameCurrent,
   renameSession,
   type SessionTarget,
+  settingsCurrent,
   stopSession,
   unarchiveCurrent,
 } from "./session-commands";
@@ -132,6 +133,22 @@ describe("Session commands", () => {
       fields: {},
       method: "session.unarchive",
       name: "restores",
+    },
+    {
+      command: () =>
+        Effect.asVoid(
+          settingsCurrent("session_one", { effort: "high", model: "gpt-next" }),
+        ),
+      fields: { effort: "high", model: "gpt-next" },
+      method: "session.settings.set",
+      name: "sets the next turn's model and effort",
+    },
+    {
+      command: () =>
+        Effect.asVoid(settingsCurrent("session_one", { effort: "xhigh" })),
+      fields: { effort: "xhigh" },
+      method: "session.settings.set",
+      name: "sets the next turn's effort alone",
     },
   ] as const)(
     "$name at the revision the Node holds now and says why the Node refused",

@@ -1,10 +1,11 @@
-import type {
-  AgentRecord,
-  ConnectionUsageShowResult,
-  InboxItem,
-  Routine,
-  RoutineFire,
-  SessionHistoryMessage,
+import {
+  type AgentRecord,
+  type ConnectionUsageShowResult,
+  type InboxItem,
+  type Routine,
+  type RoutineFire,
+  type SessionHistoryMessage,
+  sessionSettingsChangeInPlace,
 } from "@maiaos/sdk";
 
 import type { Fault } from "../connection";
@@ -131,7 +132,14 @@ const projectsIn = (live: LiveSnapshot, workspaceId: string) => {
 };
 
 /** What a Session runs on, with the containment and permission mode the Node fixed at its creation. */
+/** A Claude Code or Codex Session takes a new model and effort from its next turn (`session.settings.set`). */
+const changeableOf = ({ executor }: SessionEntry["session"]) =>
+  executor !== undefined && sessionSettingsChangeInPlace(executor.kind)
+    ? { changeable: { effort: true, model: true } }
+    : {};
+
 const pickerOf = ({ session }: SessionEntry): Picker => ({
+  ...changeableOf(session),
   ...(session.containment === undefined
     ? {}
     : { containment: session.containment }),
@@ -243,11 +251,13 @@ const perSession = (
   const entries = allEntries(live);
   const { pickers, turns } = sessionStates(entries, transcripts, live.results);
   const { queues, reads } = transcriptStates(transcripts);
+  const sourceTitle = (sessionId: string) =>
+    entries.find(({ session }) => session.id === sessionId)?.session.title;
   const conversations: ById<readonly ConversationMessage[]> =
     Object.fromEntries(
       transcripts.map(({ messages, sessionId }) => [
         sessionId,
-        conversationOf(messages, childrenOf(entries, sessionId)),
+        conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
       ]),
     );
   live.projects.forEach(({ id }) => {

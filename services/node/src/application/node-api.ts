@@ -54,10 +54,12 @@ import {
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
+import { queueMessageNotice } from "../session/self-wake/index.js";
 import type { SessionCredentials } from "../session-credential/index.js";
 import type { SkillsSyncService } from "../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
@@ -110,6 +112,8 @@ export type NodeApiResources = {
   readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
+  /** A Session's one-use secret references and the requests that use them. */
+  readonly secretUse?: SecretUseService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly skillsList: SkillsListService;
@@ -232,12 +236,42 @@ const successorProposals = (
   propose: resources.database.inbox.propose,
 });
 
-/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+/** A Session's secret request cards, the store that decides whether a Session may post a request at all, and the one-use references and requests that spend a set secret. */
 const secretRequests = (
   resources: NodeApiResources,
-): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "secretRecords" | "secretStore" | "secretUse"
+> => ({
   secretRecords: resources.database.secretRecords,
   secretStore: resources.secrets,
+  ...(resources.secretUse === undefined
+    ? {}
+    : { secretUse: resources.secretUse }),
+});
+
+/** A Session's searches of its own Project's knowledge files and Sessions. */
+const projectSearches = (
+  resources: NodeApiResources,
+): Pick<
+  SessionPrincipalServices,
+  "searchProjectKnowledge" | "searchSessions"
+> => ({
+  searchProjectKnowledge: resources.database.searchProjectKnowledge,
+  searchSessions: resources.database.searchSessions,
+});
+
+/** A Session's mailbox; a new message wakes its recipient (B4). */
+const sessionMailbox = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "mailbox" | "notifyMessageRecipient"> => ({
+  mailbox: resources.database,
+  notifyMessageRecipient: (recipientSessionId, messageId) =>
+    queueMessageNotice(
+      controlServices(resources),
+      recipientSessionId,
+      messageId,
+    ),
 });
 
 const sessionPrincipalServices = (
@@ -256,13 +290,13 @@ const sessionPrincipalServices = (
       Effect.provideService(RepositoryInspector, resources.inspector),
     ),
   goals: resources.database,
-  mailbox: resources.database,
+  ...sessionMailbox(resources),
   portLeases: resources.portLeases,
   ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
-  searchProjectKnowledge: resources.database.searchProjectKnowledge,
+  ...projectSearches(resources),
   ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,

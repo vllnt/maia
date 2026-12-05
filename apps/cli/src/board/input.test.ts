@@ -3,12 +3,13 @@ import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect } from "effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { readPathRead, readPost, readReply } from "./input.js";
 
-const run = <TValue>(effect: Effect.Effect<TValue, never, Crypto.Crypto>) =>
-  Effect.runSync(effect.pipe(Effect.provide(NodeCrypto.layer)));
+const run = <TValue>(
+  effect: Effect.Effect<TValue, never, SecureRandom.SecureRandom>,
+) => Effect.runSync(effect.pipe(Effect.provide(NodeCrypto.layer)));
 
 // The CLI fills a missing --workspace from the folder or the selected
 // Workspace before a reader runs; a reader still never builds a request

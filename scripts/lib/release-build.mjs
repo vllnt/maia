@@ -30,6 +30,21 @@ export const releaseBuildFromEnvironment = (environment) => {
   return flag === "1";
 };
 
+/**
+ * The source commit a build embeds for `maia version` and `node.status`: the
+ * full commit the release pins in `MAIA_SOURCE_REVISION`, or none when no
+ * release does. A pin that is not a full commit hash fails the build.
+ * @param {Readonly<Record<string, string | undefined>>} environment
+ * @returns {string | undefined}
+ */
+export const sourceCommitFromEnvironment = (environment) => {
+  const commit = environment.MAIA_SOURCE_REVISION ?? "";
+  if (commit !== "" && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit)) {
+    throw new TypeError("MAIA_SOURCE_REVISION must be a full Git commit hash.");
+  }
+  return commit === "" ? undefined : commit;
+};
+
 /** The bundler defines of a build. @param {boolean} releaseBuild */
 export const buildDefines = (releaseBuild) =>
   releaseBuild ? releaseBuildDefines : {};

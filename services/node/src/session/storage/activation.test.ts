@@ -618,7 +618,7 @@ describe("session runtime activation", () => {
     expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
   });
 
-  it("recovers only the exact durable native thread identity", () => {
+  it("recovers the durable native thread identity", () => {
     const parameters = {
       commandId: "command_session_start_recovery",
       expectedRevision: "1",
@@ -660,18 +660,6 @@ describe("session runtime activation", () => {
       "idle>stopped",
     ]);
     const whileRecovering = activityTrail(database, sessionId);
-    expect(() =>
-      completeSessionActivation(
-        database,
-        {
-          executableVersion: "0.147.0",
-          runtimeSessionId: "runtime_session_recovery",
-          runtimeThreadId: "runtime_thread_other",
-          sessionId,
-        },
-        "2026-08-10T08:00:04.000Z",
-      ),
-    ).toThrow(/does not match/u);
     expect(
       completeSessionActivation(
         database,

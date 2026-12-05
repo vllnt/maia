@@ -83,6 +83,8 @@ While a turn runs, a message sent from the composer waits in the queue, listed a
 
 A message that started or left the queue before the action reached the Node stays as it is, and its row says so ("That message already started" or "That message left the queue"). A refusal stays on its row until the next read of the queue.
 
+The Session's revision can move while the page shows it, for example when a restarted Node recovers the Session. A send refused with `storage_conflict` then goes once more, on its own, at the revision the Node holds now and under the same command ID, so the Node takes it at most once. A second refusal, or one whose revision did not move, shows as "Not sent" with the Node's words and Retry.
+
 ## Codes a client reads
 
 | Where                        | Code                      | Meaning                                                           |

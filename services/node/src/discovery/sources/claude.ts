@@ -6,18 +6,16 @@ import {
   listSessions,
   type SDKSessionInfo,
   type SessionMessage,
+  type SessionStore,
+  type SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
-import {
-  Effect,
-  type FileSystem,
-  Option,
-  type PlatformError,
-  Schema,
-} from "effect";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import type { Connection } from "@maiaos/protocol";
+import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
 import {
@@ -57,11 +55,16 @@ export type ClaudeSessionStore = {
   readonly list: (
     window: ListingWindow,
   ) => Effect.Effect<ClaudeSessionListing, NodeRuntimeError>;
+  /** One page of a session's messages, read from the account folder it runs on. */
   readonly messages: (
     sessionId: string,
     page: { readonly limit: number; readonly offset: number },
+    configRoot: ClaudeConfigRoot,
   ) => Effect.Effect<readonly SessionMessage[], NodeRuntimeError>;
 };
+
+/** The account folder a read opens: the user's own, or a Maia-managed one. */
+export type ClaudeConfigRoot = Connection["configRoot"];
 
 const unavailable = (message: string) => () =>
   makeNodeRuntimeError("repository_unavailable", message, true);
@@ -126,6 +129,131 @@ const readWindow = (
     ),
   );
 
+/**
+ * Largest transcript a Maia-managed account's history read holds in memory.
+ * The SDK skips to the last compaction of a large file in the user's own
+ * folder; an account read takes the whole file, so it stops at this bound.
+ */
+export const MAXIMUM_ACCOUNT_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
+
+const decodeEntry = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+const isEntry = (
+  value: Readonly<Record<string, unknown>>,
+): value is SessionStoreEntry => typeof value.type === "string";
+
+/** Each transcript line that parses as an entry, in order. */
+const entriesOf = (text: string): SessionStoreEntry[] =>
+  text.split("\n").flatMap((line) => {
+    const entry = decodeEntry(line);
+    return Option.isSome(entry) && isEntry(entry.value) ? [entry.value] : [];
+  });
+
+/** A path that names no file: missing, or under an entry that is no folder. */
+const absent = (error: PlatformError.PlatformError) =>
+  notFound(error) || error.reason._tag === "BadResource";
+
+/**
+ * `path` when it names a transcript of the account's own: a non-empty file
+ * with one name and no link on its path. A symbolic or hard link reads as
+ * absent, as does an empty file the SDK would skip.
+ */
+const ownTranscript = (fileSystem: FileSystem.FileSystem, path: string) =>
+  Effect.gen(function* () {
+    if ((yield* fileSystem.realPath(path)) !== path) return [];
+    const info = yield* fileSystem.stat(path);
+    const single = Option.exists(info.nlink, (links) => links === 1n);
+    return info.type === "File" && single && Number(info.size) > 0
+      ? [path]
+      : [];
+  }).pipe(Effect.catchIf(absent, () => Effect.succeed([])));
+
+/**
+ * `<root>/projects/<project>/<id>.jsonl` in a Maia-managed account's folder.
+ * Claude Code names the project folder from the working directory, so the
+ * read searches every project.
+ */
+const findTranscript = (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+  sessionId: string,
+) =>
+  Effect.gen(function* () {
+    const projects = join(yield* fileSystem.realPath(root), "projects");
+    const names = yield* fileSystem.readDirectory(projects);
+    const found = yield* Effect.forEach(
+      names.toSorted(),
+      (project) =>
+        ownTranscript(
+          fileSystem,
+          join(projects, project, `${sessionId}.jsonl`),
+        ),
+      { concurrency: 8 },
+    );
+    return Option.fromNullishOr(found.flat()[0]);
+  });
+
+/** A transcript's entries, refused past the bound before Maia reads it. */
+const readTranscript = (fileSystem: FileSystem.FileSystem, path: string) =>
+  Effect.gen(function* () {
+    const info = yield* fileSystem.stat(path);
+    if (Number(info.size) > MAXIMUM_ACCOUNT_TRANSCRIPT_BYTES)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "repository_unavailable",
+          "The Claude Code session history is larger than Maia reads.",
+        ),
+      );
+    return entriesOf(yield* fileSystem.readFileString(path));
+  });
+
+/** One session's entries in an account's folder; none when the folder lacks it. */
+const readAccountTranscript = (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+  sessionId: string,
+) =>
+  findTranscript(fileSystem, root, sessionId).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(Option.none<SessionStoreEntry[]>()),
+        onSome: (path) =>
+          readTranscript(fileSystem, path).pipe(Effect.map(Option.some)),
+      }),
+    ),
+    Effect.catchTag("PlatformError", (error) =>
+      notFound(error)
+        ? Effect.succeed(Option.none<SessionStoreEntry[]>())
+        : Effect.fail(
+            unavailable("The Claude Code session history could not be read.")(),
+          ),
+    ),
+  );
+
+/**
+ * An SDK session store over one account's folder, so the SDK reads that
+ * account's transcripts and never the user's own. It writes nothing, and a
+ * subagent transcript reads as absent.
+ */
+const accountTranscripts = (root: string): SessionStore => ({
+  append: () =>
+    Promise.reject(new Error("A Maia account transcript takes no writes.")),
+  load: ({ sessionId, subpath }) =>
+    Effect.runPromise(
+      FileSystem.FileSystem.pipe(
+        Effect.flatMap((fileSystem) =>
+          subpath === undefined
+            ? readAccountTranscript(fileSystem, root, sessionId)
+            : Effect.succeed(Option.none<SessionStoreEntry[]>()),
+        ),
+        Effect.map(Option.getOrNull),
+        Effect.provide(NodeFileSystem.layer),
+      ),
+    ),
+});
+
 /** Lifts the three SDK reads into Effect; nothing else in Maia calls them. */
 export const sdkClaudeSessionStore: ClaudeSessionStore = {
   info: (sessionId) =>
@@ -134,10 +262,19 @@ export const sdkClaudeSessionStore: ClaudeSessionStore = {
       try: () => getSessionInfo(sessionId),
     }),
   list: readWindow,
-  messages: (sessionId, page) =>
+  messages: (sessionId, page, configRoot) =>
     Effect.tryPromise({
-      catch: unavailable("The Claude Code session history could not be read."),
-      try: () => getSessionMessages(sessionId, page),
+      catch: (error) =>
+        error instanceof NodeRuntimeError
+          ? error
+          : unavailable("The Claude Code session history could not be read.")(),
+      try: () =>
+        getSessionMessages(
+          sessionId,
+          configRoot.kind === "maia-managed"
+            ? { ...page, sessionStore: accountTranscripts(configRoot.path) }
+            : page,
+        ),
     }),
 };
 

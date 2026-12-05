@@ -3,17 +3,23 @@ import type { SessionHistoryReadParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { CodexThreadItem } from "../sources/index.js";
-import type { SessionTurnKey } from "../storage/index.js";
+import { forkHandoff } from "../../session/handoff/index.js";
+import type { CodexConfigRoot, CodexThreadItem } from "../sources/index.js";
+import type { SessionAccount, SessionTurnKey } from "../storage/index.js";
 
 import { readSessionHistory } from "./history-read.js";
 
 const text = (content: string) => ({ content, role: "user" });
 
-/** A Node whose Session `session_1` runs on `executor` with these turns, and the native history it reads. */
+/**
+ * A Node whose Session `session_1` runs on `executor` with these turns, on
+ * `account` (the user's own by default), and the native history it reads.
+ * `roots` collects the account folder each vendor read names.
+ */
 const services = (
-  executor: "claude-code" | "codex-cli",
+  executor: "claude-code" | "codex-cli" | "pi",
   history: {
+    readonly account?: SessionAccount;
     readonly entries?: readonly {
       readonly message: unknown;
       readonly type: "assistant" | "user";
@@ -22,25 +28,44 @@ const services = (
     readonly items?: readonly CodexThreadItem[];
     readonly turns: readonly SessionTurnKey[];
   },
-) => ({
-  claude: {
-    messages: () =>
-      Effect.succeed(
-        (history.entries ?? []).map((entry) => ({
-          ...entry,
-          ["parent_agent_id"]: JSON.parse("null"),
-          ["parent_tool_use_id"]: JSON.parse("null"),
-          ["session_id"]: "native_1",
-        })),
-      ),
-  },
-  codex: { items: () => Effect.succeed(history.items ?? []) },
-  database: {
-    readSessionNativeIdentity: () =>
-      Effect.succeed({ executor, nativeId: "native_1", systemDefault: true }),
-    readSessionTurnKeys: () => Effect.succeed(history.turns),
-  },
-});
+) => {
+  const roots: CodexConfigRoot[] = [];
+  return {
+    claude: {
+      messages: (
+        _sessionId: string,
+        _page: unknown,
+        configRoot: CodexConfigRoot,
+      ) => {
+        roots.push(configRoot);
+        return Effect.succeed(
+          (history.entries ?? []).map((entry) => ({
+            ...entry,
+            ["parent_agent_id"]: JSON.parse("null"),
+            ["parent_tool_use_id"]: JSON.parse("null"),
+            ["session_id"]: "native_1",
+          })),
+        );
+      },
+    },
+    codex: {
+      items: (_threadId: string, configRoot: CodexConfigRoot) => {
+        roots.push(configRoot);
+        return Effect.succeed(history.items ?? []);
+      },
+    },
+    database: {
+      readSessionNativeIdentity: () =>
+        Effect.succeed({
+          account: history.account ?? { kind: "system-default" as const },
+          executor,
+          nativeId: "native_1",
+        }),
+      readSessionTurnKeys: () => Effect.succeed(history.turns),
+    },
+    roots,
+  };
+};
 
 const read = (
   target: SessionHistoryReadParameters["target"],
@@ -150,5 +175,135 @@ describe("the Maia turn of a history message", () => {
         ),
       ).toEqual([undefined]);
     }),
+  );
+});
+
+/** A fork's first turn, and the same text pasted into a later message. */
+const handedOff = forkHandoff(
+  "session_source",
+  [{ inputText: "ask one", responseText: "one" }],
+  "ask two",
+);
+
+const handoffsOf = (node: ReturnType<typeof services>) =>
+  readSessionHistory(node, { limit: 10, target: session }).pipe(
+    Effect.map(({ messages }) =>
+      messages.map(({ handoffFrom, text }) => [handoffFrom, text]),
+    ),
+  );
+
+const userItem = (said: string, turnId: string): CodexThreadItem => ({
+  item: { content: [{ text: said, type: "text" }], type: "userMessage" },
+  turnId,
+});
+
+/** The Session's turns: its first message carries a handoff from `session_source`. */
+const keys = (first: string, second: string): readonly SessionTurnKey[] => [
+  { handoffFrom: "session_source", nativeTurnId: first, turnId: "turn_1" },
+  { nativeTurnId: second, turnId: "turn_2" },
+];
+
+const uuid = (last: string) => `8b9f0c55-0000-4000-8000-00000000000${last}`;
+
+describe("the handoff a history message carried", () => {
+  it.effect(
+    "marks the Session's first message alone, from the source the Node recorded; a pasted handoff stays whole, for Claude",
+    () =>
+      Effect.gen(function* () {
+        const node = services("claude-code", {
+          entries: [
+            { message: text(handedOff), type: "user", uuid: uuid("0") },
+            { message: text(handedOff), type: "user", uuid: uuid("1") },
+          ],
+          turns: keys(uuid("0"), uuid("1")),
+        });
+
+        expect(yield* handoffsOf(node)).toEqual([
+          ["session_source", "ask two"],
+          [undefined, handedOff],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "marks the first item of the Session's first turn alone; a steer in that turn and a later message that paste a handoff stay whole, for Codex",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [
+            userItem(handedOff, "codex-a"),
+            userItem(handedOff, "codex-a"),
+            userItem(handedOff, "codex-b"),
+          ],
+          turns: keys("codex-a", "codex-b"),
+        });
+
+        expect(yield* handoffsOf(node)).toEqual([
+          ["session_source", "ask two"],
+          [undefined, handedOff],
+          [undefined, handedOff],
+        ]);
+      }),
+  );
+});
+
+const managed = { kind: "maia-managed" as const, path: "/accounts/work" };
+const executors = ["claude-code", "codex-cli"] as const;
+
+describe("the account a Session's history is read from", () => {
+  it.effect.each(executors)(
+    "reads a %s Session on a Maia-managed account from that account's folder alone",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, { account: managed, turns: [] });
+        yield* read(session, node);
+        expect(node.roots).toEqual([managed]);
+      }),
+  );
+
+  it.effect.each(executors)(
+    "reads a %s Session on the user's own account, and a native session, from the user's own folder",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, { turns: [] });
+        yield* read(session, node);
+        yield* read({ executor, kind: "native", nativeId: "native_1" }, node);
+        expect(node.roots).toEqual([
+          { kind: "system-default" },
+          { kind: "system-default" },
+        ]);
+      }),
+  );
+
+  it.effect.each(executors)(
+    "refuses a %s Session on a gateway account and reads nothing",
+    (executor) =>
+      Effect.gen(function* () {
+        const node = services(executor, {
+          account: { kind: "gateway" },
+          turns: [],
+        });
+        const refused = yield* Effect.flip(read(session, node));
+        expect(refused).toMatchObject({
+          code: "configuration_invalid",
+          message:
+            "History reads do not support a Session on a gateway account.",
+        });
+        expect(node.roots).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses a Session of a harness other than Claude Code or Codex and reads nothing",
+    () =>
+      Effect.gen(function* () {
+        const node = services("pi", { turns: [] });
+        expect(yield* Effect.flip(read(session, node))).toMatchObject({
+          code: "configuration_invalid",
+          message:
+            "History reads support Claude Code and Codex Sessions; this Session runs pi.",
+        });
+        expect(node.roots).toEqual([]);
+      }),
   );
 });

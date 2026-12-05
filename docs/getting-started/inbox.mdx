@@ -53,7 +53,7 @@ A bot you added proposes a change instead of making it ([give a bot access over 
 
 ## Set a secret an agent asked for
 
-A secret request names the secret and holds no value. You cannot approve, deny or answer it: an answer cannot carry a value, and the CLI stops with the command that does. [Give an agent a secret by name](./secrets.mdx) shows how to set it with `maia secret set <name>`.
+A secret request names the secret and holds no value. You cannot approve, deny or answer it: an answer cannot carry a value, and the CLI stops with the command that does. The Desktop app's Inbox sets it in a masked field; a browser shows the command. [Give an agent a secret by name](./secrets.mdx) shows how to set it with `maia secret set <name>` or in the app.
 
 ## Settle or snooze a result
 
@@ -92,6 +92,8 @@ maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revis
 After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
 
 When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
+
+A question the Session asked before the Node stopped stays open after the restart, and the resume note lists it. If the agent asks it again unchanged, it takes the same request, so you are not asked twice. If it does not ask again, your answer still reaches it: once no turn of the Session runs or waits, the Node sends it as a message to the Session, in the Node's words, with only the request's ID and your answer. A refused message, such as one for a held Project, is tried again later. The Node keeps that answer in memory until it sends it: if the Node stops again first, the request keeps your answer but the Session does not get it. A host-authority Session takes that message too. The Node admits it only while it holds the answer to that Session's own question; it refuses any other prompt from the Node to a host-authority Session, as before. An approval of a command the agent does not ask for again is not sent; it waits for the request until it expires.
 
 ## Fold the Sessions groups in the app
 

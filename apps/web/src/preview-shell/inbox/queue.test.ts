@@ -126,6 +126,13 @@ describe("the Node's own Inbox items", () => {
       ["inbox:inbox_e", "secret", "Title s2", "inbox_e", "s2", "web"],
     ]);
     expect(items[3]?.summary).toBe("asks for the secret API_TOKEN");
+    // The detail pane answers it by this name (`secret.set.*`); no other item names one.
+    expect(items.map(({ secretName }) => secretName)).toStrictEqual([
+      undefined,
+      undefined,
+      undefined,
+      "API_TOKEN",
+    ]);
     expect(inboxBadgeOf(items)).toBe(4);
   });
 

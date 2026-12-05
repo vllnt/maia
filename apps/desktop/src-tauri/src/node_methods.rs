@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 168] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -69,6 +69,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("harness.installed.list", DesktopRisk::Read),
     ("harness.update.confirm", DesktopRisk::Consequential),
     ("harness.update.preview", DesktopRisk::Reversible),
+    ("inbox.list", DesktopRisk::Read),
+    ("inbox.settle", DesktopRisk::Reversible),
+    ("inbox.snooze", DesktopRisk::Reversible),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
@@ -112,6 +115,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
     ("project.list", DesktopRisk::Read),
+    ("project.page.history", DesktopRisk::Read),
+    ("project.page.show", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
@@ -132,6 +137,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("run.show", DesktopRisk::Read),
     ("run.task.list", DesktopRisk::Read),
     ("run.task.show", DesktopRisk::Read),
+    ("secret.set.confirm", DesktopRisk::Consequential),
+    ("secret.set.preview", DesktopRisk::Reversible),
     ("session.adopt.confirm", DesktopRisk::Consequential),
     ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.archive", DesktopRisk::Reversible),
@@ -147,16 +154,17 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
     ("session.pin", DesktopRisk::Reversible),
-    ("session.unarchive", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
     ("session.search", DesktopRisk::Read),
+    ("session.settings.set", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
     ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
+    ("session.unarchive", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
     ("source-control.status", DesktopRisk::Read),
@@ -212,6 +220,15 @@ pub(crate) fn requires_native_confirmation(method: &str, risk: DesktopRisk) -> b
     risk.requires_native_confirmation() && !NATIVE_CONFIRMATION_EXEMPT_METHODS.contains(&method)
 }
 
+/// Methods that carry a secret value in: the Desktop sends them to the Node
+/// on its own machine alone, never through a remote bridge (D-356).
+const LOCAL_NODE_ONLY_METHODS: [&str; 2] = ["secret.set.confirm", "secret.set.preview"];
+
+/// Whether a reviewed method may reach the local Node alone.
+pub(crate) fn local_node_only(method: &str) -> bool {
+    LOCAL_NODE_ONLY_METHODS.contains(&method)
+}
+
 /// The reviewed risk class of an allowed method, or `None` when denied.
 pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
     DESKTOP_NODE_METHODS
@@ -251,6 +268,7 @@ mod tests {
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
+                "secret.set.confirm",
                 "session.adopt.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
@@ -305,6 +323,7 @@ mod tests {
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
+                "secret.set.confirm",
                 "session.adopt.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
@@ -324,6 +343,25 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_value_reaches_the_local_node_alone() {
+        for method in LOCAL_NODE_ONLY_METHODS {
+            assert!(desktop_method_risk(method).is_some(), "{method}");
+            assert!(local_node_only(method), "{method}");
+        }
+        for method in [
+            "inbox.list",
+            "secret.request",
+            "webhooks.change.confirm",
+            "",
+        ] {
+            assert!(!local_node_only(method), "{method}");
+        }
+        assert_eq!(desktop_method_risk("secret.request"), None);
+        assert_eq!(desktop_method_risk("secret.http"), None);
+        assert_eq!(desktop_method_risk("secret.reference"), None);
+    }
+
+    #[test]
     fn web_ui_reads_are_admitted_without_a_sheet() {
         for method in [
             "agents.list",
@@ -335,6 +373,7 @@ mod tests {
             "context.show",
             "goal.show",
             "harness.installed.list",
+            "inbox.list",
             "node.pairing.show",
             "node.reach.show",
             "node.status",
@@ -346,6 +385,8 @@ mod tests {
             "project.guard.show",
             "project.instructions.show",
             "project.knowledge.list",
+            "project.page.history",
+            "project.page.show",
             "routine.list",
             "routine.runs",
             "routine.show",
@@ -375,6 +416,7 @@ mod tests {
             ("routine.create.confirm", DesktopRisk::Consequential),
             ("routine.disable.confirm", DesktopRisk::Consequential),
             ("routine.run.confirm", DesktopRisk::Consequential),
+            ("secret.set.confirm", DesktopRisk::Consequential),
             ("session.fork.confirm", DesktopRisk::Consequential),
             ("session.switch.confirm", DesktopRisk::Consequential),
             ("turn.steer.confirm", DesktopRisk::Consequential),
@@ -415,6 +457,8 @@ mod tests {
             "goal.clear",
             "goal.set",
             "goal.update",
+            "inbox.settle",
+            "inbox.snooze",
             "node.remote.remove.preview",
             "node.update.apply.preview",
             "node.update.pause",
@@ -431,10 +475,12 @@ mod tests {
             "routine.pause",
             "routine.resume",
             "routine.run.preview",
+            "secret.set.preview",
             "session.fork.preview",
             "session.pin",
             "session.unarchive",
             "session.rename",
+            "session.settings.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",

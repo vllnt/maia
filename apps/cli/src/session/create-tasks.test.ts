@@ -435,7 +435,7 @@ void test("a refused line sends nothing and is a usage error", async () => {
   assert.match(result.err, /Task line 1 exceeds 16384 bytes/u);
 });
 
-void test("an unknown item exits 76 with the command to reconcile; a refused one exits 70", async () => {
+void test("an unknown item exits 76 with the command to reconcile; one refused for a full host exits 75", async () => {
   const lost: SessionCreationOutcome = {
     error: {
       _tag: "MaiaError",
@@ -537,7 +537,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
       ],
     },
   );
-  assert.equal(refused.code, 70);
+  assert.equal(refused.code, 75);
   assert.equal(
     refused.out,
     "stage: refused\nerror: session.create:saturated\n",
@@ -574,7 +574,7 @@ void test("a refusal prints the reason the Node gave, and --json carries it", as
     "go",
   ];
   const plain = await runTasks(argv, run);
-  assert.equal(plain.code, 70);
+  assert.equal(plain.code, 75);
   assert.equal(
     plain.out,
     `stage: refused\nerror: session.create:saturated (${reason})\n`,
@@ -886,6 +886,24 @@ void test("an option the person names reaches the planner over the default", asy
       { effort: "low", model: "gpt-5" },
     ],
   );
+});
+
+void test("a lone --base with --text reaches the planner, which gives the worktree to the default; without --text it needs a harness", async () => {
+  const lone = await createInRepository([
+    "--base",
+    "HEAD",
+    "--text",
+    "Add a test for the parser.",
+  ]);
+  assert.match(lone.stderr, /Stop here/u);
+  assert.deepEqual(
+    lone.inputs.map((input) => [input.defaults, input.session]),
+    [[true, { worktree: { baseRef: "HEAD" } }]],
+  );
+  const bare = await createInRepository(["--base", "HEAD"]);
+  assert.equal(bare.code, 64);
+  assert.match(bare.stderr, /Option '--base' needs '--agent'/u);
+  assert.deepEqual(bare.inputs, []);
 });
 
 void test("--agent with --model or --effort is refused and sends nothing: the Node's default does not apply to a named Agent", async () => {

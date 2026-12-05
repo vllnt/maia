@@ -3,7 +3,7 @@ title: Run Maia beside another session manager
 description: The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 ---
 
-This page states a design that is **Planned**, with its first slice built: attach and detach (COE-1a) are a **source candidate**. Nothing else on it is built except what the section "What works today" lists. The rows are COE-1a to COE-1w in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md), and the planned command grammar below can still change until its operations land.
+This page states a design that is **Planned**, with its first slice built: attach and detach (COE-1a) are a **source candidate**. Nothing else on it is built except what the section "What works today" lists. The planned command grammar below can still change until its operations land.
 
 ## The goal
 
@@ -122,7 +122,7 @@ These are a source candidate: built and tested, not release-qualified.
 - `maia session adopt` is the ended-session case of the same operation and the same claim. It still refuses a session that is live elsewhere.
 - `maia session detach` releases a claim and leaves the native session untouched.
 - Before any launch, Maia refuses a Session whose claim another driver writes and one that was detached.
-- `maia session history read` reads one bounded page of a native session's past messages.
+- `maia session history read` reads one bounded page of a native session's past messages. A Session's page comes from the folder of the account it runs on, and from no other account's: a Codex or Claude Code Session on an account Maia manages reads that account's folder. A Claude Code transcript there over 64 MiB is refused with `repository_unavailable`, and a linked project folder or transcript, symbolic or hard, reads as absent. A Session on a gateway account is refused with `configuration_invalid`, and so is a Session of any harness other than Claude Code or Codex, such as Pi.
 - When you run `maia session resume` on an attached Session that Maia writes, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
 - The events `session.attached` and `session.detached`.
 

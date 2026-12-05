@@ -28,6 +28,16 @@ import {
   sessionPrincipalFixture,
 } from "./testing/session-principal.js";
 
+/** The Session of each hit of a search answer, in order. */
+const hitSessionIds = (answer: unknown): readonly string[] =>
+  (
+    answer as {
+      readonly result: {
+        readonly items: readonly { readonly sessionId: string }[];
+      };
+    }
+  ).result.items.map(({ sessionId }) => sessionId);
+
 describe("a worker Session's own credential", () => {
   it.effect.each(["worker", "orchestrator"] as const)(
     "shows the Session principal, its %s role and its operations, and nothing of the operator",
@@ -122,8 +132,14 @@ describe("a worker Session's own credential", () => {
                 validUntil: "2026-11-19T10:00:30.000Z",
               },
             },
-            // Other Sessions' titles and turns are not a worker's to read.
-            { method: "session.search", parameters: { query: "deploy" } },
+            // Another Project's Sessions are not a worker's to search.
+            {
+              method: "session.search",
+              parameters: {
+                projectId: `project_${"e".repeat(32)}`,
+                query: "deploy",
+              },
+            },
           ] as const,
           (payload) => errorOf(fixture.asSession(worker.credential, payload)),
         );
@@ -246,6 +262,51 @@ describe("a worker Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect.each(["worker", "orchestrator"] as const)(
+    "a %s searches its own Project's Sessions and never another Project's (SEARCH-ALL-NODES)",
+    (role) =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const elsewhere = yield* registerOtherWorkspace(fixture.database);
+        const own = yield* launched(fixture, "command_own", role);
+        const titled = (workspaceId: string, commandId: string) =>
+          Effect.map(
+            fixture.operator({
+              method: "session.create",
+              parameters: {
+                commandId,
+                expectedRevision: "0",
+                title: `zebra ${commandId}`,
+                workspaceId,
+              },
+            }),
+            (created) =>
+              (created as { readonly session: { readonly id: string } }).session
+                .id,
+          );
+        const sibling = yield* titled(fixture.workspaceId, "command_sibling");
+        const stranger = yield* titled(elsewhere, "command_stranger");
+        const strangerProject = (
+          (yield* fixture.operator({
+            method: "session.show",
+            parameters: { sessionId: stranger },
+          })) as { readonly session: { readonly projectId: string } }
+        ).session.projectId;
+        const search = (parameters: object) =>
+          fixture.asSession(own.credential, {
+            method: "session.search",
+            parameters: { query: "zebra", ...parameters },
+          });
+        expect(hitSessionIds(yield* search({}))).toEqual([sibling]);
+        expect(
+          hitSessionIds(yield* search({ projectId: fixture.projectId })),
+        ).toEqual([sibling]);
+        expect(strangerProject).not.toBe(fixture.projectId);
+        expect(yield* errorOf(search({ projectId: strangerProject }))).toBe(
+          "role_denied",
+        );
+      }).pipe(Effect.scoped),
+  );
   it.effect(
     "leases ports for itself only, within the Project's leases-per-Session guard",
     () =>
@@ -1267,7 +1328,7 @@ describe("a Session's mailbox through its own credential", () => {
   );
 
   it.effect(
-    "reaches only Sessions of its own Workspace, and neither itself nor a stopped Session",
+    "refuses another Project's Session, itself and a stopped Session",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -1297,8 +1358,8 @@ describe("a Session's mailbox through its own credential", () => {
           ),
         );
         expect(failures).toEqual([
-          "resource_not_found",
-          "resource_not_found",
+          "session_message_cross_project",
+          "session_message_cross_project",
           "resource_not_found",
           "storage_conflict",
           "storage_conflict",

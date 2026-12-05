@@ -15,13 +15,26 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { EXECUTOR_HOST_ERROR_CODES } from "@maiaos/protocol";
-import { Effect, Fiber } from "effect";
+import { Context, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { afterAll, beforeAll, expect, vi } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makePosixSourceCandidateLayer,
+  ProcessResourceManager,
+  type ProcessResourceManagerService,
+} from "../../runtime/process/resource/index.js";
+import {
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeContained,
+} from "../../testing/linux-native-host.js";
 import { executeSessionRequest } from "../application/index.js";
 
 import { sessionWorktreePolicy } from "./policy.js";
@@ -91,6 +104,8 @@ const present = (path: string) =>
 /** A Node in miniature whose Project runs the script `scriptFor(root)` before a Session's first launch. */
 const open = (input: {
   readonly contain?: SetupContainment;
+  /** The process manager every launch goes through; the default admits each one and records its owner. */
+  readonly manager?: ProcessResourceManagerService;
   /** Where the fixture lives; a sandbox masks the host's temporary folder, so a test of its masks lives elsewhere. */
   readonly parent?: string;
   readonly scriptFor: (root: string) => string;
@@ -121,6 +136,7 @@ const open = (input: {
         ],
         root,
         ...(input.contain === undefined ? {} : { contain: input.contain }),
+        ...(input.manager === undefined ? {} : { manager: input.manager }),
       });
       return { ...fixture, launched, root };
     }),
@@ -183,13 +199,17 @@ const setupLaunches = (fixture: Fixture) =>
   fixture.launched.filter((kind) => kind === "execution-command").length;
 
 /** Runs the escaping script under `contain` and reports what it left behind. */
-const runEscapingScript = (contain?: SetupContainment) =>
+const runEscapingScript = (
+  contain?: SetupContainment,
+  manager?: ProcessResourceManagerService,
+) =>
   Effect.gen(function* () {
     const scratch = join(tmpdir(), `maia-escape-${randomUUID()}`);
     yield* Effect.addFinalizer(() =>
       Effect.promise(() => rm(scratch, { force: true })),
     );
     const fixture = yield* open({
+      ...(manager === undefined ? {} : { manager }),
       ...(contain === undefined ? {} : { contain }),
       scriptFor: (root) => escapingScript(escapesOf(root, scratch)),
     });
@@ -581,4 +601,79 @@ it.live.skipIf(!bubblewrapUsable)(
         yield* readGitFile(join("modules", "sub", "config"), submodule),
       ).toBe("hidden");
     }),
+);
+
+/** The Linux process host the suite below builds, as a shipped Node runs it. */
+let helper: BuiltHelper | undefined;
+
+/** The process manager `maia-node` composes on Linux, over that helper. */
+const shippedManager = Effect.suspend(() =>
+  helper === undefined
+    ? Effect.die(new Error("The suite did not build the process host."))
+    : Layer.build(
+        makePosixSourceCandidateLayer({
+          identity: helper.identity,
+          nodeExecutablePath: helper.nodeExecutablePath,
+        }),
+      ),
+).pipe(
+  Effect.map((context) => Context.get(context, ProcessResourceManager)),
+  Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer)),
+  Effect.orDie,
+);
+
+/** The Linux process host CI job installs bubblewrap and sets this, so there a bubblewrap that cannot run fails. */
+const bubblewrapRequired = process.env.MAIA_NODE_RUN_LINUX_HOST !== undefined;
+
+describeContained(
+  "Project setup through the process manager a shipped Node composes (PROJECT-SETUP-SHIPPED)",
+  () => {
+    beforeAll(async () => {
+      helper = await buildHelper();
+    }, BUILD_TIMEOUT_MILLISECONDS);
+
+    afterAll(async () => {
+      if (helper !== undefined)
+        await rm(helper.root, { force: true, recursive: true });
+    });
+
+    it.live.skipIf(!bubblewrapUsable && !bubblewrapRequired)(
+      "runs a confirmed setup script in the vouched bubblewrap under hard containment, writing only inside the worktree",
+      () =>
+        Effect.gen(function* () {
+          expect(bubblewrapUsable).toBe(true);
+
+          const run = yield* runEscapingScript(
+            bubblewrap,
+            yield* shippedManager,
+          );
+
+          expect(run.inside).toBe("inside");
+          expect(run.escaped).toBe(0);
+          expect(run.homes).toEqual([]);
+          expect(run.setup).toBe("succeeded");
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "refuses a Project command that is not the vouched bubblewrap, and runs nothing",
+      () =>
+        Effect.gen(function* () {
+          const fixture = yield* open({
+            manager: yield* shippedManager,
+            scriptFor: () => "printf ran > setup-ran.txt\n",
+          });
+          const { root, session } = yield* confirmedSession(fixture);
+
+          const refused = yield* Effect.flip(
+            fixture.service.prepare(session.id),
+          );
+
+          expect(refused.message).not.toBe("");
+          expect(
+            yield* Effect.promise(() => present(join(root, "setup-ran.txt"))),
+          ).toBe(false);
+        }).pipe(Effect.scoped),
+    );
+  },
 );

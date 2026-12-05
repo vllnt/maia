@@ -61,7 +61,7 @@ import {
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
-import { toolsFor } from "./policy.js";
+import { TOOL_SEARCH, toolsFor } from "./policy.js";
 import { PROC_ENVIRON_ALLOW } from "./sandbox/index.js";
 import { sdkNull } from "./sdk-values.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
@@ -106,6 +106,15 @@ export const requireSandboxSocketRoom = (
         ),
       );
 };
+
+/**
+ * Whether Claude reopens a recorded conversation. A resume that no turn ever
+ * reached has none on disk, so Claude opens a new one under the same id.
+ */
+export const reopensConversation = ({
+  request,
+}: Pick<ExecutorSessionActivationInput, "request">): boolean =>
+  request.kind === "resume" && request.empty !== true;
 
 /** A gateway Session keeps Claude's state in its own Maia-managed root. */
 export const claudeSessionConfigDirectory = (
@@ -328,11 +337,15 @@ const GUARD_TIMEOUT_SECONDS = APPROVAL_TTL_MILLISECONDS / 1000 + 60;
 
 /**
  * A coding worker with a person to answer also gets AskUserQuestion, and
- * the Skill tool when Maia injected its worker Skill plugin.
+ * the Skill tool when Maia injected its worker Skill plugin. A worker with
+ * Maia's MCP server gets tool search: mid-turn, Claude shows the tools a
+ * changed list adds as deferred ones, and fetching them lets the turn that
+ * loads a group call its tools.
  */
 const workerTools = (input: {
   readonly activation: Pick<ExecutorSessionActivationInput, "access">;
   readonly questions?: boolean;
+  readonly workerMcp?: WorkerMcpLaunch;
   readonly workerPlugin?: ClaudeWorkerPlugin;
 }): string[] => [
   ...toolsFor(input.activation.access),
@@ -340,6 +353,7 @@ const workerTools = (input: {
     ? [ASK_USER_QUESTION_TOOL]
     : []),
   ...(input.workerPlugin === undefined ? [] : ["Skill"]),
+  ...(input.workerMcp === undefined ? [] : [TOOL_SEARCH]),
 ];
 
 /** The worker Skill plugin and the Skills it carries, when Maia injected them. */
@@ -527,7 +541,7 @@ export const claudeSessionOptions = (
   ...workerSkillOptions(input.workerPlugin),
   spawnClaudeCodeProcess: input.spawn,
   tools: workerTools(input),
-  ...(input.activation.request.kind === "resume"
+  ...(reopensConversation(input.activation)
     ? { resume: input.sessionUuid }
     : { sessionId: input.sessionUuid }),
 });
@@ -1209,7 +1223,7 @@ export const claudeHostOptions = (input: ClaudeHostOptionsInput): Options => {
     ...hostPluginOptions(input.plugin),
     settingSources: [...HOST_SETTING_SOURCES],
     spawnClaudeCodeProcess: input.spawn,
-    ...(input.activation.request.kind === "resume"
+    ...(reopensConversation(input.activation)
       ? { resume: input.sessionUuid }
       : { sessionId: input.sessionUuid }),
   };
@@ -1257,7 +1271,7 @@ const plannedHostFlags = (input: {
     "--include-partial-messages",
     "--replay-user-messages",
     `--setting-sources user,project,local`,
-    input.activation.request.kind === "resume"
+    reopensConversation(input.activation)
       ? `--resume ${input.sessionUuid}`
       : `--session-id ${input.sessionUuid}`,
     ...(model === undefined ? [] : [`--model ${model}`]),

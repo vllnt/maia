@@ -1,17 +1,19 @@
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import type { MaiaClientError } from "@maiaos/sdk";
 import {
   bridgeScript,
   type NodeBridge,
   openNodeBridge,
 } from "@maiaos/sdk/node/effect";
 import {
-  Crypto,
   Duration,
   Effect,
   type Layer,
   RcMap,
   type Scope,
+  Stream,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { RemoteCommand } from "../../../remote/command/index.js";
 import type { RemotePlatform } from "../../../remote/index.js";
@@ -24,7 +26,11 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 
-import type { RemoteChildReader } from "./remote.js";
+import {
+  type RemoteChildReader,
+  STREAMS_SATURATED_CODE,
+  STREAMS_UNSUPPORTED_CODE,
+} from "./remote.js";
 
 /** A bridge no read used for this long closes; the next read opens one again. */
 const BRIDGE_IDLE = Duration.minutes(1);
@@ -67,8 +73,8 @@ const openBridge =
     });
 
 const messageId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return `request_${yield* Effect.orDie(crypto.randomUUIDv4)}`;
+  const crypto = yield* SecureRandom.SecureRandom;
+  return `request_${yield* Effect.orDie(crypto.uuidV4())}`;
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 const makeBridges = (input: BridgeReaderInput) =>
@@ -106,9 +112,58 @@ const over =
     );
 
 /**
+ * Why a stream failed, in the loop's terms: a bridge that streams no Session
+ * and a full bridge keep their codes; any other failure keeps the Node's or
+ * the SDK's code in its message.
+ */
+const streamFailure = (node: string, error: MaiaClientError) => {
+  const code = error.remoteError?.code ?? error.code;
+  if (code === STREAMS_UNSUPPORTED_CODE)
+    return makeNodeRuntimeError(
+      STREAMS_UNSUPPORTED_CODE,
+      `Node ${node} streams no Session over its bridge: ${error.message}`,
+    );
+  if (code === STREAMS_SATURATED_CODE)
+    return makeNodeRuntimeError(
+      STREAMS_SATURATED_CODE,
+      `Node ${node} holds its most streams on this bridge: ${error.message}`,
+      true,
+    );
+  return unavailable(node, `${code}: ${error.message}`);
+};
+
+/**
+ * One child's frames over its Node's bridge, which the stream holds open. A
+ * failed stream drops the bridge once the bridge has closed, so a refusal of
+ * one stream leaves the others and the reads on it.
+ */
+const followOver = (bridges: Bridges) => (node: string, sessionId: string) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const bridge = yield* RcMap.get(bridges, node);
+      return bridge
+        .attachSession({ sessionId }, { messageId: yield* messageId })
+        .pipe(
+          Stream.mapError((error) => streamFailure(node, error)),
+          Stream.tapError(() =>
+            Effect.flatMap(bridge.closed, (closed) =>
+              closed ? RcMap.invalidate(bridges, node) : Effect.void,
+            ),
+          ),
+        );
+    }),
+  ).pipe(
+    Stream.mapError((error) =>
+      error instanceof NodeRuntimeError
+        ? error
+        : unavailable(node, "this Node holds its most bridges."),
+    ),
+  );
+
+/**
  * Reads children on other Nodes over one bridge per Node, kept open while
- * reads use it, through the Node's own `approval.list`,
- * `session.events.list` and `turn.show`.
+ * reads or streams use it, through the Node's own `approval.list`,
+ * `session.events.list`, `turn.show` and `session.attach`.
  */
 export const makeBridgeChildReader = (
   input: BridgeReaderInput,
@@ -128,6 +183,7 @@ export const makeBridgeChildReader = (
           options,
         ),
       ),
+    follow: followOver(bridges),
     turn: (node, turnId) =>
       over(bridges)(node, (bridge, options) =>
         bridge.client.showTurn({ turnId }, options),

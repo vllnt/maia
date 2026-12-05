@@ -48,7 +48,6 @@ export const repositoryLinks = [
     "ARCHITECTURE.md",
     "a one-page map of the pieces, state ownership and folders",
   ],
-  ["Roadmap", "ROADMAP.md", "what is planned, in which order"],
   ["Contributing", "CONTRIBUTING.md", "set up, checks and pull requests"],
   [
     "Code of conduct",

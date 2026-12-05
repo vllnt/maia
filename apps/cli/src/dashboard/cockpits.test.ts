@@ -13,7 +13,7 @@ import {
   NODE_AUTH,
   NODE_CONNECTING,
 } from "@maiaos/client-core/node-registry";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -192,7 +192,11 @@ const approve = ({ client }: NodeCockpit) =>
   );
 
 const onTestClock = <TValue, TError>(
-  program: Effect.Effect<TValue, TError, Crypto.Crypto | Scope.Scope>,
+  program: Effect.Effect<
+    TValue,
+    TError,
+    Scope.Scope | SecureRandom.SecureRandom
+  >,
 ) => Effect.scoped(program).pipe(Effect.provide(TestClock.layer()));
 
 void test("a Node's reads, its cockpit's own included, never exceed its limit in flight at the SDK client", () =>

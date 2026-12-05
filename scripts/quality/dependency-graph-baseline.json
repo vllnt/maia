@@ -74,7 +74,6 @@
         ],
         "apps/cli/src/project-workspace/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/project-workspace/output/index.ts"
         ],
         "apps/cli/src/project-workspace/index.ts": [
@@ -115,7 +114,6 @@
         ],
         "apps/cli/src/routine/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/routine/output/index.ts"
         ],
         "apps/cli/src/routine/index.ts": [
@@ -138,7 +136,6 @@
         ],
         "apps/cli/src/session/approval/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/session/approval/output/index.ts"
         ],
         "apps/cli/src/session/approval/index.ts": [
@@ -612,7 +609,6 @@
         "apps/cli/src/project-workspace/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/project-workspace/output/index.ts"
         ],
         "apps/cli/src/project-workspace/index.ts": [
@@ -625,8 +621,7 @@
         ],
         "apps/cli/src/project-workspace/output/human.ts": [
           "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/command-line/index.ts",
-          "type apps/cli/src/fleet/index.ts"
+          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/project-workspace/output/index.ts": [
           "static apps/cli/src/project-workspace/output/human.ts",
@@ -691,7 +686,6 @@
         "apps/cli/src/routine/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/routine/input.ts",
           "static apps/cli/src/routine/output/index.ts"
         ],
@@ -703,8 +697,7 @@
         ],
         "apps/cli/src/routine/output/format.ts": [
           "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/command-line/index.ts",
-          "type apps/cli/src/fleet/index.ts"
+          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/routine/output/index.ts": [
           "static apps/cli/src/routine/output/format.ts"
@@ -740,15 +733,13 @@
         "apps/cli/src/session/approval/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/session/approval/output/index.ts"
         ],
         "apps/cli/src/session/approval/index.ts": [
           "static apps/cli/src/session/approval/commands.ts"
         ],
         "apps/cli/src/session/approval/output/format.ts": [
-          "static apps/cli/src/address-space/index.ts",
-          "type apps/cli/src/fleet/index.ts"
+          "static apps/cli/src/address-space/index.ts"
         ],
         "apps/cli/src/session/approval/output/index.ts": [
           "static apps/cli/src/session/approval/output/format.ts"
@@ -828,8 +819,7 @@
         "apps/cli/src/session/output/tasks.ts": [
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/session/output/failure.ts",
-          "type apps/cli/src/fleet/index.ts"
+          "static apps/cli/src/session/output/failure.ts"
         ],
         "apps/cli/src/session/task-file.ts": [
           "static apps/cli/src/command-line/index.ts"

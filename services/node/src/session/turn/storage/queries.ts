@@ -10,6 +10,8 @@ import {
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { HANDOFF_FROM_SQL } from "../../handoff/index.js";
+
 import { readTurnAttachmentRecords } from "./attachments.js";
 import {
   decodeTurnRow,
@@ -79,6 +81,7 @@ export const readForkTurn = (
 };
 
 const rerunTurnRowSchema = Schema.Struct({
+  handoffFrom: Schema.NullOr(Schema.String),
   id: Schema.String,
   inputText: Schema.String,
   sentFiles: Schema.Number,
@@ -96,18 +99,20 @@ export const readRerunTurn = (
 ):
   | undefined
   | {
+      readonly handoffFrom: null | string;
       readonly id: string;
       readonly inputText: string;
       readonly sentFiles: boolean;
     } => {
   const row = database
     .prepare(
-      `SELECT turn_id AS id, input_text AS inputText,
+      `SELECT t.turn_id AS id, t.input_text AS inputText,
+        ${HANDOFF_FROM_SQL} AS handoffFrom,
         EXISTS (SELECT 1 FROM session_turn_attachments AS files
-          WHERE files.turn_id = session_turns.turn_id) AS sentFiles
-      FROM session_turns
-      WHERE session_id = ? AND turn_id = ?
-        AND state IN ('completed', 'failed', 'interrupted', 'outcome-unknown')`,
+          WHERE files.turn_id = t.turn_id) AS sentFiles
+      FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
+      WHERE t.session_id = ? AND t.turn_id = ?
+        AND t.state IN ('completed', 'failed', 'interrupted', 'outcome-unknown')`,
     )
     .get(input.sessionId, input.turnId);
   if (row === undefined) return undefined;
