@@ -248,7 +248,7 @@ const waitForLock = (lock, mark, deadline) => {
  * so a process that stalled past the takeover neither records nor unlocks.
  * @template T @param {string} lock @param {(held: () => boolean) => T} action @returns {T}
  */
-const withLock = (lock, action) => {
+export const withLock = (lock, action) => {
   const mark = join(
     lock,
     `${String(process.pid)}-${randomBytes(4).toString("hex")}`,
