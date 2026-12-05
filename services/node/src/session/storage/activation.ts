@@ -17,5 +17,6 @@ export {
   failSessionActivation,
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
+  recordSyncedSkills,
   setRecoveryExhausted,
 } from "./activation-state.js";

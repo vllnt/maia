@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 
@@ -91,6 +92,7 @@ const open = (
                 ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
                 ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
               }),
+            workerCli: ownWorkerCli(process.execPath),
           },
         }),
       ),

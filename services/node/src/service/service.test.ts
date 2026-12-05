@@ -11,7 +11,8 @@ import {
   nodeApiConnectionDescriptorSchema,
 } from "@maiaos/protocol";
 import { resolveLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
-import { Effect, FileSystem, Layer, Option } from "effect";
+import { Effect, Fiber, FileSystem, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { locateVendorCli } from "../connection/index.js";
@@ -36,6 +37,18 @@ import {
   type ServiceRequest,
   showService,
 } from "./service.js";
+
+/**
+ * Joins a fiber while it waits on the test clock: the clock moves a second at
+ * a time, with a real millisecond between, because the work before each wait
+ * reads and writes real files and one jump could land before the wait starts.
+ */
+const joinMovingTime = <TValue, TError>(fiber: Fiber.Fiber<TValue, TError>) =>
+  TestClock.adjust("1 second").pipe(
+    Effect.andThen(TestClock.withLive(Effect.sleep("1 millis"))),
+    Effect.repeat({ until: () => fiber.pollUnsafe() !== undefined }),
+    Effect.andThen(Fiber.join(fiber)),
+  );
 
 const definitionPathOf = ({ request }: World) =>
   join(request.userHome, "Library/LaunchAgents", `${LABEL}.plist`);
@@ -840,6 +853,26 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
       }),
     );
 
+    it.effect(
+      "waits while the manager ends the job after bootout, then deletes the definition",
+      () =>
+        Effect.gen(function* () {
+          const manager = fakeManager({ stopReads: 3 });
+          const made = yield* world();
+          yield* installService(made.request).pipe(
+            Effect.provide(manager.layer),
+          );
+          const removing = yield* removeService(made.request).pipe(
+            Effect.provide(manager.layer),
+            Effect.forkChild,
+          );
+          const removed = yield* joinMovingTime(removing);
+          expect(removed).toMatchObject({ applied: true });
+          expect(manager.loaded.has(LABEL)).toBe(false);
+          expect(yield* existing(definitionPathOf(made))).toBe(false);
+        }),
+    );
+
     it.effect("fails when the manager still holds the service", () =>
       Effect.gen(function* () {
         const { made } = yield* installed;
@@ -855,10 +888,12 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
             temporaryDirectory: temporaryAnswer,
           }),
         );
-        const failure = yield* removeService(made.request).pipe(
+        const removing = yield* removeService(made.request).pipe(
           Effect.provide(stuck),
           Effect.flip,
+          Effect.forkChild,
         );
+        const failure = yield* joinMovingTime(removing);
         expect(failure).toMatchObject({ reason: "manager_failed" });
         expect(yield* existing(definitionPathOf(made))).toBe(true);
       }),

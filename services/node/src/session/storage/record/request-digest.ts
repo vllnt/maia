@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type {
   SessionArchiveParameters,
   SessionCreateParameters,
+  SessionPinParameters,
   SessionRenameParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
@@ -55,8 +56,9 @@ const worktreeDigestPart = (
 
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
- * worktree, a start directory, a title, labels and host authority with its
- * permission mode join the digest when present, so earlier commands keep theirs.
+ * worktree, a start directory, a title, labels, host authority with its
+ * permission mode and the parent-wake opt-in join the digest when present, so
+ * earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
@@ -80,6 +82,13 @@ const optionalCreateDigestParts = (
   ...(parameters.hostAuthority === undefined
     ? []
     : [["host-authority", parameters.permission ?? ""]]),
+  ...(parameters.wakeOnChildSettle === undefined
+    ? []
+    : [
+        parameters.wakeOnChildSettle
+          ? ["wake-on-child-settle"]
+          : ["wake-on-child-settle", "off"],
+      ]),
 ];
 
 export const sessionCreateRequestDigest = (
@@ -172,6 +181,21 @@ export const sessionRenameRequestDigest = (
         parameters.expectedRevision,
         parameters.sessionId,
         parameters.title,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionPinRequestDigest = (
+  parameters: SessionPinParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.pin",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
+        parameters.pinned,
       ]),
     )
     .digest("hex");

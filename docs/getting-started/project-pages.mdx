@@ -1,0 +1,58 @@
+---
+title: Keep a Project's pages
+description: What a Project page is, the Home every Project starts with, and how people and Sessions change pages block by block without overwriting each other.
+---
+
+A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
+
+The page operations are a source candidate: the protocol, the SDK methods and the Node store are built and tested, but not release-qualified. The CLI commands, the agent tools, the app's page view and the live evaluation of `live` blocks come in later slices.
+
+## The Home page
+
+Every Project has a page with the slug `home`. A new Project gets it when the Project is created; the Projects that existed before migration 124 got the same Home from the migration. It starts with six blocks:
+
+- `blk_about`: a markdown block that says what the Project is for and what done looks like.
+- `blk_inbox`, `blk_sessions`, `blk_goal`, `blk_routines` and `blk_pull_requests`: `live` blocks bound to the Project's inbox, Sessions, goal, routines and pull requests.
+
+The Home's page id is its Project's id. The Home can't be archived. Archive or change its blocks instead.
+
+## Blocks
+
+A block has an id such as `blk_release_notes`, a type, a purpose, a keeper and a body. The types are:
+
+- `markdown`: text, at most 16 KiB. No HTML.
+- `status`: up to 20 items, each a label with a tone and an optional detail and link.
+- `table`: up to 12 columns and 50 rows.
+- `metric`: a value with its unit, when it was measured and how long it stays fresh.
+- `links`: up to 20 labelled links.
+- `live`: a binding to one of the reads `goal.show`, `inbox.list`, `pr.status`, `routine.list` or `session.list`. The Node evaluates it as the reader, so a page never shows its reader more than they may already see.
+
+A page holds at most 32 blocks. A Project holds at most 32 active pages and 128 pages in all. A restore that would make a 33rd page active is refused.
+
+## Change a page
+
+The page operations are:
+
+- `project.page.list`, `project.page.show` and `project.page.history` read. `show` returns the current revision; `history` lists the earlier ones.
+- `project.page.create` adds a page.
+- `project.page.patch` changes blocks.
+- `project.page.archive` archives a page.
+- `project.page.restore` brings back an earlier revision.
+
+Each change is reversible, needs no confirmation, takes a command id and returns a receipt. Repeat a change with the same command id and the Node returns the first receipt instead of acting twice. The same command id with a different input is refused.
+
+A patch carries up to 16 changes, applied together or not at all: set a block's content, add, move or archive a block, or set the page's title or purpose. Each block has its own revision. A change to one block names the revision it expects, so two writers who change different blocks both succeed. When a block moved past the expected revision, the patch writes nothing and answers `conflict` with the block's current content, who changed it last and which fields differ, such as `body.text`. Read the block, merge, and send the patch again with the new revision.
+
+Adding, moving or archiving a block, or setting the title or purpose, also names the page's structure revision, so two layout changes made at once can't both land. A block id is never used twice on a page, even after its block is archived.
+
+## History and restore
+
+Every change adds a revision with its operation, the blocks it touched, a short summary and who made it: a person, or a Session with its Agent and the chain of Sessions that spawned it. History lists the newest revisions first, 20 at a time by default.
+
+`project.page.restore` makes a new revision equal to an earlier one. It never removes the revisions in between. Archiving a page keeps its history too; restore the revision before the archive to bring it back.
+
+## Who can reach a page
+
+The operator reaches every Project's pages. A Session reaches only its own Project's pages; a request for another Project's page is refused with `role_denied`. Sessions get page tools in a later slice.
+
+Each change records a `project.page.changed` event that names the Project, the page, its revision and the blocks it touched, and carries no content.

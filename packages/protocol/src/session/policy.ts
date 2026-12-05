@@ -274,8 +274,8 @@ export const SESSION_EFFORT_LEVELS = {
  * How each vendor CLI takes the model a Session names: `launch-flag` on its
  * worker's command line, `config-option` as an ACP session configuration
  * option. Maia checks a model id's shape and the vendor CLI decides whether
- * it serves it, so no table lists models. A kind without an entry takes a
- * model from a gateway Connection alone.
+ * it serves it. A kind without an entry takes a model from a gateway
+ * Connection alone.
  */
 export const SESSION_MODEL_PASSING: Readonly<
   Record<string, "config-option" | "launch-flag">

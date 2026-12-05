@@ -178,6 +178,14 @@ A client that keeps at most nine requests in flight, as a browser page does with
 
 The web app (`apps/web`) is served behind the same HTTPS front, from one origin with `/panel/`. A small local proxy on `127.0.0.1:4380` sits between your front and two copies of the app, so an update starts the new copy, checks it and switches to it before it stops the old one. The web app is a source candidate, like the panel.
 
+### Which Nodes the web app shows
+
+A browser tab shows the one Node behind the address that served it. To see another Node in a browser, open that Node's own address.
+
+The Desktop app hosts the same web app and can show more than one Node (source candidate). The **Node** field at the top of the sidebar lists this machine's Node and every remote Node it registered (`maia node list`); a remote Node whose state is not `ready` reads "(not ready)". Picking a Node opens its first Workspace, and every list, Session and New Session then reads and writes that Node. New Session has the same field and shows what the picked Node says of one more Session of each executor (`session.placement.show`); it never picks a Node for you.
+
+A remote Node sends Desktop no live changes yet, so its pages read again every few seconds instead, and the field says so. A remote Node that does not answer shows "The Node did not answer. Check that it is running." until you pick another Node. The pick lasts until the window reloads, which opens this machine's Node again.
+
 ```text
 your HTTPS front
    |  https://panel.example.internal/

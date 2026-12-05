@@ -1,4 +1,4 @@
-import type { Approval } from "@maiaos/protocol";
+import type { Approval, ApprovalQuestion } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { SessionItemSink } from "../../session/stream/index.js";
@@ -10,6 +10,7 @@ export type WorkerApprovalAsk = Pick<
   | "forSessionOffered"
   | "kind"
   | "options"
+  | "questions"
   | "reason"
   | "sessionId"
   | "summary"
@@ -19,7 +20,12 @@ export type WorkerApprovalAsk = Pick<
 
 /** What the adapter tells the vendor: anything but a person's yes denies. */
 export type WorkerApprovalOutcome =
-  | { readonly answer: string; readonly decision: "answer" }
+  | {
+      readonly answer: string;
+      /** Each question's answer, in order, when the request named its questions. */
+      readonly answers?: readonly (readonly string[])[];
+      readonly decision: "answer";
+    }
   | { readonly decision: "approve"; readonly forSession: boolean }
   | { readonly decision: "deny"; readonly reason: string };
 
@@ -33,4 +39,85 @@ export type WorkerApprovals = {
     request: WorkerApprovalAsk,
     items?: SessionItemSink,
   ) => Effect.Effect<WorkerApprovalOutcome>;
+};
+
+/** How Claude Code and Codex mark the option they recommend: a label suffix. */
+const RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/iu;
+
+type WorkerOption = {
+  readonly description?: string | undefined;
+  readonly label: string;
+};
+
+/** The first option whose label carries the suffix, moved first and marked, its label without it. */
+const recommendedFirst = (
+  options: readonly WorkerOption[],
+): readonly (WorkerOption & { readonly recommended?: true })[] => {
+  const at = options.findIndex(
+    ({ label }) =>
+      RECOMMENDED_SUFFIX.test(label) &&
+      label.replace(RECOMMENDED_SUFFIX, "") !== "",
+  );
+  const picked = options[at];
+  if (picked === undefined) return options;
+  return [
+    {
+      ...picked,
+      label: picked.label.replace(RECOMMENDED_SUFFIX, ""),
+      recommended: true,
+    },
+    ...options.filter((_, index) => index !== at),
+  ];
+};
+
+/**
+ * A question's options as a request names them, numbered from 1, with each
+ * description the worker gave and the one it recommends first; none when it
+ * offers fewer than 2 or more than 8, so the person answers in their own
+ * words.
+ */
+export const questionOptionsOf = (
+  options: readonly WorkerOption[],
+): Pick<ApprovalQuestion, "options"> =>
+  options.length >= 2 && options.length <= 8
+    ? {
+        options: recommendedFirst(options).map(
+          ({ description, label, recommended }, index) => ({
+            ...(description === undefined || description.trim() === ""
+              ? {}
+              : { description }),
+            label,
+            optionId: `option_${String(index + 1)}`,
+            ...(recommended === undefined ? {} : { recommended }),
+          }),
+        ),
+      }
+    : {};
+
+/** A question's header as a request names it; none for an empty one, as `questionOptionsOf` drops an empty description. */
+export const questionHeaderOf = (
+  header: string,
+): Pick<ApprovalQuestion, "header"> => (header.trim() === "" ? {} : { header });
+
+/**
+ * The request's `options` and `summary` for a client that reads one
+ * question: the sole question's options, without descriptions, when it
+ * takes one answer; every header and question as the summary.
+ */
+export const firstQuestionFields = (
+  questions: readonly ApprovalQuestion[],
+): Pick<WorkerApprovalAsk, "options" | "summary"> => {
+  const [only] = questions;
+  const options =
+    questions.length === 1 && only?.multiSelect !== true
+      ? only?.options?.map(({ label, optionId }) => ({ label, optionId }))
+      : undefined;
+  return {
+    ...(options === undefined ? {} : { options }),
+    summary: questions
+      .map(({ header, question }) =>
+        header === undefined ? question : `${header}\n${question}`,
+      )
+      .join("\n\n"),
+  };
 };

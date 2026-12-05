@@ -15,6 +15,7 @@ import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeClaudeExecutorRuntime } from "./executor-runtime.js";
 import type {
@@ -22,6 +23,7 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
+import { sdkArguments } from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
@@ -102,22 +104,7 @@ const recordingQuery =
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
-      args: [
-        "--strict-mcp-config",
-        `--setting-sources=${(options.settingSources ?? []).join(",")}`,
-        ...(options.permissionMode === undefined
-          ? []
-          : ["--permission-mode", options.permissionMode]),
-        ...(options.canUseTool === undefined
-          ? []
-          : ["--permission-prompt-tool", "stdio"]),
-        ...(options.sessionId === undefined
-          ? []
-          : [`--session-id=${options.sessionId}`]),
-        ...(options.disallowedTools === undefined
-          ? []
-          : ["--disallowedTools", options.disallowedTools.join(",")]),
-      ],
+      args: ["--strict-mcp-config", ...sdkArguments(options)],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
       env: Object.fromEntries([
@@ -222,6 +209,7 @@ const setup = async (received: string[]) => {
         ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
         ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, root };
 };

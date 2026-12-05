@@ -120,7 +120,7 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,

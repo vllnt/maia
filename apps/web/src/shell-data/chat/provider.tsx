@@ -23,7 +23,7 @@ import {
   useLiveSource,
   whenShown,
 } from "../../host";
-import type { SwitchTarget } from "../../preview-shell";
+import type { ForkPoint, SwitchTarget } from "../../preview-shell";
 import {
   type ChatTools,
   ChatToolsProvider,
@@ -126,8 +126,12 @@ const usePlacements = () => {
   return { checkPlacementAgain: followed.refresh, refusals, watchPlacement };
 };
 
-/** What the person asked for: a fork of a Session, or a switch when `target` names where to. */
-type Request = { readonly sessionId: string; readonly target?: SwitchTarget };
+/** What the person asked for: a fork of a Session, at `point` when it names one, or a switch when `target` names where to. */
+type Request = {
+  readonly point?: ForkPoint;
+  readonly sessionId: string;
+  readonly target?: SwitchTarget;
+};
 
 type Preview =
   | { readonly fork: ForkPreview }
@@ -168,11 +172,12 @@ const targetOf = (target?: SwitchTarget) =>
 
 /** Asks the Node for the preview the request needs, as the dialog holds it. */
 const previewOf = ({
+  point,
   sessionId,
   target,
 }: Request): Effect.Effect<Omit<Fork, "attempt">, WriteFailure, Connection> =>
   target === undefined
-    ? Effect.map(previewFork(sessionId), (preview) => ({
+    ? Effect.map(previewFork(sessionId, point), (preview) => ({
         preview: { fork: preview },
         view: { preview: forkViewOf(preview), status: "ready" },
       }))
@@ -181,14 +186,14 @@ const previewOf = ({
         view: { preview: switchViewOf(preview, target), status: "ready" },
       }));
 
-/** Confirms the held preview under its own command id; the answer names the new Session. */
+/** Confirms the held preview under its own command id; the confirmation starts the new Session and hands it the conversation. */
 const confirmOf = (
   preview: Preview,
 ): Effect.Effect<ForkState, WriteFailure, Connection> =>
   "fork" in preview
-    ? Effect.map(confirmFork(preview.fork), (result) => forkedOf(result))
-    : Effect.map(confirmSwitch(preview.switch), (result) =>
-        forkedOf(result, preview.target),
+    ? confirmFork(preview.fork).pipe(Effect.map((result) => forkedOf(result)))
+    : confirmSwitch(preview.switch).pipe(
+        Effect.map((result) => forkedOf(result, preview.target)),
       );
 
 /** Settles the Node's answer to one attempt while that attempt still stands. */
@@ -220,8 +225,8 @@ const useStarts = (start: (request: Request) => void, request?: Request) => {
     if (request !== undefined) start(request);
   }, [request, start]);
   const startFork = useCallback(
-    (sessionId: string) => {
-      start({ sessionId });
+    (sessionId: string, point?: ForkPoint) => {
+      start({ sessionId, ...(point === undefined ? {} : { point }) });
     },
     [start],
   );
@@ -424,8 +429,8 @@ const ToolsSource = memo(function ToolsSource({
 
 /**
  * The chat's Node tools on the signed-in Node: a shown Session's changed
- * files (`session.diff`) for file links, and forking from the newest turn
- * (`session.fork.preview`, then `session.fork.confirm` with its receipt).
+ * files (`session.diff`) for file links, and forking at a turn or the
+ * newest one (`session.fork.preview`, then `session.fork.confirm` with its receipt).
  * The shell's tree sits beside the page's connection, as with the live
  * shell, so connecting after hydration never mounts the shell again.
  */

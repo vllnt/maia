@@ -97,6 +97,106 @@ void test("the typed call sends a descriptor-bound read and returns its typed re
   ]);
 });
 
+const discovered = {
+  elapsedMilliseconds: 42,
+  limited: false,
+  method: "project.discover",
+  repositories: [
+    {
+      branch: "main",
+      lastActivityAt: "2026-12-01T10:00:00.000Z",
+      name: "web",
+      path: "/srv/code/web",
+      remote: { host: "example.com", repository: "team/web" },
+    },
+    { name: "notes", path: "/srv/code/notes" },
+  ],
+  roots: [
+    { path: "/srv/code", state: "scanned" },
+    { path: "/srv/src", state: "missing" },
+  ],
+} as const;
+
+void test("the typed call sends project.discover with its roots and rejects an answer with a relative path or an extra key", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(discovered, seen).call(
+      "project.discover",
+      { roots: ["/srv/work"] },
+      options,
+    ),
+    discovered,
+  );
+  assert.deepEqual(seen, [
+    { method: "project.discover", parameters: { roots: ["/srv/work"] } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...discovered,
+      repositories: [{ name: "web", path: "code/web" }],
+    }).call("project.discover", {}, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({ ...discovered, hostName: "machine" }).call(
+      "project.discover",
+      {},
+      options,
+    ),
+    hasCode("invalid_response"),
+  );
+});
+
+const searched = {
+  items: [
+    {
+      at,
+      field: "message",
+      projectId: "project_01",
+      role: "assistant",
+      sessionId: "session_01",
+      snippet: {
+        ranges: [{ end: 6, start: 0 }],
+        text: "deploy passed",
+      },
+      turnId: "turn_01",
+    },
+  ],
+  method: "session.search",
+  nextCursor: "page-2",
+} as const;
+
+void test("the typed call sends session.search and rejects an answer with markup or an out-of-range highlight", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(searched, seen).call(
+      "session.search",
+      { limit: 10, query: "deploy" },
+      options,
+    ),
+    searched,
+  );
+  assert.deepEqual(seen, [
+    { method: "session.search", parameters: { limit: 10, query: "deploy" } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...searched,
+      items: [
+        {
+          ...searched.items[0],
+          snippet: { ranges: [{ end: 99, start: 0 }], text: "deploy passed" },
+        },
+      ],
+    }).call("session.search", { query: "deploy" }, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor(searched).call("session.search", { query: " deploy" }, options),
+    hasCode("invalid_request"),
+  );
+});
+
 void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
   assert.deepEqual(
     await clientFor(renamed).call("session.rename", rename, options),
@@ -785,9 +885,11 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.switch.confirm",
     "session.placement.show",
     "session.defaults.show",
+    "session.search",
     "session.setup.preview",
     "session.setup.confirm",
     "session.rename",
+    "session.pin",
     "session.git.status",
     "turn.steer.preview",
     "turn.steer.confirm",
@@ -797,8 +899,12 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.spawn-caps.show",
     "session.spawn-caps.preview",
     "session.spawn-caps.confirm",
+    "project.discover",
     "workspace.branches.list",
     "workspace.code-host.show",
+    "workspace.code-host.access.show",
+    "workspace.code-host.pull-requests.list",
+    "workspace.code-host.issues.list",
     "connection.executors.list",
     "connection.executors.show",
     "session.detach.preview",
@@ -811,6 +917,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.command.send",
     "session.command.preview",
     "session.command.confirm",
+    "session.tools.show",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

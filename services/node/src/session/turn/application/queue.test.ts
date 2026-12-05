@@ -2,8 +2,13 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { claudeCodeRegistration } from "../../../harness/claude/index.js";
+import { codexCliRegistration } from "../../../harness/codex/index.js";
 import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
-import { makeExecutorRegistry } from "../../../harness/registry/index.js";
+import {
+  type ExecutorRegistration,
+  makeExecutorRegistry,
+} from "../../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -43,6 +48,12 @@ type Steer = Parameters<ExecutorRuntimeService["steerRunningTurn"]>[0];
 type World = {
   /** What the Session's executor declares; a steer makes `now` take the native path. */
   readonly capabilities: Parameters<typeof testRegistration>[2];
+  /** A real executor's registration over the test runtime, in place of a test one with `capabilities`. */
+  readonly registration?: (
+    runtime: ExecutorRuntimeService,
+  ) => ExecutorRegistration<ExecutorRuntimeService>;
+  /** How the executor fails a steer: refused, as when its running turn ended, or with an outcome it cannot know. */
+  readonly steerFails?: "outcome_unknown" | "storage_conflict";
   /** The Node's ledger says a turn runs, but its executor no longer holds it live. */
   readonly unheld?: boolean;
 };
@@ -118,24 +129,29 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
           ];
     }),
     steerRunningTurn: (input) =>
-      Effect.sync(() => {
-        steers.push(input);
-        const delivery = delivered.has(input.commandId) ? "duplicate" : "new";
-        delivered.add(input.commandId);
-        return { delivery } as const;
-      }),
+      world.steerFails === undefined
+        ? Effect.sync(() => {
+            steers.push(input);
+            const delivery = delivered.has(input.commandId)
+              ? "duplicate"
+              : "new";
+            delivered.add(input.commandId);
+            return { delivery } as const;
+          })
+        : Effect.fail(
+            makeNodeRuntimeError(world.steerFails, "The steer did not land."),
+          ),
     stopSession: () => Effect.succeed(true),
     wakeSession: (id) =>
       Effect.sync(() => {
         woken.push(id);
       }),
   };
-  const executors = yield* makeExecutorRegistry([
-    {
-      ...testRegistration("test-delivery", runtime, world.capabilities),
-      commands: COMMANDS,
-    },
-  ]);
+  const registration = world.registration?.(runtime) ?? {
+    ...testRegistration("test-delivery", runtime, world.capabilities),
+    commands: COMMANDS,
+  };
+  const executors = yield* makeExecutorRegistry([registration]);
   const services: TurnRequestServices = {
     database: {
       acknowledgeTurnInterrupt: (commandId) =>
@@ -173,7 +189,7 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
               ...shown.session,
               executor: {
                 connectionId: "connection_01",
-                kind: "test-delivery",
+                kind: registration.id,
               },
             },
           };
@@ -529,11 +545,14 @@ describe("turn.queue.promote", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "never steers a promoted turn, even where the executor steers: it interrupts, and the queued text runs once as its own turn",
-    () =>
+  it.effect.each([
+    ["Claude Code", claudeCodeRegistration],
+    ["Codex", codexCliRegistration],
+  ] as const)(
+    "steers a promoted turn into a running %s turn: it leaves the queue completed and its text runs once, in the running turn",
+    ([, registration]) =>
       Effect.gen(function* () {
-        const node = yield* makeNode({ capabilities: STEERS });
+        const node = yield* makeNode({ capabilities: STEERS, registration });
         yield* node.send("Running");
         const second = yield* node.send("Second");
         const third = yield* node.send("Deliver me now");
@@ -547,13 +566,20 @@ describe("turn.queue.promote", () => {
         expect(promoted).toMatchObject({
           delivery: "new",
           outcome: "promoted",
-          path: "interrupt-restart",
+          path: "native",
           sourceTurnId: running,
-          turn: { id: third.turn.id, state: "queued" },
+          turn: { id: third.turn.id, responseText: "", state: "completed" },
         });
-        expect(node.steers).toEqual([]);
-        expect(node.interrupts).toEqual([`runtime_${running}`]);
-        expect(node.queued()).toEqual([third.turn.id, second.turn.id]);
+        expect(node.steers).toEqual([
+          {
+            commandId: "command_promote_steerable.now",
+            message: "Deliver me now",
+            runtimeTurnId: `runtime_${running}`,
+            sessionId: node.sessionId,
+          },
+        ]);
+        expect(node.interrupts).toEqual([]);
+        expect(node.queued()).toEqual([second.turn.id]);
         const replayed = yield* node.promote(
           third.turn.id,
           "command_promote_steerable",
@@ -561,13 +587,74 @@ describe("turn.queue.promote", () => {
         );
         expect(replayed).toMatchObject({
           delivery: "duplicate",
-          path: "interrupt-restart",
+          path: "native",
         });
         expect(replayed.receipt.receiptId).toBe(promoted.receipt.receiptId);
-        expect(node.interrupts).toHaveLength(1);
+        expect(node.steers).toHaveLength(1);
         node.endInterrupted(running);
-        expect(node.runNext()).toBe(third.turn.id);
+        expect(node.runNext()).toBe(second.turn.id);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "puts a promoted turn's text first in the queue when the running turn no longer takes it, so it still runs once",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* makeNode({
+          capabilities: STEERS,
+          steerFails: "storage_conflict",
+        });
+        yield* node.send("Running");
+        const second = yield* node.send("Second");
+        const third = yield* node.send("Deliver me now");
+        const running = node.runNext();
+        const promoted = yield* node.promote(
+          third.turn.id,
+          "command_promote_refused",
+          node.show(third.turn.id).revision,
+        );
+        expect(promoted).toMatchObject({
+          outcome: "promoted",
+          path: "native",
+          turn: { id: third.turn.id, state: "completed" },
+        });
         expect(node.steers).toEqual([]);
+        expect(node.interrupts).toEqual([`runtime_${running}`]);
+        const [handed, ...rest] = node.queued();
+        expect(rest).toEqual([second.turn.id]);
+        expect(node.show(handed ?? "")).toMatchObject({
+          input: { text: "Deliver me now" },
+          state: "queued",
+        });
+        node.endInterrupted(running);
+        expect(node.runNext()).toBe(handed);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "never queues a promoted turn's text again when its steer may have landed",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* makeNode({
+          capabilities: STEERS,
+          steerFails: "outcome_unknown",
+        });
+        yield* node.send("Running");
+        const second = yield* node.send("Second");
+        const third = yield* node.send("Deliver me at most once");
+        const running = node.runNext();
+        const failed = yield* Effect.flip(
+          node.promote(
+            third.turn.id,
+            "command_promote_unknown",
+            node.show(third.turn.id).revision,
+          ),
+        );
+        expect(failed.code).toBe("outcome_unknown");
+        expect(node.interrupts).toEqual([]);
+        expect(node.queued()).toEqual([second.turn.id]);
+        expect(node.show(third.turn.id).state).toBe("completed");
+        expect(node.show(running).state).toBe("running");
       }).pipe(Effect.scoped),
   );
 

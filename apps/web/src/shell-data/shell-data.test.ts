@@ -25,7 +25,7 @@ import {
 import { connectionRecord, gatewayRecord } from "../testing/usage-fixtures";
 
 import { readChangedFiles } from "./chat";
-import { pickerSource } from "./picker";
+import { makePickerSource } from "./picker";
 import { makeReadCache, readSnapshot, readTranscript } from "./read";
 import { readRequests } from "./requests";
 import {
@@ -294,7 +294,7 @@ type SeededNode = ReturnType<typeof seededNode>;
 
 /** The rounds without a request or an answer that show the page waits on its clock. */
 /** A hidden Session page's one read pass: each of its sources reads once, through the read gate, and then waits until the page shows. */
-const HIDDEN_FIRST_PASS = 33;
+const HIDDEN_FIRST_PASS = 36;
 
 const QUIET_ROUNDS = 3;
 
@@ -377,7 +377,7 @@ const runPage = async (sources: readonly Source[], seconds = 60) => {
 /** The sources every signed-in page mounts: the snapshot (10 s) and the picker's offer (60 s). */
 const everyPage = (): readonly Source[] => [
   { every: "10 seconds", read: readSnapshot(makeReadCache()) },
-  pickerSource,
+  makePickerSource(),
 ];
 
 const WAITING = ["approval_one", "approval_two", "approval_three"];
@@ -403,7 +403,7 @@ const PAGES = {
     const cache = makeReadCache();
     return [
       { every: "10 seconds", read: readSnapshot(cache) },
-      pickerSource,
+      makePickerSource(),
       {
         every: "3 seconds",
         read: readTranscript("session_open", true, cache.histories),
@@ -490,12 +490,10 @@ describe(
       });
     });
 
-    it("asks no precondition the page can see is false: no model list of a vendor account, no diff of a Session without a worktree", async () => {
+    it("asks each account's model list once per page, and no diff of a Session without a worktree", async () => {
       const session = await runPage(PAGES["Session without a worktree"]());
-      // The gateway's alone, once per read of the picker's offer (60 s): never a vendor account's.
-      expect(session.byOperation["connection.models.list"]).toBeLessThanOrEqual(
-        2,
-      );
+      // The gateway, Claude Code and Codex accounts, once each: a later read of the picker's offer (60 s) keeps them.
+      expect(session.byOperation["connection.models.list"]).toBe(3);
       // The review and the chat read the record first and never ask for its diff.
       expect(session.byOperation["session.diff"] ?? 0).toBe(0);
     });

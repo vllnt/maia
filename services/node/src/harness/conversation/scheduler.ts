@@ -38,17 +38,33 @@ import type {
   SessionStreamHub,
   SessionStreamIngest,
 } from "../../session/stream/index.js";
+import type { SessionSkill } from "../../skills-sync/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
-import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
+import {
+  openTurnContext,
+  reopenTurnContext,
+  sendWithTurnContext,
+} from "../turn-context/index.js";
 
 import type {
   ConversationObservation,
   RuntimeSessionObservation,
 } from "./observation.js";
-import { makeTurnSignalSink, type TurnSignalSink } from "./signal.js";
+import {
+  makeTurnSignalSink,
+  noticeCompaction,
+  type TurnSignalSink,
+} from "./signal.js";
+import {
+  type ConversationWakeSink,
+  makeWakeInbox,
+  type QueueConversationWake,
+  queuePendingWakes,
+  type WakeInbox,
+} from "./wake.js";
 
 /**
  * What a launch's preparation gave the runtime: the Skills injected and, for
@@ -64,6 +80,12 @@ export type ActivationPreparation = {
     readonly digest: string;
     readonly name: string;
   }[];
+  /**
+   * The synced Skills this launch gets: Claude Code copies them into its
+   * launch plugin; for Codex they already sit in the coding worktree.
+   * Absent when it gets none.
+   */
+  readonly syncedSkills?: readonly SessionSkill[];
 };
 
 const noPreparation: ActivationPreparation = { skills: [] };
@@ -79,6 +101,8 @@ export type ConversationActivation = Omit<
   "provider"
 > & {
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
+  /** Queues the wakes the runtime reports as turns on this Session; none takes no wake. */
+  readonly queueWake?: QueueConversationWake;
 };
 
 /** Terminal outcome of one accepted prompt, already mapped to Node errors. */
@@ -91,6 +115,8 @@ export type ConversationSettlement = {
 export type ConversationPromptRun = {
   /** Optional runtime cancellation, sent before waiting for settlement. */
   readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
+  /** The executor's own key of the turn (the turn ID Codex gives, the UUID of the person message Claude Code keeps), which the Node keeps so a history read can name the Maia turn of a native message. */
+  readonly nativeTurnId?: string;
   readonly requestId: string;
   readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;
   /**
@@ -120,6 +146,12 @@ export type SessionConversation = {
   /** Native activity and process usage, when the adapter can observe them. */
   readonly observe?: Effect.Effect<ConversationObservation>;
   readonly prompt: (input: {
+    /**
+     * The key of a wake the runtime reported as a run it already started:
+     * the turn settles with that run and the runtime sends nothing. A
+     * runtime that no longer holds the run sends `message` instead.
+     */
+    readonly adopt?: string;
     /** The files of the turn, present for an executor that declares `attachments`. */
     readonly attachments?: readonly ConversationAttachment[];
     readonly message: string;
@@ -141,6 +173,8 @@ export type ConversationRuntimeApplication<
     readonly preparation?: ActivationPreparation;
     /** Where the adapter reports what its harness says about the running turn. */
     readonly signals?: TurnSignalSink;
+    /** Where the adapter reports background work that ended between turns. */
+    readonly wakes?: ConversationWakeSink;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
   /**
    * Fails with the fix-it step when this Node cannot launch the runtime now
@@ -185,9 +219,16 @@ export type ConversationRuntimeService<
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
+/** Where an opened conversation reports; `onCompacted` runs when its harness ends a compaction. */
+type ConversationSinks = {
+  readonly items?: SessionItemSink;
+  readonly onCompacted: () => void;
+  readonly wakes: ConversationWakeSink;
+};
+/** Opens the activation's conversation. */
 type OpenConversation = (
   request: ConversationActivation["request"],
-  items?: SessionItemSink,
+  sinks: ConversationSinks,
 ) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
 type ActivationPlan = {
   readonly open: OpenConversation;
@@ -246,6 +287,7 @@ type TurnContext = {
   readonly ingest?: SessionStreamIngest;
   readonly requestIdFor: (turnId: string) => string;
   readonly state: SchedulerState;
+  readonly wakes: WakeInbox;
 };
 
 const unavailableTurn = () =>
@@ -364,6 +406,9 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   };
   context.state.liveTurns.set(context.activation.sessionId, live);
   yield* context.activation.turns.onStarted({
+    ...(prompt.nativeTurnId === undefined
+      ? {}
+      : { nativeTurnId: prompt.nativeTurnId }),
     runtimeTurnId: prompt.requestId,
     turnId: turn.id,
   });
@@ -407,6 +452,12 @@ const persistSettlement = (
     })
     .pipe(Effect.tap(() => warnTurnWithoutText(context, live, settlement)));
 
+/**
+ * Reports a turn's start or end once the items the ingest still derives are
+ * in. An interrupt ends the wait for those items at once and the report
+ * still follows, so a stop never waits on a file and never leaves a turn
+ * unreported.
+ */
 const streamTurn = (
   holder: { readonly ingest?: SessionStreamIngest },
   report: (ingest: SessionStreamIngest) => void,
@@ -414,9 +465,15 @@ const streamTurn = (
   const ingest = holder.ingest;
   return ingest === undefined
     ? Effect.void
-    : Effect.sync(() => {
-        report(ingest);
-      });
+    : Effect.interruptible(ingest.settled ?? Effect.void).pipe(
+        Effect.exit,
+        Effect.andThen(
+          Effect.sync(() => {
+            report(ingest);
+          }),
+        ),
+        Effect.uninterruptible,
+      );
 };
 
 type TurnSettlement = Result.Result<ConversationSettlement, NodeRuntimeError>;
@@ -498,6 +555,16 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
 const promptWithContext = Effect.fn("Conversation.promptWithContext")(
   function* (context: TurnContext, turn: Turn) {
     const { turnContext, turns } = context.activation;
+    const adopt = context.wakes.adopted.get(turn.id);
+    if (adopt !== undefined) {
+      context.wakes.adopted.delete(turn.id);
+      return yield* context.conversation.prompt({
+        adopt,
+        message: turn.input.text,
+        requestId: context.requestIdFor(turn.id),
+        turnId: turn.id,
+      });
+    }
     return yield* sendWithTurnContext({
       delivered: context.delivered,
       send: (message) =>
@@ -543,6 +610,11 @@ const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
   // A stopping Node claims nothing: a queued turn stays queued for the next start.
   if (yield* context.state.sharedAdmission.stopping) return;
   yield* context.activation.turns.beforeDispatch();
+  yield* queuePendingWakes(
+    context.wakes,
+    context.activation.queueWake,
+    context.activation.sessionId,
+  );
   // The validation above is asynchronous, so look again right before the claim.
   if (yield* context.state.sharedAdmission.stopping) return;
   const turn = yield* context.activation.turns.claimNext(
@@ -571,15 +643,38 @@ type ActivationRun = {
   readonly plan: ActivationPlan;
   readonly state: SchedulerState;
   readonly wake: Queue.Queue<boolean>;
+  readonly wakes: WakeInbox;
 };
 
-const openForRun = (run: ActivationRun) =>
-  run.plan.open(run.activation.request, run.ingest?.items);
+const openForRun = (run: ActivationRun, delivered: Map<string, string>) =>
+  run.plan.open(run.activation.request, {
+    ...(run.ingest === undefined ? {} : { items: run.ingest.items }),
+    onCompacted: () => {
+      reopenTurnContext(delivered, run.activation.turnContext);
+    },
+    wakes: run.wakes.sink,
+  });
+
+/** What the activation's turn worker needs from its run and conversation. */
+const turnContextOf = (
+  run: ActivationRun,
+  conversation: SessionConversation,
+  delivered: Map<string, string>,
+): TurnContext => ({
+  activation: run.activation,
+  conversation,
+  delivered,
+  ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
+  requestIdFor: run.plan.requestIdFor,
+  state: run.state,
+  wakes: run.wakes,
+});
 
 const runActivation = Effect.fn("Conversation.runActivation")(function* (
   run: ActivationRun,
 ) {
-  const conversation = yield* openForRun(run);
+  const delivered = openTurnContext(run.activation.turnContext);
+  const conversation = yield* openForRun(run, delivered);
   run.state.conversations.set(run.activation.sessionId, {
     conversation,
     startedAt: yield* Clock.currentTimeMillis,
@@ -592,17 +687,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
   yield* Queue.offer(run.wake, true);
   yield* Effect.raceFirst(
     conversation.failure,
-    runTurnWorker(
-      {
-        activation: run.activation,
-        conversation,
-        delivered: openTurnContext(run.activation.turnContext),
-        ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
-        requestIdFor: run.plan.requestIdFor,
-        state: run.state,
-      },
-      run.wake,
-    ),
+    runTurnWorker(turnContextOf(run, conversation, delivered), run.wake),
   );
 });
 
@@ -768,10 +853,13 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
   },
 );
 
-/** A Session without a stream still runs; its viewers see durable history. */
+/**
+ * A Session without a stream still runs; its viewers see durable history.
+ * The stream also carries the HTML pages the agent writes where it works.
+ */
 const openStreamIngest = (
   state: SchedulerState,
-  sessionId: string,
+  { sessionId, workingDirectory }: ConversationActivation,
 ): Effect.Effect<
   { readonly ingest?: SessionStreamIngest },
   never,
@@ -779,7 +867,7 @@ const openStreamIngest = (
 > =>
   state.streams === undefined
     ? Effect.succeed({})
-    : state.streams.openIngest(sessionId).pipe(
+    : state.streams.openIngest(sessionId, workingDirectory).pipe(
         Effect.map((ingest) => ({ ingest })),
         Effect.catch((error) =>
           Effect.logWarning(
@@ -799,13 +887,14 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
 ) {
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
-  const stream = yield* openStreamIngest(state, activation.sessionId);
+  const stream = yield* openStreamIngest(state, activation);
   return yield* runScheduledActivation({
     activation,
     ...stream,
     plan,
     state,
     wake,
+    wakes: makeWakeInbox(wake),
   });
 });
 
@@ -1086,6 +1175,28 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
   },
 );
 
+/** Opens a conversation with the activation's preparation and its sinks. */
+const openWith =
+  <TActivation extends ConversationActivation>(
+    application: ConversationRuntimeApplication<TActivation>,
+    activation: TActivation,
+  ): OpenConversation =>
+  (request, { items, onCompacted, wakes }) =>
+    Effect.all([
+      activation.prepare ?? Effect.succeed(noPreparation),
+      makeTurnSignalSink(activation.turns),
+    ]).pipe(
+      Effect.flatMap(([preparation, signals]) =>
+        application.openConversation({
+          activation: { ...activation, request },
+          ...(items === undefined ? {} : { items }),
+          preparation,
+          signals: noticeCompaction(signals, onCompacted),
+          wakes,
+        }),
+      ),
+    );
+
 const serviceFor = <TActivation extends ConversationActivation>(
   state: SchedulerState,
   application: ConversationRuntimeApplication<TActivation>,
@@ -1093,20 +1204,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
 ): ConversationRuntimeService<TActivation> => ({
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
-      open: (request, items) =>
-        Effect.all([
-          activation.prepare ?? Effect.succeed(noPreparation),
-          makeTurnSignalSink(activation.turns),
-        ]).pipe(
-          Effect.flatMap(([preparation, signals]) =>
-            application.openConversation({
-              activation: { ...activation, request },
-              ...(items === undefined ? {} : { items }),
-              preparation,
-              ...(signals === undefined ? {} : { signals }),
-            }),
-          ),
-        ),
+      open: openWith(application, activation),
       requestIdFor,
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),

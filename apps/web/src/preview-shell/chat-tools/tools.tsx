@@ -2,16 +2,18 @@
 
 import { createContext, type ReactNode, use, useEffect } from "react";
 
-import type { SwitchTarget } from "..";
+import type { ForkPoint, SwitchTarget } from "..";
 
 /** What the Node's fork or switch preview binds, in the words the confirmation shows. */
 export type ForkView = {
   /** The commit the fork's worktree starts from, when the Session has one. */
   readonly checkpoint?: string;
+  /** How a fork reruns its turn: its prompt again (`retry`) or the person's new text (`edit`); absent on a plain fork. */
+  readonly rerun?: "edit" | "retry";
   readonly sessionId: string;
   /** Where a switch moves the conversation; absent on a fork. */
   readonly target?: SwitchTarget;
-  /** The completed turn a fork stops at: the Session's newest. */
+  /** The turn a fork stops at, or stops before when it reruns it. */
   readonly turnId?: string;
   /** When the preview's proof expires (ISO); a later confirmation asks again. */
   readonly validUntil: string;
@@ -57,9 +59,9 @@ export type PlacementRefusal = {
 
 /**
  * The chat's Node tools: each shown Session's changed files (for file
- * links), and forking a Session from its newest turn or switching it to
- * another executor or model, behind preview, explicit confirmation and
- * receipt.
+ * links), and forking a Session at a turn, retrying or editing a turn in a
+ * fork, or switching it to another executor or model, behind preview,
+ * explicit confirmation and receipt.
  */
 export type ChatTools = {
   /** Asks the Node again for the same fork or switch, after its offer expired. */
@@ -73,7 +75,8 @@ export type ChatTools = {
   readonly fork: ForkState;
   /** What a new Session of each watched executor would meet: a refusal, or nothing while the Node has room or has not answered. */
   readonly refusals: ReadonlyMap<string, PlacementRefusal>;
-  readonly startFork: (sessionId: string) => void;
+  /** Forks the Session at `point`, or at its newest completed turn when absent. */
+  readonly startFork: (sessionId: string, point?: ForkPoint) => void;
   readonly startSwitch: (sessionId: string, target: SwitchTarget) => void;
   /** Reads a Session's changed files while it shows, until the returned function runs. */
   readonly watchFiles: (sessionId: string) => () => void;

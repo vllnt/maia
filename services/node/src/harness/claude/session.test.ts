@@ -41,6 +41,7 @@ import {
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
+import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -48,6 +49,7 @@ import type {
 } from "../conversation/index.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -65,7 +67,6 @@ import {
   type Conversation,
   directory,
   gatewayDriverPath,
-  mcpBinDirectory,
   run,
   sandboxDriverPath,
   type Script,
@@ -127,7 +128,7 @@ const launchedTemporary = async (
 /** The error a Session start fails with when the stand-in exits at once. */
 const startFailure = (driver: string) =>
   run({
-    script: { args: [], driver, exitsAtStart: true },
+    script: { driver, exitsAtStart: true },
     use: () => Effect.void,
   }).then(
     (): NodeRuntimeError | undefined => undefined,
@@ -185,6 +186,21 @@ describe("Claude Code Session conversation", () => {
       ]),
     );
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("names the turn by the UUID its person message carries, which the Node keeps", async () => {
+    const { value } = await run({
+      script: { subscriptionType: "Claude Max" },
+      use: (conversation) =>
+        conversation
+          .prompt({
+            message: "hi",
+            requestId: "claude.turn.1",
+            turnId: "turn_1",
+          })
+          .pipe(Effect.tap(({ settled }) => settled)),
+    });
+    expect(value.nativeTurnId).toBe(claudeTurnMessageId("turn_1"));
   });
 
   it("announces the Session's leased ports as MAIA_PORTS and leaves PORT alone", async () => {
@@ -510,13 +526,9 @@ describe("Claude Code Session conversation", () => {
       [WORKER_MCP_SERVER]: {
         args: [
           "-c",
-          'cd / && PATH="$1" && export PATH && shift && exec "$@"',
+          'cd / && exec "$@"',
           "maia-worker-mcp",
-          [
-            mcpBinDirectory,
-            await realpath("/usr/bin"),
-            await realpath("/bin"),
-          ].join(":"),
+          await realpath(process.execPath),
           fileURLToPath(
             new URL(
               "../../../../../apps/cli/dist/bin/maia.mjs",
@@ -534,7 +546,10 @@ describe("Claude Code Session conversation", () => {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
       credentials: {
-        envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }],
+        envVars: [
+          { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+          { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+        ],
       },
       enabled: true,
       failIfUnavailable: true,
@@ -661,7 +676,52 @@ describe("Claude Code Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
-  it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+  it("names each synced Skill for the Skill tool, from the Session's own plugin (D-234)", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const notes = await syncedSkillAt(
+      join(context.root, "skills-sync"),
+      ["team", "team-notes"],
+      skillFolder("# notes\n"),
+    );
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: {
+            ...context.dependencies,
+            query: (request) => {
+              seen.push(request.options);
+              return context.dependencies.query(request);
+            },
+          },
+          preparation: {
+            skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+            syncedSkills: [notes],
+          },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    const options = seen.at(-1);
+    expect(options?.skills).toEqual(["maia:maia-worker", "maia:team-notes"]);
+    expect(options?.tools).toContain("Skill");
+    expect(options?.plugins).toEqual([
+      {
+        path: join(
+          context.root,
+          "state",
+          "harness",
+          "claude",
+          "session-skills",
+          activation(context.root).sessionId,
+        ),
+        skipMcpDiscovery: true,
+        type: "local",
+      },
+    ]);
+  });
+
+  it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
     const query = context.dependencies.query;
@@ -726,12 +786,16 @@ describe("Claude Code Session conversation", () => {
     );
     expect(await decide(orchestrator, "Write")).toContain('"deny"');
 
-    const worker = await open("worker", { skills: [] });
-    expect(worker?.tools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.allowedTools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.mcpServers).toEqual({});
-    expect(worker?.plugins).toBeUndefined();
-    expect(await decide(worker, mcpTool)).toContain('"deny"');
+    const worker = await open("worker", injected);
+    expect(worker?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(worker?.allowedTools).toEqual(orchestrator?.allowedTools);
+    expect(Object.keys(worker?.mcpServers ?? {})).toEqual([WORKER_MCP_SERVER]);
+    expect(worker?.skills).toEqual(["maia:maia-worker"]);
+    expect(worker?.sandbox).toBeUndefined();
+    expect(await decide(worker, mcpTool)).toBe(
+      JSON.stringify({ continue: true }),
+    );
+    expect(await decide(worker, "Write")).toContain('"deny"');
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {

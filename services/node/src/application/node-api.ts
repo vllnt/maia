@@ -23,6 +23,7 @@ import type { SkillsListService } from "../agents/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -34,6 +35,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScanner } from "../harness/installed/index.js";
@@ -77,6 +79,7 @@ import {
 
 export type NodeApiResources = {
   readonly availability: UpdateAvailability;
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -88,6 +91,7 @@ export type NodeApiResources = {
   readonly executors: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
   readonly githubHost?: GithubHostReader;
+  readonly harnessInstaller: HarnessInstallerService;
   readonly headrooms: Headrooms;
   readonly input: NodeApiInput;
   readonly inspector: RepositoryInspector["Service"];
@@ -112,6 +116,18 @@ export type NodeApiResources = {
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 
+/** The installed vendor CLIs and the npm that installs and updates them. */
+const vendorTools = (resources: NodeApiResources) => ({
+  harnessInstaller: resources.harnessInstaller,
+  vendorCli: resources.vendorCli,
+});
+
+/** The host's `gh` reader and the code host lists over it, where the Node composes them. */
+const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
+  ...(githubHost === undefined ? {} : { githubHost }),
+  ...(codeHostListing === undefined ? {} : { codeHostListing }),
+});
+
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
@@ -122,13 +138,11 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   skillsList: resources.skillsList,
   skillsSync: resources.skillsSync,
   teamWorkspace: resources.teamWorkspace,
-  vendorCli: resources.vendorCli,
+  ...vendorTools(resources),
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
-  ...(resources.githubHost === undefined
-    ? {}
-    : { githubHost: resources.githubHost }),
+  ...githubTools(resources),
   ...(resources.input.options.definitions === undefined
     ? {}
     : { definitions: resources.input.options.definitions }),
@@ -194,6 +208,7 @@ const sessionPrincipalServices = (
 ): SessionPrincipalServices => ({
   approvals: resources.database.approvals,
   board: resources.database.board,
+  capsAdmitChild: resources.database.capsAdmitChildOf,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -206,6 +221,7 @@ const sessionPrincipalServices = (
   mailbox: resources.database,
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
+  readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),

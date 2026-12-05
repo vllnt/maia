@@ -115,6 +115,7 @@ void test("collects every suite of the catalog", () => {
     "dx",
     "health",
     "lab",
+    "lists",
     "node",
     "observation",
     "size",

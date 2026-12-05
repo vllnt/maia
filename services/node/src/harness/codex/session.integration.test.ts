@@ -15,12 +15,24 @@ import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type {
   ConversationPromptRun,
+  ConversationWake,
   ExecutorSessionActivationInput,
+  TurnSignalReport,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
+  askedTurn,
+  askingConversation,
+  declinedRequest,
+  hostAsking,
+  pendingIn,
+  replyTo,
+} from "./testing/approval-fixture.js";
+import {
   activation,
+  directory,
   received,
   receivedMethods,
   settledCode,
@@ -115,6 +127,7 @@ const open = async (
             ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
             ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     }),
   );
@@ -326,14 +339,21 @@ describe("Codex native steer", () => {
   });
 });
 
-/** Runs one prompt on the shared fake and returns its settlement and the requests the fake received. */
-const promptOnce = (message: string) =>
-  setup("happy").then(({ dependencies, harness }) =>
+/**
+ * Runs one prompt on the shared fake and returns its settlement, the
+ * requests the fake received and the signals the turn reported.
+ */
+const promptOnce = (message: string) => {
+  const signals: TurnSignalReport[] = [];
+  return setup("happy").then(({ dependencies, harness }) =>
     Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
           activation: activation(harness.root),
           dependencies,
+          signals: (_turnId, report) => {
+            signals.push(report);
+          },
         }).pipe(
           Effect.flatMap((conversation) =>
             conversation.prompt({
@@ -345,13 +365,22 @@ const promptOnce = (message: string) =>
           Effect.flatMap((run) => run.settled),
         ),
       ),
-    ).then(async (settled) => ({ sent: await received(harness.log), settled })),
+    ).then(async (settled) => ({
+      sent: await received(harness.log),
+      settled,
+      signals,
+    })),
   );
+};
+
+const START_METHODS: ReadonlySet<string> = new Set([
+  "review/start",
+  "thread/compact/start",
+  "turn/start",
+]);
 
 const starts = (sent: Awaited<ReturnType<typeof received>>) =>
-  sent.filter(
-    ({ method }) => method === "turn/start" || method === "review/start",
-  );
+  sent.filter(({ method }) => START_METHODS.has(method ?? ""));
 
 describe("Codex native commands", () => {
   it("starts the declared /review command line with review/start, not as text", async () => {
@@ -379,6 +408,34 @@ describe("Codex native commands", () => {
     ]);
   });
 
+  it("compacts the thread on the declared /compact with thread/compact/start, not as text", async () => {
+    const compacted = await promptOnce("/compact");
+    expect(compacted.settled).toMatchObject({ responseText: "" });
+    expect(starts(compacted.sent)).toEqual([
+      {
+        id: expect.any(Number),
+        method: "thread/compact/start",
+        params: { threadId: "thread_01" },
+      },
+    ]);
+    expect(compacted.signals).toContainEqual({
+      clear: "compacting",
+      compacted: true,
+    });
+  });
+
+  it("refuses instructions after /compact, which Codex does not take, and starts nothing", async () => {
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        Effect.tryPromise({
+          catch: (error) => error,
+          try: () => promptOnce("/compact keep the tests"),
+        }),
+      ),
+    );
+    expect(String(refused)).toContain("Codex compacts the whole thread");
+  });
+
   it("sends any other text, a slash word included, as a turn", async () => {
     const { sent } = await promptOnce("/tmp is full");
     expect(starts(sent)).toMatchObject([
@@ -387,5 +444,335 @@ describe("Codex native commands", () => {
         params: { input: [{ text: "/tmp is full", type: "text" }] },
       },
     ]);
+  });
+});
+
+describe("Codex worker approvals", () => {
+  it("lets a coding worker ask questions alone, so Codex refuses escalations itself", async () => {
+    const asking = await askingConversation("happy");
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        }),
+      ),
+    );
+    const sent = await received(asking.harness.log);
+    expect(
+      sent.find((message) => message.method === "thread/start")?.params,
+    ).toEqual({ cwd: directory });
+    const launch = JSON.parse(
+      await readFile(`${asking.harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toContain(
+      "approval_policy={granular={mcp_elicitations=false,request_permissions=false,rules=false,sandbox_approval=false,skill_approval=false}}",
+    );
+    expect(launch.argv).not.toContain('approval_policy="never"');
+    expect(
+      launch.argv[launch.argv.indexOf("default_mode_request_user_input") - 1],
+    ).toBe("--enable");
+  });
+
+  it("declines every request of a reading worker without asking anyone", async () => {
+    const asking = await askingConversation("ask-question");
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: { ...asking.activation, access: "read" },
+          dependencies: asking.dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "do it",
+              requestId: "codex.turn.read",
+              turnId: "turn_read",
+            }),
+          ),
+          Effect.flatMap((run) => run.settled),
+        ),
+      ),
+    );
+    expect(settled.responseText).toBe("final answer");
+    expect(await replyTo(asking)).toMatchObject({
+      error: { code: -32_000 },
+      id: "server_1",
+    });
+    const listed = await Effect.runPromise(
+      asking.approvals.list({ limit: 10, pendingOnly: false }),
+    );
+    expect(listed.items).toEqual([]);
+  });
+
+  it("declines a command or patch request without asking anyone", async () => {
+    const outcomes = await Promise.all(
+      ["ask-command", "ask-patch"].map(declinedRequest),
+    );
+    const declined = {
+      held: 0,
+      reply: expect.objectContaining({
+        error: expect.objectContaining({ code: -32_000 }),
+        id: "server_1",
+      }),
+      text: "final answer",
+    };
+    expect(outcomes).toEqual([declined, declined]);
+  });
+
+  it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
+    const asking = await askingConversation("ask-question-default");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "Postgres",
+        approvalId: pending.approvalId,
+        commandId: "command_answer_default",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["Postgres"] } } },
+    });
+  });
+
+  it("answers a worker's question with a person's reply", async () => {
+    const asking = await askingConversation("ask-question");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: pending.approvalId,
+        commandId: "command_answer",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      options: [
+        { label: "Postgres", optionId: "option_1" },
+        { label: "SQLite", optionId: "option_2" },
+      ],
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["SQLite"] } } },
+    });
+  });
+
+  it.each([
+    ["a coding worker", askingConversation],
+    ["a host-authority Session", hostAsking],
+  ])(
+    "answers each question of one request, one in a person's own words, on %s",
+    async (_, asking) => {
+      const asked = await asking("ask-questions");
+      const { approval, settled } = await askedTurn(asked, (pending) =>
+        asked.approvals.respond("actor_local_user", {
+          answer: "Which one?\nSQLite\n\nWhich port?\n8080",
+          answers: [["SQLite"], ["8080"]],
+          approvalId: pending.approvalId,
+          commandId: "command_answers",
+          decision: "answer",
+          requestDigest: pending.requestDigest,
+        }),
+      );
+      expect(approval.questions).toMatchObject([
+        { header: "Database", question: "Which one?" },
+        { header: "Port", question: "Which port?" },
+      ]);
+      expect(await replyTo(asked)).toEqual({
+        id: "server_1",
+        result: {
+          answers: { db: { answers: ["SQLite"] }, port: { answers: ["8080"] } },
+        },
+      });
+      expect(settled).toBe("Success");
+    },
+  );
+
+  it("denies a pending request when its turn is interrupted", async () => {
+    const asking = await askingConversation("ask-question");
+    const { approval, settled } = await askedTurn(asking, () => Effect.void, {
+      interrupt: true,
+    });
+    expect(settled).toBe("Failure");
+    const shown = await Effect.runPromise(
+      asking.approvals.show(approval.approvalId),
+    );
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
+  });
+
+  it("denies a pending request when its Session stops", async () => {
+    const stopped = await askingConversation("ask-question");
+    const approvalId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: stopped.activation,
+            dependencies: stopped.dependencies,
+          });
+          yield* conversation.prompt({
+            message: "do it",
+            requestId: "codex.turn.stop",
+            turnId: "turn_stop",
+          });
+          return (yield* pendingIn(stopped)).approvalId;
+        }),
+      ),
+    );
+    const shown = await Effect.runPromise(stopped.approvals.show(approvalId));
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
+  });
+});
+
+describe("Codex host-authority approvals", () => {
+  it("holds a command request for a person and gives Codex the decision", async () => {
+    const asking = await hostAsking("ask-command");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        approvalId: pending.approvalId,
+        commandId: "command_approve_host",
+        decision: "approve",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      executor: "codex-cli",
+      forSessionOffered: false,
+      kind: "command",
+      reason: "Writes outside the worktree.",
+      summary: "touch /tmp/outside\n(in /work)",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "accept" },
+    });
+  });
+
+  it("answers Codex with a decline when a person denies the command", async () => {
+    const asking = await hostAsking("ask-command");
+    await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        approvalId: pending.approvalId,
+        commandId: "command_deny_host",
+        decision: "deny",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+  });
+
+  it("brings its question to a person, its launch turning the question tool on", async () => {
+    const asking = await hostAsking("ask-question-default");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: pending.approvalId,
+        commandId: "command_answer_host",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({ kind: "question" });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["SQLite"] } } },
+    });
+  });
+});
+
+/** Runs one turn of a fake mode whose command ends after the turn, and returns every wake the conversation reported. */
+const backgroundWakes = (mode: string, interrupt: boolean) =>
+  setup(mode).then(({ dependencies, harness }) =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const wakes: ConversationWake[] = [];
+          const conversation = yield* openCodexConversation({
+            activation: activation(harness.root),
+            dependencies,
+            wakes: (wake) => {
+              wakes.push(wake);
+            },
+          });
+          const prompted = yield* conversation.prompt({
+            message: "start it in the background",
+            requestId: "codex.turn.background",
+            turnId: "turn_background",
+          });
+          if (interrupt) yield* prompted.interrupt ?? Effect.void;
+          yield* Effect.result(prompted.settled);
+          const observe =
+            conversation.observe ??
+            Effect.die(new Error("Codex must be observable."));
+          yield* Effect.promise(() =>
+            expect
+              .poll(() =>
+                Effect.runPromise(
+                  observe.pipe(
+                    Effect.map(({ activity }) => activity.lastEventKind),
+                  ),
+                ),
+              )
+              .toBe("item/completed:commandExecution"),
+          );
+          return wakes;
+        }),
+      ),
+    ),
+  );
+
+describe("Codex background wake", () => {
+  it("wakes the Session when a command ends after its turn, and not after a person's interrupt", async () => {
+    const woken = await backgroundWakes("background", false);
+    expect(woken).toEqual([
+      {
+        adopted: false,
+        key: "codex:turn_native:exec_background",
+        text: expect.stringContaining("Exit code: 0"),
+      },
+    ]);
+    expect(woken[0]?.text).toContain("BACKGROUND-DONE");
+    expect(woken[0]?.text.startsWith("[Maia background wake]")).toBe(true);
+    expect(await backgroundWakes("background-interrupt", true)).toEqual([]);
+  });
+});
+
+describe("Codex's own turn ID", () => {
+  it("comes with the prompt run, from Codex's answer to turn/start", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const nativeTurnId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: activation(harness.root),
+            dependencies,
+          });
+          const prompted = yield* conversation.prompt({
+            message: "summarize",
+            requestId: "codex.turn.1",
+            turnId: "turn_1",
+          });
+          yield* prompted.settled;
+          return prompted.nativeTurnId;
+        }),
+      ),
+    );
+    expect(nativeTurnId).toBe("turn_native");
   });
 });

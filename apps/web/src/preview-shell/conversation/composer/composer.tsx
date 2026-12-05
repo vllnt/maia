@@ -5,19 +5,14 @@ import type { KeyboardEvent, ReactNode } from "react";
 import type { SendMode, TurnState } from "../..";
 import { MentionMenu } from "../../mentions";
 import { ComposerSkills } from "../../skills";
+import type { ComposerAttach } from "../attachments";
 import { CommandMenu, hintOf, type Reach, resolveCommand } from "../commands";
 import { DraftChips, type MentionSource } from "../multiplayer";
+import { type QueueActions, QueuedList, type QueuedRow } from "../queue";
 
 import { ComposerField } from "./field";
-import {
-  AttachButton,
-  type ComposerRefusal,
-  Lead,
-  QueuedList,
-  type QueuedRow,
-  RefusalLine,
-  SendControls,
-} from "./parts";
+import { FileBox } from "./files";
+import { type ComposerRefusal, Lead, RefusalLine, SendControls } from "./parts";
 import {
   actionOf,
   type ComposerAction,
@@ -31,20 +26,18 @@ import { pressOf } from "./use-menu";
 import { useMenus } from "./use-menus";
 
 export type ComposerProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   readonly draft: string;
   /** Puts the cursor in the field when the composer first appears. */
   readonly focusOnMount?: boolean;
   /** What `@`, `#` and `~` can name, and who is looking; absent types them as plain text. */
   readonly mentions?: MentionSource;
-  /** Opens the attachment chooser; absent leaves the "+" off. */
-  readonly onAttach?: () => void;
   /** Sees each key press first, as a picker field's Alt chord; one it takes (`preventDefault`) goes no further. */
   readonly onChord?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onDraftChange: (value: string) => void;
   /** Takes the focus back on a bare Esc (no menu open), so the frame's single keys act again; absent leaves Esc to the field. */
   readonly onLeave?: () => void;
-  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
-  readonly onRemoveQueued?: (id: string) => void;
   /** Sends the text; while a turn runs, `mode` says whether it queues behind it or steers it. */
   readonly onSend: (text: string, mode?: SendMode) => void;
   /** Starts the Session in the background on Mod+Enter, keeping this draft page; absent makes Mod+Enter send. */
@@ -52,6 +45,8 @@ export type ComposerProps = {
   readonly onStop?: () => void;
   /** Switches what Enter does while a turn runs; absent shows no switch. */
   readonly onToggleMode?: () => void;
+  /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
+  readonly queueActions?: QueueActions;
   /** The messages waiting behind the running turn. */
   readonly queued?: readonly QueuedRow[];
   /** What a command can do here. Absent means nothing, so "/" types as plain text. */
@@ -166,15 +161,15 @@ const sendOnKey = (
  */
 export const Composer = (props: ComposerProps) => {
   const {
+    attach,
     draft,
     focusOnMount = false,
     mentions,
-    onAttach,
     onChord,
     onDraftChange,
     onLeave,
-    onRemoveQueued,
     onSend,
+    queueActions,
     queued = NO_QUEUE,
     reach = NO_REACH,
     refusal,
@@ -201,7 +196,7 @@ export const Composer = (props: ComposerProps) => {
   return (
     <div className="relative flex flex-col gap-y-1">
       <Popovers menus={menus} />
-      <QueuedList onRemove={onRemoveQueued} rows={queued} />
+      <QueuedList actions={queueActions} rows={queued} />
       <ComposerSkills draft={draft} />
       <Lead
         hint={outcome.kind === "needs-args" ? hintOf(outcome.spec) : undefined}
@@ -212,8 +207,7 @@ export const Composer = (props: ComposerProps) => {
       {mentions === undefined ? null : (
         <DraftChips draft={draft} source={mentions} />
       )}
-      <div className="flex min-h-[var(--shell-composer-h)] items-end gap-x-2 rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]">
-        <AttachButton onAttach={onAttach} />
+      <FileBox {...(attach === undefined ? {} : { attach })}>
         <ComposerField
           {...links}
           draft={draft}
@@ -230,7 +224,7 @@ export const Composer = (props: ComposerProps) => {
           mode={mode}
           running={running}
         />
-      </div>
+      </FileBox>
     </div>
   );
 };

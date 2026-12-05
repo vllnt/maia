@@ -9,6 +9,7 @@ import { EVENT_FEATURE } from "../event/index.js";
 import { EXECUTION_FEATURE } from "../execution/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
 import { GOAL_FEATURE } from "../goal/index.js";
+import { HARNESS_INSTALL_FEATURE } from "../harness/install/index.js";
 import { HARNESS_INSTALLED_FEATURE } from "../harness/installed/index.js";
 import { HOLD_FEATURE } from "../hold/index.js";
 import { INBOX_FEATURE } from "../inbox/index.js";
@@ -25,6 +26,7 @@ import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PRINCIPAL_FEATURE } from "../principal/index.js";
+import { PROJECT_PAGE_FEATURE } from "../project-page/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
 import { REACH_FEATURE } from "../reach/index.js";
@@ -37,6 +39,7 @@ import { SECRET_FEATURE } from "../secret/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
+import { SESSION_TOOL_FEATURE } from "../session-tool/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
@@ -65,6 +68,7 @@ export {
   type MaiaFeaturePrimitive,
   type MaiaFeatureRiskPolicy,
   type MaiaFeatureSdkBinding,
+  type MaiaFeatureSessionTool,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
 } from "./descriptor/index.js";
@@ -102,6 +106,7 @@ type RegisteredFeatures = readonly [
   typeof PAIRING_FEATURE,
   typeof PRINCIPAL_FEATURE,
   typeof EXECUTION_FEATURE,
+  typeof HARNESS_INSTALL_FEATURE,
   typeof HARNESS_INSTALLED_FEATURE,
   typeof RUNTIME_FEATURE,
   typeof HOLD_FEATURE,
@@ -116,6 +121,8 @@ type RegisteredFeatures = readonly [
   typeof SKILLS_SYNC_FEATURE,
   typeof SECRET_FEATURE,
   typeof SESSION_COMMAND_FEATURE,
+  typeof PROJECT_PAGE_FEATURE,
+  typeof SESSION_TOOL_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -146,6 +153,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PAIRING_FEATURE,
   PRINCIPAL_FEATURE,
   EXECUTION_FEATURE,
+  HARNESS_INSTALL_FEATURE,
   HARNESS_INSTALLED_FEATURE,
   RUNTIME_FEATURE,
   HOLD_FEATURE,
@@ -160,6 +168,8 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SKILLS_SYNC_FEATURE,
   SECRET_FEATURE,
   SESSION_COMMAND_FEATURE,
+  PROJECT_PAGE_FEATURE,
+  SESSION_TOOL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

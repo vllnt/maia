@@ -50,15 +50,129 @@ export type SessionStart = {
  * it, and, on a conversation with no message yet, the Sessions it starts.
  */
 export type SendOptions = {
+  /** Files for the turn, read and checked against the Session's policy; absent or empty sends none. */
+  readonly attachments?: readonly AttachmentUpload[];
   readonly mode?: SendMode;
   readonly onOutcome?: (outcome: SendOutcome) => void;
   readonly start?: SessionStart;
+};
+
+/** A file read for a turn, as `turn.send` carries it, with its size in bytes. */
+export type AttachmentUpload = {
+  readonly byteLength: number;
+  /** The file's bytes in base64. */
+  readonly data: string;
+  readonly mediaType: string;
+  readonly name: string;
+};
+
+/** What a Session's next message may carry (`turn.attachment.policy`), or why the page cannot say. */
+export type AttachmentPolicy =
+  | {
+      /** False when the Session's agent takes no files at all. */
+      readonly accepted: boolean;
+      readonly maxBytes: number;
+      readonly mediaTypes: readonly string[];
+      readonly status: "ready";
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** The files a person picked: each file's bytes, and the names of any the browser could not read. */
+export type ReadFiles = {
+  readonly files: readonly AttachmentUpload[];
+  readonly unreadable: readonly string[];
+};
+
+/** How a page reads what a Session takes and reads the files a person picks. */
+export type AttachmentPort = {
+  readonly policy: (
+    route: Route,
+    onPolicy: (policy: AttachmentPolicy) => void,
+  ) => void;
+  readonly read: (
+    files: readonly File[],
+    onRead: (read: ReadFiles) => void,
+  ) => void;
 };
 
 /** How a Stop or a removal went: done, or refused with the Node's words. */
 export type WriteOutcome =
   | { readonly status: "done" }
   | { readonly status: "failed"; readonly text: string };
+
+/** What a person does to a message that waits in the queue: remove it, send it now, or replace its text. */
+export type QueuedChange =
+  | { readonly kind: "cancel" }
+  | { readonly kind: "edit"; readonly text: string }
+  | { readonly kind: "promote" };
+
+/** The messages waiting behind a route's running turn, each named by its turn and the revision the page read. */
+export type QueuePort = {
+  /** Removes, sends now or edits one (`turn.cancel`, `turn.queue.promote`, `turn.queue.edit`); `onOutcome` hears whether the Node did. */
+  readonly change: (
+    route: Route,
+    ask: {
+      readonly change: QueuedChange;
+      readonly queued: { readonly id: string; readonly revision: string };
+    },
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Reads one's whole text (`turn.show`) for an edit, since the queue lists its first 160 bytes. */
+  readonly text: (
+    route: Route,
+    turnId: string,
+    onText: (
+      outcome:
+        | {
+            readonly revision: string;
+            readonly status: "done";
+            readonly text: string;
+          }
+        | { readonly status: "failed"; readonly text: string },
+    ) => void,
+  ) => void;
+};
+
+/** Where a Session stands for Pause and Resume: stopped or not, and its open goal, which a pause holds. */
+export type SessionControl = {
+  /** Absent for a Session with no open goal: it has no Pause. */
+  readonly goal?: "active" | "blocked" | "paused";
+  readonly stopped: boolean;
+};
+
+/** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
+export type PausePreview =
+  | {
+      readonly confirm: (onOutcome: (outcome: WriteOutcome) => void) => void;
+      readonly status: "ready";
+      /** The open turns of the Session and the Sessions under it that the pause stops. */
+      readonly turns: number;
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
+export type ControlPort = {
+  readonly pause: (
+    route: Route,
+    onPreview: (preview: PausePreview) => void,
+  ) => void;
+  /** Hears none for a route that shows no Session yet. */
+  readonly read: (
+    route: Route,
+    onRead: (control?: SessionControl) => void,
+  ) => void;
+  readonly resume: (
+    route: Route,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Starts a Session whose runtime failed again; its goal keeps its state. */
+  readonly retry: (
+    route: Route,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
+  readonly stampOf: (route: Route) => string | undefined;
+};
 
 /**
  * Where the shell stands with the Node: the page still starts, no Node signs
@@ -74,28 +188,25 @@ export type ShellFailure = {
   readonly text: string;
 };
 
-/** A command line the boot screen offers to copy, and what it does. */
-export type BootLine = { readonly command: string; readonly does: string };
-
 /**
- * The boot screen of a page a shell hosts while it has no Node: a heading,
- * why, the lines that start a Node (a line to read first, the lines to
- * copy, more folded under them) and Retry.
+ * The boot screen of a page a shell hosts while it has no Node: one plain
+ * sentence, Try again (or the pairing form), and the details a technical
+ * person may copy. No command is ever the main action.
  */
 export type ShellBoot = {
-  readonly action?: {
-    readonly fold?: {
-      readonly label: string;
-      readonly steps: readonly BootLine[];
-    };
-    readonly lead?: string;
-    /** A line under the steps, such as which profile to type. */
-    readonly note?: string;
-    readonly steps: readonly BootLine[];
-  };
+  readonly details: string;
   readonly line: string;
   readonly onRetry: () => void;
-  readonly title: string;
+  /** The pairing form, while the shell reaches its Node by pairing and holds no credential. */
+  readonly pairing?: {
+    /** Why the last pairing failed, in plain words. */
+    readonly failure?: string;
+    readonly onPair: (input: {
+      readonly code: string;
+      readonly origin: string;
+    }) => void;
+    readonly pending: boolean;
+  };
 };
 
 /**
@@ -112,6 +223,9 @@ export type StartedSession = {
   readonly title: string;
 };
 
+/** An item of the Node's Inbox at the revision the page read. */
+export type InboxTarget = { readonly id: string; readonly revision: string };
+
 export type ShellSource = {
   /**
    * Archives a Session the Node lists (`session.archive` at the revision the
@@ -123,22 +237,39 @@ export type ShellSource = {
     sessionId: string,
     onFailed: (text: string) => void,
   ) => void;
-  /** Removes a message waiting behind the running turn (`turn.cancel`); `onOutcome` hears whether the Node removed it. */
-  readonly cancelQueued?: (
-    route: Route,
-    queued: { readonly id: string; readonly revision: string },
-    onOutcome?: (outcome: WriteOutcome) => void,
-  ) => void;
+  /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
+  readonly attachments?: AttachmentPort;
+  /** Pauses and resumes a route's Session; absent where nothing can. */
+  readonly control?: ControlPort;
   /**
    * A Workspace's data from the Node; the empty base for an id the Node does
    * not stand for. Without an id (a page outside a Workspace, as Settings),
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /**
+   * The Node's Inbox item commands, each at the revision the page read:
+   * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
+   * send at once; the caller holds them behind its Undo window. Absent
+   * where nothing can change an item.
+   */
+  readonly inbox?: {
+    readonly settle: (
+      item: InboxTarget,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly snooze: (
+      item: InboxTarget,
+      until: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
   readonly now: string;
+  /** Removes, sends now or edits a message waiting behind the running turn; absent where nothing can. */
+  readonly queue?: QueuePort;
   /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
   readonly reconnecting?: boolean;
   /** Reads the Node again now, for a Retry after a read that failed. */
@@ -150,6 +281,23 @@ export type ShellSource = {
    * each Session the message starts and whether the page stays on its draft.
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
+  /**
+   * Renames (`session.rename`) and pins or unpins (`session.pin`) a Session
+   * at the revision the Node holds now; absent where nothing can. `onFailed`
+   * hears the Node's words, so the caller can put its row back.
+   */
+  readonly sessions?: {
+    readonly pin: (
+      sessionId: string,
+      pinned: boolean,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly rename: (
+      sessionId: string,
+      title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
   /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */

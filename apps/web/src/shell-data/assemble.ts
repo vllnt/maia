@@ -1,6 +1,7 @@
 import type {
   AgentRecord,
   ConnectionUsageShowResult,
+  InboxItem,
   Routine,
   RoutineFire,
   SessionHistoryMessage,
@@ -30,7 +31,7 @@ import { conversationOf, turnOf } from "./conversation";
 import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
-import { managerOf, projectOf } from "./project";
+import { managerOf, projectOf, type TurnWords } from "./project";
 import { sessionRowOf } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
@@ -61,6 +62,8 @@ export type LiveSnapshot = {
   readonly byProject: ReadonlyMap<string, readonly SessionEntry[]>;
   /** The Node's Workspaces (`container.index.list`); absent when the Node refused it. */
   readonly containers?: readonly LiveContainer[];
+  /** The person's open Inbox items (`inbox.list`); absent when the Node refused the read. */
+  readonly inbox?: readonly InboxItem[];
   /** The models each gateway account listed, by connection id. */
   readonly models?: ModelLists;
   /** The lists that hold more than the shell read; absent when it read every list whole. */
@@ -69,7 +72,7 @@ export type LiveSnapshot = {
   /** The clock at the read, in milliseconds: ages count from it. */
   readonly readAt: number;
   /** The first line of each completed turn's answer the page read, by turn id. */
-  readonly results?: ReadonlyMap<string, string>;
+  readonly results?: ReadonlyMap<string, TurnWords>;
   readonly routines?: readonly Routine[];
   /** The newest page of every Routine's fires (`routine.runs`), newest first; absent when the Node refused it. */
   readonly runs?: readonly RoutineFire[];
@@ -186,13 +189,16 @@ const transcriptStates = (transcripts: readonly LiveTranscript[]) => {
 /** Why the Session's latest turn failed, when the page read it. */
 const failedTurnOf = (
   { session }: SessionEntry,
-  results: ReadonlyMap<string, string>,
+  results: ReadonlyMap<string, TurnWords>,
 ) => {
   const words =
     session.latestTurnState === "failed" && session.latestTurnId !== undefined
       ? results.get(session.latestTurnId)
       : undefined;
-  return words === undefined ? {} : { turnFailure: words };
+  if (words === undefined) return {};
+  return typeof words === "string"
+    ? { turnFailure: words }
+    : { turnFailure: words.message, turnFailureCode: words.code };
 };
 
 const turnIdOf = (turnId: string | undefined) =>
@@ -202,7 +208,7 @@ const turnIdOf = (turnId: string | undefined) =>
 const sessionStates = (
   entries: readonly SessionEntry[],
   transcripts: readonly LiveTranscript[],
-  results: ReadonlyMap<string, string> = new Map(),
+  results: ReadonlyMap<string, TurnWords> = new Map(),
 ) => {
   const running = new Map(
     transcripts
@@ -303,6 +309,35 @@ const projectRowsOf = (
   }));
 };
 
+/**
+ * The person's open Inbox items of the Projects `ids`: those whose Session
+ * runs there, and those that name no Session (a bot's proposal), which every
+ * Workspace shows. Absent when the Node gave no list.
+ */
+const inboxIn = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+): PreviewData["inbox"] => {
+  if (live.inbox === undefined) return undefined;
+  const sessions = new Set(
+    [...ids].flatMap((id) =>
+      (live.byProject.get(id) ?? []).map(({ session }) => session.id),
+    ),
+  );
+  return live.inbox
+    .filter(
+      ({ sessionId }) => sessionId === undefined || sessions.has(sessionId),
+    )
+    .map(({ itemId, kind, revision, secretName, sessionId, updatedAt }) => ({
+      at: updatedAt,
+      id: itemId,
+      kind,
+      revision,
+      ...(secretName === undefined ? {} : { secretName }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }));
+};
+
 /** The Node's Routines whose Sessions run in the Projects `ids`. */
 const routinesIn = (live: LiveSnapshot, ids: ReadonlySet<string>) =>
   (live.routines ?? []).filter(({ template }) => ids.has(template.projectId));
@@ -390,8 +425,10 @@ export const shellDataOf = (
   const pickerOptions = pickerOptionsOf(usage, models);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
+  const inbox = inboxIn(live, ids);
   return withWaitingCounts({
     ...EMPTY_DATA,
+    ...(inbox === undefined ? {} : { inbox }),
     agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
     agentSessions: agentSessionsOf(live, agents),
     ...(pickerOptions === undefined ? {} : { pickerOptions }),

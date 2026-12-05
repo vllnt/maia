@@ -1,0 +1,142 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { stopSession } from "../node.ts";
+
+import { composer, inProject, openRail, sidebar, stackOf } from "./shell.ts";
+import { openAsShell, sentOf } from "./shell-host.ts";
+
+/**
+ * The one UI in a shell that reaches more than one Node (D-381): the page
+ * runs as a shell's window (`shell-host.ts`), so it lists the Nodes the
+ * local Node registered and opens each through the bridge with its own
+ * target.
+ */
+
+/** The rail's Node field; below 768 px the rail is a drawer. */
+const railNode = async (page: Page) => {
+  await openRail(page);
+  return sidebar(page).getByLabel("Node", { exact: true });
+};
+
+const newSession = (page: Page) =>
+  page.getByRole("region", { name: "New Session" });
+
+const POLLED = /This Node sends no live changes here/u;
+
+/** The Sessions this file's tests started, which each test stops when it ends. */
+const started: string[] = [];
+
+test.afterEach(async () => {
+  const stack = await stackOf();
+  await Promise.all(
+    started.splice(0).map((id) => stopSession(stack.node.root, id)),
+  );
+});
+
+test.describe(
+  "a shell that reaches more than one Node",
+  { tag: "@flow:node-switch" },
+  () => {
+    test("switches the page to Node B, reads its Sessions through it and says it polls", async ({
+      page,
+    }) => {
+      await openAsShell(page, await inProject("web"));
+      const field = await railNode(page);
+      await expect(field).toHaveValue("local");
+      await expect(field.locator("option")).toHaveText([
+        "This machine",
+        "node-b",
+        "node-c",
+      ]);
+      await expect(sidebar(page).getByText(POLLED)).toHaveCount(0);
+      await field.selectOption("remote:node-b");
+      await expect(page).toHaveURL(/\/preview\/w\/[^/?]+$/u);
+      const picked = await railNode(page);
+      await expect(picked).toHaveValue("remote:node-b");
+      await expect(sidebar(page).getByText(POLLED)).toBeVisible();
+      await expect
+        .poll(async () => {
+          const sent = await sentOf(page);
+          return sent.filter(
+            ({ method, target }) =>
+              target === "remote:node-b" && method === "session.list",
+          );
+        })
+        .not.toHaveLength(0);
+      // The Node field lists what this machine's Node registered, so it
+      // reads the same Nodes after the switch. Node B's own reads (its
+      // picker asks Node B which machines Node B places on) go to Node B.
+      await expect(picked.locator("option")).toHaveText([
+        "This machine",
+        "node-b",
+        "node-c",
+      ]);
+      const listed = await sentOf(page);
+      expect(
+        listed.filter(
+          ({ method, target }) =>
+            method === "node.remote.list" && target === "local",
+        ),
+      ).not.toHaveLength(0);
+    });
+
+    test("starts a Session on the Node picked in New Session", async ({
+      page,
+    }) => {
+      await openAsShell(page, await inProject("web", "/new"));
+      const field = newSession(page).getByLabel("Node", { exact: true });
+      await expect(field).toHaveValue("local");
+      await field.selectOption("remote:node-b");
+      await expect(page).toHaveURL(/\/preview\/w\/[^/?]+\/new$/u);
+      await expect(
+        newSession(page).getByLabel("Node", { exact: true }),
+      ).toHaveValue("remote:node-b");
+      await expect(newSession(page).getByText(POLLED)).toBeVisible();
+      await expect(
+        newSession(page)
+          .getByRole("list", { name: "Placement on this Node" })
+          .or(newSession(page).getByText(/did not answer|does not offer/u)),
+      ).toBeVisible();
+      await newSession(page).getByRole("link").first().click();
+      await expect(page).toHaveURL(/\/s\/new$/u);
+      const message = composer(page);
+      await message.fill("A first turn on Node B");
+      await page.getByRole("button", { name: "Send message" }).click();
+      await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, {
+        timeout: 30_000,
+      });
+      const sessionId = new URL(page.url()).pathname.split("/").at(-1);
+      if (sessionId !== undefined) started.push(sessionId);
+      const sent = await sentOf(page);
+      const writes = sent.filter(({ method }) =>
+        ["session.create", "session.start", "turn.send"].includes(method),
+      );
+      expect(writes.map(({ method }) => method)).toStrictEqual([
+        "session.create",
+        "session.start",
+        "turn.send",
+      ]);
+      expect(new Set(writes.map(({ target }) => target))).toStrictEqual(
+        new Set(["remote:node-b"]),
+      );
+    });
+
+    test("shows a Node the shell cannot reach as offline, and switches back", async ({
+      page,
+    }) => {
+      await openAsShell(page, await inProject("web"));
+      const picker = await railNode(page);
+      await picker.selectOption("remote:node-c");
+      await expect(
+        page.getByText("The Node did not answer. Check that it is running."),
+      ).toBeVisible();
+      const node = await railNode(page);
+      await expect(node).toHaveValue("remote:node-c");
+      await node.selectOption("local");
+      await expect(await railNode(page)).toHaveValue("local");
+      await expect(
+        page.getByText("The Node did not answer. Check that it is running."),
+      ).toHaveCount(0);
+    });
+  },
+);

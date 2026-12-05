@@ -28,11 +28,14 @@ export type LinkRow = {
 
 /** A titled page with a line of text and an optional list of links. */
 export const ViewPlaceholder = ({
+  before,
   children,
   line,
   rows = [],
   title,
 }: {
+  /** Shown between the title and the line, as New Session's Node field. */
+  readonly before?: ReactNode;
   readonly children?: ReactNode;
   readonly line: string;
   readonly rows?: readonly LinkRow[];
@@ -40,6 +43,7 @@ export const ViewPlaceholder = ({
 }) => (
   <section aria-label={title} className={PAGE}>
     <h1 className={HEADING}>{title}</h1>
+    {before}
     <p className={LINE}>{line}</p>
     {rows.length === 0 ? null : (
       <ul className="mt-4 flex flex-col">

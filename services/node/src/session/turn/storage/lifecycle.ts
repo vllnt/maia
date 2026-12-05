@@ -20,6 +20,10 @@ import {
   reconcileSessionActivity,
   type TurnSignalChange,
 } from "../../activity/index.js";
+import {
+  type ChildTurnSettledState,
+  recordChildWake,
+} from "../../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   findSessionGrantRefusal,
@@ -141,6 +145,8 @@ type TurnEventMutation = {
   }) => void;
   readonly recordedAt: string;
   readonly row: TurnRow;
+  /** How the turn ended, when this event ends it; an opted-in parent owes a wake (SELF-3). */
+  readonly settled?: ChildTurnSettledState;
 };
 
 const applyTurnEventMutation = (
@@ -160,6 +166,14 @@ const applyTurnEventMutation = (
     recordedAt: input.recordedAt,
     row: input.row,
   });
+  if (input.settled !== undefined)
+    recordChildWake(database, {
+      childSessionId: input.row.sessionId,
+      childTurnId: input.row.id,
+      reason: "turn",
+      recordedAt: input.recordedAt,
+      state: input.settled,
+    });
 };
 
 const nextTurnEventRevisions = (
@@ -293,9 +307,47 @@ export const claimNextQueuedTurn = (
     : setDispatching(database, decodeTurnRow(raw), recordedAt);
 };
 
+type RunningInput = {
+  readonly nativeTurnId?: string;
+  readonly runtimeTurnId: string;
+  readonly turnId: string;
+};
+
+/** The write that moves a dispatched turn to running, at its next revisions. */
+const setRunning = (
+  database: DatabaseSync,
+  input: RunningInput,
+  update: {
+    readonly nextRevision: bigint;
+    readonly nextSessionRevision: bigint;
+    readonly recordedAt: string;
+    readonly row: TurnRow;
+  },
+): void => {
+  const { nativeTurnId, runtimeTurnId } = input;
+  const result = database
+    .prepare(
+      `UPDATE session_turns SET state = 'running', runtime_turn_id = ?,
+       ${nativeTurnId === undefined ? "" : "native_turn_id = ?,"}
+       revision = ?, session_revision = ?, updated_at = ?
+       WHERE turn_id = ? AND state = 'dispatching' AND revision = ?`,
+    )
+    .run(
+      runtimeTurnId,
+      ...(nativeTurnId === undefined ? [] : [nativeTurnId]),
+      update.nextRevision,
+      update.nextSessionRevision,
+      update.recordedAt,
+      update.row.id,
+      update.row.revision,
+    );
+  requireChanged(result.changes);
+};
+
+/** Marks a dispatched turn running under its runtime turn ID and, when the executor names one, its own ID of the turn. */
 export const markTurnRunning = (
   database: DatabaseSync,
-  input: { readonly runtimeTurnId: string; readonly turnId: string },
+  input: RunningInput,
   recordedAt: string,
 ): Turn => {
   const row = requireState(database, input.turnId, ["dispatching"]);
@@ -303,21 +355,12 @@ export const markTurnRunning = (
     eventPayload: { turnId: row.id },
     eventType: "turn.started",
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
-      const result = database
-        .prepare(
-          `UPDATE session_turns SET state = 'running', runtime_turn_id = ?,
-           revision = ?, session_revision = ?, updated_at = ?
-           WHERE turn_id = ? AND state = 'dispatching' AND revision = ?`,
-        )
-        .run(
-          input.runtimeTurnId,
-          nextRevision,
-          nextSessionRevision,
-          recordedAt,
-          row.id,
-          row.revision,
-        );
-      requireChanged(result.changes);
+      setRunning(database, input, {
+        nextRevision,
+        nextSessionRevision,
+        recordedAt,
+        row,
+      });
     },
     recordedAt,
     row,
@@ -390,6 +433,7 @@ export const completeTurn = (
     },
     recordedAt,
     row,
+    settled: "completed",
   });
 };
 
@@ -420,6 +464,7 @@ export const interruptTurn = (
     },
     recordedAt,
     row,
+    settled: "interrupted",
   });
 };
 
@@ -474,6 +519,7 @@ export const failTurn = (
     },
     recordedAt,
     row,
+    settled: input.state,
   });
 };
 

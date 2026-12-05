@@ -98,7 +98,7 @@ const useBook = (): RequestBook => {
       if (read?.status !== "open") return;
       setReplies((current) => new Map(current).set(id, { sent: true }));
       runtime.runFork(
-        Effect.matchEffect(respondTo(id, read.digest, reply), {
+        Effect.matchEffect(respondTo(id, read, reply), {
           onFailure: ({ text }) =>
             Effect.sync(() => {
               setReplies((current) =>

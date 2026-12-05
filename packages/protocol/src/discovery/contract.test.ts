@@ -114,6 +114,15 @@ const session = {
   workspaceRevision: "1",
 } as const;
 
+/** A history page whose one message names `turnId`. */
+const historyPage = (turnId: unknown) => ({
+  executor: "codex-cli",
+  messages: [{ index: 0, role: "user", text: "hi", truncated: false, turnId }],
+  method: "session.history.read",
+  nativeId,
+  offset: 0,
+});
+
 describe("discovery contracts", () => {
   it("lists sessions by explicit, unique sources with bounded pages", () => {
     expect(
@@ -229,6 +238,16 @@ describe("discovery contracts", () => {
         nativeId,
         offset: 0,
       }),
+    ).toThrow();
+  });
+
+  it("names the Maia turn of a history message when the Node can, and only by its ID", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(historyPage("turn_01")).messages[0]
+        ?.turnId,
+    ).toBe("turn_01");
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(historyPage("")),
     ).toThrow();
   });
 

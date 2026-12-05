@@ -43,8 +43,8 @@ const LOCAL_STATUS: Readonly<Record<LocalState, SkillStatus>> = {
 /** Every status in words, with the colour the words carry; colour never stands alone. */
 export const STATUS_BADGE: Readonly<Record<SkillStatus, Badge>> = {
   added: { text: "added here", tone: "needs-you" },
-  current: { text: "current", tone: "done" },
-  missing: { text: "missing", tone: "failed" },
+  current: { text: "current", tone: "ok" },
+  missing: { text: "missing", tone: "broken" },
   modified: { text: "modified", tone: "needs-you" },
   shadowed: { text: "shadowed", tone: "needs-you" },
 };
@@ -131,10 +131,10 @@ export const pinViewOf = (
 
 /** The pin's state in words: tampering first, since the Node refuses to build on that pin. */
 export const pinBadgeOf = (pin: PinView): Badge => {
-  if (pin.kind === "unpinned") return { text: "unpinned", tone: "muted" };
-  if (pin.tampered) return { text: "tampered", tone: "failed" };
+  if (pin.kind === "unpinned") return { text: "unpinned", tone: "off" };
+  if (pin.tampered) return { text: "tampered", tone: "broken" };
   return pin.state === "in_sync"
-    ? { text: "in sync", tone: "done" }
+    ? { text: "in sync", tone: "ok" }
     : { text: "drift", tone: "needs-you" };
 };
 

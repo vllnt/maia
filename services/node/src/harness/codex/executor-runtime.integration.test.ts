@@ -12,6 +12,7 @@ import { projectInstructionsDeliveryFor } from "../../project-instructions/index
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeCodexExecutorRuntime } from "./executor-runtime.js";
 import type { CodexExecutorDependencies } from "./session.js";
@@ -122,6 +123,7 @@ const setup = async () => {
         ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
         ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, log, root };
 };

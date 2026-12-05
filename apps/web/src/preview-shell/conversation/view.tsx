@@ -15,15 +15,16 @@ import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
 import type { Answer } from "./answer";
+import type { ComposerAttach } from "./attachments";
 import type { CommandName, PanelTab, Reach } from "./commands";
 import { resolveCommand } from "./commands";
 import {
   Composer,
   type ComposerRefusal,
-  type QueuedRow,
   TargetChip,
   type TargetOption,
 } from "./composer";
+import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
@@ -42,14 +43,19 @@ import {
   SessionPicker,
   summaryOf,
 } from "./picker";
+import type { QueueActions, QueuedRow } from "./queue";
 import { ReadNotice } from "./read-notice";
 import { Transcript, TurnFooter } from "./transcript";
 
-import type { PickerOptions, SwitchTarget } from "..";
+import type { ForkPoint, PickerOptions, SwitchTarget } from "..";
 
 export type ConversationViewProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
+  /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
+  readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
   /** The file paths the Node listed for this conversation (a Session's changed files): the transcript links them. */
@@ -73,8 +79,8 @@ export type ConversationViewProps = {
   readonly onDraftChange: (value: string) => void;
   /** Saves the edited goal; absent shows the goal as plain text. */
   readonly onEditGoal?: (text: string) => void;
-  /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled with what it needs. */
-  readonly onFork?: () => void;
+  /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled with what they need. */
+  readonly onFork?: (point: ForkPoint) => void;
   /** Opens a file the transcript links in the right panel; absent leaves paths as text. */
   readonly onOpenFile?: (path: string, line?: number) => void;
   /** Opens a right-panel tab for `/sessions` and `/settings`, and for `/agent` and `/routine` with no text; absent leaves them out. */
@@ -84,8 +90,8 @@ export type ConversationViewProps = {
   readonly onOpenSession?: (sessionId: string) => void;
   /** Reads the transcript again after a read that failed; absent shows no Retry. */
   readonly onReload?: () => void;
-  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
-  readonly onRemoveQueued?: (id: string) => void;
+  /** Renames the Session the view shows (the header's name); absent keeps the name plain. */
+  readonly onRename?: (title: string, onFailed: () => void) => void;
   /** Sends a message the Node refused again, by its id; absent shows no Retry. */
   readonly onRetry?: (messageId: string) => void;
   /** Sends plain text to the conversation, queued or steering while a turn runs; a command goes to `onCommand` or `onOpenPanel` instead. */
@@ -104,7 +110,9 @@ export type ConversationViewProps = {
   readonly pickerOptions?: PickerOptions;
   /** The people and Agents here now, for the strip in a Project chat or Session header; absent shows no strip. */
   readonly presence?: readonly Principal[];
-  /** The queue over the composer, with what a removal left; absent shows `subject.queue` unchanged. */
+  /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
+  readonly queueActions?: QueueActions;
+  /** The queue over the composer, with what a change left; absent shows `subject.queue` unchanged. */
   readonly queued?: readonly QueuedRow[];
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
@@ -135,6 +143,7 @@ const Top = ({
   onArchive,
   onEditGoal,
   onOpenProfile,
+  onRename,
   pickerOptions,
   presence,
   subject,
@@ -166,6 +175,7 @@ const Top = ({
         }
         name={subject.title}
         {...(onArchive === undefined ? {} : { onArchive })}
+        {...(onRename === undefined ? {} : { onRename })}
         presence={
           presence === undefined ? undefined : (
             <HereNowStrip principals={presence} />
@@ -216,9 +226,9 @@ const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, draft, mentions, onChoose, onDraftChange } = props;
-  const { onOpenPanel, onSend, onStop, onSwitch } = props;
-  const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
+  const { attach, choice, control, draft, mentions, onChoose } = props;
+  const { onDraftChange, onOpenPanel, onSend, onStop, onSwitch } = props;
+  const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
   const send = (text: string, mode?: SendMode) => {
@@ -235,7 +245,9 @@ const Foot = ({
   const inBackground = inBackgroundOf(props, reach, send);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
+      {control === undefined ? null : <ControlBar {...control} />}
       <Composer
+        {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         mentions={mentions}
@@ -247,7 +259,7 @@ const Foot = ({
           ? {}
           : { onSendInBackground: inBackground })}
         onStop={onStop}
-        {...(onRemoveQueued === undefined ? {} : { onRemoveQueued })}
+        {...(queueActions === undefined ? {} : { queueActions })}
         {...(onToggleMode === undefined ? {} : { onToggleMode })}
         queued={queued ?? subject.queue}
         reach={reach}

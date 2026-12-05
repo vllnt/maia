@@ -1,9 +1,12 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
 import { MaiaClientError } from "@maiaos/sdk";
 import {
+  pairShellNode,
   readShellNodeLifecycle,
   reportShellReady,
   type ShellLifecycleInvoke,
   type ShellNodeLifecycle,
+  type ShellPairInvoke,
   startShellNode,
 } from "@maiaos/sdk/shell";
 import { Clock, Effect, Option, Ref, SubscriptionRef } from "effect";
@@ -13,9 +16,17 @@ import { Clock, Effect, Option, Ref, SubscriptionRef } from "effect";
  * - `looking` / `starting`: the shell is finding or starting the Node;
  * - `ready`: the shell authenticated the Node, and the page reads it;
  * - `missing`: no Node runs on this machine, so the screen offers a way to start one;
+ * - `pairing`: the shell reaches a Node by pairing and holds no credential,
+ *   so the screen offers pairing by code; `pending` while a pairing runs,
+ *   `failure` when the last one failed;
  * - `failed` / `unavailable`: the shell names why, in its reason.
  */
 export type BootState =
+  | {
+      readonly failure?: string;
+      readonly pending?: true;
+      readonly step: "pairing";
+    }
   | { readonly instanceId: string; readonly step: "ready" }
   | { readonly reason: string; readonly step: "failed" }
   | { readonly reason: string; readonly step: "unavailable" }
@@ -23,8 +34,13 @@ export type BootState =
   | { readonly step: "missing" }
   | { readonly step: "starting" };
 
+/** What a person types to pair: the Node's origin and the one-time code. */
+export type PairInput = { readonly code: string; readonly origin: string };
+
 /** The shell's boot commands, lifted into Effect; a refusal is the SDK's typed error. */
 export type BootLifecycle = {
+  /** Pairs the shell by a one-time code; the shell keeps the credential. */
+  readonly pair: (input: PairInput) => Effect.Effect<void, MaiaClientError>;
   readonly read: Effect.Effect<ShellNodeLifecycle, MaiaClientError>;
   /** Tells the shell the page mounted; once per page. */
   readonly ready: Effect.Effect<void, MaiaClientError>;
@@ -38,10 +54,27 @@ const clientError = (error: unknown) =>
         cause: error,
       });
 
+/** Fresh IDs for one pairing: the client the credential binds to, the command and the message. */
+const pairingIds = Effect.all({
+  clientId: nextCompactId("shell"),
+  commandId: nextCompactId("command"),
+  messageId: nextCompactId("message"),
+});
+
 /** The SDK's lifecycle calls over the host's `invoke`. */
 export const shellLifecycleOf = (
-  invoke: ShellLifecycleInvoke,
+  invoke: ShellLifecycleInvoke & ShellPairInvoke,
 ): BootLifecycle => ({
+  pair: (input) =>
+    pairingIds.pipe(
+      Effect.flatMap((ids) =>
+        Effect.tryPromise({
+          catch: clientError,
+          try: () => pairShellNode(invoke, { ...ids, ...input }),
+        }),
+      ),
+      Effect.asVoid,
+    ),
   read: Effect.tryPromise({
     catch: clientError,
     try: () => readShellNodeLifecycle(invoke),
@@ -80,8 +113,9 @@ export const bootStateOf = (lifecycle: ShellNodeLifecycle): BootState => {
     case "starting":
       return { step: "starting" };
     case "unavailable":
-      return lifecycle.reason === "node_not_running"
-        ? { step: "missing" }
+      if (lifecycle.reason === "node_not_running") return { step: "missing" };
+      return lifecycle.reason === "not_paired"
+        ? { step: "pairing" }
         : { reason: lifecycle.reason, step: "unavailable" };
   }
 };
@@ -121,8 +155,17 @@ type BootReferences = {
   readonly state: SubscriptionRef.SubscriptionRef<BootState>;
 };
 
+/**
+ * Shows `next`. A read that still finds the shell unpaired keeps the pairing
+ * form as it stands, so a recheck never clears a pairing that runs or the
+ * reason the last one failed.
+ */
 const show = (references: BootReferences, next: BootState) =>
-  SubscriptionRef.set(references.state, next).pipe(Effect.as(next));
+  SubscriptionRef.modify(references.state, (now) => {
+    const shown =
+      now.step === "pairing" && next.step === "pairing" ? now : next;
+    return [shown, shown] as const;
+  });
 
 /** One answer of the shell, shown; a refusal shows as unavailable, with the shell's code as the reason. */
 const settle = (
@@ -194,6 +237,47 @@ const retryOf = (references: BootReferences) =>
     ),
   );
 
+/** What the pairing form says when a pairing failed: the SDK's plain words. */
+const pairingFailure = (error: MaiaClientError): BootState => ({
+  failure: error.message,
+  step: "pairing",
+});
+
+/**
+ * A person's Pair: the shell redeems the code once, then the page reads its
+ * status, which is `ready` when the shell now holds a credential. A pairing
+ * that fails shows its reason on the form; a second Pair while one runs does
+ * nothing.
+ */
+const pairOf =
+  (references: BootReferences) =>
+  (input: PairInput): Effect.Effect<void> =>
+    SubscriptionRef.modify(references.state, (now) =>
+      now.step === "pairing" && now.pending !== true
+        ? ([true, { pending: true, step: "pairing" }] as const)
+        : ([false, now] as const),
+    ).pipe(
+      Effect.flatMap((admitted) =>
+        admitted
+          ? references.lifecycle.pair(input).pipe(
+              Effect.matchEffect({
+                onFailure: (error) =>
+                  SubscriptionRef.set(references.state, pairingFailure(error)),
+                onSuccess: () =>
+                  SubscriptionRef.set(references.state, {
+                    step: "looking",
+                  }).pipe(
+                    Effect.andThen(
+                      settle(references, references.lifecycle.read),
+                    ),
+                    Effect.asVoid,
+                  ),
+              }),
+            )
+          : Effect.void,
+      ),
+    );
+
 /**
  * Reads the status again every 2 s once an answer settled: a Node that
  * went away shows the screen again, keeping the page's drafts, and one
@@ -217,8 +301,9 @@ const recheckOf = (references: BootReferences): Effect.Effect<never> =>
  * start once when no Node is ready. While the shell looks or starts, it
  * reads again every 250 ms until an answer settles or the page's own
  * deadline passes, then rechecks every 2 s for the page's life. `retry`
- * asks for a start again, at most once per 5 s. `profile` is the last
- * profile the shell named, none before it named one.
+ * asks for a start again, at most once per 5 s. `pair` pairs a shell that
+ * reaches its Node by pairing. `profile` is the last profile the shell
+ * named, none before it named one.
  */
 export const makeBoot = (lifecycle: BootLifecycle) =>
   Effect.gen(function* () {
@@ -229,6 +314,7 @@ export const makeBoot = (lifecycle: BootLifecycle) =>
       state: yield* SubscriptionRef.make<BootState>({ step: "looking" }),
     };
     return {
+      pair: pairOf(references),
       profile: Ref.get(references.profile).pipe(
         Effect.map(Option.getOrUndefined),
       ),

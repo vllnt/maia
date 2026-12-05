@@ -1,0 +1,195 @@
+import { Effect, Layer } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { Connection, makeConnection } from "../../connection";
+import {
+  failedWith,
+  fakePage,
+  type Sent,
+  sessionRecord,
+  succeeded,
+} from "../../testing/fake-page";
+
+import {
+  NO_GOAL,
+  previewPause,
+  readControl,
+  resumeControl,
+  retryControl,
+} from "./programs";
+
+const AT = "2026-12-03T08:00:00.000Z";
+/** JSON's null: the Node's word for a Session with no goal. */
+const NULL: unknown = JSON.parse("null");
+const SESSION = "session_one";
+const GOAL_REVISION = "3";
+const SESSION_REVISION = "9";
+
+const payloadOf = (sent: Sent): object =>
+  Reflect.get(JSON.parse(sent.body), "payload") as object;
+const methodOf = (sent: Sent): string =>
+  String(Reflect.get(payloadOf(sent), "method"));
+const parametersOf = (sent: Sent): Record<string, unknown> =>
+  Reflect.get(payloadOf(sent), "parameters") as Record<string, unknown>;
+
+const goalIn = (state: string) => ({
+  budget: NULL,
+  digest: `sha256:${"a".repeat(64)}`,
+  dod: [],
+  revision: GOAL_REVISION,
+  sessionId: SESSION,
+  setAt: AT,
+  state,
+  text: "Keep the tree tidy",
+});
+
+const REFUSAL = "The Node refused this on purpose.";
+
+/**
+ * A Node whose Session has `goal` (none when absent) and `state`. It answers
+ * the reads; every write it refuses with `REFUSAL`, so a test reads what
+ * the page sent and what the page says.
+ */
+const nodeWith = (goal?: string, state = "idle") =>
+  fakePage((sent) => {
+    const method = methodOf(sent);
+    switch (method) {
+      case "goal.show":
+        return succeeded(sent, {
+          goal: goal === undefined ? NULL : goalIn(goal),
+          method,
+          revision: goal === undefined ? NULL : GOAL_REVISION,
+          sessionId: SESSION,
+        });
+      case "session.show":
+        return succeeded(sent, {
+          method,
+          session: sessionRecord(SESSION, {
+            revision: SESSION_REVISION,
+            state,
+          }),
+        });
+      default:
+        return failedWith(sent, { code: "storage_conflict", message: REFUSAL });
+    }
+  });
+
+type Page = ReturnType<typeof fakePage>;
+
+const run = <TValue, TError>(
+  page: Page,
+  program: Effect.Effect<TValue, TError, Connection>,
+) =>
+  Effect.runPromise(
+    program.pipe(
+      Effect.match({
+        onFailure: (failure) => ({ failure }),
+        onSuccess: (value) => ({ value }),
+      }),
+      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
+    ),
+  );
+
+const writesOf = (page: Page) =>
+  page.sent
+    .filter((sent) => !["goal.show", "session.show"].includes(methodOf(sent)))
+    .map((sent) => ({ method: methodOf(sent), ...parametersOf(sent) }));
+
+describe("readControl", () => {
+  it("names an open goal's state and whether the Session stopped", async () => {
+    expect(
+      await run(nodeWith("paused"), readControl(SESSION, false)),
+    ).toMatchObject({ value: { goal: "paused", stopped: false } });
+    expect(await run(nodeWith(), readControl(SESSION, true))).toMatchObject({
+      value: { stopped: true },
+    });
+  });
+
+  it("offers no Pause for an ended goal or one the Node does not show", async () => {
+    expect(
+      await run(nodeWith("done"), readControl(SESSION, false)),
+    ).toMatchObject({ value: { stopped: false } });
+    const refusing = fakePage((sent) =>
+      failedWith(sent, { code: "storage_unavailable", message: "No." }),
+    );
+    expect(await run(refusing, readControl(SESSION, false))).toMatchObject({
+      value: { stopped: false },
+    });
+  });
+});
+
+describe("previewPause", () => {
+  it("asks for the preview at the goal's revision and passes the Node's words on", async () => {
+    const page = nodeWith("active");
+    expect(await run(page, previewPause(SESSION))).toMatchObject({
+      failure: { text: REFUSAL },
+    });
+    expect(writesOf(page)).toEqual([
+      expect.objectContaining({
+        expectedRevision: GOAL_REVISION,
+        method: "session.pause.preview",
+        sessionId: SESSION,
+      }),
+    ]);
+  });
+
+  it("refuses in plain words, and sends nothing, for a Session with no open goal or one a pause holds", async () => {
+    const pages = [nodeWith(), nodeWith("paused")];
+    const results = await Promise.all(
+      pages.map((page) => run(page, previewPause(SESSION))),
+    );
+    expect(results).toEqual([{ failure: NO_GOAL }, { failure: NO_GOAL }]);
+    expect(pages.flatMap(writesOf)).toEqual([]);
+  });
+});
+
+describe("resumeControl", () => {
+  it("lifts a pause first: the goal moves to active at its revision", async () => {
+    const page = nodeWith("paused", "stopped");
+    expect(await run(page, resumeControl(SESSION))).toMatchObject({
+      failure: { text: REFUSAL },
+    });
+    // The refused lift stops the resume there: nothing starts the Session.
+    expect(writesOf(page)).toEqual([
+      expect.objectContaining({
+        expectedRevision: GOAL_REVISION,
+        method: "goal.transition",
+        state: "active",
+      }),
+    ]);
+  });
+
+  it("starts a stopped Session again at its revision", async () => {
+    const page = nodeWith(undefined, "stopped");
+    expect(await run(page, resumeControl(SESSION))).toMatchObject({
+      failure: { text: REFUSAL },
+    });
+    expect(writesOf(page)).toEqual([
+      expect.objectContaining({
+        expectedRevision: SESSION_REVISION,
+        method: "session.resume",
+        sessionId: SESSION,
+      }),
+    ]);
+  });
+
+  it("starts a failed Session again at its revision, as a Retry asks, and leaves its paused goal paused", async () => {
+    const page = nodeWith("paused", "failed");
+    await run(page, retryControl(SESSION));
+    expect(writesOf(page)).toEqual([
+      expect.objectContaining({
+        expectedRevision: SESSION_REVISION,
+        method: "session.resume",
+        sessionId: SESSION,
+      }),
+    ]);
+  });
+
+  it("leaves a Session neither paused nor stopped as it is", async () => {
+    const page = nodeWith("active");
+    expect(await run(page, resumeControl(SESSION))).toMatchObject({
+      value: undefined,
+    });
+    expect(writesOf(page)).toEqual([]);
+  });
+});

@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { it as effectIt } from "@effect/vitest";
-import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Option, Ref } from "effect";
+import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
+import { Deferred, Effect, Fiber, Option, Ref, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
@@ -13,6 +18,13 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+  type SessionStreamHub,
+} from "../../session/stream/index.js";
+import { readFileInside } from "../../session/worktree/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
@@ -21,6 +33,7 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
+import type { TurnSignalSink } from "./signal.js";
 import {
   activation,
   conversation,
@@ -40,14 +53,18 @@ const queuedTurn = (id: string): Turn => ({
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
-const goalRecord = (revision: string, text?: string): GoalRecord => ({
+const goalRecord = (
+  revision: string,
+  text?: string,
+  dod: NonNullable<GoalRecord["goal"]>["dod"] = [],
+): GoalRecord => ({
   goal:
     text === undefined
       ? undefined
       : {
           budget: Option.getOrNull(Option.none()),
           digest: `sha256:${"a".repeat(64)}`,
-          dod: [],
+          dod,
           revision,
           sessionId: "session_executor",
           setAt: "2026-11-22T10:00:00.000Z",
@@ -130,6 +147,8 @@ type GoalRun = {
  * as an operator's goal command would between two turns.
  */
 const runTurns = (input: {
+  /** The turns, by position from 1, before which the harness ends a compaction. */
+  readonly compactBefore?: readonly number[];
   readonly executor?: "claude-code" | "codex-cli";
   readonly goal?: Ref.Ref<GoalRecord | undefined>;
   readonly hook?: TurnContextSource["read"];
@@ -155,6 +174,17 @@ const runTurns = (input: {
       );
       const pending = [...turns];
       const steps = [...input.steps];
+      const signals: { sink?: TurnSignalSink } = {};
+      const compactBefore = new Set(input.compactBefore ?? []);
+      const compactIfDue = () =>
+        Effect.sync(() => {
+          const position = turns.length - pending.length + 1;
+          if (compactBefore.has(position))
+            signals.sink?.(`turn_${String(position - 1)}`, {
+              clear: "compacting",
+              compacted: true,
+            });
+        });
       const turnContext: readonly TurnContextSource[] = input.sources ?? [
         ...(input.instructions === undefined
           ? []
@@ -183,7 +213,11 @@ const runTurns = (input: {
         yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
           {
             executableVersion: "0.153.4",
-            openConversation: () => Effect.succeed(conversation),
+            openConversation: (opened) =>
+              Effect.sync(() => {
+                signals.sink = opened.signals;
+                return conversation;
+              }),
             runtimeName: "test_executor",
           },
           { requestIdFor: (turnId) => `executor.${turnId}` },
@@ -208,6 +242,7 @@ const runTurns = (input: {
           beforeDispatch: () => Effect.void,
           claimNext: () =>
             (steps.shift() ?? Effect.void).pipe(
+              Effect.andThen(compactIfDue),
               Effect.andThen(() => {
                 const next = pending.shift();
                 return next === undefined
@@ -265,6 +300,41 @@ describe("the goal block of a turn", () => {
         expect(run.turns.map((stored) => stored.input.text)).toEqual(
           Array.from({ length: 6 }, () => "review the diff"),
         );
+      }),
+  );
+
+  effectIt.effect.each(["claude-code", "codex-cli"] as const)(
+    "leads the turn after a %s compaction again, with its definition of done",
+    (executor) =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice.", [
+            {
+              done: Option.getOrNull(Option.none()),
+              line: 1,
+              text: "Tests pass.",
+            },
+          ]),
+        );
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Use English."),
+        );
+        const withDod =
+          '<maia-goal revision="1">\nShip the slice.\n<maia-dod>\n1. [ ] Tests pass.\n</maia-dod>\n</maia-goal>';
+        const run = yield* runTurns({
+          compactBefore: [3],
+          executor,
+          goal,
+          instructions,
+          launched: "1",
+          steps: [Effect.void, Effect.void, Effect.void, Effect.void],
+        });
+        expect(run.messages).toEqual([
+          `${withDod}\n\nreview the diff`,
+          "review the diff",
+          `${withDod}\n\nreview the diff`,
+          "review the diff",
+        ]);
       }),
   );
 
@@ -1016,5 +1086,181 @@ describe("native turn steer", () => {
     expect(result.retried).toEqual({ delivery: "new" });
     expect(result.repeated).toEqual({ delivery: "duplicate" });
     expect(delivered).toEqual([steerMessage]);
+  });
+});
+
+/** A folder that holds one page, removed with the scope. */
+const pageFolder = (html: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const folder = await mkdtemp(join(tmpdir(), "maia-page-"));
+      await writeFile(join(folder, "index.html"), html);
+      return folder;
+    }),
+    (folder) =>
+      Effect.promise(() => rm(folder, { force: true, recursive: true })),
+  );
+
+const pageChange = {
+  changes: [{ change: "add", path: "index.html" }],
+  kind: "file_change",
+} as const;
+
+/** A runtime whose turn writes the page as its last act, then answers. */
+const pageWritingRuntime = (hub: SessionStreamHub) =>
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: "0.153.4",
+      openConversation: ({ items }) =>
+        Effect.succeed(
+          conversation((input) =>
+            Effect.sync(() => {
+              items?.itemCompleted({
+                item: pageChange,
+                key: "write",
+                status: "completed",
+              });
+              return {
+                requestId: input.requestId,
+                settled: Effect.succeed({ responseText: "done" }),
+              };
+            }),
+          ),
+        ),
+      runtimeName: "test_executor",
+    },
+    { requestIdFor: (turnId) => `executor.${turnId}`, streams: hub },
+  );
+
+describe("HTML pages of a turn", () => {
+  it("streams the page a turn's last file change wrote before it completes the turn", async () => {
+    const html = "<p>page</p>";
+    const records = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_scheduler",
+            readFile: readFileInside,
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_executor");
+          const runtime = yield* pageWritingRuntime(hub);
+          yield* runtime.activateSession({
+            ...activation(state, "turn.completed"),
+            workingDirectory: yield* pageFolder(html),
+          });
+          const taken: SessionStreamRecord[] = [];
+          yield* viewer.take.pipe(
+            Effect.tap((batch) => Effect.sync(() => taken.push(...batch))),
+            Effect.repeat({
+              until: () =>
+                taken.some((record) => record.type === "turn.completed"),
+            }),
+            Effect.timeout("2 seconds"),
+          );
+          return taken;
+        }),
+      ),
+    );
+    expect(
+      records.map((record) =>
+        record.type === "item.completed" ? record.item : record.type,
+      ),
+    ).toEqual([
+      "turn.started",
+      pageChange,
+      {
+        file: {
+          byteLength: 11,
+          digest: `sha256:${createHash("sha256").update(html).digest("hex")}`,
+          path: "index.html",
+        },
+        html,
+        kind: "html",
+      },
+      "turn.completed",
+    ]);
+  });
+
+  it("a stop ends the wait for a page whose read never answers, and the turn is still reported", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_scheduler",
+            readFile: () => Effect.uninterruptible(Effect.never),
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_executor");
+          const runtime = yield* pageWritingRuntime(hub);
+          yield* runtime.activateSession({
+            ...activation(state, "turn.completed"),
+            workingDirectory: yield* pageFolder("<p>page</p>"),
+          });
+          const taken: SessionStreamRecord[] = [];
+          const take = viewer.take.pipe(
+            Effect.tap((batch) => Effect.sync(() => taken.push(...batch))),
+          );
+          yield* take.pipe(
+            Effect.repeat({ until: () => taken.length >= 2 }),
+            Effect.timeout("2 seconds"),
+          );
+          const ended = yield* runtime
+            .stopSession("session_executor")
+            .pipe(Effect.timeout("1 second"));
+          yield* take.pipe(
+            Effect.repeat({
+              until: () =>
+                taken.some((record) => record.type === "turn.completed"),
+            }),
+            Effect.timeout("2 seconds"),
+          );
+          return { ended, taken };
+        }),
+      ),
+    );
+    expect(result.ended).toBe(true);
+    expect(
+      result.taken.map((record) =>
+        record.type === "item.completed" ? record.item : record.type,
+      ),
+    ).toEqual(["turn.started", pageChange, "turn.completed"]);
+  });
+});
+
+describe("the executor's own turn ID", () => {
+  it("reaches the turn's start, so the Node keeps it with the Maia turn", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  nativeTurnId: "codex-turn-1",
+                  requestId: input.requestId,
+                  settled: Effect.succeed({ responseText: "done" }),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession(activation(state, "turn.completed"));
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toContain(
+      "turn.started:executor.turn_executor:codex-turn-1",
+    );
   });
 });

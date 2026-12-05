@@ -3,16 +3,20 @@ import {
   type ConnectionListResult,
   type DetectedExecutor,
   EXECUTOR_IDS,
+  type SessionCreationOutcome,
+  sessionExecutorKindSchema,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import {
+  CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
   LOCAL_NODE,
-  requireNoArguments,
+  parseOptions,
+  readDuration,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -120,6 +124,45 @@ const vendorChecks = (
   );
 };
 
+/** A failed `session-cli` check: why, in one sentence, and the fix. */
+const sessionCliFailed = (detail: string, next: string): DoctorCheck => ({
+  code: "session-cli",
+  detail,
+  next,
+  ok: false,
+});
+
+/** The maia a Session runs as one check. */
+const sessionCliCheck = (
+  sessionCli: NonNullable<ConnectionDetectResult["sessionCli"]>,
+): DoctorCheck => {
+  switch (sessionCli.state) {
+    case "missing":
+      return sessionCliFailed(
+        "Sessions find no maia on the Node's PATH",
+        "install the Maia CLI on the Node's PATH, then restart the Node",
+      );
+    case "broken":
+      return sessionCliFailed(
+        `the maia Sessions run, ${sessionCli.path}, does not start`,
+        `fix or remove ${sessionCli.path}, then restart the Node`,
+      );
+    case "mismatched":
+      return sessionCliFailed(
+        `the maia Sessions run, ${sessionCli.path}, ${sessionCli.version === undefined ? "names no version" : `is ${sessionCli.version}`} and this Node is ${sessionCli.nodeVersion}`,
+        `put this Node's maia first on its PATH or remove ${sessionCli.path}, then restart the Node`,
+      );
+    case "ok":
+      return { code: "session-cli", detail: sessionCli.path, ok: true };
+  }
+};
+
+/** The maia a Session runs; a Node too old to report it adds no check. */
+const sessionCliChecks = (
+  sessionCli: ConnectionDetectResult["sessionCli"],
+): readonly DoctorCheck[] =>
+  sessionCli === undefined ? [] : [sessionCliCheck(sessionCli)];
+
 const nodeChecks = (
   detected: ConnectionDetectResult | undefined,
   connections: ConnectionListResult | undefined,
@@ -137,6 +180,7 @@ const nodeChecks = (
   );
   return [
     ...checks,
+    ...sessionCliChecks(detected.sessionCli),
     ...(usable
       ? []
       : [
@@ -181,9 +225,182 @@ const nodeCheck = (lifecycle: string | undefined): DoctorCheck =>
       }
     : { code: "node", detail: lifecycle, ok: true };
 
-/** Every check; the vendor checks need a Node that answers. */
+/** What `maia doctor --smoke` runs: one throwaway Session of a Project on an executor. */
+type SmokeRequest = {
+  readonly executor: string;
+  readonly projectId: string;
+  readonly timeoutSeconds: number;
+};
+
+const DEFAULT_TIMEOUT_SECONDS = 120;
+const MAX_TIMEOUT_SECONDS = 3600;
+const SMOKE_PROMPT = "Reply with the single word: ok.";
+const SMOKE_TITLE = "maia doctor smoke";
+const USAGE =
+  "Doctor takes no arguments, or --smoke --project <id> --harness <executor-id> [--timeout <duration>].";
+
+const readTimeout = (value: string | undefined): number =>
+  value === undefined
+    ? DEFAULT_TIMEOUT_SECONDS
+    : readDuration(value, "--timeout", { max: MAX_TIMEOUT_SECONDS, min: 1 });
+
+/**
+ * `--smoke --project <id> --harness <executor-id> [--timeout <duration>]`, or
+ * nothing for the plain checks. An option of the smoke without `--smoke`
+ * fails, so a typo never runs the plain checks in its place.
+ */
+const readSmokeRequest = (
+  tokens: readonly string[],
+): SmokeRequest | undefined => {
+  if (tokens.length === 0) return undefined;
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--harness", "--project", "--timeout"]),
+    new Set(["--smoke"]),
+  );
+  if (parsed.positionals.length > 0 || !parsed.flags.has("--smoke"))
+    throw new CliArgumentError(USAGE);
+  const projectId = parsed.options.get("--project");
+  const executor = parsed.options.get("--harness");
+  if (projectId === undefined || executor === undefined)
+    throw new CliArgumentError(
+      "Option '--smoke' needs '--project' and '--harness'.",
+    );
+  if (!sessionExecutorKindSchema.safeParse(executor).success)
+    throw new CliArgumentError(
+      "Option '--harness' must be an executor id, such as codex-cli or claude-code.",
+    );
+  const timeoutSeconds = readTimeout(parsed.options.get("--timeout"));
+  return { executor, projectId, timeoutSeconds };
+};
+
+const failed = (code: string, detail: string, next?: string): DoctorCheck => ({
+  code,
+  detail,
+  ...(next === undefined ? {} : { next }),
+  ok: false,
+});
+
+/** Archives the throwaway Session at its current revision; a refusal says why. */
+const archive = (
+  context: CommandContext,
+  sessionId: string,
+): Effect.Effect<DoctorCheck, never, CliServices> =>
+  Effect.gen(function* () {
+    const { archiveSession, showSession } = context.dependencies;
+    if (archiveSession === undefined)
+      return failed("smoke.archive", "Session archive is unavailable.");
+    const shown = yield* showSession(sessionId);
+    if (!shown.ok) return failed("smoke.archive", shown.error.message);
+    const archived = yield* archiveSession({
+      expectedRevision: shown.value.session.revision,
+      sessionId,
+    });
+    return archived.ok
+      ? { code: "smoke.archive", detail: sessionId, ok: true }
+      : failed(
+          "smoke.archive",
+          archived.error.message,
+          `maia session archive ${sessionId}`,
+        );
+  });
+
+/** Waits for the first turn; a turn that ends any other way than completed says why. */
+const waitForReply = (
+  context: CommandContext,
+  turnId: string,
+  timeoutSeconds: number,
+): Effect.Effect<DoctorCheck, never, CliServices> =>
+  Effect.gen(function* () {
+    const { waitTurns } = context.dependencies;
+    if (waitTurns === undefined)
+      return failed("smoke.reply", "Turn wait is unavailable.");
+    const waited = yield* waitTurns({
+      mode: "all",
+      timeoutMilliseconds: timeoutSeconds * 1000,
+      turnIds: [turnId],
+    });
+    if (!waited.ok) return failed("smoke.reply", waited.error.message);
+    const [turn] = waited.value.turns;
+    if (!waited.value.satisfied || turn === undefined)
+      return failed(
+        "smoke.reply",
+        `no reply within ${String(timeoutSeconds)}s`,
+        `maia session turn wait ${turnId}`,
+      );
+    return turn.state === "completed"
+      ? { code: "smoke.reply", detail: turnId, ok: true }
+      : failed(
+          "smoke.reply",
+          turn.failure?.message ??
+            `the turn ended ${turn.failureReason ?? turn.state}`,
+        );
+  });
+
+/** Creates, starts and sends the first message through the SDK's creation plan. */
+const start = (
+  context: CommandContext,
+  { executor, projectId }: SmokeRequest,
+): Effect.Effect<SessionCreationOutcome | string, never, CliServices> =>
+  Effect.gen(function* () {
+    const { planSessions, runSessions } = context.dependencies;
+    if (planSessions === undefined || runSessions === undefined)
+      return "Session creation is unavailable.";
+    const planned = yield* planSessions({
+      projectId,
+      session: { executor, title: SMOKE_TITLE },
+      split: "whole",
+      text: SMOKE_PROMPT,
+    });
+    if (!planned.ok) return planned.error.message;
+    const ran = yield* runSessions(planned.value);
+    if (!ran.ok) return ran.error.message;
+    return ran.value[0] ?? "the Node started no Session";
+  });
+
+/** The start's check: passed once the first message went out, else the Node's reason. */
+const startCheck = (
+  outcome: SessionCreationOutcome,
+  { executor, projectId }: SmokeRequest,
+): DoctorCheck =>
+  outcome.stage === "sent" && outcome.turnId !== undefined
+    ? { code: "smoke.start", detail: `${executor} in ${projectId}`, ok: true }
+    : failed(
+        "smoke.start",
+        outcome.error?.failure?.message ??
+          outcome.error?.message ??
+          "the Session did not start",
+      );
+
+/**
+ * The smoke: starts a throwaway Session of the Project on the executor
+ * with one short message, waits for the first reply within the timeout,
+ * then archives the Session. Each step is one check, and a failed step
+ * names why; the smoke archives a Session it created whatever the reply.
+ */
+const runSmoke = (
+  context: CommandContext,
+  request: SmokeRequest,
+): Effect.Effect<readonly DoctorCheck[], never, CliServices> =>
+  Effect.gen(function* () {
+    const outcome = yield* start(context, request);
+    if (typeof outcome === "string") return [failed("smoke.start", outcome)];
+    const started = startCheck(outcome, request);
+    const reply =
+      started.ok && outcome.turnId !== undefined
+        ? [yield* waitForReply(context, outcome.turnId, request.timeoutSeconds)]
+        : [];
+    const archived =
+      outcome.sessionId === undefined
+        ? []
+        : [yield* archive(context, outcome.sessionId)];
+    return [started, ...reply, ...archived];
+  });
+
+/** Every check; the vendor checks, or the smoke when asked, need a Node that answers. */
 const readChecks = (
   context: CommandContext,
+  smoke: SmokeRequest | undefined,
 ): Effect.Effect<readonly DoctorCheck[], never, CliServices> =>
   Effect.gen(function* () {
     const { dependencies, version } = context;
@@ -193,7 +410,11 @@ const readChecks = (
       nodeCheck(lifecycle),
     ];
     if (lifecycle === undefined) return base;
-    const detected = yield* answer(dependencies.detectConnections?.({}));
+    if (smoke !== undefined)
+      return [...base, ...(yield* runSmoke(context, smoke))];
+    const detected =
+      (yield* answer(dependencies.detectConnections?.({ sessionCli: true }))) ??
+      (yield* answer(dependencies.detectConnections?.({})));
     const connections = yield* answer(
       dependencies.listConnections?.({ limit: 100 }),
     );
@@ -203,14 +424,17 @@ const readChecks = (
 /**
  * `maia doctor`: checks, changing nothing, of this CLI, the Node, the vendor CLIs,
  * their accounts and approved executables. Doctor calls no model.
+ * `maia doctor --smoke --project <id> --harness <executor-id>` instead starts a
+ * throwaway Session there, waits for its first reply and archives it
+ * (`runSmoke`): the one check that a Session starts and answers.
  */
 export const runDoctor = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    requireNoArguments(tokens, "Doctor");
-    const checks = yield* readChecks(context);
+    const smoke = readSmokeRequest(tokens);
+    const checks = yield* readChecks(context, smoke);
     const ok = checks.every((check) => check.ok);
     const result: CliDoctorResult = {
       checks: checks.map((check) => ({

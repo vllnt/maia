@@ -4,6 +4,11 @@ export type {
   WorkerApprovals,
 } from "./approvals.js";
 export {
+  firstQuestionFields,
+  questionHeaderOf,
+  questionOptionsOf,
+} from "./approvals.js";
+export {
   type ExecutorEffort,
   type ExecutorKind,
   type ExecutorRegistration,
@@ -11,7 +16,7 @@ export {
   type ExecutorRuntimeService,
   type ExecutorSelection,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
+  injectsWorkerSkill,
 } from "./executor.js";
 export {
   type ConversationActivity,
@@ -32,3 +37,8 @@ export {
   type SessionConversation,
 } from "./scheduler.js";
 export { type TurnSignalReport, type TurnSignalSink } from "./signal.js";
+export {
+  type ConversationWake,
+  type ConversationWakeSink,
+  type QueueConversationWake,
+} from "./wake.js";

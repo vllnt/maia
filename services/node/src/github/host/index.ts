@@ -1,4 +1,8 @@
 export {
+  failureOfGraphql,
+  GhReadFailure,
+  type GhReadReason,
+  type GhVariables,
   GithubHostClient,
   githubHostClientLayer,
   type GithubHostInput,

@@ -72,6 +72,22 @@ const live: LiveSnapshot = {
   readAt: NOW,
 };
 
+const inboxItem = (
+  itemId: string,
+  kind: "confirmation" | "finished_session",
+  sessionId?: string,
+) => ({
+  createdAt: FIXTURE_AT,
+  itemId,
+  kind,
+  principalId: "actor_local_user",
+  revision: "1",
+  schemaVersion: "maia.inbox/v1" as const,
+  ...(sessionId === undefined ? {} : { sessionId }),
+  state: "open" as const,
+  updatedAt: FIXTURE_AT,
+});
+
 describe("shellDataOf", () => {
   it("holds the Node's parts alone: no Assistant, Agents, Routines, usage or picker the Node did not give", () => {
     const data = shellDataOf(live, DEFAULT_WORKSPACE_ID);
@@ -377,6 +393,30 @@ describe("workspacesOf", () => {
     name: "Studio",
     projectIds: ["project_web"],
   };
+
+  it("gives each Workspace the Node's Inbox items of its own Sessions, and every Workspace a bot's proposal", () => {
+    const withInbox: LiveSnapshot = {
+      ...live,
+      containers: [studio],
+      inbox: [
+        inboxItem(
+          `inbox_${"a".repeat(32)}`,
+          "finished_session",
+          "session_started",
+        ),
+        inboxItem(`inbox_${"b".repeat(32)}`, "confirmation"),
+      ],
+    };
+    const ids = (workspaceId: string) =>
+      (shellDataOf(withInbox, workspaceId).inbox ?? []).map(({ id }) => id);
+    expect(ids("container_studio")).toEqual([
+      `inbox_${"a".repeat(32)}`,
+      `inbox_${"b".repeat(32)}`,
+    ]);
+    expect(ids(DEFAULT_WORKSPACE_ID)).toEqual([`inbox_${"b".repeat(32)}`]);
+    expect(shellDataOf(withInbox, "container_studio").inboxUnread).toBe(2);
+    expect(shellDataOf(live, DEFAULT_WORKSPACE_ID)).not.toHaveProperty("inbox");
+  });
 
   it("is the one Workspace standing for the Node while the Node has no container", () => {
     expect(workspacesOf(live).map(({ id }) => id)).toEqual([

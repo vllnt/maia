@@ -2,12 +2,12 @@ import type { HomeRow } from "./list";
 
 /**
  * Retry on a failed row. The Node pairs no operation that runs a failed
- * turn again (no `turn.retry` or `turn.rerun`; `session.resume` restarts a
- * stopped runtime and does not run the turn again), so Retry opens the
- * Session with its composer holding a retry message for the person to send.
- * It never reports a success it did not see. `retry.test.ts` reads the
- * registry and fails once a paired retry operation appears, so the row can
- * call it then.
+ * turn again (no `turn.retry` or `turn.rerun`), so Retry starts a Session
+ * whose runtime failed again (`session.resume`, through the Resume control)
+ * and opens the Session with its composer holding a retry message for the
+ * person to send. It never reports a success it did not see.
+ * `retry.test.ts` reads the registry and fails once a paired retry
+ * operation appears, so the row can call it then.
  */
 export type RetryPlan = {
   /** The message the composer holds; the person sends it. */

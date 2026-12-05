@@ -61,9 +61,9 @@ claude-code: account <connection-id> granted to Project <name> (<project-id>), r
 
 Keep the project ID for step 4. Run `maia setup` again and it prints `Already set up.`: every step is done, so it changes nothing.
 
-Outside a Git repository the plan has no Project step and says why. `--no-project` leaves the Project steps out inside one too. To add another repository later, register it with `maia project register <path>` and grant it an account with `maia connection grant set <account> --project <project-id>`. A Session runs only on an account that its Project or Workspace was granted.
+Outside a Git repository the plan has no Project step and says why. `--no-project` leaves the Project steps out inside one too. To add another repository later, press **+** beside Projects in the app's sidebar: it lists the repositories it found on the Node's machine, so you tick the ones you want, or type a folder (in the Mac app, **Choose…** opens the folder chooser), then press **Add**. From the CLI, `maia project discover` lists them ([Find the repositories on a machine](./find-repositories.mdx)) and `maia project register <path>` adds one. Grant it an account with `maia connection grant set <account> --project <project-id>`. A Session runs only on an account that its Project or Workspace was granted.
 
-If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. A Claude Code Session on such an account takes `--host-authority` in place of `--base HEAD` in step 4, so it runs with your own settings; a worker Session is refused, because Maia's worker profile loads no user settings, and [a gateway account](../providers/gateway-account.mdx) serves workers.
+If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. Step 4 works as written: a Claude Code worker Session on such an account takes only the base URL and helper from your settings, as [the account page](../providers/gateway-account.mdx) describes, and `--host-authority` runs a Session with all of your own settings instead.
 
 When `maia setup` skips a CLI, it says why:
 
@@ -101,6 +101,10 @@ maia session attach <session-id>   # follows the Session's live items
 maia session show <session-id>     # shows the Session as it is now
 ```
 
+When the agent writes an `.html` or `.htm` file in its working directory, the stream carries an `html` item for that version of the page: the file's path, size and SHA-256 digest, and the page's text when it is 32,768 bytes or less. A rewrite sends a new item with a new digest. The terminal names the page on one line and never prints its markup; `maia --json session attach <session-id>` prints the whole item.
+
+A reader of the stream skips an item of a kind it does not know and shows the rest, so a Node with a newer vocabulary stays readable. A client from before this rule ends `session attach` with `invalid_response` once a Session holds an `html` item; update the client with the Node to recover.
+
 ## If something fails
 
 ```sh
@@ -108,6 +112,14 @@ maia doctor
 ```
 
 `maia doctor` checks this installation, the Node and the accounts, and names the next command for each failure.
+
+To check that a Session really starts and answers, run the smoke on a Project and an executor:
+
+```sh
+maia doctor --smoke --project <project-id> --harness codex-cli --timeout 2m --json
+```
+
+It starts a throwaway Session there with one short message, waits for the first reply within the timeout (2 minutes by default), then archives the Session. It exits 0 when every step passed. Otherwise it exits 70, and the failed check (`smoke.start`, `smoke.reply` or `smoke.archive`) says why, for example the Node's refusal for disk headroom or `no reply within 120s`.
 
 ## Next
 

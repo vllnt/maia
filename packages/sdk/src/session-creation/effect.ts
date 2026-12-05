@@ -16,9 +16,15 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
 import type { LocalNodeEffectCallClient } from "../call/index.js";
+import type { LocalNodeClient } from "../client/index.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
+import {
+  type Receipt,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+} from "./successor.js";
 import {
   orderExecutionWorkspaces,
   type SessionCreationClient,
@@ -31,6 +37,15 @@ import {
   type SessionCreationTemplate,
   splitTasks,
 } from "./tasks.js";
+
+export {
+  type HandedOff,
+  handOffToSuccessor,
+  type Successor,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+  SuccessorNotRunning,
+} from "./successor.js";
 
 /**
  * The operations a batch composes, as Effect values failing with `TError`.
@@ -663,3 +678,52 @@ export const awaitSessionRunningEffect = (
       nextId,
     }),
   );
+
+/** One request of an SDK client under a fresh message ID. */
+const withMessageId =
+  <TParameters, TResult, TError>(
+    nextId: NextIdentifier,
+    request: (
+      parameters: TParameters,
+      options: { readonly messageId: string },
+    ) => Effect.Effect<TResult, TError>,
+  ) =>
+  (parameters: TParameters): Effect.Effect<TResult, TError> =>
+    Effect.flatMap(nextId("request"), (messageId) =>
+      request(parameters, { messageId }),
+    );
+
+/** A receipt the Node does not hold reads as none; any other failure stays. */
+const receiptOrNone = <TError>(
+  found: Effect.Effect<{ readonly receipt: Receipt }, TError>,
+): Effect.Effect<Receipt | undefined, MaiaClientError | TError> =>
+  found.pipe(
+    Effect.map(({ receipt }): Receipt | undefined => receipt),
+    Effect.catchIf(
+      (error) =>
+        classifyClientError(error, { mutation: false }).kind === "not_found",
+      () => Effect.undefined,
+    ),
+  );
+
+/** `handOffToSuccessor`'s requests on an SDK client, each under a fresh message ID. */
+export const successorClientOf = <TError>(
+  client: EffectClient<
+    Pick<
+      LocalNodeClient,
+      "getReceipt" | "sendTurn" | "showSession" | "startSession"
+    >,
+    TError
+  >,
+  nextId: NextIdentifier,
+): SuccessorClient<MaiaClientError | TError> => ({
+  awaitRunning: (sessionId) =>
+    awaitSessionRunningWith(client, sessionId, {
+      deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+      nextId,
+    }),
+  findReceipt: (commandId) =>
+    receiptOrNone(withMessageId(nextId, client.getReceipt)({ commandId })),
+  sendTurn: withMessageId(nextId, client.sendTurn),
+  startSession: withMessageId(nextId, client.startSession),
+});

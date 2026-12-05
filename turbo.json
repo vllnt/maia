@@ -19,8 +19,10 @@
     "ImageVersion",
     "LOCALAPPDATA",
     "LOGNAME",
+    "npm_execpath",
     "MAIA_DARWIN_G2_CODEX_EXECUTABLE",
     "MAIA_DARWIN_G2_RELEASE_MANIFEST",
+    "MAIA_DESKTOP_NODE_RELEASE",
     "MAIA_GATE_CONCURRENCY",
     "MAIA_GATE_LOCKED",
     "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE",
@@ -125,7 +127,7 @@
     },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/src/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/**"]
     },
     "@maiaos/protocol#build": {
       "dependsOn": ["^build"],
@@ -137,7 +139,7 @@
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^build", "^lint"],
+      "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -146,7 +148,7 @@
       ]
     },
     "@maiaos/node#lint": {
-      "dependsOn": ["build", "^lint"],
+      "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",

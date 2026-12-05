@@ -361,13 +361,15 @@ const doorsOf = (doors: Doors): readonly Door[] => {
       origin: doors.loopback,
     });
   // A paired client comes over the private network, which refuses what loopback alone serves.
+  // A reader holds the paired reads but an `operatorOnly` one (`project.discover`).
   const pairedClient = (role: "operator" | "reader") =>
     http({
       expected: ({ policy, projections }) =>
         admittedWhen(
           projections.paired &&
             projections.loopbackOnly !== true &&
-            (role === "operator" || policy.risk === "read"),
+            (role === "operator" ||
+              (policy.risk === "read" && projections.operatorOnly !== true)),
         ),
       headers: [
         ["authorization", `${NODE_API_PAIRING_SCHEME} ${doors.paired[role]}`],

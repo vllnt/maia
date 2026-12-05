@@ -7,6 +7,7 @@ export {
   isStaleActivationAttempt,
   listSessionActivations,
   readSessionActivation,
+  recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
@@ -14,8 +15,10 @@ export {
 } from "./activation.js";
 export {
   readPlacement,
+  requireSuccessorStart,
   sessionStartResultFromCommand,
   startSession,
+  type SuccessorExecutor,
 } from "./activation-command.js";
 export {
   adoptSession,
@@ -24,6 +27,7 @@ export {
   type NativeSessionClaim,
 } from "./adopt.js";
 export {
+  claimsManagerSlot,
   createSession,
   type CreateSessionInput,
   type CreateSessionWorktree,
@@ -70,6 +74,7 @@ export {
   showSession,
   statementWithBigInts,
 } from "./record/index.js";
+export { searchSessions } from "./search/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

@@ -11,6 +11,7 @@ import type { ApprovalService } from "../approval/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -22,6 +23,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
@@ -69,6 +71,8 @@ export type ControlServices = {
   readonly approvals?: ApprovalService;
   /** Newest public vendor versions; absent where the Node reaches no registry. */
   readonly availability?: UpdateAvailability;
+  /** A Workspace's code host access, pull requests and issues through the host's `gh`, cached; absent in Nodes built without vendors. */
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -83,6 +87,8 @@ export type ControlServices = {
   readonly gatewayModels?: GatewayModelsService;
   /** Reads pull requests through the host's own signed-in `gh` (D-461); absent in Nodes built without vendors. */
   readonly githubHost?: GithubHostReader;
+  /** npm for installing and updating the vendor CLIs; absent in Nodes built without vendors. */
+  readonly harnessInstaller?: HarnessInstallerService;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;

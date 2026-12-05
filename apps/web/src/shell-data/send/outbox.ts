@@ -2,13 +2,19 @@ import { nextCompactId } from "@maiaos/client-core/id-generator";
 import type { Session } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { confirmSteer, previewSteer, queueMessage } from "../../composer";
+import {
+  confirmSteer,
+  type MessageFile,
+  previewSteer,
+  queueMessage,
+} from "../../composer";
 import {
   type Connection,
   readNode,
   type WriteFailure,
   writeNode,
 } from "../../connection";
+import type { QueuedChange } from "../../preview-shell";
 import type { SessionCreateFields } from "../../preview-shell/conversation/picker";
 
 import {
@@ -95,6 +101,7 @@ const activeTurnOf = (sessionId: string) =>
   );
 
 type Message = {
+  readonly attachments: readonly MessageFile[];
   readonly commandId: string;
   readonly revision: string;
   readonly sessionId: string;
@@ -110,6 +117,8 @@ const steer = (message: Message) =>
   Effect.gen(function* () {
     const active = yield* activeTurnOf(message.sessionId);
     if (active === undefined) return yield* queue(message);
+    // A steer carries text alone: files reach the running turn as a `now` send (D-437).
+    if (message.attachments.length > 0) return yield* sendNow(message);
     const preview = yield* previewSteer(
       { revision: message.revision, text: message.text, turnId: active.id },
       message.commandId,
@@ -126,50 +135,125 @@ const queue = ({ commandId, ...message }: Message) =>
   );
 
 /**
+ * A message with files for the running turn: `turn.send` with `delivery:
+ * "now"`. The Node takes it into the turn where the executor can, and
+ * otherwise interrupts the turn and runs the message next.
+ */
+const sendNow = ({ commandId, ...message }: Message) =>
+  queueMessage({ ...message, delivery: "now" }, commandId).pipe(
+    Effect.map(({ turn }): Delivery =>
+      turn.state === "queued" ? "queued" : "steered",
+    ),
+  );
+
+/**
  * Sends a message to a Session under one command id: `turn.send`, which
  * starts a turn or queues behind the running one, or a steer of the running
  * turn. A retry keeps the id and reads the Session's revision again.
  */
 export const deliver = (
   session: Pick<Session, "id" | "revision">,
-  text: string,
-  mode: SendMode,
+  {
+    attachments = [],
+    mode,
+    text,
+  }: {
+    readonly attachments?: readonly MessageFile[];
+    readonly mode: SendMode;
+    readonly text: string;
+  },
 ) =>
   keepingCommand((commandId, retry) =>
     Effect.gen(function* () {
       const revision = retry
         ? yield* revisionNow(session.id)
         : session.revision;
-      const message = { commandId, revision, sessionId: session.id, text };
+      const message = {
+        attachments,
+        commandId,
+        revision,
+        sessionId: session.id,
+        text,
+      };
       return yield* mode === "steer" ? steer(message) : queue(message);
     }),
   );
 
-/**
- * Removes a message that waits in the queue (`turn.cancel` at the queued
- * turn's revision). `already_dispatched`: the turn left the queue first and
- * runs, and the Node removed nothing.
- */
-export const cancelQueued = ({
-  revision,
-  turnId,
-}: {
-  readonly revision: string;
-  readonly turnId: string;
-}) =>
+/** The turn a queued message is, at the revision the page read. */
+type QueuedTurn = { readonly revision: string; readonly turnId: string };
+
+/** The words for a change that lost the race: the message started first (`already_dispatched`) and runs. */
+const STARTED = {
+  cancel: "That message already started, so it was not removed.",
+  edit: "That message already started, so it was not changed.",
+  promote: "That message already started.",
+} as const satisfies Record<QueuedChange["kind"], string>;
+
+/** The words for `turn_not_queued`: the message left the queue first, started or cancelled. */
+const LEFT = "That message left the queue, so nothing changed.";
+
+const started = (change: QueuedChange) =>
+  Effect.fail<WriteFailure>({ text: STARTED[change.kind] });
+
+const leftQueue = <TValue, TRequirements>(
+  write: Effect.Effect<TValue, WriteFailure, TRequirements>,
+) =>
+  write.pipe(
+    Effect.catchIf(
+      (failure) => failure.code === "turn_not_queued",
+      () => Effect.fail<WriteFailure>({ text: LEFT }),
+    ),
+  );
+
+/** `turn.queue.edit`: the Node refuses a message that left the queue first as `turn_not_queued`, and changes nothing. */
+const editQueued = ({ revision, turnId }: QueuedTurn, text: string) =>
   writeNode((client, { commandId, options }) =>
-    client.cancelTurn(
-      { commandId, expectedRevision: revision, turnId },
+    client.editQueuedTurn(
+      {
+        commandId,
+        expectedRevision: revision,
+        input: { text, type: "text" },
+        turnId,
+      },
       options,
     ),
+  ).pipe(leftQueue, Effect.asVoid);
+
+/**
+ * Changes a message that waits in the queue, at the queued turn's revision:
+ * `turn.cancel` removes it, `turn.queue.promote` sends it ahead of the rest
+ * now, as the Node delivers it (D-437), and `turn.queue.edit` replaces its
+ * text. A message that left the queue first runs unchanged, and the Node
+ * changed nothing.
+ */
+export const changeQueued = (queued: QueuedTurn, change: QueuedChange) => {
+  const { revision, turnId } = queued;
+  if (change.kind === "edit") return editQueued(queued, change.text);
+  return writeNode<{ readonly outcome: string }>(
+    (client, { commandId, options }) => {
+      const parameters = { commandId, expectedRevision: revision, turnId };
+      return change.kind === "cancel"
+        ? client.cancelTurn(parameters, options)
+        : client.promoteQueuedTurn(parameters, options);
+    },
   ).pipe(
+    leftQueue,
     Effect.flatMap(({ outcome }) =>
-      outcome === "cancelled"
-        ? Effect.void
-        : Effect.fail<WriteFailure>({
-            text: "That message already started, so it was not removed.",
-          }),
+      outcome === "already_dispatched" ? started(change) : Effect.void,
     ),
+  );
+};
+
+/** A queued message's whole text (`turn.show`), since the queue lists its first 160 bytes, and the revision it holds. */
+export const queuedText = (turnId: string) =>
+  readNode((client, options) => client.showTurn({ turnId }, options)).pipe(
+    Effect.map(({ turn }) => ({
+      revision: turn.revision,
+      text: turn.input.text,
+    })),
+    Effect.mapError((): WriteFailure => ({
+      text: "The Node did not send this message's text.",
+    })),
   );
 
 type StartedSession = Extract<Started, { readonly sessionId: string }>;
@@ -255,20 +339,21 @@ export type Sent = Delivery | StartedSession;
 export const messageTo = (
   target: Target,
   text: string,
-  {
-    mode,
-    starts,
-  }: {
+  options: {
+    /** Files for a turn of a Session; a start carries none. */
+    readonly attachments?: readonly MessageFile[];
     readonly mode: SendMode;
     readonly starts: readonly SessionCreateFields[];
   },
 ): Effect.Effect<Sent, Retriable<Sent>, Connection> => {
+  const { starts } = options;
+  const turn = { ...options, text };
   const startOf =
     (projectId: string) =>
     (fields: SessionCreateFields): Start => ({ ...fields, projectId, text });
   switch (target.kind) {
     case "session":
-      return deliver(target.entry.session, text, mode);
+      return deliver(target.entry.session, turn);
     case "new": {
       const each = starts.map(startOf(target.projectId));
       return each.length === 1 && each[0] !== undefined
@@ -278,6 +363,6 @@ export const messageTo = (
     case "manager":
       return target.manager === undefined
         ? resuming(startOf(target.projectId)(starts[0] ?? {}), startManager)
-        : deliver(target.manager.session, text, mode);
+        : deliver(target.manager.session, turn);
   }
 };

@@ -13,9 +13,11 @@ const ORDER: readonly {
   readonly label: string;
 }[] = [
   { id: "needs-you", label: STATE_WORDS.needsYou.toUpperCase() },
+  { id: "pinned", label: "PINNED" },
   { id: "working", label: STATE_WORDS.working.toUpperCase() },
   { id: "idle", label: STATE_WORDS.ready.toUpperCase() },
   { id: "done", label: STATE_WORDS.finished.toUpperCase() },
+  { id: "archived", label: "ARCHIVED" },
 ];
 
 /** The section a Session status falls in. */
@@ -40,6 +42,21 @@ export const groupOf = (status: SessionStatus): SessionGroupId => {
 };
 
 /**
+ * The section a Session's row falls in: ARCHIVED for an archived one, NEEDS
+ * YOU before PINNED (what waits on the person stays where every count looks
+ * for it), then PINNED, then its status's section.
+ */
+export const sectionOf = ({
+  archived,
+  pinned,
+  status,
+}: Pick<SessionRow, "archived" | "pinned" | "status">): SessionGroupId => {
+  if (archived === true) return "archived";
+  const group = groupOf(status);
+  return pinned === true && group !== "needs-you" ? "pinned" : group;
+};
+
+/**
  * The Sessions panel's sections in display order, each keeping the input
  * order; the list skips a section with no Session. A section's count is
  * `sessions.length`.
@@ -50,5 +67,5 @@ export const groupSessions = (
   ORDER.map(({ id, label }) => ({
     id,
     label,
-    sessions: sessions.filter(({ status }) => groupOf(status) === id),
+    sessions: sessions.filter((session) => sectionOf(session) === id),
   })).filter(({ sessions: listed }) => listed.length > 0);

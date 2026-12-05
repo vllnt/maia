@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  concernsSettings,
+  SETTINGS_PACE,
   type SettingsBase,
   settingsDataOf,
   type SettingsReading,
@@ -155,5 +157,29 @@ describe("settingsDataOf", () => {
         url: "https://hooks.example.com/hook_on",
       },
     ]);
+  });
+});
+
+describe("how Settings follows the Node", () => {
+  it("wakes on the Node's changes, not only on its 30 s poll", () => {
+    expect(SETTINGS_PACE.wake).toBeDefined();
+  });
+
+  /** The record types each Settings part commits (`node.update.policy.set` gave `node` on a seeded Node, 3 Dec). */
+  it.each([
+    ["the update policy, pause and private listener", "node"],
+    ["a paired device", "pairing"],
+    ["a provider account", "connection"],
+    ["an outbound webhook", "webhook"],
+  ])("reads again when %s changes", (_, type) => {
+    expect(concernsSettings({ aggregateTypes: [type], kind: "records" })).toBe(
+      true,
+    );
+  });
+
+  it("does not read again for a Session's change", () => {
+    expect(
+      concernsSettings({ aggregateTypes: ["session"], kind: "records" }),
+    ).toBe(false);
   });
 });

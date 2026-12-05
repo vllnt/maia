@@ -1,0 +1,185 @@
+import { Effect } from "effect";
+import { constUndefined } from "effect/Function";
+
+import {
+  type Connection,
+  FAULT_MESSAGES,
+  readNode,
+  type WriteFailure,
+  writeNode,
+} from "../../connection";
+import type { SessionControl } from "../../preview-shell";
+
+/** A goal a pause can hold: an open one (active or blocked), or one a pause holds now, with its revision. */
+type OpenGoal = {
+  readonly revision: string;
+  readonly state: NonNullable<SessionControl["goal"]>;
+};
+
+const isOpen = (state: string): state is OpenGoal["state"] =>
+  state === "active" || state === "blocked" || state === "paused";
+
+/** The Session's open goal, with the revision a pause or a resume names; none for a Session without one. */
+const readGoal = (sessionId: string) =>
+  readNode((client, options) => client.showGoal({ sessionId }, options)).pipe(
+    Effect.map(({ goal }): OpenGoal | undefined =>
+      goal !== null && isOpen(goal.state)
+        ? { revision: goal.revision, state: goal.state }
+        : undefined,
+    ),
+  );
+
+/** The goal, or none when the Node does not let this page read it: such a goal offers no Pause and holds no pause to lift. */
+const readGoalOrNone = (sessionId: string) =>
+  readGoal(sessionId).pipe(Effect.orElseSucceed(constUndefined));
+
+/**
+ * Where a Session stands for Pause and Resume: stopped or not, as the page
+ * read it, and its open goal (`goal.show`).
+ */
+export const readControl = (
+  sessionId: string,
+  stopped: boolean,
+): Effect.Effect<SessionControl, never, Connection> =>
+  readGoalOrNone(sessionId).pipe(
+    Effect.map((goal) =>
+      goal === undefined ? { stopped } : { goal: goal.state, stopped },
+    ),
+  );
+
+/** What `session.pause.preview` sealed: the confirmation repeats each field. */
+export type SealedPause = {
+  readonly commandId: string;
+  readonly expectedRevision: string;
+  readonly inputDigest: string;
+  readonly proof: string;
+  readonly sessionId: string;
+  readonly turns: readonly unknown[];
+  readonly validUntil: string;
+};
+
+export const NO_GOAL: WriteFailure = {
+  text: "This Session has no open goal to pause. Set one first, or stop the running turn.",
+};
+
+/**
+ * Asks the Node what pausing the Session would stop
+ * (`session.pause.preview` at the goal's revision). Nothing changes yet.
+ */
+export const previewPause = (
+  sessionId: string,
+): Effect.Effect<SealedPause, WriteFailure, Connection> =>
+  readGoal(sessionId).pipe(
+    Effect.mapError((fault): WriteFailure => ({ text: FAULT_MESSAGES[fault] })),
+    Effect.flatMap((goal) =>
+      goal === undefined || goal.state === "paused"
+        ? Effect.fail(NO_GOAL)
+        : writeNode((client, { commandId, options }) =>
+            client.call(
+              "session.pause.preview",
+              { commandId, expectedRevision: goal.revision, sessionId },
+              options,
+            ),
+          ),
+    ),
+  );
+
+/**
+ * Confirms the pause the person read (`session.pause.confirm`), under the
+ * preview's own command id: a retry reconciles with the first receipt and
+ * stops nothing twice.
+ */
+export const confirmPause = (sealed: SealedPause) =>
+  writeNode(
+    (client, { commandId, options }) =>
+      client.call(
+        "session.pause.confirm",
+        {
+          commandId,
+          expectedRevision: sealed.expectedRevision,
+          inputDigest: sealed.inputDigest,
+          proof: sealed.proof,
+          sessionId: sealed.sessionId,
+          validUntil: sealed.validUntil,
+        },
+        options,
+      ),
+    sealed.commandId,
+  ).pipe(Effect.asVoid);
+
+export const UNREAD: WriteFailure = {
+  text: "The Node did not say where the Session stands. Try again.",
+};
+
+/** Lifts a pause: the goal moves back to active at its revision (`goal.transition`). */
+const liftPause = (sessionId: string, goal: OpenGoal | undefined) =>
+  goal?.state === "paused"
+    ? writeNode((client, { commandId, options }) =>
+        client.transitionGoal(
+          {
+            commandId,
+            expectedRevision: goal.revision,
+            sessionId,
+            state: "active",
+          },
+          options,
+        ),
+      ).pipe(Effect.asVoid)
+    : Effect.void;
+
+/** The states `session.resume` starts again from: a Session the person stopped, or one whose runtime failed. */
+const RESUMABLE: ReadonlySet<string> = new Set(["failed", "stopped"]);
+
+/** Starts a stopped or failed Session again on its own thread (`session.resume` at its revision). */
+const startAgain = (session: {
+  readonly id: string;
+  readonly revision: string;
+  readonly state: string;
+}) =>
+  RESUMABLE.has(session.state)
+    ? writeNode((client, { commandId, options }) =>
+        client.resumeSession(
+          {
+            commandId,
+            expectedRevision: session.revision,
+            sessionId: session.id,
+          },
+          options,
+        ),
+      ).pipe(Effect.asVoid)
+    : Effect.void;
+
+/**
+ * Resumes a Session: lifts its pause, then starts it again when it
+ * stopped or failed. A Session neither paused, stopped nor failed stays as
+ * the Node holds it.
+ */
+export const resumeControl = (
+  sessionId: string,
+): Effect.Effect<void, WriteFailure, Connection> =>
+  Effect.all(
+    [
+      readGoalOrNone(sessionId),
+      readNode((client, options) => client.showSession({ sessionId }, options)),
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.mapError(() => UNREAD),
+    Effect.flatMap(([goal, { session }]) =>
+      Effect.andThen(liftPause(sessionId, goal), startAgain(session)),
+    ),
+  );
+
+/**
+ * Retry on a Session whose runtime failed: `session.resume` at its revision.
+ * Unlike Resume it never lifts a pause: the goal keeps its state.
+ */
+export const retryControl = (
+  sessionId: string,
+): Effect.Effect<void, WriteFailure, Connection> =>
+  readNode((client, options) =>
+    client.showSession({ sessionId }, options),
+  ).pipe(
+    Effect.mapError(() => UNREAD),
+    Effect.flatMap(({ session }) => startAgain(session)),
+  );

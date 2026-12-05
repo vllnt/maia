@@ -84,12 +84,13 @@ const gitIn =
       },
     });
 
-/** A one-commit repository the Node can register as a Project. */
-const createRepository = async (
+/** A one-commit repository the Node can register as a Project, in `folder` under `root`. */
+export const createRepository = async (
   root: string,
   name: string,
+  folder = "repositories",
 ): Promise<string> => {
-  const repository = join(root, "repositories", name);
+  const repository = join(root, folder, name);
   await mkdir(repository, { recursive: true });
   await writeFile(join(repository, "README.md"), `# ${name}\n`);
   const git = gitIn(repository, root);
@@ -292,6 +293,43 @@ const eachProject = (
   load: registered.load[field],
   web: registered.web[field],
 });
+
+/** One Project of a bare Node: its id, its home (the URL's `/w/<id>`) and its folder. */
+export type BareProject = {
+  readonly folder: string;
+  readonly home: string;
+  readonly projectId: string;
+};
+
+/**
+ * A Node with the Web and Docs Projects and no other record, for a spec
+ * that changes the Node or a Project under it. With `codex`, the stand-in
+ * Codex runs the Projects it names; the others get no Connection.
+ */
+export const seedBare = async (
+  context: SeedContext & { readonly root: string },
+  codex: readonly ProjectKey[] = [],
+): Promise<Readonly<Record<"docs" | "web", BareProject>>> => {
+  const documentation = await registerProject(context, "docs");
+  const web = await registerProject(context, "web");
+  const projects = { docs: documentation.projectId, web: web.projectId };
+  if (codex.length > 0)
+    await authorizeCodex(
+      context.client,
+      codex.flatMap((key) => (key === "load" ? [] : [projects[key]])),
+    );
+  const homes = await homesOf(context, projects);
+  const folderOf = (key: "docs" | "web") =>
+    join(context.root, "repositories", key);
+  return {
+    docs: {
+      folder: folderOf("docs"),
+      home: homes.docs,
+      projectId: projects.docs,
+    },
+    web: { folder: folderOf("web"), home: homes.web, projectId: projects.web },
+  };
+};
 
 /**
  * Registers the Projects and creates through the SDK every fixture Session,

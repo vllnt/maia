@@ -5,12 +5,22 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { SignInState } from "@maiaos/sdk/browser/effect";
 import { Effect, Fiber, Stream, SubscriptionRef } from "effect";
 
-import { bootScreenOf, type BootScreenText, type BootState } from "./boot";
+import {
+  bootScreenOf,
+  type BootScreenText,
+  type BootState,
+  type PairInput,
+} from "./boot";
 import { useHost, useSignInState } from "./context";
 import type { HostPage } from "./shell-page";
 
-/** The boot screen as a page shows it: its words, and Retry. */
-export type BootScreen = BootScreenText & { readonly onRetry: () => void };
+/** The boot screen as a page shows it: its words, Retry, and Pair while the shell asks for a pairing. */
+export type BootScreen = Omit<BootScreenText, "pairing"> & {
+  readonly onRetry: () => void;
+  readonly pairing?: NonNullable<BootScreenText["pairing"]> & {
+    readonly onPair: (input: PairInput) => void;
+  };
+};
 
 const NO_BOOT: BootState = { instanceId: "", step: "ready" };
 
@@ -98,13 +108,17 @@ export const useBootScreen = (): BootScreen | undefined => {
       shell.capabilities,
       Effect.runSync(shell.boot.profile),
     );
-    return text === undefined
-      ? undefined
-      : {
-          ...text,
-          onRetry: () => {
-            runtime.runFork(shell.boot.retry);
-          },
-        };
+    if (text === undefined) return;
+    const { pairing, ...rest } = text;
+    const onPair = (input: PairInput) => {
+      runtime.runFork(shell.boot.pair(input));
+    };
+    return {
+      ...rest,
+      onRetry: () => {
+        runtime.runFork(shell.boot.retry);
+      },
+      ...(pairing === undefined ? {} : { pairing: { ...pairing, onPair } }),
+    };
   }, [runtime, shell, state]);
 };

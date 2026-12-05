@@ -12,7 +12,6 @@ import {
   type NodeApiObservationSubscribe,
   nodeApiObservationSubscribeSchema,
   type SessionAttachFrame,
-  sessionAttachFrameSchema,
   type SessionAttachSubscribe,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
@@ -27,6 +26,7 @@ import {
   type LocalNodeClient,
 } from "../client/index.js";
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
+import { sessionAttachFrameReader } from "../session-watch/effect.js";
 
 import {
   makeNodeApiHttpRequest,
@@ -554,7 +554,7 @@ export const makeSessionAttachStream = (
 ): Stream.Stream<SessionAttachFrame, MaiaClientError> =>
   Stream.unwrap(
     buildObservationStream(options, {
-      decode: (value) => sessionAttachFrameSchema.parse(value),
+      decode: (value) => sessionAttachFrameReader.parse(value),
       subscribe: (token): SessionAttachSubscribe =>
         sessionAttachSubscribeSchema.parse({
           ...options.request,

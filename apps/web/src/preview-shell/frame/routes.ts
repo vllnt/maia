@@ -19,15 +19,18 @@ export type ConversationRef =
   | { readonly kind: "session"; readonly sessionId: string };
 
 /**
- * The right panel's tab on a Project's page (`?panel=`): Home (its Sessions,
- * Agents, Routines and goals) by default, or its Settings. The centre always
+ * The right panel's tab on a Project's page (`?panel=`): Home (its Sessions
+ * and goals) by default, Automation (its Agents and Routines), GitHub (its
+ * repository's pull requests and issues), or its Settings. The centre always
  * shows the Project's chat.
  */
-export type ProjectView = "home" | "settings";
+export type ProjectView = "automation" | "github" | "home" | "settings";
 
 /** The tab a `?panel=` value names; Home for anything else. */
 export const projectViewOf = (panel?: string): ProjectView =>
-  panel === "settings" ? "settings" : "home";
+  panel === "settings" || panel === "automation" || panel === "github"
+    ? panel
+    : "home";
 
 type InWorkspace = { readonly workspaceId: string };
 
@@ -87,7 +90,7 @@ const projectRouteOf = (
   rest: readonly string[],
 ): Route | undefined => {
   const [first, second] = rest;
-  // A Project's Routines live on its Home: `p/<id>/routines` is the Home.
+  // `p/<id>/routines` reads as the Project's page; the page redirects it to Automation.
   if (first === undefined || (first === "routines" && second === undefined))
     return { kind: "project", projectId, view: "home", workspaceId };
   if (first === "routines" && second !== undefined)

@@ -423,7 +423,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
   );
   assert.equal(
     text.stdout.join(""),
-    `session: ${session.id}\naccount: connection_codex_2\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
+    `session: ${session.id}\naccount: connection_codex_2\naccess:  read-only (no worktree: create with --base to write)\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
   );
   await Effect.runPromise(
     Effect.forEach(

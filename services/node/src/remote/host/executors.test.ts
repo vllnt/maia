@@ -3,7 +3,9 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -110,7 +112,7 @@ describe("executor pins", () => {
       "unavailable",
     ]);
     expect(unsafe.executors[0]?.reason).toBe(
-      "/home/u/shared is writable by a shared group or others, or not canonical",
+      "/home/u/shared is writable by a shared group or others, or changed during the check",
     );
     expect(unsafe.executors[1]?.reason).toBe("not found");
     expect(unsafe.pathDirectories).toEqual([]);
@@ -184,7 +186,7 @@ describe("executor pins", () => {
       executor: "claude-code",
       path: "/home/u/.local/bin/claude",
       reason:
-        "/home/u/.local/bin is writable by a shared group or others, or not canonical",
+        "/home/u/.local/bin is writable by a shared group or others, or changed during the check",
       source: "discovered",
       state: "unavailable",
     });
@@ -209,7 +211,7 @@ const FAILURES = [
   [
     "unsafeDirectory",
     "/home/u/shared",
-    "/home/u/shared is writable by a shared group or others, or not canonical",
+    "/home/u/shared is writable by a shared group or others, or changed during the check",
   ],
   [
     "unsafeFile",
@@ -229,7 +231,7 @@ const FAILURES = [
   [
     "unresolvableLink",
     "/home/u/bin/target",
-    "/home/u/bin/target cannot be resolved",
+    "/home/u/bin/target is missing, not a directory or cannot be resolved",
   ],
 ] as const;
 
@@ -266,14 +268,14 @@ describe("executor failures in the probe's words", () => {
       {
         ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;unsafeDirectory;${SECRET}`,
       },
-      "A path it needs is writable by a shared group or others, or not canonical",
+      "A path it needs is writable by a shared group or others, or changed during the check",
     ],
     [
       "an offending path with a separator inside",
       {
         ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;unsafeDirectory;/home/u;${SECRET}`,
       },
-      "A path it needs is writable by a shared group or others, or not canonical",
+      "A path it needs is writable by a shared group or others, or changed during the check",
     ],
     [
       "a binary path that is not a path",
@@ -357,11 +359,15 @@ describe("the probe's w_ok", () => {
 });
 
 /** The `key=value` lines the probe functions print for `calls`. */
-const probeLines = (calls: string): ReadonlyMap<string, string> => {
+const probeLines = (calls: string, stubs = ""): ReadonlyMap<string, string> => {
   const { stdout } = runShell(
-    ['p() { printf "%s=%s\\n" "$1" "$2"; }', probeFunctions(), calls].join(
-      "\n",
-    ),
+    [
+      "set -u",
+      'p() { printf "%s=%s\\n" "$1" "$2"; }',
+      probeFunctions(),
+      stubs,
+      calls,
+    ].join("\n"),
   );
   return new Map(
     stdout
@@ -413,5 +419,112 @@ describe("the probe's failure lines", () => {
     ]);
     expect([...printed].sort()).toEqual(FAILURES.map(([id]) => id).sort());
     expect(script).not.toMatch(/why="[^"]/u);
+  });
+});
+
+describe("the probe's symbolic-link resolution", () => {
+  const root = realpathSync(mkdtempSync(join("/tmp", "maia-probe-link-")));
+  const real = join(root, "node-v24.0.0", "bin");
+  const shared = join(root, "shared", "bin");
+  const open = join(root, "open");
+  mkdirSync(real, { recursive: true });
+  mkdirSync(shared, { recursive: true });
+  mkdirSync(open);
+  writeFileSync(join(real, "codex"), "exit 0\n", { mode: 0o755 });
+  writeFileSync(join(shared, "codex"), "exit 0\n", { mode: 0o755 });
+  symlinkSync("node-v24.0.0", join(root, "node"));
+  symlinkSync(join(root, "shared"), join(root, "linked"));
+  symlinkSync("../node-v24.0.0", join(open, "node"));
+  mkdirSync(join(open, "x"));
+  symlinkSync("open/x/../..", join(root, "up"));
+  symlinkSync("codex", join(real, "codex-link"));
+  symlinkSync("loop", join(root, "loop"));
+  const withNode = join(root, "node-v25.0.0", "bin");
+  mkdirSync(withNode, { recursive: true });
+  writeFileSync(join(withNode, "codex"), "exit 0\n", { mode: 0o755 });
+  writeFileSync(join(withNode, "node"), "exit 0\n", { mode: 0o755 });
+  symlinkSync("node-v25.0.0", join(root, "node25"));
+  afterAll(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+
+  /**
+   * The vouch rule refuses `shared` and `open` and accepts every other
+   * directory, so the probe's walk decides the result whatever the host's
+   * own temporary directory allows.
+   */
+  const unsafe = [join(root, "shared"), open].map((path) => `'${path}'`);
+  const W_OK_STUB = `w_ok() { case $1 in ${unsafe.join("|")}) return 1;; esac; }`;
+  const probe = (path: string) =>
+    probeLines(`probe_exe codex '${path}'`, W_OK_STUB);
+
+  it("pins the real directory behind a symbolic link whose target is safe", () => {
+    const lines = probe(join(root, "node", "bin", "codex"));
+    const file = join(real, "codex");
+    expect(lines.get("exe_codex")).toMatch(
+      new RegExp(`^override;ok;${file};${file};[a-f0-9]{64};none;codex;$`, "u"),
+    );
+    const plan = planExecutors(parseExecutorFacts(lines), runtime);
+    expect(plan.executors[0]).toMatchObject({
+      path: file,
+      realPath: file,
+      state: "available",
+    });
+    expect(plan.pathDirectories).toEqual([real]);
+  });
+
+  it("refuses a link whose real directory is writable by a shared group or others", () => {
+    const lines = probe(join(root, "linked", "bin", "codex"));
+    expect(lines.get("exe_codex")).toBe(
+      `override;bad;${join(root, "linked", "bin", "codex")};;;;;unsafeDirectory;${shared}`,
+    );
+    expect(
+      planExecutors(parseExecutorFacts(lines), runtime).executors[0]?.reason,
+    ).toBe(
+      `${shared} is writable by a shared group or others, or changed during the check`,
+    );
+  });
+
+  it("refuses a link inside a directory writable by a shared group or others", () => {
+    const lines = probe(join(open, "node", "bin", "codex"));
+    expect(lines.get("exe_codex")).toBe(
+      `override;bad;${join(open, "node", "bin", "codex")};;;;;unsafeDirectory;${open}`,
+    );
+  });
+
+  it("refuses a link target whose .. leaves a directory writable by others", () => {
+    const path = join(root, "up", "node-v24.0.0", "bin", "codex");
+    expect(probe(path).get("exe_codex")).toBe(
+      `override;bad;${path};;;;;unsafeDirectory;${join(open, "x")}`,
+    );
+  });
+
+  it("follows a binary that is itself a link inside a linked directory", () => {
+    const lines = probe(join(root, "node", "bin", "codex-link"));
+    expect(lines.get("exe_codex")).toMatch(
+      new RegExp(
+        `^override;ok;${join(real, "codex-link")};${join(real, "codex")};[a-f0-9]{64};none;codex;$`,
+        "u",
+      ),
+    );
+  });
+
+  it("pins the node beside the binary in the real directory", () => {
+    const lines = probe(join(root, "node25", "bin", "codex"));
+    const node = join(withNode, "node");
+    expect(lines.get("exe_codex")).toMatch(/;codex,node;$/u);
+    expect(lines.get("exenode_codex")).toMatch(
+      new RegExp(`^ok;${node};${node};[a-f0-9]{64};$`, "u"),
+    );
+  });
+
+  it("stops a link loop after 8 links", () => {
+    const path = join(root, "loop", "bin", "codex");
+    expect(probe(path).get("exe_codex")).toBe(
+      `override;bad;${path};;;;;notFound`,
+    );
+    expect(probeLines(`pin_line pin '${path}'`, W_OK_STUB).get("pin")).toBe(
+      `bad;${path};;;tooManyLinks;`,
+    );
   });
 });

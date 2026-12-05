@@ -1,4 +1,5 @@
 import {
+  EXECUTOR_IDS,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
   type InvocationContextShowResult,
   invocationContextShowResultSchema,
@@ -9,6 +10,9 @@ import {
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
   type SessionListResult,
+  type SessionToolsShowParameters,
+  type SessionToolsShowResult,
+  showSessionTools,
   type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -45,25 +49,55 @@ import {
 } from "../session/application/index.js";
 import type { SessionMailboxDatabaseOperations } from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
-import type { SessionLineage } from "../session-guard/index.js";
+import {
+  isManagerLineage,
+  type SessionLineage,
+  type SessionSubtree,
+} from "../session-guard/index.js";
 
 type ChildCreateRequest = Extract<
   SessionControlRequest,
   { readonly method: "session.create" }
 >;
 
-/** What an orchestrator does to a Session it already has, aimed at its own children. */
-export type ChildDriveRequest = Extract<
+/** What an orchestrator does to the queue of a child: by the child's Session, or by one of its turns. */
+export type ChildQueueRequest = Extract<
   SessionControlRequest,
   {
     readonly method:
-      "session.show" | "session.start" | "session.stop" | "turn.send";
+      | "turn.cancel"
+      | "turn.queue.edit"
+      | "turn.queue.list"
+      | "turn.queue.promote";
   }
 >;
+
+/** What an orchestrator does to a Session it already has, aimed at its own children. */
+export type ChildDriveRequest =
+  | ChildQueueRequest
+  | Extract<
+      SessionControlRequest,
+      {
+        readonly method:
+          "session.show" | "session.start" | "session.stop" | "turn.send";
+      }
+    >;
+
+const CHILD_QUEUE_METHODS: ReadonlySet<string> = new Set([
+  "turn.cancel",
+  "turn.queue.edit",
+  "turn.queue.list",
+  "turn.queue.promote",
+]);
+
+export const isChildQueueRequest = (
+  request: SessionControlRequest,
+): request is ChildQueueRequest => CHILD_QUEUE_METHODS.has(request.method);
 
 const isChildDriveRequest = (
   request: SessionControlRequest,
 ): request is ChildDriveRequest =>
+  isChildQueueRequest(request) ||
   request.method === "session.show" ||
   request.method === "session.start" ||
   request.method === "session.stop" ||
@@ -73,6 +107,10 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  /** The spawn depth cap admits a child of this Session (D-338). */
+  readonly capsAdmitChild: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -89,6 +127,10 @@ export type SessionPrincipalServices = {
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  /** The Session's children and whether the Project's depth guard admits another. */
+  readonly readSubtree: (
+    sessionId: string,
+  ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
   readonly searchProjectKnowledge: (
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
@@ -100,10 +142,13 @@ export type SessionPrincipalServices = {
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
   /** A Session's parent, through any link: lineage, a Node spawn or a delegation (A7). */
-  readonly showSession: (
-    sessionId: string,
-  ) => Effect.Effect<
-    { readonly session: { readonly parentSessionId?: string } },
+  readonly showSession: (sessionId: string) => Effect.Effect<
+    {
+      readonly session: {
+        readonly executor?: { readonly kind: string };
+        readonly parentSessionId?: string;
+      };
+    },
     NodeRuntimeError
   >;
   readonly showTurn: (
@@ -210,16 +255,6 @@ const requireOwnChild = (
       ),
     );
 
-/** An orchestrator shows, starts, steers and stops its own children and no other Session. */
-const driveChild = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  request: ChildDriveRequest,
-) =>
-  requireOwnChild(services, principal, request.parameters.sessionId).pipe(
-    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
-  );
-
 /**
  * A turn belongs to its Session, so reading it takes that Session to be the
  * principal's child. An unknown turn is `role_denied` too, like an unknown child.
@@ -237,6 +272,19 @@ const showChildTurn = (
     Effect.tap((shown) =>
       requireOwnChild(services, principal, shown.turn.sessionId),
     ),
+  );
+
+/** An orchestrator shows, starts, steers and stops its own children, and changes their queues, and no other Session. */
+const driveChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ChildDriveRequest,
+) =>
+  ("turnId" in request.parameters
+    ? showChildTurn(services, principal, request.parameters.turnId)
+    : requireOwnChild(services, principal, request.parameters.sessionId)
+  ).pipe(
+    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
   );
 
 type ApprovalRequest = Extract<
@@ -442,6 +490,78 @@ const requestOwnSecret = (
   );
 
 /**
+ * The executors that list tools again when Maia's server says its list
+ * changed, observed by running each one. Every other executor gets the
+ * offered groups at once, since it could never load one later.
+ */
+const RELISTING_EXECUTORS: ReadonlySet<string> = new Set([
+  EXECUTOR_IDS.claudeCode,
+]);
+
+/**
+ * The Session's children and whether it may create one: its role, its
+ * Project's depth guard and the Node's spawn depth cap all admit a child, as
+ * the create transaction would decide.
+ */
+const readChildFacts = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+) =>
+  Effect.zipWith(
+    services.readSubtree(principal.sessionId),
+    services.capsAdmitChild(principal.sessionId),
+    ({ childDepthAdmitted, ...children }, capsAdmit) => ({
+      ...children,
+      canCreateChild:
+        principal.role === "orchestrator" && childDepthAdmitted && capsAdmit,
+    }),
+  );
+
+/**
+ * The tools the Node shows this Session now, from facts it owns: the role,
+ * the Project, the place in the Session tree, the children and the
+ * executor. Nobody picks any of it per Session, and none of it grants: the
+ * role gate still answers every call.
+ */
+const showOwnTools = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  parameters: SessionToolsShowParameters,
+): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
+  Effect.all([
+    services.readLineage(principal.sessionId),
+    readChildFacts(services, principal),
+    services.showSession(principal.sessionId),
+  ]).pipe(
+    Effect.map(([lineage, childFacts, { session }]) =>
+      showSessionTools(
+        {
+          ...childFacts,
+          manager: isManagerLineage(lineage),
+          project: principal.projectId.length > 0,
+          relists:
+            session.executor !== undefined &&
+            RELISTING_EXECUTORS.has(session.executor.kind),
+          role: principal.role,
+        },
+        parameters.load,
+      ),
+    ),
+  );
+
+/** A board call as the Session, under its own actor. */
+const executeOwnBoard = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeSessionBoardRequest>[2],
+) =>
+  executeSessionBoardRequest(
+    services.board,
+    { ...principal, actorId: sessionActorId(principal) },
+    request,
+  );
+
+/**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions and guards, and
  * children in its own Workspace. The gate already checked the role's operations.
@@ -454,16 +574,14 @@ export const executeSessionPrincipalRequest = (
   if (request.method === "session.list")
     return listProjectSessions(services, principal, request);
   if (request.method === "context.show") return showContext(principal);
+  if (request.method === "session.tools.show")
+    return showOwnTools(services, principal, request.parameters);
   if (isSessionMailboxRequest(request))
     return executeOwnMailbox(services, principal, request);
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
   if (isBoardRequest(request))
-    return executeSessionBoardRequest(
-      services.board,
-      { ...principal, actorId: sessionActorId(principal) },
-      request,
-    );
+    return executeOwnBoard(services, principal, request);
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
   if (request.method === "project.guard.show")

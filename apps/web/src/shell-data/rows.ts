@@ -124,6 +124,23 @@ const detailOf = (entry: SessionEntry) => {
   return detail === undefined ? {} : { detail };
 };
 
+/** The glyph of the Session's executor, and its id when the record names one. */
+const executorOf = ({
+  executor,
+}: SessionEntry["session"]): Pick<SessionRow, "executor" | "executorId"> => ({
+  executor: glyphOf(executor?.kind),
+  ...(executor === undefined ? {} : { executorId: executor.kind }),
+});
+
+/** A person's marks on the Session, as a spread: archived, pinned. */
+const marksOf = ({
+  archivedAt,
+  pinnedAt,
+}: SessionEntry["session"]): Pick<SessionRow, "archived" | "pinned"> => ({
+  ...(archivedAt === undefined ? {} : { archived: true }),
+  ...(pinnedAt === undefined ? {} : { pinned: true }),
+});
+
 /**
  * One listed Session as a row of the rail and the Sessions panel. `result`
  * is the first line of its latest completed turn, for a done or idle row,
@@ -141,14 +158,12 @@ export const sessionRowOf = (
   const waitsFor = waitOf(entry);
   return {
     age: relativeAge(session.updatedAt, now),
+    ...marksOf(session),
     ...(session.worktree === undefined
       ? {}
       : { branch: session.worktree.branch }),
     ...detailOf(entry),
-    executor: glyphOf(session.executor?.kind),
-    ...(session.executor === undefined
-      ? {}
-      : { executorId: session.executor.kind }),
+    ...executorOf(session),
     id: session.id,
     ...(question === undefined ? {} : { question }),
     result: showsLatestAnswer(status) ? result : "",

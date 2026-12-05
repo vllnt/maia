@@ -99,48 +99,6 @@ const boundaryAdapters = [
       "Pi's tool_call handler must answer before Pi runs the tool, and a path stays inside the worktree only once its links resolve; the agent package has no Effect platform layer for FileSystem, so this guard reads real paths with node:fs and does nothing else.",
   },
   {
-    adapter: "Tauri bridge",
-    allows: asyncAwait,
-    files: [
-      "apps/client/src/platform/desktop/microphone-permission.ts",
-      "apps/client/src/platform/desktop/node-status.ts",
-    ],
-    reason:
-      "Tauri invoke returns a Promise, and the desktop transport implements the SDK's Promise-based MaiaTransport.",
-  },
-  {
-    adapter: "DOM bridge",
-    allows: asyncAwait,
-    files: ["apps/client/src/platform/voice-input.web.ts"],
-    reason: "getUserMedia and the desktop permission request return Promises.",
-  },
-  {
-    adapter: "DOM bridge",
-    allows: ["module-state/moduleLet"],
-    files: ["apps/client/src/features/terminal/renderer/xterm-styles.ts"],
-    reason:
-      "One structural xterm stylesheet per document is reference-counted beside the document it mutates.",
-  },
-  {
-    adapter: "DOM bridge",
-    allows: ["raw-globals/timer"],
-    files: ["apps/client/src/features/voice/cockpit/view.tsx"],
-    reason:
-      "Focus returns to the composer after React commits the cancelled confirmation; this is rendering, not a workflow.",
-  },
-  {
-    adapter: "React bridge",
-    allows: asyncAwait,
-    files: ["apps/client/src/features/terminal/renderer/renderer.web.tsx"],
-    reason: "React.lazy takes a Promise-returning module loader.",
-  },
-  {
-    adapter: "React bridge",
-    allows: ["promise-orchestration/asyncFunction"],
-    files: ["apps/client/src/features/voice/cockpit/cockpit.tsx"],
-    reason: "React.lazy takes a Promise-returning module loader.",
-  },
-  {
     adapter: "Secure filesystem",
     allows: ["restricted-imports/secureFileSystem"],
     files: [
@@ -151,6 +109,7 @@ const boundaryAdapters = [
       "packages/sdk/src/node/discovery.ts",
       "services/node/src/configuration/filesystem.ts",
       "services/node/src/connection/gateway/secret-file.ts",
+      "services/node/src/connection/system/config-file.ts",
       "services/node/src/events/cursor-key.ts",
       "services/node/src/execution/file-reader.ts",
       "services/node/src/execution/worktree-git-adapter.ts",

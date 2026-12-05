@@ -13,19 +13,23 @@ import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
 /** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
 const messageOf = ({
+  images,
   index,
   role,
   text,
   toolName,
   truncated,
+  turnId,
 }: SessionHistoryMessage): ConversationMessage => {
   const id = `msg-${String(index)}`;
   const cut = truncated ? { truncated } : {};
+  const named = turnId === undefined ? cut : { ...cut, turnId };
+  const withImages = images === undefined ? named : { ...named, images };
   switch (role) {
     case "user":
-      return { id, kind: "person", text, ...cut };
+      return { id, kind: "person", text, ...withImages };
     case "assistant":
-      return { id, kind: "assistant", text, ...cut };
+      return { id, kind: "assistant", text, ...named };
     case "tool":
       return {
         id,
@@ -82,6 +86,8 @@ export type TurnSeen = {
   readonly running?: boolean;
   /** Why the latest turn failed (`turn.show`). */
   readonly turnFailure?: string;
+  /** The code of the latest turn's failure (`turn.show`). */
+  readonly turnFailureCode?: string;
   /** The turn that runs now, by id. */
   readonly turnId?: string;
 };
@@ -91,14 +97,17 @@ export type TurnSeen = {
  * own words (the record's reason, else its latest turn's) for a details
  * view. The Node's words can be a raw error, so they never stand alone.
  */
-const failureOf = (entry: SessionEntry, turnFailure?: string) => {
+const failureOf = (
+  entry: SessionEntry,
+  { turnFailure, turnFailureCode }: TurnSeen,
+) => {
   const detail =
     entry.session.failure?.message ??
     (turnFailure === "" ? undefined : turnFailure);
   return {
     ...(detail === undefined ? {} : { detail }),
     kind: "failed" as const,
-    reason: reasonOf(entry) ?? "",
+    reason: reasonOf(entry, turnFailureCode) ?? "",
   };
 };
 
@@ -107,10 +116,8 @@ const failureOf = (entry: SessionEntry, turnFailure?: string) => {
  * question or approval it waits on, a failure and why, a pause for usage
  * limits, a running turn (from the record or the queue), or nothing.
  */
-export const turnOf = (
-  entry: SessionEntry,
-  { running = false, turnFailure, turnId }: TurnSeen = {},
-): TurnState => {
+export const turnOf = (entry: SessionEntry, seen: TurnSeen = {}): TurnState => {
+  const { running = false, turnId } = seen;
   const status = statusOf(entry.session);
   const wait = waitOf(entry);
   if (wait !== undefined)
@@ -119,7 +126,7 @@ export const turnOf = (
       question: entry.session.prompt?.summary ?? reasonOf(entry) ?? "",
       wait,
     };
-  if (markOf(entry) === "blocked") return failureOf(entry, turnFailure);
+  if (markOf(entry) === "blocked") return failureOf(entry, seen);
   if (status === "rate_limited") return { kind: "paused" };
   if (running || viewStatusOf(entry) === "running") {
     const step = STEPS[status];

@@ -17,10 +17,27 @@ export type GhRun = {
   readonly stdout: unknown;
 };
 
+/** What one `gh` run printed and how it exited. */
+export type GhAnswer = {
+  readonly exitCode: number;
+  readonly stderr?: string;
+  readonly stdout?: string;
+};
+
 /** What the fake `gh` does; a test changes it between polls. */
 export type FakeGhState = {
   /** Answers every `gh api` run with this exit and standard error instead of the host. */
   apiFailure?: { readonly exitCode: number; readonly stderr: string };
+  /**
+   * Answers each `gh api graphql` run from its query and variables, with the
+   * exit, body and standard error `gh` would give; absent, `gh` answers 500.
+   */
+  graphql?: (request: {
+    readonly query: string;
+    readonly variables: Readonly<Record<string, string>>;
+  }) => GhAnswer;
+  /** Runs before each `gh api graphql` answers, so a test can hold reads in flight together. */
+  hold?: Effect.Effect<void>;
   /** The pull request, checks, comments and reviews `gh api` reads. */
   readonly host: FakeHostState;
   /** No `gh` on the PATH: every spawn fails as a missing file does. */
@@ -62,6 +79,31 @@ const apiRun = (state: FakeGhState, path: string) => {
     : finished(1, body, `gh: Not Found (HTTP ${String(answer.status)})\n`);
 };
 
+/** The query and the variables of a `gh api graphql` run, from its `-f` and `-F` pairs. */
+const graphqlRequestOf = (arguments_: readonly string[]) => {
+  const pairs = arguments_.flatMap((argument, index) =>
+    arguments_[index - 1] === "-f" || arguments_[index - 1] === "-F"
+      ? [argument]
+      : [],
+  );
+  const fields = Object.fromEntries(
+    pairs.map((pair) => {
+      const equals = pair.indexOf("=");
+      return [pair.slice(0, equals), pair.slice(equals + 1)];
+    }),
+  );
+  const { query = "", ...variables } = fields;
+  return { query, variables };
+};
+
+const graphqlRun = (state: FakeGhState, arguments_: readonly string[]) => {
+  const answer = state.graphql?.(graphqlRequestOf(arguments_)) ?? {
+    exitCode: 1,
+    stderr: "gh: Server Error (HTTP 500)\n",
+  };
+  return finished(answer.exitCode, answer.stdout ?? "", answer.stderr ?? "");
+};
+
 const missingGh = () =>
   PlatformError.systemError({
     _tag: "NotFound",
@@ -82,10 +124,12 @@ const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
         stdout: command.options.stdout,
       });
       if (state.missing) return Effect.fail(missingGh());
-      return Effect.succeed(
-        command.args[0] === "auth"
-          ? finished(state.signedIn ? 0 : 1, "", "")
-          : apiRun(state, command.args.at(-1) ?? ""),
+      if (command.args[0] === "auth")
+        return Effect.succeed(finished(state.signedIn ? 0 : 1, "", ""));
+      if (command.args[1] !== "graphql")
+        return Effect.succeed(apiRun(state, command.args.at(-1) ?? ""));
+      return Effect.map(state.hold ?? Effect.void, () =>
+        graphqlRun(state, command.args),
       );
     }),
   );

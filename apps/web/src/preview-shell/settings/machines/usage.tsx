@@ -3,8 +3,8 @@ import { cn } from "@vllnt/ui";
 import type { Machine } from "./model";
 import { usageParts } from "./view";
 
-import { META_TEXT, MUTED, TONE_TEXT } from "..";
-
+import { TONE_TEXT } from "..";
+import { META_TEXT, MUTED } from "..";
 /**
  * CPU, RAM and disk in one monospaced line: `CPU 42% · RAM 61% · Disk 38%`.
  * A figure takes a status colour from 80% up; one the Node could

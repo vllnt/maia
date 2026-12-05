@@ -2,7 +2,7 @@
 
 import { ArrowLeft, PanelRight, X } from "lucide-react";
 
-import { AwayRecap, useArchiveSession } from "../attention";
+import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
 import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
 import {
   Conversation,
@@ -13,6 +13,7 @@ import { useDock } from "../dock";
 import {
   type CentreChat,
   centreChatOf,
+  type ControlPort,
   conversationDataOf,
   draftRouteOf,
   NO_PROJECT_ID,
@@ -30,7 +31,7 @@ import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
 import { NotFoundPanel } from "./states";
 
-import type { PreviewData, SwitchTarget } from "..";
+import type { ForkPoint, PreviewData, SwitchTarget } from "..";
 
 const ICON_LINK =
   "grid size-7 place-items-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]";
@@ -103,8 +104,8 @@ const useSessionTools = (sessionId?: string) => {
     ...(tools === undefined || sessionId === undefined
       ? {}
       : {
-          onFork: () => {
-            tools.startFork(sessionId);
+          onFork: (point: ForkPoint) => {
+            tools.startFork(sessionId, point);
           },
           onSwitch: (target: SwitchTarget) => {
             tools.startSwitch(sessionId, target);
@@ -186,20 +187,17 @@ const projectSwitchOf = (
       };
 
 /**
- * Archive in a Session's header (`session.archive`, with Undo): the page
- * goes back where the Session came from, and a refusal puts the row back
- * with the Node's words. Nothing for any other conversation.
+ * Archive and Rename in a Session's header: Archive (`session.archive`,
+ * with Undo) goes back where the Session came from; Rename
+ * (`session.rename`) keeps the page. A refusal shows the Node's words.
+ * Nothing for any other conversation.
  */
-const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
+const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const navigate = useNavigate();
   const archive = useArchiveSession();
+  const edits = useSessionEdits();
   const { data } = usePreviewStore();
-  if (
-    archive === undefined ||
-    chat?.show.kind !== "session" ||
-    route.kind === "settings"
-  )
-    return {};
+  if (chat?.show.kind !== "session" || route.kind === "settings") return {};
   const { sessionId } = chat.show;
   const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
   const back = chat.back?.route ?? {
@@ -207,27 +205,77 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
     workspaceId: route.workspaceId,
   };
   return {
-    onArchive: () => {
-      archive({ id: sessionId, title });
-      navigate(pathOf(back));
-    },
+    ...(archive === undefined
+      ? {}
+      : {
+          onArchive: () => {
+            archive({ id: sessionId, title });
+            navigate(pathOf(back));
+          },
+        }),
+    ...(edits === undefined
+      ? {}
+      : {
+          onRename: (next: string, onFailed: () => void) => {
+            edits.rename({ id: sessionId, title }, next, onFailed);
+          },
+        }),
   };
 };
 
 type NodeActions = Pick<
   ConversationProps,
-  "onCancelQueued" | "onReload" | "onSend" | "onStop"
+  "attachments" | "control" | "onReload" | "onSend" | "onStop" | "queue"
 >;
 
-/** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
-const useNodeActions = (route: Route): NodeActions => {
-  const { cancelQueued, reload, send, stop } = usePreviewStore();
+/** A Session's Pause and Resume, bound to `route`; none where the source has none. */
+const controlOn = (
+  control: ControlPort | undefined,
+  route: Route,
+): Pick<ConversationProps, "control"> => {
+  if (control === undefined) return {};
+  const stamp = control.stampOf(route);
   return {
-    ...(cancelQueued === undefined
+    control: {
+      pause: (onPreview) => {
+        control.pause(route, onPreview);
+      },
+      read: (onRead) => {
+        control.read(route, onRead);
+      },
+      resume: (onOutcome) => {
+        control.resume(route, onOutcome);
+      },
+      ...(stamp === undefined ? {} : { stamp }),
+    },
+  };
+};
+
+/** The conversation's Node actions on `route`: send, stop, send now, edit or remove a queued message, and read again after a failed read. */
+const useNodeActions = (route: Route): NodeActions => {
+  const { attachments, control, queue, reload, send, stop } = usePreviewStore();
+  return {
+    ...(attachments === undefined
       ? {}
       : {
-          onCancelQueued: (queued, onOutcome) => {
-            cancelQueued(route, queued, onOutcome);
+          attachments: {
+            policy: (onPolicy) => {
+              attachments.policy(route, onPolicy);
+            },
+            read: attachments.read,
+          },
+        }),
+    ...controlOn(control, route),
+    ...(queue === undefined
+      ? {}
+      : {
+          queue: {
+            change: (queued, change, onOutcome) => {
+              queue.change(route, { change, queued }, onOutcome);
+            },
+            text: (turnId, onText) => {
+              queue.text(route, turnId, onText);
+            },
           },
         }),
     ...(reload === undefined ? {} : { onReload: reload }),
@@ -258,7 +306,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   const sessionTools = useSessionTools(
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
-  const archiveOpen = useArchiveOpen(chat, route);
+  const sessionHeader = useSessionHeader(chat, route);
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -281,7 +329,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
       <ForkHost data={data} route={route} />
       <Conversation
         {...sessionTools}
-        {...archiveOpen}
+        {...sessionHeader}
         {...commands}
         data={conversationDataOf(data)}
         drafts={drafts}
