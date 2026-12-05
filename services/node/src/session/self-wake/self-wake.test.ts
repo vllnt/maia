@@ -22,13 +22,22 @@ import {
 import type { TurnRequestServices } from "../turn/application/index.js";
 import {
   checkTurnSend,
+  claimNextQueuedTurn,
+  markTurnRunning,
   readTurnQueue,
   sendTurn,
   showTurn,
   turnSendRequestDigest,
 } from "../turn/storage/index.js";
 
-import { queueSelfWake, selfWakeActorId, selfWakeCommandId } from "./index.js";
+import {
+  MESSAGE_NOTICE_TEXT,
+  messageWakeActorId,
+  queueMessageNotice,
+  queueSelfWake,
+  selfWakeActorId,
+  selfWakeCommandId,
+} from "./index.js";
 
 const AT = "2026-08-10T08:00:10.000Z";
 
@@ -66,7 +75,8 @@ const servicesFor = (database: DatabaseSync): TurnRequestServices => ({
     readSessionIdentity: (sessionId) =>
       read(() => sessionRuntimeProfile(readSession(database, sessionId))),
     readTurnInterrupt: unexpected,
-    readTurnQueue: unexpected,
+    readTurnQueue: (sessionId) =>
+      read(() => readTurnQueue(database, sessionId)),
     sendTurn: (input) => read(() => sendTurn(database, input, AT)),
     settleTurnInterrupt: unexpected,
     showSession: (sessionId) => read(() => showSession(database, sessionId)),
@@ -128,6 +138,75 @@ describe("a Session's own wake", () => {
       expect(selfWakeCommandId("session_a", "k")).not.toBe(
         selfWakeCommandId("session_a", "l"),
       );
+    }),
+  );
+});
+
+describe("a message's notice to its recipient", () => {
+  it.effect(
+    "queues one notice as the Node acting for the recipient, and no second while it waits",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const recipient = makeReadySession(database);
+        const services = servicesFor(database);
+        const first = yield* queueMessageNotice(
+          services,
+          recipient,
+          "message_1",
+        );
+        expect(first?.input).toEqual({
+          text: MESSAGE_NOTICE_TEXT,
+          type: "text",
+        });
+        const second = yield* queueMessageNotice(
+          services,
+          recipient,
+          "message_2",
+        );
+        expect(second).toBeUndefined();
+        expect(readTurnQueue(database, recipient).queue).toHaveLength(1);
+        const commandId = selfWakeCommandId(recipient, "message:message_1");
+        const receipt = findPersistedCommand(database, {
+          actorId: messageWakeActorId(recipient),
+          commandId,
+          method: "turn.send",
+          requestDigest: turnSendRequestDigest({
+            commandId,
+            expectedRevision: "3",
+            input: { text: MESSAGE_NOTICE_TEXT, type: "text" },
+            sessionId: recipient,
+          }),
+        });
+        expect(receipt?.actorId).toBe(
+          `actor_node-automation_message-wake_${recipient}`,
+        );
+      }),
+  );
+
+  it.effect("queues a new notice once the last one left the queue", () =>
+    Effect.gen(function* () {
+      const database = makeSessionTestDatabase();
+      const recipient = makeReadySession(database);
+      const services = servicesFor(database);
+      const first = yield* queueMessageNotice(services, recipient, "message_1");
+      claimNextQueuedTurn(database, recipient, AT);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: "runtime_turn_notice", turnId: first?.id ?? "" },
+        AT,
+      );
+      const next = yield* queueMessageNotice(services, recipient, "message_2");
+      expect(next?.state).toBe("queued");
+      expect(next?.id).not.toBe(first?.id);
+    }),
+  );
+
+  it.effect("keeps the notice short enough to show whole in the queue", () =>
+    Effect.sync(() => {
+      expect(
+        new TextEncoder().encode(MESSAGE_NOTICE_TEXT).byteLength,
+      ).toBeLessThanOrEqual(160);
     }),
   );
 });

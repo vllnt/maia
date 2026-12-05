@@ -130,6 +130,9 @@ const nodeItemOf = (
       ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
       workspaceId,
     },
+    ...(entry.kind === "secret_request" && entry.secretName !== undefined
+      ? { secretName: entry.secretName }
+      : {}),
     state: "open",
     unread: true,
   };

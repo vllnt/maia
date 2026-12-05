@@ -1,0 +1,13 @@
+# Fills apps/web's pairing form with the Node's address and a one-time code
+# from `maia node pair --role operator`, then pairs.
+appId: dev.maia.mobile
+---
+# apps/web/src/preview-shell/frame-pages/boot.tsx: the label focuses its field.
+- tapOn: "Node address"
+- inputText: ${MAIA_NODE_URL}
+# apps/web/src/preview-shell/frame-pages/boot.tsx
+- tapOn: "Pairing code"
+- inputText: ${MAIA_PAIR_CODE}
+- hideKeyboard
+# apps/web/src/preview-shell/frame-pages/boot.tsx
+- tapOn: "Pair"

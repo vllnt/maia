@@ -303,6 +303,66 @@ fn preview_lines(result: &Value) -> Vec<String> {
     }
 }
 
+/// The parameter that carries a secret value in (`secret.set.confirm`): the
+/// sheet never shows it, nor a digest computed from it (D-356).
+const SECRET_VALUE_KEY: &str = "secretValue";
+
+/// The parameters as the sheet may show them: each secret value replaced.
+fn without_secret_values(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| {
+                    let shown = if key == SECRET_VALUE_KEY {
+                        Value::String("(hidden)".to_owned())
+                    } else {
+                        without_secret_values(item)
+                    };
+                    (key.clone(), shown)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_secret_values).collect()),
+        other => other.clone(),
+    }
+}
+
+/// What setting a secret binds, read from the request itself: where the
+/// value goes and which Sessions may use it, never the value.
+fn secret_lines(method: &str, parameters: &Value) -> Vec<String> {
+    if method != "secret.set.confirm" {
+        return Vec::new();
+    }
+    let text = |key: &str| {
+        parameters
+            .get(key)
+            .and_then(Value::as_str)
+            .map(|value| summary_text(value, MAX_SUMMARY_VALUE_CHARS))
+    };
+    let goes = match text("origin") {
+        Some(origin) => format!(
+            "Sends the value to: {origin} in the {} header",
+            text("header").unwrap_or_else(|| "authorization".to_owned())
+        ),
+        None => "Sends the value to: nowhere (no origin bound)".to_owned(),
+    };
+    let users = match (text("workspaceId"), text("projectId")) {
+        (Some(workspace), Some(project)) => {
+            format!("Used by: Sessions of Workspace {workspace} in Project {project}")
+        }
+        _ => "Used by: no Session (no Workspace bound)".to_owned(),
+    };
+    vec![
+        goes,
+        users,
+        format!(
+            "Preview expires: {} (named in this request).",
+            text("expiresAt").unwrap_or_else(|| "(not given)".to_owned())
+        ),
+        "Value: as you entered it in Maia; this sheet never shows it.".to_owned(),
+    ]
+}
+
 fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     match value {
         Value::Object(map) => map.get(key).and_then(Value::as_str).or_else(|| {
@@ -323,6 +383,9 @@ pub(crate) fn confirmation_prompt(
     preview: Option<&RememberedPreview>,
     node: &str,
 ) -> ConfirmationPrompt {
+    let secrets = secret_lines(method, parameters);
+    let shown = without_secret_values(parameters);
+    let parameters = &shown;
     let canonical = serde_json::to_vec(parameters).unwrap_or_default();
     let digest = Sha256::digest(&canonical)
         .iter()
@@ -345,6 +408,13 @@ pub(crate) fn confirmation_prompt(
         ),
         None => "Preview expiry: none recorded for this request.".to_owned(),
     };
+    // A secret's own lines name the expiry the request carries.
+    let expiry = secrets.is_empty().then_some(expiry);
+    let digest_label = if secrets.is_empty() {
+        "Request digest"
+    } else {
+        "Request digest (of the request without its value)"
+    };
     let applies = preview
         .filter(|preview| !preview.lines.is_empty())
         .map(|preview| format!("Node preview:\n  {}", preview.lines.join("\n  ")));
@@ -366,15 +436,16 @@ pub(crate) fn confirmation_prompt(
     .chain([
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
-        expiry,
     ])
+    .chain(expiry)
     .chain(applies)
+    .chain(secrets)
     .chain([
         format!(
             "This request declines itself if you do not answer within {} minutes.",
             CONFIRMATION_WINDOW_SECONDS / 60
         ),
-        format!("Request digest: sha256:{digest}"),
+        format!("{digest_label}: sha256:{digest}"),
     ])
     .collect::<Vec<_>>()
     .join("\n");
@@ -930,6 +1001,58 @@ mod tests {
         assert!(prompt
             .detail
             .contains("input.text: Run the tests\n    ┆ then report\n"));
+    }
+
+    #[test]
+    fn a_secret_set_shows_where_the_value_goes_and_never_the_value() {
+        let value = "fake-value-7Qx9-never-shown";
+        let parameters = json!({
+            "commandId":"command_1",
+            "expectedRevision":"0",
+            "expiresAt":"2026-12-05T20:00:00.000Z",
+            "inputDigest":"sha256:abc",
+            "name":"vt_token",
+            "origin":"https://api.example.com",
+            "projectId":"project_1",
+            "secretValue": value,
+            "workspaceId":"workspace_1"
+        });
+        let prompt = confirmation_prompt(
+            "secret.set.confirm",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
+        for text in [&prompt.title, &prompt.summary, &prompt.detail] {
+            assert!(!text.contains(value), "{text}");
+        }
+        for expected in [
+            "Name: \"vt_token\"",
+            "Sends the value to: https://api.example.com in the authorization header",
+            "Used by: Sessions of Workspace workspace_1 in Project project_1",
+            "Preview expires: 2026-12-05T20:00:00.000Z (named in this request).",
+            "this sheet never shows it",
+            "Request digest (of the request without its value): sha256:",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        assert!(prompt.detail.contains("secretValue: (hidden)\n"));
+        let raw = Sha256::digest(serde_json::to_vec(&parameters).expect("encode"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(!prompt.summary.contains(&raw), "a digest of the value");
+        // One expiry line: the request's own, not a second "none recorded".
+        assert!(
+            !prompt.summary.contains("Preview expiry"),
+            "{}",
+            prompt.summary
+        );
     }
 
     #[test]

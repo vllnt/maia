@@ -13,6 +13,7 @@ const NO_CAPABILITIES = {
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
+  secretEntry: false,
 };
 
 /** The folder chooser's answer to a cancel, as the shell sends it. */
@@ -268,6 +269,34 @@ describe("the page of a window a shell hosts", () => {
     expect(store.current()?.pickFolder).toBeUndefined();
     await store.current()?.runtime.dispose();
     await local.runtime.dispose();
+  });
+
+  it("takes a secret's value on the local Node's page alone, and only where the shell says it hides it", async () => {
+    const shell = fakeShell({
+      ["shell_capabilities"]: () =>
+        Promise.resolve({
+          nodeService: false,
+          nodeServiceInstalled: false,
+          schemaVersion: "maia.shell/capabilities/v1",
+          secretEntry: true,
+        }),
+    });
+    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    const local = await pageOf(store);
+    expect(local.secretEntry).toBe(true);
+    const listed = await listOf(local);
+    const nodeB = listed.find(({ key }) => key === "remote:node-b");
+    if (nodeB !== undefined) local.nodes?.select(nodeB);
+    // A person sets a secret on its Node's own machine (D-356).
+    expect(store.current()?.nodes?.current.key).toBe("remote:node-b");
+    expect(store.current()?.secretEntry).toBeUndefined();
+    await store.current()?.runtime.dispose();
+    await local.runtime.dispose();
+    const older = await pageOf(
+      makeShellPageStore(Effect.succeed(fakeShell().bridge)),
+    );
+    expect(older.secretEntry).toBeUndefined();
+    await older.runtime.dispose();
   });
 
   it("offers no folder chooser when the shell does not, and says so when one is already open", async () => {

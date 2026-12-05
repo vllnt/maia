@@ -396,6 +396,7 @@ const INCAPABLE = {
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
+  secretEntry: false,
 } as const;
 
 /** What a capabilities read decodes for each of the shell's `answers`, in order. */
@@ -422,6 +423,7 @@ void test("a whole capabilities record reads as its two answers, without the she
         nodeService: true,
         nodeServiceInstalled: true,
         pairing: false,
+        secretEntry: false,
       },
       {
         channel: "stable",
@@ -429,6 +431,7 @@ void test("a whole capabilities record reads as its two answers, without the she
         nodeService: true,
         nodeServiceInstalled: false,
         pairing: false,
+        secretEntry: false,
       },
       INCAPABLE,
     ],
@@ -522,6 +525,7 @@ void test("a capabilities field the record does not list is dropped, so a newer 
         nodeService: true,
         nodeServiceInstalled: true,
         pairing: false,
+        secretEntry: false,
       },
       {
         channel: "stable",
@@ -529,6 +533,7 @@ void test("a capabilities field the record does not list is dropped, so a newer 
         nodeService: true,
         nodeServiceInstalled: false,
         pairing: false,
+        secretEntry: false,
       },
     ],
   );
@@ -596,6 +601,7 @@ void test("a capabilities read goes to shell_capabilities once with no parameter
     nodeService: true,
     nodeServiceInstalled: true,
     pairing: false,
+    secretEntry: false,
   });
   assert.deepEqual(sent, [["shell_capabilities"], ["shell_capabilities"]]);
 });
@@ -742,5 +748,27 @@ void test("a shell that pairs says so in its record, and a pairing field that is
       { ...paired, pairing: 1 },
     ]),
     [{ ...INCAPABLE, pairing: true }, INCAPABLE, INCAPABLE, INCAPABLE],
+  );
+});
+
+void test("a shell that takes a secret's value says so in its record, and an older shell's record reads false", async () => {
+  const capable = {
+    channel: "stable",
+    folderPicker: false,
+    nodeService: true,
+    nodeServiceInstalled: true,
+    pairing: false,
+  };
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, secretEntry: true },
+      CAPABLE,
+      { ...CAPABLE, secretEntry: "true" },
+    ]),
+    [
+      { ...capable, secretEntry: true },
+      { ...capable, secretEntry: false },
+      INCAPABLE,
+    ],
   );
 });

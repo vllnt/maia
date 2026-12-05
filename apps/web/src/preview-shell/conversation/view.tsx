@@ -21,6 +21,7 @@ import { ExecutorIcon } from "../executor-icon";
 import type { ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
+import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
@@ -304,6 +305,7 @@ const Top = ({
         start={headerStart}
       />
       {goal === undefined ? null : <GoalBar goal={goal} onEdit={onEditGoal} />}
+      <SecretAsks names={subject.secretNames} />
     </>
   );
 };

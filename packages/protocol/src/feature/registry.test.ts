@@ -406,6 +406,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["webhooks.change.confirm", "consequential"],
       ["harness.install.confirm", "consequential"],
       ["harness.update.confirm", "consequential"],
+      ["secret.set.confirm", "consequential"],
       ["session.command.confirm", "consequential"],
     ],
   );

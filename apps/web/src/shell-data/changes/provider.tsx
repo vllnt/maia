@@ -3,7 +3,7 @@
 import { type ReactNode, useMemo } from "react";
 
 import { type PageConnection, rememberOnPage } from "../../connection";
-import { PageHost, useConnectedPage } from "../../host";
+import { type HostPage, PageHost, useConnectedPage } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
 import {
   TerminalReaderProvider,
@@ -27,6 +27,7 @@ import {
   routineCreate,
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
+import { SecretEntryProvider } from "../../preview-shell/secrets";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -47,6 +48,7 @@ import {
   useLiveRoutineRead,
 } from "../routines";
 import { LiveSessionSearch } from "../search";
+import { useLiveSecretEntry } from "../secret";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -73,20 +75,30 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
   },
 });
 
-/** The GitHub and Page tabs' reads, Add Project's search and the launcher's search of what Sessions say. */
+/**
+ * The GitHub and Page tabs' reads, Add Project's search, the launcher's
+ * search of what Sessions say, and setting a secret where the page may take
+ * its value.
+ */
 const ShellReaders = ({
   children,
   live,
+  secretEntry,
 }: {
   readonly children: ReactNode;
   readonly live: boolean;
+  readonly secretEntry: boolean;
 }) => (
   <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
     <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
       <ProjectAddProvider
         {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
       >
-        <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+        <SecretEntryProvider
+          {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
+        >
+          <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+        </SecretEntryProvider>
       </ProjectAddProvider>
     </PageReaderProvider>
   </GithubReaderProvider>
@@ -103,7 +115,7 @@ export const ChangesOn = ({
   page,
 }: {
   readonly children: ReactNode;
-  readonly page?: PageConnection;
+  readonly page?: HostPage;
 }) => {
   const live = page !== undefined;
   const account = useMemo(
@@ -137,7 +149,12 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        <ShellReaders live={live}>{children}</ShellReaders>
+                        <ShellReaders
+                          live={live}
+                          secretEntry={page?.secretEntry === true}
+                        >
+                          {children}
+                        </ShellReaders>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>
