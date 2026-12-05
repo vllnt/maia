@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 
+/** A Claude user entry holding `content`. */
+const user = (content: string) =>
+  claudeHistoryMessage(0, { message: { content, role: "user" }, type: "user" });
+
 describe("native history mapping", () => {
   it("keeps Claude text, summarizes tool calls and leaves tool results out", () => {
     expect(
@@ -148,5 +152,93 @@ describe("native history mapping", () => {
       codexHistoryMessage(4, { content: ["think"], type: "reasoning" }),
     ).toBeUndefined();
     expect(codexHistoryMessage(5, "not an item")).toBeUndefined();
+  });
+
+  it("marks where Claude Code and Codex compacted, with Claude's summary", () => {
+    expect(
+      claudeHistoryMessage(0, {
+        isCompactSummary: true,
+        message: { content: "This session is being continued.", role: "user" },
+        type: "user",
+      }),
+    ).toStrictEqual({
+      index: 0,
+      role: "compaction",
+      text: "This session is being continued.",
+      truncated: false,
+    });
+    expect(
+      codexHistoryMessage(1, {
+        completedAtMs: 2,
+        id: "item_1",
+        startedAtMs: 1,
+        type: "contextCompaction",
+      }),
+    ).toStrictEqual({
+      index: 1,
+      role: "compaction",
+      text: "",
+      truncated: false,
+    });
+  });
+
+  it("shows a Claude command record as its command line and what it printed", () => {
+    expect(
+      user(
+        "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>",
+      ),
+    ).toMatchObject({ role: "user", text: "/compact" });
+    expect(
+      user(
+        "<command-name>/goal</command-name>\n<command-message>goal</command-message>\n<command-args>Reply with GOAL, then stop.</command-args>",
+      ),
+    ).toMatchObject({
+      role: "user",
+      text: "/goal Reply with GOAL, then stop.",
+    });
+    expect(
+      user(
+        "<command-message>release-notes</command-message>\n<command-name>/release-notes</command-name>",
+      ),
+    ).toMatchObject({ role: "user", text: "/release-notes" });
+    expect(
+      user("<local-command-stdout>Compacted </local-command-stdout>"),
+    ).toStrictEqual({
+      index: 0,
+      role: "tool",
+      text: "Compacted",
+      toolName: "command",
+      truncated: false,
+    });
+    expect(
+      user("<local-command-stderr>Failed</local-command-stderr>"),
+    ).toMatchObject({ role: "tool", text: "Failed", toolName: "command" });
+    expect(
+      user("<local-command-stdout></local-command-stdout>"),
+    ).toBeUndefined();
+    const quoted =
+      "Why does <command-name>/compact</command-name> show up here?";
+    expect(user(quoted)).toMatchObject({ role: "user", text: quoted });
+  });
+
+  it.each([
+    "<command-name>/a</command-name><command-name>/b</command-name>",
+    "<command-name>/x <command-args>y</command-args></command-name>",
+    "<command-message>compact</command-message>",
+    "<command-name></command-name>",
+    "<local-command-stdout>a</local-command-stdout>\n<local-command-stdout>b</local-command-stdout>",
+    "Before <local-command-stdout>a</local-command-stdout>",
+  ])("keeps %j as written: it is not one plain command record", (text) => {
+    expect(user(text)).toMatchObject({ role: "user", text });
+  });
+
+  it("keeps a long compaction summary in blocks, cut and marked", () => {
+    expect(
+      claudeHistoryMessage(0, {
+        isCompactSummary: true,
+        message: { content: [{ text: "s".repeat(5000), type: "text" }] },
+        type: "user",
+      }),
+    ).toMatchObject({ role: "compaction", truncated: true });
   });
 });
