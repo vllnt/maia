@@ -427,6 +427,49 @@ describe("session commands", () => {
     expect(node.sent).toEqual(["/compact"]);
   });
 
+  it("refuses a retry past the offer's end that changes the request or forges the proof, and runs nothing again", async () => {
+    const node = makeNode();
+    const preview = await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.preview",
+        parameters: bound("compact"),
+      }),
+    );
+    const sealed = { ...bound("compact"), ...pickSealed(preview) };
+    await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.confirm",
+        parameters: sealed,
+      }),
+    );
+    const pastEnd = Date.parse(sealed.validUntil) + 1;
+
+    const failures = await Promise.all(
+      [
+        { ...sealed, arguments: "keep everything" },
+        { ...sealed, proof: "A".repeat(43) },
+      ].map((parameters) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            yield* TestClock.setTime(pastEnd);
+            return yield* Effect.flip(
+              executeSessionCommandRequest(node.services, {
+                method: "session.command.confirm",
+                parameters,
+              }),
+            );
+          }).pipe(Effect.provide(TestClock.layer())),
+        ),
+      ),
+    );
+
+    expect(failures.map(({ code }) => code)).toEqual([
+      "storage_conflict",
+      "storage_conflict",
+    ]);
+    expect(node.sent).toEqual(["/compact"]);
+  });
+
   it("refuses a confirmation for another request, a forged proof or an expired preview", async () => {
     const node = makeNode();
     const preview = await run(
