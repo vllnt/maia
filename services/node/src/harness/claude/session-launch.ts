@@ -392,39 +392,54 @@ export const claudeEffort = (effort: ExecutorEffort | undefined) =>
 
 /**
  * The Session's system prompt. The Agent's instruction replaces the engine's
- * default prompt, and the Project's instructions go ahead of it. Without an
- * Agent instruction the default stays, and the engine's own append form carries
- * the Project's instructions after it.
+ * default prompt, and the instructions (the Project's, then the
+ * repository's own files) go ahead of it. Without an Agent instruction the
+ * default stays, and the engine's own append form carries them after it.
  */
 const systemPromptOf = (
-  projectInstructions: string | undefined,
+  instructions: string | undefined,
   agentInstruction: string | undefined,
 ): Options["systemPrompt"] => {
   if (agentInstruction === undefined)
-    return projectInstructions === undefined
+    return instructions === undefined
       ? undefined
-      : { append: projectInstructions, preset: "claude_code", type: "preset" };
-  return projectInstructions === undefined
+      : { append: instructions, preset: "claude_code", type: "preset" };
+  return instructions === undefined
     ? agentInstruction
-    : `${projectInstructions}\n\n${agentInstruction}`;
+    : `${instructions}\n\n${agentInstruction}`;
+};
+
+/** The Project's instructions, then the repository's own; none when neither is there. */
+const instructionsOf = (
+  ...parts: readonly (string | undefined)[]
+): string | undefined => {
+  const present = parts.filter((part) => part !== undefined);
+  return present.length === 0 ? undefined : present.join("\n\n");
 };
 
 /**
  * The Session's model (`--model`), effort and system prompt. A gateway
- * Session names its model in `ANTHROPIC_MODEL` instead. A Session with
- * neither an Agent instruction nor Project instructions keeps the SDK default.
+ * Session names its model in `ANTHROPIC_MODEL` instead. A Session with no
+ * Agent instruction, Project instructions or repository instructions keeps
+ * the SDK default.
  */
 export const executorOptions = (
   activation: Pick<
     ExecutorSessionActivationInput,
     "executor" | "projectInstructions"
   >,
-  gateway?: GatewayLaunch,
+  {
+    gateway,
+    repositoryInstructions,
+  }: {
+    readonly gateway?: GatewayLaunch | undefined;
+    readonly repositoryInstructions?: string | undefined;
+  } = {},
 ): Pick<Options, "effort" | "model" | "systemPrompt"> => {
   const { executor, projectInstructions } = activation;
   const level = claudeEffort(executor.effort);
   const systemPrompt = systemPromptOf(
-    projectInstructions,
+    instructionsOf(projectInstructions, repositoryInstructions),
     executor.instruction,
   );
   return {
@@ -473,6 +488,8 @@ type ClaudeSessionOptionsInput = {
   readonly questions?: boolean;
   /** The Node's read denials, as named and where they lie. */
   readonly readDenials?: readonly string[];
+  /** The repository's own instruction files, read by the Node; Claude loads no project settings. */
+  readonly repositoryInstructions?: string;
   readonly sessionUuid: string;
   /** The file `claudeEndpointSettings` filled, for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
@@ -497,7 +514,7 @@ export const claudeSessionOptions = (
     ? { canUseTool: input.canUseTool }
     : {}),
   cwd: launchDirectory(input.activation),
-  ...executorOptions(input.activation, input.gateway),
+  ...executorOptions(input.activation, input),
   env: input.environment,
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
@@ -1164,25 +1181,29 @@ const hostPermissionOptions = (
     : {}),
 });
 
-export const claudeHostOptions = (input: {
+type ClaudeHostOptionsInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly canUseTool: CanUseTool;
   readonly environment: Record<string, string>;
   readonly executable: string;
   /** Maia's plugin with the synced Skills, beside the user's own Skills. */
   readonly plugin?: ClaudeWorkerPlugin;
+  /** The repository's `AGENTS.md`, which Claude's own project loading skips. */
+  readonly repositoryInstructions?: string;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   /** Maia's worker MCP server, added beside the user's own servers. */
   readonly workerMcp?: WorkerMcpLaunch;
-}): Options => {
+};
+
+export const claudeHostOptions = (input: ClaudeHostOptionsInput): Options => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
   );
   return {
     canUseTool: input.canUseTool,
     cwd: launchDirectory(input.activation),
-    ...executorOptions(input.activation),
+    ...executorOptions(input.activation, input),
     env: input.environment,
     ...hostMcpOptions(input.workerMcp),
     ...streamOptions,

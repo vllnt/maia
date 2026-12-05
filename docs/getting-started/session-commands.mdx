@@ -24,7 +24,11 @@ A command that changes permissions, login, the working directory or the MCP serv
 
 Codex's `/compact` takes no arguments: Codex compacts the whole thread. After either executor compacts, the next turn carries the Session's goal again ([what the agent receives](./session-goals.mdx#what-the-agent-receives)).
 
-A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none and runs none. Other executors declare none.
+A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none of them and runs none. Other executors declare none.
+
+## A repository's own commands
+
+A Claude Code Session also lists the repository's own commands: each `.claude/commands/<name>.md` at the root of its working directory, as `read-only`. A name an executor command takes stays that command. `send` previews and confirms one like any command, then sends the file's prompt as the Session's next turn, so the history shows the prompt rather than `/<name>`. A link counts when it leads to another command file of the same folder. The Node reads the file when it sends the command, so a confirmation covers the command's name, not a prompt the preview showed. It strips the file's frontmatter, so its `allowed-tools` grants nothing, puts `--arguments` in place of `$ARGUMENTS` or after the prompt when it names none, and runs none of its `!` shell lines. A prompt that starts with an executor command is refused like a turn, and so is a command whose file has gone since the list.
 
 ## List and send
 
