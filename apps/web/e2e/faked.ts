@@ -452,3 +452,72 @@ export const layFailure = (page: Page, sessionId: string, failure: Json) =>
       ),
     });
   });
+
+/** One `session.command.*` request the page sent: the operation and its parameters. */
+export type SessionCommandCall = {
+  readonly method: string;
+  readonly parameters: Json;
+};
+
+/** How the fake answers one call: a result, or the Node's refusal with its code. */
+export type SessionCommandAnswer =
+  | { readonly error: { readonly code: string; readonly message: string } }
+  | { readonly result: Json };
+
+/** What `fakeSessionCommands` saw: every `session.command.*` request, in order. */
+export type SessionCommandFake = {
+  readonly calls: () => readonly SessionCommandCall[];
+};
+
+const refusal = (
+  route: Route,
+  messageId: unknown,
+  error: { readonly code: string; readonly message: string },
+) =>
+  route.fulfill({
+    json: {
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_web_fake",
+      payload: { error: { ...error, retryable: false }, ok: false },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    },
+    status: 409,
+  });
+
+/**
+ * Answers every `session.command.list`, `.preview` and `.confirm` with what
+ * `answerOf` returns for it: the test Node's stand-in executor reports no
+ * harness version, so it declares no command to list. The result names the
+ * operation, as the Node's does. Any other request, such as a Project's own
+ * command sent as `turn.send`, reaches the Node unchanged. `answerOf` runs
+ * at each call, so a test can change what the next one returns.
+ */
+export const fakeSessionCommands = async (
+  page: Page,
+  answerOf: (
+    call: SessionCommandCall,
+  ) => Promise<SessionCommandAnswer> | SessionCommandAnswer,
+): Promise<SessionCommandFake> => {
+  const calls: SessionCommandCall[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (!operation?.method.startsWith("session.command.")) {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    const call = { method: operation.method, parameters };
+    calls.push(call);
+    const answered = await answerOf(call);
+    await ("error" in answered
+      ? refusal(route, operation.messageId, answered.error)
+      : answer(route, operation.messageId, {
+          method: operation.method,
+          ...answered.result,
+        }));
+  });
+  return { calls: () => calls };
+};
