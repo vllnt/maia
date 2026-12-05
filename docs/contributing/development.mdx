@@ -50,7 +50,7 @@ maia integration apply claude-code --plan <plan-id>
 maia project register <path-to-repository>   # returns a projectId and a workspaceId
 ```
 
-`pnpm dev:node` runs only in a dev worktree and never touches your real
+`pnpm dev:node` runs only in a linked worktree and never touches your real
 `~/.maia` ([parallel worktrees](#parallel-worktrees)). `maia login` adds an
 account that Maia manages, signed in apart from your own CLI login, and the two
 `maia integration` commands approve the vendor executable. `maia setup` does
@@ -975,8 +975,9 @@ Each dev worktree has:
 - its own Maia profile `dev-<name>-<random>` and its own `MAIA_HOME` at
   `.cache/dev/maia-home`. The record sits in the worktree's Git metadata
   (`.git/worktrees/<id>/maia-dev-isolation.json`), so `git clean -fdx` keeps
-  it. `pnpm maia` and `pnpm dev:node` apply both, so the worktree never reads
-  or writes your real `~/.maia` or reaches your default-profile Node. Run
+  it. `pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop` apply both, so the
+  worktree never reads or writes your real `~/.maia` or reaches your
+  default-profile Node. Run
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
 
@@ -994,8 +995,9 @@ program's listener only shrinks the Session range.
 
 A checkout needs no step to get its block. The first dev command it runs
 (`pnpm dev:web`, the web app's `dev` and end-to-end runs, `pnpm dev:doctor`,
-`pnpm dev:ports`, `pnpm dev:worktree create`) records a slot in the checkout's
-own Git folder: `.git/maia-dev-ports.json` in the main checkout,
+`pnpm dev:ports`, `pnpm dev:worktree create`, and in a linked worktree
+`pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop`) records a slot in the
+checkout's own Git folder: `.git/maia-dev-ports.json` in the main checkout,
 `.git/worktrees/<id>/maia-dev-ports.json` in a worktree, whichever tool made
 it. The command picks the slot under a lock in the clone's shared Git folder,
 against the slots every other checkout recorded, so two worktrees never get
@@ -1045,10 +1047,30 @@ the branch.
 
 ### A worktree another tool made
 
-A worktree that `git worktree add`, an editor or an agent harness made has
-none of the above. Its Turborepo cache is private and empty, so its first
-build repeats what other worktrees already built, and under a umask of 0002
-the Node build refuses its files. Run this once inside it:
+A worktree that `git worktree add`, an editor or an agent harness made needs
+no step to be safe. The first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop`
+or `pnpm dev:worktree adopt` in it writes the same isolation record `create`
+writes: a profile `dev-<directory>-<random>`, a `MAIA_HOME` at
+`.cache/dev/maia-home` and the port block ([ports](#ports)). A linked worktree
+therefore never reaches your default-profile Node or your real `~/.maia`,
+also when the shell exports `MAIA_PROFILE`; `pnpm maia --profile <name>` still
+names another profile. The record is marked `adopted`: the tool that made the
+worktree owns its checkout and branch, so `pnpm dev:worktree remove` and
+`pnpm dev:clean` never remove it. The main checkout has no record and keeps
+your profile and home.
+
+Three limits apply. Inside a Maia Session the CLI acts as that Session on the
+Node that launched it (`MAIA_SESSION_CREDENTIAL` and `MAIA_NODE_ORIGIN`),
+whatever the record says. Where you cannot write the worktree's Git folder,
+these commands fail with the write error instead of using your default Node.
+And a worktree on a commit older than this behavior keeps the older one until
+you rebase it: it writes no record, and it rejects an adopted record (schema
+version 2) with "The dev isolation of … is invalid", so it never takes an
+adopted worktree for one it may remove.
+
+Its Turborepo cache is still private and empty, so its first build repeats
+what other worktrees already built, and under a umask of 0002 the Node build
+refuses its files. Run this once inside it:
 
 ```sh
 pnpm dev:worktree adopt
@@ -1056,10 +1078,7 @@ pnpm dev:worktree adopt
 
 `adopt` links `.cache/turbo` to the shared cache (a private cache directory
 first gives the shared one the entries it lacks), installs the dependencies as
-`create` does, and removes the group and world write bits. It writes no
-isolation record: the checkout keeps your real `~/.maia` and the port block
-its first dev command recorded ([ports](#ports)), and `pnpm dev:clean` leaves
-it alone. It also works in
+`create` does, and removes the group and world write bits. It also works in
 the main checkout, which otherwise keeps its own `.cache/turbo`.
 `pnpm dev:doctor` warns when `.cache/turbo` is not a link.
 
@@ -1126,8 +1145,13 @@ committed to), or with work not in `origin/main`, and says why;
 touches the main checkout's `node_modules` or the Turborepo cache.
 
 A worktree another tool made (`git worktree add`, an editor, an agent harness)
-has no isolation record, and that tool owns its checkout and its branch, so
-`dev:clean` never removes it. Once its work landed by the same test, and under
+has no isolation record or an adopted one, and that tool owns its checkout and
+its branch, so `dev:clean` never removes it. When that tool removes the
+worktree, the dev Node data of its profile stays outside it (state,
+observability and runtime directories). Each record registers its profile in
+the clone's shared Git folder (`maia-dev-profiles`), so `dev:clean` finds a
+profile no worktree names any more and deletes that data, unless its Node has
+not stopped. Once its work landed by the same test, and under
 the same reasons to keep it, `dev:clean` strips it instead: it deletes every
 `node_modules` and the ignored build outputs, which
 `pnpm install --frozen-lockfile` and a build restore, and leaves the checkout,
@@ -1483,7 +1507,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
 
 ## Dev deployment
 
-- **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
+- **Local:** `pnpm dev:node` in a linked worktree builds the Node (cached) and runs
   it in the foreground under the worktree's profile. Ctrl-C, or SIGTERM to the
   `pnpm dev:node` process, stops it.
 - **Real profile:** that Node serves `maia` only inside its worktree. To drive

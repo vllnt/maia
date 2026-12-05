@@ -29,6 +29,8 @@ import {
   assertWorktreeName,
   createProfileName,
   developmentProfilePattern,
+  ensureIsolation,
+  forgetProfile,
   isInside,
   isOwnedProfileDirectory,
   nodeState,
@@ -103,6 +105,15 @@ export const listWorktrees = (root) =>
         path: location,
       };
     });
+
+/**
+ * Whether `pnpm dev:worktree create` made the worktree, so this tooling owns
+ * its checkout and may remove it. Another tool owns a worktree with no
+ * isolation or an adopted one.
+ * @param {WorktreeEntry} entry
+ */
+export const ownsCheckout = ({ isolation }) =>
+  isolation !== undefined && isolation.adopted !== true;
 
 /**
  * Where worktrees share Turborepo cache entries. Entries are content-addressed
@@ -243,7 +254,8 @@ const planCreation = ({ base = defaultBase, branch, name, path, root }) => {
   assertWorktreeName(name);
   const location = resolve(path ?? defaultWorktreePath(root, name));
   const target = branch ?? `wt/${name}`;
-  if (listWorktrees(root).some(({ isolation }) => isolation?.name === name)) {
+  const named = listWorktrees(root).filter(ownsCheckout);
+  if (named.some(({ isolation }) => isolation?.name === name)) {
     throw new Error(
       `A dev worktree named "${name}" already exists; pick another name or remove it with pnpm dev:worktree remove ${name}.`,
     );
@@ -310,10 +322,10 @@ export const createWorktree = (options) => {
 
 /**
  * Gives an existing checkout what `create` gives a new one after
- * `git worktree add`, the isolation aside: the shared Turborepo cache, the
- * dependencies, and no file that group or others can write. A worktree another
- * tool made starts with a private, empty cache, and under a umask of 0002 with
- * files the Node build refuses.
+ * `git worktree add`: the shared Turborepo cache, the dependencies, no file
+ * that group or others can write and, in a linked worktree, its isolation. A
+ * worktree another tool made starts with a private, empty cache, and under a
+ * umask of 0002 with files the Node build refuses.
  * @param {Readonly<{
  *   environment: Readonly<NodeJS.ProcessEnv>;
  *   install?: (worktree: string) => void;
@@ -327,9 +339,10 @@ export const adoptWorktree = ({
 }) => {
   const cache = sharedTurboCacheDirectory(environment);
   linkTurboCache(path, cache);
+  const isolation = ensureIsolation(path);
   install(path);
   restrictWriteAccess(path);
-  return { cache, path };
+  return { cache, ...(isolation === undefined ? {} : { isolation }), path };
 };
 
 /**
@@ -338,7 +351,7 @@ export const adoptWorktree = ({
  * the single-home layout moves them into MAIA_HOME.
  * @param {ReadonlyArray<ProfileDirectories>} directories
  */
-const removeProfileState = (directories) =>
+export const removeProfileState = (directories) =>
   directories
     .flatMap((entry) => [
       { anchor: entry.anchors.state, hash: entry.hash, path: entry.state },
@@ -413,7 +426,8 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
 };
 
 /**
- * The linked dev worktree of that name, with its isolation.
+ * The linked dev worktree of that name that `create` made, with its
+ * isolation.
  * @param {string} root @param {string} name
  * @returns {WorktreeEntry & Readonly<{ isolation: Isolation }>}
  */
@@ -421,6 +435,7 @@ const requireDevelopmentWorktree = (root, name) => {
   assertWorktreeName(name);
   const entry = listWorktrees(root)
     .slice(1)
+    .filter(ownsCheckout)
     .find(({ isolation }) => isolation?.name === name);
   if (entry?.isolation === undefined) {
     throw new Error(
@@ -474,17 +489,11 @@ export const removeWorktree = ({
     if (verify === undefined) assertCommitted(path, force);
     const labRuntimes = labRuntimeDirectories(path);
     assertVerified(path, verify);
-    gitChecked(root, [
-      "worktree",
-      "remove",
-      ...(force ? ["--force"] : []),
-      path,
-    ]);
-    return {
-      branch,
-      path,
-      removed: removeProfileState([directories, ...labRuntimes]),
-    };
+    const forced = force ? ["--force"] : [];
+    gitChecked(root, ["worktree", "remove", ...forced, path]);
+    const removed = removeProfileState([directories, ...labRuntimes]);
+    forgetProfile(root, isolation.profile);
+    return { branch, path, removed };
   } finally {
     release();
   }
@@ -604,8 +613,9 @@ Next:
 const runAdopt = (root) => {
   assertToolchain(root);
   const adopted = adoptWorktree({ environment: process.env, path: root });
+  const profile = adopted.isolation?.profile;
   console.info(
-    `Adopted ${adopted.path}: .cache/turbo links to ${adopted.cache}, dependencies are installed, and group and others can write no file.`,
+    `Adopted ${adopted.path}: .cache/turbo links to ${adopted.cache}, dependencies are installed, and group and others can write no file.${profile === undefined ? "" : ` Its Maia profile is ${profile}.`}`,
   );
 };
 
