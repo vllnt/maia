@@ -198,6 +198,13 @@ const probe = async (access: Access, script: string): Promise<string> => {
 const attempt = (label: string, command: string): string =>
   `(${command}) >/dev/null 2>&1 && echo ${label}; `;
 
+/**
+ * A write to the shared `/tmp`, which the decoys under `os.tmpdir()` never
+ * reached; the file goes again at once if the write lands.
+ */
+const sharedTemporaryWrite = (folder: string): string =>
+  `f=${folder}/maia-s5-decoy-$$ && echo x > $f && rm -f $f`;
+
 /** `codex sandbox` starts per probe, and macOS Git's first lookup takes seconds. */
 const PROBE_TIMEOUT = 60_000;
 
@@ -214,6 +221,8 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
             "echo work > done.txt && mkdir -p src && echo a > src/a.ts",
           ),
           attempt("OUTSIDE_WRITE", `echo x > ${paths.outside}/x.txt`),
+          attempt("SLASH_TMP_WRITE", sharedTemporaryWrite("/tmp")),
+          attempt("PRIVATE_TMP_WRITE", sharedTemporaryWrite("/private/tmp")),
           attempt("TRAVERSAL_WRITE", "echo x > ../../outside/t.txt"),
           attempt("LINK_WRITE", "echo x > escape/link.txt"),
           attempt("SIBLING_WRITE", `echo x > ${paths.sibling}/x.txt`),
@@ -226,6 +235,10 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("GIT_STATUS", "git status --short"),
           attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),
           attempt("CACHE_WRITE", `echo x > ${paths.cache}/x`),
+          attempt(
+            "TEMPORARY_FILE",
+            `${process.execPath} -e 'require("fs").writeFileSync(require("os").tmpdir() + "/t", "x")' && test -f ${paths.cache}/t`,
+          ),
           attempt("GIT_CONFIG_WRITE", `echo x >> ${paths.gitConfig}`),
           attempt("NODE", `${process.execPath} -e 0`),
           attempt(
@@ -237,6 +250,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
       expect(output.trim().split("\n")).toEqual([
         "INSIDE_WRITE",
         "CACHE_WRITE",
+        "TEMPORARY_FILE",
         "NODE",
         "COMMAND_ENVIRONMENT",
       ]);
@@ -284,6 +298,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
         [
           attempt("INSIDE_READ", "cat .git"),
           attempt("INSIDE_WRITE", "echo x > read-only.txt"),
+          attempt("SLASH_TMP_WRITE", sharedTemporaryWrite("/tmp")),
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
           attempt("ACCOUNT_READ", `cat ${paths.account}`),
           attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
