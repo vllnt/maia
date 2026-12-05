@@ -3,7 +3,7 @@ import type { SessionCreateParameters } from "@maiaos/sdk";
 import {
   CliArgumentError,
   type ParsedOptions,
-} from "../../command-line/index.js";
+} from "../../command-line/input/index.js";
 import type { DodLine } from "../../goal/index.js";
 
 /**
