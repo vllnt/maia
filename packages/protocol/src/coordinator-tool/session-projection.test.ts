@@ -51,6 +51,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(worker)).toEqual([
       "board",
       "browser",
+      "fork",
       "mailbox",
       "project",
       "pulls",
@@ -66,6 +67,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(facts)).toEqual([
       "board",
       "browser",
+      "fork",
       "mailbox",
       "pulls",
       "runtime",
@@ -83,6 +85,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(manager)).toEqual([
       "board",
       "browser",
+      "fork",
       "mailbox",
       "pulls",
       "routines",
@@ -125,6 +128,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "children",
+      "fork",
       "goals",
       "mailbox",
       "pulls",
@@ -141,6 +145,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(offered(facts)).toEqual([
       "board",
       "browser",
+      "fork",
       "mailbox",
       "project",
       "pulls",
@@ -166,6 +171,7 @@ describe("loading a group", () => {
     expect(loaded.loaded).toEqual(["board", "secrets"]);
     expect(loaded.offered.map(({ group }) => group)).toEqual([
       "browser",
+      "fork",
       "mailbox",
       "project",
       "pulls",

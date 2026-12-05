@@ -131,7 +131,7 @@ describe.skipIf(!installed)("the Node's headless browser", () => {
           yield* failureCode(
             browser.navigate(
               "session_public",
-              `http://${PUBLIC_TEST_HOST}:${String(port)}/redirect?to=${encodeURIComponent(loopback)}`,
+              `http://${PUBLIC_TEST_HOST}:${String(port)}/redirect/loopback`,
             ),
           ),
         ).toBe("browser_navigation_blocked");

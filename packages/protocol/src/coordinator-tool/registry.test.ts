@@ -356,6 +356,23 @@ describe("worker MCP projection", () => {
     });
   });
 
+  it("gives every Session fork and switch as proposals a person confirms, never their confirm", () => {
+    const tools = workerToolDefinitions();
+    ["session_fork_preview", "session_switch_preview"].forEach((name) => {
+      const tool = tools.find((candidate) => candidate.name === name);
+      expect(tool?.description).toContain(
+        "A person confirms it from their inbox",
+      );
+      expect(tool?.readOnly).toBe(false);
+    });
+    expect(tools.map(({ name }) => name)).not.toEqual(
+      expect.arrayContaining(["session_fork_confirm"]),
+    );
+    expect(
+      workerToolDefinitions("orchestrator").map(({ name }) => name),
+    ).not.toEqual(expect.arrayContaining(["session_switch_confirm"]));
+  });
+
   it("gives a Session its mailbox tools, never the coordinator principal, and no way to name the sender", () => {
     const mailbox = [
       "session.inbox.ack",

@@ -509,11 +509,12 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * gets every group, so its budget grows with each tool: +1 KiB each for the
  * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
  * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
- * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B. BROWSER-1's six
- * browser tools take them to 31,228 B and 50,817 B, so they hold 31 and
- * 50 KiB. `session_tools_show` names every group it loads: with `routines`
- * and `browser` an orchestrator with no Project starts with 4,389 B, so it
- * holds 4.5 KiB.
+ * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
+ * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
+ * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
+ * they hold 33 and 52 KiB. `session_tools_show` names every group it
+ * loads: with `browser` an orchestrator with no Project starts with
+ * 4,365 B, so it holds 4.5 KiB.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -546,13 +547,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    31_744,
+    33_792,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    51_200,
+    53_248,
   ],
 ];
 

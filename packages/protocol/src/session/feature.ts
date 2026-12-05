@@ -60,13 +60,20 @@ export const SESSION_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "human-only",
-        reason: "A person reviews this session change before confirming it.",
+        reason:
+          "A person confirms this session change; a Session proposes it with its Maia tools.",
       },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        confirmedBy: "person",
+        description:
+          "Propose a fork of this Session or a child (sessionId) at a completed turn (turnId, else the newest), optionally rerun.",
+        group: "fork",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -117,13 +124,20 @@ export const SESSION_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "human-only",
-        reason: "A person reviews this session change before confirming it.",
+        reason:
+          "A person confirms this session change; a Session proposes it with its Maia tools.",
       },
       cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        confirmedBy: "person",
+        description:
+          "Propose moving this Session or a child (sessionId) to another executor, connection or model (target) in a new Session.",
+        group: "fork",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },

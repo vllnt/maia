@@ -37,7 +37,7 @@ export const SESSION_TOOL_FEATURE_OPERATIONS = [
       paired: false,
       session: {
         description:
-          "Load more Maia tools. Your tool list starts small; the rest come in groups: board (tasks, threads), browser (your own headless browser), mailbox (messages between Sessions), project (Sessions, knowledge), pulls (linked pull requests), routines (your Project's routines), runtime (ports, Node status), secrets, and for child Sessions spawn, children, goals and queue. Pass load: [group, ...] and those tools join your tool list at once. With no load it lists the groups this Session is offered and the tools in each.",
+          "Load more Maia tools. Your tool list starts small; the rest come in groups: board (tasks, threads), browser, fork, mailbox (Session messages), project (Sessions, knowledge), pulls (linked pull requests), routines (your Project's routines), runtime (ports, Node status), secrets, and for child Sessions spawn, children, goals and queue. Pass load: [group, ...] and those tools join your tool list at once. With no load it lists the groups this Session is offered and the tools in each.",
         group: "core",
         readOnly: true,
       },

@@ -86,6 +86,7 @@ export type MaiaFeatureSessionToolGroup =
   | "browser"
   | "children"
   | "core"
+  | "fork"
   | "goals"
   | "mailbox"
   | "project"
@@ -104,6 +105,8 @@ export type MaiaFeatureSessionToolGroup =
  * the input schema from the request schema.
  */
 export type MaiaFeatureSessionTool = {
+  /** `person`: the call stores a proposal a person confirms from their inbox, and the description says so. */
+  readonly confirmedBy?: "person";
   /** What a Session reads; without one, the coordinator tool's description. */
   readonly description?: string;
   /** The destructive hint; without one, the coordinator tool's, and `false` with neither. */

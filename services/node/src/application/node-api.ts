@@ -132,8 +132,12 @@ const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
   ...(codeHostListing === undefined ? {} : { codeHostListing }),
 });
 
+/** The Node's browser, when it runs one (BROWSER-1). */
+const optionalBrowser = ({ browser }: NodeApiResources) =>
+  browser === undefined ? {} : { browser };
+
 const optionalControlServices = (resources: NodeApiResources) => ({
-  ...(resources.browser === undefined ? {} : { browser: resources.browser }),
+  ...optionalBrowser(resources),
   approvals: resources.database.approvals,
   availability: resources.availability,
   ...resources.headrooms,
@@ -202,10 +206,13 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
-/** The GitHub services a person's requests reach, for the Session's own pull requests. */
-const optionalGithub = (resources: NodeApiResources) => {
+/** The GitHub services a person's requests reach, for the Session's own pull requests, and the Node's browser. */
+const optionalSessionServices = (resources: NodeApiResources) => {
   const github = githubRequestServicesOf(controlServices(resources));
-  return github === undefined ? {} : { github };
+  return {
+    ...optionalBrowser(resources),
+    ...(github === undefined ? {} : { github }),
+  };
 };
 
 const sessionListServices = (resources: NodeApiResources) => ({
@@ -214,10 +221,21 @@ const sessionListServices = (resources: NodeApiResources) => ({
   pi: resources.pi,
 });
 
+/** A Session's fork and switch proposals: previewed as the person, stored for them. */
+const successorProposals = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeControlRequest(resources, request, {
+      commandId: request.parameters.commandId,
+    }),
+  propose: resources.database.inbox.propose,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
-  ...optionalGithub(resources),
+  ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
   capsAdmitChild: resources.database.capsAdmitChildOf,
@@ -231,8 +249,8 @@ const sessionPrincipalServices = (
     ),
   goals: resources.database,
   mailbox: resources.database,
-  ...(resources.browser === undefined ? {} : { browser: resources.browser }),
   portLeases: resources.portLeases,
+  ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,

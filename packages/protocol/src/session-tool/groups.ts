@@ -20,6 +20,10 @@ export const SESSION_TOOL_GROUPS = {
   core: {
     summary: "This Session's context and its tool groups.",
   },
+  fork: {
+    summary:
+      "Propose a fork or a switch of this Session or a child; a person confirms it.",
+  },
   goals: {
     summary: "Your child Sessions' goals: set, show, mark, move and clear.",
   },
@@ -62,6 +66,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "browser",
   "children",
   "core",
+  "fork",
   "goals",
   "mailbox",
   "project",

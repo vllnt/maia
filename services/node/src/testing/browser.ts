@@ -40,11 +40,16 @@ const PAGES: Readonly<Record<string, string>> = {
 </body></html>`,
 };
 
+/**
+ * `/redirect/loopback` sends a browser to this fixture's own page on
+ * loopback, the one target a redirect test needs; no request names where a
+ * redirect goes.
+ */
 const answer = (request: IncomingMessage, response: ServerResponse) => {
   const url = new URL(request.url ?? "/", "http://fixture");
-  const redirect = url.searchParams.get("to");
-  if (url.pathname === "/redirect" && redirect !== null) {
-    response.writeHead(302, { location: redirect }).end();
+  if (url.pathname === "/redirect/loopback") {
+    const port = String(request.socket.localPort);
+    response.writeHead(302, { location: `http://127.0.0.1:${port}/` }).end();
     return;
   }
   const page = PAGES[url.pathname];

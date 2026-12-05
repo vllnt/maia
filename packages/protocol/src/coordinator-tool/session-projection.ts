@@ -69,6 +69,7 @@ const standings = (
   browser: "offered",
   children: childrenStanding(facts),
   core: "shown",
+  fork: "offered",
   goals: childAidStanding(facts),
   mailbox: "offered",
   project: projectStanding(facts),

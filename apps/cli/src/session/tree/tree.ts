@@ -322,12 +322,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--wait [--timeout <duration>]]",
+      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]",
       1,
       "session.start",
-      "Start a Session; --wait returns once it runs.",
+      "Start a Session and wait for it.",
       {
-        example: "maia --json session start session_1 --wait",
+        example: "maia --json session start session_1",
         route: "<session-id>",
         run: [session, "runSessionStart"],
       },
