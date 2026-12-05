@@ -15,7 +15,8 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * commits must repeat in the last paragraph of its description, where a
  * squash message keeps trailers. It fetches the description from the GitHub
  * API on each run, so a rerun after an edit sees the new text. It imports no
- * dependency: the CI job installs none.
+ * dependency: the CI job installs none. `--print` prints, with the same
+ * parser, the paragraph that passes this check, and reads no description.
  */
 
 /** @typedef {Readonly<{ failed: boolean; message: string }>} Verdict */
@@ -47,6 +48,15 @@ export const missingTrailers = (log, description) => {
       .map((value) => `${key}: ${value}`);
   });
 };
+
+/**
+ * The last paragraph a description needs for this check to pass: every
+ * acceptance trailer the commits carry, once, in key order. Empty when they
+ * carry none.
+ * @param {string} log `git log -z --format=%B` of the change
+ * @returns {string}
+ */
+export const trailerParagraph = (log) => missingTrailers(log, "").join("\n");
 
 /**
  * @param {Readonly<NodeJS.ProcessEnv>} environment
@@ -130,7 +140,8 @@ export const checkDescriptionTrailers = async ({
 };
 
 /**
- * The messages of the commits since their merge base with `base`.
+ * The messages of the commits since their merge base with `base`, oldest
+ * first, so a printed paragraph follows commit order.
  * @param {string} root @param {string} base
  */
 export const commitLog = (root, base) => {
@@ -147,28 +158,52 @@ export const commitLog = (root, base) => {
     return result.stdout;
   };
   const mergeBase = git(["merge-base", base, "HEAD"]).trim();
-  return git(["log", "-z", "--format=%B", `${mergeBase}..HEAD`]);
+  return git(["log", "-z", "--reverse", "--format=%B", `${mergeBase}..HEAD`]);
 };
 
-/** @param {ReadonlyArray<string>} arguments_ */
-const parseBase = (arguments_) => {
-  const [option, base, ...rest] = arguments_;
-  if (option === "--base" && base !== undefined && rest.length === 0) {
-    return base;
+/**
+ * @param {ReadonlyArray<string>} arguments_
+ * @returns {Readonly<{ base: string; print: boolean }>}
+ */
+const parseArguments = (arguments_) => {
+  const others = arguments_.filter((argument) => argument !== "--print");
+  const [option, base, ...rest] = others;
+  if (
+    option === "--base" &&
+    base !== undefined &&
+    rest.length === 0 &&
+    arguments_.length - others.length <= 1
+  ) {
+    return { base, print: others.length < arguments_.length };
   }
   throw new Error(
-    "Usage: node scripts/quality/description-trailers.mjs --base <commit>",
+    "Usage: node scripts/quality/description-trailers.mjs [--print] --base <commit>",
   );
+};
+
+/**
+ * @param {ReadonlyArray<string>} arguments_
+ * @returns {Promise<number>} the exit code
+ */
+const runCommandLine = async (arguments_) => {
+  const { base, print } = parseArguments(arguments_);
+  const log = commitLog(repositoryRoot, base);
+  if (print) {
+    const paragraph = trailerParagraph(log);
+    if (paragraph !== "") console.info(paragraph);
+    return 0;
+  }
+  const verdict = await checkDescriptionTrailers({
+    environment: process.env,
+    log,
+  });
+  (verdict.failed ? console.error : console.info)(verdict.message);
+  return verdict.failed ? 1 : 0;
 };
 
 if (isDirectRun(import.meta.url)) {
   try {
-    const verdict = await checkDescriptionTrailers({
-      environment: process.env,
-      log: commitLog(repositoryRoot, parseBase(process.argv.slice(2))),
-    });
-    (verdict.failed ? console.error : console.info)(verdict.message);
-    process.exitCode = verdict.failed ? 1 : 0;
+    process.exitCode = await runCommandLine(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
