@@ -129,6 +129,15 @@ describe("the sidebar's search of what Sessions say", () => {
     );
   });
 
+  it("sends a pasted invisible character as a space, which the Node takes", async () => {
+    const { sent } = await searched("deploy\u200Bnode\u00AD", (request) =>
+      succeeded(request, { items: [], method: "session.search" }),
+    );
+    expect(sent[0]).toMatchObject({
+      parameters: { query: "deploy node" },
+    });
+  });
+
   it("sends nothing and finds nothing without a Project to search", async () => {
     const { exit, sent } = await searched(
       "deploy",

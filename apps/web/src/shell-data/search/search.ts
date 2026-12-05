@@ -1,3 +1,4 @@
+import { isControlCharacter } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import { readNode } from "../../connection";
@@ -7,6 +8,19 @@ import type { MessageHit } from "../../preview-shell/launcher";
 export const SEARCH_PAUSE = "200 millis";
 /** The hits one search asks for: a page the launcher lists a group of, with room for the Sessions it already shows. */
 export const SEARCH_ROWS = 20;
+
+/**
+ * The words as the Node takes them: a character the protocol keeps out of
+ * one line of text, such as a pasted zero-width space or a soft hyphen,
+ * splits words like a space. An empty string means no word remains.
+ */
+const wordsOf = (query: string): string =>
+  Array.from(query, (character) =>
+    isControlCharacter(character) ? " " : character,
+  )
+    .join("")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
 
 /**
  * The Node's search over what Sessions say (`session.search`) for the words
@@ -19,16 +33,17 @@ export const SEARCH_ROWS = 20;
 export const readSessionSearch = (
   query: string,
   projectIds: readonly string[],
-) =>
-  Effect.sleep(SEARCH_PAUSE).pipe(
+) => {
+  const words = wordsOf(query);
+  return Effect.sleep(SEARCH_PAUSE).pipe(
     Effect.andThen(
       Effect.forEach(
-        projectIds,
+        words === "" ? [] : projectIds,
         (projectId) =>
           readNode((client, options) =>
             client.call(
               "session.search",
-              { limit: SEARCH_ROWS, projectId, query },
+              { limit: SEARCH_ROWS, projectId, query: words },
               options,
             ),
           ).pipe(Effect.map(({ items }) => items)),
@@ -43,3 +58,4 @@ export const readSessionSearch = (
       ].map(({ sessionId, snippet }): MessageHit => ({ sessionId, snippet }));
     }),
   );
+};
