@@ -1353,57 +1353,54 @@ remove` and `dev:clean` find a Node's files through that record, so they
 - **Soak:** `scenario soak` is a synthetic team for reliability over hours.
   It uses the offline gateway of `scenario stress`, so it needs no key, and
   runs one actor on each running Node. Every `--pace` seconds (default 20,
-  jittered by a fifth) an actor picks a seeded, weighted action that its
-  Sessions allow: create (half of them coding Sessions on `HEAD`), send now or
-  queued, queue list, edit, promote and cancel, interrupt, stop, resume,
-  archive, fork, goal set, show and clear, session list, an events read that
-  checks the cursors have no gap, one routine per Node run on demand, and
-  `pr link` and `pr status` on a Project whose origin is on GitHub. It opens
-  the panel about every 10 minutes and keeps each Node under its Session
-  admission cap. The fixture of `scenario stress` is always a Project;
-  `--project <path>` adds one of yours at run time; `{node}` in the path
-  becomes the Node's name, so each Node can work in its own clone. Every call
-  goes to `actions.ndjson` with its operation, time, exit, code and error
-  message, as ok, refusal (one of the codes the Node gives by design to a step
-  at a bad moment, such as `saturated`, `storage_conflict` or
-  `resource_not_found`), fault (during a planned fault) or failure (any other
-  code, or none). Each turn's end goes to `turns.ndjson`. Every minute
-  `health.ndjson` gets, per Node: RSS, CPU, threads, open files and
-  descendants of the Node process, its `node status`, the sizes of its
-  database and write-ahead log, its runtime and Session temporary entries,
-  its worktrees and the worktrees its Sessions may hold, its turn ends, and
-  the minute's p50, p95, failures and refusals without the sampler's own
-  calls. `alerts.ndjson` and standard error get an alert for a metric that
-  rises across `--growth-samples` samples (default 15) or across the whole
-  life of the Node process, beyond its threshold; a turn waiting or running
-  longer than `--stuck-minutes` (default 5); a turn that failed or lost its
-  outcome while no planned fault or stop of the soak's own explains it; a gap
-  in events; a Node process that exits outside a planned fault; a fault whose
-  Node never gets ready or whose actor sees no success after it; an orphan or
-  stray process that two rounds in a row find; and temporary entries or
-  worktrees beyond the baseline. A coding Session holds its worktree until
-  one hour and five minutes after its archive, when the Node has pruned it.
-  `--faults` restarts a Node through the lab's own stop or kills it (SIGKILL
-  on the pid the soak pinned by start time, during a held turn) at a given
-  minute, or rebuilds the Node while every actor waits and restarts all of
-  them (`update`; a failed build ends the fault schedule), and writes each
-  recovery time to `faults.ndjson`. At the end the run stops and archives
-  every Session it created, disables its routines, waits for leftovers to
-  settle and writes `summary.json`; it prints one row per Node and exits 1 on
-  a failure, an error alert, a leftover or a Session it could not stop or
-  archive. Output goes to `--out` (a new or empty folder) or
-  `.artifacts/lab/soak/<run>/`. The manifest names no path and no
-  repository, and recorded messages show your home folder as `$HOME`;
-  `build.log` of an `update` keeps the build's own output.
-  `node scripts/dev/lab/soak-report.mjs <run> [--json]` reads a run's files,
-  one in progress included, and recomputes the table per Node and the alerts
-  with the current rules; it notes what an older run's files lack. A loaded
-  host makes the Node refuse creates as `saturated`: `--max-load-per-cpu`
-  (above 0) sets `max_load_per_cpu` in each lab Node's `config.toml` and
-  restarts the Nodes whose value changed; the manifest records the value of
-  each Node, and it stays until `down --purge`. The soak does not exercise a
-  real model, the Claude Code executor, a cross-Node child, attach streams or
-  unarchive.
+  jittered by a fifth) an actor picks a seeded, weighted action its Sessions
+  allow: create (half of them coding Sessions on `HEAD`), send now or queued,
+  queue edit, promote or cancel, interrupt, stop, resume, archive, fork (a
+  coding Session at its newest turn once it completed, since its worktree
+  keeps no earlier checkpoint; another at any completed turn), goal set, show
+  and clear, session list, an events read that checks the cursors
+  for gaps, a routine run, and a rare `panel open`. It keeps each Node under
+  its Session cap. The fixture of `scenario stress` is always a Project;
+  `--project <path>` adds one of yours, and `{node}` in the path becomes the
+  Node's name, so each Node can work in its own clone. Every call goes to
+  `actions.ndjson` as ok, refusal (a code the Node gives by design to a step
+  at a bad moment, such as `saturated` or `storage_conflict`), fault (during a
+  planned fault) or failure (any other code, or none); each turn's end goes
+  to `turns.ndjson`. Every minute `health.ndjson` gets, per Node: RSS,
+  threads, open files and descendants of the Node process, the lifecycle,
+  storage and process resources (admission) of its `node status`, its
+  database and write-ahead log sizes, its runtime and temporary entries,
+  its worktrees, and the minute's latency and codes. `alerts.ndjson` and
+  standard error get an alert for a metric that rises steadily across 15
+  samples (each later-half sample above each earlier-half one, and the
+  later half's median above the earlier half's by the threshold) or across
+  the life of the Node process (the median of its last quarter of samples
+  above its first quarter's), neither counting the first 10 minutes after
+  the Node started; a turn open longer than five minutes; a turn that failed
+  or lost its outcome when neither a fault holding its Node nor a stop,
+  interrupt or archive of the soak's own came after the turn's earliest
+  possible start (for a turn first seen ended, the start of the Session's
+  newest turn before it); a gap in events; a Node process
+  that exits outside a planned fault; a fault whose Node never gets ready or
+  whose actor sees no success after it; an orphan or stray process two rounds
+  in a row find; and leftover processes, temporary entries or worktrees (a
+  coding Session may hold its worktree until 65 minutes after its archive,
+  when the Node has pruned it). `--faults` restarts a Node through the lab's
+  own stop or kills it (SIGKILL on the pid the soak pinned by start time,
+  during a held turn the fault record names) at a given minute, or rebuilds
+  the Node while every actor waits and then restarts all of them (`update`; a failed build ends
+  the fault schedule); `faults.ndjson` gets each recovery. At the end the run
+  stops and archives every Session it created, disables its routines, waits
+  a minute for leftovers to settle, writes `summary.json`, prints one line per
+  Node with its first, last and peak readings, and exits 1 on a failure, an
+  error alert, a leftover or a Session it could not archive. Output goes to
+  `--out` (a new or empty folder) or `.artifacts/lab/soak/<run>/`; recorded
+  messages show your home folder as `$HOME`. A loaded host makes the Node
+  refuse creates as `saturated`: `--max-load-per-cpu` (above 0) sets
+  `max_load_per_cpu` in each lab Node's `config.toml`, restarts the Nodes
+  whose value changed, and stays until `down --purge`. The soak does not
+  exercise a real model, the Claude Code executor, a cross-Node child, attach
+  streams or unarchive.
 - **Teardown:** on Linux `down` stops each Node's unit (see Linux units). On
   macOS it asks each running Node to shut down through the SDK
   that `up` built, which first checks the Node's process identity, then waits

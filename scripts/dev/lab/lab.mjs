@@ -110,7 +110,7 @@ const usage = `Usage:
   pnpm dev:lab connect [--yes]
   pnpm dev:lab scenario smoke --live
   pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject <http5xx|malformed|timeout>=<n>,...] [--baseline <snapshot.json>]
-  pnpm dev:lab scenario soak [--minutes <n>] [--pace <seconds>] [--faults <restart@<min>:<node>|kill@<min>:<node>|update@<min>>,...] [--project <path>]... [--out <dir>] [--seed <n>] [--stuck-minutes <n>] [--growth-samples <n>] [--max-load-per-cpu <n>]
+  pnpm dev:lab scenario soak [--minutes <n>] [--pace <seconds>] [--faults <restart@<min>:<node>|kill@<min>:<node>|update@<min>>,...] [--project <path>]... [--out <dir>] [--seed <n>] [--max-load-per-cpu <n>]
   pnpm dev:lab down [--purge]`;
 
 /** The offline gateway's port in the worktree's block, between the E2E ports and the Session leases. */
@@ -815,16 +815,15 @@ const runStressScenario = async (root, options) => {
   if (result.failed) process.exitCode = 1;
 };
 
-/** Starts a stopped lab Node as up does, on its share of the Session ports, and stops one as down does, through the SDK, which checks the process first. @param {Readonly<{ lab: Lab; portSlot: number; root: string }>} target @returns {import("./soak.mjs").NodeHost} */
-const nodeHost = ({ lab, portSlot, root }) => {
+/** Starts a lab Node in its port share, or stops it through the SDK. @param {Readonly<{ lab: Lab; portSlot: number; root: string }>} target */
+const soakHost = ({ lab, portSlot, root }) => {
   const shares = portShares(portSlot, lab.nodes.length);
   return {
-    start: (node) =>
-      startNode(
-        { lab, node, portRange: shares[lab.nodes.indexOf(node)] ?? "", root },
-        "stopped",
-      ),
-    stop: (node) => stopNode({ lab, node, root }),
+    start: (/** @type {LabNode} */ node) => {
+      const portRange = shares[lab.nodes.indexOf(node)] ?? "";
+      return startNode({ lab, node, portRange, root }, "stopped");
+    },
+    stop: (/** @type {LabNode} */ node) => stopNode({ lab, node, root }),
   };
 };
 
@@ -838,7 +837,7 @@ const runSoakScenario = async (root, options) => {
       cli: bindCliAsync({ lab, root }),
       cliSync: bindCli({ lab, root }),
       gatewayPort: portBlock(portSlot).first + gatewayPortOffset,
-      host: nodeHost({ lab, portSlot, root }),
+      host: soakHost({ lab, portSlot, root }),
       lab,
       options,
       root,
@@ -847,14 +846,6 @@ const runSoakScenario = async (root, options) => {
   );
   console.info(describeSoak(result));
   if (result.failed) process.exitCode = 1;
-};
-
-/** Runs a scenario: the live smoke, the stress load or the soak. @param {string} root @param {Extract<LabCommand, { command: "scenario" | "soak" | "stress" }>} parsed */
-const runScenarioCommand = async (root, parsed) => {
-  if (parsed.command === "scenario") runScenario(root);
-  if (parsed.command === "stress")
-    await runStressScenario(root, parsed.options);
-  if (parsed.command === "soak") await runSoakScenario(root, parsed.options);
 };
 
 /** Greets each lab Node over its SSH bridge (`up --ssh`); exits 1 unless every one answers ready as its profile. @param {string} root */
@@ -900,6 +891,14 @@ const prepareProcess = (parsed) => {
     throw new Error("Node 24.22.1 is required.");
   if (parsed.command !== "connect" && parsed.command !== "scenario")
     scrubLabEnvironment(process.env);
+};
+
+/** @param {string} root @param {Extract<LabCommand, { command: "scenario" | "soak" | "stress" }>} parsed */
+const runScenarioCommand = async (root, parsed) => {
+  if (parsed.command === "scenario") runScenario(root);
+  else if (parsed.command === "soak")
+    await runSoakScenario(root, parsed.options);
+  else await runStressScenario(root, parsed.options);
 };
 
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */

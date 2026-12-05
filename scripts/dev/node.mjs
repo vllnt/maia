@@ -44,14 +44,11 @@ export const requireIsolation = (root) => {
   return ensureMaiaHome(isolation);
 };
 
+const build = "run build --filter=@maiaos/node --output-logs=errors-only";
+
 /** The cached turbo build of the Node and what it depends on. @param {string} root */
 export const nodeBuildCommand = (root) => ({
-  arguments_: [
-    "run",
-    "build",
-    "--filter=@maiaos/node",
-    "--output-logs=errors-only",
-  ],
+  arguments_: build.split(" "),
   command: join(root, "node_modules", ".bin", "turbo"),
 });
 

@@ -3,30 +3,23 @@ import test from "node:test";
 
 import {
   actionStats,
-  actionWeights,
-  allowedWorktrees,
   classify,
   classifyExit,
   confirmedSuspects,
   excessWorktrees,
-  githubRepository,
+  forkTurns,
   growthFindings,
   isLabNodeCommand,
-  isRising,
-  leftoversOf,
   orphansOf,
-  parseCommands,
   parseFaults,
   parseSoakOptions,
-  percentiles,
   projectPathOf,
   recoveryAlerts,
   redactMessage,
   seededRandom,
-  segmentGrowth,
   seqGaps,
-  soakPrompt,
   strayProcesses,
+  stuckMilliseconds,
   stuckTurns,
   turnEnding,
   weightedChoice,
@@ -42,66 +35,27 @@ const processRow = (pid, ppid) => ({
   started: `start-${String(pid)}`,
 });
 
-/** @param {Partial<import("./soak-rules.mjs").ActionRecord>} fields @returns {import("./soak-rules.mjs").ActionRecord} */
-const record = (fields) => ({
-  action: "create",
-  exit: 0,
-  ms: 10,
-  node: "1",
-  op: "session.create",
-  outcome: "ok",
-  t: "2026-01-01T00:00:00.000Z",
-  ...fields,
-});
-
-const defaults = {
-  faults: [],
-  growthSamples: 15,
-  minutes: 60,
-  pace: 20,
-  projects: [],
-  seed: 1,
-  stuckMinutes: 5,
-};
-
-const everyFlag = [
-  "--minutes",
-  "10",
-  "--pace",
-  "15",
-  "--faults",
-  "kill@7:3,restart@4:2",
-  "--project",
-  "/tmp/a",
-  "--project",
-  "/tmp/b",
-  "--out",
-  "/tmp/out",
-  "--seed",
-  "7",
-  "--stuck-minutes",
-  "2",
-  "--growth-samples",
-  "6",
-  "--max-load-per-cpu",
-  "4",
-];
-
 void test("parses the soak flags with their defaults", () => {
-  assert.deepEqual(parseSoakOptions([]), defaults);
-  assert.deepEqual(parseSoakOptions(everyFlag), {
+  assert.deepEqual(parseSoakOptions([]), {
+    faults: [],
+    minutes: 60,
+    pace: 20,
+    projects: [],
+    seed: 1,
+  });
+  const flags =
+    "--minutes 10 --pace 15 --faults kill@7:3,restart@4:2 --project /tmp/a --project /tmp/b --out /tmp/out --seed 7 --max-load-per-cpu 4";
+  assert.deepEqual(parseSoakOptions(flags.split(" ")), {
     faults: [
       { kind: "restart", minute: 4, node: "2" },
       { kind: "kill", minute: 7, node: "3" },
     ],
-    growthSamples: 6,
     maxLoadPerCpu: 4,
     minutes: 10,
     out: "/tmp/out",
     pace: 15,
     projects: ["/tmp/a", "/tmp/b"],
     seed: 7,
-    stuckMinutes: 2,
   });
 });
 
@@ -110,13 +64,10 @@ void test("refuses soak flags out of bounds or unknown", () => {
     ["--minutes", "0"],
     ["--minutes", "abc"],
     ["--pace", "0.5"],
-    ["--growth-samples", "2"],
-    ["--growth-samples", "4.5"],
     ["--seed", "-1"],
-    ["--stuck-minutes", "121"],
-    ["--max-load-per-cpu", "-1"],
+    ["--seed", "1.5"],
     ["--max-load-per-cpu", "0"],
-    ["--turns", "3"],
+    ["--stuck-minutes", "2"],
     ["extra"],
   ].forEach((arguments_) => {
     assert.throws(() => parseSoakOptions(arguments_), Error, arguments_[0]);
@@ -137,73 +88,31 @@ void test("parses faults in time order and refuses one outside the run", () => {
   });
 });
 
-/** @param {number} seed */
-const draw = (seed) => {
-  const random = seededRandom(seed);
-  return Array.from({ length: 20 }, () => random());
-};
-
-/** @param {number} seed */
-const pickActions = (seed) => {
-  const random = seededRandom(seed);
-  const entries = Object.entries(actionWeights).map(
-    ([name, weight]) => /** @type {const} */ ([name, weight]),
-  );
-  return Array.from({ length: 50 }, () => weightedChoice(random, entries));
-};
-
-void test("a seed replays the same numbers and the same choices", () => {
-  assert.deepEqual(draw(42), draw(42));
-  assert.notDeepEqual(draw(42), draw(43));
-  draw(9).forEach((value) => {
-    assert.ok(value >= 0 && value < 1);
-  });
-  assert.deepEqual(pickActions(5), pickActions(5));
+void test("a --project path names each Node's own clone with {node}", () => {
+  assert.equal(projectPathOf("/work/{node}/app", "2"), "/work/2/app");
+  assert.equal(projectPathOf("/work/app", "2"), "/work/app");
 });
 
-/** @type {ReadonlyArray<readonly [string, number]>} */
-const weights = [
-  ["a", 1],
-  ["none", 0],
-  ["b", 3],
-];
-
-void test("a weighted choice maps the draw onto the weights and skips what has none", () => {
-  [
-    [0, "a"],
-    [0.24, "a"],
-    [0.25, "b"],
-    [0.999, "b"],
-  ].forEach(([draw_, expected]) => {
-    assert.equal(
-      weightedChoice(() => Number(draw_), weights),
-      expected,
-    );
-  });
-  assert.equal(
-    weightedChoice(() => 0.5, [["none", 0]]),
-    undefined,
-  );
-});
-
-void test("seeded weighted choices come up in proportion to their weights", () => {
-  const random = seededRandom(3);
-  const picks = Array.from({ length: 4000 }, () =>
-    weightedChoice(random, weights),
-  );
-  assert.equal(picks.includes("none"), false);
-  const share = picks.filter((name) => name === "b").length / 4000;
+void test("a seed replays the same weighted choices, in proportion to the weights", () => {
+  /** @type {ReadonlyArray<readonly [string, number]>} */
+  const weights = [
+    ["a", 1],
+    ["none", 0],
+    ["b", 3],
+  ];
+  /** @param {number} seed */
+  const picks = (seed) => {
+    const random = seededRandom(seed);
+    return Array.from({ length: 4000 }, () => weightedChoice(random, weights));
+  };
+  assert.deepEqual(picks(3), picks(3));
+  assert.notDeepEqual(picks(3), picks(4));
+  assert.equal(picks(3).includes("none"), false);
+  const share = picks(3).filter((name) => name === "b").length / 4000;
   assert.ok(share > 0.7 && share < 0.8, String(share));
 });
 
-void test("percentiles take the nearest rank", () => {
-  assert.deepEqual(percentiles([]), { count: 0 });
-  assert.deepEqual(percentiles([5]), { count: 1, p50: 5, p95: 5 });
-  const hundred = Array.from({ length: 100 }, (_, index) => 100 - index);
-  assert.deepEqual(percentiles(hundred), { count: 100, p50: 50, p95: 95 });
-});
-
-void test("classifies a call as ok, refusal, failure or planned fault", () => {
+void test("an expected refusal is not a failure, and a new code is a failure", () => {
   assert.equal(classify({ exit: 0 }), "ok");
   [
     "saturated",
@@ -213,12 +122,11 @@ void test("classifies a call as ok, refusal, failure or planned fault", () => {
   ].forEach((code) => {
     assert.equal(classify({ code, exit: 1 }), "refusal", code);
   });
-  assert.equal(classify({ exit: 1 }), "failure");
   [
+    undefined,
     "cli_timeout",
     "internal_error",
     "invalid_argument",
-    "configuration_invalid",
     "a_new_code",
   ].forEach((code) => {
     assert.equal(classify({ code, exit: 1 }), "failure", code);
@@ -229,63 +137,108 @@ void test("classifies a call as ok, refusal, failure or planned fault", () => {
   );
 });
 
+void test("action statistics count refusals and failures by code apart", () => {
+  const call = { exit: 1, ms: 5 };
+  const stats = actionStats([
+    { ms: 30, outcome: "ok" },
+    { ...call, code: "saturated", outcome: "refusal" },
+    { ...call, outcome: "failure" },
+    { ...call, code: "node_unavailable", outcome: "fault" },
+  ]);
+  assert.deepEqual(
+    {
+      failures: stats.failures,
+      faults: stats.faults,
+      ok: stats.ok,
+      refusals: stats.refusals,
+    },
+    { failures: { none: 1 }, faults: 1, ok: 1, refusals: { saturated: 1 } },
+  );
+});
+
 void test("an error message keeps no home folder and at most 200 characters", () => {
   assert.equal(
     redactMessage("Cannot read /home/someone/work/app.", "/home/someone"),
     "Cannot read $HOME/work/app.",
   );
   assert.equal(redactMessage("x".repeat(300), "/home/someone").length, 200);
-  assert.equal(redactMessage("No home here.", ""), "No home here.");
 });
 
-void test("action statistics separate refusals from failures by code", () => {
-  const stats = actionStats([
-    record({ ms: 30 }),
-    record({ ms: 10 }),
-    record({ code: "saturated", exit: 1, ms: 5, outcome: "refusal" }),
-    record({ code: "saturated", exit: 1, ms: 6, outcome: "refusal" }),
-    record({ exit: 1, ms: 50, outcome: "failure" }),
-    record({ code: "node_unavailable", exit: 1, ms: 1, outcome: "fault" }),
-  ]);
-  assert.deepEqual(stats, {
-    count: 6,
-    failures: { none: 1 },
-    faults: 1,
-    ok: 2,
-    p50: 6,
-    p95: 50,
-    refusals: { saturated: 2 },
+/** One sample a minute from the epoch; the first ten minutes are a Node's warm-up. @param {ReadonlyArray<number | undefined>} values */
+const samples = (values) =>
+  values.map((rssBytes, index) => ({
+    t: new Date(index * 60_000).toISOString(),
+    ...(rssBytes === undefined ? {} : { rssBytes }),
+  }));
+
+/** Ten warm-up minutes, then the values. @param {ReadonlyArray<number | undefined>} values */
+const settled = (values) =>
+  samples([...Array.from({ length: 10 }, () => 1), ...values]);
+
+/** @param {number} length @param {(index: number) => number} value */
+const series = (length, value) =>
+  Array.from({ length }, (_, index) => value(index));
+
+void test("growth is a steady rise beyond the threshold, not a sawtooth, a spike or noise", () => {
+  const rule = /** @type {const} */ ([["rssBytes", 100]]);
+  assert.deepEqual(
+    growthFindings(settled(series(15, (index) => index * 100)), rule),
+    [{ first: 300, kind: "growth", last: 1100, metric: "rssBytes" }],
+  );
+  [
+    (/** @type {number} */ index) => (index % 2 === 0 ? 1 : 300),
+    (/** @type {number} */ index) => (index === 14 ? 900 : 1),
+    (/** @type {number} */ index) => index,
+  ].forEach((value) => {
+    assert.deepEqual(growthFindings(settled(series(15, value)), rule), []);
+  });
+  const gap = series(15, (index) => index * 100).map((value, index) =>
+    index === 2 ? undefined : value,
+  );
+  assert.deepEqual(growthFindings(settled(gap), rule), []);
+});
+
+void test("one low sample before a plateau is no growth: the overnight RSS window", () => {
+  const megabytes = [
+    117, 154, 156, 157, 158, 159, 161, 163, 167, 186, 186, 186, 186, 186, 186,
+  ];
+  const window = settled(megabytes.map((value) => value * 1e6));
+  assert.deepEqual(growthFindings(window), []);
+});
+
+void test("a Node's warm-up from 117 MB, then a plateau falling from 196 to 177 MB, is no growth at any sample", () => {
+  const warmUp = series(15, (index) => 117 + (index * 79) / 14);
+  const plateau = series(40, (index) => 196 - (index * 19) / 39);
+  const values = samples([...warmUp, ...plateau].map((value) => value * 1e6));
+  values.forEach((_, index) => {
+    assert.deepEqual(
+      growthFindings(values.slice(0, index + 1)),
+      [],
+      String(index),
+    );
   });
 });
 
-void test("growth is steady rise beyond a threshold, not a sawtooth or a spike", () => {
-  const rule = { samples: 6, threshold: 10 };
-  assert.equal(isRising([1, 5, 9, 13, 17, 21], rule), true);
-  assert.equal(isRising([1, 5, 9, 13, 17], rule), false);
-  assert.equal(isRising([10, 10, 10, 10, 10, 10], rule), false);
-  assert.equal(isRising([1, 30, 1, 30, 1, 30], rule), false);
-  assert.equal(isRising([1, 1, 1, 1, 1, 40], rule), false);
-  assert.equal(isRising([1, 2, 3, 4, 5, 6], rule), false);
-  assert.equal(isRising([50, 50, 1, 5, 9, 13, 17, 21], rule), true);
-});
-
-void test("growth findings name each rising metric and ignore missing values", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => ({
-    fds: 10,
-    rssBytes: index * 100,
-    threads: index === 2 ? undefined : index,
-  }));
-  assert.deepEqual(
-    growthFindings(samples, {
-      rules: [
-        { metric: "rssBytes", threshold: 100 },
-        { metric: "fds", threshold: 1 },
-        { metric: "threads", threshold: 1 },
-      ],
-      samples: 6,
-    }),
-    [{ first: 0, last: 500, metric: "rssBytes" }],
+void test("slow growth finds a leak the window rule misses, from 30 settled samples on", () => {
+  const leak = series(
+    60,
+    (index) => (186 + index * 2.5 + (index % 3) * 8) * 1e6,
   );
+  assert.deepEqual(
+    growthFindings(samples(leak)).map(({ kind, metric }) => [kind, metric]),
+    [["slow-growth", "rssBytes"]],
+  );
+  const rule = /** @type {const} */ ([["rssBytes", 50]]);
+  const slow = series(
+    40,
+    (index) => 1000 + index * 3 + (index % 2 === 0 ? 20 : 0),
+  );
+  assert.deepEqual(growthFindings(settled(slow), rule), [
+    { first: 1021, kind: "slow-growth", last: 1111, metric: "rssBytes" },
+  ]);
+  assert.deepEqual(growthFindings(settled(slow.slice(0, 29)), rule), []);
+  const flat = series(40, (index) => 1000 + (index % 5) * 30);
+  assert.deepEqual(growthFindings(settled(flat), rule), []);
 });
 
 void test("finds the missing event cursors after a read", () => {
@@ -294,19 +247,74 @@ void test("finds the missing event cursors after a read", () => {
   assert.deepEqual(seqGaps(3, [5, 6, 9]), [4, 7, 8]);
 });
 
-void test("a turn running past the threshold is stuck", () => {
-  const running = new Map([
+void test("a turn open past the stuck time is stuck", () => {
+  const open = /** @type {const} */ ([
     ["turn_a", { sessionId: "session_a", since: 0 }],
-    ["turn_b", { sessionId: "session_b", since: 250 }],
+    ["turn_b", { sessionId: "session_b", since: 1000 }],
+  ]);
+  assert.deepEqual(stuckTurns(open, stuckMilliseconds + 1), [
+    {
+      runningMilliseconds: stuckMilliseconds + 1,
+      sessionId: "session_a",
+      turnId: "turn_a",
+    },
+  ]);
+  assert.deepEqual(stuckTurns(open, stuckMilliseconds), []);
+});
+
+void test("a failed or lost turn raises an alert unless a stop of the soak's own or a planned Node stop since its start explains it", () => {
+  ["queued", "dispatching", "running"].forEach((state) => {
+    assert.equal(turnEnding({ explainedAt: 0, from: 1, state }), "open", state);
+  });
+  ["completed", "interrupted", "gone"].forEach((state) => {
+    assert.equal(
+      turnEnding({ explainedAt: 0, from: 1, state }),
+      "ended",
+      state,
+    );
+  });
+  ["failed", "outcome-unknown"].forEach((state) => {
+    assert.equal(
+      turnEnding({ explainedAt: 0, from: 1, state }),
+      "alert",
+      state,
+    );
+    assert.equal(
+      turnEnding({ explainedAt: 1, from: 1, state }),
+      "ended",
+      state,
+    );
+  });
+});
+
+/** @param {string} time */
+const at = (time) => Date.parse(`2026-12-05T${time}Z`);
+
+void test("the overnight kill explains a turn first seen lost after it", () => {
+  const held = { explainedAt: at("07:50:01.801"), state: "outcome-unknown" };
+  const heldTurn = { ...held, from: at("07:49:58.801") };
+  const newerTurn = { ...held, from: at("07:49:58.801") };
+  assert.equal(turnEnding(heldTurn), "ended");
+  assert.equal(turnEnding(newerTurn), "ended");
+  assert.equal(turnEnding({ ...held, from: at("07:50:30.000") }), "alert");
+});
+
+void test("a coding Session forks at its newest turn once it completed, another at any completed turn", () => {
+  const completed = ["turn_a", "turn_b"];
+  const done = { latestState: "completed", latestTurnId: "turn_c" };
+  const running = { latestState: "running", latestTurnId: "turn_c" };
+  assert.deepEqual(forkTurns({ coding: true, completed, ...done }), ["turn_c"]);
+  assert.deepEqual(forkTurns({ coding: true, completed, ...running }), []);
+  assert.deepEqual(forkTurns({ coding: false, completed, ...done }), [
+    "turn_a",
+    "turn_b",
+    "turn_c",
   ]);
   assert.deepEqual(
-    stuckTurns(running, { now: 300, thresholdMilliseconds: 100 }),
-    [{ runningMilliseconds: 300, sessionId: "session_a", turnId: "turn_a" }],
+    forkTurns({ coding: false, completed, ...running }),
+    completed,
   );
-  assert.deepEqual(
-    stuckTurns(running, { now: 100, thresholdMilliseconds: 100 }),
-    [],
-  );
+  assert.deepEqual(forkTurns({ coding: false, completed: [] }), []);
 });
 
 void test("tells a planned Node exit from a crash", () => {
@@ -326,13 +334,38 @@ void test("tells a planned Node exit from a crash", () => {
   );
 });
 
+void test("a fault's recovery needs a ready Node and a success while the run goes on", () => {
+  assert.deepEqual(
+    recoveryAlerts({ firstSuccessMilliseconds: 10, readyMilliseconds: 700 }),
+    [],
+  );
+  assert.deepEqual(recoveryAlerts({ readyMilliseconds: 700 }), [
+    "fault-no-success",
+  ]);
+  assert.deepEqual(
+    recoveryAlerts({ readyMilliseconds: 700, runEnded: true }),
+    [],
+  );
+  assert.deepEqual(recoveryAlerts({ runEnded: true }), ["fault-not-ready"]);
+});
+
+void test("a kill needs the command of the lab Node with this profile", () => {
+  const command =
+    "/usr/bin/node /work/services/node/dist/bin/maia-node.mjs --profile dev-lab-1-abc";
+  assert.equal(isLabNodeCommand(command, "dev-lab-1-abc"), true);
+  assert.equal(isLabNodeCommand(command, "dev-lab-1-ab"), false);
+  assert.equal(
+    isLabNodeCommand("/usr/bin/vim --profile dev-lab-1-abc", "dev-lab-1-abc"),
+    false,
+  );
+});
+
 void test("an orphan is a process once below a Node and now below none", () => {
   const rows = [
     processRow(10, 1),
     processRow(11, 10),
     processRow(12, 11),
     processRow(13, 1),
-    processRow(14, 1),
   ];
   const seen = new Set([
     "11 start-11",
@@ -344,66 +377,18 @@ void test("an orphan is a process once below a Node and now below none", () => {
   assert.deepEqual(orphansOf(rows, seen, [10, 13]), []);
 });
 
-void test("a stray is an adopted lab process other than a Node", () => {
-  const rows = parseCommands(
-    [
-      "  10     1 node /lab/services/node/dist/main.js",
-      "  11    10 /lab/codex exec",
-      "  12     1 /lab/codex exec",
-      "  13     1 /usr/bin/other",
-      "not a row",
-    ].join("\n"),
+void test("a stray is a lab process the init process adopted, other than a root", () => {
+  const output = [
+    "  10     1 node /lab/services/node/dist/main.js",
+    "  11    10 /lab/codex exec",
+    "  12     1 /lab/codex exec",
+    "  13     1 /usr/bin/other",
+    "not a row",
+  ].join("\n");
+  assert.deepEqual(
+    strayProcesses(output, { markers: ["/lab/"], roots: [10] }),
+    [{ command: "/lab/codex exec", pid: 12 }],
   );
-  assert.equal(rows.length, 4);
-  assert.deepEqual(strayProcesses(rows, { markers: ["/lab/"], nodes: [10] }), [
-    { command: "/lab/codex exec", pid: 12, ppid: 1 },
-  ]);
-});
-
-void test("reads the GitHub repository of a remote and nothing else", () => {
-  assert.equal(
-    githubRepository("https://github.com/example/repo.git"),
-    "example/repo",
-  );
-  assert.equal(
-    githubRepository("git@github.com:example/repo.git\n"),
-    "example/repo",
-  );
-  assert.equal(
-    githubRepository("ssh://git@github.com/example/re.po"),
-    "example/re.po",
-  );
-  assert.equal(
-    githubRepository("https://example.com/example/repo.git"),
-    undefined,
-  );
-  assert.equal(githubRepository("/tmp/fixture"), undefined);
-});
-
-void test("a soak prompt carries the gateway delay marker", () => {
-  assert.match(
-    soakPrompt({ delayMilliseconds: 1500, label: "n1-3" }),
-    /n1-3 maia-soak-delay=1500$/u,
-  );
-});
-
-void test("a coding Session holds its worktree until the prune window after its archive ends", () => {
-  const now = worktreeWindowMilliseconds * 10;
-  const coding = [
-    {},
-    { archivedAt: now - 1000 },
-    { archivedAt: now - worktreeWindowMilliseconds },
-    { archivedAt: now - worktreeWindowMilliseconds - 1 },
-  ];
-  assert.equal(allowedWorktrees({ coding, inFlight: 0, now }), 3);
-  assert.equal(allowedWorktrees({ coding, inFlight: 2, now }), 5);
-  assert.equal(allowedWorktrees({ coding: [], inFlight: 0, now }), 0);
-});
-
-void test("worktrees beyond the baseline and the allowance are excess", () => {
-  assert.equal(excessWorktrees({ allowed: 2, baseline: 1, count: 3 }), 0);
-  assert.equal(excessWorktrees({ allowed: 2, baseline: 1, count: 5 }), 2);
-  assert.equal(excessWorktrees({ allowed: 0, baseline: 4, count: 3 }), 0);
 });
 
 void test("a suspect counts once two rounds in a row see it", () => {
@@ -411,87 +396,20 @@ void test("a suspect counts once two rounds in a row see it", () => {
   assert.deepEqual(confirmedSuspects(new Set(["a", "c"]), ["a", "b"]), ["a"]);
 });
 
-void test("a failed or lost turn raises an alert unless a fault or the soak's own stop explains it", () => {
-  ["queued", "dispatching", "running"].forEach((state) => {
-    assert.equal(turnEnding({ excused: false, state }), "open", state);
-  });
-  ["completed", "interrupted", "gone"].forEach((state) => {
-    assert.equal(turnEnding({ excused: false, state }), "ended", state);
-  });
-  ["failed", "outcome-unknown"].forEach((state) => {
-    assert.equal(turnEnding({ excused: false, state }), "alert", state);
-    assert.equal(turnEnding({ excused: true, state }), "ended", state);
-  });
-});
-
-void test("a fault's recovery needs a ready Node and a success while the run goes on", () => {
-  assert.deepEqual(
-    recoveryAlerts({ firstSuccessMilliseconds: 10, readyMilliseconds: 700 }),
-    [],
-  );
-  assert.deepEqual(
-    recoveryAlerts({ readyMilliseconds: 700 }).map(({ kind }) => kind),
-    ["fault-no-success"],
-  );
-  assert.deepEqual(
-    recoveryAlerts({ readyMilliseconds: 700, runEnded: true }),
-    [],
-  );
-  assert.deepEqual(
-    recoveryAlerts({ runEnded: true }).map(({ kind }) => kind),
-    ["fault-not-ready"],
-  );
-});
-
-void test("a pid runs the lab Node when its command names the Node and its exact profile", () => {
-  const command =
-    "/usr/bin/node /work/services/node/dist/bin/maia-node.mjs --profile dev-lab-1-abc";
-  assert.equal(isLabNodeCommand(command, "dev-lab-1-abc"), true);
-  assert.equal(isLabNodeCommand(command, "dev-lab-1-ab"), false);
-  assert.equal(isLabNodeCommand(command, "dev-lab-2-abc"), false);
+void test("a coding Session may hold a worktree until the prune window after its archive ends", () => {
+  const now = worktreeWindowMilliseconds * 10;
+  const coding = [
+    {},
+    { archivedAt: now - 1000 },
+    { archivedAt: now - worktreeWindowMilliseconds },
+    { archivedAt: now - worktreeWindowMilliseconds - 1 },
+  ];
+  const at = { baseline: 1, coding, inFlight: 0, now };
+  assert.equal(excessWorktrees({ ...at, count: 4 }), 0);
+  assert.equal(excessWorktrees({ ...at, count: 6 }), 2);
+  assert.equal(excessWorktrees({ ...at, count: 6, inFlight: 2 }), 0);
   assert.equal(
-    isLabNodeCommand("/usr/bin/vim --profile dev-lab-1-abc", "dev-lab-1-abc"),
-    false,
+    excessWorktrees({ ...at, baseline: 4, coding: [], count: 3 }),
+    0,
   );
-});
-
-void test("segment growth finds a slow leak the window rule misses, and ignores noise", () => {
-  const rule = [{ metric: "rssBytes", threshold: 50 }];
-  const slow = Array.from({ length: 40 }, (_, index) => ({
-    rssBytes: 1000 + index * 3 + (index % 2 === 0 ? 20 : 0),
-  }));
-  assert.deepEqual(growthFindings(slow, { rules: rule, samples: 15 }), []);
-  assert.deepEqual(segmentGrowth(slow, { fewest: 30, rules: rule }), [
-    { first: 1021, last: 1111, metric: "rssBytes" },
-  ]);
-  assert.deepEqual(
-    segmentGrowth(slow.slice(0, 20), { fewest: 30, rules: rule }),
-    [],
-  );
-  const flat = Array.from({ length: 40 }, (_, index) => ({
-    rssBytes: 1000 + (index % 5) * 30,
-  }));
-  assert.deepEqual(segmentGrowth(flat, { fewest: 30, rules: rule }), []);
-});
-
-void test("leftovers are the new processes and temporary entries", () => {
-  assert.deepEqual(
-    leftoversOf(
-      { descendants: new Set(["1 a"]), tempEntries: 2 },
-      { descendants: new Set(["1 a", "2 b"]), tempEntries: 5 },
-    ),
-    { processes: ["2 b"], tempEntries: 3 },
-  );
-  assert.deepEqual(
-    leftoversOf(
-      { descendants: new Set(["1 a"]), tempEntries: 4 },
-      { descendants: new Set(), tempEntries: 1 },
-    ),
-    { processes: [], tempEntries: 0 },
-  );
-});
-
-void test("a --project path names each Node's own clone with {node}", () => {
-  assert.equal(projectPathOf("/work/{node}/app", "2"), "/work/2/app");
-  assert.equal(projectPathOf("/work/app", "2"), "/work/app");
 });

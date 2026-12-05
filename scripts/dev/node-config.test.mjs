@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
-  nodeSettingOf,
   withNodePortRange,
   withNodeSetting,
   writeNodePortRange,
@@ -84,13 +83,4 @@ void test("sets any [node] key and reports whether the file changed", () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-});
-
-void test("reads a [node] key and nothing under another table", () => {
-  const text =
-    '[log]\nmax_load_per_cpu = 9\n\n[node] # limits\nport_range = "1-2"\nmax_load_per_cpu = 4 # loaded host\n\n[other]\nx = 1\n';
-  assert.equal(nodeSettingOf(text, "max_load_per_cpu"), "4");
-  assert.equal(nodeSettingOf(text, "port_range"), '"1-2"');
-  assert.equal(nodeSettingOf(text, "x"), undefined);
-  assert.equal(nodeSettingOf("[log]\nx = 1\n", "x"), undefined);
 });

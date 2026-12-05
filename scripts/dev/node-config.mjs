@@ -35,12 +35,7 @@ export const withNodeSetting = (text, key, value) => {
 export const withNodePortRange = (text, range) =>
   withNodeSetting(text, "port_range", `"${range}"`);
 
-/**
- * Sets one `[node]` key of the `config.toml` in the Maia home `maiaHome` to a
- * TOML literal, creating the folder and the file when missing. Returns whether
- * the file changed, since the Node reads the table once, at start.
- * @param {string} maiaHome @param {string} key @param {string} value
- */
+/** Sets one `[node]` key of `maiaHome/config.toml` to a TOML literal, creating what is missing; answers whether the file changed, since a Node reads it at start. @param {string} maiaHome @param {string} key @param {string} value */
 export const writeNodeSetting = (maiaHome, key, value) => {
   mkdirSync(maiaHome, { mode: 0o700, recursive: true });
   const path = join(maiaHome, "config.toml");
@@ -59,28 +54,4 @@ export const writeNodeSetting = (maiaHome, key, value) => {
  */
 export const writeNodePortRange = (maiaHome, range) => {
   writeNodeSetting(maiaHome, "port_range", `"${range}"`);
-};
-
-/**
- * The TOML literal of one `[node]` key in a `config.toml` text, or undefined
- * when the table or the key is absent.
- * @param {string} text @param {string} key
- */
-export const nodeSettingOf = (text, key) => {
-  const line = new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*(?:#.*)?$`, "u");
-  const lines = text.split("\n");
-  const header = lines.findIndex((row) => TABLE.exec(row)?.[1] === "node");
-  if (header === -1) return;
-  const rest = lines.slice(header + 1);
-  const end = rest.findIndex((row) => TABLE.test(row));
-  const table = end === -1 ? rest : rest.slice(0, end);
-  return table.map((row) => line.exec(row)?.[1]).find(Boolean);
-};
-
-/** One `[node]` key of the `config.toml` in the Maia home, as its TOML literal. @param {string} maiaHome @param {string} key */
-export const readNodeSetting = (maiaHome, key) => {
-  const path = join(maiaHome, "config.toml");
-  return existsSync(path)
-    ? nodeSettingOf(readFileSync(path, "utf8"), key)
-    : undefined;
 };
