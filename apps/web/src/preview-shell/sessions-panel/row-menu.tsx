@@ -13,6 +13,7 @@ import {
 import {
   AlarmClock,
   Archive,
+  ArchiveRestore,
   Check,
   Ellipsis,
   ExternalLink,
@@ -27,7 +28,7 @@ import type { RowActionId } from "./session-row";
 /** One thing a person does to a Session row: its words, its key and the call. */
 export type RowAction = {
   readonly id: RowActionId;
-  /** The key on a focused row: `R`, `P`, `E`, `D`, `H`. */
+  /** The key on a focused row: `R`, `P`, `E`, `D`, `H`, `U`. */
   readonly key: string;
   /** The words of its menu item and tooltip: "Rename", "Unpin". */
   readonly label: string;
@@ -37,7 +38,7 @@ export type RowAction = {
 };
 
 export type RowMenuProps = {
-  /** What the row offers, in menu order; empty leaves Open alone (an archived Session). */
+  /** What the row offers, in menu order; empty leaves Open alone. */
   readonly actions: readonly RowAction[];
   /** The row's link; absent turns "Open in new tab" off. */
   readonly href?: string;
@@ -68,6 +69,8 @@ const ActionIcon = ({ action }: { readonly action: RowAction }) => {
       );
     case "rename":
       return <Pencil aria-hidden="true" className={ICON} />;
+    case "restore":
+      return <ArchiveRestore aria-hidden="true" className={ICON} />;
     case "snooze":
       return <AlarmClock aria-hidden="true" className={ICON} />;
   }
@@ -86,6 +89,7 @@ const INLINE: readonly {
   { fits: "hidden [@container(min-width:18rem)]:inline-flex", id: "pin" },
   { fits: "inline-flex", id: "done" },
   { fits: "inline-flex", id: "archive" },
+  { fits: "inline-flex", id: "restore" },
 ];
 
 /** One action as an icon button with its name, key and tooltip. */
