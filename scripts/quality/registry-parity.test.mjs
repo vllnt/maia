@@ -705,6 +705,7 @@ void test("parses compile-time feature operations", () => {
       mobile: false,
       nodeHandler: "voice",
       paired: false,
+      personConfirms: false,
       releaseQualified: false,
       revisionGuard: false,
       risk: "reversible",
@@ -714,6 +715,9 @@ void test("parses compile-time feature operations", () => {
       voice: true,
     },
   ]);
+});
+
+void test("parses a projection with no agent exposure or Session tool, and a Session tool a person confirms", () => {
   const [bare] = parseFeatureOperations(
     featureOperationFixture
       .replace(/agent: \{[^}]*\},/u, "")
@@ -721,6 +725,13 @@ void test("parses compile-time feature operations", () => {
   );
   assert.equal(bare?.agentAccess, "unsupported");
   assert.equal(bare?.sessionTool, false);
+  const [proposed] = parseFeatureOperations(
+    featureOperationFixture.replace(
+      "session: {",
+      'session: { confirmedBy: "person",',
+    ),
+  );
+  assert.equal(proposed?.personConfirms, true);
 });
 
 void test("parses an operation with no SDK method as sdk false", () => {
@@ -982,6 +993,13 @@ void test("B4: every current person's operation has a Session tool or a named ex
       .filter(({ sessionTool }) => sessionTool)
       .map(({ method }) => method),
     ["routine.list", "routine.show", "routine.runs"],
+  );
+  // Agent proposes, person confirms: covered by a Session tool, not a row.
+  assert.deepEqual(
+    operations
+      .filter(({ personConfirms }) => personConfirms)
+      .map(({ method }) => method),
+    ["session.fork.preview", "session.switch.preview"],
   );
 });
 

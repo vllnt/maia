@@ -432,6 +432,17 @@ const optionalGithub = (services: ControlServices) => {
   return github === undefined ? {} : { github };
 };
 
+/** The Node API's fork and switch proposals, over these services. */
+const successorProposals = (
+  input: ExecutorInput,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeLocalControlRequest(input.services, request, {
+      commandId: request.parameters.commandId,
+    }).pipe(Effect.provideService(RepositoryInspector, inspector)),
+  propose: input.database.inbox.propose,
+});
+
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   ...optionalGithub(input.services),
   approvals: input.database.approvals,
@@ -448,6 +459,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   goals: input.database,
   mailbox: input.database,
   portLeases: input.portLeases,
+  ...successorProposals(input),
   readLineage: input.database.readSessionLineage,
   readRoutines: input.database.executeRoutineRequest,
   readSubtree: input.database.readSessionSubtree,
