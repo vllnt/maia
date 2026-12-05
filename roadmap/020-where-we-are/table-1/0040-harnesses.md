@@ -1,1 +1,0 @@
-| Harnesses | Claude Code and Codex from a hard-coded list (`--executor <codex-cli or claude-code>`); `session.spawn` knows `maia-agent` and `pi` separately | no adapter registry (89 non-test files name an executor literal); no ACP executor |

@@ -42,7 +42,7 @@ const describedBy = (length) =>
 
 const allowedBody = [
   "Back to [home](../index.mdx#top), ![logo](../assets/logo.svg) and [out](https://example.com/a?b=1).",
-  "A repository file: [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md).",
+  "A repository file: [contributing](https://github.com/vllnt/maia/blob/main/CONTRIBUTING.md).",
   "Jump [below](#below).",
   "",
   "[reference]: ../index.mdx",
@@ -285,7 +285,7 @@ void test("links to docs files that exist, other sites and other files pass", ()
   const links = [
     "[a](./docs/getting-started/install.mdx#top) [b](./docs/index.mdx)",
     "[c](./docs/assets/logo.svg) [d](./docs/) [e](/docs/index.mdx)",
-    "[f](https://example.com/docs/old.md) [g](#top) [h](./ROADMAP.md)",
+    "[f](https://example.com/docs/old.md) [g](#top) [h](./CONTRIBUTING.md)",
     "[i](mailto:team@example.com)",
     "",
     "[j]: ./docs/index.mdx",

@@ -1,1 +1,0 @@
-| Updates | canary updater with soak, signature check and rollback (ZU2a); install refuses a Node that would not survive a reboot (ZU-C) | an update drains to idle, so running turns don't survive; no Desktop self-update |

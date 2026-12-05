@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Record the roadmap-required T0 evidence identity as one versioned JSON
+Record the required T0 evidence identity as one versioned JSON
 document: commit and dirty-tree digest, packed tarball and standalone
 digests, Node 24.22.1 and adapter rows, host/reference image, capability
 matrix, command and entity IDs, timestamps, numeric limits, raw-output

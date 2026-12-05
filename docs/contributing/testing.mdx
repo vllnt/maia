@@ -155,7 +155,7 @@ hold the list, and each fails naming the leaf or the rule:
   run. It fails when a listed leaf
   is not in the command tree or no CLI test runs it, when the list is shorter
   than the 46 leaves it named on 24 November, and when it lacks a leaf that the
-  roadmap row of B7 names (start, send, read, queue, interrupt, resume,
+  B7 slice requires (start, send, read, queue, interrupt, resume,
   archive, diff). A CLI test runs a leaf when a test file calls the CLI (a call
   to the CLI test support, a helper that makes one, or the built executable)
   with an argument list that spells the whole leaf path, after any global
@@ -172,7 +172,7 @@ hold the list, and each fails naming the leaf or the rule:
 
 `node scripts/quality/cli-qualification.mjs --log` prints the qualification
 log: the commit, and for each leaf what uses it and the tests that run it. Its
-pass at the recorded commit is the CLI qualification of the roadmap's B7 slice.
+pass at the recorded commit is the CLI qualification of the B7 slice.
 
 ## Fixtures, snapshots and flakes
 
@@ -207,7 +207,7 @@ its file fails with a message that names that command.
 
 Status: Implemented. No test retries itself, in any stage: a failed test
 fails. A flaky test is fixed, or quarantined by name for a short time with an
-owner and the roadmap row that fixes it. A quarantined test still runs in
+owner and the work item that fixes it. A quarantined test still runs in
 every stage and still reports its failure, as a warning; through its expiry
 day that failure does not fail the run. A quarantine buys time to fix the
 test, never a pass for anything else in the run.
@@ -215,16 +215,16 @@ test, never a pass for anything else in the run.
 Add one entry to `scripts/quality/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
-| Field         | Value                                                                  |
-| ------------- | ---------------------------------------------------------------------- |
-| `package`     | the workspace package name, for example `@maiaos/node`                 |
-| `file`        | the test file, from the repository root, under that package            |
-| `test`        | the test's full name as its runner reports it (below)                  |
-| `reason`      | one sentence on why the test is flaky, with the evidence               |
-| `owner`       | who fixes it: a handle or a lane name                                  |
-| `fix`         | the ID of the roadmap row that fixes the test, for example `FLAKE-HUP` |
-| `quarantined` | the first day, as `YYYY-MM-DD`                                         |
-| `expires`     | the last day, after `quarantined` and at most 14 days later            |
+| Field         | Value                                                                |
+| ------------- | -------------------------------------------------------------------- |
+| `package`     | the workspace package name, for example `@maiaos/node`               |
+| `file`        | the test file, from the repository root, under that package          |
+| `test`        | the test's full name as its runner reports it (below)                |
+| `reason`      | one sentence on why the test is flaky, with the evidence             |
+| `owner`       | who fixes it: a handle or a lane name                                |
+| `fix`         | the ID of the work item that fixes the test, for example `FLAKE-HUP` |
+| `quarantined` | the first day, as `YYYY-MM-DD`                                       |
+| `expires`     | the last day, after `quarantined` and at most 14 days later          |
 
 A Vitest test's full name is its suites and its own name joined with `" > "`,
 without the file: the title of its failure annotation after the file. The
@@ -245,8 +245,7 @@ for it; fix a flaky test there.
 
 `node scripts/quality/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
-pre-push hook runs it. It fails on a malformed entry, on a `fix` that names no
-open roadmap row (missing, or on main already), on a file whose runner has no quarantine, on a test the file
+pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the
 test, its owner and its fix row. An expired entry also stops excusing its
 test, so the test fails the run again. To clear it, fix the test under its
