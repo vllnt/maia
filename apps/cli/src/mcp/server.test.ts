@@ -32,6 +32,7 @@ import {
 } from "../local-node/index.js";
 import { runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+import { assertPinned } from "../testing/pins.js";
 import {
   answeringTransport,
   scriptedConnection,
@@ -140,7 +141,7 @@ const resultOf = (response: Readonly<Record<string, unknown>>) => {
   return result;
 };
 
-void test("the MCP server lists coordinator tools and answers calls over stdio", () =>
+void test("the MCP server lists the pinned coordinator tools and answers calls over stdio", (context) =>
   runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
@@ -176,7 +177,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 68);
+    assertPinned(context, names.map(String), "mcp/tools.pin.txt");
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
