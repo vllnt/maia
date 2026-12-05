@@ -66,6 +66,7 @@ import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { codexRejection } from "./rejection/index.js";
 import {
+  codexConfigBudget,
   type CodexRpcRecord,
   type CodexServerRequest,
   CodexSessionChannel,
@@ -87,7 +88,7 @@ import {
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
-import { listCodexMcpServerNames } from "./session-mcp.js";
+import { codexMcpServerNames } from "./session-mcp.js";
 import {
   codexErrorNotification,
   codexFailureDetail,
@@ -1153,7 +1154,7 @@ type PreparedLaunch = Omit<
   "disabledMcpServers"
 >;
 
-/** A short-lived app-server names the MCP servers; no thread starts them. */
+/** A short-lived app-server names the MCP servers from its configuration; nothing starts them. */
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1163,7 +1164,18 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
       );
       const channel = new CodexSessionChannel(owned.transport);
       yield* handshake(channel, input.dependencies.maiaVersion);
-      return yield* listCodexMcpServerNames(channel);
+      /*
+       * Names from the configuration alone: listing the servers' status
+       * starts each one and returns its whole tool catalog, which a large
+       * server pushes past any exchange's bound.
+       */
+      return yield* codexMcpServerNames(
+        yield* channel.request({
+          budget: codexConfigBudget,
+          method: "config/read",
+          params: { cwd: launchDirectory(input.activation) },
+        }),
+      );
     }),
   );
 
