@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ProcessResourceLaunchRequest } from "./contract.js";
 import {
+  BUBBLEWRAP_PATH,
   normalizeProcessLaunch,
   processResourcePolicy,
   validateProcessLaunch,
@@ -781,6 +782,45 @@ describe("vendor sandbox mode", () => {
     ).toMatchObject({
       request: { filesystem: "vendor-sandbox" },
       state: "valid",
+    });
+  });
+
+  it("keeps the mode for a Project command that is bubblewrap at its one path, and for no other Project command", () => {
+    const sandboxed = {
+      ...request(),
+      executable: BUBBLEWRAP_PATH,
+      filesystem: "vendor-sandbox" as const,
+      owner: {
+        commandId: "command_setup",
+        kind: "execution-command" as const,
+        workspaceId: "workspace_01",
+      },
+      repositoryAuthority: {
+        gitCommonDevice: "1",
+        gitCommonDirectory: "/private/tmp/repository/.git",
+        gitCommonInode: "3",
+        rootDevice: "1",
+        rootInode: "2",
+        rootPath: "/private/tmp/repository",
+      },
+    };
+    expect(normalizeProcessLaunch(sandboxed)).toMatchObject({
+      request: { executable: BUBBLEWRAP_PATH, filesystem: "vendor-sandbox" },
+      state: "valid",
+    });
+    [
+      { ...sandboxed, executable: "/bin/sh" },
+      { ...sandboxed, executable: "/usr/local/bin/bwrap" },
+      { ...sandboxed, readDenials: ["/run/user/1000/maia"] },
+      {
+        ...request(),
+        executable: BUBBLEWRAP_PATH,
+        filesystem: "vendor-sandbox",
+      },
+    ].forEach((candidate) => {
+      expect(
+        normalizeProcessLaunch(candidate as ProcessResourceLaunchRequest),
+      ).toMatchObject({ state: "invalid" });
     });
   });
 

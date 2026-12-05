@@ -805,13 +805,30 @@ const validateReadDenials = (
     ? undefined
     : invalidLaunch("The managed process read denials are invalid.");
 
-/** A coding Claude Code tree alone asks for its vendor's sandbox, never beside read denials. */
+/**
+ * The one bubblewrap a Node runs a Project's setup script or a routine's
+ * precheck in. The Node never looks it up on PATH, so no folder there can
+ * stand in for it.
+ */
+export const BUBBLEWRAP_PATH = "/usr/bin/bwrap";
+
+/**
+ * Who may run its own filesystem sandbox: a coding Claude Code tree, and a
+ * Project command that is bubblewrap at its one path. The launch still fails
+ * unless the vouch policy admits that file as root's bubblewrap.
+ */
+const runsOwnSandbox = (request: ProcessResourceLaunchRequest): boolean =>
+  request.owner.kind === "claude-code-session" ||
+  (request.owner.kind === "execution-command" &&
+    request.executable === BUBBLEWRAP_PATH);
+
+/** A tree asks for its own sandbox where it runs one, never elsewhere and never beside read denials. */
 const validateFilesystemMode = (
   request: ProcessResourceLaunchRequest,
 ): NodeRuntimeError | undefined =>
   request.filesystem === undefined ||
   (request.filesystem === "vendor-sandbox" &&
-    request.owner.kind === "claude-code-session" &&
+    runsOwnSandbox(request) &&
     request.readDenials === undefined)
     ? undefined
     : invalidLaunch("The managed process filesystem mode is invalid.");
