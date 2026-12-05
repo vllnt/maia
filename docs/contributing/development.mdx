@@ -583,10 +583,16 @@ tests from reporting. The trailer counts in any paragraph of a commit message
 that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it
 ([D-130](https://maia-os.vllnt.com/en/docs/decisions#d-130), [D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+On a pull request, CI also counts a `Growth-Accepted` line in the last
+paragraph of its description, which it reads from the GitHub API on each
+run. The pre-push hook has no description to read, so a branch over the
+budget still needs the trailer in a commit to push.
 
 Bytes have one gate of their own: the CI Metrics job budgets the growth of
 the CLI executable and of each package's pack per change, and a
-`Metrics-Accepted` trailer accepts a larger one
+`Metrics-Accepted` line accepts a larger one, in a commit or in the last
+paragraph of the pull request description, so accepting it takes an edit
+of the description and a rerun of the job, no new commit
 ([benchmarks](./benchmarks.mdx)). No test holds a fixed byte ceiling for the
 CLI, so a size raise never edits a test (D-458).
 
@@ -923,9 +929,15 @@ leaves off. Three things follow:
    one; the pre-push hook prints it as a note when the branch carries such a
    trailer, and never fails on it. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read
-   the description. A pull request whose commits carry neither trailer makes no
-   API call. The queue wraps each line of the description at 72 characters with
-   plain line breaks, so a long trailer reaches `main` in several lines. The
+   the description. The same last paragraph accepts on its own: the
+   `growth` and `metrics` jobs of a pull request read it with
+   `descriptionTrailerValues` (`scripts/lib/commit-message.mjs`), the
+   parser this check uses, and a merge group and a push read the squash
+   message the queue writes from it. Those two jobs read the description
+   on every pull request run; this check makes no API call when the commits
+   carry neither trailer. The queue wraps each line of the description at
+   72 characters with plain line breaks, so a long trailer reaches `main` in
+   several lines. The
    checks read it as one: in a paragraph that starts with a `Key: value` line,
    a line that starts no trailer continues the one above it. Write a trailer
    on one line and leave the wrapping to the queue.
@@ -2113,8 +2125,9 @@ pull request, merge group and push that selects a package or the tooling, and
 fails on an exact metric past its policy unless a `Metrics-Accepted` trailer
 accepts it, so a pull request fails before the merge instead of main after it.
 A pull request is compared with the base branch's tip, counting the trailers of
-its own commits: with main's newest stored snapshot when nothing a metric reads
-changed since it, otherwise with the base tip built and measured in the job. A
+its own commits and of the last paragraph of its description: with main's
+newest stored snapshot when nothing a metric reads changed since it, otherwise
+with the base tip built and measured in the job. A
 merge group and a push are compared with their parent commit
 ([benchmarks](./benchmarks.mdx)). The job builds the CLI, so it also runs the
 Skill bundle contract against the built help tree; the tooling tests have no

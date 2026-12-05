@@ -31,12 +31,11 @@ import {
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
 import { markSessionActivity } from "../../activity/index.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../../handoff/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
   defaultSessionTitle,
-  FORK_HANDOFF_TURN_LIMIT,
-  forkHandoff,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
