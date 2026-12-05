@@ -106,7 +106,10 @@ import {
   makeBridgeChildReader,
   startRemoteChildWakes,
 } from "../session/parent-wake/remote/index.js";
-import { queueSelfWake } from "../session/self-wake/index.js";
+import {
+  queueMessageNotice,
+  queueSelfWake,
+} from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -573,7 +576,11 @@ const executeAttachedSessionMailboxRequest = Effect.fn(
   if (!attachment.allowedActions.includes(request.method))
     return yield* attachmentUnavailable();
   return yield* executeSessionMailboxRequest(
-    services.database,
+    {
+      mailbox: services.database,
+      notify: (recipientSessionId, messageId) =>
+        queueMessageNotice(services, recipientSessionId, messageId),
+    },
     {
       actorId: "actor_local_user",
       sessionId: attachment.sessionId,
