@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { renderRoadmap } from "../lib/roadmap.mjs";
 import {
   activeEntries,
   currentDate,
@@ -12,17 +11,15 @@ import {
   readEntries,
 } from "../lib/test-quarantine.mjs";
 
-import { sliceStates } from "./roadmap-policy.mjs";
-
 /**
  * Flaky test quarantine check (docs/contributing/testing.mdx#flaky-tests): each
  * entry of test-quarantine.json is well formed, names a test that a runner
- * with the quarantine runs, points at the roadmap row that fixes it and is
+ * with the quarantine runs, names the work item that fixes it and is
  * not past its expiry. A finding names the fix, and any finding exits 1.
  * `--active <file>` prints the test names a file's entries still excuse, one
  * per line, for a shell runner.
  *
- * @typedef {Readonly<{ exists: (path: string) => boolean; read: (path: string) => string; roadmapRows: ReadonlyMap<string, string>; today: string }>} Context
+ * @typedef {Readonly<{ exists: (path: string) => boolean; read: (path: string) => string; today: string }>} Context
  * @typedef {readonly [broken: boolean, rule: string, message: string]} Rule
  */
 
@@ -39,7 +36,7 @@ export const SHELL_RUNNERS = new Set([
 const MILLISECONDS_PER_DAY = 86_400_000;
 const SELF = "scripts/quality/test-quarantine.json";
 const HINT =
-  "package, file, test, reason and owner are text, fix is the ID of the roadmap row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
+  "package, file, test, reason and owner are text, fix is the ID of the work item that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
 /** The day number of a real `YYYY-MM-DD` date, or NaN. @param {string} date */
 const dayNumber = (date) => {
@@ -137,7 +134,7 @@ const dateRules = (field, today) => {
     [
       isDay(field("expires")) && today > field("expires"),
       "expired",
-      `the quarantine of "${field("test")}" ended on ${field("expires")} (owner ${field("owner")}); fix it under ROADMAP row ${field("fix")} and remove the entry, or delete the test`,
+      `the quarantine of "${field("test")}" ended on ${field("expires")} (owner ${field("owner")}); fix it under ${field("fix")} and remove the entry, or delete the test`,
     ],
   ];
 };
@@ -156,16 +153,6 @@ const rulesFor = (entry, context) => {
       bad.length > 0,
       "field",
       `${bad.join(", ")} missing or malformed; ${HINT}`,
-    ],
-    [
-      field("fix") !== "" && !context.roadmapRows.has(field("fix")),
-      "fix",
-      `the roadmap has no row ${field("fix")}; add the row that fixes the test under roadmap/, or name it`,
-    ],
-    [
-      context.roadmapRows.get(field("fix"))?.startsWith("On main") === true,
-      "fix",
-      `roadmap row ${field("fix")} is on main already; name the open row that fixes the test`,
     ],
     ...dateRules(field, context.today),
     ...fileRules(field("file"), field("test"), context),
@@ -202,7 +189,6 @@ if (isDirectRun(import.meta.url)) {
       entries,
       exists: (path) => existsSync(join(repositoryRoot, path)),
       read: readRepositoryFile,
-      roadmapRows: sliceStates(renderRoadmap(repositoryRoot).text),
       today: currentDate(),
     });
     findings.forEach((finding) => {

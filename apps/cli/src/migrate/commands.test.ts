@@ -524,7 +524,7 @@ const MEMORY_REASON = "Maia has no Agent memory store yet.";
 const SKILLS_REASON =
   "A Node takes its skills as one set pinned by digest; no operation adds one referenced skill yet.";
 
-/** The two classes no operation imports yet: their items and the reason, with no roadmap row. */
+/** The two classes no operation imports yet: their items and the reason. */
 const NOT_IMPORTABLE = {
   memory: counted(
     [
