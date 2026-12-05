@@ -118,23 +118,22 @@ const describeIssues = SchemaIssue.makeFormatterStandardSchemaV1({
   leafHook: ({ _tag }) => _tag,
 });
 
-const where = ({ issues }: ReturnType<typeof describeIssues>): string =>
-  issues
-    .slice(0, 3)
-    .map(({ message, path = [] }) =>
+/** Every problem of a decode, each as its place and kind, never a value. */
+export const issueListOf = (issue: SchemaIssue.Issue): readonly string[] =>
+  describeIssues(issue).issues.map(({ message, path = [] }) =>
+    cell(
       [
         ...path.map((segment) =>
           String(typeof segment === "object" ? segment.key : segment),
         ),
         message,
       ].join(" "),
-    )
-    .map(cell)
-    .join("; ");
+    ),
+  );
 
 /** The first problems of a decode, each as its place and kind, never a value. */
 export const issuesOf = (issue: SchemaIssue.Issue): string =>
-  where(describeIssues(issue));
+  issueListOf(issue).slice(0, 3).join("; ");
 
 const decodeRoutineFile = (
   text: string,
