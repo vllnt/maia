@@ -114,9 +114,9 @@ maia-node service remove --profile default --yes
 
 ## Install the Maia Nightly app on a Mac
 
-The Maia Nightly app is the Desktop app built from each canary release, for Apple silicon Macs. It carries its own Node, so it needs none of the steps above: no Node.js, no pnpm and no command. It is a source candidate: the build and a first-open check run in CI, and it is not signed with an Apple Developer ID or notarized yet.
+The Maia Nightly app is the Desktop app built from each canary release, for Apple silicon Macs. It carries its own Node, so it needs none of the steps above: no Node.js, no pnpm and no command. It is a source candidate: it carries an ad-hoc signature, and it is not signed with an Apple Developer ID or notarized yet.
 
-1. From the newest canary release on the [releases page](https://github.com/vllnt/maia/releases), download `maia-nightly-macos-arm64.dmg`.
+1. Get `maia-nightly-macos-arm64.dmg`. Publishing it with each canary release on the [releases page](https://github.com/vllnt/maia/releases) is planned; until then, build it from a clone of this repository on an Apple silicon Mac with `pnpm install` and `pnpm --filter @maiaos/desktop build:nightly`, which prints the disk image's path.
 2. Open the disk image and drag **Maia Nightly** onto **Applications**.
 3. Open **Maia Nightly** from Applications. macOS says it cannot verify that the app is free of malware, because Apple has not notarized it. Click **Done**.
 4. Open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** beside "Maia Nightly was blocked", and confirm with your password or Touch ID. macOS asks once more; click **Open Anyway**. You do this once; later opens go straight in.
@@ -137,7 +137,7 @@ export PATH="$HOME/.maia-nightly/bin:$PATH" MAIA_HOME="$HOME/.maia-nightly" MAIA
 maia node status
 ```
 
-Maia Nightly runs beside a Maia Stable app: each has its own app name, bundle identifier, icon, data folder, Maia home, profile and Node service, so neither reads the other's Sessions, settings or sign-ins. A second launch of the same app brings its window forward instead of starting another copy. If macOS calls the app "damaged", the download is incomplete or altered: delete it and download it again.
+Maia Nightly runs beside the `Maia` app (the Stable identity, which has no release yet): each has its own app name, bundle identifier, icon, data folder, Maia home, profile and Node service, so neither reads the other's Sessions, settings or sign-ins. A second launch of the same app brings its window forward instead of starting another copy. If macOS calls the app "damaged", the download is incomplete or altered: delete it and download it again.
 
 ## Troubleshooting
 

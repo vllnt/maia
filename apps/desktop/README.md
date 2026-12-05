@@ -47,7 +47,7 @@ text works and microphone startup fails closed.
 | `pnpm build:desktop`                          | Unsigned, unbundled native development executable                                    |
 | `pnpm --filter @maiaos/desktop build:app`     | Unsigned local `Maia.app` for dogfooding (macOS)                                     |
 | `pnpm --filter @maiaos/desktop build:nightly` | `Maia Nightly.app` and `maia-nightly-macos-arm64.dmg`, ad-hoc signed (Apple silicon) |
-| `pnpm --filter @maiaos/desktop build:stable`  | `Maia.app` and `maia-stable-macos-arm64.dmg`, ready for a Stable release             |
+| `pnpm --filter @maiaos/desktop build:stable`  | `Maia.app` and `maia-stable-macos-arm64.dmg`, the Stable identity (no release yet)   |
 | `pnpm check:desktop`                          | Configuration and security tests, Rust format, Clippy, tests, build                  |
 
 ## Key concepts
@@ -445,8 +445,16 @@ identifier it was built with.
   it.
 - The page shows the channel: a `Nightly` or `Dev` badge beside `Maia` in the
   menu bar, and the name in About. Stable shows none. The shell reports its
-  channel in its capability record (`channel`); a browser tab shows Nightly
-  when the Node that served it runs a canary or nightly release.
+  channel in its capability record (`channel`); a browser tab follows the
+  profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
+- Nightly is the Desktop app of the canary release (D-288 keeps canary the
+  only release channel); Stable has no release yet.
+- `pnpm dev:desktop` runs with the Stable identity, so it shares the profile,
+  lock and Node of an installed `Maia.app`: a second copy wakes that app and
+  exits. Set `MAIA_PROFILE` (and `MAIA_HOME`) to run beside it, or build Dev
+  with `node scripts/channel-build.mjs dev`.
+- Services installed before the service pinned `MAIA_HOME` restart once on
+  the next `maia-node service install`, which writes the new definition.
 
 `build:nightly` and `build:stable` run `scripts/channel-build.mjs`: the
 [bundled Node](#the-bundled-node-macos), `tauri build` with the channel's
@@ -465,9 +473,12 @@ a visitor's Mac opens it: a quarantined copy, mounted, the app copied into a
 scratch Applications folder, its signature verified, the quarantine mark
 cleared as the first-open step does, the app opened with a scratch `HOME`,
 then the bundled Node's `maia node status` through the CLI the app installed
-and the page's ready record. It quits the app, removes the service it
-installed and deletes what it created. On a Mac that already runs the
-channel's profile, pass `--profile <scratch name>`.
+and the page's ready record, and that a second launch wakes the first app
+and exits. It quits the app, removes the service it installed, deletes what
+it created and fails if anything stays. It refuses to start when the
+profile's service runs or its Node or web-storage folders exist, so it never
+shares a Node or data with an app of this Mac; pass
+`--profile <scratch name>` there.
 
 ## Dogfooding build (unsigned, macOS)
 

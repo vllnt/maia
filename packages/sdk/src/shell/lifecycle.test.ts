@@ -554,7 +554,7 @@ void test("a folder chooser reads true only when the record says true, and an ol
   );
 });
 
-void test("the channel reads as the shell sends it, an older shell's record reads stable, and any other value refuses the record", async () => {
+void test("the channel reads as the shell sends it, and an older shell's record or an unknown value reads stable without costing the other capabilities", async () => {
   const read = await capabilitiesEach([
     { ...CAPABLE, channel: "nightly" },
     { ...CAPABLE, channel: "dev" },
@@ -565,13 +565,18 @@ void test("the channel reads as the shell sends it, an older shell's record read
     read.map(({ channel }) => channel),
     ["nightly", "dev", "stable", "stable"],
   );
+  const unknown = await capabilitiesEach([
+    { ...CAPABLE, channel: "Nightly" },
+    { ...CAPABLE, channel: "beta" },
+    { ...CAPABLE, channel: 1 },
+  ]);
   assert.deepEqual(
-    await capabilitiesEach([
-      { ...CAPABLE, channel: "Nightly" },
-      { ...CAPABLE, channel: "canary" },
-      { ...CAPABLE, channel: 1 },
-    ]),
-    [INCAPABLE, INCAPABLE, INCAPABLE],
+    unknown.map(({ channel, nodeService }) => [channel, nodeService]),
+    [
+      ["stable", true],
+      ["stable", true],
+      ["stable", true],
+    ],
   );
 });
 

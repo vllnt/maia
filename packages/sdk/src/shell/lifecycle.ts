@@ -166,18 +166,23 @@ const NONE: ShellCapabilities = {
 
 /**
  * The shell's capabilities record, version 1. `folderPicker` and `pairing`
- * are optional, absent meaning false; `channel` is optional, absent meaning
- * Stable. Decoding drops a field it does not list, so a newer shell may add
+ * are optional, absent meaning false; `channel` is optional, and absent or
+ * a value this page does not know reads Stable, so it never costs the
+ * other capabilities. Decoding drops a field it does not list, so a newer shell may add
  * one.
  */
 const capabilitiesSchema = Schema.Struct({
-  channel: Schema.optional(Schema.Literals(["dev", "nightly", "stable"])),
+  channel: Schema.optional(Schema.Unknown),
   folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
   pairing: Schema.optional(Schema.Boolean),
   schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
 });
+
+/** A channel this page knows, else Stable. */
+const channelOf = (value: unknown): ShellChannel =>
+  value === "dev" || value === "nightly" ? value : "stable";
 
 const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
 
@@ -197,7 +202,7 @@ const capabilitiesOf = (answer: unknown): ShellCapabilities =>
       nodeServiceInstalled,
       pairing,
     }) => ({
-      channel: channel ?? "stable",
+      channel: channelOf(channel),
       folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,

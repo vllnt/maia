@@ -26,11 +26,12 @@ import { fileURLToPath } from "node:url";
  * quit, remove the service the app installed and everything it created.
  *
  * The app runs with a scratch `HOME`, so its Maia home, logs, data folder and
- * service definition stay in the scratch folder. The service manager runs
- * the Node with the real home, so the check deletes the Node's state folders
- * when this run created them, and keeps them otherwise. Pass `--profile <name>` on a Mac where the
- * channel's own profile already runs a Node: the check refuses to start
- * beside a loaded service of its profile.
+ * service definition stay in the scratch folder. The Node's state,
+ * observability and runtime folders, and the app's web storage, live under
+ * the real home or temporary folder, so the check refuses to start when any
+ * of them exists or the service manager runs the profile, and deletes them at
+ * the end: it never shares a Node or data with an app that runs here. Pass
+ * `--profile <scratch name>` where the channel's own profile is in use.
  *
  * Usage: node scripts/release/desktop-smoke.mjs --dmg <path> [--profile <name>] [--timeout <seconds>]
  *
@@ -44,6 +45,8 @@ const repositoryRoot = resolve(
   "../..",
 );
 const QUARANTINE = "com.apple.quarantine";
+/** What the first app logs when a later launch wakes it (src-tauri/src/lib.rs). */
+const WOKEN = "a later launch asked this window forward";
 const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 /** @param {ReadonlyArray<string>} argv @returns {Options} */
@@ -213,17 +216,30 @@ const identifierOf = (app) =>
     join(app, "Contents/Info.plist"),
   ]).output;
 
-/** The folders the run may leave in the real home that do not exist yet: the check deletes them at the end. @param {Channel} channel @param {string} profile */
+/** The folders outside the scratch home a run of this channel and profile writes: the Node's, keyed by profile, and the app's web storage, keyed by identifier. @param {Channel} channel @param {string} profile */
 const realHomeFolders = (channel, profile) => {
+  const uid = process.getuid?.() ?? 0;
   const support = join(homedir(), "Library/Application Support/Maia");
-  const name = profileDirectoryName(process.getuid?.() ?? 0, profile);
+  const name = profileDirectoryName(uid, profile);
+  const temporary = run("getconf", ["DARWIN_USER_TEMP_DIR"]).output;
   return [
     join(support, "state", name),
     join(support, "observability", name),
+    join(temporary, `maia-${String(uid)}`, name),
     join(homedir(), "Library/WebKit", channel.identifier),
     join(homedir(), "Library/Caches", channel.identifier),
     join(homedir(), "Library/HTTPStorages", channel.identifier),
-  ].filter((path) => !existsSync(path));
+  ];
+};
+
+/** Refuses to share any folder an app or Node of this Mac already uses. @param {ReadonlyArray<string>} folders */
+const refuseUsedFolders = (folders) => {
+  const used = folders.filter((path) => existsSync(path));
+  if (used.length > 0) {
+    throw new Error(
+      `Another Maia app or Node of this channel or profile uses ${used.join(", ")}; pass --profile <scratch name>, or run on a Mac without it.`,
+    );
+  }
 };
 
 /** @param {string} profile */
@@ -309,22 +325,39 @@ const checkSingleInstance = async (state) => {
     "single-instance",
     `a second launch exited; only pid ${String(state.pid)} runs`,
   );
+  const woken = await waitFor(
+    () =>
+      setupLog(state).some((line) => line.includes(WOKEN)) ? true : undefined,
+    10,
+  );
+  if (woken === undefined) {
+    throw new Error(
+      "The first app never logged that the second launch woke it.",
+    );
+  }
+  report("wake", "the first app heard the second launch and came forward");
 };
 
-/** Prints the shell's Node setup log, so a failed run says how far setup got. @param {Run} state */
-const printSetupLog = (state) => {
+/** The shell's setup log lines, without their timestamps. @param {Run} state */
+const setupLog = (state) => {
   const log = join(
     state.environment?.HOME ?? "",
     "Library/Logs/Maia",
     `desktop-${state.profile ?? ""}.log`,
   );
-  if (!existsSync(log)) return;
-  readFileSync(log, "utf8")
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .forEach((line) => {
-      report("setup-log", line.replace(/^\d+ /u, ""));
-    });
+  return existsSync(log)
+    ? readFileSync(log, "utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => line.replace(/^\d+ /u, ""))
+    : [];
+};
+
+/** Prints the setup log, so a failed run says how far setup got. @param {Run} state */
+const printSetupLog = (state) => {
+  setupLog(state).forEach((line) => {
+    report("setup-log", line);
+  });
 };
 
 /** Quits the app: TERM, then KILL after 20 seconds. @param {Run} state */
@@ -342,21 +375,35 @@ const quitApp = async (state) => {
   }
 };
 
-/** Quits the app and removes everything the run created. @param {Run} state */
+/**
+ * Removes the service the app installed. The run refused a loaded service
+ * of its profile at the start, so one loaded now is the run's own.
+ * @param {Run} state
+ * @returns {boolean} whether no service of the profile stays loaded
+ */
+const removeService = (state) => {
+  if (state.profile === undefined) return true;
+  const label = `gui/${String(process.getuid?.() ?? 0)}/dev.maia.node.${state.profile}`;
+  const launcher = join(state.maiaHome ?? "", "bin/maia-node");
+  if (existsSync(launcher)) {
+    const removed = run(
+      launcher,
+      ["service", "remove", "--profile", state.profile, "--yes", "--json"],
+      { allowFailure: true, environment: state.environment },
+    );
+    if (!removed.ok) report("service", `remove failed: ${removed.output}`);
+  }
+  if (run("launchctl", ["print", label], { allowFailure: true }).ok) {
+    run("launchctl", ["bootout", label], { allowFailure: true });
+  }
+  return !run("launchctl", ["print", label], { allowFailure: true }).ok;
+};
+
+/** Quits the app and removes everything the run created. @param {Run} state @returns {Promise<boolean>} whether nothing of the run stays */
 const cleanUp = async (state) => {
   printSetupLog(state);
   await quitApp(state);
-  const launcher = join(state.maiaHome ?? "", "bin/maia-node");
-  if (state.profile !== undefined && existsSync(launcher)) {
-    run(
-      launcher,
-      ["service", "remove", "--profile", state.profile, "--yes", "--json"],
-      {
-        allowFailure: true,
-        environment: state.environment,
-      },
-    );
-  }
+  const serviceGone = removeService(state);
   if (state.mount !== undefined)
     run("hdiutil", ["detach", "-force", state.mount], { allowFailure: true });
   if (state.app !== undefined) {
@@ -371,6 +418,12 @@ const cleanUp = async (state) => {
     .forEach((path) => {
       rmSync(path, { force: true, recursive: true });
     });
+  const left = [
+    ...(serviceGone ? [] : [`service dev.maia.node.${state.profile ?? ""}`]),
+    ...state.created.filter((path) => existsSync(path)),
+  ];
+  if (left.length > 0) report("cleanup", `left behind: ${left.join(", ")}`);
+  return left.length === 0;
 };
 
 /** Points the run at the channel's scratch home and profile. @param {Options} options @param {Run} state @param {{ channel: Channel; work: string }} where */
@@ -384,7 +437,9 @@ const prepareHome = (options, state, { channel, work }) => {
     ["MAIA_HOME"]: state.maiaHome,
   };
   refuseLoadedService(profile);
-  state.created.push(...realHomeFolders(channel, profile));
+  const folders = realHomeFolders(channel, profile);
+  refuseUsedFolders(folders);
+  state.created.push(...folders);
   report(
     "channel",
     `${channel.channel} (${channel.identifier}), profile ${profile}`,
@@ -409,11 +464,14 @@ const smoke = async (options) => {
     await checkSingleInstance(state);
     report("result", "pass");
   } finally {
-    await cleanUp(state);
-    report(
-      "cleanup",
-      "quit the app, removed its service, detached the image and deleted the scratch folders",
-    );
+    if (await cleanUp(state)) {
+      report(
+        "cleanup",
+        "quit the app, removed its service, detached the image and deleted the scratch folders",
+      );
+    } else {
+      process.exitCode = 1;
+    }
   }
 };
 

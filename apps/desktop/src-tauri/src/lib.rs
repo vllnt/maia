@@ -33,7 +33,8 @@ pub fn run() {
         std::env::set_var("MAIA_HOME", home);
     }
     let profile = node_bridge::DesktopNodeProfile::resolve(&channel.profile);
-    let Some(instance) = claim_instance(&identifier, profile.name.as_deref().unwrap_or("")) else {
+    let instance_profile = profile.name.clone().unwrap_or_default();
+    let Some(instance) = claim_instance(&identifier, &instance_profile) else {
         return;
     };
     tauri::Builder::default()
@@ -54,7 +55,17 @@ pub fn run() {
             let handle = app.handle().clone();
             if let Some(instance) = instance {
                 let focus = handle.clone();
-                instance.keep(move || bring_forward(&focus));
+                let woken = instance_profile.clone();
+                if !instance.wakeable() {
+                    node_setup::log(
+                        &woken,
+                        "no wake socket: a later launch exits without bringing this window forward",
+                    );
+                }
+                instance.keep(move || {
+                    node_setup::log(&woken, "a later launch asked this window forward");
+                    bring_forward(&focus);
+                });
             }
             if let Ok(resources) = handle.path().resource_dir() {
                 handle
@@ -124,8 +135,11 @@ fn claim_instance(identifier: &str, profile: &str) -> Option<Option<single_insta
     match single_instance::claim(&directory, profile) {
         Ok(single_instance::Claim::First(instance)) => Some(Some(instance)),
         Ok(single_instance::Claim::Running) => {
-            single_instance::wake(&directory, profile);
-            eprintln!("maia-desktop: this app already runs; it was brought forward.");
+            if single_instance::wake(&directory, profile) {
+                eprintln!("maia-desktop: this app already runs; it was brought forward.");
+            } else {
+                eprintln!("maia-desktop: this app already runs and could not be woken.");
+            }
             None
         }
         Err(error) => {

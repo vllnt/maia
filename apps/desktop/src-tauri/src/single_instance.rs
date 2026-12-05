@@ -1,7 +1,7 @@
 //! One running app per channel and profile. The first process holds an
 //! exclusive lock in the channel's own data folder for its whole life; a
 //! second launch of the same channel and profile asks the first to bring its
-//! window forward, over a socket beside the lock, and exits. Another channel
+//! window forward, over a socket in the user's runtime folder, and exits. Another channel
 //! has another folder, so Stable and Nightly run side by side. The system
 //! drops the lock when the process ends, however it ends.
 
@@ -35,17 +35,40 @@ pub fn data_directory(
     Some(base.join(identifier))
 }
 
-/// The lock and socket names of a profile: a short digest, so any valid
-/// profile name keeps the socket path within the system's limit.
-fn key(profile: &str) -> String {
-    Sha256::digest(profile.as_bytes())[..4]
+/// A short digest of `parts`, so names stay short whatever they hold.
+fn digest(parts: &[&[u8]], bytes: usize) -> String {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part);
+        hasher.update([0]);
+    }
+    hasher.finalize()[..bytes]
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
 
+/// The lock of a profile, in the channel's data folder.
+fn lock_path(directory: &Path, profile: &str) -> PathBuf {
+    directory.join(format!(
+        "instance-{}.lock",
+        digest(&[profile.as_bytes()], 4)
+    ))
+}
+
+/// The wake socket of a lock: in the user's runtime folder (`XDG_RUNTIME_DIR`,
+/// else the per-user temporary folder), named by a digest of the lock's
+/// folder and profile. A socket path has a short system limit (104 bytes on
+/// macOS), which a data folder under a long home can pass.
 fn socket_path(directory: &Path, profile: &str) -> PathBuf {
-    directory.join(format!("instance-{}.sock", key(profile)))
+    use std::os::unix::ffi::OsStrExt;
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && cfg!(not(target_os = "macos")))
+        .unwrap_or_else(std::env::temp_dir);
+    let key = digest(&[directory.as_os_str().as_bytes(), profile.as_bytes()], 8);
+    runtime.join(format!("maia-desktop-{key}.sock"))
 }
 
 /// What a launch found.
@@ -75,7 +98,7 @@ pub fn claim(directory: &Path, profile: &str) -> std::io::Result<Claim> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open(directory.join(format!("instance-{}.lock", key(profile))))?;
+        .open(lock_path(directory, profile))?;
     // SAFETY: flock on a descriptor this function owns; it reads no memory.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         let error = std::io::Error::last_os_error();
@@ -103,6 +126,12 @@ pub fn wake(directory: &Path, profile: &str) -> bool {
 }
 
 impl Instance {
+    /// Whether a later launch can wake this process; without the socket the
+    /// lock still keeps a second copy from running.
+    pub fn wakeable(&self) -> bool {
+        self.socket.is_some()
+    }
+
     /// Holds the lock until the process ends and calls `on_wake` for each
     /// later launch that asks, on a thread of its own.
     pub fn keep(self, on_wake: impl Fn() + Send + 'static) {
@@ -151,10 +180,12 @@ mod tests {
             claim(&directory, "nightly").unwrap(),
             Claim::Running
         ));
+        let first_wakeable = first.wakeable();
         let (woken, heard) = mpsc::channel();
         first.keep(move || {
             let _ = woken.send(());
         });
+        assert!(first_wakeable);
         assert!(wake(&directory, "nightly"));
         heard
             .recv_timeout(Duration::from_secs(5))
@@ -221,14 +252,18 @@ mod tests {
     }
 
     #[test]
-    fn every_valid_profile_keeps_a_short_socket_name() {
+    fn every_lock_gets_a_short_socket_of_its_own() {
+        let deep = PathBuf::from(format!(
+            "/Users/{}/Library/Application Support/dev.maia.desktop.nightly",
+            "u".repeat(64)
+        ));
         let long = "a".repeat(64);
-        let name = socket_path(Path::new("/d"), &long);
-        assert_eq!(
-            name,
-            PathBuf::from(format!("/d/instance-{}.sock", key(&long)))
-        );
-        assert_eq!(key(&long).len(), 8);
-        assert_ne!(key("default"), key("nightly"));
+        let socket = socket_path(&deep, &long);
+        assert!(socket.starts_with(std::env::temp_dir()));
+        let name = socket.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name.len(), "maia-desktop-.sock".len() + 16);
+        assert_ne!(socket, socket_path(&deep, "nightly"));
+        assert_ne!(socket, socket_path(Path::new("/other"), &long));
+        assert_ne!(lock_path(&deep, "default"), lock_path(&deep, "nightly"));
     }
 }
