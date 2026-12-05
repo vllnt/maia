@@ -16,6 +16,7 @@ import {
   makeObservationCommitSignal,
 } from "../../../storage/journal/index.js";
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
+import { migrationOneHundredThirtySixSql } from "../../../storage/migrations/v130-v139/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -29,7 +30,10 @@ import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
 } from "../../../testing/database.js";
-import { dropSessionPinnedAtSql } from "../../../testing/legacy-session.js";
+import {
+  dropSessionExecutorSettingsSql,
+  dropSessionPinnedAtSql,
+} from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 import { insertSessionExecutorBinding } from "../../storage/executor/index.js";
@@ -876,9 +880,10 @@ const makeStoppedPreSubscriptionStore = () => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, PRE_SUBSCRIPTION_VERSION, AT);
-  // Today's Session code reads `pinned_at`; the upgrade drops it again before
-  // v128 adds it.
+  // Today's Session code reads `pinned_at` and the executor settings; the
+  // upgrade drops them again before v128 and v136 add them.
   database.exec(migrationOneHundredTwentyEightSql);
+  database.exec(migrationOneHundredThirtySixSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
@@ -931,6 +936,7 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
           makeStoppedPreSubscriptionStore();
 
         database.exec(dropSessionPinnedAtSql);
+        database.exec(dropSessionExecutorSettingsSql);
         applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
         yield* sender(database);
         yield* sender(database);

@@ -430,6 +430,19 @@ const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ title: sessionTitleEffectSchema }),
 );
 
+/**
+ * A person or coordinator changed the model or effort the Session's next turn
+ * runs with; a field left out keeps its value.
+ */
+const sessionSettingsChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.settings.changed",
+    Schema.Struct({
+      effort: Schema.optional(sessionEffortEffectSchema),
+      model: Schema.optional(connectionModelIdEffectSchema),
+    }),
+  );
+
 /** A person pinned or unpinned the Session. */
 const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.pinned",
@@ -464,6 +477,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionResumeRequestedEventEffectSchema,
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
+  sessionSettingsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
@@ -1028,6 +1042,24 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
   title: sessionTitleEffectSchema,
 });
 
+/**
+ * The model, the effort or both that a running Session's next turn takes, at
+ * its current revision; a field left out keeps its value. The Node checks the
+ * effort against the Session's executor kind.
+ */
+export const sessionSettingsSetParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  effort: Schema.optional(sessionEffortEffectSchema),
+  expectedRevision: revisionEffectSchema,
+  model: Schema.optional(connectionModelIdEffectSchema),
+  sessionId: protocolIdentifierEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) => value.effort !== undefined || value.model !== undefined,
+    { expected: "a model, an effort or both" },
+  ),
+);
+
 /** Pins (`pinned: true`) or unpins the Session at its current revision. */
 export const sessionPinParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
@@ -1354,6 +1386,22 @@ export const sessionRenameResultEffectSchema = Schema.Struct({
   ),
 );
 
+export const sessionSettingsSetResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.settings.set"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id &&
+      result.session.executor !== undefined,
+    { expected: "an executor Session matching its settings receipt" },
+  ),
+);
+
 export const sessionPinResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("session.pin"),
@@ -1466,6 +1514,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.settings.set"),
+    parameters: sessionSettingsSetParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.pin"),
     parameters: sessionPinParametersEffectSchema,
   }),
@@ -1520,6 +1572,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionGitStatusResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionSettingsSetResultEffectSchema,
   sessionPinResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,

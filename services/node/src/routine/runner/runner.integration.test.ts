@@ -123,11 +123,13 @@ const startNode = (
   input: {
     readonly executors?: MakeExecutorRuntimes;
     readonly launches?: Launches;
+    /** Composes the Node as `maia-node` does: no source-candidate test authority. */
+    readonly shipped?: true;
   },
 ) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const { executors, launches } = input;
+    const { executors, launches, shipped } = input;
     const processes = makeTestProcessResourceManager({
       admitRequest: (request) =>
         Effect.sync(() => {
@@ -143,7 +145,7 @@ const startNode = (
           ProcessResourceManager,
           ProcessResourceManager.of(processes.manager),
         ),
-        projectCommands: true,
+        ...(shipped === true ? {} : { projectCommands: true }),
       }).pipe(Scope.provide(scope)),
     );
     return { stop: pumped(Scope.close(scope, Exit.void)) };
@@ -401,6 +403,32 @@ describe("a routine precheck in the Node's contained runner", () => {
           ...(await readdir(join(repository, ".git"))),
         ]);
         expect(written).not.toContain("probe-written");
+        yield* node.stop;
+      }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
+    TIMEOUT_MILLISECONDS,
+  );
+});
+
+describe("a Node composed as it ships (PROJECT-SETUP-SHIPPED)", () => {
+  it.effect(
+    "has the contained script runner that Project setup scripts and routine prechecks share",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2027-01-04T09:58:00.000Z"));
+        const root = yield* fixtureRoot;
+        const node = yield* startNode(root, { shipped: true });
+        yield* pumped(setUpAsPerson(root, 4));
+        yield* Effect.promise(() =>
+          writeFile(join(root, "repository", "check.sh"), "exit 0\n"),
+        );
+        yield* createRoutine(root, {
+          precheck: ["/bin/sh", "check.sh"],
+          prompt: "Run when the check passes.",
+        });
+        expect(
+          idOf(yield* cli(root, ["routine", "list"])).items,
+          "the preview read the precheck's files instead of refusing it",
+        ).toHaveLength(1);
         yield* node.stop;
       }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
     TIMEOUT_MILLISECONDS,

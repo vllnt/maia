@@ -249,6 +249,18 @@ const makePiTurnOperations = (
   onStarted: (input) =>
     services.database.markTurnRunning(input).pipe(Effect.asVoid),
   readAttachments: (turnId) => services.database.readTurnAttachments(turnId),
+  readSettings: services.database.showSession(activation.sessionId).pipe(
+    Effect.map(({ session: { executor } }) =>
+      executor === undefined
+        ? undefined
+        : {
+            ...(executor.effort === undefined
+              ? {}
+              : { effort: executor.effort }),
+            ...(executor.model === undefined ? {} : { model: executor.model }),
+          },
+    ),
+  ),
 });
 
 const revalidateActivationRepository = (

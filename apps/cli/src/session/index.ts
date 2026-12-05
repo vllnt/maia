@@ -40,5 +40,6 @@ export { runSessionGitStatus } from "./git-status.js";
 export {
   runSessionPin,
   runSessionRename,
+  runSessionSettings,
   runSessionUnarchive,
 } from "./marks/index.js";

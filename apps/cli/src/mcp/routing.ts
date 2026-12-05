@@ -155,6 +155,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["session.rename", held("session", "sessionId")],
     ["session.resume", held("session", "sessionId")],
     ["session.search", held("project", "projectId", true)],
+    ["session.settings.set", held("session", "sessionId")],
     ["session.show", held("session", "sessionId")],
     ["session.start", held("session", "sessionId")],
     ["session.stop", held("session", "sessionId")],

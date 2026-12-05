@@ -334,11 +334,13 @@ export const FLOWS: readonly Flow[] = [
       "receipt.get",
       "session.fork.confirm",
       "session.fork.preview",
+      "session.settings.set",
       "session.switch.confirm",
       "session.switch.preview",
     ],
     routeKinds: ["session"],
-    title: "Fork a Session, or switch a started Session's executor or model",
+    title:
+      "Fork a Session, switch a started Session's executor, or change its model from its next turn",
     userFlow: "F4",
   }),
   shell({

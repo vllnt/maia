@@ -1,12 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  sessionEffortLevels,
   type SessionPinParameters,
   type SessionPinResult,
   sessionPinResultSchema,
   type SessionRenameParameters,
   type SessionRenameResult,
   sessionRenameResultSchema,
+  sessionSettingsChangeInPlace,
+  type SessionSettingsSetParameters,
+  type SessionSettingsSetResult,
+  sessionSettingsSetResultSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -42,24 +47,30 @@ type EditInput<TParameters> = {
 
 export type SessionRenameInput = EditInput<SessionRenameParameters>;
 export type SessionPinInput = EditInput<SessionPinParameters>;
+export type SessionSettingsSetInput = EditInput<SessionSettingsSetParameters>;
 
 /**
- * One edit a person makes to a Session's row (its title, its pin): the
- * column it sets, the value it binds, and how the journal names it.
+ * One edit a person makes to a Session's row (its title, its pin, the model
+ * and effort of its next turn): the columns it sets, the values it binds, and
+ * how the journal names it.
  */
 type Edit<TResult> = {
   /** The Session after the edit, before its revision and time move. */
   readonly change: (current: StoredSession) => StoredSession;
-  readonly column: "pinned_at = NULLIF(?, '')" | "title = ?";
+  readonly column:
+    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')"
+    | "pinned_at = NULLIF(?, '')"
+    | "title = ?";
   readonly event: {
     readonly data: Readonly<Record<string, unknown>>;
-    readonly type: "session.pinned" | "session.renamed";
+    readonly type:
+      "session.pinned" | "session.renamed" | "session.settings.changed";
   };
-  readonly method: "session.pin" | "session.rename";
+  readonly method: "session.pin" | "session.rename" | "session.settings.set";
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
   readonly parse: (value: unknown) => TResult;
-  readonly value: (next: StoredSession) => string;
+  readonly values: (next: StoredSession) => readonly string[];
 };
 
 type Target = {
@@ -135,7 +146,7 @@ const updateRow = <TResult>(
        WHERE session_id = ? AND revision = ?`,
     )
     .run(
-      edit.value(next),
+      ...edit.values(next),
       BigInt(next.revision),
       next.updatedAt,
       next.id,
@@ -209,7 +220,7 @@ export const renameSession = (
       method: "session.rename",
       noun: "rename",
       parse: (value) => sessionRenameResultSchema.parse(value),
-      value: () => title,
+      values: () => [title],
     },
     input,
     recordedAt,
@@ -239,9 +250,76 @@ export const pinSession = (
       noun: "pin",
       parse: (value) => sessionPinResultSchema.parse(value),
       // An empty text stores NULL: the row holds no pin.
-      value: (next) => next.pinnedAt ?? "",
+      values: (next) => [next.pinnedAt ?? ""],
     },
     input,
     recordedAt,
   });
 };
+
+/**
+ * The Session's executor with the model and effort the request names, or a
+ * refusal: a Session with no executor, or one whose executor takes neither on
+ * a running Session, changes them by a switch to a new Session.
+ */
+const changedExecutor = (
+  { executor, id }: StoredSession,
+  { effort, model }: SessionSettingsSetParameters,
+): NonNullable<StoredSession["executor"]> => {
+  if (executor === undefined || !sessionSettingsChangeInPlace(executor.kind))
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      `Session ${id} ${executor === undefined ? "has no vendor executor" : `runs ${executor.kind}`}, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.`,
+    );
+  const levels = sessionEffortLevels(executor.kind);
+  if (effort !== undefined && !levels.includes(effort))
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,
+    );
+  return {
+    ...executor,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  };
+};
+
+/** The settings edit: both columns take the Session's effective values. */
+const settingsEdit = (
+  parameters: SessionSettingsSetParameters,
+): Edit<SessionSettingsSetResult> => ({
+  change: (current) => ({
+    ...current,
+    executor: changedExecutor(current, parameters),
+  }),
+  column: "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')",
+  event: {
+    data: {
+      ...(parameters.effort === undefined ? {} : { effort: parameters.effort }),
+      ...(parameters.model === undefined ? {} : { model: parameters.model }),
+    },
+    type: "session.settings.changed",
+  },
+  method: "session.settings.set",
+  noun: "settings change",
+  parse: (value) => sessionSettingsSetResultSchema.parse(value),
+  values: ({ executor }) => [executor?.model ?? "", executor?.effort ?? ""],
+});
+
+/**
+ * Sets the model, the effort or both that a running Claude Code or Codex
+ * Session's next turn takes, at the revision the caller read, with a receipt
+ * and a `session.settings.changed` event; a retry under the same command ID
+ * replays it. The executor binding keeps the Session's launch values.
+ */
+export const setSessionSettings = (
+  database: DatabaseSync,
+  input: SessionSettingsSetInput,
+  recordedAt: string,
+): SessionSettingsSetResult =>
+  editSession({
+    database,
+    edit: settingsEdit(input.parameters),
+    input,
+    recordedAt,
+  });

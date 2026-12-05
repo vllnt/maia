@@ -51,6 +51,7 @@ session_observe
 session_rename
 session_resume
 session_search
+session_settings_set
 session_show
 session_start
 session_stop

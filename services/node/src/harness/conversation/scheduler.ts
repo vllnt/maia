@@ -1,4 +1,5 @@
 import type {
+  Session,
   SessionTurnStatus,
   Turn,
   TurnAttachmentMediaType,
@@ -136,6 +137,16 @@ export type ConversationAttachment = {
   readonly name: string;
 };
 
+/**
+ * The model and effort the Session holds when a turn dispatches, which a
+ * running Claude Code or Codex Session takes for that turn on
+ * (`session.settings.set`).
+ */
+export type ConversationTurnSettings = Pick<
+  NonNullable<Session["executor"]>,
+  "effort" | "model"
+>;
+
 /** The single port every Session runtime adapter implements. */
 export type SessionConversation = {
   readonly binding: {
@@ -158,6 +169,8 @@ export type SessionConversation = {
     readonly attachments?: readonly ConversationAttachment[];
     readonly message: string;
     readonly requestId: string;
+    /** What the Session holds now, read as the turn dispatches. */
+    readonly settings?: ConversationTurnSettings;
     /** The Maia turn, which a worker's approval requests name. */
     readonly turnId: string;
   }) => Effect.Effect<ConversationPromptRun, NodeRuntimeError>;
@@ -569,6 +582,24 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
 });
 
 /**
+ * The files a turn carries and the model and effort the Session holds as it
+ * dispatches, each left out when there is none.
+ */
+const dispatchedWith = (
+  turns: TurnContext["activation"]["turns"],
+  turnId: string,
+) =>
+  Effect.all([
+    turns.readAttachments?.(turnId) ?? Effect.succeed([]),
+    turns.readSettings ?? Effect.undefined,
+  ]).pipe(
+    Effect.map(([attachments, settings]) => ({
+      ...(attachments.length === 0 ? {} : { attachments }),
+      ...(settings === undefined ? {} : { settings }),
+    })),
+  );
+
+/**
  * Sends the turn to the runtime with the files it carries, led by the block of
  * each turn-context source that has one due. The stored turn stays unchanged.
  * One send carries both, so the files reach the runtime as on every turn, and
@@ -590,16 +621,16 @@ const promptWithContext = Effect.fn("Conversation.promptWithContext")(
     return yield* sendWithTurnContext({
       delivered: context.delivered,
       send: (message) =>
-        Effect.gen(function* () {
-          const attachments = yield* turns.readAttachments?.(turn.id) ??
-            Effect.succeed([]);
-          return yield* context.conversation.prompt({
-            ...(attachments.length === 0 ? {} : { attachments }),
-            message,
-            requestId: context.requestIdFor(turn.id),
-            turnId: turn.id,
-          });
-        }),
+        dispatchedWith(turns, turn.id).pipe(
+          Effect.flatMap((extras) =>
+            context.conversation.prompt({
+              ...extras,
+              message,
+              requestId: context.requestIdFor(turn.id),
+              turnId: turn.id,
+            }),
+          ),
+        ),
       sources: turnContext ?? [],
       text: turn.input.text,
     });
