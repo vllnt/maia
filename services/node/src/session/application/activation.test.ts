@@ -62,7 +62,7 @@ import {
   migrationOneHundredTwentyEightSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtyFiveSql } from "../../storage/migrations/v130-v139/index.js";
+import { migrationOneHundredThirtySixSql } from "../../storage/migrations/v130-v139/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -535,7 +535,7 @@ describe("session activation application recovery", () => {
               migrationOneHundredOneSql +
               sessionWakeOnChildSettleColumnSql +
               migrationOneHundredTwentyEightSql +
-              migrationOneHundredThirtyFiveSql,
+              migrationOneHundredThirtySixSql,
           );
         } finally {
           fixtureSchema.close();

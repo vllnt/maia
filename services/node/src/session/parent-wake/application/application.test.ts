@@ -16,7 +16,7 @@ import {
   makeObservationCommitSignal,
 } from "../../../storage/journal/index.js";
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtyFiveSql } from "../../../storage/migrations/v130-v139/index.js";
+import { migrationOneHundredThirtySixSql } from "../../../storage/migrations/v130-v139/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -881,9 +881,9 @@ const makeStoppedPreSubscriptionStore = () => {
   configureDatabase(database);
   applyMigrations(database, PRE_SUBSCRIPTION_VERSION, AT);
   // Today's Session code reads `pinned_at` and the executor settings; the
-  // upgrade drops them again before v128 and v135 add them.
+  // upgrade drops them again before v128 and v136 add them.
   database.exec(migrationOneHundredTwentyEightSql);
-  database.exec(migrationOneHundredThirtyFiveSql);
+  database.exec(migrationOneHundredThirtySixSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

@@ -13,7 +13,7 @@ import {
 import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
-import { migrationOneHundredThirtyFiveSql } from "../v130-v139/index.js";
+import { migrationOneHundredThirtySixSql } from "../v130-v139/index.js";
 
 import { migrationOneHundredTwentyEightSql } from "./v128.js";
 
@@ -236,9 +236,9 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     configureDatabase(database);
     applyMigrations(database, VERSION - 1, now);
     // Today's Session code reads `pinned_at` (v128) and the executor settings
-    // (v135); v123 leaves those columns alone.
+    // (v136); v123 leaves those columns alone.
     database.exec(migrationOneHundredTwentyEightSql);
-    database.exec(migrationOneHundredThirtyFiveSql);
+    database.exec(migrationOneHundredThirtySixSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
       revision: 2n,

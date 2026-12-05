@@ -4,59 +4,41 @@ import { describe, expect, it } from "vitest";
 
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
-/** This migration's number; the schema it upgrades is one below. */
 const VERSION = 135;
 const now = "2026-12-05T10:00:00.000Z";
 
-/** A store at `version`, foreign keys off so a Session row needs no Workspace. */
-const openAt = (version: number): DatabaseSync => {
+const migrated = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
-  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertSession = (database: DatabaseSync) =>
+const insertIntent = (database: DatabaseSync, commandId: string) =>
   database
     .prepare(
-      `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
-        runtime, profile, state, revision, created_at, updated_at)
-      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+      `INSERT INTO secret_use_intents(command_id, actor_id, reference_digest,
+         session_id, name, origin, method, started_at)
+       VALUES (?, 'actor_1', 'use_digest', 'session_1', 'deploy_key',
+         'https://api.example.com', 'GET', ?)`,
     )
-    .run(now, now);
+    .run(commandId, now);
 
-const settings = (database: DatabaseSync) =>
-  database
-    .prepare(
-      "SELECT executor_model AS model, executor_effort AS effort FROM sessions",
-    )
-    .all();
-
-const nil = JSON.parse("null") as null;
-
-describe(`migration ${String(VERSION)} Session executor settings`, () => {
-  it("keeps every Session with no model or effort of its own", () => {
-    const database = openAt(VERSION - 1);
-    insertSession(database);
+describe(`migration ${String(VERSION)} (secret use intents)`, () => {
+  it("adds an empty intent table", () => {
+    const database = migrated(VERSION - 1);
     applyMigrations(database, VERSION, now);
-    expect(settings(database)).toEqual([{ effort: nil, model: nil }]);
+    expect(
+      database
+        .prepare("SELECT COUNT(*) AS count FROM secret_use_intents")
+        .get(),
+    ).toEqual({ count: 0 });
   });
 
-  it("takes a model and a known effort, and refuses an empty model or another effort", () => {
-    const database = openAt(VERSION);
-    insertSession(database);
-    const set =
-      (model: string | typeof nil, effort: string | typeof nil) => () =>
-        database
-          .prepare(
-            "UPDATE sessions SET executor_model = ?, executor_effort = ?",
-          )
-          .run(model, effort);
-    expect(set("sonnet", "ultra")).not.toThrow();
-    expect(settings(database)).toEqual([{ effort: "ultra", model: "sonnet" }]);
-    expect(set(nil, nil)).not.toThrow();
-    expect(set("", nil)).toThrow(/CHECK constraint failed/u);
-    expect(set(nil, "huge")).toThrow(/CHECK constraint failed/u);
+  it("keeps one intent per command and refuses an empty command", () => {
+    const database = migrated(VERSION);
+    insertIntent(database, "command_1");
+    expect(() => insertIntent(database, "command_1")).toThrow(/UNIQUE/u);
+    expect(() => insertIntent(database, "")).toThrow(/CHECK constraint/u);
   });
 });

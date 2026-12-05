@@ -273,6 +273,7 @@ export const startParentWake = (services: ControlServices) =>
       startRemoteChildWakes(
         { database: services.database, reader },
         Queue.offer(nudges, true).pipe(Effect.asVoid),
+        services.database.observationCommits,
       ),
     );
   });

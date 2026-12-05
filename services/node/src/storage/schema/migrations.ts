@@ -168,6 +168,7 @@ import {
   migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySixSql,
   migrationOneHundredThirtySql,
   migrationOneHundredThirtyThreeSql,
   migrationOneHundredThirtyTwoSql,
@@ -1633,9 +1634,15 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredThirtyFiveSql),
-    name: "session-executor-settings",
+    name: "secret-use-intents",
     sql: migrationOneHundredThirtyFiveSql,
     version: 135,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySixSql),
+    name: "session-executor-settings",
+    sql: migrationOneHundredThirtySixSql,
+    version: 136,
   },
 ];
 

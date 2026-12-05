@@ -338,9 +338,13 @@ jobs:
           node-version-file: .node-version
       # The merge queue can land several pull requests in one push to main,
       # each a squash commit that passed the budget alone: a push measures
-      # each of its commits on its own, never their sum.
+      # each of its commits on its own, never their sum. A pull request also
+      # counts the Growth-Accepted lines in the last paragraph of its
+      # description, read with the token, so accepting growth is an edit and
+      # a rerun.
       - name: Check the growth budget
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GROWTH_BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
           GROWTH_EACH_COMMIT: ${{ github.event_name == 'push' && '--each-commit' || '' }}
         run: |
@@ -879,11 +883,13 @@ jobs:
     # metric past its fail threshold fails the job unless a Metrics-Accepted
     # trailer accepts it, so a pull request fails here, not main after the
     # merge. Wall time only trends across runners. A pull request is compared
-    # with the base branch's tip, counting the trailers of its own commits: with
-    # the snapshot of the newest passing push to main when nothing a metric
-    # reads changed since (scripts/metrics/history), otherwise with a base tip
-    # it builds and measures itself. A merge group and a push are compared with
-    # their parent commit, counting the trailers of their own commit. Only a
+    # with the base branch's tip, counting the trailers of its own commits and
+    # of the last paragraph of its description, which the merge queue's squash
+    # message keeps (pull-requests: read reads it): with the snapshot of the
+    # newest passing push to main when nothing a metric reads changed since
+    # (scripts/metrics/history), otherwise with a base tip it builds and
+    # measures itself. A merge group and a push are compared with their parent
+    # commit, counting the trailers of their own commit. Only a
     # push keeps its snapshot as the next baseline. About 3 billed minutes; a
     # run that measures the base builds twice.
     needs: scope
@@ -893,6 +899,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -942,6 +949,7 @@ jobs:
       - name: Measure and compare
         env:
           BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           # The commit before the change: the base tip, the first parent of a
           # pull request's merge commit, or the parent of what a push or a

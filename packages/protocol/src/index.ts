@@ -1894,6 +1894,7 @@ export {
   secretSetPreviewParametersSchema,
   type SecretSetPreviewResult,
   secretSetPreviewResultSchema,
+  secretUsedSchema,
 } from "./secret/index.js";
 export {
   type AgentPermissionConfirmParameters,

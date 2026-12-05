@@ -129,7 +129,20 @@ operator without an Invocation attachment may call these operations.
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches
-  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`.
+  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`. The list leaves out a model the
+  provider behind the account refused: one whose last turn on the account,
+  by end time, failed with `model_rejected`. A source can list a model the
+  provider does not serve (Codex adds its built-in models to the
+  provider's). A turn on that model that completes later brings it back; a
+  turn that fails another way changes nothing. Since the list no longer
+  offers the model, that turn names it by hand: `--model <id>` on
+  `maia session create`, or **Other model…** in the web picker. Limits:
+  only Codex Sessions report `model_rejected`, so other accounts' lists
+  never shrink; Codex reports some setting refusals, such as a model that
+  does not take an effort level, only in text that Maia also reads as
+  `model_rejected`, which hides the whole model; a Session on the default
+  model (no `--model`) hides nothing; and a model the provider does not
+  serve shows until one turn on it is refused.
 - A Session on a gateway names `connectionId`, the `executor` kind and
   optionally a `model`; `session.executor.model` records it. A vendor account
   refuses a `model` or another executor kind.

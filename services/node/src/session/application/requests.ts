@@ -25,6 +25,11 @@ import {
 import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
+  carriedBy,
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+} from "../handoff/index.js";
+import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
   hostAuthorityWiderForChildren,
@@ -49,8 +54,6 @@ import {
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
-  FORK_HANDOFF_TURN_LIMIT,
-  forkHandoff,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionPinRequestDigest,
@@ -728,8 +731,9 @@ const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
 
 /**
  * The Session a create made. A fork that reruns a turn also returns
- * `handoff`, the text of its first turn: the source's completed turns before
- * that turn, then its prompt. Any other fork or switch starts idle: the Node
+ * `handoff`, the text of its first turn: the turns the rerun turn carried
+ * from its own source, the source's completed turns before that turn, then
+ * its prompt. Any other fork or switch starts idle: the Node
  * puts the source's turns before the first message it receives.
  */
 const successorOf = Effect.fn("Session.successor")(function* (
@@ -738,7 +742,7 @@ const successorOf = Effect.fn("Session.successor")(function* (
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
-    readonly rerun?: { readonly beforeTurnId: string; readonly text: string };
+    readonly rerun?: Effect.Success<ReturnType<typeof rerunOf>>["rerun"];
   },
 ) {
   const { binding, created, rerun } = input;
@@ -754,7 +758,10 @@ const successorOf = Effect.fn("Session.successor")(function* (
     limit: FORK_HANDOFF_TURN_LIMIT + 1,
     sessionId: source.id,
   });
-  return { ...successor, handoff: forkHandoff(source.id, turns, rerun.text) };
+  return {
+    ...successor,
+    handoff: forkHandoff(source.id, [...rerun.carried, ...turns], rerun.text),
+  };
 });
 
 /** The completed turn a fork stops at: the one named, else the newest. */
@@ -808,7 +815,11 @@ const rerunTurn = Effect.fn("Session.rerunTurn")(function* (
   return turn;
 });
 
-/** The turn a fork reruns and its prompt, again or edited; none for a fork that starts idle. */
+/**
+ * The turn a fork reruns and its prompt, again or edited; none for a fork
+ * that starts idle. A turn that took the source's own handoff reruns its
+ * message, and the successor keeps the turns that handoff carried.
+ */
 const rerunOf = Effect.fn("Session.rerunOf")(function* (
   services: SessionRequestServices,
   source: Session,
@@ -816,8 +827,13 @@ const rerunOf = Effect.fn("Session.rerunOf")(function* (
 ) {
   if (rerun === undefined) return {};
   const turn = yield* rerunTurn(services, source, turnId);
+  const carried = carriedBy(turn);
   return {
-    rerun: { beforeTurnId: turnId, text: rerun.text ?? turn.inputText },
+    rerun: {
+      beforeTurnId: turnId,
+      carried: carried === undefined ? [] : [carried],
+      text: rerun.text ?? carried?.message ?? turn.inputText,
+    },
   };
 });
 
