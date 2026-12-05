@@ -119,7 +119,7 @@ export type TrustedPath = {
 const untrusted = ({ label, path, type }: TrustedPath) =>
   new RemoteInstallError({
     code: "blocked",
-    message: `${label} ${path} must be a real ${type === "Directory" ? "directory" : "file"} that you own and no one else can write; if you own it, fix it with 'chmod go-w ${path}'.`,
+    message: `${label} ${path} must be a real ${type === "Directory" ? "directory" : "file"} that you own and no one else can write; if you own it, run 'chmod go-w' on it.`,
   });
 
 /**
