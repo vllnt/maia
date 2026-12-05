@@ -41,7 +41,7 @@ export const SECRET_FEATURE_OPERATIONS = [
       paired: false,
       session: {
         description:
-          "Send one HTTPS request with a secret: reference from secret_reference, method, url on the secret's own origin, optional headers (at most 16, never the secret's own header) and body (64 KiB), and a unique commandId reused only to retry. The Node puts the secret in the header your user chose, refuses another origin and any redirect, and returns the status and at most 256 KiB of body with the secret masked. A retry returns the receipt without the body.",
+          "Send one HTTPS request to the secret's bound origin with a reference from secret_reference. The Node adds the secret in its bound header, refuses another origin or a redirect, and returns the status and up to 256 KiB of body, secret masked. Reuse a commandId only to retry; a retry returns no body.",
         group: "secrets",
       },
       voice: false,
@@ -75,7 +75,7 @@ export const SECRET_FEATURE_OPERATIONS = [
       paired: false,
       session: {
         description:
-          "Get a one-use reference to a secret your user set with an origin: name. The reference works once, for 10 minutes, for this Session only, and only with secret_http. It is not the value; the value never reaches you.",
+          "Get a one-use reference to a secret your user bound to an origin, for secret_http: valid once, for 10 minutes, in this Session. It is never the value.",
         group: "secrets",
       },
       voice: false,
