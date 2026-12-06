@@ -352,14 +352,15 @@ const viewItems = [
   }),
 ];
 
-/** Where focus or the page goes: the next that needs the person, the Projects, the chat, the panel, the terminal, Back and Forward. */
+/**
+ * Where the page goes: the next that needs the person, Back and Forward.
+ * The focus moves (the chat, the panel, the Projects, the terminal) have no
+ * row: the launcher hands focus back as it closes, so they keep their keys
+ * and a shell's native menus.
+ */
 const MOVE_ITEMS = (
   [
     ["go-needs-you", ["next", "waiting", "attention"]],
-    ["go-projects", ["sidebar", "list"]],
-    ["go-composer", ["message", "type"]],
-    ["go-sessions", ["sessions", "focus"]],
-    ["focus-terminal", ["shell", "console"]],
     ["go-back", ["history", "previous"]],
     ["go-forward", ["history", "next"]],
   ] as const
