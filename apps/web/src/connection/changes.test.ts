@@ -20,7 +20,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readsOf, stepOf } from "../host";
 
@@ -236,6 +236,66 @@ describe("a live read over the change feed", () => {
   );
 });
 
+/** A stand-in document the test hides and shows: the feed and the reads both look at it. */
+const hiddenPage = () => {
+  const page = Object.assign(new EventTarget(), {
+    visibilityState: "hidden",
+  });
+  vi.stubGlobal("document", page);
+  return {
+    show: () => {
+      page.visibilityState = "visible";
+      page.dispatchEvent(new Event("visibilitychange"));
+    },
+  };
+};
+
+// SYNC-HIDDEN: a hidden or minimized window keeps the Node's state as it
+// changes, and still polls nothing while nothing changes.
+describe("a live read on a hidden page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads for a change it follows within the settle, as a shown page does", async () => {
+    hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* follow(feed, {});
+        expect(yield* read.reads).toBe(1);
+        yield* fake.push([recordsOf("session")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+
+  it("does not tick at the old interval while its stream is down, and reads once it shows again", async () => {
+    const page = hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* follow(feed, {});
+        // Every later try fails at once: the stream stays down.
+        yield* fake.drop("transport_failure", 1000);
+        yield* pass(FALLBACK);
+        yield* pass(FALLBACK);
+        yield* pass(FALLBACK);
+        expect(yield* read.reads).toBe(1);
+        // The safety pass came due while hidden: it reads as the page shows.
+        page.show();
+        yield* idle;
+        expect(yield* read.reads).toBe(2);
+        yield* pass(FALLBACK);
+        expect(yield* read.reads).toBe(3);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+});
+
 /** How long a transcript waits before it reads again after a busy answer: its interval before the stream. */
 const TRANSCRIPT_RETRY = "3 seconds";
 
@@ -310,6 +370,50 @@ describe("a woken read the Node does not settle", () => {
       );
     },
   );
+});
+
+describe("a read the Node does not settle on a hidden page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads for each change while hidden, never on its retry clock, and retries once it shows", async () => {
+    const page = hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* transcriptRead(feed.wakeOf({}, TRANSCRIPT_RETRY), [
+          "whole",
+          "busy",
+          "busy",
+          "busy",
+        ]);
+        yield* fake.push([recordsOf("session")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        // Busy while hidden: no read at the retry interval.
+        yield* pass(TRANSCRIPT_RETRY);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(2);
+        // A later change still reads, though the last answer was busy.
+        yield* fake.push([recordsOf("session")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(3);
+        // Shown again and still busy: one retry per interval, no burst.
+        page.show();
+        yield* idle;
+        expect(yield* read.reads).toBe(3);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(4);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(5);
+        // Settled: no more reads before the safety read.
+        yield* pass("5 seconds");
+        expect(yield* read.reads).toBe(5);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
 });
 
 describe("a transcript over its Session's stream", () => {

@@ -24,7 +24,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { CliArgumentError } from "../command-line/input/index.js";
+import { LOCAL_NODE } from "../command-line/input/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
 import { inputOf } from "./classes.js";
@@ -108,13 +108,17 @@ type ClassName = (typeof PLAN_CLASSES)[number];
 /**
  * What an apply did with one item. `applied`: the Node confirmed it, with
  * its receipt. `exists`: the Node held it already. `skipped`: the plan left
- * it out, with the reason. `refused`: the Node refused it. `unknown`: the
- * Node may have made it; an apply again settles it with the same command ID.
- * `not-attempted`: an earlier item stopped the apply. `pending`: a
- * `--dry-run` would ask the Node to create it.
+ * it out, with the reason. `refused`: the Node refused it, with its `code`.
+ * `unknown`: the Node may have made it; an apply again settles it with the
+ * same command ID. `not-attempted`: an item it refers to was not applied in
+ * this run (`code` is `dependency_not_applied`). `pending`: a `--dry-run`
+ * would ask the Node to create it. `paused`: the Node holds the routine
+ * paused, as an import creates every routine; `resume` is the command that
+ * starts one the file enables.
  */
 export type AppliedItem = {
   readonly class: ClassName;
+  readonly code?: string;
   readonly commandId?: string;
   readonly delivery?: "duplicate" | "new";
   readonly drift?: true;
@@ -128,8 +132,10 @@ export type AppliedItem = {
     | "refused"
     | "skipped"
     | "unknown";
+  readonly paused?: true;
   readonly reason?: string;
   readonly receiptId?: string;
+  readonly resume?: string;
   readonly sourceId: string;
 };
 
@@ -150,13 +156,20 @@ const AMBIGUOUS_CODES: ReadonlySet<string> = new Set([
   "transport_failed",
 ]);
 
-const failed = ({ code, message }: ProtocolError): Outcome =>
-  AMBIGUOUS_CODES.has(code)
+/** The code of an item whose reference names an item this run did not apply: the apply never sent it. */
+const DEPENDENCY_NOT_APPLIED = "dependency_not_applied";
+
+const failed = ({ code, message }: ProtocolError): Outcome => {
+  if (code === DEPENDENCY_NOT_APPLIED)
+    return { code, outcome: "not-attempted", reason: message };
+  return AMBIGUOUS_CODES.has(code)
     ? {
+        code,
         outcome: "unknown",
         reason: `${code}: ${message} Apply again: the same command ID settles it.`,
       }
-    : { outcome: "refused", reason: `${code}: ${message}` };
+    : { code, outcome: "refused", reason: `${code}: ${message}` };
+};
 
 const refused = (reason: string): Read<never> =>
   Effect.fail({ code: "invalid_argument", message: reason, retryable: false });
@@ -191,7 +204,7 @@ type Run = {
 const keyOf = (kind: ClassName, sourceId: string | undefined) =>
   `${kind}/${sourceId ?? ""}`;
 
-/** The id of the item a reference names, or the reason the apply cannot go on. */
+/** The id of the item a reference names; an item this run did not apply leaves the referring item unsent. */
 const idFor = (
   { ids }: Run,
   kind: ClassName,
@@ -199,7 +212,11 @@ const idFor = (
 ): Read<string> => {
   const id = ids.get(keyOf(kind, sourceId));
   return id === undefined
-    ? refused(`The ${kind} item this item refers to has no record on the Node.`)
+    ? Effect.fail({
+        code: DEPENDENCY_NOT_APPLIED,
+        message: `The ${kind} item ${sourceId ?? ""} it refers to was not applied; fix that item and apply again.`,
+        retryable: false,
+      })
     : Effect.succeed(id);
 };
 
@@ -223,33 +240,6 @@ const specOf = (item: Items<"agents">, accountable: string | undefined) =>
     name: item.name,
     placement: "local",
   });
-
-/**
- * Refuses, before any write, an apply whose plan creates an Agent that no
- * Node takes: one with no `--accountable`, or whose definition the protocol
- * refuses, such as an executor that is no harness.
- */
-export const checkAgents = (
-  file: MigrationFile,
-  plan: MigrationPlan,
-  accountable: string | undefined,
-): void => {
-  const creates = plan.classes.agents.items.filter(
-    ({ action }) => action === "create",
-  );
-  if (creates.length > 0 && accountable === undefined)
-    throw new CliArgumentError(
-      "The plan creates an Agent: name who is accountable for it with '--accountable <actor-id>'.",
-    );
-  const invalid = creates.find(({ sourceId }) => {
-    const item = file.agents?.find((agent) => agent.sourceId === sourceId);
-    return item === undefined || !specOf(item, accountable).success;
-  });
-  if (invalid !== undefined)
-    throw new CliArgumentError(
-      `Agent ${invalid.sourceId} is no Agent a Node takes: check its executor (claude-code, codex-cli, maia-agent or pi), its name and instructions, and '--accountable'.`,
-    );
-};
 
 const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
   Effect.gen(function* () {
@@ -292,6 +282,27 @@ const routineInput = (run: Run, item: Items<"routines">) =>
         );
   });
 
+/**
+ * A routine the Node holds paused, and the command that resumes it unless
+ * the file keeps it paused: an apply that made it says so, and so does every
+ * apply after it, while the routine waits.
+ */
+const pausedOf = (
+  { context, file }: Pick<Run, "context" | "file">,
+  sourceId: string,
+  id: string,
+): Pick<Outcome, "paused" | "resume"> => {
+  const node = context.node ?? LOCAL_NODE;
+  const maia = node === LOCAL_NODE ? "maia" : `maia --node ${node}`;
+  const kept = file.routines?.find((item) => item.sourceId === sourceId);
+  return {
+    paused: true,
+    ...(kept?.enabled === false
+      ? {}
+      : { resume: `${maia} routine resume ${id}` }),
+  };
+};
+
 const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
   Effect.gen(function* () {
     const input = yield* routineInput(run, item);
@@ -302,7 +313,11 @@ const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
     const value = yield* ask(
       dependencies.confirmRoutineCreate?.({ ...input, inputDigest, proof }),
     );
-    return done(value.routine.id, value);
+    const { id, state } = value.routine;
+    return {
+      ...done(id, value),
+      ...(state === "paused" ? pausedOf(run, item.sourceId, id) : {}),
+    };
   });
 
 /** The ready main Workspace of a Project: an adoption runs in its checkout. */
@@ -424,10 +439,17 @@ const APPLIERS: Partial<Record<ClassName, Applier>> = {
     ),
 };
 
-/** What the plan already settles for an item: one it found, or one it skips. */
+/** What the plan already settles for an item: one it found, one it skips, or one the Node's checks refuse. */
 const carried = (item: PlanItem): Outcome => {
   const commandId =
     item.commandId === undefined ? {} : { commandId: item.commandId };
+  if (item.action === "refuse")
+    return {
+      ...commandId,
+      code: item.code,
+      outcome: "refused",
+      reason: `${item.code}: ${item.reason} Fix: ${item.fix}`,
+    };
   if (item.action === "exists")
     return {
       ...commandId,
@@ -473,7 +495,6 @@ export const pendingOf = (plan: MigrationPlan): MigrationApply =>
 type Progress = {
   readonly ids: ReadonlyMap<string, string>;
   readonly items: readonly AppliedItem[];
-  readonly stopped: boolean;
 };
 
 /** Progress after one more item: its outcome, and the record it names for later items. */
@@ -487,10 +508,6 @@ const advance = (
       ? progress.ids
       : new Map([...progress.ids, [keyOf(kind, sourceId), outcome.id]]),
   items: [...progress.items, { class: kind, sourceId, ...outcome }],
-  stopped:
-    progress.stopped ||
-    outcome.outcome === "refused" ||
-    outcome.outcome === "unknown",
 });
 
 /** One item of the plan: carried as the plan settles it, or created through its class's operations. */
@@ -499,10 +516,17 @@ const stepOf =
   (progress: Progress, planned: Planned): Read<Progress> => {
     const [kind, item] = planned;
     const apply = APPLIERS[kind];
+    if (item.action === "exists" && item.paused === true)
+      return Effect.succeed(
+        advance(progress, planned, {
+          ...carried(item),
+          ...pausedOf(base, item.sourceId, item.id),
+        }),
+      );
     if (item.action !== "create" || item.commandId === undefined)
       return Effect.succeed(advance(progress, planned, carried(item)));
     const { commandId, sourceId } = item;
-    if (progress.stopped || apply === undefined)
+    if (apply === undefined)
       return Effect.succeed(
         advance(progress, planned, { commandId, outcome: "not-attempted" }),
       );
@@ -518,8 +542,10 @@ const stepOf =
  * Applies a plan: each item to create, in the plan's class order, through
  * its class's own preview and confirmation, with the item's command ID, so
  * the Node keeps one receipt per item and a second apply finds that receipt.
- * The first item that fails stops the apply; every later item to create is
- * `not-attempted`, and an apply again resumes from it.
+ * An item the Node refuses stops no other item: the apply goes on with every
+ * item that does not refer to it, and an item that does is `not-attempted`.
+ * An apply again finds what the first one made and asks again for the
+ * items it has still to create.
  */
 export const applyPlan = (
   plan: MigrationPlan,
@@ -534,11 +560,7 @@ export const applyPlan = (
     ),
   );
   return Effect.map(
-    Effect.reduce(
-      steps,
-      (): Progress => ({ ids, items: [], stopped: false }),
-      stepOf(base),
-    ),
+    Effect.reduce(steps, (): Progress => ({ ids, items: [] }), stepOf(base)),
     ({ items }) => resultOf(plan, items),
   );
 };

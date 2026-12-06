@@ -16,9 +16,10 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "@vllnt/ui";
-import { Check, CircleDot } from "lucide-react";
+import { Check } from "lucide-react";
 import { useTheme } from "next-themes";
 
+import { MaiaMark } from "../maia-mark";
 import { ShellLink as Link } from "../navigation";
 
 import {
@@ -32,7 +33,6 @@ import {
   CAPS,
   CHECK_ROW,
   FONT,
-  ICON,
   ITEM_ICON,
   MENU_TRIGGER,
   REASON,
@@ -190,10 +190,10 @@ const FoldedMenus = ({
 );
 
 /**
- * The strip at the left of the bar, as in an OS menu bar: the `◉ Maia` menu,
+ * The strip at the left of the bar, as in an OS menu bar: the Maia menu,
  * the Workspace switcher, then the context menus of the screen. A click opens
  * one; while one is open, hovering another opens it instead, and the left and
- * right arrow keys move between them. Below `md` the strip shows `◉`, whose
+ * right arrow keys move between them. Below `md` the strip shows the Maia mark, whose
  * menu holds the context menus, and the Workspace switcher sits beside it as a
  * sheet (see `WorkspaceSheet`).
  */
@@ -221,7 +221,7 @@ export const MenuStrip = ({
           TEXT_PRIMARY,
         )}
       >
-        <CircleDot aria-hidden="true" className={cn(ICON, "md:mr-1.5")} />
+        <MaiaMark className="shrink-0 md:mr-1.5" size={16} />
         <span className="max-md:sr-only">Maia</span>
         {badge === undefined ? null : (
           <span

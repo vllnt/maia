@@ -40,6 +40,26 @@ const setSecret = [
   }),
 ];
 
+const postMustRead = envelope({
+  method: "inbox.post",
+  parameters: {
+    commandId: "command_03",
+    markdown: "# Notes",
+    title: "Notes",
+  },
+});
+const personInbox = [
+  envelope({ method: "inbox.list", parameters: { limit: 10 } }),
+  envelope({
+    method: "inbox.settle",
+    parameters: {
+      commandId: "command_04",
+      expectedRevision: "1",
+      itemId: `inbox_${"a".repeat(32)}`,
+    },
+  }),
+];
+
 const roles: readonly SessionRole[] = ["orchestrator", "worker"];
 
 /** A Session of `role` behind the real role gate; `reached` lists what the gate let through. */
@@ -76,6 +96,19 @@ describe("Session credential request executor", () => {
         `The ${role} role of this Session credential does not allow secret.set.preview.`,
       );
       expect(reached).toEqual(["secret.request"]);
+    },
+  );
+
+  it.each(roles)(
+    "lets a %s Session post a must-read text and never read or settle the person's inbox",
+    async (role) => {
+      const { admitted, reached, refused } = fixture(role);
+      await admitted(postMustRead);
+      const denied = await Promise.all(personInbox.map(refused));
+      denied.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      });
+      expect(reached).toEqual(["inbox.post"]);
     },
   );
 });

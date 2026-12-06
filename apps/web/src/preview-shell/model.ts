@@ -486,12 +486,15 @@ export type NodeInboxEntry = {
     | "failed_turn"
     | "finished_session"
     | "goal_drift"
+    | "must_read"
     | "question"
     | "secret_request";
   readonly revision: string;
   /** The secret a `secret_request` item asks for, by name. */
   readonly secretName?: string;
   readonly sessionId?: string;
+  /** A `must_read` item's one-line title; the page reads its text on demand (`inbox.show`). */
+  readonly title?: string;
 };
 
 /** The sections of the Sessions panel, in display order. */

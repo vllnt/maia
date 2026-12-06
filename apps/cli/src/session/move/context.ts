@@ -38,6 +38,10 @@ export type MoveDependencies = {
     readonly workspaceId: string;
   }) => CliNodeEffect<SessionCreateResult>;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
+  /** The Nodes this client paired with, read from its own files without asking a Node. */
+  readonly listPairedNodes?: () => CliNodeEffect<
+    readonly { readonly name: string }[]
+  >;
   readonly planSessions?: (
     input: SessionCreationInput,
   ) => CliNodeEffect<SessionCreationPlan>;

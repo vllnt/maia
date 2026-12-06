@@ -100,9 +100,10 @@ describe("spawn digest", () => {
     ).toBe(digest);
   });
 
-  it("binds the actor, command, executor, Workspace, grant, parent grant and parent standing, its role among them", () => {
+  it("binds the actor, command, executor, account, Workspace, grant, parent grant and parent standing, its role among them", () => {
     const changed = [
       spawnDigest("actor_other", confirmation),
+      spawnDigest(actorId, { ...confirmation, connectionId: "connection_b" }),
       spawnDigest(actorId, { ...confirmation, commandId: "command_other" }),
       spawnDigest(actorId, {
         ...confirmation,
@@ -175,8 +176,19 @@ describe("spawn create and delegation", () => {
       parent: { ...standing, sessionId: "session_parent" },
       workspaceId: "workspace_b",
     });
+    expect(parameters).not.toHaveProperty("connectionId");
     expect(parameters).not.toHaveProperty("hostAuthority");
     expect(parameters).not.toHaveProperty("permission");
+  });
+
+  it("creates the child on the account the spawn names, with the executor it serves", () => {
+    expect(
+      spawnCreateRequest({ ...child, connectionId: "connection_gateway" })
+        .parameters,
+    ).toMatchObject({
+      connectionId: "connection_gateway",
+      executor: EXECUTOR_IDS.codex,
+    });
   });
 
   it("records the parent, the ceiling its grant gave and the standing it claimed", () => {

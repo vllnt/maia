@@ -9,8 +9,8 @@ Description=Maia Node canary updater (one tick)
 
 [Service]
 Type=oneshot
-ExecStartPre=-/usr/bin/rm -f %h/.local/state/maia/update-requested
-ExecStart=/usr/bin/flock -n -E 75 %t/maia-update.lock %h/.local/bin/maia-node remote update --config %E/maia/updater.json
+ExecStartPre=-/usr/bin/rm -f %h/.local/state/maia/profiles/default/update-requested
+ExecStart=/usr/bin/flock -n -E 75 %t/maia-update.lock %h/.local/bin/maia-node remote update --config %E/maia/updater.json --profile default
 SuccessExitStatus=75
 TimeoutStartSec=2h
 Nice=10

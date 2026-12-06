@@ -26,16 +26,23 @@ const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({
 });
 
 /**
- * Rejects new work for a Session while a hold names its Project or account,
- * and when no grant offers its account to the Project or its Workspace.
+ * Rejects new work on a Project and account while a hold names either, and
+ * when no grant offers the account to the Project or its Workspace.
  */
+export const requireWorkAdmission = (
+  database: DatabaseSync,
+  subject: ReturnType<typeof subjectOf>,
+): void => {
+  requireAdmission(database, subject);
+  requireConnectionGrant(database, subject);
+};
+
+/** The admission of new work for a Session: its Project and account. */
 export const requireSessionAdmission = (
   database: DatabaseSync,
   session: Pick<StoredSession, "executor" | "projectId">,
 ): void => {
-  const subject = subjectOf(session);
-  requireAdmission(database, subject);
-  requireConnectionGrant(database, subject);
+  requireWorkAdmission(database, subjectOf(session));
 };
 
 /** The active hold on a stored Session's Project or account, if any. */

@@ -142,3 +142,56 @@ export const pairShellNode = (
   pairing: ShellPairing,
 ): Promise<ShellPaired> =>
   Effect.runPromise(pairShellNodeEffect(invoke, pairing));
+
+/** The shell's command that forgets its pairing, as the host's `invoke` offers it; it takes no parameter. */
+export type ShellUnpairInvoke = (command: "shell_unpair") => Promise<unknown>;
+
+/** Forgetting the pairing as an Effect: asked once, bounded like a boot command, and answered `null`. */
+export const unpairShellNodeEffect = (
+  invoke: ShellUnpairInvoke,
+): Effect.Effect<void, MaiaClientError> =>
+  Effect.tryPromise({
+    catch: bridgeClientError,
+    try: () => invoke("shell_unpair"),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: ANSWER_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          new MaiaClientError(
+            "outcome_unknown",
+            "The shell did not answer whether it forgot the pairing.",
+          ),
+        ),
+    }),
+    Effect.flatMap((answer) =>
+      answer === null
+        ? Effect.void
+        : Effect.fail(
+            new MaiaClientError(
+              "invalid_response",
+              "The shell answered the unpairing with a value.",
+              { cause: answer },
+            ),
+          ),
+    ),
+  );
+
+/**
+ * Asks a shell that reaches its Node by pairing to forget that pairing,
+ * through `shell_unpair`: the shell deletes the credential it keeps, so its
+ * next lifecycle read is `not_paired`. The Node keeps the pairing until a
+ * person revokes it (`maia node pair revoke`), but no one holds its
+ * credential any more. Call it where the shell reports `pairing`. It
+ * resolves on the shell's `null` answer; any other answer rejects with
+ * `invalid_response`, a shell without the command or one that denied the
+ * page with `invalid_request`, and no answer within 6 seconds with
+ * `outcome_unknown`, since the shell may have forgotten it.
+ *
+ * @param invoke - The host's command call.
+ * @returns Nothing, once the shell forgot its pairing.
+ * @example
+ * await unpairShellNode(invoke);
+ */
+export const unpairShellNode = (invoke: ShellUnpairInvoke): Promise<void> =>
+  Effect.runPromise(unpairShellNodeEffect(invoke));

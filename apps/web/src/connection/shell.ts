@@ -21,7 +21,7 @@ import { createShellNodeChangeSource } from "@maiaos/sdk/shell/effect";
 import { Effect, Semaphore, Stream } from "effect";
 
 import { changeFeedOf, type ConnectionService } from "./connection";
-import { makeReadGate } from "./gate";
+import { makeReadGate, type ReadGate } from "./gate";
 import { LOCAL_SHELL_NODE, type NodeEntry } from "./nodes";
 
 /**
@@ -141,10 +141,27 @@ const ALWAYS_FALSE: ConnectionService["reconnecting"] = {
 
 /**
  * A shell's page holds no session of its own, and no sign-out reaches the
- * Node from here yet, so the Node never confirms one: the page stays signed
- * in. A real shell sign-out is its own roadmap row.
+ * Node from here, so the Node never confirms one.
  */
 const NOT_REVOKED: Revocation = "unconfirmed";
+
+/** The shell's transport to `target`, at most `SHELL_REQUESTS_AT_ONCE` requests at once. */
+const shellTransportOf = (bridge: ShellBridge, target: ShellNodeTarget) =>
+  boundedTransport(
+    createShellTransport(bridge.request, {
+      newId,
+      ...(target === "local" ? {} : { target }),
+    }),
+  );
+
+/** A shell's sign-out: its own `forget` where it has one, then the held answers go with the pairing. */
+const signOutOf = (
+  forget: Effect.Effect<void> | undefined,
+  gate: ReadGate,
+): Effect.Effect<Revocation> =>
+  forget === undefined
+    ? Effect.succeed(NOT_REVOKED)
+    : forget.pipe(Effect.andThen(gate.forget), Effect.as(NOT_REVOKED));
 
 /**
  * The connection of a page a shell hosts (D-381): every request goes to the
@@ -152,18 +169,18 @@ const NOT_REVOKED: Revocation = "unconfirmed";
  * and offers no sign-in. Its sign-in state reads `starting` until the boot
  * screen finds the Node ready, which sets it to `signed-in`; the live reads
  * start then. A remote `target` serves requests but no change stream.
+ * `forget` is the sign-out of a shell that pairs: the shell forgets its
+ * pairing and the boot screen shows the pairing form. Without it a sign-out
+ * changes nothing and the page stays signed in, as a shell that holds its
+ * Node's own credential keeps it.
  */
 export const makeShellConnection = (
   bridge: ShellBridge,
   target: ShellNodeTarget = "local",
+  forget?: Effect.Effect<void>,
 ): ConnectionService => {
   const status = makeSignInStatus();
-  const transport = boundedTransport(
-    createShellTransport(bridge.request, {
-      newId,
-      ...(target === "local" ? {} : { target }),
-    }),
-  );
+  const transport = shellTransportOf(bridge, target);
   const client = createLocalNodeClient(transport);
   const gate = makeReadGate(transport);
   return {
@@ -176,7 +193,7 @@ export const makeShellConnection = (
     reads: createLocalNodeClient(gate.transport),
     reconnecting: ALWAYS_FALSE,
     signInWithPaste: () => Effect.void,
-    signOut: Effect.succeed(NOT_REVOKED),
+    signOut: signOutOf(forget, gate),
     start: Effect.void,
     status,
     unconfirmedSignOut: ALWAYS_FALSE,

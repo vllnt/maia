@@ -1,5 +1,5 @@
 {
-  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary and test-quality rules. Every list may only shrink; roadmap R0a and R0b migrate them. `node scripts/eslint/<source-organization|effect-boundaries|test-quality>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
+  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary and test-quality rules. Every list may only shrink; the R0a and R0b migrations remove them. `node scripts/eslint/<source-organization|effect-boundaries|test-quality>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
   "findings": [
     "apps/cli/scripts/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "apps/cli/src/cli/cli.ts: inline ESLint configuration comments are forbidden",

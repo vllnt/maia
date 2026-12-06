@@ -301,7 +301,7 @@ test.describe("Routines that fire on a real Node", () => {
     });
     await page.getByRole("button", { name: "Preview" }).click();
     await expect(page.getByRole("status")).toHaveText(
-      "The schedule fires more often than every 15 minutes. Choose a longer interval.",
+      "The schedule fires more often than every 5 minutes. Choose a longer interval.",
     );
     await expect
       .poll(() => run.errors, { message: "the Node's refusal" })

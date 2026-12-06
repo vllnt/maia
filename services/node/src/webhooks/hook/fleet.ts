@@ -68,16 +68,20 @@ const fromInteraction = (event: SourceEvent): HookDraft | undefined => {
 };
 
 /**
- * A Session asked for a secret by name: an inbox item waits for a person. The
- * hook names the item and its kind, so a receiver reads the card with
- * `inbox.show`; the secret's name and any value stay on the Node.
+ * A Session asked for a secret by name, or posted a must-read text: an inbox
+ * item waits for a person. The hook names the item and its kind, so a
+ * receiver reads it with `inbox.show`; the secret's name, any value, the
+ * title and the text stay on the Node.
  */
-const fromSecret = (event: SourceEvent): HookDraft | undefined => {
+const fromPostedItem = (
+  event: SourceEvent,
+  itemKind: "must_read" | "secret_request",
+): HookDraft | undefined => {
   const itemId = idOf(event.payload.itemId);
   if (itemId === undefined) return undefined;
   const session = idOf(event.payload.sessionId);
   return draft(event, {
-    data: { itemId, itemKind: "secret_request" },
+    data: { itemId, itemKind },
     kind: "inbox.item.created",
     ...(session === undefined ? {} : { sessionId: session }),
   });
@@ -136,8 +140,10 @@ export const projectFleetHookEvent = (
       return fromInteraction(event);
     case "node.memory.changed":
       return fromMemory(event);
+    case "inbox.must-read.posted":
+      return fromPostedItem(event, "must_read");
     case "secret.requested":
-      return fromSecret(event);
+      return fromPostedItem(event, "secret_request");
     default:
       return undefined;
   }

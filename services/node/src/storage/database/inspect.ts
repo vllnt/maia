@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import { Effect, FileSystem } from "effect";
 
 import {
@@ -74,3 +76,27 @@ export const inspectDatabaseFile = (
       closeQuietly,
     );
   }).pipe(Effect.orElseSucceed(() => unreadable));
+
+/**
+ * Runs `read` on the database at `databasePath` over the same connection
+ * `inspectDatabaseFile` opens: it cannot write, takes no Node lock and reads
+ * one snapshot in one read transaction while the Node may write. Fails when
+ * SQLite cannot open the file or `read` throws.
+ */
+export const readDatabaseFile = <TValue>(
+  databasePath: string,
+  read: (database: DatabaseSync) => TValue,
+): Effect.Effect<TValue, unknown> =>
+  Effect.acquireUseRelease(
+    openReadOnly(databasePath),
+    (database) =>
+      Effect.try(() => {
+        database.exec(
+          "PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 1000; BEGIN",
+        );
+        const value = read(database);
+        database.exec("COMMIT");
+        return value;
+      }),
+    closeQuietly,
+  );

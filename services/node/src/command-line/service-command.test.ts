@@ -82,6 +82,17 @@ describe("parsing service commands", () => {
       },
     ],
     [
+      "install --updater",
+      ["service", "install", "--updater", "--yes"],
+      {
+        command: "install",
+        confirmation: { kind: "yes" },
+        json: false,
+        profile: "default",
+        updater: true,
+      },
+    ],
+    [
       "remove with a previewed digest",
       ["service", "remove", "--confirm-digest", DIGEST],
       {
@@ -115,6 +126,7 @@ describe("parsing service commands", () => {
     ],
     ["a confirmation for show", ["service", "show", "--yes"]],
     ["a preview flag for show", ["service", "show", "--dry-run"]],
+    ["--updater for remove", ["service", "remove", "--updater", "--yes"]],
   ])("refuses %s", (_name, arguments_) => {
     expect(typeof parseServiceCommandLine(arguments_)).toBe("string");
   });

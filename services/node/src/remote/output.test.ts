@@ -26,8 +26,8 @@ import {
 } from "./testing/host.js";
 import { writeReleaseStage } from "./testing/release.js";
 import {
-  defaultStateFile,
   lockPathOf,
+  stateFileOf,
   type UpdateOperations,
   withUpdateLock,
 } from "./update/index.js";
@@ -277,9 +277,10 @@ describe("remote update at the command boundary", () => {
       }),
     );
     const lock = await Effect.runPromise(
-      defaultStateFile.pipe(
+      stateFileOf("default").pipe(
         Effect.map(lockPathOf),
         Effect.provide(environment),
+        Effect.provide(platformLayer),
       ),
     );
     const refused = await Effect.runPromise(

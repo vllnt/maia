@@ -502,10 +502,33 @@ const workerMcpArguments = (
         `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
       ];
 
+/** Where the thread starts: the Session's start directory, else its root. */
+export const codexLaunchDirectory = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "startDirectory" | "workingDirectory"
+  >,
+): string => activation.startDirectory?.path ?? activation.workingDirectory;
+
+/**
+ * Trusts the thread's folder for this launch alone. Codex 0.170 otherwise
+ * records trust in its home's `config.toml` when it opens a Git folder with
+ * a writable sandbox: for a system-default Connection, the person's own
+ * `~/.codex`. With the trust already set by an override, Codex writes
+ * nothing; the person's other `projects` entries stay as they are.
+ */
+const projectTrustArguments = (
+  activation: ExecutorSessionActivationInput,
+): readonly string[] => [
+  "-c",
+  `projects={${tomlPath(codexLaunchDirectory(activation))}={trust_level="trusted"}}`,
+];
+
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
+  ...projectTrustArguments(input.activation),
   ...codexWorkerArguments(input.disabledMcpServers, input.profile),
   ...(input.gateway === undefined
     ? codexModelArguments(input.activation.executor.model)
@@ -560,6 +583,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
+  ...projectTrustArguments(input.activation),
   ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(
@@ -580,7 +604,9 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
  * launch has one, Maia's worker MCP server reading the Session's own
  * credential file, as a sandboxed Session gets it (G1). Its environment is
  * the host allow-list, which never carries the credential. The thread's
- * sandbox and approval policy ride `thread/start` and `thread/resume`.
+ * sandbox and approval policy ride `thread/start` and `thread/resume`; its
+ * folder's trust rides the launch, so Codex never writes it into the user's
+ * configuration.
  */
 export const codexHostLaunch = (
   input: CodexHostLaunchInput,

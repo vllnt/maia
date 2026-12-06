@@ -1,5 +1,5 @@
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
-import { Effect, Option } from "effect";
+import { Effect, Option, SubscriptionRef } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { readNode, type ShellBridge } from "../connection";
@@ -76,12 +76,13 @@ type Answers = Readonly<Record<string, () => Promise<unknown>>>;
 
 /**
  * A shell whose Node is ready, or still starting while `starting.now`
- * holds. Without `answers`, it has no `shell_capabilities` (it rejects, as
- * before desktop ships it).
+ * holds, or not paired once `paired.now` is false. Without `answers`, it has
+ * no `shell_capabilities` (it rejects, as before desktop ships it).
  */
 const fakeShell = (
   answers: Answers = {},
   starting?: { readonly now: boolean },
+  paired?: { readonly now: boolean },
 ) => {
   const calls: string[] = [];
   const sent: Sent[] = [];
@@ -91,6 +92,8 @@ const fakeShell = (
       calls.push(command);
       if (command === "node_lifecycle_status" && starting?.now === true)
         return Promise.resolve({ profile: "default", state: "starting" });
+      if (command === "node_lifecycle_status" && paired?.now === false)
+        return Promise.resolve({ reason: "not_paired", state: "unavailable" });
       if (command === "node_lifecycle_status")
         return Promise.resolve({
           instanceId: "instance_one",
@@ -151,6 +154,63 @@ describe("the page of a window a shell hosts", () => {
     const shell = fakeShell();
     const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
     await settle();
+    expect(page.connection.status.current()).toBe("signed-in");
+    await page.runtime.dispose();
+  });
+
+  it("signs a shell that pairs out by forgetting its pairing, and shows the pairing form", async () => {
+    const paired = { now: true };
+    const shell = fakeShell(
+      {
+        ["shell_capabilities"]: () =>
+          Promise.resolve({
+            nodeService: false,
+            nodeServiceInstalled: false,
+            pairing: true,
+            schemaVersion: "maia.shell/capabilities/v1",
+          }),
+        ["shell_unpair"]: () => {
+          paired.now = false;
+          return Promise.resolve(READY_ANSWER);
+        },
+      },
+      undefined,
+      paired,
+    );
+    const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
+    await settle();
+    expect(page.connection.status.current()).toBe("signed-in");
+    await page.runtime.runPromise(page.connection.signOut);
+    await settle();
+    expect(shell.calls.filter((call) => call === "shell_unpair")).toEqual([
+      "shell_unpair",
+    ]);
+    expect(
+      page.shell === undefined
+        ? undefined
+        : await Effect.runPromise(SubscriptionRef.get(page.shell.boot.state)),
+    ).toEqual({ step: "pairing" });
+    expect(page.connection.status.current()).toBe("starting");
+    await page.runtime.dispose();
+  });
+
+  it("leaves a shell that holds its Node's own credential signed in, asking it nothing", async () => {
+    const shell = fakeShell({
+      ["shell_capabilities"]: () =>
+        Promise.resolve({
+          nodeService: true,
+          nodeServiceInstalled: true,
+          schemaVersion: "maia.shell/capabilities/v1",
+        }),
+    });
+    const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
+    await settle();
+    const calls = shell.calls.length;
+    expect(await page.runtime.runPromise(page.connection.signOut)).toBe(
+      "unconfirmed",
+    );
+    await settle();
+    expect(shell.calls.slice(calls)).not.toContain("shell_unpair");
     expect(page.connection.status.current()).toBe("signed-in");
     await page.runtime.dispose();
   });

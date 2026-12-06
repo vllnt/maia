@@ -17,7 +17,6 @@ import type {
 } from "../node-update/index.js";
 import {
   applySource,
-  defaultUpdaterFiles,
   pauseWith,
   type PolicyReading,
   readCheck,
@@ -33,6 +32,7 @@ import {
   updatePolicySchema,
   type UpdaterCheck,
   type UpdaterFiles,
+  updaterFilesOf,
 } from "../remote/update/index.js";
 import {
   makeNodeRuntimeError,
@@ -81,16 +81,19 @@ const refusalCode = (code: string) => {
 const refusal = (error: UpdaterFailure): NodeRuntimeError =>
   makeNodeRuntimeError(refusalCode(error.code), error.message);
 
-const updaterFiles = defaultUpdaterFiles.pipe(
-  Effect.catchDefect(() =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "HOME is not set, so the updater's files cannot be found.",
+/** The updater files of the profile this Node serves; a machine without HOME fails with a reason. */
+const updaterFiles = (profile: string) =>
+  updaterFilesOf(profile).pipe(
+    Effect.mapError(refusal),
+    Effect.catchDefect(() =>
+      Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "HOME is not set, so the updater's files cannot be found.",
+        ),
       ),
     ),
-  ),
-);
+  );
 
 type OnHost = <TValue>(
   use: (
@@ -98,14 +101,13 @@ type OnHost = <TValue>(
   ) => Effect.Effect<TValue, UpdaterFailure, FileSystem.FileSystem>,
 ) => Effect.Effect<TValue, NodeRuntimeError>;
 
-/** Runs an updater step on this machine's files, with the file system the Node runs on. */
+/** Runs an updater step on the files of this Node's profile, with the file system the Node runs on. */
 const hostOn =
-  (host: Layer.Layer<FileSystem.FileSystem>): OnHost =>
+  (host: Layer.Layer<FileSystem.FileSystem>, profile: string): OnHost =>
   (use) =>
-    updaterFiles.pipe(
-      Effect.flatMap((files) =>
-        use(files).pipe(Effect.provide(host), Effect.mapError(refusal)),
-      ),
+    updaterFiles(profile).pipe(
+      Effect.flatMap((files) => use(files).pipe(Effect.mapError(refusal))),
+      Effect.provide(host),
     );
 
 const rollbackOperations = (
@@ -311,9 +313,10 @@ const statusOf = (
   );
 
 /**
- * The updater on this Node's machine: its pause flag, policy and state live in
- * the home state directory, the same files `maia-node remote pause` and the
- * timer use, so a request here and a command in a shell act on one updater.
+ * The updater of this Node's profile on its machine: its pause flag, policy
+ * and state live in the profile's updater folder, the same files `maia-node
+ * remote pause --profile` and the profile's timer use, so a request here and a
+ * command in a shell act on one updater.
  * `current` is the version this Node runs and `profile` the one it serves.
  */
 export const makeNodeUpdate = (
@@ -321,7 +324,7 @@ export const makeNodeUpdate = (
   identity: { readonly current: string; readonly profile: string },
   host: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) => {
-  const onHost = hostOn(host);
+  const onHost = hostOn(host, identity.profile);
   return {
     ...applyOperations(database, onHost),
     ...rollbackOperations(database, onHost),

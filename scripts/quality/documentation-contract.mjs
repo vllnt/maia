@@ -8,11 +8,6 @@ import { parseDocument } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
-import {
-  checkRoadmapLayout,
-  ROADMAP_FILE,
-  ROADMAP_FOLDER,
-} from "../lib/roadmap.mjs";
 
 import { checkLlmsFiles } from "./llms-files.mjs";
 
@@ -34,7 +29,7 @@ import { checkLlmsFiles } from "./llms-files.mjs";
  * file or a file in `docs/assets/` by relative path, or to another site over
  * https. A published page cannot link to a draft.
  *
- * Link a file outside `docs/` (a rule, a script, the roadmap) over https at
+ * Link a file outside `docs/` (a rule, a script, the changelog) over https at
  * its place in the public repository, as
  * `https://github.com/vllnt/maia/blob/main/<path>`: the docs site imports
  * `docs/` alone, so a relative path out of it would not resolve there.
@@ -50,13 +45,6 @@ import { checkLlmsFiles } from "./llms-files.mjs";
  *
  * Generated index: `llms.txt` at the root must equal what `llms-files.mjs`
  * writes from nav.json and each page's title and description.
- *
- * Roadmap (ROADMAP-SPLIT): `ROADMAP.md` holds the introduction and the
- * contents list `pnpm roadmap --write` generates; each section is
- * `roadmap/<NNN>-<slug>/README.md` and each table row its own file,
- * `roadmap/<NNN>-<slug>/table-<k>/<PPPP>-<id>.md` (scripts/lib/roadmap.mjs).
- * A finding names the part and the fix. The parts are one document joined at
- * the root, so their relative links resolve from the root.
  *
  * `genericity.mjs` scans every tracked file, docs included, so this check owns
  * no denylist of deployment-specific or third-party names.
@@ -488,10 +476,9 @@ const documentationPathOf = (file, target) => {
   if (target.startsWith("#") || /^[A-Za-z][A-Za-z\d+.-]*:/u.test(target))
     return;
   const [path = ""] = target.split(/[#?]/u);
-  const from = file.startsWith(`${ROADMAP_FOLDER}/`) ? ROADMAP_FILE : file;
   const resolved = path.startsWith("/")
     ? path.slice(1)
-    : posix.join(posix.dirname(from), path);
+    : posix.join(posix.dirname(file), path);
   return resolved.startsWith("docs/") ? resolved : undefined;
 };
 
@@ -526,7 +513,6 @@ if (isDirectRun(import.meta.url)) {
     ...checkDocumentationContract(),
     ...checkRepositoryLinks(),
     ...checkLlmsFiles(),
-    ...checkRoadmapLayout(repositoryRoot),
   ];
   findings.forEach((message) => {
     console.error(message);

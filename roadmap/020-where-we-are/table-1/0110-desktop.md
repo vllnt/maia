@@ -1,1 +1,0 @@
-| Desktop | Tauri shell with 141 reviewed operations, cockpit, terminal and interaction views, the self-build loop (D1) and the Workspaces sidebar (D2); remote Nodes polled over SSH | no create or rename from the app (D3); one Node per sidebar (D6) |
