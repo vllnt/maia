@@ -469,7 +469,10 @@ identifier it was built with.
   otherwise refuses at start (exit 78) with a message that names
   `channels.json` and the identifier. It shows the Dev badge.
 - Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
-  and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
+  and icon, in black and white alone: Stable a white mark on a black
+  tile; Nightly a black mark on a white tile over a black NIGHTLY band;
+  Dev a white mark inside a dashed edge over a white DEV band. No channel
+  registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
   window forward and exits. The first process holds a lock in the channel's
   data folder for its life; a later launch wakes it over a socket in the

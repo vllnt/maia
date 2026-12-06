@@ -160,6 +160,13 @@ const stepUsing = (job, action) => {
 /** @param {string} job @param {Record<string, unknown>} step */
 const stepPosition = (job, step) => stepsOf(job).indexOf(step);
 
+/**
+ * The plan's same-repository check, repeated by each job that runs the
+ * release commit's code with a token that can write main's cache.
+ */
+const SAME_REPOSITORY =
+  "(github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository)";
+
 const JOB_ORDER = [
   "plan",
   "linux-host",
@@ -246,7 +253,7 @@ void test("builds the tarballs with both process hosts", () => {
   assert.equal(job["runs-on"], hosted);
   assert.equal(
     job.if,
-    "!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && needs.darwin-host.result == 'success'",
+    `!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && needs.darwin-host.result == 'success' && ${SAME_REPOSITORY}`,
   );
   const darwin = stepsOf("build").find(
     ({ with: inputs }) =>
@@ -1990,7 +1997,7 @@ void test("builds the Nightly macOS app on a hosted macOS runner once the releas
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.equal(
     job.if,
-    "!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success')",
+    `!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success') && ${SAME_REPOSITORY}`,
   );
   assert.equal(job.permissions, undefined);
   assert.equal(

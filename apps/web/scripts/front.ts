@@ -33,8 +33,13 @@ const refusalWatch =
     if (!text.startsWith("HTTP/1.1 101")) onRefusedUpgrade?.(text);
   };
 
-/** A running front: the HTTPS origin a browser opens, and how to stop it. */
+/**
+ * A running front: the HTTPS origin a browser opens, the public certificate
+ * it presents (a client that trusts it checks the origin's TLS instead of
+ * skipping the check), and how to stop it.
+ */
 export type Front = {
+  readonly certificate: Buffer;
   readonly close: () => Promise<void>;
   readonly origin: string;
 };
@@ -89,8 +94,11 @@ const portFor = (url: string | undefined, options: FrontOptions): number =>
   isPanelPath(url) ? options.nodePort : options.nextPort;
 
 /** The HTTPS server of the front, not yet listening. */
-const makeServer = (options: FrontOptions) => {
-  const server = createServer(throwawayCertificate(), (request, response) => {
+const makeServer = (
+  options: FrontOptions,
+  credentials: ReturnType<typeof throwawayCertificate>,
+) => {
+  const server = createServer(credentials, (request, response) => {
     forward(request, response, portFor(request.url, options));
   });
   server.on("upgrade", (request, socket, head) => {
@@ -112,13 +120,15 @@ const makeServer = (options: FrontOptions) => {
  * replace the `Host` with the target's, which the Node refuses.
  */
 export const startFront = (options: FrontOptions): Promise<Front> => {
-  const server = makeServer(options);
+  const credentials = throwawayCertificate();
+  const server = makeServer(options, credentials);
   const sockets = trackConnections(server);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, LOOPBACK, () => {
       const { port } = server.address() as AddressInfo;
       resolve({
+        certificate: credentials.cert,
         close: () =>
           new Promise<void>((done) => {
             stopServer(server, sockets, done);

@@ -33,7 +33,7 @@ type Statement =
   | { readonly kind: "table"; readonly name: string };
 
 const tablePattern = /^\[([A-Za-z0-9_-]+)\]\s*(?:#.*)?$/u;
-const assignmentPattern = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/u;
+const assignmentPattern = /^([A-Za-z0-9_-]+)\s*=(.*)$/u;
 const stringPattern = /^("(?:\\.|[^"\\])*")\s*(?:#.*)?$/u;
 const wordPattern = /^([^\s#]+)\s*(?:#.*)?$/u;
 const numberPattern = /^[+-]?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,15})?$/u;
@@ -68,7 +68,7 @@ const readStatement = (raw: string): Statement => {
     : {
         key: assignment[1] ?? "",
         kind: "assignment",
-        value: readValue(assignment[2] ?? ""),
+        value: readValue((assignment[2] ?? "").trimStart()),
       };
 };
 
