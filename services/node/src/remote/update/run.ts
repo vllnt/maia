@@ -27,6 +27,7 @@ import {
   withoutRequest,
   withoutRollback,
   withoutWatch,
+  withRolledBack,
   writeState,
 } from "./state.js";
 import type { WebReport, WebRequest, WebResult } from "./web.js";
@@ -260,7 +261,7 @@ const afterInstallError = (
   if (error.held === true) return heldStep(position, target, error.message);
   if (error.code === "rolled_back") {
     return failed(
-      withNode(withoutBusy(withoutAttempt(state, key), key), key, {
+      withRolledBack(withoutBusy(withoutAttempt(state, key), key), key, {
         failed: target,
       }),
     );
@@ -583,7 +584,7 @@ const reconcile = (
             version: attempt,
             watch: attempt,
           })
-        : withNode(cleared, stateKey(node), { failed: attempt }),
+        : withRolledBack(cleared, stateKey(node), { failed: attempt }),
   };
 };
 
@@ -660,7 +661,7 @@ const endWatch = (
   record: NodeState,
 ): Step => {
   const key = stateKey(position.node);
-  const state = withNode(
+  const state = withRolledBack(
     withoutBusy(withoutWatch(position.state, key), key),
     key,
     record,
@@ -1079,7 +1080,7 @@ const carryOutRollback = <TContext>(
     if (probed.version !== from) return endRequest(position, from);
     const marked = {
       ...position,
-      state: withNode(state, stateKey(node), { failed: from }),
+      state: withRolledBack(state, stateKey(node), { failed: from }),
     };
     yield* writeState(stateFile, marked.state);
     return yield* rollBackMarked(marked, from, operations);

@@ -85,7 +85,7 @@ const answer = (exitCode: number, stderr = "") =>
 const refusal = (exitCode: number, message: string) =>
   answer(exitCode, JSON.stringify({ error: { message }, ok: false }));
 
-/** Whether `release update` refuses as migrating: a `--dry-run` preview, or its `--yes` when `preview` is false. */
+/** Whether a release refuses as migrating: a `release use --dry-run` preview, or `release update --yes` when `preview` is false. */
 const refusesUpdate = (options: MacWorldOptions, preview: boolean) =>
   options.refuseUpdate === "always" ||
   (options.refuseUpdate === "confirmed" && !preview);
@@ -96,19 +96,17 @@ const migrating = (version: string) =>
     `Profile default is migrates for ${version}: ${MIGRATES_REFUSAL}. Nothing was changed.`,
   );
 
-/** `release update <version> [--dry-run]` as the real command answers it, or as `options` makes it fail. */
+/** `release update <version> --yes` as the real command answers it, or as `options` makes it fail. */
 const playUpdate = (
   selection: ReturnType<typeof selectionOf>,
   options: MacWorldOptions,
-  [version = "", ...rest]: readonly string[],
+  version: string,
 ) => {
-  const preview = rest.includes("--dry-run");
   const select = selection.change(({ current }) => ({
     current: version,
     previous: current,
   }));
-  if (refusesUpdate(options, preview)) return migrating(version);
-  if (preview) return answer(0);
+  if (refusesUpdate(options, false)) return migrating(version);
   if (options.fail === "update") {
     return refusal(75, "Another release command holds the install lock.");
   }
@@ -136,7 +134,10 @@ const playRelease = (
     return refusal(70, "The download of the release failed.");
   }
   if (verb === "update" && version !== undefined) {
-    return playUpdate(selection, options, words.slice(1));
+    return playUpdate(selection, options, version);
+  }
+  if (verb === "use" && words.includes("--dry-run")) {
+    return refusesUpdate(options, true) ? migrating(version ?? "") : answer(0);
   }
   if (verb === "use" && options.fail === "use") {
     return refusal(70, "The launcher could not be replaced.");

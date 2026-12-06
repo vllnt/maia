@@ -353,6 +353,20 @@ export const withoutBusy = (state: UpdaterState, key: string): UpdaterState => {
   return { ...state, nodes: { ...state.nodes, [key]: rest } };
 };
 
+/**
+ * The state with `record` merged into the Node's, which names a release a
+ * rollback took out as `failed`: the reason an earlier check held a release
+ * for stops applying.
+ */
+export const withRolledBack = (
+  state: UpdaterState,
+  key: string,
+  record: NodeState,
+): UpdaterState => {
+  const { held: _explained, ...rest } = state.nodes[key] ?? {};
+  return { ...state, nodes: { ...state.nodes, [key]: { ...rest, ...record } } };
+};
+
 /** The state once the Node's crashes stop counting: its watch has ended. */
 export const withoutWatch = (
   state: UpdaterState,

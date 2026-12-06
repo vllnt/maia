@@ -448,15 +448,16 @@ const startSelected = (
   );
 
 /**
- * Asks `release update <version> --dry-run` while the Node still runs whether
- * the release would migrate the profile's data. `release update --yes` refuses
- * such a release, so the install stops here, before the drain and the stop,
- * and the updater holds the release with a plain reason. Any other answer goes
- * on: the update on the stopped profile checks again and stays the authority.
+ * Asks `release use <version> --dry-run` while the Node still runs whether
+ * the installed release would migrate the profile's data: the preview
+ * plans, with no lock and no record. `release update --yes` refuses such a
+ * release, so the install stops here, before the drain and the stop, and the
+ * updater holds the release with a plain reason. Any other answer goes on:
+ * the update on the stopped profile checks again and stays the authority.
  */
 const refuseMigrating = (step: MacStep, { previous, version }: MacSwitch) =>
   releaseStep(step.node, step.temporary, [
-    "update",
+    "use",
     version,
     "--profile",
     step.node.profile,
@@ -477,7 +478,7 @@ const refuseMigrating = (step: MacStep, { previous, version }: MacSwitch) =>
 
 /**
  * Updates a macOS Node to the release: `release install` while the Node runs,
- * a `release update --dry-run` that holds a release migrating the profile's
+ * a `release use --dry-run` that holds a release migrating the profile's
  * data before anything changes, the drain the update asks for, a launchd
  * stop, `release update <version> --yes` on the stopped profile, then a start
  * (`kickstart -k` when launchd still holds the service) and the wait for the

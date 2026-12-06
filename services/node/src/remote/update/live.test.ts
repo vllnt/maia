@@ -989,7 +989,7 @@ layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
           });
           expect(mac.steps).toEqual([
             `maia-node release install ${MAC_TO}`,
-            `maia-node release update ${MAC_TO} --profile default --dry-run`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
           ]);
           const [node] = report.nodes;
           expect(node).toMatchObject({ name: "mac", outcome: "held" });

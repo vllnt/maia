@@ -60,7 +60,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           expect(answered).toEqual({ instanceId: `instance-${MAC_TO}` });
           expect(mac.steps).toEqual([
             `maia-node release install ${MAC_TO}`,
-            `maia-node release update ${MAC_TO} --profile default --dry-run`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
             "drain",
             `launchctl bootout ${LABEL}`,
             `maia-node release update ${MAC_TO} --profile default --yes`,
@@ -87,7 +87,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           );
           expect(mac.steps).toEqual([
             `maia-node release install ${MAC_TO}`,
-            `maia-node release update ${MAC_TO} --profile default --dry-run`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
           ]);
           expect(yield* mac.onMac(selectedOnMac(mac.node))).toBe(MAC_FROM);
         }),
