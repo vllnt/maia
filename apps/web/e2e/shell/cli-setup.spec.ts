@@ -16,8 +16,8 @@ import {
  * previews the exact release, the person confirms, and the receipt shows
  * under the row; an installed Codex offers Sign in, and the row shows the
  * device code and the address the Node gave; the Accounts block adds a
- * gateway by the name of the Node variable that holds its key, never the
- * key (D-356). The run's Node must install nothing and reach no vendor, so
+ * gateway on the Node's loopback by the name of the Node variable that
+ * holds its key, never the key (D-356). The run's Node must install nothing and reach no vendor, so
  * the page sees Codex as missing or installed and the shell answers the
  * writes as a Node would; the Node's own tests cover the install, the
  * sign-in and the gateway themselves.
@@ -34,6 +34,7 @@ const USER_CODE = "WEB0-12345";
 const VERIFICATION_URL = "https://auth.example.com/device";
 const GATEWAY_ID = `connection_${"f".repeat(32)}`;
 const GATEWAY_URL = "http://127.0.0.1:8080";
+const REMOTE_URL = "https://gateway.example.com";
 const KEY_ENV = "MAIA_GATEWAY_API_KEY";
 
 const MISSING_CODEX = {
@@ -364,15 +365,18 @@ test.describe(
       await expect(dialog.getByLabel("Key variable")).toHaveValue(KEY_ENV);
       await expectNoHorizontalOverflow(page);
       const url = dialog.getByLabel("Base URL");
-      await url.fill(`${GATEWAY_URL}/v1`);
+      // A remote gateway stays with the terminal: the page refuses it, and
+      // the stdin command takes it on the Node's machine.
+      await url.fill(REMOTE_URL);
       const submit = dialog.getByRole("button", {
         exact: true,
         name: "Add gateway",
       });
       await submit.click();
       await expect(dialog.getByRole("alert")).toHaveText(
-        "Leave '/v1' out of the base URL; Maia adds it for each request.",
+        "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
       );
+      await expect(dialog).toContainText(`--base-url ${REMOTE_URL}`);
       expect(sent).toEqual([]);
 
       await url.fill(GATEWAY_URL);

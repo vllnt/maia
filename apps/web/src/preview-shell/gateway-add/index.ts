@@ -1,9 +1,4 @@
-export {
-  DEFAULT_KEY_ENV,
-  type GatewayErrors,
-  gatewayErrors,
-  stdinCommand,
-} from "./form";
+export { DEFAULT_KEY_ENV, gatewayErrors, stdinCommand } from "./form";
 export {
   type GatewayAdd,
   GatewayAddContext,
@@ -12,4 +7,4 @@ export {
   type GatewayAsk,
   useGatewayAddHook,
 } from "./slot";
-export { GatewayFields, GatewayItem } from "./view";
+export { GatewayItem } from "./view";
