@@ -25,7 +25,7 @@ const INFORMATIONAL = new Set([
   "version",
 ]);
 
-/** The one warning a deprecated `runtime.profile` gets; the key is accepted and ignored. */
+/** The one warning a deprecated `runtime.profile` gets; the schema keeps the key and the Node ignores it. */
 export const RUNTIME_PROFILE_WARNING =
   "config.toml: runtime.profile is deprecated and ignored; remove it. --profile (or MAIA_PROFILE) picks the profile.\n";
 
