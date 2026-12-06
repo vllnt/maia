@@ -53,14 +53,23 @@ const created = (commandId: string, name = ASK.name) => ({
   },
 });
 
-/** Adds as the live hook does, holding the unanswered add between runs. */
-const adder = (page: ReturnType<typeof fakePage>) => {
-  const held: { add?: UnansweredAdd } = {};
-  return (ask: GatewayAsk) =>
+/** Adds as the live hook does, holding the unanswered add between runs; `held` shows what it kept. */
+const adder = (
+  page: ReturnType<typeof fakePage>,
+  held: { add?: UnansweredAdd } = {},
+) => {
+  return (ask: GatewayAsk, apiKey?: string) =>
     Effect.runPromise(
-      createGateway(ask, held.add, (add) => {
-        held.add = add;
-      }).pipe(
+      createGateway(
+        ask,
+        {
+          ...(held.add === undefined ? {} : { held: held.add }),
+          remember: (add) => {
+            held.add = add;
+          },
+        },
+        apiKey,
+      ).pipe(
         Effect.result,
         Effect.provide(
           Layer.succeed(Connection, makeConnection(page.platform)),
@@ -86,6 +95,58 @@ describe("adding a gateway account", () => {
     ]);
     expect(result).toMatchObject({
       success: "Added gateway gateway-1. Receipt receipt_gateway.",
+    });
+  });
+
+  it("sends the key the page took in place of a variable, and keeps it in no failure or held add", async () => {
+    const key = "fake-key-4Rt8-never-kept";
+    const keyed = { baseUrl: ASK.baseUrl, name: ASK.name };
+    const page = fakePage((sent) => succeeded(sent, {}));
+    const held: { add?: UnansweredAdd } = {};
+    const result = await adder(page, held)(keyed, key);
+    const [request] = page.sent;
+    if (request === undefined) throw new Error("The page sent nothing.");
+    const parameters = parametersOf(request);
+    expect(Object.keys(parameters ?? {}).toSorted()).toEqual([
+      "apiKey",
+      "baseUrl",
+      "commandId",
+      "name",
+    ]);
+    expect(parameters).toMatchObject({ apiKey: key });
+    // No answer: the hook keeps the add to retry, without its key.
+    expect(result).toMatchObject({ failure: { unanswered: true } });
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect(held.add).toEqual({ ask: keyed, commandId: commandOf(request) });
+  });
+
+  it("says when a retry found the first attempt's gateway, and that a new key went nowhere", async () => {
+    const answerWith = (delivery: string, keyCustody: string) =>
+      fakePage((sent) => {
+        const answer = created(commandOf(sent));
+        const gateway =
+          keyCustody === "referenced"
+            ? answer.connection.gateway
+            : { baseUrl: ASK.baseUrl };
+        return succeeded(sent, {
+          ...answer,
+          connection: { ...answer.connection, gateway },
+          delivery,
+          keyCustody,
+        });
+      });
+    const keyed = { baseUrl: ASK.baseUrl, name: ASK.name };
+    const key = "fake-key-4Rt8-second-try";
+    const kept = await adder(answerWith("duplicate", "kept"))(keyed, key);
+    expect(kept).toMatchObject({
+      success: `Gateway gateway-1 already existed from your first attempt, and the Node kept the key from that attempt; a key typed now is not stored. To use another key, disable gateway-1 with 'maia connection disable ${CONNECTION_ID} --expected-revision 1' and add the gateway again under a new name. Receipt receipt_gateway.`,
+    });
+    expect(JSON.stringify(kept)).not.toContain(key);
+    expect(
+      await adder(answerWith("duplicate", "referenced"))(ASK),
+    ).toMatchObject({
+      success:
+        "Gateway gateway-1 was already added by your first attempt. Receipt receipt_gateway.",
     });
   });
 

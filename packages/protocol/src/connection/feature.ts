@@ -601,17 +601,22 @@ export const CONNECTION_FEATURE_OPERATIONS = [
   {
     method: "connection.gateway.create",
     nodeHandler: "connection",
+    // Consequential: it names where the Node sends a key and Sessions' model
+    // requests, so Desktop asks the person in its native sheet, which shows
+    // the name and base URL and hides `apiKey`. Like `terminal.create`, it
+    // has no preview: a new name is its compare-and-set, the command ID its
+    // idempotency, and it records its own receipt.
     policy: {
-      confirmation: "none",
+      confirmation: "trusted-client-required",
       effectClass: "native-idempotent",
       idempotency: "command-id",
       ownReceipt: true,
       receipt: "required",
       releaseQualified: false,
       revisionGuard: false,
-      risk: "reversible",
+      risk: "consequential",
     },
-    primitives: ["receipt"],
+    primitives: ["confirmation", "receipt"],
     projections: {
       agent: {
         access: "human-only",
@@ -619,7 +624,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       loopbackOnly: true,
       mobile: false,
       paired: true,

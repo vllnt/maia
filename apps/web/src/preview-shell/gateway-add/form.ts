@@ -38,15 +38,23 @@ export type GatewayErrors = Readonly<
   Record<keyof GatewayAsk, string | undefined>
 >;
 
-/** Each field's problem, none when the form may go to the Node, which checks it again. */
+/** Each field's problem, none when the form may go to the Node, which checks it again. An ask with no variable sends its key beside it. */
 export const gatewayErrors = (
   ask: GatewayAsk,
   taken: ReadonlySet<string>,
 ): GatewayErrors => ({
-  apiKeyEnv: keyVariableError(ask.apiKeyEnv),
+  apiKeyEnv:
+    ask.apiKeyEnv === undefined ? undefined : keyVariableError(ask.apiKeyEnv),
   baseUrl: baseUrlError(ask.baseUrl),
   name: nameError(ask.name, taken),
 });
+
+/** A masked field's value, trimmed and read once: the field is empty after, so the page keeps no copy there. */
+export const takeValue = (field: { value: string }): string => {
+  const value = field.value.trim();
+  field.value = "";
+  return value;
+};
 
 const PLAIN_WORD = /^[A-Za-z0-9._:/@%+=,-]+$/u;
 
