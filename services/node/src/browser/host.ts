@@ -1,5 +1,8 @@
+import { join } from "node:path";
+
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  type BrowserAction,
+  type BrowserDriver,
   type BrowserNetworkScope,
   MAX_BROWSER_SCREENSHOT_BYTES,
   MAX_BROWSER_TITLE_LENGTH,
@@ -13,6 +16,7 @@ import {
   Duration,
   Effect,
   Exit,
+  FileSystem,
   Option,
   Schedule,
   Scope,
@@ -25,6 +29,15 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import { type BrowserAutomation, openAutomationDriver } from "./automation.js";
+import {
+  actionFailed,
+  type BrowserActionInput,
+  builtInDriver,
+  errorMessage,
+  type PageDriver,
+  step,
+} from "./driver.js";
 import {
   type BrowserNetwork,
   type BrowserProxy,
@@ -47,15 +60,6 @@ export type BrowserPageState = {
   readonly url: string;
 };
 
-export type BrowserActionInput = {
-  readonly action: BrowserAction;
-  readonly key?: string;
-  readonly ref: string;
-  readonly submit?: boolean;
-  readonly text?: string;
-  readonly values?: readonly string[];
-};
-
 export type BrowserHostService = {
   readonly act: (
     sessionId: string,
@@ -73,12 +77,16 @@ export type BrowserHostService = {
     { readonly page: BrowserPageState; readonly status?: number },
     NodeRuntimeError
   >;
-  /** Opens the Session's context, or returns the open one when its network still matches. */
+  /** Opens the Session's browser, or returns the open one when its network still matches. */
   readonly open: (
     sessionId: string,
     network: BrowserNetworkScope,
   ) => Effect.Effect<
-    { readonly network: BrowserNetworkScope; readonly openedAt: string },
+    {
+      readonly driver: BrowserDriver;
+      readonly network: BrowserNetworkScope;
+      readonly openedAt: string;
+    },
     NodeRuntimeError
   >;
   readonly openSessions: Effect.Effect<readonly string[]>;
@@ -104,42 +112,48 @@ export type BrowserHostService = {
   >;
 };
 
-/** The Node's one browser: Playwright's Chromium, headless, owned by this service's scope. */
+/** The Node's Session browsers: one headless Chromium each, owned by this service's scope. */
 export class BrowserHost extends Context.Service<
   BrowserHost,
   BrowserHostService
 >()("@maiaos/node/browser/BrowserHost") {}
 
 export type BrowserHostOptions = {
+  /** The external automation CLI; without it every Session uses the built-in driver. */
+  readonly automation?: BrowserAutomation;
   /** Extra Chromium switches, for tests alone. */
   readonly launchArguments?: readonly string[];
   readonly limits?: Partial<BrowserLimits>;
   readonly memory: BrowserMemory;
   readonly network?: BrowserNetwork;
-  /** Called after the Node closed a context itself: idle, over memory or with its Session. */
+  /** Called after the Node closed a browser itself: idle, over memory or with its Session. */
   readonly onClosed?: (
     sessionId: string,
     reason: BrowserClosure,
   ) => Effect.Effect<void>;
 };
 
+/** One Session's own Chromium, its one context, its driver and the private directory they use. */
 type Entry = {
+  readonly browser: Browser;
   readonly context: BrowserContext;
   readonly credential: BrowserProxyCredential;
+  readonly driver: PageDriver;
   lastUsed: number;
   readonly lock: Semaphore.Semaphore;
   readonly network: BrowserNetworkScope;
   readonly openedAt: string;
   page: Page;
+  readonly scope: Scope.Closeable;
 };
 
+/** The network gate, open while any Session's browser is. */
 type Running = {
-  readonly browser: Browser;
   readonly proxy: BrowserProxy;
   readonly scope: Scope.Closeable;
 };
 
-/** One host's state: its contexts by Session, and Chromium while one is open. */
+/** One host's state: its browsers by Session, and the gate while one is open. */
 type HostState = {
   readonly entries: Map<string, Entry>;
   readonly lifecycle: Semaphore.Semaphore;
@@ -160,15 +174,6 @@ const notOpen = (): NodeRuntimeError =>
     "This Session has no open browser: call browser.open first.",
   );
 
-const actionFailed = (message: string): NodeRuntimeError =>
-  failure("browser_action_failed", message);
-
-const refNotFound = (ref: string): NodeRuntimeError =>
-  failure(
-    "browser_ref_not_found",
-    `The page holds no element ${ref} now: take a new snapshot.`,
-  );
-
 const blockedNavigation = (
   host: string,
   reason: BrowserRefusal,
@@ -177,11 +182,6 @@ const blockedNavigation = (
     "browser_navigation_blocked",
     `The browser's network policy refused ${host} (${reason}).`,
   );
-
-const errorMessage = (error: unknown): string =>
-  error instanceof Error
-    ? (error.message.split("\n")[0] ?? "").slice(0, 160)
-    : "";
 
 const ENVIRONMENT_NAMES = ["HOME", "LANG", "PATH", "TMPDIR"] as const;
 
@@ -219,45 +219,11 @@ export const launchFailure = (error: unknown): NodeRuntimeError =>
         true,
       );
 
-/** Playwright stays outside the Node bundle; a Node without it, or without its Chromium, has no browser. */
-const launchChromium = Effect.fn("BrowserHost.launchChromium")(function* (
-  extra: readonly string[],
-) {
-  const { chromium } = yield* Effect.tryPromise({
-    catch: launchFailure,
-    try: () => import("playwright-core"),
-  });
-  const environment = yield* browserEnvironment;
-  return yield* Effect.tryPromise({
-    catch: launchFailure,
-    try: () =>
-      chromium.launch({
-        args: [...LAUNCH_ARGUMENTS, ...extra],
-        env: environment,
-        handleSIGHUP: false,
-        handleSIGINT: false,
-        handleSIGTERM: false,
-        headless: true,
-        timeout: 30_000,
-      }),
-  });
-});
-
 /** Closes a Playwright object and ignores a failure: Playwright may have closed it already. */
 const closeQuietly = (target: {
   readonly close: () => Promise<void>;
 }): Effect.Effect<void> =>
   Effect.tryPromise(() => target.close()).pipe(Effect.ignore);
-
-/** Runs one Playwright step as a typed failure. */
-const step = <TValue>(
-  label: string,
-  run: () => Promise<TValue>,
-): Effect.Effect<TValue, NodeRuntimeError> =>
-  Effect.tryPromise({
-    catch: (error) => actionFailed(`${label} failed: ${errorMessage(error)}`),
-    try: run,
-  });
 
 const pageState = (
   page: Page,
@@ -284,93 +250,30 @@ export const truncateUtf8 = (
   return { text: lastLine > 0 ? cut.slice(0, lastLine) : cut, truncated: true };
 };
 
-type Target = ReturnType<Page["locator"]>;
-
-/** The action itself on its one element. */
-const actOn = (
-  target: Target,
-  input: BrowserActionInput,
-  timeout: number,
-): Effect.Effect<void, NodeRuntimeError> => {
-  const label = `The ${input.action}`;
-  switch (input.action) {
-    case "type":
-      return step(label, () => target.fill(input.text ?? "", { timeout })).pipe(
-        Effect.andThen(
-          input.submit === true
-            ? step(label, () => target.press("Enter", { timeout }))
-            : Effect.void,
-        ),
-      );
-    case "press":
-      return step(label, () => target.press(input.key ?? "", { timeout }));
-    case "select":
-      return Effect.asVoid(
-        step(label, () =>
-          target.selectOption([...(input.values ?? [])], { timeout }),
-        ),
-      );
-    case "click":
-      return step(label, () => target.click({ timeout }));
-  }
-};
-
-const performAction = (
-  page: Page,
-  input: BrowserActionInput,
-  timeout: number,
-): Effect.Effect<void, NodeRuntimeError> => {
-  const target = page.locator(`aria-ref=${input.ref}`);
-  const present = Effect.tryPromise({
-    catch: () => refNotFound(input.ref),
-    try: () => target.count(),
-  }).pipe(
-    Effect.flatMap((count) =>
-      count === 1 ? Effect.void : Effect.fail(refNotFound(input.ref)),
-    ),
-  );
-  return Effect.andThen(present, actOn(target, input, timeout));
-};
-
 /** `[::1]` and `::1` name the same host. */
 const sameHost = (left: string, right: string): boolean =>
   left.replace(/^\[(.*)\]$/u, "$1") === right.replace(/^\[(.*)\]$/u, "$1");
 
-const shutDownBrowser = (state: HostState): Effect.Effect<void> =>
+/** Closes the gate once no Session's browser uses it. */
+const shutDownGate = (state: HostState): Effect.Effect<void> =>
   Effect.suspend(() => {
     const current = state.running;
+    if (current === undefined || state.entries.size > 0) return Effect.void;
     delete state.running;
-    return current === undefined
-      ? Effect.void
-      : Scope.close(current.scope, Exit.void);
+    return Scope.close(current.scope, Exit.void);
   });
 
-/** The gate and Chromium, both in the scope the caller provides. */
-const launchRunning = Effect.fn("BrowserHost.launch")(function* (
-  options: BrowserHostOptions,
-) {
-  const proxy = yield* openBrowserProxy(
-    options.network ?? systemBrowserNetwork,
-  );
-  const browser = yield* Effect.acquireRelease(
-    launchChromium(options.launchArguments ?? []),
-    closeQuietly,
-  );
-  return { browser, proxy };
-});
-
-const startBrowser = (
+const startGate = (
   state: HostState,
 ): Effect.Effect<Running, NodeRuntimeError> =>
   Effect.suspend(() => {
     if (state.running !== undefined) return Effect.succeed(state.running);
     return Effect.gen(function* () {
       const scope = yield* Scope.make();
-      const started = yield* launchRunning(state.options).pipe(
-        Scope.provide(scope),
-        Effect.onError(() => Scope.close(scope, Exit.void)),
-      );
-      const running = { ...started, scope };
+      const proxy = yield* openBrowserProxy(
+        state.options.network ?? systemBrowserNetwork,
+      ).pipe(Scope.provide(scope));
+      const running = { proxy, scope };
       state.running = running;
       return running;
     });
@@ -385,8 +288,10 @@ const dropEntry = (
     if (entry === undefined) return false;
     state.entries.delete(sessionId);
     state.running?.proxy.revoke(entry.credential.password);
-    yield* closeQuietly(entry.context);
-    if (state.entries.size === 0) yield* shutDownBrowser(state);
+    yield* entry.lock.withPermits(1)(
+      Effect.ignoreCause(Scope.close(entry.scope, Exit.void)),
+    );
+    yield* shutDownGate(state);
     return true;
   });
 
@@ -403,7 +308,7 @@ const closeEntry =
         ),
       );
 
-/** The process IDs the running browser reports through its CDP session. */
+/** The process IDs a browser reports through its CDP session. */
 const processIdsOf = (browser: Browser) =>
   Effect.acquireUseRelease(
     Effect.tryPromise(() => browser.newBrowserCDPSession()),
@@ -415,15 +320,15 @@ const processIdsOf = (browser: Browser) =>
     (session) => Effect.tryPromise(() => session.detach()).pipe(Effect.ignore),
   );
 
-/** The resident memory of every process the running browser reports, or none when it cannot say. */
+/** The resident memory of every process every open browser reports, or none when one cannot say. */
 const browserMemory = (
   state: HostState,
 ): Effect.Effect<Option.Option<number>> =>
   Effect.suspend(() => {
-    const current = state.running;
-    if (current === undefined) return Effect.succeed(Option.some(0));
-    return processIdsOf(current.browser).pipe(
-      Effect.flatMap(state.options.memory),
+    const browsers = [...state.entries.values()].map(({ browser }) => browser);
+    if (browsers.length === 0) return Effect.succeed(Option.some(0));
+    return Effect.forEach(browsers, processIdsOf).pipe(
+      Effect.flatMap((processIds) => state.options.memory(processIds.flat())),
       Effect.orElseSucceed(() => Option.none<number>()),
     );
   });
@@ -456,36 +361,183 @@ const requireRoom = (state: HostState): Effect.Effect<void, NodeRuntimeError> =>
       );
   });
 
-/** A new context behind the gate with this credential, and its first page. */
-const newContext = (
-  browser: Browser,
-  credential: BrowserProxyCredential,
-  limits: BrowserLimits,
-) =>
+const unavailable = (message: string): NodeRuntimeError =>
+  failure("browser_unavailable", message, true);
+
+/** A private directory for one Session's profile and daemon, removed with the scope; a failed removal never stops the rest of a close. */
+const privateDirectory = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* Effect.acquireRelease(
+    fileSystem.makeTempDirectory({ prefix: "maia-browser-" }),
+    (directory) =>
+      Effect.ignoreCause(fileSystem.remove(directory, { recursive: true })),
+  );
+}).pipe(
+  Effect.provide(NodeFileSystem.layer),
+  Effect.mapError(() =>
+    unavailable("The Node could not make the browser's private directory."),
+  ),
+);
+
+const noEndpoint = (): NodeRuntimeError =>
+  unavailable("The browser named no debugging endpoint.");
+
+/** Chromium's `DevToolsActivePort` lines: the port, and the browser's endpoint path. */
+const parseEndpoint = (text: string) => {
+  const [port, path] = text.trim().split("\n");
+  return port !== undefined &&
+    /^\d{1,5}$/u.test(port) &&
+    path !== undefined &&
+    /^\/devtools\/browser\/[0-9a-f-]{36}$/u.test(path)
+    ? Effect.succeed({
+        endpoint: `ws://127.0.0.1:${port}${path}`,
+        port: Number(port),
+      })
+    : Effect.fail(noEndpoint());
+};
+
+/** The browser's own debugging endpoint on loopback, as Chromium writes it into the profile soon after it starts. */
+const debuggingEndpoint = (profile: string) =>
   Effect.gen(function* () {
-    const context = yield* step("Opening a browser context", () =>
-      browser.newContext({
-        acceptDownloads: false,
-        proxy: { bypass: "<-loopback>", ...credential },
-        serviceWorkers: "block",
-        viewport: BROWSER_VIEWPORT,
-      }),
+    const fileSystem = yield* FileSystem.FileSystem;
+    const text = yield* Effect.mapError(
+      fileSystem.readFileString(join(profile, "DevToolsActivePort")),
+      noEndpoint,
     );
-    context.setDefaultTimeout(limits.actionTimeoutMilliseconds);
-    context.setDefaultNavigationTimeout(limits.navigationTimeoutMilliseconds);
-    const page = yield* step("Opening a page", () => context.newPage());
-    return { context, page };
+    return yield* parseEndpoint(text);
   }).pipe(
-    Effect.mapError(() =>
-      failure(
-        "browser_unavailable",
-        "The Node could not open a browser context.",
-        true,
-      ),
-    ),
+    Effect.retry({ schedule: Schedule.spaced(Duration.millis(50)), times: 60 }),
+    Effect.provide(NodeFileSystem.layer),
   );
 
-/** Gives back a credential no context took, and the browser when no context holds it. */
+type Launch = {
+  readonly credential: BrowserProxyCredential;
+  readonly directory: string;
+  readonly external: boolean;
+  readonly options: BrowserHostOptions;
+};
+
+/** Chromium's switches: the external driver reaches the browser over a debugging port on loopback, so its launch alone opens one. */
+const launchArguments = ({ external, options }: Launch): string[] => [
+  ...LAUNCH_ARGUMENTS,
+  ...(external ? ["--remote-debugging-port=0"] : []),
+  ...(options.launchArguments ?? []),
+];
+
+/** Playwright stays outside the Node bundle; a Node without it, or without its Chromium, has no browser. */
+const launchChromium = Effect.fn("BrowserHost.launchChromium")(function* (
+  launch: Launch,
+) {
+  const { chromium } = yield* Effect.tryPromise({
+    catch: launchFailure,
+    try: () => import("playwright-core"),
+  });
+  const environment = yield* browserEnvironment;
+  return yield* Effect.tryPromise({
+    catch: launchFailure,
+    try: () =>
+      chromium.launchPersistentContext(join(launch.directory, "profile"), {
+        acceptDownloads: false,
+        args: launchArguments(launch),
+        env: environment,
+        handleSIGHUP: false,
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        headless: true,
+        proxy: { bypass: "<-loopback>", ...launch.credential },
+        serviceWorkers: "block",
+        timeout: 30_000,
+        viewport: BROWSER_VIEWPORT,
+      }),
+  });
+});
+
+/** The browser behind a launched context, with the Node's timeouts, and its first page. */
+const preparedPage = (context: BrowserContext, limits: BrowserLimits) =>
+  Effect.gen(function* () {
+    const browser = context.browser();
+    if (browser === null)
+      return yield* Effect.fail(unavailable("The browser has no process."));
+    context.setDefaultTimeout(limits.actionTimeoutMilliseconds);
+    context.setDefaultNavigationTimeout(limits.navigationTimeoutMilliseconds);
+    const page =
+      context.pages()[0] ??
+      (yield* step("Opening a page", () => context.newPage()));
+    return { browser, page };
+  });
+
+/** Has the gate refuse a browser's debugging port to every Session while that browser lives. */
+const reservePort = (proxy: BrowserProxy, port: number) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      proxy.reserve(port);
+    }),
+    () =>
+      Effect.sync(() => {
+        proxy.release(port);
+      }),
+  );
+
+const driverFor = (
+  state: HostState,
+  proxy: BrowserProxy,
+  directory: string,
+) => {
+  const { automation } = state.options;
+  if (automation === undefined)
+    return Effect.succeed(
+      builtInDriver(state.limits.actionTimeoutMilliseconds),
+    );
+  return Effect.gen(function* () {
+    const { endpoint, port } = yield* debuggingEndpoint(
+      join(directory, "profile"),
+    );
+    yield* reservePort(proxy, port);
+    return yield* openAutomationDriver(
+      automation,
+      { directory, endpoint },
+      state.limits,
+    );
+  });
+};
+
+/**
+ * One Session's browser in `scope`: its private directory, its Chromium
+ * behind the gate with this credential, and its driver. The scope closes
+ * them in reverse: the driver's daemon, then Chromium, then the directory.
+ */
+type Grant = {
+  readonly credential: BrowserProxyCredential;
+  readonly proxy: BrowserProxy;
+};
+
+const launchEntry = (
+  state: HostState,
+  { credential, proxy }: Grant,
+  scope: Scope.Closeable,
+) =>
+  Effect.gen(function* () {
+    const directory = yield* privateDirectory;
+    const context = yield* Effect.acquireRelease(
+      launchChromium({
+        credential,
+        directory,
+        external: state.options.automation !== undefined,
+        options: state.options,
+      }),
+      closeQuietly,
+    );
+    const { browser, page } = yield* preparedPage(context, state.limits);
+    const driver = yield* driverFor(state, proxy, directory);
+    return { browser, context, driver, page };
+  }).pipe(Scope.provide(scope));
+
+type OpenRequest = {
+  readonly network: BrowserNetworkScope;
+  readonly sessionId: string;
+};
+
+/** Gives back a credential no browser took, and the gate when no browser holds it. */
 const releaseGrant = (
   state: HostState,
   proxy: BrowserProxy,
@@ -493,32 +545,54 @@ const releaseGrant = (
 ) =>
   Effect.suspend(() => {
     proxy.revoke(password);
-    return state.entries.size === 0 ? shutDownBrowser(state) : Effect.void;
+    return shutDownGate(state);
   });
 
-type OpenRequest = {
-  readonly network: BrowserNetworkScope;
-  readonly sessionId: string;
-};
+/** Launches a Session's browser in a fresh scope, closing whatever it started when the launch fails. */
+const launchScoped = (state: HostState, grant: Grant) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const opened = yield* launchEntry(state, grant, scope).pipe(
+      Effect.mapError((error) =>
+        error.code === "browser_not_installed"
+          ? error
+          : unavailable("The Node could not open a browser."),
+      ),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
+    return { ...opened, scope };
+  });
 
+/**
+ * Opens a Session's browser. An interruption can stop the launch itself;
+ * once the launch succeeds the host records the browser before anything
+ * else runs, so an interruption never leaves one the host cannot close.
+ */
 const openContext = (state: HostState, { network, sessionId }: OpenRequest) =>
   Effect.gen(function* () {
     yield* requireRoom(state);
-    const { browser, proxy } = yield* startBrowser(state);
-    const credential = proxy.grant(network);
-    const opened = yield* newContext(browser, credential, state.limits).pipe(
-      Effect.onError(() => releaseGrant(state, proxy, credential.password)),
+    const { proxy } = yield* startGate(state);
+    const lock = yield* Semaphore.make(1);
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const credential = proxy.grant(network);
+        const opened = yield* restore(
+          launchScoped(state, { credential, proxy }),
+        ).pipe(
+          Effect.onError(() => releaseGrant(state, proxy, credential.password)),
+        );
+        const openedAt = DateTime.formatIso(yield* DateTime.now);
+        state.entries.set(sessionId, {
+          ...opened,
+          credential,
+          lastUsed: yield* Clock.currentTimeMillis,
+          lock,
+          network,
+          openedAt,
+        });
+        return { driver: opened.driver.kind, network, openedAt };
+      }),
     );
-    const openedAt = DateTime.formatIso(yield* DateTime.now);
-    state.entries.set(sessionId, {
-      ...opened,
-      credential,
-      lastUsed: yield* Clock.currentTimeMillis,
-      lock: yield* Semaphore.make(1),
-      network,
-      openedAt,
-    });
-    return { network, openedAt };
   });
 
 const openEntry =
@@ -528,7 +602,11 @@ const openEntry =
       Effect.gen(function* () {
         const current = state.entries.get(sessionId);
         if (current?.network === network)
-          return { network, openedAt: current.openedAt };
+          return {
+            driver: current.driver.kind,
+            network,
+            openedAt: current.openedAt,
+          };
         if (current !== undefined) yield* dropEntry(state, sessionId);
         return yield* openContext(state, { network, sessionId });
       }),
@@ -552,6 +630,8 @@ const withPage = <TValue>(
       return Effect.fail(notOpen());
     return entry.lock.withPermits(1)(
       Effect.gen(function* () {
+        if (state.entries.get(sessionId) !== entry)
+          return yield* Effect.fail(notOpen());
         entry.lastUsed = yield* Clock.currentTimeMillis;
         if (entry.page.isClosed())
           entry.page = yield* step("Opening a page", () =>
@@ -611,9 +691,7 @@ const snapshotPage =
   (sessionId, maxBytes) =>
     withPage(state, sessionId, (entry) =>
       Effect.gen(function* () {
-        const tree = yield* step("The snapshot", () =>
-          entry.page.ariaSnapshot({ mode: "ai" }),
-        );
+        const tree = yield* entry.driver.snapshot(entry.page);
         const cut = truncateUtf8(tree, maxBytes);
         return {
           page: yield* pageState(entry.page),
@@ -627,11 +705,7 @@ const actOnPage =
   (state: HostState): BrowserHostService["act"] =>
   (sessionId, input) =>
     withPage(state, sessionId, (entry) =>
-      performAction(
-        entry.page,
-        input,
-        state.limits.actionTimeoutMilliseconds,
-      ).pipe(
+      entry.driver.act(input, entry.page).pipe(
         Effect.andThen(pageState(entry.page)),
         Effect.map((page) => ({ page })),
       ),
@@ -642,19 +716,14 @@ const screenshotPage =
   (sessionId, fullPage) =>
     withPage(state, sessionId, (entry) =>
       Effect.gen(function* () {
-        const png = yield* step("The screenshot", () =>
-          entry.page.screenshot({ fullPage, type: "png" }),
-        );
+        const png = yield* entry.driver.screenshot(fullPage, entry.page);
         if (png.byteLength > MAX_BROWSER_SCREENSHOT_BYTES)
           return yield* Effect.fail(
             actionFailed(
               `The screenshot is ${String(png.byteLength)} bytes, over the 2 MiB limit: capture the viewport instead of the full page.`,
             ),
           );
-        return {
-          page: yield* pageState(entry.page),
-          png: new Uint8Array(png),
-        };
+        return { page: yield* pageState(entry.page), png };
       }),
     );
 
@@ -682,14 +751,14 @@ const reapOnce = (state: HostState): Effect.Effect<void> =>
     });
   });
 
-/** Closes every context and the browser, as the host's scope ends. */
+/** Closes every Session's browser and the gate, as the host's scope ends. */
 const closeAll = (state: HostState): Effect.Effect<void> =>
   state.lifecycle.withPermits(1)(
     Effect.forEach(
       [...state.entries.keys()],
       (sessionId) => dropEntry(state, sessionId),
       { discard: true },
-    ).pipe(Effect.andThen(shutDownBrowser(state))),
+    ).pipe(Effect.andThen(shutDownGate(state))),
   );
 
 const serviceOf = (state: HostState): BrowserHostService => ({
@@ -704,10 +773,10 @@ const serviceOf = (state: HostState): BrowserHostService => ({
 });
 
 /**
- * The Node's browser service for the life of its scope. It launches
- * Chromium on the first open, gives each Session one context behind the
- * network gate, and closes Chromium with the last context, so an idle Node
- * runs no browser at all.
+ * The Node's browser service for the life of its scope. Each Session gets
+ * its own Chromium behind the network gate, so no driver can reach another
+ * Session's page; the gate opens with the first browser and closes with the
+ * last, so an idle Node runs no browser at all.
  */
 export const makeBrowserHost = (
   options: BrowserHostOptions,

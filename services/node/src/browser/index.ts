@@ -1,4 +1,8 @@
 export { executeBrowserRequest } from "./application.js";
+export {
+  type BrowserAutomation,
+  detectBrowserAutomation,
+} from "./automation.js";
 export { type BrowserNetwork } from "./gate.js";
 export { type BrowserMemory, systemBrowserMemory } from "./memory.js";
 export { type BrowserLimits, DEFAULT_BROWSER_LIMITS } from "./policy.js";

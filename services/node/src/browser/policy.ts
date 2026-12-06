@@ -1,8 +1,8 @@
 /**
- * What one Node's browser may hold: open contexts (one per Session), how
- * long a context may sit unused, and the resident memory of all the
- * browser's processes together. Over the memory cap the Node closes the
- * whole browser; every Session opens again on its next request.
+ * What one Node's browsers may hold: open browsers (one Chromium per
+ * Session), how long one may sit unused, and the resident memory of all
+ * their processes together. Over the memory cap the Node closes every
+ * browser; each Session opens again on its next request.
  */
 export type BrowserLimits = {
   readonly actionTimeoutMilliseconds: number;
@@ -16,7 +16,7 @@ export type BrowserLimits = {
 export const DEFAULT_BROWSER_LIMITS: BrowserLimits = {
   actionTimeoutMilliseconds: 10_000,
   idleMilliseconds: 10 * 60_000,
-  maximumContexts: 4,
+  maximumContexts: 3,
   maximumMemoryBytes: 2 * 1024 ** 3,
   navigationTimeoutMilliseconds: 30_000,
   sampleIntervalMilliseconds: 5000,

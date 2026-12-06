@@ -48,6 +48,14 @@ export const BROWSER_NETWORK_SCOPES = ["public", "private"] as const;
 export type BrowserNetworkScope = (typeof BROWSER_NETWORK_SCOPES)[number];
 
 /**
+ * What reads and acts on a Session's page: an `external` browser automation
+ * CLI on the Node's PATH, or the Node's `built_in` driver when that CLI is
+ * absent. Both reach the network through the same gate.
+ */
+export const BROWSER_DRIVERS = ["external", "built_in"] as const;
+export type BrowserDriver = (typeof BROWSER_DRIVERS)[number];
+
+/**
  * Typed failures a browser client can branch on: no browser on this Node,
  * the Node's context limit, a navigation the network policy refuses, no open
  * browser for the Session, a reference the last snapshot does not hold, an
