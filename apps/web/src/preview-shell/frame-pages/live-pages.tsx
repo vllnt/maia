@@ -107,7 +107,7 @@ export const useRoutineCreating = (
 ): RoutineCreating => {
   const { data } = usePreviewStore();
   const navigate = useNavigate();
-  const returnTo = useReturnTo();
+  const returnTo = useReturnTo("replace");
   return {
     executors: agentExecutorsOf(data),
     onCreated: (created) => {
