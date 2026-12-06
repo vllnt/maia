@@ -17,6 +17,7 @@ import type {
   PiManagedSessionBinding,
   PiManagedTurnOperations,
 } from "../../harness/pi-managed/index.js";
+import { isDeclaredCommandLine } from "../../harness/registry/index.js";
 import type {
   TurnContextBlock,
   TurnContextSource,
@@ -52,7 +53,6 @@ import {
 } from "../host-authority/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
-import { isDeclaredCommandLine } from "../turn/storage/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
 

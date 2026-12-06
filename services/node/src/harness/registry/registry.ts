@@ -1,5 +1,6 @@
 import {
   type ExecutorCapability,
+  parseSessionCommandLine,
   type SessionCommand,
   sessionPermissionModes,
   VENDOR_EXECUTOR_IDS,
@@ -110,6 +111,28 @@ export const declaredCommands = (
 ): ExecutorCommands | undefined =>
   registry.registrations.find((registration) => registration.id === id)
     ?.commands;
+
+/**
+ * Whether `text` names a command the executor declares, in any class: a
+ * turn holds one through its confirmation alone (D-327).
+ */
+export const isDeclaredCommandLine = (
+  registry:
+    | undefined
+    | { readonly registrations: readonly ExecutorRegistration<unknown>[] },
+  id: string | undefined,
+  text: string,
+): boolean => {
+  const line = parseSessionCommandLine(text);
+  return (
+    line !== undefined &&
+    registry !== undefined &&
+    id !== undefined &&
+    declaredCommands(registry, id)?.commands.some(
+      ({ name }) => name === line.name,
+    ) === true
+  );
+};
 
 /**
  * Why a command the executor declares `refused` never runs: what it changes,

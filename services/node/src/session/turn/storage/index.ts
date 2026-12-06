@@ -10,7 +10,6 @@ export {
   type CheckedTurnText,
   checkTurnText,
   confirmedCommandText,
-  isDeclaredCommandLine,
 } from "./checked-text.js";
 export { listCompletedTurns, type TurnListEnd } from "./completed.js";
 export {
