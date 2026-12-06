@@ -3,7 +3,13 @@ import { expect, type Page, test } from "@playwright/test";
 import { connectionRecord } from "../../src/testing/usage-fixtures.ts";
 import { answer, operationOf } from "../faked.ts";
 
-import { expectQuiet, openIn, urlOf, watchPage } from "./shell.ts";
+import {
+  expectNoHorizontalOverflow,
+  expectQuiet,
+  openIn,
+  urlOf,
+  watchPage,
+} from "./shell.ts";
 
 /**
  * Settings, CLIs and accounts: a missing CLI offers Install, the Node
@@ -42,6 +48,13 @@ const INSTALLED_CODEX = {
   },
   executableApproved: true,
   executor: "codex-cli",
+};
+
+/** Codex installed with the person's own ChatGPT login, as `connection.detect` reports it. */
+const SIGNED_IN_CODEX = {
+  ...INSTALLED_CODEX,
+  accountKind: "chatgpt",
+  auth: "vendor-login",
 };
 
 const fieldOf = (parameters: unknown, name: string) =>
@@ -303,6 +316,26 @@ test.describe(
         "connection.create",
         "connection.login.start",
       ]);
+      expectQuiet(watched);
+    });
+
+    test("an installed CLI shows the person's own login, read-only", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const sent = await fakeNode(page, SIGNED_IN_CODEX, {});
+      await openIn(page, await urlOf("/settings/clis"));
+      const row = page
+        .getByRole("region", { name: "Coding CLIs" })
+        .getByRole("listitem")
+        .filter({ hasText: "Codex CLI" });
+      await expect(row).toContainText(
+        "Found at /home/user/.local/bin/codex. Your own Codex CLI login is signed in with ChatGPT.",
+        { timeout: 20_000 },
+      );
+      await expect(row).toContainText("Maia reads it and never changes it.");
+      await expectNoHorizontalOverflow(page);
+      expect(sent).toEqual([]);
       expectQuiet(watched);
     });
   },
