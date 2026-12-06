@@ -54,12 +54,13 @@ const settings = (() => {
       const line = raw.trim();
       table = /^\[([A-Za-z0-9_-]+)\]\s*(?:#.*)?$/u.exec(line)?.[1] ?? table;
       const entry = /^([A-Za-z0-9_-]+)\s*=\s*(.+?)\s*(?:#.*)?$/u.exec(line);
-      if (entry !== null) found.set(`${table}.${entry[1]}`, entry[2] ?? "");
+      if (entry !== null)
+        found.set(`${table}.${entry[1] ?? ""}`, entry[2] ?? "");
     });
   return found;
 })();
 const fileTurnsCacheOff = () => settings.get("node.compile_cache") === "false";
-/** `runtime.root`, when it is one absolute double-quoted path. */
+/** `runtime.root`, when it holds one absolute double-quoted path. */
 const runtimeRoot = () => {
   const value = /^"([^"\\]+)"$/u.exec(settings.get("runtime.root") ?? "")?.[1];
   return value !== undefined && isAbsolute(value) ? value : undefined;
