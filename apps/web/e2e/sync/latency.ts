@@ -12,8 +12,9 @@
  * pages stamp, inside the page, the time their text first holds it, and a
  * run's latency runs from the Node's receipt (`createdAt`) to that stamp.
  * The run prints each sample and the p50 and p95 per client and change, and
- * fails when a p95 passes `--budget` milliseconds. It stops, and fails, if
- * the Desktop app ever comes in front.
+ * fails when a client's p95 over all its runs passes `--budget`
+ * milliseconds. It fails if the Desktop app is in front at launch or after
+ * any run.
  *
  *   node apps/web/e2e/sync/latency.ts [--runs 20] [--state hidden|minimized]
  *     [--gap 10] [--window 15] [--deadline 120] [--idle 0] [--budget 5000]
@@ -130,10 +131,8 @@ const revisionOf = (stdout: string) => {
   return revision;
 };
 
-/** A CLI command's answer and when the Node committed its change. */
-type Made = { readonly at: number; readonly stdout: string };
-
-type Cli = (cliArguments: readonly string[], input?: string) => Promise<Made>;
+/** A CLI command's JSON answer. */
+type Cli = (cliArguments: readonly string[], input?: string) => Promise<string>;
 
 /** What one measurement run holds. */
 type Run = {
@@ -202,10 +201,10 @@ const armNext = async (run: Run) => {
 const measure = async (
   run: Run,
   label: { readonly index: number; readonly kind: string },
-  change: (text: string) => Promise<Made>,
+  change: (text: string) => Promise<string>,
 ) => {
   const text = run.texts.next;
-  const { at } = await change(text);
+  const at = committedAt(await change(text));
   const until = at + OPTIONS.deadlineMs;
   const [web, app] = await Promise.all([
     webSeenAt(run.page, text, until),
@@ -263,7 +262,7 @@ const cliOf =
       throw new Error(
         `maia ${cliArguments.slice(0, 2).join(" ")}: ${String(answer.code)}`,
       );
-    return { at: committedAt(answer.stdout), stdout: answer.stdout };
+    return answer.stdout;
   };
 
 /** A new Session in `projectId` titled `title`, started with a first message. */
@@ -278,8 +277,7 @@ const createIn = (cli: Cli, projectId: string) => async (title: string) =>
 
 /** Renames `anchor` to `title` at its current revision. */
 const renameOf = (cli: Cli, anchor: string) => async (title: string) => {
-  const shown = await cli(["session", "show", anchor]);
-  const revision = revisionOf(shown.stdout);
+  const revision = revisionOf(await cli(["session", "show", anchor]));
   return cli([
     "session",
     "rename",
@@ -307,8 +305,7 @@ const openOf = (run: Run, stack: Stack) => async (path: string) => {
 const phases = async (run: Run, stack: Stack) => {
   const create = createIn(run.cli, stack.seeded.web.projectId);
   const open = openOf(run, stack);
-  const made = await create("sync-anchor");
-  const anchor = sessionIdOf(made.stdout);
+  const anchor = sessionIdOf(await create("sync-anchor"));
   await open("");
   const idle = await idleOf(run.desktop);
   await armNext(run);
@@ -387,11 +384,8 @@ const main = async () => {
     await measured(opened, nextPort);
   } finally {
     await Promise.allSettled([opened.desktop?.stop(), opened.browser?.close()]);
-    try {
-      await stopStack(opened.stack);
-    } finally {
-      next.kill("SIGTERM");
-    }
+    await Promise.allSettled([stopStack(opened.stack)]);
+    next.kill("SIGTERM");
   }
 };
 

@@ -386,6 +386,7 @@ describe("a read the Node does not settle on a hidden page", () => {
           "whole",
           "busy",
           "busy",
+          "busy",
         ]);
         yield* fake.push([recordsOf("session")]);
         yield* pass(CHANGE_SETTLE);
@@ -404,8 +405,11 @@ describe("a read the Node does not settle on a hidden page", () => {
         expect(yield* read.reads).toBe(3);
         yield* pass(TRANSCRIPT_RETRY);
         expect(yield* read.reads).toBe(4);
-        yield* pass("10 seconds");
-        expect(yield* read.reads).toBe(4);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(5);
+        // Settled: no more reads before the safety read.
+        yield* pass("5 seconds");
+        expect(yield* read.reads).toBe(5);
         yield* Fiber.interrupt(read.fiber);
       }),
     );
