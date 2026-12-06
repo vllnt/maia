@@ -473,6 +473,23 @@ describe("connection results", () => {
         login: { expiresAt: started.login.expiresAt, loginId: "login_01" },
       }).success,
     ).toBe(false);
+    const linked = (authUrl: string) =>
+      loginStartResult.safeParse({
+        ...started,
+        login: { authUrl, expiresAt: started.login.expiresAt, loginId: "l" },
+      }).success;
+    expect(linked("https://claude.com/cai/oauth/authorize?code=true")).toBe(
+      true,
+    );
+    [
+      "http://claude.com/cai/oauth/authorize",
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "https://",
+      "https:// claude.com",
+    ].forEach((authUrl) => {
+      expect(linked(authUrl)).toBe(false);
+    });
     const shown = {
       connection: { ...managed, usage: snapshot },
       method: "connection.usage.show",

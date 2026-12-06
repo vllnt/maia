@@ -69,12 +69,17 @@ operator without an Invocation attachment may call these operations.
   the revision the start returned, hands it to the waiting CLI
   once, and records the sign-in (revision plus one, event
   `connection.login.completed`) only when the CLI then reports the account
-  signed in. The code is 1 to 4096 characters without whitespace, single
-  use, and useless without the verifier inside that CLI process; no record,
-  result, event, receipt, log or request digest carries it. A sign-in
-  accepts one code: a second, one for another connection or one after the
-  sign-in expired fails, and the person starts again. At a terminal,
-  `maia login claude` runs the same vendor sign-in directly.
+  signed in. A clean exit whose status the Node cannot read fails and
+  records nothing: the person checks the account. The code is 1 to 4096
+  characters without whitespace, single use, and useless without the
+  verifier inside that CLI process; no record, result, event, receipt, log
+  or request digest carries it. A code without its `#` part is refused
+  before it reaches the CLI, and the sign-in keeps waiting. A sign-in
+  accepts one code: until it expires, a retry for the same `loginId` gets
+  the first code's result, and a code for another connection or after the
+  expiry fails, so the person starts again. A newer start for the account
+  replaces a waiting one. `authUrl` is always an `https://` link. At a
+  terminal, `maia login claude` runs the same vendor sign-in directly.
 - A paired client with the operator role, such as the web app, may call
   `connection.create`, `connection.login.start` and
   `connection.login.complete`. None of them returns a secret: the device-code

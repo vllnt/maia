@@ -50,9 +50,11 @@ const capacityChange = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   method: Schema.Literal("connection.capacity.set"),
 });
+/** A sign-in page the operator opens: `https://` alone, never a script or plain `http:` link. */
+const secureUrl = boundedText(2048).check(Schema.isPattern(/^https:\/\/\S+$/u));
 /** What the operator must open or type to finish a vendor sign-in. */
 const connectionLoginEffectSchema = Schema.Struct({
-  authUrl: Schema.optional(boundedText(2048)),
+  authUrl: Schema.optional(secureUrl),
   expiresAt: recordedAtEffectSchema,
   loginId: boundedText(128),
   userCode: Schema.optional(boundedText(64)),
