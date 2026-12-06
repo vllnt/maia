@@ -246,13 +246,8 @@
       "apps/cli/src/session/attach.ts": 1,
       "packages/client-core/src/boot/boot.ts": 1,
       "packages/client-core/src/terminal/terminal.ts": 1,
-      "services/node/src/discovery/sources/repository.ts": 1,
       "services/node/src/harness/conversation/scheduler.ts": 1,
-      "services/node/src/harness/pi-managed/session-service.ts": 2,
-      "services/node/src/node-update/idle/blockers.ts": 1,
-      "services/node/src/remote/update/run.ts": 3,
-      "services/node/src/session/application/wait.ts": 1,
-      "services/node/src/session/turn/application/wait.ts": 1
+      "services/node/src/harness/pi-managed/session-service.ts": 2
     },
     "maia-effect/restricted-imports": {
       "packages/agent/src/extensions/goal/extension.ts": 4,
