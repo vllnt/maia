@@ -182,11 +182,15 @@ jobs:
     name: Build and test the tarballs
     needs: [plan, linux-host, darwin-host]
     # The Node package needs both process hosts: a skipped or failed darwin
-    # job stops the release.
+    # job stops the release. This job runs the release commit's code with a
+    # token that can write main's cache, so it repeats the plan's check that
+    # the commit came from this repository rather than trust a skipped plan.
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       needs.linux-host.result == 'success' &&
-      needs.darwin-host.result == 'success'
+      needs.darwin-host.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository)
     # The Node package carries the linux-x64 and darwin-arm64 process hosts
     # built above.
     runs-on: ubuntu-latest
@@ -721,7 +725,13 @@ jobs:
     # release exists. npm has the packages by then, and no npm job waits for
     # this one. A run that publishes nothing (a dry run, a dispatch from a
     # branch) builds the app with the newest canary and attaches nothing.
-    if: "!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success')"
+    # Like the build, it runs the release commit's code with a token that can
+    # write main's cache, so it repeats the plan's same-repository check.
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' &&
+      (needs.plan.outputs.release != 'true' || needs.release.result == 'success') &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: macos-latest
     timeout-minutes: 60
     # The disk image's SHA-256 reaches the attach job through GitHub, as the
