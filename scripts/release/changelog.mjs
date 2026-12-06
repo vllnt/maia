@@ -345,7 +345,9 @@ export const releaseNotes = ({ changelog, version }) => {
   const release = releases.find((found) => found.version === version);
   const link = links.find(({ label }) => label === version);
   if (release === undefined || link === undefined)
-    throw new Error(`The changelog holds no entry for ${version}.`);
+    throw new Error(
+      `The changelog holds no entry for ${version}, or no compare link for it.`,
+    );
   const sections =
     release.sections.length === 0
       ? ["Nothing was merged since the previous canary."]

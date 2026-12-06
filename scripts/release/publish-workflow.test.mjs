@@ -1471,6 +1471,7 @@ void test("creates no release when the tag's changelog has no entry for the vers
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /no entry for 0\.1\.0-canary\.9/u);
   assert.deepEqual(result.kept, {});
+  assert.deepEqual(result.log, []);
 });
 
 void test("refuses to replace a published reference whose bytes differ", () => {
