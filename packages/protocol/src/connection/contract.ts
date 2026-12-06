@@ -44,6 +44,7 @@ import {
   connectionExecutorEffectSchema,
   connectionGatewayCreateParametersEffectSchema,
   connectionListParametersEffectSchema,
+  connectionLoginCompleteParametersEffectSchema,
   connectionLoginStartParametersEffectSchema,
   connectionModelsListParametersEffectSchema,
   connectionShowParametersEffectSchema,
@@ -60,6 +61,7 @@ import {
   connectionCreateResultEffectSchema,
   connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginCompleteResultEffectSchema,
   connectionLoginStartResultEffectSchema,
   connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,
@@ -151,6 +153,18 @@ export const connectionLoginStartResultSchema = makeEffectRuntimeSchema(
 );
 export type ConnectionLoginStartResult = InferRuntimeSchema<
   typeof connectionLoginStartResultSchema
+>;
+export const connectionLoginCompleteParametersSchema = makeEffectRuntimeSchema(
+  connectionLoginCompleteParametersEffectSchema,
+);
+export type ConnectionLoginCompleteParameters = InferRuntimeSchema<
+  typeof connectionLoginCompleteParametersSchema
+>;
+export const connectionLoginCompleteResultSchema = makeEffectRuntimeSchema(
+  connectionLoginCompleteResultEffectSchema,
+);
+export type ConnectionLoginCompleteResult = InferRuntimeSchema<
+  typeof connectionLoginCompleteResultSchema
 >;
 export const connectionCapacitySetResultSchema = makeEffectRuntimeSchema(
   connectionCapacitySetResultEffectSchema,

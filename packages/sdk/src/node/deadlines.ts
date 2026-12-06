@@ -74,6 +74,14 @@ const HARNESS_CHANGE_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "harness.update.confirm",
 ] satisfies readonly LocalNodeRequestMethod[]);
 
+/**
+ * Finishing a Claude Code sign-in waits for the CLI to exchange the code and
+ * then asks it for its status, which the Node bounds at 20 s in all
+ * (`services/node/src/connection/usage/claude-login.ts`); the client outlasts
+ * it so the Node answers first. Keep this above it.
+ */
+export const LOGIN_COMPLETE_DEADLINE_MS = 35_000;
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -85,6 +93,8 @@ export const requestDeadlineMs = (
       : undefined;
   if (method === ("connection.usage.show" satisfies LocalNodeRequestMethod))
     return USAGE_DEADLINE_MS;
+  if (method === ("connection.login.complete" satisfies LocalNodeRequestMethod))
+    return LOGIN_COMPLETE_DEADLINE_MS;
   if (HARNESS_CHANGE_METHODS.has(method as LocalNodeRequestMethod))
     return HARNESS_CHANGE_DEADLINE_MS;
   return HASHING_METHODS.has(method as LocalNodeRequestMethod)

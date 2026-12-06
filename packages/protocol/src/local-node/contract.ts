@@ -91,6 +91,8 @@ import type {
   ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
+  ConnectionLoginCompleteParameters,
+  ConnectionLoginCompleteResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
@@ -791,6 +793,10 @@ export type LocalNodeRequestPayload =
       ConnectionGrantSetPreviewParameters
     >
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
+  | LocalNodeRequest<
+      "connection.login.complete",
+      ConnectionLoginCompleteParameters
+    >
   | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
   | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
   | LocalNodeRequest<"connection.pool.list", ConnectionPoolListParameters>
@@ -1557,6 +1563,7 @@ export type LocalNodeSuccessResult =
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
   | ConnectionListResult
+  | ConnectionLoginCompleteResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
   | ConnectionPoolListResult
@@ -1826,20 +1833,6 @@ export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
 export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
 export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
   localNodeInvocationAuthenticationSchema;
-
-export {
-  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
-  MAX_NODE_API_OBSERVATION_SCOPES,
-  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
-  NODE_API_HTTP_METHOD,
-  NODE_API_OBSERVATION_PATH,
-  NODE_API_OPERATION_PATH,
-  NODE_API_OPERATION_REGISTRY,
-  NODE_API_SCHEMA_VERSION,
-  NODE_API_SIGNED_CURSOR_BINDINGS,
-  NODE_API_STREAM_OPERATION_IDS,
-  nodeApiOperationExposure,
-} from "./node-api/index.js";
 
 export const receiptListParametersSchema = makeEffectRuntimeSchema(
   receiptListParametersEffectSchema,

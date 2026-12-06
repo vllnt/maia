@@ -80,7 +80,7 @@ const publishedVersion = (
   versionOrTag: string,
 ) =>
   fetchJson(
-    `${registry}/${name.replace("/", "%2F")}/${versionOrTag}`,
+    `${registry}/${name.replaceAll("/", "%2F")}/${versionOrTag}`,
     `${name}@${versionOrTag}`,
     decodeVersion,
   );

@@ -43,6 +43,7 @@ connection.grant.list
 connection.grant.set.confirm
 connection.grant.set.preview
 connection.list
+connection.login.complete
 connection.login.start
 connection.models.list
 connection.pool.list

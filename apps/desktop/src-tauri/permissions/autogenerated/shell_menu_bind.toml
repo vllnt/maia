@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-menu-bind"
+description = "Enables the shell_menu_bind command without any pre-configured scope."
+commands.allow = ["shell_menu_bind"]
+
+[[permission]]
+identifier = "deny-shell-menu-bind"
+description = "Denies the shell_menu_bind command without any pre-configured scope."
+commands.deny = ["shell_menu_bind"]

@@ -314,6 +314,28 @@ const agentSubject = (
   };
 };
 
+/**
+ * The Session a conversation shows: a Session's own, an Agent's home Session
+ * or a Project's manager Session. None for a new Session, nor for a chat
+ * whose first message has not started its Session yet.
+ */
+export const conversationSessionOf = (
+  data: PreviewData,
+  ref: ConversationRef,
+): string | undefined => {
+  switch (ref.kind) {
+    case "agent":
+      return agentIn(data, ref.agentId)?.homeSessionId;
+    case "new":
+      return undefined;
+    case "project":
+      return data.projects.find(({ id }) => id === ref.projectId)
+        ?.managerSessionId;
+    case "session":
+      return ref.sessionId;
+  }
+};
+
 /** The subject for a reference, or `undefined` when the Project, Session or Agent is not in the data. */
 export const subjectOf = (
   data: PreviewData,

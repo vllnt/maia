@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import type { Connection } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,15 @@ const claude: Connection = {
 
 const service = (scope: Scope.Scope) =>
   makeConnectionUsageService({
+    claude: {
+      environment: {},
+      manager: {} as never,
+      parseStatus: () => ({ auth: "unknown" }),
+      resolveExecutable: () =>
+        Effect.fail(
+          makeNodeRuntimeError("command_not_implemented", "No claude."),
+        ),
+    },
     codex: {
       environment: {},
       maiaVersion: "0.0.0",
@@ -35,14 +45,14 @@ const service = (scope: Scope.Scope) =>
     nodePrivateRoot: "/private/maia/state",
     recordUsage: () => Effect.void,
     scope,
-  });
+  }).pipe(Effect.provide(NodeCrypto.layer));
 
 describe("connection usage service", () => {
   it("returns a Claude account's stored snapshot, or says how it gets one", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const usage = service(yield* Effect.scope);
+          const usage = yield* service(yield* Effect.scope);
           const stored = {
             checkedAt: "2026-10-01T10:00:00.000Z",
             windows: [
@@ -69,7 +79,8 @@ describe("connection usage service", () => {
     const usage = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          return yield* service(yield* Effect.scope).refresh({
+          const usage = yield* service(yield* Effect.scope);
+          return yield* usage.refresh({
             ...claude,
             executor: "codex-cli",
           });
@@ -79,18 +90,55 @@ describe("connection usage service", () => {
     expect(usage.unavailable?.reason).toBe("probe_failed");
   });
 
-  it("sends Claude sign-ins to the vendor CLI", async () => {
+  it("signs in a Maia-managed Claude Code root alone", async () => {
     const failure = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          return yield* Effect.flip(
-            service(yield* Effect.scope).startLogin(claude, "browser"),
+          const usage = yield* service(yield* Effect.scope);
+          return yield* Effect.flip(usage.startLogin(claude, "pasted-code"));
+        }),
+      ),
+    );
+    expect(failure).toMatchObject({
+      code: "configuration_invalid",
+      message: "Maia signs in Maia-managed roots alone.",
+    });
+  });
+
+  it("picks the vendor by the account's executor, so no flow reaches the other vendor's CLI", async () => {
+    const managed: Connection = {
+      ...claude,
+      configRoot: { kind: "maia-managed", path: "/private/maia/state/root" },
+    };
+    const failures = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const usage = yield* service(yield* Effect.scope);
+          return yield* Effect.forEach(
+            [
+              [managed, "browser"],
+              [managed, "device-code"],
+              [{ ...managed, executor: "codex-cli" }, "pasted-code"],
+            ] as const,
+            ([connection, flow]) =>
+              Effect.flip(usage.startLogin(connection, flow)),
           );
         }),
       ),
     );
-    expect(failure.message).toContain(
-      `maia login claude --name ${claude.name}`,
-    );
+    expect(failures.map(({ code, message }) => ({ code, message }))).toEqual([
+      {
+        code: "configuration_invalid",
+        message: "A Claude Code account signs in with the pasted-code flow.",
+      },
+      {
+        code: "configuration_invalid",
+        message: "A Claude Code account signs in with the pasted-code flow.",
+      },
+      {
+        code: "configuration_invalid",
+        message: "This account does not sign in with that flow.",
+      },
+    ]);
   });
 });

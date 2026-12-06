@@ -44,7 +44,6 @@ import {
   connectionAccountsDirectory,
   gatewayHttpClientLayer,
   type HarnessInstallerService,
-  makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
   makeUpdateAvailability,
@@ -250,6 +249,7 @@ import {
 
 import { startSessionWakes } from "./github-watch.js";
 import {
+  acquireConnectionUsage,
   acquireGithubHost,
   acquireHarnessInstaller,
   acquireVendorCli,
@@ -1426,27 +1426,6 @@ const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
       })
   ).pipe(Effect.flatMap(makeExecutorRegistry));
 
-/** Account probes and sign-ins run the same approved `codex` as Codex workers. */
-const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(
-  function* (input: RuntimeInput, base: LocalPrerequisites) {
-    const database = base.storage.database;
-    const shared = executorBase(input, base);
-    return makeConnectionUsageService({
-      codex: {
-        environment: shared.environment,
-        maiaVersion: shared.maiaVersion,
-        manager: shared.manager,
-        resolveExecutable: authorizedCodexExecutable(() =>
-          database.showCodexIntegrationAuthorization(),
-        ),
-      },
-      nodePrivateRoot: input.paths.stateDirectory,
-      recordUsage: database.recordConnectionUsage,
-      scope: yield* Effect.scope,
-    });
-  },
-);
-
 const acquireVoiceOrchestrator = (
   input: RuntimeInput,
   base: LocalPrerequisites,
@@ -1540,7 +1519,11 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     availability: makeUpdateAvailability().pipe(
       Effect.provide(releaseHttpClientLayer),
     ),
-    connectionUsage: acquireConnectionUsage(input, base),
+    connectionUsage: acquireConnectionUsage({
+      database: base.storage.database,
+      nodePrivateRoot: input.paths.stateDirectory,
+      shared: executorBase(input, base),
+    }),
     discovery: acquireDiscovery(input, base),
     executors: acquireExecutors(input, base),
     gatewayModels: makeGatewayModelsService().pipe(

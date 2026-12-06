@@ -43,6 +43,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "connection.github.create",
   "connection.github.revoke",
   "connection.grant.set.confirm",
+  "connection.login.complete",
   "connection.login.start",
   "connection.pool.set.confirm",
   "connection.state.set",

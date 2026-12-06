@@ -305,6 +305,19 @@ describe("session command contract", () => {
     expect(parseSessionCommandLine("\u0600/compact")).toBeUndefined();
   });
 
+  it("strips the invisible edges of a long line in linear time", () => {
+    const spaces = "\t".repeat(100_000);
+    const started = performance.now();
+    expect(parseSessionCommandLine(`/compact${spaces}now`)).toEqual({
+      arguments: "now",
+      name: "compact",
+    });
+    expect(parseSessionCommandLine(`${spaces}/compact${spaces}`)).toEqual({
+      name: "compact",
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("lets a coordinator list and send commands but never preview or confirm one, and the app list, preview and confirm them", () => {
     expect(
       MAIA_FEATURE_OPERATIONS.filter(({ method }) =>

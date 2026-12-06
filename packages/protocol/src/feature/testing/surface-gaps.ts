@@ -45,6 +45,7 @@ type MaiaSurfaceGapOperation = Extract<
  */
 export const MAIA_SURFACE_GAPS = [
   ["connection.capacity.set", "pending-ask", "SP-R21"],
+  ["connection.login.complete", "pending-ask", "SP-R21"],
   ["connection.state.set", "pending-ask", "SP-R21"],
   ["container.create.confirm", "pending-ask", "SP-R37"],
   ["container.create.preview", "pending-ask", "SP-R37"],

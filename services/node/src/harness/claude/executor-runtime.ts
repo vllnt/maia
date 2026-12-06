@@ -35,6 +35,7 @@ type ShownAuthorization =
       readonly authorization: {
         readonly executablePath: string;
         readonly executableSha256?: string;
+        readonly ownerKinds?: readonly string[];
         readonly state: string;
       };
     };
@@ -65,6 +66,29 @@ export const authorizedClaudeExecutable = (
         ? {}
         : { executableSha256: shown.authorization.executableSha256 }),
     };
+  });
+
+/**
+ * A new account's `claude auth login` runs the same approved binary, once
+ * the approval names the sign-in owner. An approval from before it covers
+ * Sessions alone: Maia never widens it, and the owner applies it again.
+ */
+export const authorizedClaudeLoginExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): ClaudeExecutorDependencies["resolveExecutable"] =>
+  Effect.fn("ClaudeExecutor.resolveLoginExecutable")(function* () {
+    const shown = yield* show();
+    const resolved = yield* authorizedClaudeExecutable(() =>
+      Effect.succeed(shown),
+    )();
+    if (shown?.authorization.ownerKinds?.includes("claude-code-login") !== true)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "Claude Code's approval on this node predates sign-in from Maia. Run 'maia integration plan claude-code' and 'maia integration apply claude-code --plan <plan-id>', then start sign-in again.",
+        ),
+      );
+    return resolved;
   });
 
 /**

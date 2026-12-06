@@ -108,7 +108,11 @@ const codexRequests: VendorRequests = {
 
 const claudeCodeRequests: VendorRequests = {
   application: claudeCodeIntegrationApplication,
-  publicOwnerKinds: () => ["claude-code-session"],
+  // The kinds the approval names, in order: one from before the sign-in owner keeps Sessions alone.
+  publicOwnerKinds: (ownerKinds) =>
+    (["claude-code-login", "claude-code-session"] as const).filter((kind) =>
+      ownerKinds.includes(kind),
+    ),
   results: {
     apply: integrationApplyClaudeCodeResultSchema,
     plan: integrationPlanClaudeCodeResultSchema,

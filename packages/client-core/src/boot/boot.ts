@@ -2,6 +2,7 @@ import {
   Data,
   Duration,
   Effect,
+  Ref,
   type Scope,
   Semaphore,
   type Stream,
@@ -99,6 +100,19 @@ const poll = (
     ),
   );
 
+/** One pause, which doubles up to `maxDelay`, then one status read. */
+const pollAfter = (
+  run: Run,
+  delay: Ref.Ref<Duration.Duration>,
+): Effect.Effect<BootState | undefined> =>
+  Ref.getAndUpdate(delay, (current) =>
+    Duration.min(Duration.times(current, 2), run.options.maxDelay),
+  ).pipe(
+    Effect.flatMap((pause) => Effect.sleep(pause)),
+    Effect.andThen(poll(run.lifecycle.status)),
+    Effect.map(settled),
+  );
+
 /**
  * Status reads with a growing pause until the host reports the Node ready
  * or stopped. The caller bounds the whole wait.
@@ -106,17 +120,14 @@ const poll = (
 const waitForReady = (
   run: Run,
   current: NodeLifecycleState,
-  delay: Duration.Duration,
 ): Effect.Effect<BootState> =>
   Effect.gen(function* () {
     const outcome = settled(current);
     if (outcome !== undefined) return outcome;
-    yield* Effect.sleep(delay);
-    return yield* waitForReady(
-      run,
-      yield* poll(run.lifecycle.status),
-      Duration.min(Duration.times(delay, 2), run.options.maxDelay),
-    );
+    const delay = yield* Ref.make(run.options.initialDelay);
+    return yield* Effect.repeat(pollAfter(run, delay), {
+      until: (state): state is BootState => state !== undefined,
+    });
   });
 
 /**
@@ -136,11 +147,7 @@ const sequence = (run: Run) =>
         phase: "ready",
       });
     yield* SubscriptionRef.set(run.ref, { phase: "waiting" });
-    const outcome = yield* waitForReady(
-      run,
-      yield* read(run.lifecycle.start),
-      run.options.initialDelay,
-    );
+    const outcome = yield* waitForReady(run, yield* read(run.lifecycle.start));
     yield* SubscriptionRef.set(run.ref, outcome);
   }).pipe(
     Effect.timeoutOrElse({

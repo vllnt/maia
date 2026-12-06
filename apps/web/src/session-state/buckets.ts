@@ -10,9 +10,17 @@ export type SessionAttention = NonNullable<
   SessionListResult["attention"]
 >[number]["attention"];
 
+/** A listed Session's open goal: its state and the start of its text. */
+export type SessionListGoal = Omit<
+  NonNullable<SessionListResult["goals"]>[number],
+  "sessionId"
+>;
+
 /** A Session as the page holds it: the record, and the attention flag `session.list` gave it. */
 export type SessionEntry = {
   readonly attention?: SessionAttention;
+  /** The Session's open goal as `session.list` carries it: its state and the start of its text. */
+  readonly goal?: SessionListGoal;
   readonly session: Session;
 };
 

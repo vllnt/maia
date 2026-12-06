@@ -17,6 +17,7 @@ import {
   observeSessions,
   sessionAttention,
   type SessionAttentionFacts,
+  type SessionListServices,
 } from "./observe.js";
 
 const live = (
@@ -312,5 +313,44 @@ describe("session.list attention", () => {
     expect(result.attention).toEqual([
       { attention: "stalled", sessionId: "session_codex" },
     ]);
+    expect(result.goals).toBeUndefined();
+  });
+
+  it("carries the open goal of each listed Session that has one, asking for the listed ids", async () => {
+    const asked: (readonly string[])[] = [];
+    const list = (goals?: SessionListServices["goals"]) =>
+      Effect.runPromise(
+        listSessionsWithAttention(
+          {
+            executors: testExecutorRegistry({}),
+            ...(goals === undefined ? {} : { goals }),
+            heldTasks: () => Effect.succeed(new Map()),
+            listSessions: () =>
+              Effect.succeed({
+                items: [
+                  listed("session_codex", "running"),
+                  listed("session_quiet", "idle"),
+                ],
+                method: "session.list" as const,
+              }),
+          },
+          { afterCursor: "0", limit: 10 },
+        ).pipe(Effect.provide(TestClock.layer())),
+      );
+    const goal = {
+      sessionId: "session_quiet",
+      state: "active" as const,
+      text: "Ship it.",
+    };
+    const result = await list((ids) =>
+      Effect.sync(() => {
+        asked.push(ids);
+        return [goal];
+      }),
+    );
+    expect(asked).toEqual([["session_codex", "session_quiet"]]);
+    expect(result.goals).toEqual([goal]);
+    const unread = await list();
+    expect(unread.goals).toBeUndefined();
   });
 });
