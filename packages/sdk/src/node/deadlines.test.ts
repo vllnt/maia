@@ -88,9 +88,9 @@ void test("a CLI install or update outlasts the Node's 5 min npm run, and the br
   });
 });
 
-void test("finishing a Claude Code sign-in outlasts the Node's 28 s bound, and the bridge outlasts it", () => {
+void test("finishing a Claude Code sign-in outlasts the Node's 20 s bound, and the bridge outlasts it", () => {
   const complete = envelope("connection.login.complete");
-  assert.ok(requestDeadlineMs(complete) > 28_000);
+  assert.ok(requestDeadlineMs(complete) > 20_000);
   assert.equal(requestDeadlineMs(complete), LOGIN_COMPLETE_DEADLINE_MS);
   assert.ok(bridgeDeadlineMs(complete) > requestDeadlineMs(complete));
 });

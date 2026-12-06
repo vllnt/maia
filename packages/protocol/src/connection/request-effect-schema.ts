@@ -253,7 +253,7 @@ const connectionLoginCodeEffectSchema = Schema.String.check(
   Schema.isPattern(/^\S+$/u),
 );
 export const connectionLoginCompleteParametersEffectSchema = Schema.Struct({
-  code: connectionLoginCodeEffectSchema,
+  authorizationCode: connectionLoginCodeEffectSchema,
   commandId: id,
   connectionId: id,
   expectedRevision: connectionRevisionEffectSchema,

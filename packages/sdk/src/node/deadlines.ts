@@ -76,7 +76,7 @@ const HARNESS_CHANGE_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
 
 /**
  * Finishing a Claude Code sign-in waits for the CLI to exchange the code and
- * then asks it for its status, which the Node bounds at 28 s in all
+ * then asks it for its status, which the Node bounds at 20 s in all
  * (`services/node/src/connection/usage/claude-login.ts`); the client outlasts
  * it so the Node answers first. Keep this above it.
  */

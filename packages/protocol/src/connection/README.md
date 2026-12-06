@@ -64,8 +64,9 @@ operator without an Invocation attachment may call these operations.
   `device-code`, a `claude-code` account `pasted-code` alone.
 - A `pasted-code` sign-in runs `claude auth login` for the account's own
   config root and returns its `authUrl`. The vendor page shows a one-time
-  code after sign-in; `connection.login.complete` takes that `code` with the
-  `loginId` and the revision the start returned, hands it to the waiting CLI
+  code after sign-in; `connection.login.complete` takes it as
+  `authorizationCode`, a name Node telemetry redacts, with the `loginId` and
+  the revision the start returned, hands it to the waiting CLI
   once, and records the sign-in (revision plus one, event
   `connection.login.completed`) only when the CLI then reports the account
   signed in. The code is 1 to 4096 characters without whitespace, single

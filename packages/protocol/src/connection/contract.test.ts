@@ -236,7 +236,7 @@ describe("connection requests", () => {
     const pasted = { ...login, flow: "pasted-code" } as const;
     expect(loginStart.parse(pasted)).toEqual(pasted);
     const completion = {
-      code: "one-time-code#state_value",
+      authorizationCode: "one-time-code#state_value",
       commandId: "command_05",
       connectionId: "connection_01",
       expectedRevision: "3",
@@ -247,17 +247,17 @@ describe("connection requests", () => {
 
   it("takes one bounded code without whitespace to finish a sign-in", () => {
     const completion = {
-      code: "one-time-code",
+      authorizationCode: "one-time-code",
       commandId: "command_05",
       connectionId: "connection_01",
       expectedRevision: "3",
       loginId: "login_01",
     } as const;
     const refused = [
-      { ...completion, code: "" },
-      { ...completion, code: "two words" },
-      { ...completion, code: "line\n" },
-      { ...completion, code: "x".repeat(4097) },
+      { ...completion, authorizationCode: "" },
+      { ...completion, authorizationCode: "two words" },
+      { ...completion, authorizationCode: "line\n" },
+      { ...completion, authorizationCode: "x".repeat(4097) },
       { ...completion, loginId: "" },
       { ...completion, loginId: "l".repeat(129) },
       { ...completion, expectedRevision: "0" },
@@ -267,8 +267,10 @@ describe("connection requests", () => {
       expect(loginComplete.safeParse(value).success).toBe(false);
     });
     expect(
-      loginComplete.safeParse({ ...completion, code: "x".repeat(4096) })
-        .success,
+      loginComplete.safeParse({
+        ...completion,
+        authorizationCode: "x".repeat(4096),
+      }).success,
     ).toBe(true);
   });
 
@@ -505,7 +507,7 @@ describe("connection results", () => {
         ...finished,
         receipt: { ...finished.receipt, method: "connection.login.start" },
       },
-      { ...finished, code: "one-time-code" },
+      { ...finished, authorizationCode: "one-time-code" },
       { ...finished, login: { expiresAt: receipt.createdAt, loginId: "l" } },
     ];
     refused.forEach((value) => {

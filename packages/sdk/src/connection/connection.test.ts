@@ -129,7 +129,7 @@ const pastedStarted = {
   receipt: receipt(pastedInput.commandId, "connection.login.start", "2"),
 };
 const completeInput = {
-  code: "one-time-code",
+  authorizationCode: "one-time-code",
   commandId: "command_06",
   connectionId: connection.connectionId,
   expectedRevision: "2",

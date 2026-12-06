@@ -610,6 +610,9 @@ const SECRET_FIELD =
   /(?:api[-_]?key|authorization|bearer|client[-_]?secret|cookie|credential|password|private[-_]?key|secret|token)/iu;
 /** Secret-looking fields that carry no stored secret, each with its reason. */
 const NOT_A_SECRET_VALUE: Readonly<Record<string, string>> = {
+  // A vendor page's one-time sign-in code: useless without the verifier inside the Node's own CLI
+  // process, and stored nowhere. A paired operator must send it; its name keeps it out of telemetry.
+  authorizationCode: "one-time sign-in code",
   // A board claim's lease token: the claim result hands it to the same caller over the same transport.
   claimToken: "lease token",
 };
