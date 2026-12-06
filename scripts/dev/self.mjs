@@ -61,9 +61,9 @@ import { startWeb, stopWeb, systemHost, webState } from "./web.mjs";
  *   sleep: (milliseconds: number) => Promise<void>;
  *   web: Readonly<{ start: (node: string) => Promise<WebState>; state: () => WebState; stop: () => Promise<WebState> }>;
  * }>} SelfHost
- * @typedef {Readonly<{ checkout?: string; front: string; host: SelfHost; isolation: Isolation; root: string }>} SelfContext
+ * @typedef {Readonly<{ front: string; head?: string; host: SelfHost; isolation: Isolation; root: string }>} SelfContext
  * @typedef {Readonly<{
- *   checkout?: string;
+ *   head?: string;
  *   maiaHome: string;
  *   node: Readonly<{ log: string; origin?: string; owned: boolean; pid?: number; state: NodeLiveness["state"] }>;
  *   profile: string;
@@ -207,12 +207,12 @@ const goneBefore = async (pid, host, deadline) => {
 };
 
 /** @param {SelfContext} context @returns {SelfState} */
-export const selfState = ({ checkout, front, host, isolation, root }) => {
+export const selfState = ({ front, head, host, isolation, root }) => {
   const liveness = host.nodeState();
   const record = readNodeRecord(root, isolation.profile);
   const origin = liveness.state === "running" ? host.origin() : undefined;
   return {
-    ...(checkout === undefined ? {} : { checkout }),
+    ...(head === undefined ? {} : { head }),
     maiaHome: isolation.maiaHome,
     node: {
       log: selfPaths(root).log,
@@ -317,14 +317,14 @@ export const stopSelf = async (context) => {
 /** @param {SelfState} state @param {boolean} json */
 export const formatSelfState = (state, json) => {
   if (json) return JSON.stringify(state);
-  const { checkout, maiaHome, node, profile, signIn, web } = state;
+  const { head, maiaHome, node, profile, signIn, web } = state;
   const nodeLine =
     node.state === "running"
       ? `running, pid ${String(node.pid)}, ${node.origin ?? "no origin yet"}${node.owned ? "" : " (not started by dev:self: stop it where it runs)"}`
       : node.state;
   return [
     `profile:   ${profile}`,
-    ...(checkout === undefined ? [] : [`checkout:  ${checkout}`]),
+    ...(head === undefined ? [] : [`HEAD:      ${head}`]),
     `dev Node:  ${nodeLine}`,
     `web app:   ${web.state}${web.front === undefined ? "" : `, ${web.front} (self-signed certificate: accept it once)`}`,
     ...(node.state === "running" && web.state === "running"
@@ -424,15 +424,20 @@ const systemWeb = (root, ports) => {
   };
 };
 
-/** `branch@0123456` of the checkout, or the short commit on a detached HEAD. @param {string} root */
-const checkoutLabelOf = (root) => {
+/**
+ * `branch@0123456` of the worktree's HEAD now, or the short commit on a
+ * detached HEAD. The Node reports the HEAD it started from, which the web
+ * app's badge shows; they differ after a commit until the Node restarts.
+ * @param {string} root
+ */
+const headLabelOf = (root) => {
   const {
     ["MAIA_DEV_CHECKOUT_BRANCH"]: branch,
     ["MAIA_DEV_CHECKOUT_COMMIT"]: commit,
   } = checkoutEnvironment(root);
   if (commit === "") return {};
   const short = commit.slice(0, 7);
-  return { checkout: branch === "" ? short : `${branch}@${short}` };
+  return { head: branch === "" ? short : `${branch}@${short}` };
 };
 
 /** This worktree's context over the real host. @param {string} root @returns {SelfContext} */
@@ -441,7 +446,7 @@ const systemContext = (root) => {
   const ports = webPorts().development;
   const { runtime } = developmentDirectories(isolation.profile);
   return {
-    ...checkoutLabelOf(root),
+    ...headLabelOf(root),
     front: `https://127.0.0.1:${String(ports.front)}`,
     host: {
       build: () => {

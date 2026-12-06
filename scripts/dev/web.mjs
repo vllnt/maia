@@ -30,8 +30,7 @@ import { isDirectRun, repositoryRoot } from "./environment.mjs";
  * URL and keeps working. It starts the Next server alone, with no HTTPS
  * front and no Node: it listens on the loopback address at the web
  * development port of the checkout's port block (ports.mjs), detached in its
- * own process group. Sign-in still needs `pnpm --filter @maiaos/web dev`
- * until a later slice of the web app lands.
+ * own process group. Without `--node` (below) no browser signs in.
  *
  * One record per worktree, `.maia/dev/web.json`, holds the worktree's own
  * path, the process group and the port; the log sits beside it. `stop`
@@ -39,9 +38,10 @@ import { isDirectRun, repositoryRoot } from "./environment.mjs";
  * started (same group, same start time), so a recycled PID never receives a
  * signal. `--node http://127.0.0.1:<port>` starts the app with its HTTPS
  * front for that Node instead (`apps/web/scripts/development.ts`), on the
- * block's front port, so a browser signs in through it. `--public https://<host>[:<port>]` declares a TLS proxy in front:
- * the script passes the server MAIA_WEB_PUBLIC_ORIGIN, which the web app
- * reads from a later slice, to allow that host for the dev assets and the
+ * block's front port, so a browser signs in through it.
+ * `--public https://<host>[:<port>]` declares a TLS proxy in front: the
+ * script passes the server MAIA_WEB_PUBLIC_ORIGIN, which the web app reads
+ * from a later slice, to allow that host for the dev assets and the
  * hot-reload socket.
  */
 

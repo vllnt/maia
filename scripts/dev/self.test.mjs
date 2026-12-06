@@ -155,8 +155,8 @@ const stage = (context, options) => {
   const fake = createHost(options);
   /** @type {import("./self.mjs").SelfContext} */
   const selfContext = {
-    checkout: "wt/fix-login@0123456",
     front,
+    head: "wt/fix-login@0123456",
     host: fake.host,
     isolation: {
       maiaHome: join(root, ".cache", "dev", "maia-home"),
@@ -213,7 +213,7 @@ void test("start builds and starts the Node, waits for it, then starts the web a
     state: "running",
   });
   assert.equal(state.signIn, `pnpm maia panel open --origin ${front}`);
-  assert.equal(state.checkout, "wt/fix-login@0123456");
+  assert.equal(state.head, "wt/fix-login@0123456");
 });
 
 void test("start uses a Node that already runs with the same panel_origin, and never stops it", async (context) => {
@@ -302,7 +302,7 @@ void test("status reads without starting or stopping anything, and prints the si
   assert.deepEqual(signals, []);
   const text = formatSelfState(state, false);
   assert.match(text, /^profile: {3}dev-fix-login-0a1b2c$/mu);
-  assert.match(text, /^checkout: {2}wt\/fix-login@0123456$/mu);
+  assert.match(text, /^HEAD: {6}wt\/fix-login@0123456$/mu);
   assert.match(text, /^web app: {3}running, https:\/\/127\.0\.0\.1:26005/mu);
   assert.match(text, /^sign in: {3}pnpm maia panel open --origin/mu);
   assert.deepEqual(JSON.parse(formatSelfState(state, true)), state);
