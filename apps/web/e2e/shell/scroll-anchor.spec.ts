@@ -245,29 +245,33 @@ test.describe(
       page,
       viewport,
     }) => {
-      const watched = watchPage(page);
       // The browser reports a ResizeObserver loop on the window alone.
-      await page.addInitScript(() => {
+      await page.context().addInitScript(() => {
         addEventListener("error", ({ message }) => {
           console.error(message);
         });
       });
+      const watchedHome = watchPage(page);
       await openIn(page, await inProject("load"));
       await expect(homeRow(page).first()).toBeVisible();
       await page.setViewportSize(otherSize(viewport?.width ?? 0));
       await expect
         .poll(() => homeScroller(page).evaluate(misfitsOf))
         .toEqual([]);
-      await page.setViewportSize(viewport ?? { height: 768, width: 1024 });
-      await openLongTranscript(page);
+      expectQuiet(watchedHome);
+      // WebKit rejects a page's open requests as it leaves it, so the
+      // transcript opens in a page of its own, with its own guards.
+      const transcript = await page.context().newPage();
+      const watchedTranscript = watchPage(transcript);
+      await openLongTranscript(transcript);
       await expect(
-        conversation(page).getByRole("article").first(),
+        conversation(transcript).getByRole("article").first(),
       ).toBeVisible();
-      await page.setViewportSize(otherSize(viewport?.width ?? 0));
+      await transcript.setViewportSize(otherSize(viewport?.width ?? 0));
       await expect
-        .poll(() => conversation(page).evaluate(misfitsOf))
+        .poll(() => conversation(transcript).evaluate(misfitsOf))
         .toEqual([]);
-      expectQuiet(watched);
+      expectQuiet(watchedTranscript);
     });
   },
 );
