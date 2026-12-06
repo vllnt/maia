@@ -64,16 +64,16 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Twenty Tauri commands (`node_request`,
+- **Narrow native bridge.** 21 Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands,
   [`folder_pick`](#folder-chooser), the three [update](#updates) commands
-  `shell_update_status`, `page_busy_set` and `shell_update_apply`, and
-  `shell_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins. The web renderer calls fourteen
+  `shell_update_status`, `page_busy_set` and `shell_update_apply`,
+  [`shell_menu_bind`](#menu-bar-macos), and `shell_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins. The web renderer calls fifteen
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
