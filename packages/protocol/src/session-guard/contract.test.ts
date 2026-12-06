@@ -374,21 +374,22 @@ describe("registration", () => {
     );
   });
 
-  it("lets an orchestrator, and no worker, create, start, steer, show, stop and read the turns of children", () => {
+  it("lets an orchestrator, and no worker, create, start, steer, show and stop children; both read their own children's turns", () => {
     const children = [
       "session.create",
       "session.show",
       "session.start",
       "session.stop",
       "turn.send",
-      "turn.show",
     ] as const;
     expect(SESSION_ROLE_OPERATIONS.orchestrator).toEqual(
-      expect.arrayContaining([...children]),
+      expect.arrayContaining([...children, "turn.show"]),
     );
     children.forEach((operation) => {
       expect(SESSION_ROLE_OPERATIONS.worker).not.toContain(operation);
     });
+    // Children a person spawned under a worker wake it, and it reads their results.
+    expect(SESSION_ROLE_OPERATIONS.worker).toContain("turn.show");
     // Unbounded or person-bound Session operations stay out of reach.
     ["session.archive", "session.resume", "turn.interrupt"].forEach(
       (operation) => {

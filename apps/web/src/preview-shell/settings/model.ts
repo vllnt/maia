@@ -176,10 +176,20 @@ export type SectionCounts = {
 
 /** A coding CLI the Node detected (`connection.detect`), with where it stands with Maia. */
 export type DetectedCli = {
+  /** What the row offers: install a missing CLI, or update one the Node proposes a newer release for. */
+  readonly change?: "install" | "update";
   readonly executorId: string;
   readonly kind: ExecutorKind;
   readonly name: string;
   readonly readiness: ExecutorReadiness;
+  /** How a new account signs in: a device code the Node starts for the named account, or a terminal command. */
+  readonly signIn?:
+    | {
+        readonly command: string;
+        readonly kind: "device-code";
+        readonly name: string;
+      }
+    | { readonly command: string; readonly kind: "terminal" };
   readonly version?: string;
 };
 

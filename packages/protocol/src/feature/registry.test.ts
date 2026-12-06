@@ -122,6 +122,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "project-page",
       "session-tool",
       "browser",
+      "source-control",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -792,6 +793,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "browser.open",
       "browser.screenshot",
       "browser.snapshot",
+      "connection.create",
       "connection.detect",
       "connection.executors.list",
       "connection.executors.show",
@@ -802,6 +804,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "connection.grant.set.confirm",
       "connection.grant.set.preview",
       "connection.list",
+      "connection.login.start",
       "connection.models.list",
       "connection.pool.list",
       "connection.pool.set.confirm",
@@ -977,6 +980,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "skills.sync.confirm",
       "skills.sync.preview",
       "skills.sync.show",
+      "source-control.status",
       "team-workspace.bootstrap.apply",
       "team-workspace.bootstrap.preview",
       "terminal.controller.acquire",

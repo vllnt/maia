@@ -44,12 +44,16 @@ const policyState = {
 /**
  * What the updater on this machine remembers about one Node it maintains:
  * the version it last saw or put there and when, the version a rollback took
- * out (never installed again), an install under way or left unfinished, the
- * open repair that holds every update, and whether a rollback waits for the
- * next updater run.
+ * out or a check held back (never installed again) with the hold's reason, an
+ * install under way or left unfinished, the open repair that holds every
+ * update, and whether a rollback waits for the next updater run.
  */
 const updaterNodeFields = {
   failed: Schema.optional(version),
+  /** Why the updater holds `failed` without having installed it, such as a release that would migrate the profile's data. */
+  heldReason: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(REPAIR_TEXT_LIMIT)),
+  ),
   installing: Schema.optional(version),
   name: nodeName,
   reachedAt: Schema.optional(recordedAtEffectSchema),

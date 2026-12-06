@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  cliChangeOf,
   concernsSettings,
   SETTINGS_PACE,
   type SettingsBase,
@@ -167,15 +168,59 @@ describe("settingsDataOf", () => {
         kind: "alpha",
         name: "Claude Code",
         readiness: "signed-out",
+        signIn: { command: "maia login claude", kind: "terminal" },
         version: "2.1.0",
       },
       {
+        change: "install",
         executorId: "codex-cli",
         kind: "beta",
         name: "Codex CLI",
         readiness: "not-installed",
       },
     ]);
+  });
+
+  it("offers to install a missing CLI and to update one the Node proposes a newer release for", () => {
+    const binary = {
+      found: true,
+      onNodePath: true,
+      path: "/usr/bin/codex",
+      version: "0.170.0",
+    } as const;
+    const base = {
+      auth: "vendor-login",
+      binary,
+      executableApproved: true,
+      executor: "codex-cli",
+    } as const;
+    expect(cliChangeOf()).toBeUndefined();
+    expect(cliChangeOf({ ...base, binary: { found: false } })).toBe("install");
+    expect(cliChangeOf(base)).toBeUndefined();
+    expect(
+      cliChangeOf({
+        ...base,
+        upkeep: {
+          policy: "notify",
+          proposal: {
+            command: "maia connection update codex-cli",
+            kind: "update-available",
+          },
+        },
+      }),
+    ).toBe("update");
+    expect(
+      cliChangeOf({
+        ...base,
+        upkeep: {
+          policy: "notify",
+          proposal: {
+            command: "maia integration plan codex",
+            kind: "approve-installed",
+          },
+        },
+      }),
+    ).toBeUndefined();
   });
 
   it("shows the updater once the Node gave both its finding and its policy", () => {

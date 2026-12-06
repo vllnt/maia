@@ -45,9 +45,7 @@ type MaiaSurfaceGapOperation = Extract<
  */
 export const MAIA_SURFACE_GAPS = [
   ["connection.capacity.set", "pending-ask", "SP-R21"],
-  ["connection.create", "pending-ask", "SP-R21"],
   ["connection.gateway.create", "secret-entry", "SP-R21"],
-  ["connection.login.start", "pending-ask", "SP-R21"],
   ["connection.state.set", "pending-ask", "SP-R21"],
   ["container.create.confirm", "pending-ask", "SP-R37"],
   ["container.create.preview", "pending-ask", "SP-R37"],
@@ -307,6 +305,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["session.spawn.record", "pending"],
   ["session.unarchive", "pending"],
   ["session.wait", "pending"],
+  ["source-control.status", "pending"],
   ["terminal.controller.acquire", "pending"],
   ["terminal.controller.release", "pending"],
   ["terminal.controller.request", "pending"],

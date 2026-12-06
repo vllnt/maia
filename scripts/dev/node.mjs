@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { join } from "node:path";
 import process from "node:process";
 
+import { runCommand } from "../lib/process.mjs";
+
 import {
   isDirectRun,
   repositoryRoot,
@@ -51,13 +53,13 @@ export const nodeBuildCommand = (root) => ({
   command: join(root, "node_modules", ".bin", "turbo"),
 });
 
-/** @param {string} root */
-export const buildNode = (root) => {
+/**
+ * @param {string} root
+ * @param {import("node:child_process").StdioOptions} [stdio] - where the build's output goes
+ */
+export const buildNode = (root, stdio = "inherit") => {
   const { arguments_, command } = nodeBuildCommand(root);
-  const result = spawnSync(command, arguments_, {
-    cwd: root,
-    stdio: "inherit",
-  });
+  const result = spawnSync(command, arguments_, { cwd: root, stdio });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(
@@ -66,6 +68,46 @@ export const buildNode = (root) => {
   }
 };
 
+/**
+ * What a Git query in the checkout prints, or none when it fails.
+ * @param {string} root @param {ReadonlyArray<string>} arguments_
+ */
+const readGit = (root, arguments_) => {
+  const result = runCommand({
+    arguments: arguments_,
+    command: "git",
+    cwd: root,
+  });
+  const text = result.status === 0 ? result.stdout.trim() : "";
+  return text === "" ? undefined : text;
+};
+
+/**
+ * The variables that name the checkout to its dev Node, which reports them in
+ * `node.status` as `checkout`: the HEAD commit and its branch, none on a
+ * detached HEAD. They are always set, so an inherited value never names
+ * another checkout.
+ * @param {string} root
+ * @param {(arguments_: ReadonlyArray<string>) => string | undefined} [git]
+ */
+export const checkoutEnvironment = (
+  root,
+  git = (arguments_) => readGit(root, arguments_),
+) => ({
+  ["MAIA_DEV_CHECKOUT_BRANCH"]:
+    git(["symbolic-ref", "--quiet", "--short", "HEAD"]) ?? "",
+  ["MAIA_DEV_CHECKOUT_COMMIT"]: git(["rev-parse", "--verify", "HEAD"]) ?? "",
+});
+
+/**
+ * The dev Node's environment: the worktree's isolation and its checkout.
+ * @param {string} root @param {Isolation} isolation @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+export const developmentNodeEnvironment = (root, isolation, environment) => ({
+  ...isolatedEnvironment(isolation, environment),
+  ...checkoutEnvironment(root),
+});
+
 /** @param {string} root @param {Isolation} isolation */
 const runNode = async (root, isolation) => {
   const child = spawn(
@@ -73,7 +115,7 @@ const runNode = async (root, isolation) => {
     developmentNodeArguments(root, isolation),
     {
       cwd: root,
-      env: isolatedEnvironment(isolation, process.env),
+      env: developmentNodeEnvironment(root, isolation, process.env),
       stdio: "inherit",
     },
   );
