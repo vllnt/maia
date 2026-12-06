@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 import { Archive, ChevronLeft } from "lucide-react";
@@ -20,6 +20,7 @@ import {
   principalOf,
   rosterOf,
 } from "../people";
+import { listedSessionOf, SessionHoverCard } from "../session-card";
 
 import {
   type Change,
@@ -42,6 +43,8 @@ import {
   triageItem,
 } from "./triage";
 import { targetOf } from "./where";
+
+import type { SessionRow } from "..";
 
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
@@ -105,12 +108,57 @@ const RowArchive = ({
   </button>
 );
 
+/** Who sent the item and what it says, over where it happened. */
+const RowText = ({
+  item,
+  name,
+}: {
+  readonly item: InboxItem;
+  readonly name: string;
+}) => (
+  <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
+    <span
+      className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
+      title={`${name} ${item.summary}`}
+    >
+      <span
+        className={
+          item.unread
+            ? "font-[var(--shell-fw-semibold)]"
+            : "font-[var(--shell-fw-medium)]"
+        }
+      >
+        {name}
+      </span>{" "}
+      <span className="text-[oklch(var(--shell-text-soft))]">
+        {item.summary}
+      </span>
+    </span>
+    <Crumbs item={item} withWorkspace={false} />
+  </span>
+);
+
+/** The row's button inside its Session's card, when the page lists that Session. */
+const WithCard = ({
+  children,
+  session,
+}: {
+  readonly children: ReactNode;
+  readonly session?: SessionRow;
+}) =>
+  session === undefined ? (
+    children
+  ) : (
+    <SessionHoverCard session={session}>{children}</SessionHoverCard>
+  );
+
 const Row = ({
   active,
   actor,
   item,
   onArchive,
   onPress,
+  session,
 }: {
   readonly active: boolean;
   readonly actor?: Principal;
@@ -118,59 +166,44 @@ const Row = ({
   /** Archives the item's Session; absent where the item names none. */
   readonly onArchive?: () => void;
   readonly onPress: () => void;
+  /** The Session the item names, when the page lists it: its card shows over the row. */
+  readonly session?: SessionRow;
 }) => (
   <li className="group/inbox-row relative border-b border-[oklch(var(--shell-divider))]">
-    <button
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
-        FOCUS,
-        onArchive !== undefined && "[@media(hover:none)]:pr-12",
-        active
-          ? "bg-[oklch(var(--shell-rail-row-active))]"
-          : "hover:bg-[oklch(var(--shell-row-hover))]",
-      )}
-      data-inbox-row=""
-      onClick={onPress}
-      type="button"
-    >
-      <span className="flex w-2 shrink-0 justify-center">
-        {item.unread ? (
-          <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
-            <span className="sr-only">Unread</span>
+    <WithCard {...(session === undefined ? {} : { session })}>
+      <button
+        aria-current={active ? "true" : undefined}
+        className={cn(
+          "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
+          FOCUS,
+          onArchive !== undefined && "[@media(hover:none)]:pr-12",
+          active
+            ? "bg-[oklch(var(--shell-rail-row-active))]"
+            : "hover:bg-[oklch(var(--shell-row-hover))]",
+        )}
+        data-inbox-row=""
+        onClick={onPress}
+        type="button"
+      >
+        <span className="flex w-2 shrink-0 justify-center">
+          {item.unread ? (
+            <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
+              <span className="sr-only">Unread</span>
+            </span>
+          ) : null}
+        </span>
+        {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
+        <RowText item={item} name={actor?.name ?? item.actorId} />
+        <span className="flex shrink-0 flex-col items-end gap-y-0.5">
+          <span className={cn(META, "tabular-nums")}>
+            <Age at={item.at} />
           </span>
-        ) : null}
-      </span>
-      {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
-      <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
-        <span
-          className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
-          title={`${actor?.name ?? item.actorId} ${item.summary}`}
-        >
-          <span
-            className={
-              item.unread
-                ? "font-[var(--shell-fw-semibold)]"
-                : "font-[var(--shell-fw-medium)]"
-            }
-          >
-            {actor?.name ?? item.actorId}
-          </span>{" "}
-          <span className="text-[oklch(var(--shell-text-soft))]">
-            {item.summary}
+          <span className={cn(CAPS, "text-[0.625rem]")}>
+            {KIND_LABEL[item.kind]}
           </span>
         </span>
-        <Crumbs item={item} withWorkspace={false} />
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-y-0.5">
-        <span className={cn(META, "tabular-nums")}>
-          <Age at={item.at} />
-        </span>
-        <span className={cn(CAPS, "text-[0.625rem]")}>
-          {KIND_LABEL[item.kind]}
-        </span>
-      </span>
-    </button>
+      </button>
+    </WithCard>
     {onArchive === undefined ? null : (
       <RowArchive name={actor?.name ?? item.actorId} onArchive={onArchive} />
     )}
@@ -356,6 +389,18 @@ const useTriageKeys = (
   );
 };
 
+/** The Session an item names, as a prop, when the page lists it. */
+const sessionPropertyOf = (
+  data: Parameters<typeof listedSessionOf>[0],
+  { place }: InboxItem,
+): { readonly session?: SessionRow } => {
+  const session =
+    place.sessionId === undefined
+      ? undefined
+      : listedSessionOf(data, place.sessionId);
+  return session === undefined ? {} : { session };
+};
+
 const List = ({
   change,
   inbox,
@@ -366,6 +411,7 @@ const List = ({
   readonly roster: ReturnType<typeof rosterOf>;
 }) => {
   const canArchive = useCanArchive();
+  const { data } = usePreviewStore();
   return (
     <ul
       aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
@@ -379,6 +425,7 @@ const List = ({
           actor={principalOf(roster, item.actorId)}
           item={item}
           key={item.id}
+          {...sessionPropertyOf(data, item)}
           {...(canArchive(item)
             ? {
                 onArchive: () => {

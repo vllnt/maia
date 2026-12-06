@@ -33,6 +33,7 @@ export type CliCompactStatusResult = {
   readonly commit?: LocalNodeStatusResult["commit"];
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
   readonly hostAuthority?: LocalNodeStatusResult["hostAuthority"];
+  readonly hostName?: LocalNodeStatusResult["hostName"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
   readonly lifecycle: LocalNodeStatusResult["lifecycle"];
   readonly pid: LocalNodeStatusResult["pid"];
@@ -87,6 +88,18 @@ const projectProcessResources = (
   warningTrees: sumObservationWarningTrees(node.processResources.observations),
 });
 
+/** The host's authority setting and name, each when the Node sends it. */
+const hostFacts = ({
+  hostAuthority,
+  hostName,
+}: LocalNodeStatusResult): Pick<
+  CliCompactStatusResult,
+  "hostAuthority" | "hostName"
+> => ({
+  ...(hostAuthority === undefined ? {} : { hostAuthority }),
+  ...(hostName === undefined ? {} : { hostName }),
+});
+
 export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
@@ -99,9 +112,7 @@ export const projectStatusResult = (
   ...(node.executorHost === undefined
     ? {}
     : { executorHost: node.executorHost }),
-  ...(node.hostAuthority === undefined
-    ? {}
-    : { hostAuthority: node.hostAuthority }),
+  ...hostFacts(node),
   instanceId: node.instanceId,
   lifecycle: node.lifecycle,
   pid: node.pid,

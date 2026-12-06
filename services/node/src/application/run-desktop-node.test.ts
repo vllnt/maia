@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -39,6 +39,7 @@ import type { DatabaseHealth } from "../storage/database/index.js";
 import {
   checkoutOf,
   createStatus,
+  hostNameOf,
   readDevelopmentCheckout,
 } from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
@@ -700,6 +701,15 @@ it("reports the checkout a dev launcher names, and none for a short commit", asy
     commit,
   });
   expect("checkout" in (await status())).toBe(false);
+  // The status names the host the way the operating system does.
+  expect(reported.hostName).toBe(hostNameOf(hostname()));
+});
+
+it("names the host as its operating system does, trimmed, and none for an empty or overlong name", () => {
+  expect(hostNameOf("  build-box\n")).toBe("build-box");
+  expect(hostNameOf("")).toBeUndefined();
+  expect(hostNameOf(" \t ")).toBeUndefined();
+  expect(hostNameOf("a".repeat(254))).toBeUndefined();
 });
 
 it("reports the event retention block only when the database gives one", async () => {
