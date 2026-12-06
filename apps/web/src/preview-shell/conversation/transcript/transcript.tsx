@@ -77,13 +77,21 @@ export const TurnFooter = ({
   if (turn.kind === "idle") return null;
   if (turn.kind === "question" && turn.wait?.requestId !== undefined)
     return (
-      <div className="mt-4 outline-none" data-turn-footer="" tabIndex={-1}>
+      <div
+        className="mt-4 rounded-xl outline-none focus:ring-2 focus:ring-[oklch(var(--shell-text-primary))]"
+        data-turn-footer=""
+        tabIndex={-1}
+      >
         <RequestPeekCard wait={turn.wait} />
       </div>
     );
   const options = turn.kind === "question" ? turn.options : undefined;
   return (
-    <div className="mt-4 outline-none" data-turn-footer="" tabIndex={-1}>
+    <div
+      className="mt-4 rounded-xl outline-none focus:ring-2 focus:ring-[oklch(var(--shell-text-primary))]"
+      data-turn-footer=""
+      tabIndex={-1}
+    >
       {turn.kind === "question" &&
       options !== undefined &&
       options.length > 0 &&

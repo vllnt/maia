@@ -169,7 +169,7 @@ test.describe(
       const queued = chips(page).getByRole("button", { name: "1 queued" });
       await expect(queued).toBeVisible({ timeout: 15_000 });
       await queued.click();
-      await expect(page.locator("[data-queued] :focus")).toHaveCount(1);
+      await expect(page.locator("[data-queued]")).toBeFocused();
       await expectThumbRow(page);
 
       // Escape closes the sheet unchanged and gives the focus back to the chip.
@@ -236,7 +236,7 @@ test.describe(
       await shoot(page, "chips-question-dark");
       await question.click();
       const footer = page.locator("[data-turn-footer]");
-      await expect(footer.locator(":focus")).toHaveCount(1);
+      await expect(footer).toBeFocused();
       await expect(footer).toBeInViewport();
       await expectLayoutHolds(page);
       expectQuiet(guards);

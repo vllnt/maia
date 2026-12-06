@@ -77,7 +77,7 @@ export const QueuedList = ({
   rows.length === 0 ? null : (
     <ol
       aria-label={`${String(rows.length)} queued`}
-      className="m-0 flex list-none flex-col gap-y-1 p-0 outline-none"
+      className="m-0 flex list-none flex-col gap-y-1 p-0 rounded-xl outline-none focus:ring-2 focus:ring-[oklch(var(--shell-text-primary))]"
       data-queued=""
       tabIndex={-1}
     >

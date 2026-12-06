@@ -467,14 +467,11 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   );
 };
 
-/** The first control a jump lands on inside its target, which a ring shows. */
-const FIRST_CONTROL =
-  "button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]";
-
 /**
- * Brings what a chip names into view and puts the focus on its first
- * control: the card that waits for the person, at the newest end of the
- * transcript, or the queued messages.
+ * Brings what a chip names into view and focus: the card that waits for
+ * the person, at the newest end of the transcript, or the queued messages.
+ * The focus lands on the box, which a ring shows, never on a control inside
+ * it, so an Enter after a jump answers or sends nothing by itself.
  */
 const jumpIn = (section: RefObject<HTMLElement | null>, jump: ChipJump) => {
   const root = section.current;
@@ -484,8 +481,7 @@ const jumpIn = (section: RefObject<HTMLElement | null>, jump: ChipJump) => {
     jump === "turn" ? "[data-turn-footer]" : "[data-queued]",
   );
   target?.scrollIntoView({ block: "nearest" });
-  const control = target?.querySelector<HTMLElement>(FIRST_CONTROL) ?? target;
-  control?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true });
 };
 
 /** Moves the focus to the conversation itself, where the frame's single keys act. */
