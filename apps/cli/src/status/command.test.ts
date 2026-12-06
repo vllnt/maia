@@ -224,6 +224,31 @@ void test("status names the Node's version and source commit, for humans and JSO
   assert.equal("commit" in bare || "version" in bare, false);
 });
 
+void test("status names a dev Node's checkout, for humans and JSON, and a detached one without a branch", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const branched = {
+    ...NODE_STATUS,
+    checkout: { branch: "wt/fix-login", commit },
+  };
+  assert.match(
+    formatHumanStatus({ command: "status", node: branched }),
+    /\n {2}checkout: wt\/fix-login at 0123456789abcdef0123456789abcdef01234567\n/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: { ...NODE_STATUS, checkout: { commit } },
+    }),
+    /\n {2}checkout: \(detached\) at 0123/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /checkout:/u,
+  );
+  assert.deepEqual(projectStatusResult(branched).checkout, branched.checkout);
+  assert.equal("checkout" in projectStatusResult(NODE_STATUS), false);
+});
+
 void test("status names missing cgroup delegation instead of hard limits, for humans and JSON", async () => {
   const undelegated = {
     ...NODE_STATUS,

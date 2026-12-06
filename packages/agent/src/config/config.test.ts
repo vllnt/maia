@@ -68,7 +68,7 @@ thinking = "low"
     log: { level: "info" },
     network: {},
     node: NODE_DEFAULTS,
-    runtime: { profile: "default" },
+    runtime: {},
     schemaVersion: 1,
     telemetry: { enabled: false },
   };
@@ -169,7 +169,7 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
         httpsProxy: "http://proxy.example.com:3128",
       },
       node: NODE_DEFAULTS,
-      runtime: { profile: "default" },
+      runtime: {},
       schemaVersion: 1,
       telemetry: { enabled: true },
     },
@@ -202,6 +202,24 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
     refused('[network]\nhttps_proxy = "user:secret@proxy"\n').message,
     /secret/u,
     "a proxy value can carry a credential and is never quoted",
+  );
+});
+
+void test("runtime.root takes one absolute folder, and runtime.profile is accepted and ignored", () => {
+  assert.deepEqual(
+    parseMaiaConfig({
+      file: FILE,
+      text: '[runtime]\nroot = "/srv/maia-dev2"\nprofile = "old"\n',
+    }).runtime,
+    { profile: "old", root: "/srv/maia-dev2" },
+  );
+  assert.match(
+    refused('[runtime]\nroot = "relative/root"\n').message,
+    /^\/srv\/maia\/config\.toml:2: runtime\.root: Expected a string matching the RegExp /u,
+  );
+  assert.equal(
+    refused('[runtime]\nroot = ""\n').message,
+    `${FILE}:2: runtime.root: Expected a value with a length between 1 and 4096`,
   );
 });
 

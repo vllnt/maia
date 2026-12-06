@@ -181,11 +181,10 @@ const startNode = async (root: string, gitDriver: string) => {
     {
       env: {
         ...process.env,
-        ...builtNodeHomeEnvironment(join(root, "maia-home")),
+        ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_GIT_DRIVER"]: gitDriver,
-        ["MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER"]: "1",
-        ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
+        ["MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER"]: root,
         ["MAIA_TEST_MODE"]: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],

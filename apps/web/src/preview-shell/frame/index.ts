@@ -6,10 +6,10 @@ export {
   onWindowKeyDown,
   onWindowKeys,
   readStored,
-  replaceUrl,
   viewportWidth,
   writeStored,
 } from "./browser";
+export { useCompact } from "./compact";
 export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
 export type {
   CommandKeys,

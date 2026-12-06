@@ -28,7 +28,7 @@ import {
   useShellSource,
   viewportWidth,
 } from "../frame";
-import { useShellPath } from "../navigation";
+import { useBackCloses, useShellPath } from "../navigation";
 
 import { FRAME_KEYS } from "./keys";
 
@@ -213,6 +213,41 @@ export const togglesOf = ({
       else row.toggle("rail");
     },
   };
+};
+
+/**
+ * Gives each layer that covers the page a history entry while open
+ * (`useBackCloses`), so Back closes it: on a phone the sidebar drawer and
+ * the bottom dock's sheet, and below desktop width the right panel's
+ * drawer, a modal sheet there. A pane beside the page (the desktop docks,
+ * the tablet sidebar and bottom dock) takes none, so Back on a wide window
+ * moves the page and never folds a panel.
+ */
+export const useLayerHistory = ({
+  dock,
+  mode,
+  overlay,
+  toggles,
+}: {
+  readonly dock: Pick<DockApi, "setCollapsed">;
+  readonly mode: FrameMode;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly toggles: ReturnType<typeof togglesOf>;
+}) => {
+  const { setOverlay } = overlay;
+  const shut = () => {
+    setOverlay(undefined);
+  };
+  // Hide folds the dock and left the drawer's overlay set, which reopened the drawer once anything unfolded the dock (a panel tab the address names).
+  const stale = overlay.overlay === "panel-drawer" && !toggles.panelOpen;
+  useEffect(() => {
+    if (stale) setOverlay(undefined);
+  }, [setOverlay, stale]);
+  useBackCloses(mode === "mobile" && toggles.railOpen, shut);
+  useBackCloses(mode !== "desktop" && toggles.panelOpen, shut);
+  useBackCloses(mode === "mobile" && toggles.bottomOpen, () => {
+    dock.setCollapsed("bottom", true);
+  });
 };
 
 const pressOf = (event: KeyboardEvent) => ({
