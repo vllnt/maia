@@ -385,10 +385,27 @@ const planOf = (route: Route, source: Source) =>
     return plan;
   });
 
+/**
+ * Refuses `--no-start` toward a Node this client paired with, before it
+ * reads either Node: the seed note it keeps on the target Project is a write
+ * no pairing role may make, and the default move needs none.
+ */
+const refusePairedSeed = ({ context, request }: Route) =>
+  Effect.gen(function* () {
+    const { listPairedNodes } = context.dependencies;
+    if (!request.noStart || listPairedNodes === undefined) return;
+    const paired = yield* need(listPairedNodes());
+    if (paired.some(({ name }) => name === request.toNode))
+      return yield* refuse(
+        `Node ${request.toNode} is paired with this client, and a paired client cannot record the seed note '--no-start' keeps on its Project. Move without '--no-start': the new Session starts there and gets the summary as its first turn.`,
+      );
+  });
+
 const readMove = (
   route: Route,
 ): Effect.Effect<Move, CliArgumentError | Stopped, MoveServices> =>
   Effect.gen(function* () {
+    yield* refusePairedSeed(route);
     const source = yield* readSource(route);
     const projectId = yield* projectOf(route);
     const plan = yield* planOf(route, source);
@@ -677,6 +694,20 @@ const formatResult = (
   return `${moved}${fields([["seed note", seedNoteId]])}To send it as the first turn, run:\n${next.map((command) => `  ${command}\n`).join("")}The second takes the revision the first prints.\n`;
 };
 
+/**
+ * What a person can do after a stop: run the move again to finish once it
+ * wrote something or may have; with nothing written, retry a refusal the
+ * Node may lift and leave the rest.
+ */
+const retryHint = (done: Done, error: ProtocolError): string => {
+  const { archived, recovery, seedNoteId, sessionId } = done;
+  if (archived || [recovery, seedNoteId, sessionId].some(Boolean))
+    return " Run the same command again to finish.";
+  return error.retryable
+    ? " Nothing changed; run the same command again to retry."
+    : "";
+};
+
 const writeOutcome =
   (move: Move) =>
   (response: CliNodeResult<Done>): number => {
@@ -685,7 +716,7 @@ const writeOutcome =
     const { error } = response.value;
     const failure = error && {
       ...error,
-      message: `${error.message} Run the same command again to finish.`,
+      message: `${error.message}${retryHint(response.value, error)}`,
     };
     writeSuccess(
       { command: "session.move", result: resultOf(move, response.value) },

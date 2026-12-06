@@ -14,7 +14,7 @@ A routine has one of four schedules:
 - **Interval**: a step in minutes, `everyMinutes`, and the instant it counts from, `startsAt`. It fires at `startsAt` and every step after it.
 - **Event**: an event kind. The routine fires when the Node journals an event of that kind. The Node refuses a create with a kind it does not register.
 
-An instant is a UTC time with milliseconds, such as `2026-12-05T09:00:00.000Z`. The Node refuses a once instant that has passed, and a cron or interval schedule that fires more often than every 15 minutes (`routine_interval_too_short`). The longest step is 527,040 minutes, 366 days.
+An instant is a UTC time with milliseconds, such as `2026-12-05T09:00:00.000Z`. The Node refuses a once instant that has passed, and a cron or interval schedule that fires more often than every 5 minutes (`routine_interval_too_short`). The longest step is 527,040 minutes, 366 days.
 
 Create a routine with `maia routine create --input-stdin`, which reads one JSON document. The `schedule` holds one of the four shapes. An event routine names the kind:
 

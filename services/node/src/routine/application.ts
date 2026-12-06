@@ -1,3 +1,4 @@
+import type { RoutineTemplate } from "@maiaos/protocol";
 import { Effect, Redacted } from "effect";
 
 import type { ExecutorRegistry } from "../harness/registry/index.js";
@@ -115,6 +116,33 @@ const precheckRead = (
     .pipe(Effect.map((precheckDigest) => ({ precheckDigest })));
 };
 
+/** A template whose executor this Node did not register fails with the registry's error. */
+const requireTemplateRuntime = (
+  { database, executors }: Pick<RoutineServices, "database" | "executors">,
+  template: RoutineTemplate,
+): Effect.Effect<void, NodeRuntimeError> =>
+  executors === undefined
+    ? Effect.void
+    : Effect.flatMap(database.templateExecutor(template), (executor) =>
+        executor === undefined ? Effect.void : executors.runtime(executor),
+      );
+
+/**
+ * Every check a routine create runs, with no preview kept: the executor its
+ * template runs on, then what the store checks. A routine whose Project is
+ * still to create has no `template`; the check covers its schedule alone.
+ */
+export const checkRoutineCreate = (
+  services: Pick<RoutineServices, "database" | "executors">,
+  input: Parameters<RoutineDatabaseOperations["checkRoutineCreate"]>[0],
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.andThen(
+    input.template === undefined
+      ? Effect.void
+      : requireTemplateRuntime(services, input.template),
+    services.database.checkRoutineCreate(input),
+  );
+
 /**
  * Precondition: the transport authenticated the operator and the role gate
  * admitted the method. The store enforces the preview, the confirmation and
@@ -128,15 +156,11 @@ export const executeRoutineRequest = (
   Effect.gen(function* () {
     const store = yield* requireSecretStore(secrets, request);
     const read = yield* precheckRead(routinePrecheck, request);
-    if (
-      executors !== undefined &&
-      request.method === "routine.create.preview"
-    ) {
-      const executor = yield* database.templateExecutor(
+    if (request.method === "routine.create.preview")
+      yield* requireTemplateRuntime(
+        { database, executors },
         request.parameters.template,
       );
-      if (executor !== undefined) yield* executors.runtime(executor);
-    }
     return store !== undefined &&
       request.method === "routine.trigger.create.confirm"
       ? yield* confirmTriggerCreate(database, store, request)

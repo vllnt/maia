@@ -338,6 +338,21 @@ const targetIdOf = (
   return "id" in target ? target.id : idOf(named(sessions, target.sourceId));
 };
 
+/** Where a routine goes on the Node, once its Project, Agent and target Session have records. */
+export const placeOf = (
+  routine: Item<"routines">,
+  { agents, projects, sessions }: Planned,
+): Omit<Home, "live"> | undefined => {
+  const projectId = idOf(named(projects, routine.project));
+  const agentId = idOf(named(agents, routine.agent));
+  const sessionId = targetIdOf(routine, sessions);
+  const placed =
+    projectId !== undefined &&
+    (routine.agent === undefined || agentId !== undefined) &&
+    (routine.session === undefined || sessionId !== undefined);
+  return placed ? { projectId, ...defined({ agentId, sessionId }) } : undefined;
+};
+
 /**
  * Where a routine stands: a decision already, or its place on the Node. A
  * Project still to create holds no routine, so its routine has no match. With
@@ -346,7 +361,7 @@ const targetIdOf = (
  */
 const homeOf = (
   routine: Item<"routines">,
-  { agents, projects, sessions }: Planned,
+  plans: Planned,
   lives: ReadonlyMap<string, readonly Routine[]>,
 ): Decision | Home => {
   const { agent, executor, name, project, session } = routine;
@@ -354,18 +369,15 @@ const homeOf = (
     return skip(
       "A routine names who runs it: give 'agent', 'executor' or 'session'.",
     );
-  const projectId = idOf(named(projects, project));
+  const projectId = idOf(named(plans.projects, project));
   if (projectId === undefined) return CREATE;
   const live = lives.get(projectId) ?? [];
-  const agentId = idOf(named(agents, agent));
-  const sessionId = targetIdOf(routine, sessions);
+  const place = placeOf(routine, plans);
+  if (place !== undefined) return { ...place, live };
   const pending =
-    agent !== undefined && agentId === undefined ? "Agent" : "Session";
-  if (
-    (agent === undefined || agentId !== undefined) &&
-    (session === undefined || sessionId !== undefined)
-  )
-    return { live, projectId, ...defined({ agentId, sessionId }) };
+    agent !== undefined && idOf(named(plans.agents, agent)) === undefined
+      ? "Agent"
+      : "Session";
   return live.some((item) => item.name === name)
     ? unmatched(
         `A live routine has this name, and its ${pending} is still to create.`,
@@ -383,16 +395,20 @@ const defined = <T extends Record<string, string | undefined>>(value: T) =>
 const targetSourceOf = ({ session: target }: Item<"routines">) =>
   target !== undefined && "sourceId" in target ? target.sourceId : undefined;
 
-/** The routine as the Node's create input, the shape `routine import` maps a file onto. */
+/**
+ * The routine as the Node's create input, the shape `routine import` maps a
+ * file onto. An import creates every routine paused, so none fires before a
+ * person resumes it.
+ */
 export const inputOf = (
-  { enabled, executor, name, prompt, schedule }: Item<"routines">,
+  { executor, name, prompt, schedule }: Item<"routines">,
   commandId: string,
   { agentId, projectId, sessionId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
     name,
-    ...(enabled === false ? { paused: true } : {}),
+    paused: true,
     schedule,
     template: {
       ...(agentId === undefined && sessionId === undefined ? { executor } : {}),
@@ -435,6 +451,19 @@ const routineDecision =
         );
   };
 
+/** A routine the Node holds paused, marked so: an import creates each routine paused. */
+const pausedIn = (lives: ReadonlyMap<string, readonly Routine[]>) => {
+  const paused = new Set(
+    [...lives.values()]
+      .flat()
+      .flatMap(({ id, state }) => (state === "paused" ? [id] : [])),
+  );
+  return (item: PlanItem): PlanItem =>
+    item.action === "exists" && paused.has(item.id)
+      ? { ...item, paused: true }
+      : item;
+};
+
 /**
  * Routines, by the classification `routine import` uses: a live routine of
  * the same name and definition is the same routine. A receipt counts while
@@ -465,7 +494,7 @@ export const planRoutines = (
           ],
           routineDecision(context, plans, lives),
         ),
-        (items) => items.map(listedIn(idsOf(lives))),
+        (items) => items.map(listedIn(idsOf(lives))).map(pausedIn(lives)),
       ),
   );
 
