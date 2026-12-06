@@ -29,17 +29,32 @@ export const TREE_INTEREST: Interest = {
 /** The largest page the Node serves for a list: a shorter page holds the whole list. */
 export const SESSION_PAGE_SIZE = 100;
 
-/** The Sessions of a page, each with the attention flag the Node listed it with. */
+/** The Sessions of a page, each with the attention flag and the open goal the Node listed it with. */
 export const entriesOf = ({
   attention,
+  goals,
   items,
-}: Pick<SessionListResult, "attention" | "items">): readonly SessionEntry[] => {
+}: Pick<
+  SessionListResult,
+  "attention" | "goals" | "items"
+>): readonly SessionEntry[] => {
   const flagged = new Map(
     (attention ?? []).map((flag) => [flag.sessionId, flag.attention]),
   );
+  const goalOf = new Map(
+    (goals ?? []).map(({ sessionId, state, text }) => [
+      sessionId,
+      { state, text },
+    ]),
+  );
   return items.map((session) => {
     const flag = flagged.get(session.id);
-    return flag === undefined ? { session } : { attention: flag, session };
+    const goal = goalOf.get(session.id);
+    return {
+      ...(flag === undefined ? {} : { attention: flag }),
+      ...(goal === undefined ? {} : { goal }),
+      session,
+    };
   });
 };
 

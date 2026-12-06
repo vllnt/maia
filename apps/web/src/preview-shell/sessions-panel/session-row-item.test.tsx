@@ -38,6 +38,28 @@ const markup = (
     />,
   );
 
+describe("a Session row's goal and sub-agents", () => {
+  it("marks an open goal and the working sub-agents beside the title, in words for a screen reader", () => {
+    const html = markup(
+      { goal: { state: "active", text: "Ship it." }, runningChildren: 2 },
+      false,
+    );
+    expect(html).toContain('aria-label="Goal: Ship it."');
+    expect(html).toContain('title="Goal: Ship it."');
+    expect(html).toContain('aria-label="2 sub-agents working"');
+    expect(
+      markup(
+        { goal: { state: "blocked", text: "Ship it." }, runningChildren: 1 },
+        false,
+      ),
+    ).toContain('aria-label="1 sub-agent working"');
+    expect(
+      markup({ goal: { state: "blocked", text: "Ship it." } }, true),
+    ).toContain('aria-label="Goal (blocked): Ship it."');
+    expect(markup({}, false)).not.toContain("Goal:");
+  });
+});
+
 describe("SessionRowItem", () => {
   it("says the status in words under the title", () => {
     const html = markup({}, false);

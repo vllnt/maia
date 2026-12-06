@@ -23,7 +23,11 @@ import {
   sessionStatusEffectSchema,
 } from "../event/effect-schema.js";
 import { EXECUTOR_IDS } from "../executor/index.js";
-import { goalSpecEffectSchema } from "../goal/effect-schema.js";
+import {
+  goalSpecEffectSchema,
+  OPEN_GOAL_STATES,
+  SESSION_LIST_GOAL_PREVIEW_LENGTH,
+} from "../goal/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
@@ -1216,9 +1220,27 @@ const sessionListAttentionEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
 
+/**
+ * A listed Session's open goal: its state and the start of its text, for a
+ * marker beside the Session; `goal.show` reads the whole goal.
+ */
+const sessionListGoalEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
+  state: Schema.Literals(OPEN_GOAL_STATES),
+  text: Schema.String.check(
+    Schema.isBetweenLength(1, SESSION_LIST_GOAL_PREVIEW_LENGTH),
+  ),
+});
+
 export const sessionListResultEffectSchema = Schema.Struct({
   attention: Schema.optional(
     Schema.Array(sessionListAttentionEffectSchema).check(
+      Schema.isMaxLength(MAX_PAGE_SIZE),
+    ),
+  ),
+  /** The open goal of each listed Session that has one. */
+  goals: Schema.optional(
+    Schema.Array(sessionListGoalEffectSchema).check(
       Schema.isMaxLength(MAX_PAGE_SIZE),
     ),
   ),
@@ -1231,13 +1253,14 @@ export const sessionListResultEffectSchema = Schema.Struct({
   Schema.makeFilter(
     (value) => {
       const listed = new Set(value.items.map((item) => item.id));
-      const flagged = (value.attention ?? []).map((item) => item.sessionId);
-      return (
-        new Set(flagged).size === flagged.length &&
-        flagged.every((id) => listed.has(id))
-      );
+      return [value.attention ?? [], value.goals ?? []].every((side) => {
+        const ids = side.map((item) => item.sessionId);
+        return (
+          new Set(ids).size === ids.length && ids.every((id) => listed.has(id))
+        );
+      });
     },
-    { expected: "attention only for listed Sessions, once each" },
+    { expected: "attention and goals only for listed Sessions, once each" },
   ),
 );
 

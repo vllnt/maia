@@ -442,6 +442,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "session-list-marks",
+    operations: ["goal.set", "session.list", "session.start", "turn.send"],
+    routeKinds: ["project"],
+    title:
+      "A listed Session marks its open goal and counts its working sub-agents",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-settings",
     operations: [
       "context.show",

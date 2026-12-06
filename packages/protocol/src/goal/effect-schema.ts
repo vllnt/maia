@@ -39,6 +39,16 @@ export const GOAL_STATES = [
   "budget",
 ] as const;
 
+/** The states of a goal still open: it ends in none of them. */
+export const OPEN_GOAL_STATES = [
+  "active",
+  "paused",
+  "blocked",
+] as const satisfies readonly (typeof GOAL_STATES)[number][];
+
+/** The characters of a goal's text a Session list carries, ending in `…` when it cuts. */
+export const SESSION_LIST_GOAL_PREVIEW_LENGTH = 200;
+
 /** The states a person or a parent may move a goal to; `budget` is the Node's alone. */
 export const GOAL_TRANSITION_STATES = [
   "active",

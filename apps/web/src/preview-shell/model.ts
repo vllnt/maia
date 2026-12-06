@@ -44,6 +44,11 @@ export type SessionRow = {
   readonly executor: ExecutorKind;
   /** The protocol executor id (`EXECUTOR_IDS`), for `ExecutorIcon`; absent when the data names none. */
   readonly executorId?: string;
+  /** The Session's open goal: its state and the start of its text; the Session shows the whole goal. */
+  readonly goal?: {
+    readonly state: "active" | "blocked" | "paused";
+    readonly text: string;
+  };
   readonly id: string;
   /** The machine the Session runs on; absent when the data names none. */
   readonly machine?: Machine;
@@ -61,6 +66,8 @@ export type SessionRow = {
   readonly recommended?: string;
   /** The first line of a done or idle Session's latest answer; empty until the page read one. */
   readonly result: string;
+  /** The count of its child Sessions (sub-agents) that work now; absent when none does. */
+  readonly runningChildren?: number;
   readonly status: SessionStatus;
   /** One line under the title: "Asked you a question", "Ready for your next message". */
   readonly statusLine: string;
