@@ -994,11 +994,14 @@ const sessionSpawnParentEffectSchema = Schema.Struct({
 
 /**
  * An executor Session spawned under a parent that may live on another Node:
- * the Workspace on this Node, the executor kind, and the grant the child asks
- * for, which may not be wider than the parent's.
+ * the Workspace on this Node, the executor kind, the account it runs on
+ * (`connectionId`, else the one the Node picks for the kind; a gateway serves
+ * the kind named), and the grant the child asks for, which may not be wider
+ * than the parent's.
  */
 const sessionSpawnChild = {
   commandId: sessionSuccessorCommandIdEffectSchema,
+  connectionId: Schema.optional(protocolIdentifierEffectSchema),
   executor: sessionExecutorKindEffectSchema,
   hostAuthority: Schema.optional(Schema.Literal(true)),
   parent: sessionSpawnParentEffectSchema,
@@ -1244,7 +1247,10 @@ export const sessionListResultEffectSchema = Schema.Struct({
  * Node did not answer by the fleet ask deadline marks it `orphaned`, never
  * stopped; a client that reached its Node again reconciles it, recording the
  * state that Node reported. `observedState` is always a state the child's own
- * Node reported.
+ * Node reported. `unreachable` says this Node has no ready registered Node of
+ * that name, so it cannot read the child and its parent takes no wakes from
+ * it; the Node reads it from its registry each time, so registering that Node
+ * here clears it.
  */
 export const sessionRemoteChildEffectSchema = Schema.Struct({
   linkedAt: recordedAtEffectSchema,
@@ -1253,6 +1259,7 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
   orphanedAt: Schema.optional(recordedAtEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
   state: Schema.Literals(["linked", "orphaned"]),
+  unreachable: Schema.optional(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
     (value) =>

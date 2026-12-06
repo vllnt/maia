@@ -13,7 +13,7 @@ const htmlOf = (id: SectionId) =>
 
 const FORMER_SAMPLES: readonly SectionId[] = [
   "clis",
-  "integrations",
+  "source-control",
   "node",
   "secrets",
   "workspace",

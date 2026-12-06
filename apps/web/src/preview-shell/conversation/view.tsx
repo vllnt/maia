@@ -25,6 +25,7 @@ import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
+import { ChipRow } from "./chips";
 import {
   CommandConfirm,
   type CommandName,
@@ -73,6 +74,8 @@ import type {
 export type ConversationViewProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
   readonly attach?: ComposerAttach;
+  /** The chips the page shows in the row over the composer, such as a Session's goal. */
+  readonly chips?: ReactNode;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
   /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
@@ -381,7 +384,7 @@ const Foot = ({
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
   const { attach, choice, control, draft, harness, mentions, onChoose } = props;
-  const { onDraftChange, onStop, onSwitch } = props;
+  const { chips, onDraftChange, onStop, onSwitch } = props;
   const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
@@ -394,6 +397,7 @@ const Foot = ({
   const waitHint = waitHintOf(harness, outcome, line);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
+      <ChipRow>{chips}</ChipRow>
       {control === undefined ? null : <ControlBar {...control} />}
       {harness === undefined ? null : <CommandConfirm {...harness} />}
       <Composer

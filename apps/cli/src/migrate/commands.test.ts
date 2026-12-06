@@ -37,6 +37,7 @@ import {
   keysOf,
   LANTERN,
   liveRoutine,
+  MANAGED,
   MEMORY_REASON,
   migrate,
   native,
@@ -361,7 +362,7 @@ void test("skips an agent whose namesake is disabled or runs on another executor
         item(
           "agent-reviewer",
           unmatchedSkip(
-            "An Agent of this name is disabled, or holds another instruction or executor.",
+            "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
           ),
         ),
       ]),
@@ -459,7 +460,7 @@ void test("skips an agent of the same name and another instruction, and a routin
       item(
         "agent-reviewer",
         unmatchedSkip(
-          "An Agent of this name is disabled, or holds another instruction or executor.",
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
         ),
       ),
     ]),
@@ -602,8 +603,8 @@ void test("skips hosts under '--node': a host registers on this machine's Node",
 void test("sends the Node reads and nothing else, whatever it holds", async () => {
   const runs = await Promise.all([
     plan(MIGRATION),
-    plan(MIGRATION, { held: FULL }),
-    plan(MIGRATION, { flags: ["--node", BUILD.name], held: FULL }),
+    plan(MANAGED, { held: FULL }),
+    plan(MANAGED, { flags: ["--node", BUILD.name], held: FULL }),
     plan({ origin: MIGRATION.origin, schema: "maia.migration/v1" }),
   ]);
   assert.deepEqual(
@@ -766,11 +767,11 @@ void test("prints a plan for a person: a line per class and item, then the diges
       .map((line) => line.split("\t")),
     [
       ["projects", "2", "create 0, refuse 0, exists 1, skip 1"],
+      ["sessions", "2", "create 0, refuse 0, exists 1, skip 1"],
       ["agents", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["memory", "1", `not importable yet: ${MEMORY_REASON}`],
       ["routines", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["skills", "1", `not importable yet: ${SKILLS_REASON}`],
-      ["sessions", "2", "create 0, refuse 0, exists 1, skip 1"],
       ["hosts", "1", "create 0, refuse 0, exists 1, skip 0"],
       [
         "digest",
@@ -918,12 +919,12 @@ void test("applies each item through its class's own preview and confirmation, w
   assert.deepEqual(outcomes(run), APPLY_OUTCOMES);
   assert.deepEqual(writesOf(run), [
     "project.register",
+    "session.adopt.preview",
+    "session.adopt.confirm",
     "agents.change.preview",
     "agents.change.confirm",
     "routine.create.preview",
     "routine.create.confirm",
-    "session.adopt.preview",
-    "session.adopt.confirm",
     "node.remote.register.preview",
     "node.remote.register.confirm",
   ]);
@@ -939,9 +940,9 @@ void test("applies each item through its class's own preview and confirmation, w
     ]),
     [
       [ORCHARD_COMMAND, "receipt_project_02"],
+      [commandOf("sessions", "session-41"), `receipt_${SESSION_ID}`],
       [commandOf("agents", "agent-reviewer"), `receipt_${NEW_AGENT}`],
       [commandOf("routines", "routine-digest"), `receipt_${NEW_ROUTINE}`],
-      [commandOf("sessions", "session-41"), `receipt_${SESSION_ID}`],
       [commandOf("hosts", "host-build"), "receipt_build-1"],
     ],
   );
@@ -1006,9 +1007,9 @@ void test("a refused item stops no other item, and an apply again reports the sa
     outcomes(first).filter((entry) => !entry.endsWith("skipped")),
     [
       "projects project-orchard applied",
+      "sessions session-41 applied",
       "agents agent-reviewer applied",
       "routines routine-digest refused",
-      "sessions session-41 applied",
       "hosts host-build applied",
     ],
   );
@@ -1046,9 +1047,9 @@ void test("an item that refers to a refused item is not attempted, and every oth
   assert.equal(run.code, 1);
   assert.deepEqual(undone(run), [
     "projects project-orchard node_unavailable",
+    "sessions session-41 dependency_not_applied",
     "agents agent-reviewer dependency_not_applied",
     "routines routine-digest dependency_not_applied",
-    "sessions session-41 dependency_not_applied",
   ]);
   assert.deepEqual(writesOf(run), [
     "project.register",
@@ -1106,9 +1107,9 @@ void test("verify passes a complete migration, then names the class and source i
     statuses(complete).filter((entry) => !entry.endsWith("skipped")),
     [
       "projects project-orchard matches",
+      "sessions session-41 matches",
       "agents agent-reviewer matches",
       "routines routine-digest matches",
-      "sessions session-41 matches",
       "hosts host-build matches",
     ],
   );
@@ -1130,9 +1131,9 @@ void test("verify passes a complete migration, then names the class and source i
     statuses(drifted).filter((entry) => !entry.endsWith("skipped")),
     [
       "projects project-orchard matches",
+      "sessions session-41 matches",
       "agents agent-reviewer drift",
       "routines routine-digest missing",
-      "sessions session-41 matches",
       "hosts host-build matches",
     ],
   );
@@ -1292,11 +1293,11 @@ void test("verify counts as a gap an item the Node holds a record it cannot tell
     [
       "projects project-orchard unmatched",
       "projects project-lantern skipped",
+      "sessions session-41 skipped",
+      "sessions session-42 skipped",
       "agents agent-reviewer skipped",
       "memory agent-reviewer/note-1 skipped",
       "routines routine-digest skipped",
-      "sessions session-41 skipped",
-      "sessions session-42 skipped",
       "hosts host-build missing",
     ],
   );

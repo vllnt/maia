@@ -13,6 +13,7 @@ import {
 import { Clock, Effect } from "effect";
 
 import type { Connection, Fault, WriteFailure } from "../../connection";
+import { GoalChip } from "../../goal";
 import {
   type ConfirmLatch,
   countedOf,
@@ -32,6 +33,7 @@ import {
   type ForkState,
   type PlacementRefusal,
 } from "../../preview-shell/chat-tools";
+import { SessionChipsProvider } from "../../preview-shell/conversation";
 import { makeReadingSessions } from "../review";
 import { useSessionCommands } from "../session-commands";
 
@@ -52,6 +54,9 @@ import {
 } from "./programs";
 
 type Files = ReadonlyMap<string, readonly string[]>;
+
+/** The chips over a Session's composer that read the Node: its goal. */
+const goalChipOf = (sessionId: string) => <GoalChip sessionId={sessionId} />;
 
 /** How often a shown Session's changed files read again. */
 const EVERY = "10 seconds";
@@ -451,7 +456,9 @@ export const LiveChatTools = ({
         <ToolsSource onTools={setTools} />
       </HostProvider>
       <ChatToolsProvider {...(tools === undefined ? {} : { tools })}>
-        {children}
+        <SessionChipsProvider chipsOf={goalChipOf}>
+          {children}
+        </SessionChipsProvider>
       </ChatToolsProvider>
     </>
   );

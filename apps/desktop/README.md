@@ -31,10 +31,13 @@ pnpm dev:desktop
 
 `pnpm dev:desktop` builds the web export, waits for that build, and runs Tauri
 on it with `--no-dev-server`: no development server or listener runs, and the
-window trusts no development origin. In a linked worktree it serves that
-worktree's dev profile and Maia home, never your default-profile Node, so run
-`pnpm dev:node` there for a Node to reach; the main checkout keeps your
-profile. To enable voice, store the
+window trusts no development origin. It runs as the Dev app (`Maia Dev`,
+`dev.maia.desktop.dev`) and serves the linked worktree's dev profile and Maia
+home, never your default-profile Node, so run `pnpm dev:node` there for a
+Node to reach. Each worktree's profile has its own database and lock, so two
+worktrees run their Dev apps side by side, beside an installed Stable or
+Nightly app. The main checkout refuses: run it in a worktree from
+`pnpm dev:worktree create <name>`. To enable voice, store the
 gateway key in the login store with `maia login` (in a dev worktree,
 `pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
 the key from `auth.json` in the Maia home and from nowhere else. Without the key,
@@ -74,7 +77,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 169 operations whose protocol feature
+  `node_request` admits only the 170 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -471,10 +474,8 @@ identifier it was built with.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).
-- `pnpm dev:desktop` runs with the Stable identity, so it shares the profile,
-  lock and Node of an installed `Maia.app`: a second copy wakes that app and
-  exits. Set `MAIA_PROFILE` (and `MAIA_HOME`) to run beside it, or build Dev
-  with `node scripts/channel-build.mjs dev`.
+- `pnpm dev:desktop` runs with the Dev identity and the worktree's own
+  profile, so it never shares a lock, profile or Node with an installed app.
 - Services installed before the service pinned `MAIA_HOME` restart once on
   the next `maia-node service install`, which writes the new definition.
 
