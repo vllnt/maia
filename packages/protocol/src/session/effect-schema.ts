@@ -994,11 +994,14 @@ const sessionSpawnParentEffectSchema = Schema.Struct({
 
 /**
  * An executor Session spawned under a parent that may live on another Node:
- * the Workspace on this Node, the executor kind, and the grant the child asks
- * for, which may not be wider than the parent's.
+ * the Workspace on this Node, the executor kind, the account it runs on
+ * (`connectionId`, else the one the Node picks for the kind; a gateway serves
+ * the kind named), and the grant the child asks for, which may not be wider
+ * than the parent's.
  */
 const sessionSpawnChild = {
   commandId: sessionSuccessorCommandIdEffectSchema,
+  connectionId: Schema.optional(protocolIdentifierEffectSchema),
   executor: sessionExecutorKindEffectSchema,
   hostAuthority: Schema.optional(Schema.Literal(true)),
   parent: sessionSpawnParentEffectSchema,
