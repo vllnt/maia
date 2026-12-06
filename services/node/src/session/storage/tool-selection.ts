@@ -3,7 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   type AgentRecord,
   isVendorExecutorId,
+  SESSION_TOOL_GROUP_IDS,
   type SessionCreateParameters,
+  type SessionToolGroup,
 } from "@maiaos/protocol";
 import { type Effect, Schema } from "effect";
 
@@ -17,21 +19,42 @@ import { wrapStoreRead } from "../../storage/journal/index.js";
 /** The tool groups and MCP servers a Session starts with; a missing field keeps today's default. */
 export type SessionToolSelection = {
   readonly mcpServers?: readonly string[];
-  readonly tools?: readonly string[];
+  readonly tools?: readonly SessionToolGroup[];
 };
 
 const refused = (message: string) =>
   makeNodeRuntimeError("configuration_invalid", message);
 
+/** Who creates the Session: its parent's own credential, or the operator. */
+type Creator = { readonly parentSessionId?: string };
+
+/** A Session's own child takes no MCP server the Session lacks; the operator's create has no such bound. */
+const requireParentHolds = (
+  database: DatabaseSync,
+  mcpServers: readonly string[],
+  { parentSessionId }: Creator,
+): void => {
+  if (parentSessionId === undefined) return;
+  const held = new Set(
+    readToolSelection(database, parentSessionId)?.mcpServers ?? [],
+  );
+  const wider = mcpServers.filter((name) => !held.has(name));
+  if (wider.length > 0)
+    throw refused(
+      `A Session's child takes only MCP servers the Session has; it lacks ${wider.join(", ")}.`,
+    );
+};
+
 const requireServersAllowed = (
   database: DatabaseSync,
   input: {
+    readonly creator: Creator;
     readonly executorKind?: string;
     readonly mcpServers: readonly string[];
     readonly parameters: SessionCreateParameters;
   },
 ): void => {
-  const { executorKind, mcpServers, parameters } = input;
+  const { creator, executorKind, mcpServers, parameters } = input;
   if (executorKind === undefined || !isVendorExecutorId(executorKind))
     throw refused("MCP servers need a Claude Code or Codex Session.");
   if (parameters.hostAuthority === true)
@@ -44,9 +67,10 @@ const requireServersAllowed = (
     throw refused(
       `No active MCP server is registered as ${missing.join(", ")}.`,
     );
+  requireParentHolds(database, mcpServers, creator);
 };
 
-type SelectionInput = {
+type SelectionInput = Creator & {
   readonly agent?: AgentRecord;
   readonly parameters: SessionCreateParameters;
   readonly session: {
@@ -58,8 +82,8 @@ type SelectionInput = {
 /**
  * The selection a create stores: each field the request names, else the
  * Agent's. MCP servers need a Claude Code or Codex executor, no host
- * authority, and every name active in the Node's registry; anything else
- * fails the create.
+ * authority, every name active in the Node's registry and, for a Session's
+ * own child, held by that Session; anything else fails the create.
  */
 const resolveSelection = (
   database: DatabaseSync,
@@ -74,6 +98,7 @@ const resolveSelection = (
       ...(session.executor === undefined
         ? {}
         : { executorKind: session.executor.kind }),
+      creator: input,
       mcpServers,
       parameters,
     });
@@ -82,6 +107,17 @@ const resolveSelection = (
     ...(tools === undefined ? {} : { tools }),
   };
 };
+
+/** What a fork or switch successor keeps: the source's tool groups, and its MCP servers when the successor is a Claude Code or Codex Session. */
+export const successorToolSelection = (
+  selection: SessionToolSelection,
+  executor: string,
+): SessionToolSelection => ({
+  ...(selection.tools === undefined ? {} : { tools: selection.tools }),
+  ...(selection.mcpServers === undefined || !isVendorExecutorId(executor)
+    ? {}
+    : { mcpServers: selection.mcpServers }),
+});
 
 /** Resolves and stores a Session's selection in its create transaction. */
 export const persistToolSelection = (
@@ -104,12 +140,11 @@ export const persistToolSelection = (
 };
 
 /** The create checked each name against the protocol schema before it stored the row. */
-const namesJson = Schema.NullOr(
-  Schema.fromJsonString(Schema.Array(Schema.String)),
-);
+const namesJson = <T extends Schema.Top>(item: T) =>
+  Schema.NullOr(Schema.fromJsonString(Schema.Array(item)));
 const selectionRowSchema = Schema.Struct({
-  mcpServersJson: namesJson,
-  toolsJson: namesJson,
+  mcpServersJson: namesJson(Schema.String),
+  toolsJson: namesJson(Schema.Literals(SESSION_TOOL_GROUP_IDS)),
 });
 
 /** The selection a Session's create stored; none when it took the defaults. A malformed row fails closed. */

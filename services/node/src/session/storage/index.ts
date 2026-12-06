@@ -80,6 +80,7 @@ export {
   makeToolSelectionDatabaseOperations,
   readToolSelection,
   type SessionToolSelection,
+  successorToolSelection,
   type ToolSelectionDatabaseOperations,
 } from "./tool-selection.js";
 export {

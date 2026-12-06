@@ -995,7 +995,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
-      persistToolSelection(database, { ...prepared, parameters });
+      persistToolSelection(database, { ...creating, ...prepared });
       setFirstGoal(database, creation, session.id);
     },
     recordedAt,

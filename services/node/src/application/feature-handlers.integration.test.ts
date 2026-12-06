@@ -1164,19 +1164,22 @@ const CHILD_TOOLS = [
 
 type Launch = {
   readonly connectionId: string;
+  readonly mcpServers?: readonly string[];
   readonly role?: "orchestrator";
+  readonly tools?: readonly ("board" | "mailbox")[];
 };
 
 /** A launched Session bound to a Connection of the executor, created by the operator: a worker unless it names the orchestrator role. */
 const launchedOn = (
   fixture: Fixture,
   commandId: string,
-  { connectionId, role }: Launch,
+  { connectionId, role, ...selection }: Launch,
 ) =>
   Effect.gen(function* () {
     const created = yield* fixture.operator({
       method: "session.create",
       parameters: {
+        ...selection,
         commandId,
         connectionId,
         expectedRevision: "0",
@@ -1324,6 +1327,82 @@ describe("the tools the Node shows a Session", () => {
         expect(shown.tools).toHaveLength(CORE.length + 12);
         expect(shown.tools).toContain("board_task_claim");
         expect(groups(shown)).not.toContain("board");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a Session's child any MCP server the Session's own selection lacks",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* registerEcho(fixture);
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const bare = yield* launchedOn(fixture, "command_bare", {
+          connectionId,
+          role: "orchestrator",
+        });
+        expect(
+          yield* errorOf(
+            driver(fixture, bare).create("command_widen", {
+              connectionId,
+              mcpServers: ["echo"],
+            }),
+          ),
+        ).toBe("configuration_invalid");
+        const holder = yield* launchedOn(fixture, "command_holder", {
+          connectionId,
+          mcpServers: ["echo"],
+          role: "orchestrator",
+        });
+        const child = yield* driver(fixture, holder).create("command_pass", {
+          connectionId,
+          mcpServers: ["echo"],
+        });
+        expect(
+          yield* fixture.database.readSessionToolSelection(child.id),
+        ).toEqual({ mcpServers: ["echo"] });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps a switched Session's tool groups and MCP servers on its successor",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* registerEcho(fixture);
+        const source = yield* launchedOn(fixture, "command_source", {
+          connectionId: yield* fixture.connection(3, {
+            executor: "claude-code",
+          }),
+          mcpServers: ["echo"],
+          tools: ["board"],
+        });
+        const target = {
+          connectionId: yield* fixture.connection(3),
+          executor: "codex-cli",
+        };
+        const minted = yield* fixture.operator({
+          method: "session.switch.preview",
+          parameters: {
+            commandId: "command_switch",
+            sessionId: source.sessionId,
+            target,
+          },
+        });
+        if (minted.method !== "session.switch.preview")
+          return yield* Effect.die("Expected a switch preview.");
+        const { method: _method, path: _path, ...parameters } = minted;
+        const switched = yield* fixture.operator({
+          method: "session.switch.confirm",
+          parameters,
+        });
+        if (switched.method !== "session.switch.confirm")
+          return yield* Effect.die("Expected a switch confirmation.");
+        expect(
+          yield* fixture.database.readSessionToolSelection(switched.session.id),
+        ).toEqual({ mcpServers: ["echo"], tools: ["board"] });
       }).pipe(Effect.scoped),
   );
 

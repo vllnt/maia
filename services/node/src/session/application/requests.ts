@@ -52,6 +52,8 @@ import {
   sessionCreateResultFromCommand,
   type SessionDelegation,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
+  successorToolSelection,
 } from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
@@ -672,17 +674,18 @@ type ForkCreation = {
   readonly commandId: string;
   readonly fork?: ForkPoint & { readonly workspaceId: string };
   readonly role: SessionRole;
+  readonly selection: SessionToolSelection;
 };
 
 /**
  * The create request a fork or switch sends: the successor's account and
  * executor settings, labelled with its origin (its first turn titles it
- * after its source), with the source's role and parent wakes. A fork names its turn and
+ * after its source), with the source's role, parent wakes and tool set. A fork names its turn and
  * branches a coding Session's new worktree from the checkpoint, in the
  * repository Workspace.
  */
 const forkCreateRequest = (source: Session, input: ForkCreation) => {
-  const { binding, commandId, fork, role } = input;
+  const { binding, commandId, fork, role, selection } = input;
   const { kind, ...settings } = binding.executor;
   const { path } = binding;
   return {
@@ -701,6 +704,7 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
+      ...successorToolSelection(selection, kind),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -890,6 +894,8 @@ const switchCreation = Effect.fn("Session.switchCreation")(function* (
   return forkCreateRequest(source, {
     ...input,
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
@@ -1083,6 +1089,8 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       workspaceId: yield* forkWorkspaceId(services, source),
     },
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
