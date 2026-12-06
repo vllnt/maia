@@ -78,6 +78,7 @@ const BackRow = ({
   readonly label: string;
 }) => (
   <ShellLink
+    back
     className={cn(ROW_BASE, ROW_TALL, TEXT_RAIL)}
     data-rail-row=""
     href={href}

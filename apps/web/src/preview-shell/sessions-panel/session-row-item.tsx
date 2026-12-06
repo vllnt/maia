@@ -23,6 +23,7 @@ import { useFrameData, useShellNow } from "../frame";
 import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
+import { SessionMarks } from "../session-marks";
 
 import { InlineAnswer } from "./inline-answer";
 import { type RowAction, RowMenu } from "./row-menu";
@@ -294,6 +295,7 @@ const RowLink = ({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-x-1.5">
+          <SessionMarks session={session} />
           <span
             className="truncate text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
             title={session.title}

@@ -28,6 +28,7 @@ export const sumObservationWarningTrees = (
 
 export type CliCompactStatusResult = {
   readonly admissionCaps?: LocalNodeStatusResult["admissionCaps"];
+  readonly checkout?: LocalNodeStatusResult["checkout"];
   readonly command: "status";
   readonly commit?: LocalNodeStatusResult["commit"];
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
@@ -90,6 +91,7 @@ export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
   command: "status",
+  ...(node.checkout === undefined ? {} : { checkout: node.checkout }),
   ...(node.commit === undefined ? {} : { commit: node.commit }),
   ...(node.admissionCaps === undefined
     ? {}

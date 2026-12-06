@@ -222,7 +222,14 @@ export const observeSessions = Effect.fn("Session.observe")(function* (
   };
 });
 
+/** A listed Session's open goal, as `session.list` carries it. */
+type ListedGoal = NonNullable<SessionListResult["goals"]>[number];
+
 export type SessionListServices = SessionObserveServices & {
+  /** The open goals of listed Sessions; absent lists no goals. */
+  readonly goals?: (
+    sessionIds: readonly string[],
+  ) => Effect.Effect<readonly ListedGoal[], NodeRuntimeError>;
   readonly heldTasks: ReadHeldTasks;
   readonly listSessions: (
     parameters: SessionListParameters,
@@ -234,11 +241,13 @@ export type SessionListServices = SessionObserveServices & {
 export const sessionListReads = (database: {
   readonly board: { readonly heldTasks: ReadHeldTasks };
   readonly listSessions: SessionListServices["listSessions"];
+  readonly readOpenGoals: NonNullable<SessionListServices["goals"]>;
   readonly runLedger: {
     readonly attention: NonNullable<SessionListServices["attention"]>;
   };
 }) => ({
   attention: database.runLedger.attention,
+  goals: database.readOpenGoals,
   heldTasks: database.board.heldTasks,
   listSessions: database.listSessions,
 });
@@ -266,10 +275,36 @@ const stalledIn = (
     .filter(([, value]) => value === "stalled")
     .map(([sessionId]) => sessionId);
 
+/** The attention of each listed Session that needs a person. */
+const attentionOf = (
+  items: readonly Pick<Session, "id">[],
+  facts: ReadonlyMap<string, SessionAttentionFacts>,
+  health: ReadonlyMap<string, RuntimeView["health"]>,
+) =>
+  items.flatMap((session) => {
+    const attention = sessionAttention(
+      facts.get(session.id),
+      health.get(session.id),
+    );
+    return attention === undefined
+      ? []
+      : [{ attention, sessionId: session.id }];
+  });
+
+/** The open goals of the listed Sessions; none without the read or a Session. */
+const openGoalsOf = (
+  services: Pick<SessionListServices, "goals">,
+  items: readonly Pick<Session, "id">[],
+) =>
+  services.goals === undefined || items.length === 0
+    ? Effect.succeed([])
+    : services.goals(items.map((session) => session.id));
+
 /**
  * One page of Sessions with the attention value of each listed Session that
- * needs a person, by the rule and default stall window of `session.observe`;
- * the attention filter keeps the same Sessions.
+ * needs a person, by the rule and default stall window of `session.observe`
+ * (the attention filter keeps the same Sessions), and the open goal of each
+ * listed Session that has one.
  */
 export const listSessionsWithAttention = Effect.fn("Session.list")(function* (
   services: SessionListServices,
@@ -288,16 +323,10 @@ export const listSessionsWithAttention = Effect.fn("Session.list")(function* (
     services.attention === undefined || page.items.length === 0
       ? new Map<string, SessionAttentionFacts>()
       : yield* services.attention(page.items.map((session) => session.id));
+  const goals = yield* openGoalsOf(services, page.items);
   return {
     ...page,
-    attention: page.items.flatMap((session) => {
-      const attention = sessionAttention(
-        facts.get(session.id),
-        health.get(session.id),
-      );
-      return attention === undefined
-        ? []
-        : [{ attention, sessionId: session.id }];
-    }),
+    ...(goals.length === 0 ? {} : { goals }),
+    attention: attentionOf(page.items, facts, health),
   };
 });

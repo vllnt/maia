@@ -23,6 +23,7 @@ import {
   countText,
   type DetectedCli,
   ExecutorMark,
+  type ExistingCli,
   formatInstant,
   GapItem,
   Item,
@@ -281,6 +282,35 @@ const SignInAction = ({
 };
 
 /** One CLI's line: its mark and name, a fact beside the name, its status when the Node detected it, and what it offers. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  ["api-key"]: " with an API key",
+  chatgpt: " with ChatGPT",
+};
+
+/** What the Node found of a CLI and the person's own login, in words; Maia reads it and changes nothing. */
+export const existingWords = (name: string, existing: ExistingCli): string => {
+  const kind =
+    existing.kind === undefined
+      ? ""
+      : (KIND_WORDS[existing.kind] ?? ` (${existing.kind})`);
+  const login = {
+    ["custom-endpoint"]: `Your own ${name} settings send requests to ${existing.host ?? "a custom endpoint"}.`,
+    ["signed-in"]: `Your own ${name} login is signed in${kind}.`,
+    ["signed-out"]: `Your own ${name} login is signed out.`,
+    unknown: `The Node could not read your own ${name} login.`,
+  }[existing.login];
+  const usable =
+    existing.login === "signed-in" || existing.login === "custom-endpoint";
+  const setUp = usable
+    ? " Run 'maia setup' on the Node's machine to let Sessions use it."
+    : "";
+  const use =
+    existing.account === undefined
+      ? setUp
+      : ` Sessions can use it as account ${existing.account}.`;
+  return `Found at ${existing.path}. ${login}${use} Maia reads it and never changes it.`;
+};
+
 const CliItem = ({
   cli,
   kind,
@@ -290,7 +320,7 @@ const CliItem = ({
   /** The CLI as the Node detected it, with what its row offers. */
   readonly cli?: Pick<
     DetectedCli,
-    "change" | "executorId" | "readiness" | "signIn"
+    "change" | "executorId" | "existing" | "readiness" | "signIn"
   >;
   readonly kind: ConnectionRecord["executor"];
   readonly meta: string;
@@ -306,6 +336,17 @@ const CliItem = ({
       <StatusChip tone={EXECUTOR_READINESS[cli.readiness].tone}>
         {EXECUTOR_READINESS[cli.readiness].label}
       </StatusChip>
+    )}
+    {cli?.existing === undefined ? null : (
+      <p
+        className={cn(
+          "basis-full [overflow-wrap:anywhere]",
+          META_TEXT,
+          SECONDARY,
+        )}
+      >
+        {existingWords(name, cli.existing)}
+      </p>
     )}
     {cli?.change === undefined ? null : (
       <div className="basis-full">

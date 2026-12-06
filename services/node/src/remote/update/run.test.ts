@@ -454,6 +454,33 @@ describe("updater run", () => {
   );
 
   it.effect(
+    "drops the reason of an earlier hold once a rollback names the same release",
+    () =>
+      Effect.gen(function* () {
+        yield* seedState({
+          attempts: { [KEY_A]: TARGET },
+          nodes: {
+            [KEY_A]: {
+              failed: TARGET,
+              held: { reason: "It would migrate the data.", version: TARGET },
+              version: OLD,
+            },
+          },
+        });
+        const { operations } = fake({ a: OLD });
+        const report = yield* tick(operations, ["a"]);
+        expect(report.nodes).toEqual([
+          {
+            detail: "rolled back earlier; waits for a newer release",
+            name: "a",
+            outcome: "held",
+          },
+        ]);
+        expect(savedState()).not.toContain("would migrate");
+      }),
+  );
+
+  it.effect(
     "starts the soak over for a Node a crashed attempt left on the release",
     () =>
       Effect.gen(function* () {

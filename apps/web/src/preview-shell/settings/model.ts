@@ -175,10 +175,26 @@ export type SectionCounts = {
 };
 
 /** A coding CLI the Node detected (`connection.detect`), with where it stands with Maia. */
+/**
+ * An installed CLI as the Node found it on its machine, with the person's
+ * own login: `connection.detect` reads it and Maia never changes it.
+ */
+export type ExistingCli = {
+  /** The system-default account Maia keeps for this login, when a person set it up. */
+  readonly account?: string;
+  /** The host a custom endpoint points at; never its key. */
+  readonly host?: string;
+  /** How the vendor says the login signed in, such as `chatgpt` or `api-key`. */
+  readonly kind?: string;
+  readonly login: "custom-endpoint" | "signed-in" | "signed-out" | "unknown";
+  readonly path: string;
+};
+
 export type DetectedCli = {
   /** What the row offers: install a missing CLI, or update one the Node proposes a newer release for. */
   readonly change?: "install" | "update";
   readonly executorId: string;
+  readonly existing?: ExistingCli;
   readonly kind: ExecutorKind;
   readonly name: string;
   readonly readiness: ExecutorReadiness;

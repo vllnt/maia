@@ -127,6 +127,16 @@ describe("browser results", () => {
       },
     };
     expect(openResult.parse(opened)).toEqual(opened);
+    ["external", "built_in"].forEach((driver) => {
+      const named = { ...opened, browser: { ...opened.browser, driver } };
+      expect(openResult.parse(named)).toEqual(named);
+    });
+    expect(
+      openResult.safeParse({
+        ...opened,
+        browser: { ...opened.browser, driver: "remote" },
+      }).success,
+    ).toBe(false);
     expect(
       openResult.safeParse({
         ...opened,
