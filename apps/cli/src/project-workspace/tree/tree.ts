@@ -53,6 +53,16 @@ export const PROJECT_TREE: TreeFragment = {
       },
     ],
     [
+      "project propose [--query <text>]",
+      1,
+      "source-control.repositories.list",
+      "Propose Projects: folders on the Node's machine and GitHub repositories.",
+      {
+        example: "maia --json project propose --query maia",
+        run: [project, "runProjectPropose"],
+      },
+    ],
+    [
       "project list [--limit <1..100>] [--after <cursor>]",
       0,
       "project.list",

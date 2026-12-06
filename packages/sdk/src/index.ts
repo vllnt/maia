@@ -1656,6 +1656,7 @@ export {
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
   showSessionTools,
+  sourceControlCheckoutKey,
   terminalChunkSchema,
   terminalCreateParametersSchema,
   terminalCreateResultSchema,

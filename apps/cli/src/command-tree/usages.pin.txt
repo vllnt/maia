@@ -184,6 +184,7 @@ project list [--limit <1..100>] [--after <cursor>]
 project page history read --project <project-id> [--page <page-id>] [--before <revision>] [--limit <1..50>]
 project page list --project <project-id> [--state <active|all>]
 project page show --project <project-id> [--page <page-id> | --slug <slug>]
+project propose [--query <text>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project show <project-id>

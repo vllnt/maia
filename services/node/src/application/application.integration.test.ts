@@ -1402,9 +1402,31 @@ const pullRequestBody = (number: number | string | undefined) =>
   });
 
 /** The host's `gh` at its boundary: ready, and answering GraphQL reads; a poll never runs here. */
+/** The account's repositories as `gh api graphql` answers a list. */
+const repositoriesBody = JSON.stringify({
+  data: {
+    viewer: {
+      repositories: {
+        nodes: [
+          {
+            isPrivate: true,
+            nameWithOwner: "example-org/example-repo",
+            pushedAt: "2026-12-04T09:00:00Z",
+          },
+        ],
+        totalCount: 1,
+      },
+    },
+  },
+});
+
 const githubHost: GithubHostReader = {
   graphql: (_query, variables) =>
-    Effect.succeed(pullRequestBody(variables.number)),
+    Effect.succeed(
+      variables.own === undefined
+        ? pullRequestBody(variables.number)
+        : repositoriesBody,
+    ),
   readPullRequest: () =>
     Effect.die("A link that is not watched is not polled."),
   ready: Effect.void,
@@ -1547,6 +1569,31 @@ describe("source-control status", () => {
           ],
         });
         expect(JSON.stringify(status)).not.toMatch(/token/u);
+      }),
+  );
+  it.effect(
+    "a person lists the repositories the host's gh reaches through the Node API",
+    () =>
+      Effect.gen(function* () {
+        const served = yield* serveWithGithub;
+        const listed = yield* served.fixture.operator({
+          method: "source-control.repositories.list",
+          parameters: {},
+        });
+        expect(listed).toEqual({
+          limited: false,
+          method: "source-control.repositories.list",
+          provider: "github",
+          repositories: [
+            {
+              host: "github.com",
+              name: "example-org/example-repo",
+              private: true,
+              pushedAt: "2026-12-04T09:00:00Z",
+            },
+          ],
+          state: "ready",
+        });
       }),
   );
 });

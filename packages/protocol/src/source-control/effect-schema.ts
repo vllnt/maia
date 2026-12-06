@@ -6,6 +6,7 @@ import { hasControlCharacter } from "../envelope/index.js";
 import {
   MAX_SOURCE_CONTROL_ACCOUNTS,
   MAX_SOURCE_CONTROL_PROVIDERS,
+  MAX_SOURCE_CONTROL_REPOSITORIES,
   MAX_SOURCE_CONTROL_SCOPES,
 } from "./policy.js";
 
@@ -110,7 +111,72 @@ export const sourceControlStatusResultEffectSchema = Schema.Struct({
   ),
 });
 
-export const sourceControlRequestEffectSchema = Schema.Struct({
-  method: Schema.Literal("source-control.status"),
-  parameters: sourceControlStatusParametersEffectSchema,
+/**
+ * Why a repository list is empty, or `ready` when the provider answered:
+ * the status states a read can meet, and `rate_limited` while the
+ * provider asks the CLI to wait.
+ */
+export const sourceControlListStateEffectSchema = Schema.Literals([
+  "ready",
+  "tool_missing",
+  "signed_out",
+  "host_authority_off",
+  "rate_limited",
+  "unavailable",
+]);
+
+/** One repository the provider answered, by `owner/name`; never a credential. */
+export const sourceControlRepositoryEffectSchema = Schema.Struct({
+  description: Schema.optional(
+    boundedText(1024, "a description of up to 1024 bytes"),
+  ),
+  host: boundedText(255, "a host name of up to 255 bytes"),
+  name: Schema.String.check(
+    Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/u),
+  ),
+  private: Schema.Boolean,
+  /** When someone last pushed to it. */
+  pushedAt: Schema.optional(recordedAtEffectSchema),
 });
+
+/**
+ * Without `query`, the repositories the signed-in account owns, works on or
+ * reaches through its organizations, the latest push first. With it, the
+ * ones whose name matches; `owner/text` looks under that owner alone.
+ */
+export const sourceControlRepositoriesListParametersEffectSchema =
+  Schema.Struct({
+    query: Schema.optional(boundedText(256, "search text of up to 256 bytes")),
+  });
+
+/** A `ready` list holds repositories, any other state none; `limited` says more matched than it holds. */
+export const sourceControlRepositoriesListResultEffectSchema = Schema.Struct({
+  limited: Schema.Boolean,
+  method: Schema.Literal("source-control.repositories.list"),
+  provider: sourceControlProviderIdEffectSchema,
+  repositories: Schema.Array(sourceControlRepositoryEffectSchema).check(
+    Schema.isMaxLength(MAX_SOURCE_CONTROL_REPOSITORIES),
+  ),
+  state: sourceControlListStateEffectSchema,
+}).check(
+  Schema.makeFilter(
+    ({ repositories, state }) => state === "ready" || repositories.length === 0,
+    { expected: "no repositories unless the list is ready" },
+  ),
+);
+
+export const sourceControlRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("source-control.status"),
+    parameters: sourceControlStatusParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("source-control.repositories.list"),
+    parameters: sourceControlRepositoriesListParametersEffectSchema,
+  }),
+]);
+
+export const sourceControlResultEffectSchema = Schema.Union([
+  sourceControlStatusResultEffectSchema,
+  sourceControlRepositoriesListResultEffectSchema,
+]);

@@ -13,14 +13,16 @@ import {
   NODE_API_SCHEMA_VERSION,
   NODE_API_SIGNED_CURSOR_BINDINGS,
   NODE_API_STREAM_OPERATION_IDS,
-  nodeApiConnectionDescriptorSchema,
-  nodeApiEndpointSchema,
   nodeApiHttpRequestSchema,
   nodeApiHttpResponseSchema,
-  nodeApiLoopbackEndpointSchema,
   nodeApiOperationExposure,
-  nodeApiReadyRecordSchema,
 } from "./contract.js";
+import {
+  nodeApiConnectionDescriptorSchema,
+  nodeApiEndpointSchema,
+  nodeApiLoopbackEndpointSchema,
+  nodeApiReadyRecordSchema,
+} from "./endpoint.js";
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,

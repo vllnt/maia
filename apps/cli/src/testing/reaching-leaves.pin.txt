@@ -130,6 +130,7 @@ project list
 project page history read
 project page list
 project page show
+project propose
 project register
 project show
 provider pool list

@@ -2237,7 +2237,13 @@ export {
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
 export {
+  sourceControlCheckoutKey,
   type SourceControlProvider,
+  type SourceControlRepositoriesListParameters,
+  sourceControlRepositoriesListParametersSchema,
+  type SourceControlRepositoriesListResult,
+  sourceControlRepositoriesListResultSchema,
+  type SourceControlRepository,
   type SourceControlState,
   type SourceControlStatusParameters,
   sourceControlStatusParametersSchema,

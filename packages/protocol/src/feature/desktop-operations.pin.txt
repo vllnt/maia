@@ -130,6 +130,7 @@ session.switch.preview
 session.unarchive
 skills.sync.preview
 skills.sync.show
+source-control.repositories.list
 source-control.status
 terminal.controller.acquire
 terminal.controller.release
