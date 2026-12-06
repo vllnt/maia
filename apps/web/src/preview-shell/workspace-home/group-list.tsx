@@ -4,7 +4,7 @@ import { cn } from "@vllnt/ui";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { WindowedList } from "../../windowed-list";
-import { useCompact } from "../people";
+import { useCompact } from "../frame";
 
 import { type HomeGroup, type HomeRow, showsProjectChips } from "./list";
 import { HomeRowItem } from "./row";
