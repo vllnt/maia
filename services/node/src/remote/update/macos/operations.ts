@@ -448,12 +448,42 @@ const startSelected = (
   );
 
 /**
+ * Asks `release use <version> --dry-run` while the Node still runs whether
+ * the installed release would migrate the profile's data: the preview
+ * plans, with no lock and no record. `release update --yes` refuses such a
+ * release, so the install stops here, before the drain and the stop, and the
+ * updater holds the release with a plain reason. Any other answer goes on:
+ * the update on the stopped profile checks again and stays the authority.
+ */
+const refuseMigrating = (step: MacStep, { previous, version }: MacSwitch) =>
+  releaseStep(step.node, step.temporary, [
+    "use",
+    version,
+    "--profile",
+    step.node.profile,
+    "--dry-run",
+  ]).pipe(
+    Effect.catchTag("RemoteInstallError", (error) =>
+      error.message.includes(MIGRATES_REFUSAL)
+        ? Effect.fail(
+            new RemoteInstallError({
+              code: "blocked",
+              held: true,
+              message: `${version} would migrate the data of profile ${step.node.profile}, and the macOS updater does not install a release that migrates data yet. The Node was not stopped and keeps running ${previous ?? "its version"}. Nothing needs doing: the updater holds ${version}, and holds each later release that brings the same migration, until updates can migrate a profile's data.`,
+            }),
+          )
+        : Effect.void,
+    ),
+  );
+
+/**
  * Updates a macOS Node to the release: `release install` while the Node runs,
- * the drain the update asks for, a launchd stop, `release update <version>
- * --yes` on the stopped profile, then a start (`kickstart -k` when launchd
- * still holds the service) and the wait for the Node to answer ready on the
- * version. A release that never becomes ready goes back with `release use
- * previous`, as on Linux.
+ * a `release use --dry-run` that holds a release migrating the profile's
+ * data before anything changes, the drain the update asks for, a launchd
+ * stop, `release update <version> --yes` on the stopped profile, then a start
+ * (`kickstart -k` when launchd still holds the service) and the wait for the
+ * Node to answer ready on the version. A release that never becomes ready
+ * goes back with `release use previous`, as on Linux.
  */
 export const installOnMac = (
   node: MacNode,
@@ -467,15 +497,14 @@ export const installOnMac = (
     yield* releaseStep(node, step.temporary, ["install", version]).pipe(
       Effect.mapError(({ message }) => failure("artifacts_invalid", message)),
     );
+    const change = { ...(previous === undefined ? {} : { previous }), version };
+    yield* refuseMigrating(step, change);
     const cut = yield* Ref.make(0);
     yield* drainRunning(step, {
       idleWait,
       ...(restartBusy ? { busyRestart: { cut } } : {}),
     });
-    yield* selectStopped(step, {
-      ...(previous === undefined ? {} : { previous }),
-      version,
-    });
+    yield* selectStopped(step, change);
     const ready = yield* startSelected(step, version, previous);
     return {
       ...ready,

@@ -60,6 +60,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           expect(answered).toEqual({ instanceId: `instance-${MAC_TO}` });
           expect(mac.steps).toEqual([
             `maia-node release install ${MAC_TO}`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
             "drain",
             `launchctl bootout ${LABEL}`,
             `maia-node release update ${MAC_TO} --profile default --yes`,
@@ -70,10 +71,33 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
     );
 
     it.effect(
-      "starts the Node again on its version and holds the release when release update refuses it for migrating the profile's data",
+      "holds a release that would migrate the profile's data before it drains or stops the Node",
       () =>
         Effect.gen(function* () {
-          const mac = yield* macWorld({ refuseUpdate: true });
+          const mac = yield* macWorld({ refuseUpdate: "always" });
+          const failure = yield* mac
+            .onMac(installOnMac(mac.node, { ...RELEASE, version: MAC_TO }))
+            .pipe(Effect.flip);
+          expect(failure).toMatchObject({ code: "blocked", held: true });
+          expect(failure.message).toContain(
+            `${MAC_TO} would migrate the data of profile default`,
+          );
+          expect(failure.message).toContain(
+            `keeps running ${MAC_FROM}. Nothing needs doing`,
+          );
+          expect(mac.steps).toEqual([
+            `maia-node release install ${MAC_TO}`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
+          ]);
+          expect(yield* mac.onMac(selectedOnMac(mac.node))).toBe(MAC_FROM);
+        }),
+    );
+
+    it.effect(
+      "starts the Node again on its version and holds the release when release update refuses it for migrating the profile's data after the preview passed",
+      () =>
+        Effect.gen(function* () {
+          const mac = yield* macWorld({ refuseUpdate: "confirmed" });
           const failure = yield* mac
             .onMac(installOnMac(mac.node, { ...RELEASE, version: MAC_TO }))
             .pipe(Effect.flip);
@@ -102,7 +126,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           const failure = yield* joinMovingTime(fiber);
           expect(failure).toMatchObject({ code: "rolled_back" });
           expect(failure.message).toContain(`the Node runs ${MAC_FROM} again`);
-          expect(mac.steps.slice(3)).toEqual([
+          expect(mac.steps.slice(4)).toEqual([
             `maia-node release update ${MAC_TO} --profile default --yes`,
             `launchctl enable ${LABEL}`,
             `launchctl bootstrap gui/501 ${mac.node.userHome}/Library/LaunchAgents/dev.maia.node.default.plist`,
@@ -177,7 +201,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
         Effect.gen(function* () {
           const { failure, mac, selected } = yield* installed("update");
           expect(failure.code).toBe("step_failed");
-          expect(mac.steps.slice(3)).toEqual([
+          expect(mac.steps.slice(4)).toEqual([
             UPDATE,
             `launchctl enable ${LABEL}`,
             BOOTSTRAP(mac.node.userHome),
@@ -194,7 +218,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
             yield* installed("updateAfterSwitch");
           expect(failure.code).toBe("step_failed");
           expect(failure.message).toContain("unfinished");
-          expect(mac.steps.slice(3)).toEqual([
+          expect(mac.steps.slice(4)).toEqual([
             UPDATE,
             USE,
             `launchctl enable ${LABEL}`,
@@ -308,7 +332,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
             busySessions: 2,
             instanceId: `instance-${MAC_TO}`,
           });
-          expect(mac.steps[1]).toBe("drain busy-restart");
+          expect(mac.steps[2]).toBe("drain busy-restart");
         }),
     );
 
@@ -319,7 +343,7 @@ layer(NodeFileSystem.layer)("the updater on macOS", (it) => {
           installOnMac(mac.node, { ...RELEASE, version: MAC_TO }),
         );
         expect(answered).toEqual({ instanceId: `instance-${MAC_TO}` });
-        expect(mac.steps[1]).toBe("drain");
+        expect(mac.steps[2]).toBe("drain");
       }),
     );
   });
