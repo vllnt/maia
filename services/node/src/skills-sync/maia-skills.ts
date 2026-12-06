@@ -6,7 +6,14 @@ import {
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
 } from "@maiaos/protocol";
-import { Duration, Effect, Fiber, type FileSystem, Option } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  type FileSystem,
+  Option,
+  type Semaphore,
+} from "effect";
 
 import {
   classifyMaiaSkillCopy,
@@ -26,8 +33,16 @@ export type MaiaSkillFolders = Readonly<
 
 /** A larger `SKILL.md` is no copy of a Maia skill, and is never read whole. */
 const MAX_COPY_BYTES = 256 * 1024;
-/** One copy's read, from its path to its digest; a slower one reads as unreadable. */
-const COPY_TIMEOUT = Duration.seconds(2);
+/** One read, of the folders or of one copy; a slower one reads as unreadable. */
+const READ_TIMEOUT = Duration.seconds(2);
+
+/**
+ * One permit, owned by the skills sync service, for every read of a harness
+ * folder. A read stuck in an open that nothing can interrupt keeps it, so
+ * at most one file-system thread is ever lost, and later reads give up at
+ * once.
+ */
+export type MaiaSkillReads = Semaphore.Semaphore;
 
 /**
  * A harness's own folder: the variable when it names an absolute path,
@@ -107,63 +122,69 @@ const boundedBytes = (fileSystem: FileSystem.FileSystem, path: string) =>
  * One copy's digest. A copy counts when its real path lies inside one of the
  * harness folders, themselves real paths, so a linked `SKILL.md` never
  * reports the digest of a file elsewhere. The type check refuses a special
- * file before any open. Reads, never writes.
+ * file before any open. Reads, never writes; an absent copy is missing.
  */
-const readCopy = Effect.fn("SkillsSync.readMaiaSkillCopy")(function* (
-  fileSystem: FileSystem.FileSystem,
-  roots: readonly string[],
-  path: string,
-) {
-  const real = yield* fileSystem.realPath(path);
-  if (!roots.some((root) => insideDirectory(root, real)))
-    return unreadable("outside_folders");
-  if ((yield* fileSystem.stat(real)).type !== "File")
-    return unreadable("not_a_file");
-  return yield* boundedBytes(fileSystem, real);
-});
-
-const settled = (
-  fileSystem: FileSystem.FileSystem,
-  roots: readonly string[],
-  path: string,
-): Effect.Effect<Reading> =>
-  readCopy(fileSystem, roots, path).pipe(
-    Effect.catch((error) =>
-      Effect.succeed(
-        error.reason._tag === "NotFound"
-          ? ({ kind: "missing" } as const)
-          : unreadable(error.reason._tag),
+const readCopy = Effect.fn("SkillsSync.readMaiaSkillCopy")(
+  function* (
+    fileSystem: FileSystem.FileSystem,
+    roots: readonly string[],
+    path: string,
+  ) {
+    const real = yield* fileSystem.realPath(path);
+    if (!roots.some((root) => insideDirectory(root, real)))
+      return unreadable("outside_folders");
+    if ((yield* fileSystem.stat(real)).type !== "File")
+      return unreadable("not_a_file");
+    return yield* boundedBytes(fileSystem, real);
+  },
+  (reading) =>
+    reading.pipe(
+      Effect.catch((error) =>
+        Effect.succeed<Reading>(
+          error.reason._tag === "NotFound"
+            ? { kind: "missing" }
+            : unreadable(error.reason._tag),
+        ),
       ),
     ),
-  );
+);
 
 /**
- * Opening a FIFO blocks until a writer comes, and the open cannot be
- * interrupted, so the read runs on a detached fiber and the deadline cuts
- * the wait, not the read: a FIFO swapped in after the type check costs a
- * blocked open, never a hung `show`.
+ * Opening a FIFO blocks until a writer comes, and nothing interrupts an open
+ * or a real path on a hung mount, so each read runs on a detached
+ * fiber holding the one permit, and the deadline cuts the wait, not the read.
+ * None when the read took longer, or an earlier one still holds the permit.
  */
+const bounded = <TValue>(reads: MaiaSkillReads, read: Effect.Effect<TValue>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkDetach(
+      reads.withPermitsIfAvailable(1)(read),
+    );
+    const done = yield* Fiber.join(fiber).pipe(
+      Effect.timeoutOption(READ_TIMEOUT),
+    );
+    if (Option.isNone(done)) yield* Effect.forkDetach(Fiber.interrupt(fiber));
+    return Option.flatten(done);
+  });
+
+const warned = (reading: Reading): Effect.Effect<Reading> =>
+  reading.kind === "unreadable"
+    ? Effect.as(
+        Effect.logWarning(
+          `A Maia skill copy is unreadable: ${reading.reason}.`,
+        ),
+        reading,
+      )
+    : Effect.succeed(reading);
+
 const copyReading = (
   fileSystem: FileSystem.FileSystem,
-  roots: readonly string[],
+  [reads, roots]: readonly [MaiaSkillReads, readonly string[]],
   path: string,
 ): Effect.Effect<Reading> =>
-  Effect.gen(function* () {
-    const fiber = yield* Effect.forkDetach(settled(fileSystem, roots, path));
-    const reading = yield* Fiber.join(fiber).pipe(
-      Effect.timeoutOption(COPY_TIMEOUT),
-    );
-    if (Option.isNone(reading))
-      yield* Effect.forkDetach(Fiber.interrupt(fiber));
-    return Option.getOrElse(reading, () => unreadable("timeout"));
-  }).pipe(
-    Effect.tap((reading) =>
-      reading.kind === "unreadable"
-        ? Effect.logWarning(
-            `A Maia skill copy is unreadable: ${reading.reason}.`,
-          )
-        : Effect.void,
-    ),
+  bounded(reads, readCopy(fileSystem, roots, path)).pipe(
+    Effect.map(Option.getOrElse(() => unreadable("timeout"))),
+    Effect.flatMap(warned),
   );
 
 /** An edit outranks a copy the Node could not read, then an earlier release, then the current one. */
@@ -190,11 +211,23 @@ const copyOf = (
 /** A harness with copies in two folders shows the one that most needs a person. */
 const harnessCopy = (
   fileSystem: FileSystem.FileSystem,
-  [skill, roots]: readonly [MaiaSkill, readonly string[]],
+  [skill, reads, roots]: readonly [
+    MaiaSkill,
+    MaiaSkillReads,
+    Option.Option<readonly string[]>,
+  ],
   [id, folders]: readonly [VendorExecutorId, readonly string[]],
 ) =>
   Effect.forEach(folders, (folder) =>
-    copyReading(fileSystem, roots, join(folder, skill.name, "SKILL.md")),
+    Option.match(roots, {
+      onNone: () => warned(unreadable("timeout")),
+      onSome: (real) =>
+        copyReading(
+          fileSystem,
+          [reads, real],
+          join(folder, skill.name, "SKILL.md"),
+        ),
+    }),
   ).pipe(
     Effect.map((readings) =>
       readings
@@ -220,18 +253,21 @@ const realRoots = (
 /**
  * The Maia skills a person installs in a harness's user folder, and how each
  * harness's copy stands against the one this Node embeds. Skills the Node
- * injects into Sessions are not listed.
+ * injects into Sessions are not listed. Each read gives up after 2 seconds,
+ * and while one hangs the others give up at once, so a `show` waits about
+ * 2 seconds at most.
  */
 export const readMaiaSkills = Effect.fn("SkillsSync.readMaiaSkills")(function* (
   fileSystem: FileSystem.FileSystem,
   folders: MaiaSkillFolders,
+  reads: MaiaSkillReads,
 ) {
-  const roots = yield* realRoots(fileSystem, folders);
+  const roots = yield* bounded(reads, realRoots(fileSystem, folders));
   return yield* Effect.forEach(
     MAIA_SKILLS.filter(({ install }) => install === "user"),
     (skill) =>
       Effect.forEach(VENDOR_EXECUTOR_IDS, (id) =>
-        harnessCopy(fileSystem, [skill, roots], [id, folders[id]]),
+        harnessCopy(fileSystem, [skill, reads, roots], [id, folders[id]]),
       ).pipe(
         Effect.map((copies): Shown => ({
           digest: `sha256:${skill.digest}`,

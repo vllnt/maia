@@ -19,7 +19,11 @@ import {
   readLocalSkills,
   type SkillsFolders,
 } from "./files.js";
-import { type MaiaSkillFolders, readMaiaSkills } from "./maia-skills.js";
+import {
+  type MaiaSkillFolders,
+  type MaiaSkillReads,
+  readMaiaSkills,
+} from "./maia-skills.js";
 import {
   type ApplySet,
   digestsOf,
@@ -236,7 +240,11 @@ const pinShown = (state: SkillsSyncState) =>
       };
 
 /** The pin, how each skill stands against it, and each harness's copy of Maia's own skills. */
-const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
+const showWorkspace = (
+  input: SkillsSyncInput,
+  workspace: string,
+  reads: MaiaSkillReads,
+) =>
   Effect.gen(function* () {
     const { local, pinned, state, tampered } = yield* readState(
       input,
@@ -250,6 +258,7 @@ const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
             maiaSkills: yield* readMaiaSkills(
               input.fileSystem,
               input.maiaSkillFolders,
+              reads,
             ),
           }),
       ...pinShown(state),
@@ -270,6 +279,7 @@ export const makeSkillsSync = Effect.fn("SkillsSync.make")(function* (
   input: SkillsSyncInput,
 ) {
   const gate = yield* Semaphore.make(1);
+  const maiaSkillReads = yield* Semaphore.make(1);
   return {
     confirm: (actorId: string, request: SkillsSyncConfirmation) =>
       gate.withPermit(confirmChange(input, actorId, request)),
@@ -280,7 +290,7 @@ export const makeSkillsSync = Effect.fn("SkillsSync.make")(function* (
       readSessionSkills(input.fileSystem, input.root),
     ),
     show: (workspace: string) =>
-      gate.withPermit(showWorkspace(input, workspace)),
+      gate.withPermit(showWorkspace(input, workspace, maiaSkillReads)),
   };
 });
 

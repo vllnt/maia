@@ -25,7 +25,7 @@ maia skills sync show alpha beta --workspace team
 - `outdated`: the copy is an earlier released version, printed as `outdated v1`.
 - `edited`: the copy differs from every released version: a local edit, which Maia never overwrites.
 - `missing`: no copy in the folders the Node reads. A copy installed through a harness's plugin store is not read yet.
-- `unreadable`: a copy is there but the Node could not read it: no permission, not a regular file, over 256 KiB, changing while read, slower than 2 seconds, or a link to a file outside those folders.
+- `unreadable`: a copy is there but the Node could not read it: no permission, not a regular file, over 256 KiB, changing while read, slower than 2 seconds, or a link to a file outside those folders. The Node reads one copy at a time, and a read that never returns, such as a FIFO, keeps every later copy unreadable until the Node restarts, so a `show` still answers in about 2 seconds.
 
 `maia-worker` is not listed: the Node gives it to each coding Session itself, never through your folders.
 

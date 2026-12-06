@@ -207,6 +207,9 @@ skipWindows(
   },
 );
 
+/** Variables that would point a harness folder away from the test's home. */
+const HARNESS_ROOTS = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] as const;
+
 skipWindows(
   "shows the Maia skills in the user folders of the home the Node runs with",
   async () => {
@@ -218,6 +221,9 @@ skipWindows(
     const folder = join(home, ".claude/skills", skill.name);
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "SKILL.md"), skill.markdown);
+    const harnessRoots = HARNESS_ROOTS.map(
+      (name) => [name, process.env[name]] as const,
+    );
     const previous = {
       fixture: process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE,
       home: process.env.HOME,
@@ -226,6 +232,10 @@ skipWindows(
     process.env.MAIA_TEST_MODE = "1";
     process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
     process.env.HOME = home;
+    // Each harness folder comes from the throwaway home alone, never this machine's own.
+    HARNESS_ROOTS.forEach((name) => {
+      Reflect.deleteProperty(process.env, name);
+    });
     const readyWritten = Deferred.makeUnsafe<true>();
     const fiber = Effect.runFork(
       runDesktopNode({
@@ -268,6 +278,9 @@ skipWindows(
     } finally {
       await Effect.runPromise(Fiber.interrupt(fiber));
       restoreEnvironment("HOME", previous.home);
+      harnessRoots.forEach(([name, value]) => {
+        restoreEnvironment(name, value);
+      });
       restoreEnvironment("MAIA_TEST_MODE", previous.mode);
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",

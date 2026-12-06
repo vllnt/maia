@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Effect, FileSystem, Option } from "effect";
+import { Effect, FileSystem, Option, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { maiaSkillOf } from "../maia-skills/index.js";
@@ -42,8 +42,20 @@ const withHome = (use: Use) =>
     ).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
-const showIn = (fileSystem: FileSystem.FileSystem, home: string) =>
-  readMaiaSkills(fileSystem, maiaSkillFoldersOf({ ["HOME"]: home }));
+const showIn = (
+  fileSystem: FileSystem.FileSystem,
+  home: string,
+  reads?: Semaphore.Semaphore,
+) =>
+  Effect.flatMap(
+    reads === undefined ? Semaphore.make(1) : Effect.succeed(reads),
+    (permit) =>
+      readMaiaSkills(
+        fileSystem,
+        maiaSkillFoldersOf({ ["HOME"]: home }),
+        permit,
+      ),
+  );
 
 /** The copy each harness shows, by harness. */
 const copiesIn = (fileSystem: FileSystem.FileSystem, home: string) =>
@@ -253,46 +265,91 @@ describe("Maia skills in each harness's user folders", () => {
     );
   });
 
-  it("gives up on an open that never returns, and refuses a file that grew past its stat, reading at most the bound and one byte", async () => {
+  it("refuses a file that grew past its stat, reading at most the bound and one byte", async () => {
     const sizes: number[] = [];
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
         yield* writeCopy(fileSystem, claudeCopy(home), SKILL.markdown);
-        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
-        const opening = (path: string) =>
-          path.includes("/.claude/")
-            ? Effect.uninterruptible(Effect.never)
-            : Effect.map(
-                fileSystem.open(path),
-                (file) =>
-                  new Proxy(file, {
-                    get: (target, key) =>
-                      key === "readAlloc"
-                        ? (size: number, options?: { position?: bigint }) => {
-                            sizes.push(size);
-                            return Effect.map(
-                              target.readAlloc(size, options),
-                              Option.map(
-                                (read) => new Uint8Array([...read, 10]),
-                              ),
-                            );
-                          }
-                        : (Reflect.get(target, key) as unknown),
-                  }),
-              );
-        const racing: FileSystem.FileSystem = { ...fileSystem, open: opening };
-        const started = Date.now();
-        const shown = yield* readMaiaSkills(
-          racing,
-          maiaSkillFoldersOf({ ["HOME"]: home }),
-        );
-        expect(Date.now() - started).toBeLessThan(5000);
-        expect(shown[0]?.harnesses).toEqual([
-          { id: "claude-code", state: "unreadable" },
-          { id: "codex-cli", state: "unreadable" },
-        ]);
+        const growing: FileSystem.FileSystem = {
+          ...fileSystem,
+          open: (path, options) =>
+            Effect.map(
+              fileSystem.open(path, options),
+              (file) =>
+                new Proxy(file, {
+                  get: (target, key) =>
+                    key === "readAlloc"
+                      ? (size: number, at?: { position?: bigint }) => {
+                          sizes.push(size);
+                          return Effect.map(
+                            target.readAlloc(size, at),
+                            Option.map((read) => new Uint8Array([...read, 10])),
+                          );
+                        }
+                      : (Reflect.get(target, key) as unknown),
+                }),
+            ),
+        };
+        expect((yield* copiesIn(growing, home))["claude-code"]).toEqual({
+          id: "claude-code",
+          state: "unreadable",
+        });
       }),
     );
     expect(sizes).toEqual([256 * 1024 + 1]);
+  });
+
+  it("gives up on an open that never returns, and a stuck open keeps the one permit, so no later read opens or waits", async () => {
+    let opens = 0;
+    await withHome((home, fileSystem) =>
+      Effect.gen(function* () {
+        yield* writeCopy(fileSystem, claudeCopy(home), SKILL.markdown);
+        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
+        const stuck: FileSystem.FileSystem = {
+          ...fileSystem,
+          open: () => {
+            opens += 1;
+            return Effect.uninterruptible(Effect.never);
+          },
+        };
+        const reads = yield* Semaphore.make(1);
+        const unreadable = [
+          { id: "claude-code", state: "unreadable" },
+          { id: "codex-cli", state: "unreadable" },
+        ];
+        const first = Date.now();
+        expect((yield* showIn(stuck, home, reads))[0]?.harnesses).toEqual(
+          unreadable,
+        );
+        expect(Date.now() - first).toBeLessThan(4000);
+        const second = Date.now();
+        expect((yield* showIn(stuck, home, reads))[0]?.harnesses).toEqual(
+          unreadable,
+        );
+        expect(Date.now() - second).toBeLessThan(1000);
+        expect(opens).toBe(1);
+      }),
+    );
+  });
+
+  it("gives up on a harness folder whose real path never returns", async () => {
+    await withHome((home, fileSystem) =>
+      Effect.gen(function* () {
+        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
+        const hung: FileSystem.FileSystem = {
+          ...fileSystem,
+          realPath: (path) =>
+            path.endsWith("/.claude/skills")
+              ? Effect.uninterruptible(Effect.never)
+              : fileSystem.realPath(path),
+        };
+        const started = Date.now();
+        expect((yield* showIn(hung, home))[0]?.harnesses).toEqual([
+          { id: "claude-code", state: "unreadable" },
+          { id: "codex-cli", state: "unreadable" },
+        ]);
+        expect(Date.now() - started).toBeLessThan(4000);
+      }),
+    );
   });
 });
