@@ -25,7 +25,25 @@ use tauri::Manager;
 pub fn run() {
     let context = tauri::generate_context!();
     let identifier = context.config().identifier.clone();
-    let channel = release_channel::Channel::of(&identifier);
+    // An identifier channels.json does not list runs only on the profile and
+    // Maia home it is given, never the Stable defaults: it refuses here,
+    // before it touches any profile, lock or Node.
+    let channel = match release_channel::Channel::resolve(
+        &identifier,
+        std::env::var_os("MAIA_PROFILE").filter(|value| !value.is_empty()),
+        std::env::var_os("MAIA_HOME"),
+        &std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .chain(release_channel::account_home())
+            .collect::<Vec<_>>(),
+    ) {
+        Ok(channel) => channel,
+        Err(refusal) => {
+            eprintln!("maia-desktop: refusing to start: {refusal}");
+            std::process::exit(78);
+        }
+    };
     // Before any thread starts: the channel's Maia home becomes this process's
     // `MAIA_HOME`, so every Node command it runs and every Node it starts
     // uses that home. A set `MAIA_HOME` wins.
