@@ -83,8 +83,6 @@ export type FeedInput = {
   readonly link: Link;
   /** Each time the page comes back from the page cache; `pageRestores` when absent. */
   readonly restored?: Stream.Stream<unknown>;
-  /** Whether the page shows on screen, now and at each change; `pageShown` when absent. */
-  readonly shown?: Stream.Stream<boolean>;
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
@@ -107,7 +105,7 @@ export const pageRestores: Stream.Stream<unknown> = Stream.suspend(() =>
 );
 
 /** Whether `target`'s page shows on screen: now, then at each `visibilitychange`. */
-export const shownOf = (
+const shownOf = (
   target: EventTarget & { readonly visibilityState: string },
 ): Stream.Stream<boolean> => {
   const now = () => target.visibilityState === "visible";
@@ -213,11 +211,10 @@ export const ticksWhile = (
  */
 const whileDown = (
   up: Stream.Stream<boolean>,
-  { shown = pageShown }: Pick<FeedInput, "shown">,
   fallback: Duration.Input,
 ): Stream.Stream<Wake> =>
   ticksWhile(
-    Stream.zipLatest(up, shown).pipe(
+    Stream.zipLatest(up, pageShown).pipe(
       Stream.map(([isUp, isShown]) => !isUp && isShown),
     ),
     fallback,
@@ -314,9 +311,7 @@ const sessionWakeOf = (
             {
               concurrency: "unbounded",
             },
-          ).pipe(
-            Stream.merge(whileDown(bothUp(link, input.link), input, fallback)),
-          ),
+          ).pipe(Stream.merge(whileDown(bothUp(link, input.link), fallback))),
         ),
       ),
     );
@@ -341,7 +336,7 @@ export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
     wakeOf: (interest, fallback) =>
       Stream.merge(
         fresh(shared.pipe(Stream.filter(concerns(interest)))),
-        whileDown(SubscriptionRef.changes(input.link), input, fallback),
+        whileDown(SubscriptionRef.changes(input.link), fallback),
       ),
     wakeOfSession: sessionWakeOf(input, shared, fresh),
   };

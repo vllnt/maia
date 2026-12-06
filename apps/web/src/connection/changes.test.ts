@@ -372,6 +372,46 @@ describe("a woken read the Node does not settle", () => {
   );
 });
 
+describe("a read the Node does not settle on a hidden page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads for each change while hidden, never on its retry clock, and retries once it shows", async () => {
+    const page = hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* transcriptRead(feed.wakeOf({}, TRANSCRIPT_RETRY), [
+          "whole",
+          "busy",
+          "busy",
+        ]);
+        yield* fake.push([recordsOf("session")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        // Busy while hidden: no read at the retry interval.
+        yield* pass(TRANSCRIPT_RETRY);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(2);
+        // A later change still reads, though the last answer was busy.
+        yield* fake.push([recordsOf("session")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(3);
+        // Shown again and still busy: one retry per interval, no burst.
+        page.show();
+        yield* idle;
+        expect(yield* read.reads).toBe(3);
+        yield* pass(TRANSCRIPT_RETRY);
+        expect(yield* read.reads).toBe(4);
+        yield* pass("10 seconds");
+        expect(yield* read.reads).toBe(4);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+});
+
 describe("a transcript over its Session's stream", () => {
   it("reads at most once per its old interval while a turn streams items, and soon after a lone item", async () => {
     await onTestClock(
