@@ -4,7 +4,10 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   GOAL_STATES,
   type GoalState,
+  OPEN_GOAL_STATES,
+  SESSION_LIST_GOAL_PREVIEW_LENGTH,
   type SessionGoal,
+  type SessionListResult,
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
@@ -72,6 +75,69 @@ const budgetOf = (row: GoalRow): SessionGoal["budget"] =>
   row.budgetUnit === null || row.budgetLimit === null
     ? Option.getOrNull(Option.none())
     : { limit: row.budgetLimit, unit: row.budgetUnit, used: row.budgetUsed };
+
+/** A listed Session's open goal, as `session.list` carries it. */
+export type ListedGoal = NonNullable<SessionListResult["goals"]>[number];
+
+/**
+ * The start of a goal's text on one line: whitespace runs become one space,
+ * and a cut keeps whole characters within the preview length and ends in `…`.
+ */
+export const goalPreviewOf = (text: string): string => {
+  const line = text.replaceAll(/\s+/gu, " ").trim();
+  if (line.length <= SESSION_LIST_GOAL_PREVIEW_LENGTH) return line;
+  const kept = Array.from(
+    new Intl.Segmenter().segment(line),
+    ({ segment }) => segment,
+  ).reduce(
+    (start, segment) =>
+      start.length + segment.length < SESSION_LIST_GOAL_PREVIEW_LENGTH
+        ? start + segment
+        : start,
+    "",
+  );
+  return `${kept.trimEnd()}…`;
+};
+
+const openGoalRow = Schema.Struct({
+  sessionId: Schema.String,
+  state: Schema.Literals(OPEN_GOAL_STATES),
+  text: Schema.String,
+});
+const decodeOpenGoals = Schema.decodeUnknownSync(Schema.Array(openGoalRow));
+
+const openGoalRows = (
+  database: DatabaseSync,
+  sessionIds: readonly string[],
+) => {
+  const states = OPEN_GOAL_STATES.map(() => "?").join(", ");
+  const ids = sessionIds.map(() => "?").join(", ");
+  return decodeOpenGoals(
+    database
+      .prepare(
+        `SELECT session_id AS sessionId, state, text FROM session_goals
+         WHERE text IS NOT NULL AND state IN (${states}) AND session_id IN (${ids})`,
+      )
+      .all(...OPEN_GOAL_STATES, ...sessionIds),
+  );
+};
+
+/** The open goals of `sessionIds`, in their order: a Session with no goal, or one that ended, has none. */
+export const readOpenGoals = (
+  database: DatabaseSync,
+  sessionIds: readonly string[],
+): readonly ListedGoal[] => {
+  if (sessionIds.length === 0) return [];
+  const rows = openGoalRows(database, sessionIds);
+  const byId = new Map(rows.map((row) => [row.sessionId, row]));
+  return sessionIds.flatMap((sessionId) => {
+    const row = byId.get(sessionId);
+    const text = row === undefined ? "" : goalPreviewOf(row.text);
+    return row === undefined || text === ""
+      ? []
+      : [{ sessionId, state: row.state, text }];
+  });
+};
 
 export const readGoalRecord = (
   database: DatabaseSync,

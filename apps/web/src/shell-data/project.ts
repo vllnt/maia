@@ -1,7 +1,7 @@
 import type { AvatarTone, Project } from "../preview-shell";
 import type { SessionEntry } from "../session-state";
 
-import { sessionRowOf } from "./rows";
+import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** The label that names a manager Session's owner ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). */
 export const OWNER_LABEL = "owner";
@@ -104,12 +104,16 @@ export const projectOf = (
   reading: Reading,
 ): Project => {
   const others = otherSessionsOf(entries, managerOf(entries)?.session.id);
+  const running = runningChildrenOf(entries);
   return {
     avatar: avatarOf(summary),
     id: summary.id,
     name: summary.name,
     sessions: others.map((entry) =>
-      sessionRowOf(entry, reading.now, resultOf(entry, reading)),
+      withRunningChildren(
+        sessionRowOf(entry, reading.now, resultOf(entry, reading)),
+        running,
+      ),
     ),
     unread: 0,
   };
