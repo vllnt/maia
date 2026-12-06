@@ -55,7 +55,13 @@ overrides:
   # Metro) and node-forge 1.4.4 (CVE-2026-140099; Expo CLI).
   "cross-spawn@>=7.0.0 <7.1.1": 7.1.2
   "ws@>=7.0.0 <7.5.14": 7.5.14
-  "ws@>=8.0.0 <8.23.0": 8.23.1
+  "@expo/cli>ws": 8.23.1
+  "@expo/ws-tunnel>ws": 8.23.1
+  # @google/genai (via Pi) is bundled into the Node beside the ws 8.23.1
+  # that @effect/platform-node-shared brings. When both share one ws copy,
+  # the bundled Node fails to start its API server, so @google/genai takes
+  # 8.23.0, also patched, as its own copy.
+  "@google/genai>ws": 8.23.0
   "terser@>=5.0.0 <5.51.3": 5.51.4
   "node-forge@<1.4.4": 1.4.4
 

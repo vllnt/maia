@@ -90,7 +90,9 @@ overrides:
   tar@<8.0.2: 8.0.2
   cross-spawn@>=7.0.0 <7.1.1: 7.1.2
   ws@>=7.0.0 <7.5.14: 7.5.14
-  ws@>=8.0.0 <8.23.0: 8.23.1
+  '@expo/cli>ws': 8.23.1
+  '@expo/ws-tunnel>ws': 8.23.1
+  '@google/genai>ws': 8.23.0
   terser@>=5.0.0 <5.51.3: 5.51.4
   node-forge@<1.4.4: 1.4.4
 
@@ -5078,7 +5080,7 @@ packages:
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
       undici: 8.12.2
-      ws: 8.23.1
+      ws: ^8.21.0
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -6170,6 +6172,18 @@ packages:
     peerDependencies:
       bufferutil: ^4.0.1
       utf-8-validate: ^5.0.2
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
     peerDependenciesMeta:
       bufferutil:
         optional: true
@@ -7667,7 +7681,7 @@ snapshots:
       google-auth-library: 10.9.1(supports-color@8.1.1)
       p-retry: 4.6.2
       protobufjs: 7.6.6
-      ws: 8.23.1
+      ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -12910,6 +12924,8 @@ snapshots:
       weasel-words: 0.1.1
 
   ws@7.5.14: {}
+
+  ws@8.23.0: {}
 
   ws@8.23.1: {}
 
