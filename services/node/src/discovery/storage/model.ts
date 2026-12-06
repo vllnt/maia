@@ -139,6 +139,11 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
       readonly replacedDigest: string;
     },
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Refuses, as an adopted Session's admission does, a held Project or Connection and a Connection no grant offers the Project. */
+  readonly requireAdoptionAdmission: (input: {
+    readonly connectionId: string;
+    readonly projectId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
   readonly storeDiscoveryPreview: (
     input: PreviewInput,
   ) => Effect.Effect<void, NodeRuntimeError>;

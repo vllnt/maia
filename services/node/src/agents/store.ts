@@ -1,4 +1,6 @@
-import type { AgentsListResult } from "@maiaos/protocol";
+import type { DatabaseSync } from "node:sqlite";
+
+import type { AgentsListResult, AgentSpec } from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../canonical-json/index.js";
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
@@ -19,6 +21,7 @@ import {
   type AgentsStoreContext,
   type ChangeConfirmRequest,
   previewChange,
+  requireAgentCreate,
 } from "./preview.js";
 import {
   agentFromRow,
@@ -27,7 +30,32 @@ import {
   readAgent,
   readAgentRevision,
 } from "./record/index.js";
-import { requireProject } from "./references.js";
+import { requireAgentReferences, requireProject } from "./references.js";
+
+/** The id a checked Agent goes by: a create mints its own, and no record holds this one. */
+const CHECKED_AGENT_ID = "agent_00000000000000000000000000000000";
+
+/**
+ * The checks of an Agent create, with nothing kept. Without `projectId`, the
+ * Project is still to create, and the check covers what the spec points at.
+ */
+export const checkAgentStoreCreate = (
+  database: DatabaseSync,
+  {
+    actorId,
+    projectId,
+    spec,
+  }: {
+    readonly actorId: string;
+    readonly projectId?: string;
+    readonly spec: AgentSpec;
+  },
+): void => {
+  const agent = { actorId, agentId: CHECKED_AGENT_ID, spec };
+  if (projectId === undefined)
+    requireAgentReferences(database, { ...agent, projectId: "" });
+  else requireAgentCreate(database, { ...agent, projectId });
+};
 
 const resultFromCommand = (
   commandId: string,

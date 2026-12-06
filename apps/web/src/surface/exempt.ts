@@ -2,6 +2,8 @@ import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-regist
 
 const COORDINATOR =
   "A coordinator or worker calls it while running work, not a person.";
+const MIGRATE =
+  "A step of the CLI's 'migrate plan', which reads a migration file on the person's machine; no screen imports one.";
 const OWN_INBOX =
   "A Session's or run's own inbox, read with its worker credential.";
 const PI_RPC =
@@ -41,6 +43,7 @@ export const SURFACE_EXEMPT: Partial<
   ["integration.plan.pi-rpc"]: PI_RPC,
   ["integration.remove.pi-rpc"]: PI_RPC,
   ["integration.status.pi-rpc"]: PI_RPC,
+  ["migration.plan.check"]: MIGRATE,
   ["monitor.bootstrap.create"]: PLUMBING,
   ["node.shutdown"]: RELEASE_DISABLED,
   ["port.lease.acquire"]: SESSION_CREDENTIAL,

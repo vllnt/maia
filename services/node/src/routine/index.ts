@@ -1,4 +1,8 @@
-export { executeRoutineRequest, type RoutineServices } from "./application.js";
+export {
+  checkRoutineCreate,
+  executeRoutineRequest,
+  type RoutineServices,
+} from "./application.js";
 export { type RoutineRequest, type RoutineResult } from "./contract.js";
 export {
   makeRoutineDatabaseOperations,

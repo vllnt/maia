@@ -89,6 +89,8 @@ type Options = {
   readonly inFlight?: "dispatching" | "queued" | "running";
   /** The process dies at the archive: before it commits, or right after, with its answer gone. */
   readonly kill?: "after-archive" | "before-archive";
+  /** The Nodes this client paired with, by role: each refuses what its role may not call. */
+  readonly paired?: Readonly<Record<string, PairingRole>>;
   /** The source Session is in this state, not idle. */
   readonly sourceState?: Session["state"];
   /** The new Session fails to start on the target, once. */
@@ -123,6 +125,85 @@ const worktree = (state: "active" | "archived") => ({
   state,
 });
 
+type PairingRole = "operator" | "reader";
+
+/** The Node methods each dependency the move calls sends. */
+const SENDS: Readonly<Record<string, readonly string[]>> = {
+  archiveSession: ["session.archive"],
+  awaitSessionRunning: ["session.show"],
+  createSession: ["session.create"],
+  getReceipt: ["receipt.get"],
+  planSessions: ["workspace.list", "session.defaults.show"],
+  recordProjectContext: ["project.context.record"],
+  runSessions: ["session.create", "session.start", "session.show", "turn.send"],
+  sendTurn: ["turn.send"],
+  showProjectContext: ["project.context.show"],
+  showSession: ["session.show"],
+  showTurn: ["turn.show"],
+  showWorkspace: ["workspace.show"],
+  startSession: ["session.start"],
+  waitTurns: ["turn.wait"],
+};
+
+/**
+ * What the protocol registry lets each pairing role call, of the methods
+ * above; the Node's pairing executor test pins the same lists.
+ * `project.context.record` is in neither.
+ */
+const PAIRED_READS = [
+  "project.context.show",
+  "receipt.get",
+  "session.defaults.show",
+  "session.show",
+  "turn.show",
+  "turn.wait",
+  "workspace.list",
+  "workspace.show",
+];
+const PAIRED: Readonly<Record<PairingRole, ReadonlySet<string>>> = {
+  operator: new Set([
+    ...PAIRED_READS,
+    "session.archive",
+    "session.create",
+    "session.start",
+    "turn.send",
+  ]),
+  reader: new Set(PAIRED_READS),
+};
+
+/**
+ * A paired Node's dependencies: the Node's pairing gate refuses each one
+ * whose methods its role may not call, or that the list above does not
+ * name, and `calls` records it as `<node> role_denied <method>`.
+ */
+const pairedGate = ({
+  calls,
+  dependencies,
+  name,
+  role,
+}: {
+  readonly calls: string[];
+  readonly dependencies: Partial<CliDependencies>;
+  readonly name: string;
+  readonly role: PairingRole;
+}): Partial<CliDependencies> =>
+  Object.fromEntries(
+    Object.entries(dependencies).map(([key, dependency]) => {
+      const denied = (SENDS[key] ?? [key]).find(
+        (method) => !PAIRED[role].has(method),
+      );
+      return [
+        key,
+        denied === undefined
+          ? dependency
+          : () => {
+              calls.push(`${name} role_denied ${denied}`);
+              return refuse("role_denied");
+            },
+      ];
+    }),
+  );
+
 /**
  * Two deterministic Nodes, `local` and the registered `worker`. `calls`
  * names every request as `<node> <operation>`; a create or a note replays by
@@ -138,6 +219,7 @@ const world = ({
   holder = "local",
   inFlight,
   kill,
+  paired = {},
   sourceState,
   startFails = false,
   turnText,
@@ -404,8 +486,35 @@ const world = ({
     waitTurns: () =>
       reply({ satisfied: true, turns: [{ id: turnId, state: "completed" }] }),
   });
-  const resolver: CliDependencyResolver = (_profile, remote) =>
-    node(remote?.name ?? "local") as CliDependencies;
+  /** The client's own paired Nodes, the same list whichever Node it addresses. */
+  const listPairedNodes = () =>
+    reply(
+      Object.entries(paired).map(([name, role]) => ({
+        clientId: `client_${name}`,
+        expiresAt: at,
+        name,
+        origin: "http://192.0.2.10:7443",
+        pairingId: `pairing_${name}`,
+        role,
+      })),
+    );
+  const resolver: CliDependencyResolver = (_profile, remote) => {
+    const name = remote?.name ?? "local";
+    const role = paired[name];
+    const dependencies =
+      role === undefined
+        ? node(name)
+        : pairedGate({ calls, dependencies: node(name), name, role });
+    return {
+      ...dependencies,
+      listPairedNodes,
+      listRemoteNodes: () =>
+        reply({
+          method: "node.remote.list",
+          nodes: paired.worker === undefined ? [record("worker")] : [],
+        }),
+    } as CliDependencies;
+  };
   return {
     archived,
     calls,
@@ -1348,4 +1457,121 @@ void test("declares where a coding Session's branch stays, and deletes nothing",
     fleet.calls.some((call) => /delete|prune|remove/u.test(call)),
     false,
   );
+});
+
+/** The calls a paired Node refused, as `<node> role_denied <method>`. */
+const deniedCalls = (calls: readonly string[]) =>
+  calls.filter((call) => call.includes(" role_denied "));
+
+void test("moves a Session onto a paired Node and back with paired operations alone", async () => {
+  const onto = world({ paired: { worker: "operator" }, turnText: finalText });
+  const there = await move(onto, [
+    "--json",
+    ...MOVE,
+    "--yes",
+    "--command-id",
+    "pair-1",
+  ]);
+  assert.equal(there.code, 0, there.stderr);
+  assert.deepEqual(deniedCalls(onto.calls), []);
+  assert.deepEqual(writes(onto.calls), [
+    "worker session.create pair-1",
+    `local session.archive ${sourceId} pair-1.archive 7 Moved to worker:${movedId}`,
+    "worker run pair-1",
+  ]);
+
+  const back = world({
+    holder: "worker",
+    paired: { worker: "operator" },
+    turnText: finalText,
+  });
+  const here = await move(back, [
+    "--json",
+    "--node",
+    "worker",
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "local",
+    "--workspace",
+    workspaceId,
+    "--yes",
+    "--command-id",
+    "pair-2",
+  ]);
+  assert.equal(here.code, 0, here.stderr);
+  assert.deepEqual(deniedCalls(back.calls), []);
+  assert.deepEqual(writes(back.calls), [
+    "local session.create pair-2",
+    `worker session.archive ${sourceId} pair-2.archive 7 Moved to local:${movedId}`,
+    "local run pair-2",
+  ]);
+});
+
+void test("--no-start toward a paired Node is refused at the preview, before any write, and names the default move", async () => {
+  const refusals = ["--dry-run", "--yes"].map(async (mode) => {
+    const fleet = world({
+      paired: { worker: "operator" },
+      turnText: finalText,
+    });
+    const { code, stderr } = await move(fleet, [
+      "--json",
+      ...MOVE,
+      "--no-start",
+      mode,
+    ]);
+    assert.notEqual(code, 0);
+    const { error } = JSON.parse(stderr) as {
+      error: { code: string; message: string };
+    };
+    assert.equal(error.code, "session_move_refused");
+    assert.match(error.message, /Node worker is paired/u);
+    assert.match(error.message, /without '--no-start'/u);
+    assert.deepEqual(writes(fleet.calls), []);
+    assert.deepEqual(deniedCalls(fleet.calls), []);
+    assert.equal(
+      fleet.calls.some((call) => / (?:plan|turn\.show)$/u.test(call)),
+      false,
+    );
+  });
+  await Promise.all(refusals);
+  const fromPaired = world({
+    holder: "worker",
+    paired: { worker: "operator" },
+    turnText: finalText,
+  });
+  const { code, stderr } = await move(fromPaired, [
+    "--json",
+    "--node",
+    "worker",
+    "session",
+    "move",
+    sourceId,
+    "--to-node",
+    "local",
+    "--project",
+    projectId,
+    "--no-start",
+    "--yes",
+  ]);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(deniedCalls(fromPaired.calls), []);
+  assert.equal(fromPaired.notes.size, 1);
+});
+
+void test("a stop that wrote nothing never says to run the command again to finish", async () => {
+  const fleet = world({ paired: { worker: "reader" }, turnText: finalText });
+  const { code, stderr, stdout } = await move(fleet, [...MOVE, "--yes"]);
+  assert.notEqual(code, 0);
+  assert.deepEqual(deniedCalls(fleet.calls), [
+    "worker role_denied session.create",
+  ]);
+  assert.deepEqual(writes(fleet.calls), []);
+  const printed = `${stdout}${stderr}`;
+  assert.match(
+    printed,
+    /No Session was created on worker; the source is unchanged/u,
+  );
+  assert.doesNotMatch(printed, /Run the same command again/u);
 });

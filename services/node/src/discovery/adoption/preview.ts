@@ -64,25 +64,34 @@ type Binding = HostAdoption &
     | "writer"
   >;
 
-const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
-  function* (services: DiscoveryServices, executor: NativeExecutor) {
-    const connection =
-      yield* services.database.readSystemDefaultConnection(executor);
-    if (connection === undefined)
-      return yield* Effect.fail(
-        refused(
-          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${VENDOR_FACTS[executor].command} --harness ${executor} --root system-default`,
-        ),
-      );
-    if (!connection.enabled)
-      return yield* Effect.fail(
-        refused(
-          `The system-default ${executor} Connection ${connection.connectionId} is disabled; enable it first.`,
-        ),
-      );
-    return connection.connectionId;
+/** The enabled system-default Connection of the executor an adoption runs on: the account the session already uses. */
+export const requireConnection = Effect.fn(
+  "Discovery.requireAdoptionConnection",
+)(function* (
+  services: {
+    readonly database: Pick<
+      DiscoveryServices["database"],
+      "readSystemDefaultConnection"
+    >;
   },
-);
+  executor: NativeExecutor,
+) {
+  const connection =
+    yield* services.database.readSystemDefaultConnection(executor);
+  if (connection === undefined)
+    return yield* Effect.fail(
+      refused(
+        `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${VENDOR_FACTS[executor].command} --harness ${executor} --root system-default`,
+      ),
+    );
+  if (!connection.enabled)
+    return yield* Effect.fail(
+      refused(
+        `The system-default ${executor} Connection ${connection.connectionId} is disabled; enable it first.`,
+      ),
+    );
+  return connection.connectionId;
+});
 
 type Claim = { readonly executor: NativeExecutor; readonly nativeId: string };
 
