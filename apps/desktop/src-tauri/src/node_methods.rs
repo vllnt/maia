@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 170] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 171] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -44,6 +44,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 170] = [
     ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
     ("connection.detect", DesktopRisk::Read),
+    ("connection.gateway.create", DesktopRisk::Consequential),
     ("connection.github.show", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
     ("connection.models.list", DesktopRisk::Read),
@@ -221,9 +222,14 @@ pub(crate) fn requires_native_confirmation(method: &str, risk: DesktopRisk) -> b
     risk.requires_native_confirmation() && !NATIVE_CONFIRMATION_EXEMPT_METHODS.contains(&method)
 }
 
-/// Methods that carry a secret value in: the Desktop sends them to the Node
-/// on its own machine alone, never through a remote bridge (D-356).
-const LOCAL_NODE_ONLY_METHODS: [&str; 2] = ["secret.set.confirm", "secret.set.preview"];
+/// Methods that carry a secret value in (a secret's, or a gateway's key): the
+/// Desktop sends them to the Node on its own machine alone, never through a
+/// remote bridge (D-356).
+const LOCAL_NODE_ONLY_METHODS: [&str; 3] = [
+    "connection.gateway.create",
+    "secret.set.confirm",
+    "secret.set.preview",
+];
 
 /// Whether a reviewed method may reach the local Node alone.
 pub(crate) fn local_node_only(method: &str) -> bool {
@@ -257,6 +263,7 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
@@ -312,6 +319,7 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
@@ -350,6 +358,7 @@ mod tests {
             assert!(local_node_only(method), "{method}");
         }
         for method in [
+            "connection.list",
             "inbox.list",
             "secret.request",
             "webhooks.change.confirm",
@@ -357,6 +366,14 @@ mod tests {
         ] {
             assert!(!local_node_only(method), "{method}");
         }
+        // A gateway's key goes with the create: the native sheet confirms it
+        // and hides the key, and the bridge keeps it off any remote Node.
+        let gateway = desktop_method_risk("connection.gateway.create");
+        assert_eq!(gateway, Some(DesktopRisk::Consequential));
+        assert!(requires_native_confirmation(
+            "connection.gateway.create",
+            DesktopRisk::Consequential
+        ));
         assert_eq!(desktop_method_risk("secret.request"), None);
         assert_eq!(desktop_method_risk("secret.http"), None);
         assert_eq!(desktop_method_risk("secret.reference"), None);

@@ -303,9 +303,10 @@ fn preview_lines(result: &Value) -> Vec<String> {
     }
 }
 
-/// The parameter that carries a secret value in (`secret.set.confirm`): the
-/// sheet never shows it, nor a digest computed from it (D-356).
-const SECRET_VALUE_KEY: &str = "secretValue";
+/// The parameters that carry a secret value in (`secretValue` of
+/// `secret.set.confirm`, `apiKey` of `connection.gateway.create`): the sheet
+/// never shows them, nor a digest computed from them (D-356).
+const SECRET_VALUE_KEYS: [&str; 2] = ["apiKey", "secretValue"];
 
 /// The parameters as the sheet may show them: each secret value replaced.
 fn without_secret_values(value: &Value) -> Value {
@@ -313,7 +314,7 @@ fn without_secret_values(value: &Value) -> Value {
         Value::Object(map) => Value::Object(
             map.iter()
                 .map(|(key, item)| {
-                    let shown = if key == SECRET_VALUE_KEY {
+                    let shown = if SECRET_VALUE_KEYS.contains(&key.as_str()) {
                         Value::String("(hidden)".to_owned())
                     } else {
                         without_secret_values(item)
@@ -327,18 +328,42 @@ fn without_secret_values(value: &Value) -> Value {
     }
 }
 
-/// What setting a secret binds, read from the request itself: where the
-/// value goes and which Sessions may use it, never the value.
+/// A top-level text parameter as the sheet shows it, bounded.
+fn text_parameter(parameters: &Value, key: &str) -> Option<String> {
+    parameters
+        .get(key)
+        .and_then(Value::as_str)
+        .map(|value| summary_text(value, MAX_SUMMARY_VALUE_CHARS))
+}
+
+/// What adding a gateway binds, read from the request itself: where the
+/// Node sends the key and Sessions' model requests, and where the key comes
+/// from, never the key.
+fn gateway_lines(parameters: &Value) -> Vec<String> {
+    let text = |key: &str| text_parameter(parameters, key);
+    let key = match text("apiKeyEnv") {
+        Some(variable) => format!("Key: read from the Node's environment variable {variable}"),
+        None => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
+    };
+    vec![
+        format!(
+            "Base URL: {} (the Node sends the key and Sessions' model requests here)",
+            text("baseUrl").unwrap_or_else(|| "(not given)".to_owned())
+        ),
+        key,
+    ]
+}
+
+/// What setting a secret or adding a gateway binds, read from the request
+/// itself: where the value goes and who may use it, never the value.
 fn secret_lines(method: &str, parameters: &Value) -> Vec<String> {
+    if method == "connection.gateway.create" {
+        return gateway_lines(parameters);
+    }
     if method != "secret.set.confirm" {
         return Vec::new();
     }
-    let text = |key: &str| {
-        parameters
-            .get(key)
-            .and_then(Value::as_str)
-            .map(|value| summary_text(value, MAX_SUMMARY_VALUE_CHARS))
-    };
+    let text = |key: &str| text_parameter(parameters, key);
     let goes = match text("origin") {
         Some(origin) => format!(
             "Sends the value to: {origin} in the {} header",
@@ -385,6 +410,7 @@ pub(crate) fn confirmation_prompt(
 ) -> ConfirmationPrompt {
     let secrets = secret_lines(method, parameters);
     let shown = without_secret_values(parameters);
+    let hid_a_value = shown != *parameters;
     let parameters = &shown;
     let canonical = serde_json::to_vec(parameters).unwrap_or_default();
     let digest = Sha256::digest(&canonical)
@@ -410,10 +436,10 @@ pub(crate) fn confirmation_prompt(
     };
     // A secret's own lines name the expiry the request carries.
     let expiry = secrets.is_empty().then_some(expiry);
-    let digest_label = if secrets.is_empty() {
-        "Request digest"
-    } else {
+    let digest_label = if hid_a_value {
         "Request digest (of the request without its value)"
+    } else {
+        "Request digest"
     };
     let applies = preview
         .filter(|preview| !preview.lines.is_empty())
@@ -1053,6 +1079,71 @@ mod tests {
             "{}",
             prompt.summary
         );
+    }
+
+    #[test]
+    fn a_gateway_add_shows_its_name_and_base_url_and_never_the_key() {
+        let key = "fake-key-4Rt8-never-shown";
+        let parameters = json!({
+            "apiKey": key,
+            "baseUrl":"https://gateway.example.com",
+            "commandId":"command_1",
+            "name":"gw"
+        });
+        let prompt = confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
+        for text in [&prompt.title, &prompt.summary, &prompt.detail] {
+            assert!(!text.contains(key), "{text}");
+        }
+        for expected in [
+            "Effect: connection.gateway.create (consequential operation)",
+            "Name: \"gw\"",
+            "Base URL: https://gateway.example.com (the Node sends the key",
+            "this sheet never shows it",
+            "Request digest (of the request without its value): sha256:",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        assert!(prompt.detail.contains("apiKey: (hidden)\n"));
+        let raw = Sha256::digest(serde_json::to_vec(&parameters).expect("encode"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(!prompt.summary.contains(&raw), "a digest of the key");
+
+        // A key by reference names its variable, which is no secret.
+        let by_reference = confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            &json!({
+                "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+            None,
+            "this computer",
+        );
+        for expected in [
+            "Base URL: http://127.0.0.1:8080",
+            "Key: read from the Node's environment variable MAIA_GATEWAY_API_KEY",
+            "Request digest: sha256:",
+        ] {
+            assert!(
+                by_reference.summary.contains(expected),
+                "{expected}: {}",
+                by_reference.summary
+            );
+        }
     }
 
     #[test]

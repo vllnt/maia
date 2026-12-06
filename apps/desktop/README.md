@@ -87,8 +87,9 @@ text works and microphone startup fails closed.
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
-  `connection.upkeep.confirm`, `container.create.confirm`,
+  (`agents.change.confirm`, `approval.respond`, `connection.gateway.create`,
+  `connection.system.confirm`, `connection.upkeep.confirm`,
+  `container.create.confirm`,
   `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
@@ -110,7 +111,11 @@ text works and microphone startup fails closed.
   parameters themselves. For `secret.set.confirm` it shows where the value
   goes (the origin and header, or nowhere), which Sessions may use it and
   the preview's expiry, and shows `secretValue` as `(hidden)`: the value is
-  in neither the parameters nor the digest the sheet shows.
+  in neither the parameters nor the digest the sheet shows. For
+  `connection.gateway.create` it shows the account's name and the base URL
+  the Node sends the key and model requests to, and where the key comes
+  from: a variable it names, or `apiKey`, shown as `(hidden)` in the same
+  way.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click
@@ -171,10 +176,11 @@ text works and microphone startup fails closed.
   again on its own, once, except a page that showed this warning: in the one
   case observed, it held no observation until it loaded again. This is an
   observation, not a guarantee.
-- **Secrets stay on this machine.** `secret.set.preview` and
-  `secret.set.confirm` go to the local Node alone: Rust refuses them for a
-  `remote:<name>` target with `request_denied` before any sheet or bridge,
-  so a value never crosses SSH (D-356). The page offers the value field only
+- **Secrets stay on this machine.** `secret.set.preview`,
+  `secret.set.confirm` and `connection.gateway.create` go to the local Node
+  alone: Rust refuses them for a `remote:<name>` target with
+  `request_denied` before any sheet or bridge, so a value or gateway key
+  never crosses SSH (D-356). The page offers the value or key field only
   where the shell's capability record says `secretEntry` and the page is the
   local Node's.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or

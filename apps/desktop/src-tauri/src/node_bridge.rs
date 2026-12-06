@@ -756,7 +756,11 @@ fn check_before_admission(
     if local_node_only(method) && matches!(target, NodeTarget::Remote(_)) {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "A secret is set on its Node's own machine: open Maia there, or run maia secret set on that machine.",
+            if method == "connection.gateway.create" {
+                "A gateway is added on its Node's own machine: open Maia there, or run maia login gateway on that machine."
+            } else {
+                "A secret is set on its Node's own machine: open Maia there, or run maia secret set on that machine."
+            },
         ));
     }
     if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
@@ -3707,7 +3711,11 @@ mod tests {
     #[test]
     fn a_secret_is_set_on_the_local_node_alone() {
         let context = testing::context();
-        for method in ["secret.set.preview", "secret.set.confirm"] {
+        for method in [
+            "secret.set.preview",
+            "secret.set.confirm",
+            "connection.gateway.create",
+        ] {
             let envelope = request_envelope(method, json!({ "name": "vt_token" }));
             assert_eq!(
                 check_before_admission(&context, &envelope, Some("remote:vps"), 1_000)
