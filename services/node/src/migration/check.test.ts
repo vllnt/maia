@@ -68,8 +68,8 @@ const codesOf = (forecasts: readonly MigrationPlanForecast[]) =>
     forecast.forecast === "refuse" ? forecast.code : "create",
   );
 
-const everyTenMinutes = {
-  everyMinutes: 10,
+const everyFourMinutes = {
+  everyMinutes: 4,
   startsAt: "2030-01-01T00:00:00.000Z",
 } as const;
 const hourly = { everyMinutes: 60, startsAt: "2030-01-01T00:00:00.000Z" };
@@ -104,9 +104,9 @@ describe("migration.plan.check", () => {
     () =>
       Effect.gen(function* () {
         const forecasts = yield* check([
-          { class: "routines", schedule: everyTenMinutes, template },
+          { class: "routines", schedule: everyFourMinutes, template },
           { class: "routines", schedule: hourly, template },
-          { class: "routines", schedule: everyTenMinutes },
+          { class: "routines", schedule: everyFourMinutes },
           {
             class: "routines",
             schedule: hourly,
@@ -120,8 +120,8 @@ describe("migration.plan.check", () => {
           "resource_not_found",
         ]);
         expect(forecasts[0]).toMatchObject({
-          fix: expect.stringMatching(/at most once every 15 minutes/u),
-          reason: expect.stringMatching(/every 10 minutes/u),
+          fix: expect.stringMatching(/at most once every 5 minutes/u),
+          reason: expect.stringMatching(/every 4 minutes/u),
         });
         const preview = yield* Effect.flip(
           makeRoutineDatabaseOperations(
@@ -131,8 +131,8 @@ describe("migration.plan.check", () => {
             method: "routine.create.preview",
             parameters: {
               commandId: "command_routine_preview",
-              name: "Ten minutes",
-              schedule: everyTenMinutes,
+              name: "Four minutes",
+              schedule: everyFourMinutes,
               template,
             },
           }),
@@ -305,7 +305,7 @@ describe("migration.plan.check", () => {
       const forecasts = yield* check(
         [
           { class: "routines", schedule: hourly, template },
-          { class: "routines", schedule: everyTenMinutes, template },
+          { class: "routines", schedule: everyFourMinutes, template },
           agent(projectId),
           session(projectId),
           { class: "projects", commandId: "command_b", rootPath: "/srv/plain" },

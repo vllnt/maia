@@ -508,7 +508,7 @@ void test("a refused schedule reports its typed code", () =>
           Effect.succeed({
             error: {
               code: "routine_interval_too_short",
-              message: "A routine fires at most every 15 minutes.",
+              message: "A routine fires at most every 5 minutes.",
               retryable: false,
             },
             ok: false,

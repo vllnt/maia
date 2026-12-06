@@ -26,9 +26,9 @@ import {
 /** The refusal the Node's routine check gives an interval too short. */
 const TOO_SHORT = {
   code: "routine_interval_too_short",
-  fix: "Fire the routine at most once every 15 minutes.",
+  fix: "Fire the routine at most once every 5 minutes.",
   forecast: "refuse",
-  reason: "A routine fires at most once every 15 minutes.",
+  reason: "A routine fires at most once every 5 minutes.",
 };
 
 const writesTo = (run: Run, prefix: string): readonly string[] =>
