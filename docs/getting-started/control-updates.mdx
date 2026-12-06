@@ -57,7 +57,7 @@ maia node update policy set notify
 `policy show` prints the policy and its revision. `policy set` reads that revision itself and changes the policy at it. Pass the revision you read as `--expected-revision`, and a policy someone changed after you read it is refused and nothing is written. The updater reads the policy at its next run: an update that is already installing finishes or rolls back first.
 
 - `automatic`: installs the release. This is the default, and it behaves as the updater always has.
-- `notify`: installs nothing. The run records the release and reports the Node as `available`.
+- `notify`: installs nothing. The run records the release and the version the Node runs, and reports the Node as `available`. That record is what `maia node update show` lists and what `maia node update apply` previews from.
 - `manual`: installs nothing, as `notify` does. The two differ only in what a client shows a person.
 
 A policy that holds an update holds only the install of a new release. A confirmed rollback still runs, and the updater still watches a fresh install for crashes and rolls it back when the Node crash-loops. A pause wins over every policy.
@@ -82,7 +82,7 @@ The preview names the Node, the version it runs and the release to install, whic
 - updates are paused (resume them first);
 - the policy file is unreadable (set the policy again first);
 - the updater has recorded no release yet (wait for its next run);
-- the updater has no record of a Node by that name, or has recorded no version for it;
+- the updater has no record of a Node by that name, or has recorded no version for it (each run records the version it reads on each Node it reaches, so this holds only until the first run that reaches the Node);
 - the Node already runs the release, or rolled that release back earlier;
 - the release does not follow the version the Node runs on one channel (the updater would refuse it);
 - a rollback you confirmed for the Node has not run yet (the next run carries it out first);

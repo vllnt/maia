@@ -24,7 +24,7 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { checkChangelog, renderChangelog } from "./changelog.mjs";
+import { checkChangelog, releaseNotes, renderChangelog } from "./changelog.mjs";
 import {
   minimumNpm,
   publishBudgetMilliseconds,
@@ -1111,14 +1111,19 @@ case "$1 $2" in
     done
     [ -f "$store/$pattern" ] && cp "$store/$pattern" "$directory/$pattern"
     exit ;;
+  "release edit")
+    while [ $# -gt 0 ]; do
+      [ "$1" = --notes-file ] && cp "$2" "$FAKE_RELEASE/notes"
+      shift
+    done ;;
   "release upload" | "release create")
     shift 3
     clobber=0
+    notes=0
     for argument in "$@"; do [ "$argument" = --clobber ] && clobber=1; done
-    value=0
     for argument in "$@"; do
-      [ $value = 1 ] && { value=0; continue; }
-      [ "$argument" = --notes-file ] && { value=1; continue; }
+      [ $notes = 1 ] && { cp "$argument" "$FAKE_RELEASE/notes"; notes=0; continue; }
+      [ "$argument" = --notes-file ] && { notes=1; continue; }
       [ -f "$argument" ] || continue
       name=$(basename "$argument")
       [ -f "$store/$name" ] && [ $clobber = 0 ] && { echo "asset exists" >&2; exit 1; }
@@ -1129,9 +1134,6 @@ exit 0
 `;
 
 const RELEASE_VERSION = "0.1.0-canary.9";
-const releaseChangelogScript = fileURLToPath(
-  new URL("changelog.mjs", import.meta.url),
-);
 const LOCAL_ASSETS = {
   [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
   [`maiaos-node-${RELEASE_VERSION}.tgz`]: "node",
@@ -1146,27 +1148,14 @@ const BUILT_REFERENCES = Object.fromEntries(
     version: RELEASE_VERSION,
   }),
 );
-// The tag's changelog, from which the release body comes.
-const RELEASE_CHANGELOG = `# Changelog
-
-## [Unreleased]
-
-## [${RELEASE_VERSION}] - 2026-11-19
-
-### Fixed
-
-- the one change of this canary (#9)
-
-## [0.1.0-canary.8] - 2026-11-18
-
-### Added
-
-- an older change (#8)
-
-[Unreleased]: https://github.com/vllnt/maia/compare/v${RELEASE_VERSION}...HEAD
-[${RELEASE_VERSION}]: https://github.com/vllnt/maia/compare/v0.1.0-canary.8...v${RELEASE_VERSION}
-[0.1.0-canary.8]: https://github.com/vllnt/maia/compare/v0.1.0-canary.7...v0.1.0-canary.8
-`;
+// The changelog as the tag holds it, with this release's entry on top.
+const RELEASE_CHANGELOG = renderChangelog({
+  changelog: readFileSync(`${repositoryRoot}/CHANGELOG.md`, "utf8"),
+  date: "2026-11-19",
+  previous: "v0.1.0-canary.8",
+  pulls: [{ number: 42, title: "fix(node): keep the release notes short" }],
+  version: RELEASE_VERSION,
+});
 const REFERENCE_ASSETS = {
   ...BUILT_REFERENCES,
   [CHANGELOG_NAME]: RELEASE_CHANGELOG,
@@ -1207,16 +1196,16 @@ const prepareRelease = (work, published) => {
 /** @param {string} work */
 const readOutcome = (work) => {
   const assets = join(work, "release", "assets");
+  const notes = join(work, "release", "notes");
   return {
+    ...(existsSync(notes) ? { notes: readFileSync(notes, "utf8") } : {}),
     kept: Object.fromEntries(
       readdirSync(assets).map((name) => [
         name,
         readFileSync(join(assets, name), "utf8"),
       ]),
     ),
-    log: existsSync(join(work, "log"))
-      ? readFileSync(join(work, "log"), "utf8").split("\n")
-      : [],
+    log: readFileSync(join(work, "log"), "utf8").split("\n"),
   };
 };
 
@@ -1226,17 +1215,18 @@ const releaseStepEnvironment = (work) => ({
   ["FAKE_LOG"]: join(work, "log"),
   ["FAKE_RELEASE"]: join(work, "release"),
   ["GITHUB_REPOSITORY"]: "vllnt/maia",
-  ["PATH"]: `${join(work, "bin")}:/usr/bin:/bin`,
+  ["PATH"]: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
   ["REFERENCES"]: join(work, "references"),
   ["RELEASE_SHA"]: "0".repeat(40),
+  ["RUNNER_TEMP"]: work,
   ["VERSION"]: RELEASE_VERSION,
   ["WEB"]: join(work, "web"),
 });
 
 /**
  * Runs the release job's tag step against a fake `gh` that keeps the
- * published assets in a folder. `changelog` replaces the tag's changelog.
- * @param {{ changelog?: string; published?: Record<string, string> }} input
+ * published assets in a folder.
+ * @param {{ published?: Record<string, string> }} input
  */
 const runReleaseStep = (input) => {
   const work = mkdtempSync(join(tmpdir(), "maia-release-step-"));
@@ -1246,21 +1236,14 @@ const runReleaseStep = (input) => {
     );
     assert.equal(typeof step?.run, "string");
     prepareRelease(work, input.published);
-    if (input.changelog !== undefined)
-      writeFileSync(join(work, "references", CHANGELOG_NAME), input.changelog);
-    // The runner's shell stops at the first failing command, as `-e` does.
-    const run = String(step?.run).replace(
-      "node scripts/release/changelog.mjs",
-      `"${process.execPath}" "${releaseChangelogScript}"`,
-    );
-    const result = spawnSync("sh", ["-e", "-c", run], {
+    // Actions runs a step's script with -e, so a failed command ends it.
+    const result = spawnSync("sh", ["-e", "-c", String(step?.run)], {
+      cwd: repositoryRoot,
       encoding: "utf8",
-      env: { ...releaseStepEnvironment(work), ["RUNNER_TEMP"]: work },
+      env: releaseStepEnvironment(work),
     });
-    const notes = join(work, "release-notes.md");
     return {
       ...readOutcome(work),
-      notes: existsSync(notes) ? readFileSync(notes, "utf8") : undefined,
       status: result.status,
       stderr: result.stderr,
     };
@@ -1430,6 +1413,23 @@ void test("refuses to replace a published asset whose bytes differ, and uploads 
   );
 });
 
+void test("gives the release this version's changelog entry as its notes, never GitHub's generated list", () => {
+  const expected = releaseNotes(RELEASE_CHANGELOG, RELEASE_VERSION);
+  assert.match(
+    expected,
+    /^### Fixed\n\n- keep the release notes short \(#42\)/u,
+  );
+  [{}, { published: { ["SHA256SUMS"]: "sums" } }].forEach((input) => {
+    const result = runReleaseStep(input);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.notes, expected);
+    assert.equal(
+      result.log.some((line) => line.includes("--generate-notes")),
+      false,
+    );
+  });
+});
+
 void test("creates the release with every asset when none exists", () => {
   const result = runReleaseStep({});
   assert.equal(result.status, 0, result.stderr);
@@ -1439,39 +1439,6 @@ void test("creates the release with every asset when none exists", () => {
     ...REFERENCE_ASSETS,
     ...WEB_ASSETS,
   });
-});
-
-void test("writes the release body from the tag's changelog entry, never from GitHub's generated notes", () => {
-  const notes = `### Fixed\n\n- the one change of this canary (#9)\n\n**Full Changelog**: https://github.com/vllnt/maia/compare/v0.1.0-canary.8...v${RELEASE_VERSION}\n`;
-  const created = runReleaseStep({});
-  assert.equal(created.status, 0, created.stderr);
-  assert.equal(created.notes, notes);
-  const edited = runReleaseStep({ published: {} });
-  assert.equal(edited.status, 0, edited.stderr);
-  assert.equal(edited.notes, notes);
-  [created, edited].forEach(({ log }) => {
-    assert.ok(
-      log.some((line) =>
-        /^release (create|edit) .*--notes-file \S+release-notes\.md/u.test(
-          line,
-        ),
-      ),
-    );
-    assert.equal(
-      log.some((line) => line.includes("--generate-notes")),
-      false,
-    );
-  });
-});
-
-void test("creates no release when the tag's changelog has no entry for the version", () => {
-  const result = runReleaseStep({
-    changelog: RELEASE_CHANGELOG.replaceAll(RELEASE_VERSION, "0.1.0-canary.10"),
-  });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /no entry for 0\.1\.0-canary\.9/u);
-  assert.deepEqual(result.kept, {});
-  assert.deepEqual(result.log, []);
 });
 
 void test("refuses to replace a published reference whose bytes differ", () => {

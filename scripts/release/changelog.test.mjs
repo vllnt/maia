@@ -267,97 +267,77 @@ void test("the command line fails a planted entry and a planted link, naming the
   assert.equal(cli(["render"]).status, 1);
 });
 
-// The GitHub notes of canary.196 listed every pull request since #5: they
-// compared with the latest release, and every canary is a pre-release. The
-// body now comes from the tag's own entry.
-const canary196 = fixture("changelog-canary-196.md");
-const notes196 = `### Added
-
-- carry an agent's goal, effort and home Session in a migration file (#228)
-- install or update a coding CLI from Settings (#242)
-- a goal chip over a Session's composer, editable in place (#246)
-
-### Fixed
-
-- let a woken worker read its own children's turns (#241)
-
-**Full Changelog**: ${repository}/compare/v0.1.0-canary.195...v0.1.0-canary.196
-`;
-
-/** @param {string} text */
-const pullNumbers = (text) =>
-  [...text.matchAll(/\(#(?<number>\d+)\)$/gmu)].map(
-    ({ groups }) => groups?.number,
-  );
-
-void test("the release notes of a canary hold exactly its own entry and compare link", () => {
-  assert.deepEqual(
-    checkChangelog(canary196, { newest: "0.1.0-canary.196" }),
-    [],
-  );
-  assert.equal(
-    releaseNotes({ changelog: canary196, version: "0.1.0-canary.196" }),
-    notes196,
-  );
-  const older = releaseNotes({
-    changelog: canary196,
-    version: "0.1.0-canary.195",
-  });
-  assert.deepEqual(pullNumbers(older), ["238", "239"]);
+void test("gives one version's sections and compare link as release notes, and only that version's", () => {
+  const notes = releaseNotes(rendered, "0.1.0-canary.65");
+  assert.doesNotMatch(notes, /^## /mu);
+  assert.match(notes, /^### /u);
   assert.match(
-    older,
-    /compare\/v0\.1\.0-canary\.194\.\.\.v0\.1\.0-canary\.195\n$/u,
+    notes,
+    /\n\nFull changes: https:\/\/github\.com\/vllnt\/maia\/compare\/v0\.1\.0-canary\.64\.\.\.v0\.1\.0-canary\.65\n$/u,
+  );
+  const older = renderChangelog({
+    changelog: rendered,
+    date: "2026-11-20",
+    previous: "v0.1.0-canary.65",
+    pulls: [{ number: 900, title: "fix(node): a later fix" }],
+    version: "0.1.0-canary.66",
+  });
+  assert.equal(releaseNotes(older, "0.1.0-canary.65"), notes);
+  assert.equal(
+    releaseNotes(older, "0.1.0-canary.66"),
+    "### Fixed\n\n- a later fix (#900)\n\nFull changes: https://github.com/vllnt/maia/compare/v0.1.0-canary.65...v0.1.0-canary.66\n",
   );
 });
 
-void test("the release notes of a rendered canary list the pull requests it was rendered from", () => {
-  const notes = releaseNotes({
-    changelog: rendered,
-    version: "0.1.0-canary.65",
-  });
-  assert.deepEqual(
-    pullNumbers(notes).toSorted(),
-    [...new Set(pulls.map(({ number }) => String(number)))].toSorted(),
-  );
+void test("says so when nothing was merged, and refuses a version the changelog does not name", () => {
   const empty = renderChangelog({
     changelog: main,
     date: "2026-11-19",
-    previous: "v0.1.0-canary.6",
+    previous: "v0.1.0-canary.1",
     pulls: [],
-    version: "0.1.0-canary.7",
+    version: "0.1.0-canary.2",
   });
-  assert.equal(
-    releaseNotes({ changelog: empty, version: "0.1.0-canary.7" }),
-    `Nothing was merged since the previous canary.\n\n**Full Changelog**: ${repository}/compare/v0.1.0-canary.6...v0.1.0-canary.7\n`,
+  assert.match(
+    releaseNotes(empty, "0.1.0-canary.2"),
+    /^No pull request was merged since the canary before\.\n\nFull changes: /u,
   );
+  assert.throws(
+    () => releaseNotes(empty, "0.1.0-canary.3"),
+    /no heading for 0\.1\.0-canary\.3/u,
+  );
+  const file = join(directory, "notes.md");
+  writeFileSync(file, empty);
+  const done = cli(["notes", "--file", file, "--version", "0.1.0-canary.2"]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(done.stdout, releaseNotes(empty, "0.1.0-canary.2"));
+  assert.equal(cli(["notes", "--file", file]).status, 1);
 });
 
-void test("the notes command writes the body of one version and fails a version without an entry", () => {
-  const file = fileURLToPath(
-    new URL("fixtures/changelog-canary-196.md", import.meta.url),
+// The GitHub notes of canary.196 listed every pull request since #5. The
+// fixture holds the entries 194 to 196 of that tag's changelog.
+void test("gives canary.196 exactly the four pull requests its tag's entry names", () => {
+  const changelog = fixture("changelog-canary-196.md");
+  assert.deepEqual(
+    checkChangelog(changelog, { newest: "0.1.0-canary.196" }),
+    [],
   );
-  const output = join(directory, "notes.md");
-  const done = cli([
-    "notes",
-    "--file",
-    file,
-    "--version",
-    "0.1.0-canary.196",
-    "--output",
-    output,
-  ]);
-  assert.equal(done.status, 0, done.stderr);
-  assert.equal(readFileSync(output, "utf8"), notes196);
-  const missing = cli([
-    "notes",
-    "--file",
-    file,
-    "--version",
-    "0.1.0-canary.197",
-    "--output",
-    output,
-  ]);
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /no entry for 0\.1\.0-canary\.197/u);
-  assert.equal(cli(["notes", "--file", file]).status, 1);
+  const notes = releaseNotes(changelog, "0.1.0-canary.196");
+  assert.deepEqual(
+    [...notes.matchAll(/\(#(?<pull>\d+)\)$/gmu)].map(
+      ({ groups }) => groups?.pull,
+    ),
+    ["228", "242", "246", "241"],
+  );
+  assert.match(
+    notes,
+    /Full changes: https:\/\/github\.com\/vllnt\/maia\/compare\/v0\.1\.0-canary\.195\.\.\.v0\.1\.0-canary\.196\n$/u,
+  );
+  assert.deepEqual(
+    [
+      ...releaseNotes(changelog, "0.1.0-canary.195").matchAll(
+        /\(#(?<pull>\d+)\)$/gmu,
+      ),
+    ].map(({ groups }) => groups?.pull),
+    ["238", "239"],
+  );
 });

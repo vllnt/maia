@@ -24,10 +24,11 @@ import { isDirectRun } from "../dev/environment.mjs";
  * that GitHub adds, then `(#N)` once. The same input renders the same bytes.
  * It trusts its base file; the `check` that follows judges the result.
  *
- * `notes` prints the body of one version's GitHub release from its entry: the
- * same sections and lines, then its compare link. The release body comes from
- * the changelog because GitHub's generated notes compare with the latest
- * release, and every canary is a pre-release, so they list the whole history.
+ * `notes` prints the entry of one version as release notes: its sections and
+ * the compare link to the canary before it, without its heading. The canary
+ * release workflow gives it to the GitHub release, which would otherwise list
+ * every pull request since the first (GitHub finds no earlier full release to
+ * start from).
  */
 
 /** @typedef {Readonly<{ number: number; title: string }>} PullRequest */
@@ -49,7 +50,7 @@ const sectionOfPrefix = new Map([
   ["security", "Security"],
 ]);
 const usage =
-  "Usage: changelog.mjs check [--file F] [--newest V] | render --base F --date D --previous TAG --pulls F --version V --output F | notes --file F --version V --output F";
+  "Usage: changelog.mjs check [--file F] [--newest V] | render --base F --date D --previous TAG --pulls F --version V --output F | notes [--file F] --version V";
 const releaseHeading =
   /^## \[(?<version>\d+\.\d+\.\d+-canary\.\d+)\] - (?<date>\d{4}-\d{2}-\d{2})$/u;
 const linkDefinition = /^\[(?<label>[^\]]+)\]: (?<url>\S+)$/u;
@@ -277,15 +278,16 @@ const entryOf = ({ number, title }) => {
   };
 };
 
+/** @param {Release["sections"]} sections */
+const sectionsText = (sections) =>
+  sections.map(
+    ({ entries, name }) =>
+      `### ${name}\n\n${entries.map((entry) => `- ${entry}`).join("\n")}`,
+  );
+
 /** @param {Release} release */
 const releaseText = ({ date, sections, version }) =>
-  [
-    `## [${version}] - ${date}`,
-    ...sections.map(
-      ({ entries, name }) =>
-        `### ${name}\n\n${entries.map((entry) => `- ${entry}`).join("\n")}`,
-    ),
-  ].join("\n\n");
+  [`## [${version}] - ${date}`, ...sectionsText(sections)].join("\n\n");
 
 /**
  * The sections of one release, in the fixed section order.
@@ -336,23 +338,25 @@ export const renderChangelog = ({
 };
 
 /**
- * The GitHub release body of `version`: the sections of its entry, then the
- * compare link with the previous tag. Fails when the entry is missing.
- * @param {Readonly<{ changelog: string; version: string }>} input
+ * The release notes of `version` in `changelog`: its sections and its compare
+ * link, or a line that says no pull request landed. Throws for a version the
+ * changelog has no heading for.
+ * @param {string} changelog
+ * @param {string} version
  */
-export const releaseNotes = ({ changelog, version }) => {
+export const releaseNotes = (changelog, version) => {
   const { links, releases } = parseChangelog(changelog);
   const release = releases.find((found) => found.version === version);
+  if (release === undefined)
+    throw new Error(`The changelog has no heading for ${version}.`);
   const link = links.find(({ label }) => label === version);
-  if (release === undefined || link === undefined)
-    throw new Error(
-      `The changelog holds no entry for ${version}, or no compare link for it.`,
-    );
-  const sections =
-    release.sections.length === 0
-      ? ["Nothing was merged since the previous canary."]
-      : releaseText(release).split("\n\n").slice(1);
-  return `${[...sections, `**Full Changelog**: ${link.url}`].join("\n\n")}\n`;
+  const { sections } = release;
+  return `${[
+    ...(sections.length === 0
+      ? ["No pull request was merged since the canary before."]
+      : sectionsText(sections)),
+    ...(link === undefined ? [] : [`Full changes: ${link.url}`]),
+  ].join("\n\n")}\n`;
 };
 
 /** @param {unknown} value @returns {PullRequest[]} */
@@ -383,6 +387,12 @@ const checkFile = ({ file = "CHANGELOG.md", newest }) => {
 };
 
 /** @param {Readonly<Record<string, string | undefined>>} options */
+const notesFile = ({ file = "CHANGELOG.md", version }) => {
+  if (!version) throw new Error(usage);
+  process.stdout.write(releaseNotes(readFileSync(file, "utf8"), version));
+};
+
+/** @param {Readonly<Record<string, string | undefined>>} options */
 const renderFile = ({ base, date, output, previous, pulls, version }) => {
   if (!(base && date && output && previous && pulls && version))
     throw new Error(usage);
@@ -394,13 +404,6 @@ const renderFile = ({ base, date, output, previous, pulls, version }) => {
     version,
   };
   writeFileSync(output, renderChangelog(input));
-};
-
-/** @param {Readonly<Record<string, string | undefined>>} options */
-const notesFile = ({ file, output, version }) => {
-  if (!(file && output && version)) throw new Error(usage);
-  const changelog = readFileSync(file, "utf8");
-  writeFileSync(output, releaseNotes({ changelog, version }));
 };
 
 if (isDirectRun(import.meta.url)) {
@@ -420,12 +423,13 @@ if (isDirectRun(import.meta.url)) {
         ].map((name) => [name, { type: "string" }]),
       ),
     });
-    const commands = { check: checkFile, notes: notesFile, render: renderFile };
-    const command = Object.entries(commands).find(
-      ([name]) => name === positionals[0],
-    )?.[1];
-    if (command === undefined) throw new Error(usage);
-    command(values);
+    const run = new Map([
+      ["check", checkFile],
+      ["notes", notesFile],
+      ["render", renderFile],
+    ]).get(positionals[0] ?? "");
+    if (run === undefined) throw new Error(usage);
+    run(values);
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,

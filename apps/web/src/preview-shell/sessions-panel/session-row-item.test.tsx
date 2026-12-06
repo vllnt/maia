@@ -38,6 +38,20 @@ const markup = (
     />,
   );
 
+describe("a Session row's goal and sub-agents", () => {
+  it("marks them before the title, where the row's hover actions never cover them", () => {
+    const html = markup(
+      { goal: { state: "active", text: "Ship it." }, runningChildren: 2 },
+      false,
+    );
+    expect(html.indexOf('aria-label="Goal: Ship it."')).toBeLessThan(
+      html.indexOf("Fix the sync"),
+    );
+    expect(html).toContain('aria-label="2 sub-agents working"');
+    expect(markup({}, false)).not.toContain("Goal:");
+  });
+});
+
 describe("SessionRowItem", () => {
   it("says the status in words under the title", () => {
     const html = markup({}, false);

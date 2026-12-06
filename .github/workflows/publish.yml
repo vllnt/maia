@@ -652,16 +652,16 @@ jobs:
         run: |
           (cd "$WEB" && sha256sum --check --strict maia-web.SHA256SUMS)
           node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
-      # The release body is the version's changelog entry, read from the tag's
-      # copy the docs step checked. GitHub's generated notes compare with the
-      # latest release, and every canary is a pre-release, so they would list
-      # every pull request since the first commit.
+      # The notes are this version's changelog entry, from the copy the docs
+      # bundle took from the tag. GitHub's generated notes start at the last
+      # full release, and every Maia release is a pre-release, so they listed
+      # every pull request ever merged.
       - name: Create the GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
-          node scripts/release/changelog.mjs notes --file "$REFERENCES/CHANGELOG.md" --version "$VERSION" --output "$notes"
+          node scripts/release/changelog.mjs notes --file "$REFERENCES/CHANGELOG.md" --version "$VERSION" > "$notes"
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             # cmp compares the bytes and fails on any error, so a missing tool refuses rather than matching.
