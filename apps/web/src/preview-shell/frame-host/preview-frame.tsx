@@ -171,6 +171,9 @@ type RowProps = {
   readonly store: PreviewStore;
 };
 
+/** The row's first layout on a page without the panel: its pane starts shut, so no frame paints it open. */
+const SHUT_PANEL = { panel: 0 } as const;
+
 /**
  * The resizable row: rail, centre and (on desktop) the right dock. The dock
  * decides whether its pane shows; a maximized right dock fills the centre.
@@ -199,6 +202,7 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
   return (
     <PaneGroupView
       className="min-h-0 flex-1"
+      defaultLayout={withPanel ? undefined : SHUT_PANEL}
       group={row}
       orientation="horizontal"
     >

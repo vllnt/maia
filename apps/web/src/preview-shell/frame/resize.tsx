@@ -98,18 +98,29 @@ type PinParts = {
   readonly ids: readonly PaneId[];
   readonly keep: (next: Layout) => void;
   readonly pinned?: PinnedPane;
+  /** Whether the group has restored its kept layout; before that, the hook records a width and waits. */
+  readonly restored: () => boolean;
 };
 
 /**
  * The pinned pane's side of a group: holds the pane at its kept width (or a
  * preview's) whenever the layout changes by anything but a person's
  * resize, and once the group settles at a new size; the filler pane takes
- * the difference. A person's resize keeps the pane's new width.
+ * the difference. A person's resize keeps the pane's new width. Before the
+ * group restores its kept layout, the hook records a width and applies
+ * nothing, so the group's default layout never overwrites the kept one.
  */
-const usePinnedPane = ({ groupPx, groupRef, ids, keep, pinned }: PinParts) => {
+const usePinnedPane = ({
+  groupPx,
+  groupRef,
+  ids,
+  keep,
+  pinned,
+  restored,
+}: PinParts) => {
   const preview = useRef<number>(undefined);
   const apply = (next: Layout): Layout => {
-    if (pinned === undefined) return next;
+    if (pinned === undefined || !restored()) return next;
     const px = preview.current ?? pinnedPxOf(readStored(pinned.key), pinned.id);
     const fixed =
       px === undefined
@@ -135,7 +146,7 @@ const usePinnedPane = ({ groupPx, groupRef, ids, keep, pinned }: PinParts) => {
     return next;
   };
   const repinNow = () => {
-    const now = groupRef.current?.getLayout();
+    const now = restored() ? groupRef.current?.getLayout() : undefined;
     if (now !== undefined) keep(change(now, false));
   };
   const setWidth = (px: number | undefined, from: PinnedWidthChange) => {
@@ -170,6 +181,7 @@ export const usePaneGroup = ({
   const groupRef = useRef<GroupHandle | null>(null);
   const references = useRef(new Map<PaneId, RefObject<null | PanelHandle>>());
   const [layout, setLayout] = useState<Layout>();
+  const restored = useRef(false);
   const keep = (next: Layout) => {
     setLayout(next);
     writeStored(storageKey, encodeLayout(next));
@@ -180,6 +192,7 @@ export const usePaneGroup = ({
     ids,
     keep,
     ...(pinned === undefined ? {} : { pinned }),
+    restored: () => restored.current,
   });
   const repinRestored = useEffectEvent(() => {
     pin.repinNow();
@@ -192,8 +205,9 @@ export const usePaneGroup = ({
   }, [pinning]);
   useEffect(() => {
     const size = elementRef.current?.getBoundingClientRect()[axis] ?? 0;
-    const restored = restoreLayout(readStored(storageKey), ids, size);
-    if (restored !== undefined) groupRef.current?.setLayout(restored);
+    const kept = restoreLayout(readStored(storageKey), ids, size);
+    if (kept !== undefined) groupRef.current?.setLayout(kept);
+    restored.current = true;
     repinRestored();
   }, [axis, ids, storageKey]);
   const panelRef = (id: PaneId) => {

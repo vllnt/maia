@@ -168,7 +168,10 @@ export const CustomizeHost = ({
     loaded.current = true;
     if (saved !== undefined || from === "saved") resize(saved, from);
   }, [saved, store]);
+  const previewing = useRef(false);
   useEffect(() => {
+    if (previewed === undefined && !previewing.current) return;
+    previewing.current = previewed !== undefined;
     resize(previewed, "preview");
   }, [previewed]);
   return (

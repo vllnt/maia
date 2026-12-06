@@ -269,6 +269,45 @@ test.describe(
       await expect.poll(async () => widthOf(sidebar(page))).toBe(later);
     });
 
+    test("a hidden sidebar and a dragged right panel stay as they were after a reload", async ({
+      page,
+    }) => {
+      test.skip(!isDesktop(page), "The right panel is a drawer below 1100 px.");
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"));
+      await expect(rightPanel(page)).toBeVisible();
+      const rail = await widen(page, 1);
+      await page.getByRole("separator", { name: "Resize the panel" }).focus();
+      await page.keyboard.press("ArrowLeft");
+      await page
+        .getByRole("banner")
+        .first()
+        .click({ position: { x: 1, y: 1 } });
+      const panel = await widthOf(rightPanel(page));
+      await page.keyboard.press("[");
+      await expect(sidebar(page)).toBeHidden();
+      await page.reload();
+      await expect(rightPanel(page)).toBeVisible();
+      await settleAnimations(page);
+      await expect(sidebar(page)).toBeHidden();
+      expect(await widthOf(rightPanel(page))).toBe(panel);
+      await page.keyboard.press("[");
+      await expect.poll(async () => widthOf(sidebar(page))).toBe(rail);
+      expectQuiet(watched);
+    });
+
+    test("a Project opened straight after Routines shows its right panel", async ({
+      page,
+    }) => {
+      test.skip(!isDesktop(page), "The right panel is a drawer below 1100 px.");
+      await openIn(page, await inProject("web", "/routines"));
+      await expect(railRows(page)).toHaveCount(5);
+      await page.goto(await projectUrl("web"));
+      await expect(rightPanel(page)).toBeVisible();
+      await settleAnimations(page);
+      await expect(rightPanel(page)).toBeVisible();
+    });
+
     test("a shut sidebar drawer stays shut on every page", async ({ page }) => {
       test.skip(!isMobile(page), "The sidebar is a drawer below 768 px.");
       await openIn(page, await projectUrl("web"));
