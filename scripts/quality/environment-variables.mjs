@@ -62,7 +62,7 @@ export const PLATFORM_VARIABLES = {
  * - `removed`: a variable that no longer selects anything and warns.
  * - `constant`: a quoted `MAIA_` string that is no variable, such as a heredoc
  *   delimiter; nothing reads it from an environment.
- * @type {Required<Registry>}
+ * @type {Required<Omit<Registry, "platform">>}
  */
 export const ENVIRONMENT_VARIABLES = {
   build: [
