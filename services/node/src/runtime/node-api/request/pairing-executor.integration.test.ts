@@ -112,8 +112,30 @@ const gatewayCreate = {
   },
 } as const;
 const secretCarrying = [githubCreate, triggerConfirm, gatewayCreate] as const;
+/** D-356: what a paired client may not add on loopback either, a gateway with its key or off the Node's loopback. */
+const pairedGatewayRefused = [
+  {
+    method: "connection.gateway.create",
+    parameters: {
+      apiKey: "fake-gateway-key-not-real",
+      baseUrl: "http://127.0.0.1:8080",
+      commandId: "command_gateway_key",
+      name: "gateway-key",
+    },
+  },
+  {
+    method: "connection.gateway.create",
+    parameters: {
+      apiKeyEnv: "MAIA_GATEWAY_API_KEY",
+      baseUrl: "https://gateway.example",
+      commandId: "command_gateway_remote",
+      name: "gateway-remote",
+    },
+  },
+] as const;
 
 type Payload =
+  | (typeof pairedGatewayRefused)[number]
   | (typeof secretCarrying)[number]
   | typeof confirmSecret
   | typeof previewPairing
@@ -651,6 +673,38 @@ describe.skipIf(process.platform !== "linux")(
               );
             });
             expect(node.delegated).toEqual([]);
+            expect(node.bodies.join("\n")).not.toContain("not-real");
+          }),
+        ),
+      ));
+
+    it("refuses a paired credential on loopback a gateway that carries its key or sits off the Node's loopback, before any handler (D-356)", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const files = yield* FileSystem.FileSystem;
+            const directory = yield* temporaryDirectory;
+            const { code } = yield* node.mintCode("operator", "command_pair_1");
+            yield* redeemToFile(node, code, `${directory}/credential`);
+            const credential = (yield* files.readFileString(
+              `${directory}/credential`,
+            )).trim();
+            const before = storedText(node.database);
+            const sent = yield* Effect.forEach(
+              pairedGatewayRefused,
+              (payload) =>
+                node.send(node.loopback, pairing(credential), payload),
+            );
+            expect(sent).toMatchObject([
+              { error: { code: "role_denied" }, status: 403 },
+              { error: { code: "role_denied" }, status: 403 },
+            ]);
+            expect(sent.map(({ error }) => error?.message)).toEqual([
+              "A paired client never sends an API key. Name the environment variable that holds it, or run 'maia login gateway --api-key-stdin' on the Node's machine.",
+              "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
+            ]);
+            expect(node.delegated).toEqual([]);
+            expect(storedText(node.database)).toBe(before);
             expect(node.bodies.join("\n")).not.toContain("not-real");
           }),
         ),

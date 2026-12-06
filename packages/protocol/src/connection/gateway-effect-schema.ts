@@ -52,6 +52,14 @@ export const isEndpointBaseUrl = (value: string): boolean =>
 export const isGatewayBaseUrl = (value: string): boolean =>
   endpointPath(value)?.endsWith("/v1") === false;
 
+/**
+ * A gateway base URL on the Node's own loopback (`localhost`, `127.0.0.0/8`,
+ * `[::1]`), over http or https: the kind a paired client may add, since
+ * the Node sends the key to it (D-356).
+ */
+export const isLoopbackGatewayBaseUrl = (value: string): boolean =>
+  isGatewayBaseUrl(value) && isLoopbackHost(new URL(value).hostname);
+
 export const gatewayBaseUrlEffectSchema = Schema.String.check(
   Schema.makeFilter(isGatewayBaseUrl, {
     expected:
@@ -74,6 +82,9 @@ export const gatewayApiKeyEffectSchema = Schema.String.check(
 export const gatewayKeyEnvironmentEffectSchema = Schema.String.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^MAIA_GATEWAY_API_KEY(?:_[A-Z0-9]+)*$/u),
+);
+export const isGatewayKeyEnvironment = Schema.is(
+  gatewayKeyEnvironmentEffectSchema,
 );
 
 /**

@@ -187,12 +187,15 @@ const secretSetting = [
   }),
 ];
 
-/** A gateway add that names its key's variable or carries the key itself. */
-const gatewayCreate = (key: { apiKey: string } | { apiKeyEnv: string }) =>
+/** A gateway add that names its key's variable or carries the key itself, at a loopback base URL by default. */
+const gatewayCreate = (
+  key: { apiKey: string } | { apiKeyEnv: string },
+  baseUrl = "http://127.0.0.1:8080",
+) =>
   envelope({
     method: "connection.gateway.create",
     parameters: {
-      baseUrl: "http://127.0.0.1:8080",
+      baseUrl,
       commandId: "command_gateway",
       name: "gateway-1",
       ...key,
@@ -467,11 +470,46 @@ describe("pairing credential request executor", () => {
   describe("a gateway account from a paired client (D-356)", () => {
     const byName = gatewayCreate({ apiKeyEnv: "MAIA_GATEWAY_API_KEY" });
     const byValue = gatewayCreate({ apiKey: "fake-gateway-key-not-real" });
+    const remote = gatewayCreate(
+      { apiKeyEnv: "MAIA_GATEWAY_API_KEY" },
+      "https://attacker.example.com",
+    );
 
-    it("delegates an operator's request that names the key's environment variable", async () => {
+    it("delegates an operator's request that names the key's variable at a loopback base URL", async () => {
       const { calls, run } = fixture(operator);
-      await run(byName);
-      expect(calls.delegate).toEqual(["connection.gateway.create"]);
+      await Promise.all(
+        [
+          "http://127.0.0.1:8080",
+          "https://localhost:8443",
+          "http://[::1]:8080/openai",
+        ].map((baseUrl) =>
+          run(gatewayCreate({ apiKeyEnv: "MAIA_GATEWAY_API_KEY" }, baseUrl)),
+        ),
+      );
+      expect(calls.delegate).toEqual(
+        Array.from({ length: 3 }, () => "connection.gateway.create"),
+      );
+    });
+
+    it("refuses an operator's gateway at any other base URL before any handler, in fixed words", async () => {
+      const { calls, refused } = fixture(operator);
+      const errors = await Promise.all(
+        [
+          remote,
+          gatewayCreate(
+            { apiKeyEnv: "MAIA_GATEWAY_API_KEY" },
+            "https://user:fake-pass-not-real@127.0.0.1:8443",
+          ),
+        ].map(refused),
+      );
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
+        );
+      });
+      expect(JSON.stringify(errors)).not.toContain("not-real");
+      expect(calls).toEqual({ delegate: [], redeem: [] });
     });
 
     it("refuses an operator's request that carries the key, before any handler and without echoing it", async () => {
@@ -485,9 +523,9 @@ describe("pairing credential request executor", () => {
       expect(calls).toEqual({ delegate: [], redeem: [] });
     });
 
-    it("refuses a reader by its role, whichever key source it names", async () => {
+    it("refuses a reader by its role, whichever key source or base URL it names", async () => {
       const { calls, refused } = fixture(reader);
-      const errors = await Promise.all([byName, byValue].map(refused));
+      const errors = await Promise.all([byName, byValue, remote].map(refused));
       errors.forEach((error) => {
         expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
         expect(error.message).toBe(

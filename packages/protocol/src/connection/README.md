@@ -130,10 +130,8 @@ operator without an Invocation attachment may call these operations.
   Connection can name no other variable. The Node stores only the name
   (`gateway.keyEnv`, in the record and the request digest), reads the variable
   at each launch and keeps no copy; `keyCustody` is `referenced`.
-- Paired operator clients may create a gateway account by naming its key's
-  environment variable (`apiKeyEnv`); a paired client never sends the key
-  itself. The Node refuses a paired request that carries `apiKey` before any
-  handler runs, and serves the operation on loopback alone (D-356).
+- A paired operator may create a gateway by its key's variable at a loopback
+  base URL alone; see [Use an AI gateway account](https://maia-os.vllnt.com/en/docs/providers/gateway-account#add-the-account-from-the-web-app).
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches
