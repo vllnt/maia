@@ -368,8 +368,29 @@ export type ReleaseChannel = "dev" | "nightly" | "stable";
 
 const UnconfirmedSignOutContext = createContext(false);
 
+/** One native menu row: a command id of the page's table, its label and its keys. */
+export type NativeMenuRow = {
+  readonly id: string;
+  readonly keys: readonly string[];
+  readonly label: string;
+};
+
+/** The rows of each native menu, in the order the menu shows them. */
+export type NativeMenus = Readonly<
+  Record<"app" | "file" | "go" | "help" | "view", readonly NativeMenuRow[]>
+>;
+
+/** Shows `menus` in a shell's native menu bar and runs each picked command id through `run`. */
+export type MenuBinder = (
+  menus: NativeMenus,
+  run: (id: string) => void,
+) => void;
+
+const MenuBinderContext = createContext<MenuBinder | undefined>(undefined);
+
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
+  bindMenu,
   boot,
   channel = "stable",
   checkout,
@@ -379,6 +400,8 @@ export const ShellSourceProvider = ({
   status = source === undefined ? "starting" : "ready",
   unconfirmedSignOut = false,
 }: {
+  /** A shell's native menu bar; none in a browser. */
+  readonly bindMenu?: MenuBinder;
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
   /** The release channel the bar badges; Stable until the host knows. */
@@ -402,7 +425,9 @@ export const ShellSourceProvider = ({
         <CheckoutContext value={checkout}>
           <FailureContext value={failure}>
             <UnconfirmedSignOutContext value={unconfirmedSignOut}>
-              <SourceContext value={source}>{children}</SourceContext>
+              <MenuBinderContext value={bindMenu}>
+                <SourceContext value={source}>{children}</SourceContext>
+              </MenuBinderContext>
             </UnconfirmedSignOutContext>
           </FailureContext>
         </CheckoutContext>
@@ -416,6 +441,9 @@ export const useShellBoot = () => use(BootContext);
 
 /** The release channel of the running app; Stable until the host knows. */
 export const useShellChannel = () => use(ChannelContext);
+
+/** A shell's native menu bar; none in a browser. */
+export const useShellMenuBinder = () => use(MenuBinderContext);
 
 /** The checkout a dev Node runs from; none on any other build. */
 export const useShellCheckout = () => use(CheckoutContext);

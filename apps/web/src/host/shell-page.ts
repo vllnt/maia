@@ -1,6 +1,11 @@
 import { MaiaClientError } from "@maiaos/sdk";
 import type { SignInStatus } from "@maiaos/sdk/browser/effect";
-import { pickShellFolder, type ShellCapabilities } from "@maiaos/sdk/shell";
+import {
+  bindShellMenu,
+  pickShellFolder,
+  type ShellCapabilities,
+  type ShellMenus,
+} from "@maiaos/sdk/shell";
 import {
   Effect,
   Fiber,
@@ -42,6 +47,15 @@ import {
 
 /** What a page a shell hosts has beside its connection: the boot screen's program and what the shell offers. */
 export type ShellParts = {
+  /**
+   * Shows `menus` in the shell's native menu bar and runs a picked item's
+   * command id through `run`; a later bind replaces both. A shell without a
+   * menu bar keeps its own.
+   */
+  readonly bindMenu: (
+    menus: ShellMenus,
+    run: (id: string) => void,
+  ) => Effect.Effect<void>;
   readonly boot: Boot;
   /** Read once, when the page connected. */
   readonly capabilities: ShellCapabilities;
@@ -101,6 +115,18 @@ const folderChooserOf = (
     }),
     try: () => pickShellFolder(bridge.command),
   }).pipe(Effect.map(Option.fromNullishOr));
+
+/** The shell's native menu bar as a page program; a shell that refuses it changes nothing. */
+const menuBinderOf =
+  (bridge: ShellBridge): ShellParts["bindMenu"] =>
+  (menus, run) =>
+    Effect.tryPromise(() =>
+      bindShellMenu(
+        { invoke: bridge.command, openChannel: bridge.openChannel },
+        menus,
+        run,
+      ),
+    ).pipe(Effect.ignore);
 
 /** A connection and the runtime every program of its page runs in. */
 const pageOf = (connection: ConnectionService): PageConnection => ({
@@ -230,6 +256,7 @@ export const makeShellPage = (
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
     const local = localPageOf(bridge, capabilities, boot);
+    const bindMenu = menuBinderOf(bridge);
     const update = yield* makeShellUpdate(
       shellUpdateCallsOf(bridge.command),
       nodeIdleOf(local.connection),
@@ -246,7 +273,7 @@ export const makeShellPage = (
     );
     return shellPagesOf(
       bridge,
-      { boot, capabilities, reportReady, update },
+      { bindMenu, boot, capabilities, reportReady, update },
       local,
     );
   });

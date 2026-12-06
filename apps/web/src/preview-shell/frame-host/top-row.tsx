@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import {
   crumbLabelsOf,
   isShortcutAction,
@@ -11,6 +13,7 @@ import {
   type ShortcutAction,
   useShellChannel,
   useShellCheckout,
+  useShellMenuBinder,
   useShellSource,
   useShellStatus,
   useShellUnconfirmedSignOut,
@@ -21,6 +24,8 @@ import { principalOf, type Roster, rosterOf } from "../people";
 import { newRoutinePathOf } from "../routines";
 import {
   type CommandId,
+  isCommandId,
+  nativeMenusOf,
   notificationsOf,
   type PanesShown,
   screenOf,
@@ -35,7 +40,7 @@ import { useIsMac, workspaceIdOf } from "./use-frame";
 export const newGoalPathOf = (workspaceId: string) =>
   `${pathOf({ kind: "goals", workspaceId })}?new=1`;
 
-/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open). */
+/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open), "Settings…" the settings. */
 const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
   new Map<CommandId, (workspaceId: string) => string>([
     ["new-agent", (workspaceId) => pathOf({ kind: "agents", workspaceId })],
@@ -45,6 +50,7 @@ const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
       (workspaceId) =>
         newRoutinePathOf(pathOf({ kind: "routines", workspaceId })),
     ],
+    ["settings", () => settingsHref()],
   ]);
 
 /** The right panel tab each View menu command shows on a Project's page. */
@@ -120,6 +126,16 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
   ],
 ]);
 
+/** Whether the bar's host answers `id` on `route`: a page, a frame shortcut, or one of its own commands. */
+export const answersCommand = (
+  id: CommandId,
+  route: Route | undefined,
+  workspaceId: string,
+) =>
+  commandPathOf(id, route, workspaceId) !== undefined ||
+  isShortcutAction(id) ||
+  HOST_COMMANDS.has(id);
+
 /** Runs a menu command: a page, a frame shortcut, or one of the host's own commands. */
 const runCommand = (id: CommandId, parts: CommandParts) => {
   const { navigate, onShortcut, store } = parts;
@@ -187,6 +203,24 @@ const barOf = (
 });
 
 /**
+ * Binds a shell's native menu bar to the table's commands and runs each
+ * picked command through `run`, the menu bar's own runner; nothing in a
+ * browser. A later page binds again.
+ */
+const useNativeMenu = (run: (id: CommandId) => void) => {
+  const bind = useShellMenuBinder();
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    bind?.(nativeMenusOf(), (id) => {
+      if (isCommandId(id)) latest.current(id);
+    });
+  }, [bind]);
+};
+
+/**
  * The full-width menu bar above the sidebar and the panes: the top bar
  * builder's `TopBar`, wired to the routes, the launcher and the frame's
  * shortcuts. The Workspace switcher and the Inbox bell live in it.
@@ -210,6 +244,10 @@ export const TopRow = ({
     unreachable: source?.unreachable === true,
   };
   const unconfirmed = useShellUnconfirmedSignOut();
+  const run = (id: CommandId) => {
+    runCommand(id, { navigate, onShortcut, shown, steps, store });
+  };
+  useNativeMenu(run);
   const channel = useShellChannel();
   const checkout = useShellCheckout();
   return (
@@ -226,9 +264,7 @@ export const TopRow = ({
         usage: store.data.usage,
       }}
       isMac={useIsMac()}
-      onCommand={(id) => {
-        runCommand(id, { navigate, onShortcut, shown, steps, store });
-      }}
+      onCommand={run}
       onSignOut={() => {
         navigate(settingsHref("account"));
       }}

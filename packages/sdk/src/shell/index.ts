@@ -11,6 +11,14 @@ export {
   startShellNode,
 } from "./lifecycle.js";
 export {
+  bindShellMenu,
+  type ShellMenuBridge,
+  type ShellMenuChannelOpener,
+  type ShellMenuCommand,
+  type ShellMenuInvoke,
+  type ShellMenus,
+} from "./menu.js";
+export {
   pairShellNode,
   type ShellPaired,
   type ShellPairing,
