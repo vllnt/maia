@@ -120,6 +120,37 @@ describe("adding a gateway account", () => {
     expect(held.add).toEqual({ ask: keyed, commandId: commandOf(request) });
   });
 
+  it("says when a retry found the first attempt's gateway, and that a new key went nowhere", async () => {
+    const answerWith = (delivery: string, keyCustody: string) =>
+      fakePage((sent) => {
+        const answer = created(commandOf(sent));
+        const gateway =
+          keyCustody === "referenced"
+            ? answer.connection.gateway
+            : { baseUrl: ASK.baseUrl };
+        return succeeded(sent, {
+          ...answer,
+          connection: { ...answer.connection, gateway },
+          delivery,
+          keyCustody,
+        });
+      });
+    const keyed = { baseUrl: ASK.baseUrl, name: ASK.name };
+    const key = "fake-key-4Rt8-second-try";
+    const kept = await adder(answerWith("duplicate", "kept"))(keyed, key);
+    expect(kept).toMatchObject({
+      success:
+        "Gateway gateway-1 already existed from your first attempt, and the Node kept the key that attempt gave; it did not store this one. To use another key, disable gateway-1 with 'maia connection disable gateway-1 --expected-revision <revision>' and add the gateway again under a new name. Receipt receipt_gateway.",
+    });
+    expect(JSON.stringify(kept)).not.toContain(key);
+    expect(
+      await adder(answerWith("duplicate", "referenced"))(ASK),
+    ).toMatchObject({
+      success:
+        "Gateway gateway-1 was already added by your first attempt. Receipt receipt_gateway.",
+    });
+  });
+
   it("shows the Node's refusal in its words", async () => {
     const message =
       "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.";

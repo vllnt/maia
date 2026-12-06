@@ -49,6 +49,13 @@ export const gatewayErrors = (
   name: nameError(ask.name, taken),
 });
 
+/** A masked field's value, trimmed and read once: the field is empty after, so the page keeps no copy there. */
+export const takeValue = (field: { value: string }): string => {
+  const value = field.value.trim();
+  field.value = "";
+  return value;
+};
+
 const PLAIN_WORD = /^[A-Za-z0-9._:/@%+=,-]+$/u;
 
 /** One shell word: as typed for a plain value, single-quoted otherwise, a placeholder for an empty one. */

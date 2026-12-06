@@ -10,8 +10,10 @@ import type { GatewayAsk } from "../../preview-shell/gateway-add";
 
 /**
  * An add the Node never answered: the same values retry as the same
- * command, so the Node replays it. It holds the ask alone, never a key: a
- * keyed retry with another key is the Node's to refuse.
+ * command, so the Node replays it. It holds the ask alone, never a key. A
+ * retry that types another key does not replace the first: where the first
+ * attempt stored its key, the Node keeps it and answers `keyCustody: "kept"`
+ * (`addedWords` says so).
  */
 export type UnansweredAdd = {
   readonly ask: GatewayAsk;
@@ -49,6 +51,31 @@ const send = (ask: GatewayAsk, commandId: string, apiKey?: string) =>
     commandId,
   );
 
+type GatewayCreated = {
+  readonly connection: { readonly name: string };
+  readonly delivery: "duplicate" | "new";
+  readonly keyCustody: "kept" | "referenced" | "stored";
+  readonly receipt: { readonly receiptId: string };
+};
+
+/**
+ * The receipt's words. A replay says the first attempt added the gateway,
+ * and a kept key says the key typed now went nowhere, and how to use it.
+ */
+export const addedWords = ({
+  connection: { name },
+  delivery,
+  keyCustody,
+  receipt: { receiptId },
+}: GatewayCreated): string => {
+  const receipt = `Receipt ${receiptId}.`;
+  if (keyCustody === "kept")
+    return `Gateway ${name} already existed from your first attempt, and the Node kept the key that attempt gave; it did not store this one. To use another key, disable ${name} with 'maia connection disable ${name} --expected-revision <revision>' and add the gateway again under a new name. ${receipt}`;
+  return delivery === "duplicate"
+    ? `Gateway ${name} was already added by your first attempt. ${receipt}`
+    : `Added gateway ${name}. ${receipt}`;
+};
+
 /**
  * Adds a gateway by its key's variable, or by `apiKey` where the page took
  * the key, and gives the receipt's words. An unanswered add of the same
@@ -74,9 +101,4 @@ export const createGateway = (
         }),
       ),
     ),
-  ).pipe(
-    Effect.map(
-      ({ connection, receipt }) =>
-        `Added gateway ${connection.name}. Receipt ${receipt.receiptId}.`,
-    ),
-  );
+  ).pipe(Effect.map(addedWords));

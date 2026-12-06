@@ -35,6 +35,7 @@ import {
   type GatewayErrors,
   gatewayErrors,
   stdinCommand,
+  takeValue,
 } from "./form";
 import {
   type GatewayAdd,
@@ -119,7 +120,7 @@ const KeyField = ({
       aria-describedby={error === undefined ? undefined : `${id}-note`}
       aria-invalid={error !== undefined}
       autoCapitalize="off"
-      autoComplete="off"
+      autoComplete="new-password"
       className={cn(INPUT, "w-full")}
       id={id}
       name={KEY_FIELD}
@@ -144,12 +145,10 @@ const keyInputOf = (form: HTMLFormElement) => {
 const holdsKey = (form: HTMLFormElement) =>
   (keyInputOf(form)?.value.trim() ?? "") !== "";
 
-/** The key the form's masked field holds at submit: read once, the field emptied at once, and kept nowhere. */
+/** The key the form's masked field holds at submit (`takeValue`). */
 const takeKey = (form: HTMLFormElement) => {
   const field = keyInputOf(form);
-  const value = field?.value.trim() ?? "";
-  if (field !== undefined) field.value = "";
-  return value;
+  return field === undefined ? "" : takeValue(field);
 };
 
 /** Where the key lives, and the command for what the page leaves to the Node's machine. */
@@ -163,9 +162,9 @@ const KeyNote = ({
   <div className={cn("space-y-2", META_TEXT, SECONDARY)}>
     {takesKey ? (
       <p>
-        The Node keeps the key in its own secret store, and this page keeps it
-        nowhere. To add a remote gateway, run this at a terminal on the
-        Node&apos;s machine:
+        The Node keeps the key in its own secret store. This page keeps it in no
+        state, storage or log, and empties the field when it sends it. To add a
+        remote gateway, run this at a terminal on the Node&apos;s machine:
       </p>
     ) : (
       <p>

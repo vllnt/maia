@@ -1,4 +1,9 @@
-export { DEFAULT_KEY_ENV, gatewayErrors, stdinCommand } from "./form";
+export {
+  DEFAULT_KEY_ENV,
+  gatewayErrors,
+  stdinCommand,
+  takeValue,
+} from "./form";
 export {
   type GatewayAdd,
   GatewayAddContext,

@@ -15,6 +15,7 @@ import {
   type GatewayAddState,
   gatewayErrors,
   stdinCommand,
+  takeValue,
 } from ".";
 
 const GATEWAY: ConnectionRecord = {
@@ -199,6 +200,13 @@ describe("checking a gateway before it goes to the Node", () => {
     expect(
       gatewayErrors({ ...VALID, apiKeyEnv: "OPENAI_API_KEY" }, TAKEN).apiKeyEnv,
     ).toMatch(/^Name MAIA_GATEWAY_API_KEY or/u);
+  });
+
+  it("takes a masked field's value once and leaves the field empty", () => {
+    const field = { value: "  fake-key-4Rt8-never-kept \n" };
+    expect(takeValue(field)).toBe("fake-key-4Rt8-never-kept");
+    expect(field.value).toBe("");
+    expect(takeValue(field)).toBe("");
   });
 
   it("builds the stdin command for any URL, quoting one the shell would read otherwise", () => {

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { connectionRecord } from "../../src/testing/usage-fixtures.ts";
-import { answer, operationOf } from "../faked.ts";
+import { answer, operationOf, refuseRead } from "../faked.ts";
 
 import {
   expectNoHorizontalOverflow,
@@ -506,6 +506,36 @@ test.describe(
       );
       await expectNoHorizontalOverflow(page);
       expectQuiet(watched);
+    });
+
+    test("a refused key leaves the dialog open with its field emptied, and the refusal never repeats the key", async ({
+      page,
+    }) => {
+      await refuseRead(page, "connection.gateway.create");
+      await openAsShell(page, await urlOf("/settings/clis"), {
+        secretEntry: true,
+      });
+      const add = page.getByRole("button", {
+        exact: true,
+        name: "Add a gateway",
+      });
+      await expect(add).toBeVisible({ timeout: 20_000 });
+      await add.click();
+      const dialog = page.getByRole("dialog", { name: "Add a gateway" });
+      const key = dialog.getByLabel("API key");
+      await dialog.getByLabel("Base URL").fill(GATEWAY_URL);
+      await key.fill(GATEWAY_KEY);
+      await dialog
+        .getByRole("button", { exact: true, name: "Add gateway" })
+        .click();
+      // Read at once: submit empties the field before the Node answers.
+      await expect(key).toHaveValue("");
+      const refusal = dialog.getByRole("alert");
+      await expect(refusal).toHaveText("The reader role may not do this.");
+      await expect(dialog).toBeVisible();
+      await expect(key).toHaveValue("");
+      expect(await refusal.textContent()).not.toContain(GATEWAY_KEY);
+      expect(await pageHolds(page, GATEWAY_KEY)).toBe(false);
     });
 
     test("an installed CLI shows the person's own login, read-only", async ({
