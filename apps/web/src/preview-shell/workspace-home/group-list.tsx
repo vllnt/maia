@@ -3,6 +3,8 @@
 import { cn } from "@vllnt/ui";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
+import { WindowedList } from "../../windowed-list";
+
 import { type HomeGroup, type HomeRow, showsProjectChips } from "./list";
 import { HomeRowItem } from "./row";
 
@@ -106,7 +108,16 @@ type GroupProps = Omit<GroupListProps, "groups" | "listRef" | "onKeyDown"> & {
   readonly tabStopId?: string;
 };
 
-/** One group: a caps heading with its count over its rows. */
+/** A row's height before it renders: one 28 px line, two on a phone; the list measures each one. */
+const ROW_ESTIMATE = 30;
+
+const keyOfRow = ({ session }: HomeRow) => session.id;
+
+/**
+ * One group: a caps heading with its count over its rows. The rows near
+ * the viewport render (`WindowedList`), and the row Tab reaches stays
+ * rendered wherever the page scrolls.
+ */
 const Group = ({
   group,
   hrefs,
@@ -123,16 +134,18 @@ const Group = ({
       {group.label}
       <span className="tabular-nums">{group.rows.length}</span>
     </h2>
-    <ul className="flex flex-col">
-      {group.rows.map((row) => {
+    <WindowedList
+      as="ul"
+      estimate={ROW_ESTIMATE}
+      items={group.rows.filter(({ session }) => hrefs.has(session.id))}
+      {...(tabStopId === undefined ? {} : { keep: tabStopId })}
+      keyOf={keyOfRow}
+      renderItem={(row) => {
         const { id, status } = row.session;
-        const href = hrefs.get(id);
-        if (href === undefined) return null;
         return (
           <HomeRowItem
             active={tabStopId === id}
-            href={href}
-            key={id}
+            href={hrefs.get(id) ?? ""}
             linkRef={(element) => {
               if (element === null) links.delete(id);
               else links.set(id, element);
@@ -155,8 +168,8 @@ const Group = ({
             showChip={showChips}
           />
         );
-      })}
-    </ul>
+      }}
+    />
   </section>
 );
 

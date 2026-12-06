@@ -16,7 +16,11 @@ import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 
 import { type CliIo, makeCli } from "../index.js";
-import { runWithCliServices, testEnvironment } from "../testing/cli.js";
+import {
+  runtimeRootHome,
+  runWithCliServices,
+  testEnvironment,
+} from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   answeringTransport,
@@ -35,6 +39,7 @@ import {
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,
+  operationError,
   retryBriefSaturation,
 } from "./client.js";
 
@@ -563,7 +568,7 @@ void test("the test node origin joins discovery in CLI test mode only", async ()
   const origin = "http://127.0.0.2:47001";
   const testMode = sessionCli([
     ["MAIA_TEST_MODE", "1"],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", "/tmp/maia-test-root"],
+    ["MAIA_HOME", runtimeRootHome("/tmp/maia-test-root")],
     ["MAIA_CLI_TEST_NODE_ORIGIN", origin],
   ]);
   assert.equal(await testMode.run(["--json", "status"]), 0);
@@ -631,6 +636,7 @@ void test("retries only a saturated answer that admission pressure caused", () =
                   Effect.succeed(
                     scriptedConnection(refusingTransport(error, requests)),
                   ),
+                discoveryOptions: {},
               }).runNodeClientOperation((client, options) =>
                 client.status(options),
               ),
@@ -657,6 +663,7 @@ void test("reports a host headroom refusal at once, with the host and its resour
                 refusingTransport(remoteRefusal("host"), requests),
               ),
             ),
+          discoveryOptions: {},
         }).runNodeClientOperation((client, options) => client.status(options)),
       );
       yield* TestClock.adjust("30 seconds");
@@ -679,6 +686,7 @@ void test("retries a saturated Node with the same request body, then reports it"
       const node = makeCliNodeOperations({
         connector: () =>
           Effect.succeed(scriptedConnection(saturatedTransport(2, requests))),
+        discoveryOptions: {},
       });
       const fiber = yield* Effect.forkChild(
         node.runNodeClientOperation((client, options) =>
@@ -699,6 +707,7 @@ void test("retries a saturated Node with the same request body, then reports it"
         makeCliNodeOperations({
           connector: () =>
             Effect.succeed(scriptedConnection(saturatedTransport(99, always))),
+          discoveryOptions: {},
         }).runNodeClientOperation((client, options) => client.status(options)),
       );
       yield* TestClock.adjust("30 seconds");
@@ -760,3 +769,20 @@ void test("retryBriefSaturation stops before its deadline and reports the last r
       assert.equal(expired.last.message, "attempt 1");
     }).pipe(Effect.provide(TestClock.layer())),
   ));
+
+/** An answer the SDK built, as it marks one. */
+const built = (code: string) =>
+  new MaiaClientError("remote_error", "sdk text", {
+    remoteError: { code, message: "sdk text", retryable: false },
+    synthetic: true,
+  });
+
+void test("names a Node on another build when the SDK built a protocol_incompatible answer, and keeps the general text for other built answers", () => {
+  const incompatible = operationError(built("protocol_incompatible"));
+  assert.equal(incompatible.code, "protocol_incompatible");
+  assert.match(incompatible.message, /run different builds of Maia/u);
+  assert.match(
+    operationError(built("role_denied")).message,
+    /the Node sent no message of its own/u,
+  );
+});

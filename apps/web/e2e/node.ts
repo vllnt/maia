@@ -109,7 +109,6 @@ const environmentOf = (
   options: NodeOptions,
 ): NodeJS.ProcessEnv => ({
   ["HOME"]: root,
-  ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
   ...(options.codexDriver === undefined
     ? {}
@@ -124,7 +123,6 @@ const environmentOf = (
   // The test hook that lets a test-mode Linux Node run Git for a Project.
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(root, "panel"),
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["NODE_ENV"]: "test",
   ["PATH"]: pathOf(root, bin, options),
@@ -136,7 +134,7 @@ const environmentOf = (
 
 /**
  * The folders and files the Node reads at start: its `config.toml` with the
- * front's origin and host headroom admission off (a busy machine would
+ * root as `runtime.root`, the front's origin and host headroom admission off (a busy machine would
  * otherwise refuse a test's Session), and a stand-in page for the `/panel/` route, which the Node
  * mounts when an asset folder exists. The web app serves no page there.
  */
@@ -152,7 +150,7 @@ const prepare = async (
   );
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\n${nodeSettings.map((line) => `${line}\n`).join("")}panel_origin = "${panelOrigin}"\n`,
+    `[node]\n${nodeSettings.map((line) => `${line}\n`).join("")}panel_origin = "${panelOrigin}"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   await writeFile(
     join(root, "panel", "index.html"),

@@ -981,16 +981,50 @@ layer(NodeFileSystem.layer)("the updater's runs on macOS", (it) => {
     );
 
     it.effect(
-      "holds a release that migrates the profile's data, so the next run does not try it again",
+      "holds a release that migrates the profile's data before it drains or stops the Node, and says why in the report and the record",
       () =>
         Effect.gen(function* () {
           const { mac, record, report, tick } = yield* failedTick({
-            refuseUpdate: true,
+            refuseUpdate: "always",
+          });
+          expect(mac.steps).toEqual([
+            `maia-node release install ${MAC_TO}`,
+            `maia-node release use ${MAC_TO} --profile default --dry-run`,
+          ]);
+          const [node] = report.nodes;
+          expect(node).toMatchObject({ name: "mac", outcome: "held" });
+          expect(node?.detail).toContain(
+            `${MAC_TO} would migrate the data of profile default`,
+          );
+          expect(node?.detail).toContain(
+            `The Node was not stopped and keeps running ${MAC_FROM}`,
+          );
+          expect(record).toMatchObject({
+            failed: MAC_TO,
+            held: { reason: node?.detail, version: MAC_TO },
+          });
+          expect(yield* mac.onMac(selectedOnMac(mac.node))).toBe(MAC_FROM);
+          mac.steps.length = 0;
+          const again = yield* tick;
+          expect(mac.steps).toEqual([]);
+          expect(again.nodes).toMatchObject([
+            { detail: node?.detail, name: "mac", outcome: "held" },
+          ]);
+        }),
+    );
+
+    it.effect(
+      "still holds a release whose update refuses it as migrating after the preview passed, so the next run does not try it again",
+      () =>
+        Effect.gen(function* () {
+          const { mac, record, report, tick } = yield* failedTick({
+            refuseUpdate: "confirmed",
           });
           expect(report.nodes).toMatchObject([
             { name: "mac", outcome: "failed" },
           ]);
           expect(record).toMatchObject({ failed: MAC_TO });
+          expect(record?.held).toBeUndefined();
           mac.steps.length = 0;
           yield* tick;
           expect(mac.steps).toEqual([]);

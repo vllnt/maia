@@ -20,6 +20,7 @@
     "board.task.release": ["shell-data/commands.ts"],
     "board.task.reopen": ["shell-data/goals/commands.ts"],
     "board.task.show": ["shell-data/read.ts"],
+    "connection.create": ["shell-data/cli-sign-in/commands.ts"],
     "connection.detect": [
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts",
@@ -33,6 +34,7 @@
       "shell-data/settings.ts",
       "usage/usage.ts"
     ],
+    "connection.login.start": ["shell-data/cli-sign-in/commands.ts"],
     "connection.models.list": [
       "shell-data/picker/sources.ts",
       "shell-data/read.ts"
@@ -178,6 +180,7 @@
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],
+    "source-control.status": ["shell-data/source-control/live.tsx"],
     "terminal.controller.acquire": ["shell-data/terminal/programs.ts"],
     "terminal.controller.release": ["shell-data/terminal/programs.ts"],
     "terminal.controller.request": ["shell-data/terminal/programs.ts"],

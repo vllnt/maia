@@ -9,7 +9,7 @@
  * its old address in `MOVED`, which leads to its new home.
  */
 
-export type GroupId = "node" | "person" | "workspace";
+export type GroupId = "code" | "node" | "person" | "workspace";
 
 type Row = {
   /** One line under the title: what the section is for. */
@@ -80,10 +80,11 @@ const CATALOG = [
     title: "Secrets",
   },
   {
-    description: "The code host and the pull request defaults.",
-    group: "workspace",
-    id: "integrations",
-    title: "Integrations",
+    description:
+      "The code hosts Maia reads repositories, pull requests and issues from, through your own signed-in CLI.",
+    group: "code",
+    id: "source-control",
+    title: "Source control & issues",
   },
   {
     description:
@@ -135,14 +136,15 @@ export type SectionGroup = {
 };
 
 const GROUP_TITLES: Readonly<Record<GroupId, string>> = {
+  code: "Code",
   node: "Node and capacity",
   person: "Personal",
   workspace: "Workspace",
 };
 
-const GROUP_ORDER: readonly GroupId[] = ["person", "workspace", "node"];
+const GROUP_ORDER: readonly GroupId[] = ["person", "workspace", "code", "node"];
 
-/** The list's groups: what belongs to the person, to the Workspace, and to the Node that runs it. */
+/** The list's groups: what belongs to the person, to the Workspace, to its code, and to the Node that runs it. */
 export const SECTION_GROUPS: readonly SectionGroup[] = GROUP_ORDER.map(
   (id) => ({
     id,
@@ -183,6 +185,7 @@ const MOVED: Readonly<Record<string, MovedTo>> = {
   executors: { section: "clis" },
   goals: { screen: "goals" },
   inbox: { section: "notifications" },
+  integrations: { section: "source-control" },
   members: { section: "workspace" },
   projects: { section: "workspace" },
   providers: { section: "clis" },

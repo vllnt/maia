@@ -320,6 +320,7 @@ export const TopBar = ({
         )}
         <MenuStrip
           {...(badge === undefined ? {} : { badge })}
+          {...(data.checkout === undefined ? {} : { checkout: data.checkout })}
           isMac={isMac}
           menus={menus}
           run={run}

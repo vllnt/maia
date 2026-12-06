@@ -43,17 +43,13 @@ type CapturedProcess = {
   readonly stdoutCapture: () => Capture;
 };
 
-const environment = (
-  root: string,
-  owner: "CLI" | "NODE",
-): Readonly<Record<string, string>> =>
+const environment = (root: string): Readonly<Record<string, string>> =>
   Object.fromEntries([
     ["HOME", `${root}/home`],
-    ...(owner === "NODE"
-      ? Object.entries(builtNodeHomeEnvironment(`${root}/home/.maia`))
-      : []),
+    ...Object.entries(
+      builtNodeHomeEnvironment(`${root}/home/.maia`, `${root}/runtime`),
+    ),
     ["MAIA_TEST_MODE", "1"],
-    [`MAIA_${owner}_TEST_RUNTIME_ROOT`, `${root}/runtime`],
     ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
     ["TMPDIR", `${root}/tmp`],
     ["USERPROFILE", `${root}/home`],
@@ -81,16 +77,12 @@ const captureStream = (stream: Stream.Stream<Uint8Array, unknown>) =>
     };
   });
 
-const startProcess = (
-  root: string,
-  owner: "CLI" | "NODE",
-  arguments_: readonly string[],
-) =>
+const startProcess = (root: string, arguments_: readonly string[]) =>
   Effect.gen(function* () {
     const handle = yield* ChildProcess.make(EXACT_NODE, arguments_, {
       cwd: `${root}/cwd`,
       detached: true,
-      env: environment(root, owner),
+      env: environment(root),
       extendEnv: false,
       forceKillAfter: "1 second",
       killSignal: "SIGTERM",
@@ -138,7 +130,7 @@ const discover = (root: string, profile: string) =>
   });
 
 const runCli = (root: string, profile?: string) =>
-  startProcess(root, "CLI", [
+  startProcess(root, [
     BUILT_CLI,
     ...(profile === undefined ? [] : ["--profile", profile]),
     "status",
@@ -173,7 +165,7 @@ describeBuilt.each(["default", "built-cli-secondary"])(
               { discard: true },
             );
 
-            const node = yield* startProcess(root, "NODE", [
+            const node = yield* startProcess(root, [
               BUILT_NODE,
               "--desktop",
               "--profile",

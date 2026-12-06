@@ -9,6 +9,7 @@ import { InstructionsSection } from "./instructions";
 import { KnowledgeSection } from "./knowledge";
 import { META } from "./parts";
 import { projectChange, useProjectRead } from "./slot";
+import { SourceControlSection } from "./source-control";
 
 export type ProjectSettingsProps = {
   readonly projectId: string;
@@ -63,6 +64,7 @@ export const ProjectSettings = ({
         }}
         projectId={projectId}
       />
+      <SourceControlSection projectId={projectId} />
       <GuardSection guard={setup.guard} projectId={projectId} />
       <CliOnly
         className="px-[var(--shell-header-pad-x)] py-4"

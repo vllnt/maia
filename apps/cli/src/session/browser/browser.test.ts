@@ -55,6 +55,47 @@ const answering = (answer: ScriptedAnswer) => {
   };
 };
 
+const openedWith = (driver: string) =>
+  answering({
+    ok: true,
+    result: {
+      browser: {
+        driver,
+        network: "public",
+        openedAt: at,
+        sessionId: "session_01",
+      },
+      commandId: "open-1",
+      delivery: "new",
+      method: "browser.open",
+      receipt: receipt("browser.open", "open-1"),
+      sessionId: "session_01",
+    },
+  });
+
+void test("session browser open says which driver drives the page, and how to get the external one", async () => {
+  const argv = [
+    "session",
+    "browser",
+    "open",
+    "session_01",
+    "--command-id",
+    "open-1",
+  ];
+  const external = openedWith("external");
+  assert.equal(await external.run(argv), 0);
+  assert.match(
+    external.stdout.join(""),
+    /Driver:\s+external automation CLI\n/u,
+  );
+  const fallback = openedWith("built_in");
+  assert.equal(await fallback.run(argv), 0);
+  assert.match(
+    fallback.stdout.join(""),
+    /Driver:\s+built-in \(fallback: the Node found no agent-browser 0\.45\.0 on its PATH\)\n/u,
+  );
+});
+
 void test("session browser act sends each action's own input by ref", async () => {
   const output = answering({
     ok: true,

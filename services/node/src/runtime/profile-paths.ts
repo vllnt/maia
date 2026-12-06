@@ -17,6 +17,7 @@ import {
 
 export type ProfilePathsInput = {
   readonly profile: string;
+  /** `runtime.root` of config.toml: every file of the profile under `<root>/<hash>/`. */
   readonly runtimeRootOverride?: string;
 };
 
@@ -95,14 +96,19 @@ const defaultStateRoot = (): string => {
 
 const databaseFileName = "maia.sqlite";
 
-const validateSocketPath = (endpointAddress: string): void => {
+const validateSocketPath = (
+  endpointAddress: string,
+  input: ProfilePathsInput,
+): void => {
   if (
     process.platform !== "win32" &&
     Buffer.byteLength(endpointAddress) > LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES
   ) {
     throw makeNodeRuntimeError(
       "path_invalid",
-      "The Maia runtime root is too long for a Unix-domain socket.",
+      input.runtimeRootOverride === undefined
+        ? "The Maia runtime root is too long for a Unix-domain socket; set a shorter runtime.root in config.toml."
+        : `runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within ${String(LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES)} bytes.`,
     );
   }
 };
@@ -116,8 +122,6 @@ const createResolvedPaths = (
   },
   location: LocalNodeProfileLocation,
 ): ResolvedProfilePaths => {
-  validateSocketPath(location.endpointAddress);
-  validateSocketPath(location.controlEndpointAddress);
   return {
     connectionDescriptorPath: location.connectionDescriptorPath,
     credentialPath: location.credentialPath,
@@ -170,6 +174,8 @@ const resolvePaths = async (
   input: ProfilePathsInput,
 ): Promise<ResolvedProfilePaths> => {
   const location = resolveCurrentLocalNodeProfileLocation(input);
+  validateSocketPath(location.endpointAddress, input);
+  validateSocketPath(location.controlEndpointAddress, input);
   await ensurePrivateDirectory(location.runtimeRoot);
   await ensurePrivateDirectory(location.runtimeDirectory);
   if (input.runtimeRootOverride !== undefined) {

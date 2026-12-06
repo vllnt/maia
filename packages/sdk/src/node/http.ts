@@ -332,6 +332,28 @@ const uncorrelatedRejection = (
   return undefined;
 };
 
+/**
+ * A request this client built from its own contract and validated, which the
+ * Node refused as a frame it cannot read (`frame_invalid`, before it read the
+ * request's identity, so nothing ran): the two run different contracts under
+ * one protocol version, such as a dev client and a release Node. The SDK
+ * builds the answer and marks it synthetic.
+ */
+const CONTRACT_MISMATCH =
+  "The Maia Node refused a request this client built from its own contract: they run different builds of Maia. Update the client or the Node so both run the same release.";
+
+const contractMismatch = (status: number, error: ProtocolError) =>
+  status === 400 && error.code === "frame_invalid"
+    ? new MaiaClientError("remote_error", CONTRACT_MISMATCH, {
+        remoteError: {
+          code: "protocol_incompatible",
+          message: CONTRACT_MISMATCH,
+          retryable: false,
+        },
+        synthetic: true,
+      })
+    : undefined;
+
 const decodeHttpResponse = Effect.fn("NodeApiTransport.decodeResponse")(
   function* (response: Response, requestUrl: string) {
     const decoded = yield* validateResponseMetadata(response).pipe(
@@ -354,6 +376,8 @@ const decodeHttpResponse = Effect.fn("NodeApiTransport.decodeResponse")(
             remoteError: payload.error,
           }),
         );
+      const mismatch = contractMismatch(response.status, payload.error);
+      if (mismatch !== undefined) return yield* Effect.fail(mismatch);
     }
     return decoded;
   },

@@ -21,7 +21,7 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber } from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -35,7 +35,11 @@ import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/nativ
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
-import { createStatus } from "./node-status.js";
+import {
+  checkoutOf,
+  createStatus,
+  readDevelopmentCheckout,
+} from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
 
@@ -557,6 +561,61 @@ it("reports the release version and the build's source commit, and neither when 
   expect([built.version, built.commit]).toEqual(["0.1.0-canary.1", commit]);
   expect(localNodeStatusResultSchema.parse(built).commit).toBe(commit);
   expect("commit" in unbuilt || "version" in unbuilt).toBe(false);
+});
+
+const readCheckout = (environment: Record<string, string>) =>
+  Effect.runPromise(
+    readDevelopmentCheckout.pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(environment)),
+      ),
+    ),
+  );
+
+it("reports the checkout a dev launcher names, and none for a short commit", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const status = (checkout?: ReturnType<typeof checkoutOf>) =>
+    Effect.runPromise(
+      createStatus(
+        {
+          context: {
+            actor: { getSnapshot: () => ({ value: "ready" }) },
+            instanceId: "instance_status_test",
+          },
+          ...(checkout === undefined ? {} : { options: { checkout } }),
+          paths: { profile: "dev-fix-login-0a1b2c" },
+          startedAt: "2026-10-31T00:00:00.000Z",
+        },
+        () => ({
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "maia.node-storage/v1",
+          schemaVersion: 1,
+        }),
+        { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+      )(),
+    );
+
+  expect(
+    await readCheckout({
+      ["MAIA_DEV_CHECKOUT_BRANCH"]: "wt/fix-login",
+      ["MAIA_DEV_CHECKOUT_COMMIT"]: commit,
+    }),
+  ).toEqual({ branch: "wt/fix-login", commit });
+  expect(await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: commit })).toEqual({
+    commit,
+  });
+  expect(
+    await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: "0123456" }),
+  ).toBeUndefined();
+  expect(await readCheckout({})).toBeUndefined();
+  expect(checkoutOf(commit, "a b")).toEqual({ commit });
+  const reported = await status(checkoutOf(commit, "wt/fix-login"));
+  expect(localNodeStatusResultSchema.parse(reported).checkout).toEqual({
+    branch: "wt/fix-login",
+    commit,
+  });
+  expect("checkout" in (await status())).toBe(false);
 });
 
 it("reports the event retention block only when the database gives one", async () => {

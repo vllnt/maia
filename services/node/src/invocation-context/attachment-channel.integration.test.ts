@@ -38,6 +38,7 @@ import {
   openInvocationAttachmentNativeLease,
 } from "../runtime/process/resource/launch/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 import {
   codexFixtureTarget,
   collectText,
@@ -239,7 +240,7 @@ describeDarwin("built SDK/CLI attached Session context", () => {
             ],
             {
               environment: {
-                ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
+                ...builtNodeHomeEnvironment(join(root, "cli-home"), root),
                 ["MAIA_TEST_MODE"]: "1",
               },
               owner: processOwner,

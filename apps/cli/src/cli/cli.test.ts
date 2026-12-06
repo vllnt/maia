@@ -29,7 +29,12 @@ import {
 import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
 import { startAmbientNode } from "../testing/ambient-node.js";
-import { makeTestCli, runTestCli, testEnvironment } from "../testing/cli.js";
+import {
+  makeTestCli,
+  runTestCli,
+  runtimeRootHome,
+  testEnvironment,
+} from "../testing/cli.js";
 import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
   absentNodeConnector,
@@ -550,7 +555,7 @@ void test("built turn interruption reports unavailable for an empty runtime root
               encoding: "utf8",
               env: {
                 ...process.env,
-                ["MAIA_CLI_TEST_RUNTIME_ROOT"]: runtimeRoot,
+                ["MAIA_HOME"]: runtimeRootHome(runtimeRoot),
                 ["MAIA_TEST_MODE"]: "1",
               },
               maxBuffer: PROCESS_MAX_BUFFER_BYTES,
@@ -695,13 +700,16 @@ void test(
         mkdir(runtime, { mode: 0o700 }),
         mkdir(state),
       ]);
+      await writeFile(
+        join(home, "config.toml"),
+        `[runtime]\nroot = ${JSON.stringify(runtime)}\n`,
+      );
       const status = ["--json", "node", "status"];
       await runCopy(executable, status, ambient.environment);
       assert.ok(ambient.requests() > 0, "the stand-in Node is discoverable");
       const before = ambient.requests();
       const result = await runCopy(executable, status, {
         ...ambient.environment,
-        ["MAIA_CLI_TEST_RUNTIME_ROOT"]: runtime,
         ["MAIA_HOME"]: home,
         ["MAIA_TEST_MODE"]: "1",
         ["XDG_RUNTIME_DIR"]: runtime,

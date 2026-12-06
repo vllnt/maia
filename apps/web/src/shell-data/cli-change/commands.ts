@@ -18,13 +18,13 @@ import type { CliChangeRequest } from "../../preview-shell/cli-change";
 export type CliChangeConfirmed =
   HarnessInstallConfirmResult | HarnessUpdateConfirmResult;
 
-/** The vendor CLI a row names; a row of any other CLI has nothing to install. */
-const vendorOf = (
+/** The vendor CLI a row names; a row of any other CLI has nothing to install or sign in. */
+export const vendorOf = (
   executorId: string,
 ): Effect.Effect<ConnectionExecutor, WriteFailure> => {
   const found = VENDOR_EXECUTOR_IDS.find((id) => id === executorId);
   return found === undefined
-    ? Effect.fail({ text: "Maia installs only Claude Code and Codex." })
+    ? Effect.fail({ text: "Maia runs only Claude Code and Codex accounts." })
     : Effect.succeed(found);
 };
 

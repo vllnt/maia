@@ -192,6 +192,7 @@ export {
 export {
   BROWSER_ACTIONS,
   BROWSER_AGGREGATE_TYPE,
+  BROWSER_DRIVERS,
   BROWSER_ERROR_CODES,
   BROWSER_FEATURE,
   BROWSER_NETWORK_SCOPES,
@@ -207,6 +208,7 @@ export {
   browserCloseResultSchema,
   type BrowserContext,
   browserContextSchema,
+  type BrowserDriver,
   type BrowserErrorCode,
   type BrowserImage,
   browserImageSchema,
@@ -367,7 +369,10 @@ export {
   connectionUsageShowResultSchema,
   type DetectedExecutor,
   detectedExecutorSchema,
+  isConnectionName,
   isEndpointBaseUrl,
+  isGatewayKeyEnvironment,
+  isLoopbackGatewayBaseUrl,
   MAX_CONNECTION_MODELS,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_POOL_MEMBERS,
@@ -2236,6 +2241,14 @@ export {
   type SkillsSyncShowResult,
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
+export {
+  type SourceControlProvider,
+  type SourceControlState,
+  type SourceControlStatusParameters,
+  sourceControlStatusParametersSchema,
+  type SourceControlStatusResult,
+  sourceControlStatusResultSchema,
+} from "./source-control/index.js";
 export {
   MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
   TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,

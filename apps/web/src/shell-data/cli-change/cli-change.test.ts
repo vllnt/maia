@@ -73,7 +73,7 @@ describe("CLI install and update requests", () => {
       previewCliChange({ change: "install", executorId: "gateway" }),
     );
     expect(sent).toEqual([]);
-    expect(failure.text).toBe("Maia installs only Claude Code and Codex.");
+    expect(failure.text).toBe("Maia runs only Claude Code and Codex accounts.");
   });
 
   it("confirms the previewed plan as the same command, with its digest and proof", async () => {
