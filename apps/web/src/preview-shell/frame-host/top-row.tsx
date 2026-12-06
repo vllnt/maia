@@ -9,6 +9,7 @@ import {
   type Route,
   type ShellStatus,
   type ShortcutAction,
+  useShellBuild,
   useShellChannel,
   useShellCheckout,
   useShellSource,
@@ -20,6 +21,7 @@ import { useHistorySteps, useNavigate, useShellPath } from "../navigation";
 import { principalOf, type Roster, rosterOf } from "../people";
 import { newRoutinePathOf } from "../routines";
 import {
+  aboutLines,
   type CommandId,
   notificationsOf,
   type PanesShown,
@@ -212,10 +214,12 @@ export const TopRow = ({
   const unconfirmed = useShellUnconfirmedSignOut();
   const channel = useShellChannel();
   const checkout = useShellCheckout();
+  const build = useShellBuild();
   return (
     <TopBar
       data={{
         ...barOf(store, status, link),
+        about: aboutLines(channel, build),
         ...(channel === "stable" ? {} : { channel }),
         ...(channel === "dev" && checkout !== undefined ? { checkout } : {}),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),

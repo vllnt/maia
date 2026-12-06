@@ -585,6 +585,36 @@ void test("the channel reads as the shell sends it, and an older shell's record 
   );
 });
 
+void test("the app's version and build commit read as the shell sends them, and an unusable one is left out without costing the record", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const [built, bare] = await capabilitiesEach([
+    { ...CAPABLE, buildCommit: commit, version: "0.1.0-canary.195" },
+    CAPABLE,
+  ]);
+  assert.deepEqual(
+    [built?.version, built?.buildCommit],
+    ["0.1.0-canary.195", commit],
+  );
+  assert.deepEqual(bare, {
+    ...INCAPABLE,
+    nodeService: true,
+    nodeServiceInstalled: true,
+  });
+  const unusable = await capabilitiesEach([
+    { ...CAPABLE, buildCommit: "0123456", version: "" },
+    { ...CAPABLE, buildCommit: commit.toUpperCase(), version: "v".repeat(129) },
+    { ...CAPABLE, buildCommit: 7, version: 1 },
+  ]);
+  assert.deepEqual(
+    unusable.map((read) => [read.version, read.buildCommit, read.nodeService]),
+    [
+      [undefined, undefined, true],
+      [undefined, undefined, true],
+      [undefined, undefined, true],
+    ],
+  );
+});
+
 void test("a capabilities read goes to shell_capabilities once with no parameter, and each read asks the shell again", async () => {
   const sent: unknown[][] = [];
   const invoke: ShellLifecycleInvoke = (...sentArguments) => {
