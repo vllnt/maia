@@ -237,11 +237,12 @@ export const FLOWS: readonly Flow[] = [
       "connection.detect",
       "connection.list",
       "connection.models.list",
+      "mcp.servers.list",
       "node.remote.list",
     ],
     routeKinds: ["new-session", "new-loose"],
     title:
-      "New Session's picker: executor, model, effort, permission, run in, worktree",
+      "New Session's picker: executor, model, effort, permission, run in, worktree, tools and MCP servers",
     userFlow: "F3",
   }),
   shell({
