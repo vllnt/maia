@@ -328,6 +328,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-chips",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    routeKinds: ["session"],
+    title:
+      "The chips over a Session's composer: the goal set and edited in place, the queue and a question a tap away",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-pause",
     operations: [
       "goal.show",
