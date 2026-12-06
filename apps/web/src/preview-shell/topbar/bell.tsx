@@ -20,8 +20,8 @@ import {
 } from "lucide-react";
 
 import { BellOffer } from "../attention";
+import { useCompact } from "../frame";
 import { ShellLink as Link, useBackCloses } from "../navigation";
-import { useCompact } from "../people";
 
 import type { NotificationItem, NotificationKind } from "./model";
 import {

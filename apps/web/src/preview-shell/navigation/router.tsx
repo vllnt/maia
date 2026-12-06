@@ -57,31 +57,38 @@ export const isShellHref = (href: string, from: string): boolean => {
 /**
  * What the shell keeps in a history entry it writes, beside Next's own
  * keys: the path of the page under this page (`from`, which a "Back to"
- * link reads), and on an entry an open layer added over the page, that
- * layer's id (`layer`). A layer's entry keeps its page's `from`.
+ * link reads); on an entry open layers added over the page, their ids
+ * (`layers`, which keeps its page's `from`); and `closing` while a Back
+ * the shell sent from the entry has not landed yet.
  */
-type ShellEntry = { readonly from?: string; readonly layer?: string };
+type ShellEntry = {
+  readonly closing?: true;
+  readonly from?: string;
+  readonly layers: readonly string[];
+};
 
+const CLOSING = "maiaClosing";
 const FROM = "maiaFrom";
-const LAYER = "maiaLayer";
+const LAYERS = "maiaLayers";
 
-const entryOf = ({ from, layer }: ShellEntry) => ({
+const entryOf = ({ closing, from, layers }: ShellEntry) => ({
+  ...(closing === undefined ? {} : { [CLOSING]: closing }),
   ...(from === undefined ? {} : { [FROM]: from }),
-  ...(layer === undefined ? {} : { [LAYER]: layer }),
+  ...(layers.length === 0 ? {} : { [LAYERS]: layers }),
 });
-
-const textOf = (value: unknown) =>
-  typeof value === "string" ? value : undefined;
 
 /** The shell's part of the history entry in view; none on an entry it did not write. */
 const entryNow = (): ShellEntry => {
   const state: unknown = globalThis.history.state;
-  if (typeof state !== "object" || state === null) return {};
-  const from = textOf(Reflect.get(state, FROM));
-  const layer = textOf(Reflect.get(state, LAYER));
+  if (typeof state !== "object" || state === null) return { layers: [] };
+  const from: unknown = Reflect.get(state, FROM);
+  const layers: unknown = Reflect.get(state, LAYERS);
   return {
-    ...(from === undefined ? {} : { from }),
-    ...(layer === undefined ? {} : { layer }),
+    ...(Reflect.get(state, CLOSING) === true ? { closing: true } : {}),
+    ...(typeof from === "string" ? { from } : {}),
+    layers: Array.isArray(layers)
+      ? layers.filter((layer): layer is string => typeof layer === "string")
+      : [],
   };
 };
 
@@ -89,50 +96,70 @@ const entryNow = (): ShellEntry => {
 const addressNow = () =>
   `${globalThis.location.pathname}${globalThis.location.search}`;
 
-/** What a move from a layer's entry tells the layer (`useBackCloses`). */
+/** What a move from a layer's entry tells the layers (`useBackCloses`). */
 const LAYER_MOVE = "maia-layer-move";
 
 /**
  * The History API, the browser's alone: the shell's moves inside its tree.
- * A push records the path it leaves. On an open layer's entry, a push takes
- * that entry for the new page, so it never stays under the new page as a
- * step Back that changes nothing, and a replace keeps the layer; either
- * tells the layer, which closes or keeps the new address.
+ * A push records the path it leaves; a push to the address in view
+ * replaces it. On open layers' entry, a push takes that entry for the new
+ * page, so it never stays under the new page as a step Back that changes
+ * nothing, and a replace keeps the layers unless it changes the path;
+ * either tells the layers, which close or keep the new address.
  */
 const moveInShell = (href: string, mode: "push" | "replace") => {
   const here = entryNow();
-  const left = { from: globalThis.location.pathname };
-  if (here.layer === undefined && mode === "push")
-    globalThis.history.pushState(entryOf(left), "", href);
+  const path = globalThis.location.pathname;
+  const target = new URL(href, globalThis.location.href);
+  const layered = here.layers.length > 0;
+  const same = `${target.pathname}${target.search}` === addressNow();
+  const keep =
+    mode === "push" ? !layered : target.pathname === path || !layered;
+  if (mode === "push" && !layered && !same)
+    globalThis.history.pushState(entryOf({ from: path, layers: [] }), "", href);
   else
     globalThis.history.replaceState(
-      entryOf(mode === "push" ? left : here),
+      entryOf(
+        keep ? here : { from: mode === "push" ? path : here.from, layers: [] },
+      ),
       "",
       href,
     );
-  if (here.layer !== undefined) globalThis.dispatchEvent(new Event(LAYER_MOVE));
+  if (layered) globalThis.dispatchEvent(new Event(LAYER_MOVE));
 };
 
 /**
- * Goes back to `href` when the page under this one is at its path, past an
- * open layer's entry too, and says whether it did. The page keeps its own
+ * Goes back `steps` entries. It first marks open layers' entry, so a
+ * layer that opens before Back lands waits for it instead of reading the
+ * entry Back leaves.
+ */
+const goBack = (steps: number) => {
+  const here = entryNow();
+  if (here.layers.length > 0)
+    globalThis.history.replaceState(entryOf({ ...here, closing: true }), "");
+  globalThis.history.go(-steps);
+};
+
+/**
+ * Goes back to `href` when the page under this one is at its path, past
+ * open layers' entry too, and says whether it did. The page keeps its own
  * query, such as the panel tab it showed.
  */
 const wentBackTo = (href: string) => {
   const here = entryNow();
   const path = new URL(href, globalThis.location.href).pathname;
   if (here.from !== path) return false;
-  globalThis.history.go(here.layer === undefined ? -1 : -2);
+  goBack(here.layers.length === 0 ? 1 : 2);
   return true;
 };
 
 /**
- * Once Back left a layer's entry for the page under it, the page keeps the
- * address the layer's entry showed last: a tab or a filter picked while the
- * layer was open replaced the layer's entry alone.
+ * Once Back left open layers' entry for the page under it, the page keeps
+ * the address the layers' entry showed last: a tab or a filter picked while
+ * a layer was open replaced the layers' entry alone.
  */
 const keepAddress = (address: string) => {
-  if (entryNow().layer !== undefined || address === addressNow()) return;
+  if (entryNow().layers.length > 0 || address === addressNow()) return;
   const path = new URL(address, globalThis.location.href).pathname;
   if (path === globalThis.location.pathname)
     globalThis.history.replaceState(entryOf(entryNow()), "", address);
@@ -306,52 +333,62 @@ export const useReturnTo = (): Move => {
 };
 
 /**
- * Gives a layer that covers the page (a drawer, a phone sheet) one history
+ * Gives a layer that covers the page (a drawer, a phone sheet) a history
  * entry at the same address while open, so Back, whether the browser's
  * button or a phone's edge swipe, closes the layer and leaves the page
- * under it unchanged. Closing the layer any other way takes its entry
- * off again, so none dangles; a move to another page from inside it takes
- * its entry and closes it (`moveInShell`). `close` runs when the layer
- * closes by Back or by such a move.
+ * under it unchanged. `close` runs when Back or a move to another page
+ * (`moveInShell`) leaves the layer out of the entry in view.
  *
- * Layers share one entry: a layer that opens while another holds the
- * entry takes it over, so one Back closes every open layer. Openings run
- * as layout effects, before any closing layer's effect looks at the entry:
- * a layer that gives way to another in one render (a pane "+" sends to
- * the bottom sheet) finds the entry taken and leaves it, never sending a
- * Back that would close the new layer.
+ * Open layers share one entry, which lists them: the first pushes it, the
+ * next adds its id in place, so one Back closes every open layer. A layer
+ * closed by its own control takes its id out, and the entry with it once
+ * it lists none; a layer opened while that Back has not landed waits for
+ * it. Openings run as layout effects, before any closing layer's effect
+ * reads the entry, so a layer that gives way to another in one render (a
+ * pane "+" sends to the bottom sheet) leaves the new one's id in place.
  */
 export const useBackCloses = (open: boolean, close: () => void) => {
   const id = useId();
   const closed = useEffectEvent(close);
-  // Whether this layer held the entry: a layer shut from the first render never goes back.
+  // Whether this layer is in the entry: a layer shut from the first render never goes back.
   const held = useRef(false);
-  // The address the layer's entry shows, which the page under keeps once the layer closes.
+  // The address the layers' entry shows, which the page under keeps once the layer closes.
   const shown = useRef("");
   useLayoutEffect(() => {
     if (!open) return;
-    held.current = true;
-    shown.current = addressNow();
-    const here = entryNow();
-    const entry = entryOf({ from: here.from, layer: id });
-    if (here.layer === undefined) globalThis.history.pushState(entry, "");
-    else if (here.layer !== id) globalThis.history.replaceState(entry, "");
     const handlePop = () => {
-      if (entryNow().layer === id) return;
+      if (entryNow().layers.includes(id)) return;
+      held.current = false;
       keepAddress(shown.current);
       closed();
     };
     const handleMove = () => {
-      if (entryNow().layer === undefined) {
+      if (entryNow().layers.includes(id)) shown.current = addressNow();
+      else {
         held.current = false;
         closed();
-      } else {
-        shown.current = addressNow();
       }
     };
-    globalThis.addEventListener("popstate", handlePop);
-    globalThis.addEventListener(LAYER_MOVE, handleMove);
+    const add = () => {
+      held.current = true;
+      shown.current = addressNow();
+      const here = entryNow();
+      if (!here.layers.includes(id)) {
+        const entry = entryOf({
+          from: here.from,
+          layers: [...here.layers, id],
+        });
+        if (here.layers.length === 0) globalThis.history.pushState(entry, "");
+        else globalThis.history.replaceState(entry, "");
+      }
+      globalThis.addEventListener("popstate", handlePop);
+      globalThis.addEventListener(LAYER_MOVE, handleMove);
+    };
+    if (entryNow().closing === true)
+      globalThis.addEventListener("popstate", add, { once: true });
+    else add();
     return () => {
+      globalThis.removeEventListener("popstate", add);
       globalThis.removeEventListener("popstate", handlePop);
       globalThis.removeEventListener(LAYER_MOVE, handleMove);
     };
@@ -359,7 +396,13 @@ export const useBackCloses = (open: boolean, close: () => void) => {
   useEffect(() => {
     if (open || !held.current) return;
     held.current = false;
-    if (entryNow().layer !== id) return;
+    const here = entryNow();
+    if (!here.layers.includes(id)) return;
+    const layers = here.layers.filter((layer) => layer !== id);
+    if (layers.length > 0) {
+      globalThis.history.replaceState(entryOf({ ...here, layers }), "");
+      return;
+    }
     const address = addressNow();
     globalThis.addEventListener(
       "popstate",
@@ -368,7 +411,7 @@ export const useBackCloses = (open: boolean, close: () => void) => {
       },
       { once: true },
     );
-    globalThis.history.back();
+    goBack(1);
   }, [id, open]);
 };
 

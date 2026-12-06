@@ -353,6 +353,60 @@ test.describe(
       await expect(page).toHaveURL(home);
     });
 
+    test("on a phone, hiding the right panel over the bottom panel's sheet keeps the sheet and its entry", async ({
+      page,
+    }) => {
+      test.skip(!isMobile(page), "Below 768 px alone the docks are sheets.");
+      const { project } = await openProjectFromHome(page);
+      const length = await historyLength(page);
+      const sheet = page.getByRole("region", { name: "Bottom panel" });
+      const drawer = page.getByRole("dialog", { name: "Panel" });
+      await toggleBottom(page);
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("]");
+      await expect(drawer).toBeVisible();
+      await page.getByRole("button", { name: "Hide right panel" }).click();
+      await expect(drawer).toBeHidden();
+      await expect(sheet).toBeVisible();
+      await expectAt(page, project, length + 1);
+      await page.goBack();
+      await expect(sheet).toBeHidden();
+      await expectAt(page, project, length + 1);
+    });
+
+    test("on a phone, the Inbox popover shut and opened again before Back lands stays open, with one entry", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "Below 768 px alone the popover covers the page.",
+      );
+      const { project } = await openProjectFromHome(page);
+      const length = await historyLength(page);
+      // Three presses in one task: the third opens it before the second's Back lands.
+      await page.evaluate(() => {
+        const bell = [...document.querySelectorAll("button")].find((button) =>
+          (button.getAttribute("aria-label") ?? "").startsWith("Inbox"),
+        );
+        bell?.click();
+        bell?.click();
+        bell?.click();
+      });
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.isArray(Reflect.get(new Object(history.state), "maiaLayers")),
+          ),
+        )
+        .toBe(true);
+      await expect(inbox).toBeVisible();
+      await expect.poll(() => historyLength(page)).toBe(length + 1);
+      await page.goBack();
+      await expect(inbox).toBeHidden();
+      await expectAt(page, project, length + 1);
+    });
+
     test("on a phone, the sidebar drawer giving way to the right panel's keeps the panel open, and Back closes it", async ({
       page,
     }) => {
