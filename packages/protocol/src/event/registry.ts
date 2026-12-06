@@ -1,7 +1,10 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
 import { inboxMustReadPostedSchema } from "../inbox/index.js";
-import { projectPageChangedSchema } from "../project-page/index.js";
+import {
+  projectPageChangedSchema,
+  projectPageMovedSchema,
+} from "../project-page/index.js";
 import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
@@ -178,6 +181,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "instructions.changed",
       "knowledge.changed",
       "page.changed",
+      "page.moved",
     ],
   ],
   ["pr", ["linked", "status.changed", "unlinked", "watch.changed"]],
@@ -448,6 +452,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: PAGE_PAYLOAD_BYTES,
       payloadSchema: projectPageChangedSchema,
+    },
+  ],
+  [
+    "project.page.moved",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageMovedSchema,
     },
   ],
   [

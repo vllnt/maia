@@ -139,6 +139,17 @@ export const updatePageRow = (
     .run(next.state, JSON.stringify(next.blockRevisions), pageId);
 };
 
+/** A Page's place in its Project's order, which a move sets. */
+export const updatePagePosition = (
+  database: DatabaseSync,
+  pageId: string,
+  position: number,
+): void => {
+  database
+    .prepare("UPDATE project_pages SET position = ? WHERE page_id = ?")
+    .run(position, pageId);
+};
+
 export const insertRevisionRow = (
   database: DatabaseSync,
   row: Omit<RevisionRow, "receiptId">,

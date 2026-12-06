@@ -1,8 +1,14 @@
 import type {
+  ProjectPage,
   ProjectPageActor,
+  ProjectPageArchiveResult,
   ProjectPageBlock,
+  ProjectPageCreateResult,
   ProjectPageHistoryResult,
   ProjectPageListResult,
+  ProjectPageMoveResult,
+  ProjectPagePatchResult,
+  ProjectPageRestoreResult,
   ProjectPageShowResult,
 } from "@maiaos/sdk";
 
@@ -15,7 +21,14 @@ import {
 } from "../../command-line/emit/index.js";
 
 export type ProjectPageResult =
-  ProjectPageHistoryResult | ProjectPageListResult | ProjectPageShowResult;
+  | ProjectPageArchiveResult
+  | ProjectPageCreateResult
+  | ProjectPageHistoryResult
+  | ProjectPageListResult
+  | ProjectPageMoveResult
+  | ProjectPagePatchResult
+  | ProjectPageRestoreResult
+  | ProjectPageShowResult;
 
 /** JSON output is the lossless SDK result; text is what a person reads. */
 export type CliProjectPageResult = {
@@ -109,7 +122,15 @@ const bodyText = (entry: ProjectPageBlock): string => {
 };
 
 const blockText = (entry: ProjectPageBlock): string =>
-  `\n${tab([entry.id, entry.type, `revision ${entry.revision}`, `kept by ${entry.keeper}`])}\n  ${cell(entry.purpose)}\n${bodyText(entry)}`;
+  `\n${tab([
+    entry.id,
+    entry.type,
+    `revision ${entry.revision}`,
+    `kept by ${entry.keeper}`,
+    ...(entry.editors === undefined || entry.editors.length === 0
+      ? []
+      : [`edited by ${entry.editors.join(", ")}`]),
+  ])}\n  ${cell(entry.purpose)}\n${bodyText(entry)}`;
 
 const formatShow = ({ page }: ProjectPageShowResult): string =>
   `${fields([
@@ -161,6 +182,60 @@ const formatHistory = ({
     },
   )}${nextBeforeRevision === undefined ? "" : `next: --before ${nextBeforeRevision}\n`}`;
 
+/** What a write left: the Page, its revision, and the receipt to reconcile with. */
+const formatWritten = (result: {
+  readonly delivery: "duplicate" | "new";
+  readonly page: ProjectPage;
+  readonly receipt: { readonly receiptId: string };
+}): string =>
+  fields([
+    ["Page", result.page.id],
+    ["Slug", result.page.slug],
+    ["State", result.page.state],
+    ["Revision", result.page.revision],
+    ["Structure", result.page.structureRevision],
+    ["Receipt", result.receipt.receiptId],
+    ...(result.delivery === "duplicate"
+      ? ([["Delivery", "duplicate: the first receipt"]] as const)
+      : []),
+  ]);
+
+/** A conflict names each block another writer changed, so the person reads it again and merges. */
+const formatPatch = (result: ProjectPagePatchResult): string => {
+  if (result.outcome === "applied")
+    return `${formatWritten(result)}Changed: ${result.blockIds.join(", ")}\n`;
+  const lines = result.conflicts.map((conflict) =>
+    tab([
+      conflict.blockId,
+      `expected ${conflict.expectedRevision}`,
+      conflict.current === undefined
+        ? "archived"
+        : `now ${conflict.current.revision}`,
+      ...(conflict.changedBy === undefined
+        ? []
+        : [cell(actorText(conflict.changedBy))]),
+      conflict.diff.join(", "),
+    ]),
+  );
+  const structure =
+    result.structure === undefined
+      ? []
+      : [
+          `structure expected ${result.structure.expected}, now ${result.structure.current}`,
+        ];
+  return `Conflict: nothing changed. Read the page, merge and send again with a new command id.\n${listed([...structure, ...lines])}`;
+};
+
+const formatMove = ({ pages, receipt }: ProjectPageMoveResult): string =>
+  `${formatRows(
+    pages,
+    (page) => tab([String(page.order), page.slug, page.id]),
+    {
+      empty: "No pages.",
+      headers: ["ORDER", "SLUG", "PAGE"],
+    },
+  )}Receipt: ${receipt.receiptId}\n`;
+
 export const formatProjectPageResult = ({
   result,
 }: CliProjectPageResult): string => {
@@ -171,5 +246,13 @@ export const formatProjectPageResult = ({
       return formatShow(result);
     case "project.page.history":
       return formatHistory(result);
+    case "project.page.patch":
+      return formatPatch(result);
+    case "project.page.move":
+      return formatMove(result);
+    case "project.page.archive":
+    case "project.page.create":
+    case "project.page.restore":
+      return formatWritten(result);
   }
 };

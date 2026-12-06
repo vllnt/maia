@@ -488,6 +488,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
     ),
   goals: input.database,
   mailbox: input.database,
+  pages: input.database,
   portLeases: input.portLeases,
   ...successorProposals(input),
   readLineage: input.database.readSessionLineage,

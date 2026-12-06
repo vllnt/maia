@@ -7,6 +7,8 @@ import type {
   ProjectPageHistoryResult,
   ProjectPageListParameters,
   ProjectPageListResult,
+  ProjectPageMoveParameters,
+  ProjectPageMoveResult,
   ProjectPagePatchParameters,
   ProjectPagePatchResult,
   ProjectPageRestoreParameters,
@@ -40,6 +42,10 @@ export type ProjectPageClient = {
     parameters: ProjectPageListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectPageListResult>;
+  readonly moveProjectPage: (
+    parameters: ProjectPageMoveParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectPageMoveResult>;
   readonly patchProjectPage: (
     parameters: ProjectPagePatchParameters,
     options: LocalNodeRequestOptions,

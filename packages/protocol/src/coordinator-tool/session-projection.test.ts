@@ -27,6 +27,17 @@ const manager: SessionToolFacts = {
 
 const CORE = ["context_show", "session_tools_show"];
 const PROJECT = ["project_knowledge_search", "session_list", "session_search"];
+/** The Page tools an orchestrator holds; a worker holds every one but archive, create and move. */
+const PAGES = [
+  "project_page_archive",
+  "project_page_create",
+  "project_page_history",
+  "project_page_list",
+  "project_page_move",
+  "project_page_patch",
+  "project_page_restore",
+  "project_page_show",
+];
 const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",
@@ -54,6 +65,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "fork",
       "inbox",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
@@ -85,8 +97,8 @@ describe("the tools the Node shows each kind of Session", () => {
       "secrets",
     ]);
     expect(
-      showSessionTools(facts, ["project", "routines"]).unavailable,
-    ).toEqual(["project", "routines"]);
+      showSessionTools(facts, ["pages", "project", "routines"]).unavailable,
+    ).toEqual(["pages", "project", "routines"]);
   });
 
   it("shows a Project's main Session its Project and how to create a child", () => {
@@ -99,6 +111,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "fork",
       "inbox",
       "mailbox",
+      "pages",
       "pulls",
       "routines",
       "runtime",
@@ -144,6 +157,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "goals",
       "inbox",
       "mailbox",
+      "pages",
       "pulls",
       "queue",
       "routines",
@@ -161,6 +175,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "fork",
       "inbox",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
@@ -176,6 +191,7 @@ describe("the tools the Node shows each kind of Session", () => {
     const facts = { ...manager, project: false };
     expect(shown(facts)).toEqual(sorted([...CORE, ...SPAWN]));
     expect(offered(facts)).not.toContain("project");
+    expect(offered(facts)).not.toContain("pages");
   });
 });
 
@@ -188,6 +204,7 @@ describe("loading a group", () => {
       "fork",
       "inbox",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
@@ -219,6 +236,15 @@ describe("loading a group", () => {
     expect(groups.find(({ group }) => group === "project")?.tools).toEqual(
       PROJECT,
     );
+    expect(groups.find(({ group }) => group === "pages")?.tools).toEqual(
+      PAGES.filter((name) => !/_(archive|create|move)$/u.test(name)),
+    );
+    expect(
+      sorted(
+        showSessionTools(manager).offered.find(({ group }) => group === "pages")
+          ?.tools ?? [],
+      ),
+    ).toEqual(PAGES);
     expect(groups.find(({ group }) => group === "pulls")?.tools).toEqual([
       "pr_link",
       "pr_status",

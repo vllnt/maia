@@ -87,8 +87,9 @@ export default defineConfig({
         viewport: { height: 844, width: 390 },
       },
     },
-    // WebKit, the iOS shell's engine, at the phone's size: it has no native
-    // scroll anchoring, so the scroll spec runs in it too.
+    // WebKit, the iOS shell's engine, at the phone's size with an iPhone's
+    // user agent and touch. Its scroll anchoring stands in for iOS 26, which
+    // has none, once the scroll spec turns it off.
     {
       name: "mobile-webkit",
       testMatch: "shell/scroll-anchor.spec.ts",
