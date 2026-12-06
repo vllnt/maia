@@ -660,11 +660,11 @@ describe("web step", () => {
     "is skipped for a Node whose release the updater has not recorded",
     () =>
       Effect.gen(function* () {
-        const host = fake({ a: OLD });
+        const host = fake({ a: OLD }, { probeFails: "a" });
         const { source } = yield* world([OLD, TARGET], "");
         yield* setPolicy("manual");
         const report = yield* tickWeb(host, source);
-        expect(outcomes(report)).toEqual(["a:available"]);
+        expect(outcomes(report)).toEqual(["a:failed"]);
         expect(report).not.toHaveProperty("web");
         expect(yield* Effect.promise(() => swapCalls())).toEqual([]);
       }),

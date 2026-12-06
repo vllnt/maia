@@ -19,6 +19,7 @@ import { RemoteInstallError } from "../install/index.js";
 import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig, UpdaterNode } from "./config.js";
+import { applySource } from "./control.js";
 import { crashLoop, runUpdate, type UpdateOperations } from "./run.js";
 import { clearRepair, stateKey } from "./state.js";
 import {
@@ -67,6 +68,20 @@ describe("updater run", () => {
       expect(outcomes(report)).toEqual(["a:current", "b:current"]);
       expect(calls.some((call) => call.startsWith("stage"))).toBe(false);
     }),
+  );
+
+  it.effect(
+    "records the version a Node runs while it waits out the soak, so a person can ask to apply the release",
+    () =>
+      Effect.gen(function* () {
+        const { operations } = fake({ a: OLD, b: OLD });
+        const first = yield* tick(operations, ["a", "b"]);
+        expect(outcomes(first)).toEqual(["a:updated", "b:waiting"]);
+        const saved: unknown = JSON.parse(savedState());
+        expect(saved).toMatchObject({
+          nodes: { [stateKey(node("b"))]: { reachedAt: 0, version: OLD } },
+        });
+      }),
   );
 
   it.effect(
@@ -1572,6 +1587,27 @@ describe("update policy", () => {
         });
         expect(savedState()).not.toContain("attempts");
         expect(savedState()).not.toContain("watch");
+      }),
+  );
+
+  it.effect(
+    "records the version it found on a Node it holds back, so a person can ask to apply the release",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        const { operations } = fake({ a: OLD });
+        yield* tick(operations, ["a"]);
+        const files = {
+          pause: scratchPath("update-paused"),
+          state: scratchPath("state.json"),
+        };
+        const move = yield* applySource(files, "a").pipe(
+          Effect.provide(platformLayer),
+        );
+        expect(move).toEqual({ from: OLD, to: TARGET });
+        const recorded = savedState();
+        yield* tick(operations, ["a"]);
+        expect(savedState()).toBe(recorded);
       }),
   );
 

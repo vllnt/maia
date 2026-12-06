@@ -492,9 +492,28 @@ export const movesBackOrUnclear = (
 };
 
 /**
+ * The position with the version the probe found on the Node recorded, from
+ * now, unless the record already names it. A person's `node update apply`
+ * previews from that record, so a Node whose install the policy or the soak
+ * holds back gets one too.
+ */
+const seen = (position: Position, installed: string, now: number): Position => {
+  const key = stateKey(position.node);
+  return position.state.nodes[key]?.version === installed
+    ? position
+    : {
+        ...position,
+        state: withNode(position.state, key, {
+          reachedAt: now,
+          version: installed,
+        }),
+      };
+};
+
+/**
  * The step of a Node that needs the release while the update policy leaves
- * the install to a person. It changes nothing and does not end the run, so the
- * Nodes after it still get their crash watch.
+ * the install to a person. It installs nothing and does not end the run, so
+ * the Nodes after it still get their crash watch.
  */
 const withheld = (
   { node, state }: Position,
@@ -532,12 +551,13 @@ const settle = (
       `${timing.target} does not follow the installed ${installed} on one channel; use remote rollback or install by hand`,
     );
   }
+  const known = seen(position, installed, timing.now);
   if (timing.policy !== "automatic" && !timing.requested)
-    return withheld(position, timing);
+    return withheld(known, timing);
   return previous === undefined || soakOpen(position, timing)
     ? undefined
     : stopped(
-        position,
+        known,
         "waiting",
         `${previous.name} has not run ${timing.target} long enough`,
       );
