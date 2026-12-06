@@ -72,6 +72,8 @@ Each change moves the goal's revision on by one. `update`, `mark`, `transition` 
 
 A Session's Details tab shows its goal: the version, the text, each line with its mark and check, and the history with the current version named. Set goal and Edit goal open the text and the lines with their checks; Save sends `goal.set`, or `goal.update` at the revision the tab read. The New Session dialog takes a first goal under Goal and definition of done.
 
+Every Session list, the Home panel's among them, marks a Session whose goal is open (active, paused or blocked) with a target before its title. Hovering the target names the goal; opening the Session shows the whole goal on its chip. Beside it, a robot and a number count the Session's child Sessions whose turn runs now, so a parent working through sub-agents reads at a glance. For this, `session.list` carries each listed Session's open goal: its state and the start of its text on one line, at most 200 characters.
+
 A row of chips sits over the composer of a Session's chat, in reach of a thumb. The first chip shows the goal on one line, or Set goal when there is none; it opens the text in place, upward from the composer. Save sends `goal.update` at the revision the chip read, or `goal.set`, and keeps the definition-of-done lines. When the goal changes elsewhere while the text is open, the chip shows the goal as it stands and saves nothing over it until you take that one up. Escape or Cancel closes it unchanged.
 
 ## Clear
