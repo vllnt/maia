@@ -177,15 +177,22 @@ const loginUsage = (services: Services, verb: "finish" | "start") =>
       )
     : Effect.succeed(services.connectionUsage);
 
-/** Holds the account's sign-in lock when this Node signs accounts in at all. */
+/**
+ * Holds the account's sign-in lock when this Node signs accounts in at all.
+ * The account must exist first, so an unknown ID never gets a lock of its own.
+ */
 const withLoginLock = <TValue, TError, TContext>(
   services: Services,
   connectionId: string,
   effect: Effect.Effect<TValue, TError, TContext>,
-) =>
-  services.connectionUsage === undefined
+) => {
+  const usage = services.connectionUsage;
+  return usage === undefined
     ? effect
-    : services.connectionUsage.withLoginLock(connectionId, effect);
+    : services.database
+        .readConnection(connectionId)
+        .pipe(Effect.andThen(usage.withLoginLock(connectionId, effect)));
+};
 
 const startLocked = (
   services: Services,

@@ -14,7 +14,15 @@ import type { DatabaseSync } from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { ConfigProvider, Effect, Redacted, Semaphore } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Redacted,
+  Semaphore,
+} from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
@@ -772,17 +780,31 @@ type SignInSeen = {
   readonly locked: string[];
 };
 
+/** A CLI that holds the code until the test lets it answer. */
+type SignInGate = {
+  readonly entered: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+};
+
+const waitAt = (gate: SignInGate | undefined) =>
+  gate === undefined
+    ? Effect.void
+    : Deferred.done(gate.entered, Exit.void).pipe(
+        Effect.andThen(Deferred.await(gate.release)),
+      );
+
 /** A vendor sign-in double: Claude's link on start, and the CLI's verdict on the code. */
 const signInDouble = (
   finishes: boolean,
   seen: SignInSeen,
+  gate?: SignInGate,
 ): ConnectionUsageService => ({
   completeLogin: (_connection, loginId, authorizationCode) =>
     Effect.suspend(() => {
       seen.locked.push("complete");
       seen.codes.push(`${loginId}:${Redacted.value(authorizationCode)}`);
       return finishes
-        ? Effect.void
+        ? waitAt(gate)
         : Effect.fail(
             makeNodeRuntimeError(
               "configuration_invalid",
@@ -819,11 +841,11 @@ const signInDouble = (
     ),
 });
 
-const signInServices = async (finishes = true) => {
+const signInServices = async (finishes = true, gate?: SignInGate) => {
   const seen: SignInSeen = { codes: [], ended: [], flows: [], locked: [] };
   const services = {
     ...(await makeServices()),
-    connectionUsage: signInDouble(finishes, seen),
+    connectionUsage: signInDouble(finishes, seen, gate),
   };
   await run(services, {
     method: "connection.create",
@@ -848,23 +870,26 @@ const startPasted = (services: NodeServices, commandId = "command_start") =>
     },
   });
 
-const completeWith = (
-  services: NodeServices,
+const completeRequest = (
   parameters: {
     readonly authorizationCode?: string;
     readonly expectedRevision?: string;
   } = {},
-) =>
-  run(services, {
-    method: "connection.login.complete",
-    parameters: {
-      authorizationCode: parameters.authorizationCode ?? PASTED_CODE,
-      commandId: "command_complete",
-      connectionId: "connection_1",
-      expectedRevision: parameters.expectedRevision ?? "2",
-      loginId: "login_01",
-    },
-  });
+): ConnectionRequest => ({
+  method: "connection.login.complete",
+  parameters: {
+    authorizationCode: parameters.authorizationCode ?? PASTED_CODE,
+    commandId: "command_complete",
+    connectionId: "connection_1",
+    expectedRevision: parameters.expectedRevision ?? "2",
+    loginId: "login_01",
+  },
+});
+
+const completeWith = (
+  services: NodeServices,
+  parameters: Parameters<typeof completeRequest>[0] = {},
+) => run(services, completeRequest(parameters));
 
 const commandRow = (database: DatabaseSync, commandId: string) =>
   database
@@ -959,6 +984,66 @@ describe("connection.login.complete", () => {
       }),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(seen.codes).toEqual([]);
+  });
+
+  it("records a sign-in whose caller went away while the CLI took the code, so a retry replays it", async () => {
+    const gate: SignInGate = {
+      entered: Deferred.makeUnsafe(),
+      release: Deferred.makeUnsafe(),
+    };
+    const { seen, services } = await signInServices(true, gate);
+    await startPasted(services);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const completing = yield* Effect.forkChild(
+          executeConnectionRequest(services, completeRequest()),
+        );
+        yield* Deferred.await(gate.entered);
+        const interrupting = yield* Effect.forkChild(
+          Fiber.interrupt(completing),
+        );
+        // The interruption reaches the waiting completion before the CLI answers.
+        yield* Effect.forEach(
+          Array.from({ length: 50 }),
+          () => Effect.yieldNow,
+          {
+            discard: true,
+          },
+        );
+        yield* Deferred.done(gate.release, Exit.void);
+        yield* Fiber.join(interrupting);
+      }),
+    );
+    expect(commandRow(services.sqlite, "command_complete")).toBeDefined();
+    await expect(completeWith(services)).resolves.toMatchObject({
+      connection: { revision: "3" },
+      delivery: "duplicate",
+    });
+    expect(seen.codes).toHaveLength(1);
+  });
+
+  it("takes no sign-in lock for an account the Node does not hold", async () => {
+    const { seen, services } = await signInServices();
+    const missing = { connectionId: "connection_missing" };
+    await expect(
+      run(services, {
+        method: "connection.login.start",
+        parameters: {
+          commandId: "command_missing_start",
+          expectedRevision: "1",
+          flow: "pasted-code",
+          ...missing,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "resource_not_found" });
+    const request = completeRequest();
+    await expect(
+      run(services, {
+        ...request,
+        parameters: { ...request.parameters, ...missing },
+      } as ConnectionRequest),
+    ).rejects.toMatchObject({ code: "resource_not_found" });
+    expect(seen.locked).toEqual([]);
   });
 });
 
