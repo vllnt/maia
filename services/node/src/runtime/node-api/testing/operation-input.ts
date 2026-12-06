@@ -197,6 +197,15 @@ const WEBHOOK = {
     },
   },
 };
+const MCP_SERVER = {
+  change: {
+    kind: "add",
+    server: {
+      name: "matrix",
+      transport: { args: [], command: "/usr/bin/true", kind: "stdio" },
+    },
+  },
+};
 /** A board claim's lease token, as a claim hands it back: 16 to 128 URL-safe characters. */
 const CLAIM = { claimToken: "c".repeat(16) };
 const HEX = "a".repeat(64);
@@ -228,6 +237,8 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["execution.worktree.import", { rootPath: "/tmp/maia-matrix-worktree" }],
   ["execution.worktree.remove.apply", { planDigest: `sha256:${HEX}` }],
   ["inbox.respond", { decision: "approve" }],
+  ["mcp.servers.change.confirm", MCP_SERVER],
+  ["mcp.servers.change.preview", MCP_SERVER],
   ["pr.link", { url: "https://github.com/a/b/pull/1" }],
   ["presentation.session-list.show", { page: { limit: 1, projectId: "A" } }],
   ["project.page.show", { slug: "home" }],

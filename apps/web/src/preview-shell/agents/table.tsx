@@ -50,6 +50,8 @@ export type WorkspaceAgentsProps = {
   readonly executors: readonly PickerExecutor[];
   /** The shell's buttons for the start of the header (the rail drawer's opener below `md`). */
   readonly headerStart?: ReactNode;
+  /** The MCP servers the Node registered, which the create form offers. */
+  readonly mcpServers?: readonly string[];
   readonly projects: readonly ProjectName[];
   readonly workspaceId: string;
 };
@@ -321,10 +323,12 @@ const ColumnLabels = () => (
 /** "New Agent" from the Workspace page: in the Project the filter names, else the first. */
 const CreateAgent = ({
   executors,
+  mcpServers,
   page,
   projects,
 }: {
   readonly executors: readonly PickerExecutor[];
+  readonly mcpServers?: readonly string[];
   readonly page: Page;
   readonly projects: readonly ProjectName[];
 }) => {
@@ -332,6 +336,7 @@ const CreateAgent = ({
   return (
     <NewAgentSheet
       executors={executors}
+      {...(mcpServers === undefined ? {} : { mcpServers })}
       onOpenChange={handleOpenChange}
       open={page.creating}
       {...(page.projectId === undefined ? {} : { projectId: page.projectId })}
@@ -348,6 +353,7 @@ const CreateAgent = ({
 export const WorkspaceAgents = ({
   executors,
   headerStart,
+  mcpServers,
   projects,
   workspaceId,
 }: WorkspaceAgentsProps) => {
@@ -382,7 +388,12 @@ export const WorkspaceAgents = ({
           workspaceId={workspaceId}
         />
       </div>
-      <CreateAgent executors={executors} page={page} projects={projects} />
+      <CreateAgent
+        executors={executors}
+        {...(mcpServers === undefined ? {} : { mcpServers })}
+        page={page}
+        projects={projects}
+      />
     </div>
   );
 };

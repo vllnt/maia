@@ -32,6 +32,8 @@ import {
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "mcp.servers.change.confirm",
+  "mcp.servers.change.preview",
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.principal.confirm",
@@ -50,6 +52,7 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
 const LEAVES_WITH_SUBCOMMANDS = [
   "agent",
   "login",
+  "mcp",
   "node pair",
   "session turn queue",
 ] as const;

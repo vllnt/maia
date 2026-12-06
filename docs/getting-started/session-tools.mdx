@@ -3,7 +3,7 @@ title: The tools a Session starts with
 description: Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
 ---
 
-Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. A host-authority Session gets the same server beside the MCP servers its user configuration names. The server reads the Session's own credential from a private file on every request, so no executor's environment or command line holds it; a Session never gets the operator's token. A Node started from an installed Maia home puts that home's `bin/` first on the PATH its Sessions get, so a Session's own `maia` commands run the Node's own `maia`, never another one earlier on the PATH the Node started with. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns. Nobody picks tools per Session. This is a source candidate: built and tested, but not release-qualified.
+Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. A host-authority Session gets the same server beside the MCP servers its user configuration names. The server reads the Session's own credential from a private file on every request, so no executor's environment or command line holds it; a Session never gets the operator's token. A Node started from an installed Maia home puts that home's `bin/` first on the PATH its Sessions get, so a Session's own `maia` commands run the Node's own `maia`, never another one earlier on the PATH the Node started with. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns, unless the Session's creator or its Agent picked a starting set (see [Pick the set a Session starts with](#pick-the-set-a-session-starts-with)). This is a source candidate: built and tested, but not release-qualified.
 
 ## Showing is not granting
 
@@ -34,6 +34,37 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                  |
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
+
+## Pick the set a Session starts with
+
+A Session can start with a chosen set instead of the Node's own: tool groups by ID, and MCP servers from the Node's registry by name. Pick them when you create the Session, or put them on an Agent so every Session it starts takes them.
+
+```sh
+maia session create --project <project-id> --harness codex-cli --tools board,mailbox --mcp echo --text 'Post the plan to the board.'
+maia agents create --project <project-id> --name Planner --harness claude-code --accountable <actor-id> --instruction 'Plan the work on the board.' --tools board --mcp echo --yes
+```
+
+The web app offers the same choice: **Tools** and **MCP servers** in the new Session picker, and in the New Agent drawer. A value the Session's create names wins over its Agent's.
+
+- `core` is always loaded and is not a choice. A chosen group the Session's facts withhold, such as `spawn` at the depth limit, stays withheld: a choice never grants.
+- A Claude Code Session starts with the chosen groups and can still load every other group it is offered. A Codex Session gets exactly the chosen groups, plus `core`, and cannot load more, because Codex lists tools once.
+- MCP servers work for Claude Code and Codex Sessions alone. The Node refuses them for another executor, and for a host-authority Session, which keeps the servers of its own user configuration. Each server must be active in the registry when the Session is created.
+- The Session keeps its set for its life; `session_tools_show` names its groups under `loaded` and its servers under `mcpServers`.
+
+The Node passes each server through the executor's own launch configuration: Claude Code gets it beside Maia's worker server in the Session's MCP configuration, with its tools allowed, and Codex gets it as `mcp_servers.maia_mcp_<name>` on its command line. A server's tools are named `mcp__maia_mcp_<name>__<tool>`. The Node never edits your user-level Claude Code or Codex configuration.
+
+### The MCP server registry
+
+The Node keeps one registry of MCP servers. A server is a name (lowercase letters, digits, `-` and `_`, starting with a letter) and one transport: a local command by absolute path with its arguments, or an HTTP URL. A server record holds no environment or secret yet.
+
+```sh
+maia mcp server add echo --command /usr/local/bin/echo-mcp --arg --quiet --dry-run
+maia mcp server add echo --command /usr/local/bin/echo-mcp --arg --quiet --yes
+maia mcp server list
+maia mcp server remove echo --expected-revision 1 --yes
+```
+
+Adding and removing follow preview, confirmation and receipt: `--dry-run` shows the preview, `--yes` confirms it at once, and `--confirm-stdin` confirms a preview you pipe in. Both run on the Node's own machine only (loopback), from a trusted client; listing is a read a paired device may make too. A removed server keeps its record as evidence, and adding its name again revives it at the next revision. A Session already running keeps the servers it started with.
 
 ## Who a message reaches
 
@@ -68,6 +99,7 @@ Each group is **shown** (in the list from the start), **offered** (loaded on req
 | It never created a child                                                  | `children`, `goals` and `queue` are withheld.                                                                  |
 | Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children`, `goals` or `queue`.                            |
 | Its executor lists tools once                                             | Every offered group is loaded at start. See below.                                                             |
+| Its create or its Agent chose groups                                      | The chosen groups it is offered, and `core`, are loaded at start. See above.                                   |
 
 A Session at either depth limit never sees child-creation tools, loaded or not: `session_tools_show` answers that `spawn` is unavailable. Two limits apply, and the lower one wins: the Project's depth guard (4 levels by default) and the Node's spawn depth cap (3 generations below a person's Session by default). Under the defaults a person's Session and the two generations below it see `spawn` when they are orchestrators; the third generation does not.
 
@@ -98,13 +130,13 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 | A Session of a Project                         | 2     | 1,210  | 1,280  |
 | A Session with no Project                      | 2     | 1,210  | 1,280  |
 | An orchestrator at the depth limit             | 2     | 1,210  | 1,280  |
-| An orchestrator with no Project                | 3     | 4,365  | 4,608  |
-| A Project's main Session                       | 7     | 7,467  | 7,709  |
-| A main Session with a live child               | 15    | 14,127 | 14,336 |
-| A worker whose executor lists tools once       | 42    | 35,206 | 35,206 |
-| A main Session whose executor lists tools once | 62    | 54,795 | 54,795 |
+| An orchestrator with no Project                | 3     | 4,725  | 4,725  |
+| A Project's main Session                       | 7     | 7,827  | 7,827  |
+| A main Session with a live child               | 15    | 14,487 | 14,487 |
+| A worker whose executor lists tools once       | 43    | 36,560 | 36,560 |
+| A main Session whose executor lists tools once | 62    | 55,971 | 55,971 |
 
-A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. One tool with its schema stays within 3,072 bytes and its description within 768.
+A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size; no group a Session loads on demand fits a Project read. One tool with its schema stays within 3,072 bytes and its description within 768.
 
 ## Add a tool
 

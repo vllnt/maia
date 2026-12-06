@@ -49,6 +49,15 @@ describe("pickerOptionsOf", () => {
   it("offers nothing while the Node lists no account", () => {
     expect(pickerOptionsOf([])).toBeUndefined();
     expect(pickerOptionsOf()).toBeUndefined();
+    expect(pickerOptionsOf([], new Map(), ["echo"])).toBeUndefined();
+  });
+
+  it("offers the MCP servers the Node registered, and no section without one", () => {
+    const accounts = [accountOf("cx", EXECUTOR_IDS.codex)];
+    expect(pickerOptionsOf(accounts, new Map(), ["echo"])?.mcpServers).toEqual([
+      "echo",
+    ]);
+    expect(pickerOptionsOf(accounts)).not.toHaveProperty("mcpServers");
   });
 
   it("offers each executor an account runs on once, with the protocol's efforts and the listed models", () => {

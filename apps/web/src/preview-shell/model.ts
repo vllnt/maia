@@ -262,6 +262,8 @@ export type PickerOptions = {
   readonly executors: readonly PickerExecutor[];
   /** The machines a new Session can run on; absent hides the machine segment. */
   readonly machines?: readonly Machine[];
+  /** The MCP servers the Node registered, by name; absent or empty hides the MCP servers section. */
+  readonly mcpServers?: readonly string[];
 };
 
 /** One answer a Session offers to its question. */

@@ -104,6 +104,8 @@ export const SURFACE_BASELINE: Partial<
   ["interaction.list"]: "SP-W7",
   ["interaction.respond"]: "SP-W7",
   ["interaction.show"]: "SP-W7",
+  ["mcp.servers.change.confirm"]: "SP-R40",
+  ["mcp.servers.change.preview"]: "SP-R40",
   ["node.pairing.confirm"]: "SP-R19",
   ["node.pairing.preview"]: "SP-R19",
   ["node.pairing.redeem"]: "SP-R19",

@@ -33,6 +33,7 @@ export {
   type PickerChoice,
   type SessionCreateFields,
   type SessionStart,
+  TOOL_GROUPS,
 } from "./picker";
 export { Transcript, type TranscriptProps } from "./transcript";
 export { ConversationView, type ConversationViewProps } from "./view";

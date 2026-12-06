@@ -32,8 +32,10 @@ export type SessionCreateFields = {
   readonly effort?: NonNullable<SessionCreateParameters["effort"]>;
   readonly executor?: string;
   readonly hostAuthority?: true;
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
   readonly permission?: NonNullable<SessionCreateParameters["permission"]>;
+  readonly tools?: NonNullable<SessionCreateParameters["tools"]>;
   readonly worktree?: { readonly baseRef: string; readonly branch?: string };
 };
 

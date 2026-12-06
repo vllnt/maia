@@ -95,6 +95,7 @@ integration status codex
 integration status grok-cli
 integration status maia-agent
 integration status pi
+mcp server list
 node monitor
 node pair list
 node reach show

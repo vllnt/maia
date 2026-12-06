@@ -3,11 +3,11 @@ agent --print [--no-session] [-e|--extension <path>] [--no-extensions] [--model 
 agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [extension flags] [--] [prompt]
 agent extension digest <path>
 agent skill digest <path>
-agents create (--project <project-id> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+agents create (--project <project-id> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--tools <groups>] [--mcp <servers>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 agents detect
 agents disable (<agent-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 agents list --project <project-id> [--state <active|disabled>] [--limit <1..100>] [--after <agent-id>]
-agents revise (<agent-id> --expected-revision <revision> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+agents revise (<agent-id> --expected-revision <revision> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--tools <groups>] [--mcp <servers>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 agents show <agent-id> [--revision <revision>]
 board post <path> <text> --workspace <workspace-id> [--label <key=value>...] [--as <agent>] [--command-id <id>]
 board read <path> --workspace <workspace-id> [--as <agent>] [--limit <1..100>] [--after <cursor>]
@@ -124,6 +124,9 @@ login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..64>]
 login <model-provider> [--api-key-stdin]
 login gateway --name <name> --base-url <url> (--api-key-stdin | --api-key-env <name>) [--max-sessions <1..64>] [--command-id <id>]
 mcp [--worker [--credential-file <path> --origin <url>]]
+mcp server add (<name> (--command <absolute-path> [--arg <argument>]... | --url <url>) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+mcp server list
+mcp server remove (<name> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 migrate apply --from <file> [--digest <digest>] [--accountable <actor-id>] [--dry-run | --confirm-stdin | --yes]
 migrate plan --from <file> [--accountable <actor-id>]
 migrate verify --from <file>
@@ -242,7 +245,7 @@ session browser screenshot <session-id> [--full-page] [--out <path>] [--command-
 session browser snapshot <session-id> [--max-bytes <1024..65536>]
 session command list --session <session-id>
 session command send (<session-id> <command> [--expected-revision <revision>] [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
-session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]
+session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--tools <groups>] [--mcp <servers>] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]
 session defaults show (--workspace <workspace-id> | --project <project-id>)
 session detach (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session diff <session-id> [--stat]

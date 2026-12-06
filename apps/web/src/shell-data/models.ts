@@ -62,11 +62,13 @@ const labelOf = (id: string) =>
  * The picker's options from the Node's accounts (`connection.usage.show`):
  * each executor an account runs on, once, in the order the accounts list
  * them, with the effort levels the protocol defines for it and the models
- * the Node listed for it. No account offers nothing.
+ * the Node listed for it, and the MCP servers the Node registered. No
+ * account offers nothing.
  */
 export const pickerOptionsOf = (
   usage: readonly ConnectionUsageShowResult[] = [],
   lists: ModelLists = new Map(),
+  mcpServers: readonly string[] = [],
 ): PickerOptions | undefined => {
   const byExecutor = modelsByExecutor(usage, lists);
   const ids = [...new Set(usage.map(({ connection }) => connection.executor))];
@@ -80,5 +82,6 @@ export const pickerOptionsOf = (
       label: labelOf(id),
       models: byExecutor.get(id) ?? [],
     })),
+    ...(mcpServers.length === 0 ? {} : { mcpServers }),
   };
 };

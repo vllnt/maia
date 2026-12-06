@@ -168,6 +168,7 @@ import {
   migrationOneHundredThirtyEightSql,
   migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
+  migrationOneHundredThirtyNineSql,
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySevenSql,
   migrationOneHundredThirtySixSql,
@@ -1657,6 +1658,12 @@ const migrations: readonly Migration[] = [
     name: "inbox-must-read",
     sql: migrationOneHundredThirtyEightSql,
     version: 138,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyNineSql),
+    name: "mcp-servers-and-session-tool-selections",
+    sql: migrationOneHundredThirtyNineSql,
+    version: 139,
   },
 ];
 

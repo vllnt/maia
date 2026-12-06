@@ -122,6 +122,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--goal",
   "--harness",
   "--label",
+  "--mcp",
   "--model",
   "--name",
   "--permission",
@@ -130,6 +131,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--agent-definition-digest",
   "--role",
   "--title",
+  "--tools",
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
@@ -348,6 +350,7 @@ const readSessionSelection = (
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
     ...readLabels(options.get("--label")),
+    ...readToolSelection(options),
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
@@ -355,6 +358,21 @@ const readSessionSelection = (
     workspaceId,
   };
   return { ...selection, ...readWorktreeOptions(options) };
+};
+
+/**
+ * The groups and servers a Session starts with, each comma-separated, such
+ * as `--tools board,mailbox --mcp docs`; the Node checks each name.
+ */
+const readToolSelection = (
+  options: ParsedOptions["options"],
+): Pick<CreateSessionInput, "mcpServers" | "tools"> => {
+  const tools = options.get("--tools");
+  const servers = options.get("--mcp");
+  return {
+    ...(servers === undefined ? {} : { mcpServers: servers.split(",") }),
+    ...(tools === undefined ? {} : { tools: tools.split(",") }),
+  };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */

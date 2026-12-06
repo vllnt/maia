@@ -156,6 +156,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["interaction", ["created", "answered", "cancelled"]],
+  ["mcp-server", ["added", "removed"]],
   [
     "port",
     [

@@ -1,9 +1,12 @@
 import type { StatusTone, StatusWords } from "@maiaos/client-core/status-tone";
 import {
   connectionModelIdSchema,
+  isVendorExecutorId,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_TOOL_GROUP_IDS,
   type SessionCreateParameters,
+  type SessionToolGroup,
 } from "@maiaos/protocol";
 
 import type {
@@ -36,9 +39,13 @@ export type PickerChoice = WorktreeChoice & {
   readonly fanOut?: readonly string[];
   /** The machine's id; absent reads as Auto (the best available). */
   readonly machine?: string;
+  /** The registered MCP servers a new Claude Code or Codex Session starts with, by name. */
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
   /** A vendor permission mode, run with host authority; absent keeps the Maia sandbox. */
   readonly permission?: string;
+  /** The tool groups a new Session starts with; absent or empty leaves the Node's own set. */
+  readonly tools?: readonly string[];
 };
 
 /** An executor as the Node offers it: the account a Session uses, why none can start now, and its permission modes. */
@@ -100,8 +107,10 @@ export type PickerSectionId =
   | "executor"
   | "fanOut"
   | "machine"
+  | "mcp"
   | "model"
-  | "permission";
+  | "permission"
+  | "tools";
 
 export type PickerSection = {
   readonly id: PickerSectionId;
@@ -714,6 +723,69 @@ const fanOutSection = (
   };
 };
 
+/** The tool groups a person picks; `core` always loads, so the picker never offers it. */
+export const TOOL_GROUPS: readonly SessionToolGroup[] =
+  SESSION_TOOL_GROUP_IDS.filter((group) => group !== "core");
+
+const TOOL_GROUP_SET: ReadonlySet<string> = new Set(TOOL_GROUPS);
+
+/** A section that takes a set: each value checked while the choice holds it. */
+const setSection = (
+  id: "mcp" | "tools",
+  input: {
+    readonly chosen?: readonly string[];
+    readonly label: string;
+    readonly note: string;
+    readonly values: readonly string[];
+  },
+): PickerSection => {
+  const chosen = new Set(input.chosen);
+  return {
+    id,
+    items: input.values.map((value) => ({
+      checked: chosen.has(value),
+      disabled: false,
+      label: value,
+      value,
+    })),
+    label: input.label,
+    note: input.note,
+  };
+};
+
+/** The MCP servers a new Claude Code or Codex Session can start with, when the Node registered some. */
+const mcpSection = (
+  options: PickerOffer,
+  choice: PickerChoice,
+  phase: PickerPhase,
+): PickerSection | undefined =>
+  phase === "started" ||
+  !isVendorExecutorId(choice.executor) ||
+  (options.mcpServers ?? []).length === 0
+    ? undefined
+    : setSection("mcp", {
+        ...(choice.mcpServers === undefined
+          ? {}
+          : { chosen: choice.mcpServers }),
+        label: "MCP servers",
+        note: "Claude Code and Codex only",
+        values: options.mcpServers ?? [],
+      });
+
+/** The tool groups a new Session starts with. */
+const toolsSection = (
+  choice: PickerChoice,
+  phase: PickerPhase,
+): PickerSection | undefined =>
+  phase === "started"
+    ? undefined
+    : setSection("tools", {
+        ...(choice.tools === undefined ? {} : { chosen: choice.tools }),
+        label: "Tools",
+        note: "None picked: the Node's own set",
+        values: TOOL_GROUPS,
+      });
+
 /** Why a typed model cannot start a Session: the protocol checks its shape alone. */
 export const MODEL_SHAPE =
   "A model id is 1 to 256 letters, digits and . _ : / @ -, and starts with a letter or digit.";
@@ -811,6 +883,8 @@ export const pickerSections = (input: {
     permissionSection(executor, choice, phase),
     checkoutSection(options, choice, phase),
     fanOutSection(options, choice, phase),
+    toolsSection(choice, phase),
+    mcpSection(options, choice, phase),
   ].filter((section) => section !== undefined);
 };
 
@@ -918,6 +992,19 @@ const withoutFanOut = (
   return kept.length === 0 ? rest : { ...rest, fanOut: kept };
 };
 
+/** Adds or removes one value of a set the choice holds; an empty set leaves. */
+const toggled = (
+  choice: PickerChoice,
+  key: "mcpServers" | "tools",
+  value: string,
+): PickerChoice => {
+  const { [key]: before = [], ...rest } = choice;
+  const after = before.includes(value)
+    ? before.filter((each) => each !== value)
+    : [...before, value];
+  return after.length === 0 ? rest : { ...rest, [key]: after };
+};
+
 /** Adds or removes one fan-out executor; any fan-out runs every Session in a worktree. */
 const withFanOut = (choice: PickerChoice, id: string): PickerChoice => {
   if (choice.fanOut?.includes(id) === true)
@@ -957,6 +1044,16 @@ const withModel = (choice: PickerChoice, value: string): PickerChoice => {
   return value === DEFAULT_MODEL ? kept : { ...kept, model: value };
 };
 
+/** Adds or removes one value of a section that takes a set. */
+const withSet = (
+  choice: PickerChoice,
+  kind: "fanOut" | "mcp" | "tools",
+  value: string,
+): PickerChoice => {
+  if (kind === "fanOut") return withFanOut(choice, value);
+  return toggled(choice, kind === "mcp" ? "mcpServers" : "tools", value);
+};
+
 /** Applies one change; see `withExecutor` and `withMachine` for what a new executor or machine brings along. */
 export const choose = (
   choice: PickerChoice,
@@ -977,7 +1074,9 @@ export const choose = (
         (id) => id === change.value,
       );
     case "fanOut":
-      return withFanOut(choice, change.value);
+    case "mcp":
+    case "tools":
+      return withSet(choice, change.kind, change.value);
     case "machine":
       return withMachine(choice, options, change.value);
     case "model":
@@ -1030,6 +1129,29 @@ const placementOf = (
     : { hostAuthority: true as const, permission };
 };
 
+const isToolGroup = (value: string): value is SessionToolGroup =>
+  TOOL_GROUP_SET.has(value);
+
+/**
+ * The tool set a new Session starts with: the groups the protocol names, and
+ * the servers the Node still registers, for Claude Code or Codex alone.
+ */
+const toolSetOf = (
+  choice: PickerChoice,
+  options: PickerOffer,
+): Pick<SessionCreateFields, "mcpServers" | "tools"> => {
+  const tools = (choice.tools ?? []).filter(isToolGroup);
+  const servers = isVendorExecutorId(choice.executor)
+    ? (choice.mcpServers ?? []).filter((name) =>
+        (options.mcpServers ?? []).includes(name),
+      )
+    : [];
+  return {
+    ...(servers.length === 0 ? {} : { mcpServers: servers }),
+    ...(tools.length === 0 ? {} : { tools }),
+  };
+};
+
 /**
  * What a new Session's `session.create` carries from the picker, within the
  * protocol's rules: a model with the executor's account alone, an effort
@@ -1057,5 +1179,6 @@ export const sessionCreateFieldsOf = (
       choice,
       definedBy(choice.permission, executor?.permissions, isPermission),
     ),
+    ...toolSetOf(choice, options),
   };
 };

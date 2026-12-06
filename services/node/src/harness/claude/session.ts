@@ -26,6 +26,7 @@ import {
   readClaudeEndpointLaunch,
   readCliConfigFile,
 } from "../../connection/system/index.js";
+import { mcpServerToolPrefix } from "../../mcp-servers/index.js";
 import {
   HOST_INSTRUCTION_FILES,
   readRepositoryInstructions,
@@ -579,6 +580,20 @@ const deniedLocations = (paths: readonly string[]): readonly string[] => [
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
   workerPlugin === undefined ? {} : { workerPlugin };
 
+/** The MCP tools the guard admits: Maia's worker tools, and every tool of each selected server. */
+const mcpToolNames = (
+  activation: OpenInput["activation"],
+  workerMcp: undefined | WorkerMcpLaunch,
+) => ({
+  mcpServerTools: (activation.executor.mcpServers ?? []).map(({ name }) =>
+    mcpServerToolPrefix(name),
+  ),
+  mcpTools:
+    workerMcp === undefined
+      ? []
+      : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
+});
+
 /**
  * Maia's worker profile around the planned environment and the bridge's
  * spawner, with the Skills Maia injected for the guard and the Skill tool.
@@ -595,12 +610,7 @@ const queryOptions = (
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
-      mcpTools:
-        launch.workerMcp === undefined
-          ? []
-          : WORKER_MCP_TOOLS.map(
-              (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
-            ),
+      ...mcpToolNames(activation, launch.workerMcp),
       readDenials: launch.readDenials,
       realpath,
       skills: workerPlugin?.skills ?? [],
@@ -1014,6 +1024,9 @@ const expectedSpawn = (
     : { sandbox: started.options.sandbox }),
   ...(settingsFile === undefined ? {} : { settingsFile }),
   ...(started.workerMcp === undefined ? {} : { workerMcp: started.workerMcp }),
+  ...(input.activation.executor.mcpServers === undefined
+    ? {}
+    : { mcpServers: input.activation.executor.mcpServers }),
   ...(started.workerPlugin === undefined
     ? {}
     : { pluginDirectory: started.workerPlugin.directory }),

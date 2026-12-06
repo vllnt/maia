@@ -37,7 +37,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 21,
+  confirmation: 23,
   file: 2,
   input: 15,
   person: 6,
@@ -565,6 +565,7 @@ const SUCCEEDING_LEAVES = [
   "node status",
   "hold list",
   "receipt list",
+  "mcp server list",
 ];
 
 /** One `ok:true` JSON line on stdout and nothing on stderr. */

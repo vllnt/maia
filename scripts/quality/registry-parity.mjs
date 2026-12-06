@@ -59,6 +59,7 @@ const SOURCE_PATHS = {
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -122,6 +123,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
+  "packages/protocol/src/mcp-servers/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
@@ -453,6 +455,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkMcpServers: RequiredSource;
  *   sdkBoard: RequiredSource;
  *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
@@ -2383,6 +2386,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
+  sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
@@ -2508,6 +2512,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoiceOrchestrator",
   "sdkVoicePiRelay",
   "sdkWebhooks",
+  "sdkMcpServers",
   "sdkBoard",
   "sdkProjectPage",
   "sdkGithub",
@@ -2616,6 +2621,7 @@ const featureSdkClients = (required) => [
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkHarnessChange, "HarnessChangeClient"],
+  [required.sdkMcpServers, "McpServersClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],

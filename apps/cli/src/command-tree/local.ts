@@ -2,7 +2,6 @@ import type { TreeFragment } from "./row.js";
 
 const local = () => import("./commands.js");
 const doctor = () => import("../status/index.js");
-const mcp = () => import("../mcp/index.js");
 const presentation = () => import("../presentation/index.js");
 const dashboard = () => import("../dashboard/index.js");
 
@@ -141,13 +140,6 @@ export const LOCAL_TREE: TreeFragment = {
       "presentation.session-list.show",
       "Show the Session list view.",
       { run: [presentation, "runSessionListShow"] },
-    ],
-    [
-      "mcp [--worker [--credential-file <path> --origin <url>]]",
-      1,
-      "",
-      "Serve coordinator or worker tools over MCP stdio.",
-      { kind: "local", node: true, run: [mcp, "runMcpCommand"] },
     ],
     [
       "dashboard [--plain]",

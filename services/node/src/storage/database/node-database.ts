@@ -161,6 +161,10 @@ import {
   makeInteractionDatabaseOperations,
 } from "../../interaction/index.js";
 import {
+  makeMcpServersDatabaseOperations,
+  type McpServersDatabaseOperations,
+} from "../../mcp-servers/index.js";
+import {
   makeNodeUpdateDatabaseOperations,
   type NodeUpdateDatabaseOperations,
 } from "../../node-update/index.js";
@@ -280,6 +284,7 @@ import {
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
   makeSessionWorktreeStore,
+  makeToolSelectionDatabaseOperations,
   readPlacement,
   readSessionActivation,
   readSessionDefaults,
@@ -295,6 +300,7 @@ import {
   startSession,
   stopSessionForHold,
   type SuccessorExecutor,
+  type ToolSelectionDatabaseOperations,
 } from "../../session/storage/index.js";
 import {
   makeSessionMailboxDatabaseOperations,
@@ -511,6 +517,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ReachDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
+  McpServersDatabaseOperations &
+  ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   MaiaAgentIntegrationDatabaseOperations &
@@ -2786,6 +2794,8 @@ const makeProjectPolicyOperations = (
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
+  ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeToolSelectionDatabaseOperations(database),
 });
 
 type ContextConfiguration = SessionSettings & {

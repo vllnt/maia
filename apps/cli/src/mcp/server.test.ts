@@ -527,6 +527,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * grows; the lists-once budgets rise to the measured 36,150 B and
  * 55,711 B. A worker reads the turns of a child a person spawned under it,
  * so a lists-once worker starts with `turn_show` too: 36,560 B.
+ * CONNECTORS gives `session_create` its optional `tools` and `mcpServers`,
+ * so a Session can start its child with a chosen set; each list that holds
+ * it rises to its measured size: 4,725 B, 7,827 B and 14,487 B, and the
+ * orchestrator's lists-once 55,971 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -546,14 +550,14 @@ const STARTING_TOOLS: readonly (readonly [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...CORE, ...SPAWN],
-    4608,
+    4725,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7827],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN],
-    14_336,
+    14_487,
   ],
   [
     "a Session whose executor lists tools once",
@@ -565,7 +569,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    55_711,
+    55_971,
   ],
 ];
 

@@ -77,6 +77,12 @@ export {
 } from "./record/index.js";
 export { searchSessions } from "./search/index.js";
 export {
+  makeToolSelectionDatabaseOperations,
+  readToolSelection,
+  type SessionToolSelection,
+  type ToolSelectionDatabaseOperations,
+} from "./tool-selection.js";
+export {
   type ArchiveSessionInput,
   type InjectedSkill,
   makeSessionWorktreeStore,

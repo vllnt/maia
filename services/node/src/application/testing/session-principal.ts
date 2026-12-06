@@ -493,6 +493,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   readLineage: input.database.readSessionLineage,
   readRoutines: input.database.executeRoutineRequest,
   readSubtree: input.database.readSessionSubtree,
+  readToolSelection: input.database.readSessionToolSelection,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   searchSessions: input.database.searchSessions,
   ...secretRequests(input),

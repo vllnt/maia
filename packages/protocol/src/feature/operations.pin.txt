@@ -138,6 +138,9 @@ interaction.create
 interaction.list
 interaction.respond
 interaction.show
+mcp.servers.change.confirm
+mcp.servers.change.preview
+mcp.servers.list
 migration.plan.check
 monitor.bootstrap.create
 node.pairing.confirm

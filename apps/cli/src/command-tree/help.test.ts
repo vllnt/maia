@@ -194,8 +194,11 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * leaves (tree help 134,867 B).
  * 5 Dec: +1 KiB for the `source-control` group and its `status` leaf
  * (SOURCE-CONTROL; tree help 135,342 B).
+ * 6 Dec: +1 KiB for the `mcp server` group's three leaves and the
+ * `--tools` and `--mcp` options of `session create` and `agents create`
+ * and `revise` (CONNECTORS; tree help 136,740 B).
  */
-const TREE_HELP_BUDGET_BYTES = 133 * 1024;
+const TREE_HELP_BUDGET_BYTES = 134 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

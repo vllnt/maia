@@ -27,5 +27,6 @@ export {
   sessionCreateFieldsOf,
   startProblemOf,
   summaryOf,
+  TOOL_GROUPS,
 } from "./rules";
 export { type PickerCheckout, worktreeProblem } from "./worktree";

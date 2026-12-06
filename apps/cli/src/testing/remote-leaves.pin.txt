@@ -114,6 +114,9 @@ integration status pi
 login
 login gateway
 mcp
+mcp server add
+mcp server list
+mcp server remove
 migrate apply
 migrate plan
 migrate verify

@@ -1,7 +1,12 @@
 import { join } from "node:path";
 
-import { type Connection, SESSION_PERMISSION_MODES } from "@maiaos/protocol";
+import {
+  type Connection,
+  type McpServerSpec,
+  SESSION_PERMISSION_MODES,
+} from "@maiaos/protocol";
 
+import { mcpServerKey } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
@@ -502,6 +507,24 @@ const workerMcpArguments = (
         `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
       ];
 
+/**
+ * The registered MCP servers the Session selected. Each replaces any table
+ * of the person's under its key, so nothing of theirs merges in. The person
+ * confirmed each server into the registry and the Session selected it, so
+ * Codex approves its tools without asking, as for Maia's worker server.
+ */
+const selectedMcpArguments = (
+  servers: readonly McpServerSpec[] = [],
+): readonly string[] =>
+  servers.flatMap(({ name, transport }) => [
+    "-c",
+    `mcp_servers.${mcpServerKey(name)}={${
+      transport.kind === "stdio"
+        ? `command=${JSON.stringify(transport.command)},args=${JSON.stringify(transport.args)}`
+        : `url=${JSON.stringify(transport.url)}`
+    },enabled=true,default_tools_approval_mode="approve"}`,
+  ]);
+
 /** Where the thread starts: the Session's start directory, else its root. */
 export const codexLaunchDirectory = (
   activation: Pick<
@@ -534,6 +557,7 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
     ? codexModelArguments(input.activation.executor.model)
     : codexGatewayArguments(input.gateway)),
   ...workerMcpArguments(input.workerMcp),
+  ...selectedMcpArguments(input.activation.executor.mcpServers),
 ];
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({

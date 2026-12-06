@@ -65,6 +65,8 @@ export type LiveSnapshot = {
   readonly containers?: readonly LiveContainer[];
   /** The person's open Inbox items (`inbox.list`); absent when the Node refused the read. */
   readonly inbox?: readonly InboxItem[];
+  /** The names of the MCP servers the Node registered; absent when the Node refused the read. */
+  readonly mcpServers?: readonly string[];
   /** The models each gateway account listed, by connection id. */
   readonly models?: ModelLists;
   /** The lists that hold more than the shell read; absent when it read every list whole. */
@@ -443,11 +445,11 @@ export const shellDataOf = (
   workspaceId: string,
   transcripts: readonly LiveTranscript[] = [],
 ): PreviewData => {
-  const { models, usage } = live;
+  const { mcpServers, models, usage } = live;
   const projects = projectsIn(live, workspaceId);
   const ids = new Set(projects.map(({ id }) => id));
   const agents = agentsIn(live, ids);
-  const pickerOptions = pickerOptionsOf(usage, models);
+  const pickerOptions = pickerOptionsOf(usage, models, mcpServers);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
   const inbox = inboxIn(live, ids);

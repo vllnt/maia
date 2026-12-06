@@ -1263,7 +1263,70 @@ const setSpawnDepthCap = (fixture: Fixture, depth: number) =>
     });
   });
 
+/** A person registers the MCP server `echo`: preview, then confirmation of that preview. */
+const registerEcho = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    const change = {
+      kind: "add" as const,
+      server: {
+        name: "echo",
+        transport: {
+          args: [],
+          command: "/opt/echo/bin/echo-mcp",
+          kind: "stdio" as const,
+        },
+      },
+    };
+    const minted = yield* fixture.operator({
+      method: "mcp.servers.change.preview",
+      parameters: { change, commandId: "command_echo" },
+    });
+    if (minted.method !== "mcp.servers.change.preview")
+      return yield* Effect.die("Expected an MCP server preview.");
+    return yield* fixture.operator({
+      method: "mcp.servers.change.confirm",
+      parameters: {
+        change,
+        commandId: "command_echo",
+        inputDigest: minted.inputDigest,
+        proof: minted.proof,
+      },
+    });
+  });
+
 describe("the tools the Node shows a Session", () => {
+  it.effect(
+    "starts a Session created with a tool set with exactly those groups and MCP servers",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* registerEcho(fixture);
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const created = yield* fixture.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_set",
+            connectionId,
+            expectedRevision: "0",
+            mcpServers: ["echo"],
+            role: "worker",
+            tools: ["board"],
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        const sessionId = sessionOf({ result: created }).id;
+        fixture.run(sessionId);
+        const shown = yield* tools(fixture, yield* fixture.launch(sessionId));
+        expect(shown.loaded).toEqual(["board", "core"]);
+        expect(shown.mcpServers).toEqual(["echo"]);
+        expect(shown.tools).toHaveLength(CORE.length + 12);
+        expect(shown.tools).toContain("board_task_claim");
+        expect(groups(shown)).not.toContain("board");
+      }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "starts a worker with its core tools, offers the rest in groups and loads one on request",
     () =>

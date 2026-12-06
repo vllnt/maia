@@ -52,6 +52,7 @@ export {
   sessionRuntimeProfile,
   sessionStartRequestDigest,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
   setRecoveryExhausted,
   settledUnreviewedSql,
   showSession,

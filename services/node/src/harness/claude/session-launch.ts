@@ -10,6 +10,7 @@ import type {
 import {
   APPROVAL_TTL_MILLISECONDS,
   type Connection,
+  type McpServerSpec,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
 } from "@maiaos/protocol";
@@ -21,6 +22,7 @@ import {
   Schema,
 } from "effect";
 
+import { mcpServerKey, selectedMcpServers } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
   makeNodeRuntimeError,
@@ -48,6 +50,7 @@ import {
 import type {
   ActivationPreparation,
   ExecutorEffort,
+  ExecutorSelection,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 import {
@@ -369,33 +372,43 @@ const workerSkillOptions = (
         skills: [...plugin.skills],
       };
 
+/** Maia's worker server, then the registered servers the Session selected. */
 const workerMcpServers = (
   launch: undefined | WorkerMcpLaunch,
-): NonNullable<Options["mcpServers"]> =>
-  launch === undefined
+  selected?: readonly McpServerSpec[],
+): NonNullable<Options["mcpServers"]> => ({
+  ...(launch === undefined
     ? {}
     : {
         [WORKER_MCP_SERVER]: {
           args: [...launch.args],
           command: launch.command,
         },
-      };
+      }),
+  ...selectedMcpServers(selected),
+});
 
 const workerMcpOptions = (input: {
-  readonly activation: Pick<ExecutorSessionActivationInput, "access">;
+  readonly activation: Pick<ExecutorSessionActivationInput, "access"> & {
+    readonly executor?: Pick<ExecutorSelection, "mcpServers">;
+  };
   readonly questions?: boolean;
   readonly workerMcp?: WorkerMcpLaunch;
   readonly workerPlugin?: ClaudeWorkerPlugin;
-}): Pick<Options, "allowedTools" | "mcpServers" | "strictMcpConfig"> => ({
-  allowedTools: [
-    ...workerTools(input),
-    ...(input.workerMcp === undefined
-      ? []
-      : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`)),
-  ],
-  mcpServers: workerMcpServers(input.workerMcp),
-  strictMcpConfig: true,
-});
+}): Pick<Options, "allowedTools" | "mcpServers" | "strictMcpConfig"> => {
+  const selected = input.activation.executor?.mcpServers ?? [];
+  return {
+    allowedTools: [
+      ...workerTools(input),
+      ...(input.workerMcp === undefined
+        ? []
+        : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`)),
+      ...selected.map(({ name }) => `mcp__${mcpServerKey(name)}`),
+    ],
+    mcpServers: workerMcpServers(input.workerMcp, selected),
+    strictMcpConfig: true,
+  };
+};
 
 /** The level Claude Code's `--effort` defines, or none: the Node never maps one level to another. */
 export const claudeEffort = (effort: ExecutorEffort | undefined) =>
@@ -619,14 +632,15 @@ const valuesOf = (flags: readonly SdkFlag[], name: string) =>
 /** The exact generated MCP config, once, with strict loading; none without one. */
 const workerMcpRefusal = (
   flags: readonly SdkFlag[],
-  launch: undefined | WorkerMcpLaunch,
+  expected: Pick<ExpectedClaudeSpawn, "mcpServers" | "workerMcp">,
 ): NodeRuntimeError | undefined => {
   const configs = valuesOf(flags, "--mcp-config");
-  if (launch === undefined)
+  const servers = workerMcpServers(expected.workerMcp, expected.mcpServers);
+  if (Object.keys(servers).length === 0)
     return configs.length === 0
       ? undefined
       : refused("The Agent SDK asked for a flag outside the worker profile.");
-  const planned = JSON.stringify({ mcpServers: workerMcpServers(launch) });
+  const planned = JSON.stringify({ mcpServers: servers });
   return configs.length === 1 &&
     configs[0] === planned &&
     valuesOf(flags, "--strict-mcp-config").length > 0
@@ -670,6 +684,8 @@ type ExpectedClaudeSpawn = {
   /** A coding worker's tree runs Claude's sandbox in Landlock's place. */
   readonly access: ExecutorSessionActivationInput["access"];
   readonly executable: string;
+  /** The registered MCP servers the Session selected, beside Maia's worker server. */
+  readonly mcpServers?: readonly McpServerSpec[];
   /** Maia's worker Skill plugin, admitted without MCP discovery. */
   readonly pluginDirectory?: string;
   /** A coding worker with questions on carries the permission callback. */
@@ -792,7 +808,7 @@ export const requireExpectedClaudeSpawn = (
       "The Agent SDK asked for a flag outside the worker profile.",
     );
   return (
-    workerMcpRefusal(flags, expected.workerMcp) ??
+    workerMcpRefusal(flags, expected) ??
     settingsRefusal(flags, expected) ??
     identityRefusal(flags, expected) ??
     request

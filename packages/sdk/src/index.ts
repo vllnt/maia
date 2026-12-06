@@ -472,6 +472,27 @@ export {
   MAX_INTERACTION_RESULT_BYTES,
 } from "./interaction/index.js";
 export {
+  makeMcpServersClient,
+  MAX_MCP_SERVERS,
+  MAX_SESSION_MCP_SERVERS,
+  type McpServerChange,
+  mcpServerChangeSchema,
+  type McpServerRecord,
+  type McpServersChangeConfirmParameters,
+  mcpServersChangeConfirmParametersSchema,
+  type McpServersChangeConfirmResult,
+  type McpServersChangePreviewParameters,
+  mcpServersChangePreviewParametersSchema,
+  type McpServersChangePreviewResult,
+  type McpServersClient,
+  type McpServersListParameters,
+  mcpServersListParametersSchema,
+  type McpServersListResult,
+  type McpServerSpec,
+  mcpServerSpecSchema,
+  type McpServerTransport,
+} from "./mcp-servers/index.js";
+export {
   type ChangedAggregate,
   type NodeChange,
   type NodeChangesSubscribe,
