@@ -57,6 +57,7 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMigrationRequest } from "../migration/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -874,6 +875,16 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  migration: (services, request) =>
+    executeMigrationRequest(
+      {
+        database: services.database,
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
+      },
+      request,
+    ),
   monitor: (services) => services.monitor.createBootstrap,
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>

@@ -116,6 +116,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
+  "packages/protocol/src/migration/feature.ts",
   "packages/protocol/src/routine/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",

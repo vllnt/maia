@@ -302,6 +302,10 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  MigrationPlanCheckParameters,
+  MigrationPlanCheckResult,
+} from "../migration/index.js";
+import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
@@ -1021,6 +1025,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"interaction.list", InteractionListParameters>
   | LocalNodeRequest<"interaction.respond", InteractionRespondParameters>
   | LocalNodeRequest<"interaction.show", InteractionShowParameters>
+  | LocalNodeRequest<"migration.plan.check", MigrationPlanCheckParameters>
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
@@ -1609,6 +1614,7 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult

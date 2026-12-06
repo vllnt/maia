@@ -143,18 +143,20 @@ const maximumGraphBytes = 2_245_412 + 8 * 1024;
  * at its size limit for the turn attachment read, one more file on the
  * package entry, measured (244 and 210). The browser scope (entry,
  * contract, policy and descriptor) adds four more to both, measured
- * (248 and 214).
+ * (248 and 214). The migration scope (entry, contract, policy and
+ * descriptor of `migration.plan.check`) adds four more to both, measured
+ * (252 and 218).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 248,
+      ["."]: 252,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 214,
+      ["./feature-registry"]: 218,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

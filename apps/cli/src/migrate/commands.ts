@@ -24,7 +24,6 @@ import {
   type AppliedItem,
   type ApplyContext,
   applyPlan,
-  checkAgents,
   type MigrationApply,
   pendingOf,
 } from "./apply.js";
@@ -34,7 +33,12 @@ import {
   parseMigrationFile,
 } from "./format.js";
 import type { PlanContext, PlanItem, Read } from "./item.js";
-import { type MigrationPlan, PLAN_CLASSES, planMigration } from "./plan.js";
+import {
+  type MigrationPlan,
+  PLAN_CLASSES,
+  type PlanClass,
+  planMigration,
+} from "./plan.js";
 import { isGap, type MigrationVerify, verifyPlan } from "./verify.js";
 
 type CommandEffect = Effect.Effect<
@@ -56,10 +60,24 @@ const line = (...cells: readonly string[]): string =>
 const NO_MATCH = "no match found; the Node may still refuse";
 
 const noteOf = (item: PlanItem): string => {
+  if (item.action === "refuse")
+    return `${item.code}: ${item.reason} Fix: ${item.fix}`;
   if (item.action === "exists")
     return `${item.id} by ${item.matchedBy}${item.drift === true ? "; it no longer holds what the file says" : ""}`;
   return item.action === "skip" ? item.reason : NO_MATCH;
 };
+
+/** A class's count of each action, or why no operation imports it yet. */
+const summaryOf = ({
+  create,
+  exists,
+  notImportable,
+  refuse,
+  skip,
+}: PlanClass): string =>
+  notImportable === undefined
+    ? `create ${String(create)}, refuse ${String(refuse)}, exists ${String(exists)}, skip ${String(skip)}`
+    : `not importable yet: ${notImportable.reason}`;
 
 /** One line per class and per item, tab separated, then the digest; `--json` keeps the whole plan. */
 const formatPlan = ({
@@ -67,17 +85,11 @@ const formatPlan = ({
 }: CliMigrationPlan): string =>
   [
     ...PLAN_CLASSES.flatMap((kind) => {
-      const { create, exists, items, notImportable, skip } = classes[kind];
+      const { items } = classes[kind];
       return items.length === 0
         ? []
         : [
-            line(
-              kind,
-              String(items.length),
-              notImportable === undefined
-                ? `create ${String(create)}, exists ${String(exists)}, skip ${String(skip)}`
-                : `not importable yet: ${notImportable.reason}`,
-            ),
+            line(kind, String(items.length), summaryOf(classes[kind])),
             ...items.map((item) =>
               line(
                 "",
@@ -105,6 +117,16 @@ const readFromOnly = (tokens: readonly string[]): string => {
   const parsed = parseOptions(tokens, new Set(["--from"]));
   requirePositionals(parsed.positionals, 0);
   return readFrom(parsed.options);
+};
+
+/** `--from <file>` and the actor `--accountable` names, which the plan's Agent checks take. */
+const readPlan = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--accountable", "--from"]));
+  requirePositionals(parsed.positionals, 0);
+  return {
+    accountable: parsed.options.get("--accountable"),
+    from: readFrom(parsed.options),
+  };
 };
 
 /** The file a command names, read and decoded. */
@@ -137,20 +159,22 @@ const reported = (
   Effect.catch(read, (error) => Effect.sync(() => reportError(error, context)));
 
 /**
- * `maia migrate plan --from <file>`: validates a `maia.migration/v1` file and
- * prints a forecast of what an apply would ask of the addressed Node. Every
- * call is a read operation and the command asks nothing; an item it skips,
- * and a class no operation imports yet, are part of a plan that ends with
- * code 0.
+ * `maia migrate plan --from <file> [--accountable <actor-id>]`: validates a
+ * `maia.migration/v1` file and prints a forecast of what an apply would ask
+ * of the addressed Node, with each item the Node's create checks refuse.
+ * Every call is a read operation and the command asks nothing; an item it
+ * skips or refuses, and a class no operation imports yet, are part of a plan
+ * that ends with code 0.
  */
 export const runMigratePlan = (
   tokens: readonly string[],
   context: PlanContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const file = yield* fileFrom(readFromOnly(tokens), context);
+    const { accountable, from } = readPlan(tokens);
+    const file = yield* fileFrom(from, context);
     return yield* reported(
-      Effect.map(planMigration(file, context), (result) => {
+      Effect.map(planMigration(file, context, accountable), (result) => {
         writeSuccess<CliMigrationPlan>(
           { command: "migrate.plan", result },
           context,
@@ -371,12 +395,12 @@ export const runMigrateApply = (
   Effect.gen(function* () {
     const input = yield* applyInput(tokens, context);
     const file = yield* fileFrom(input.from, context);
-    const planned = yield* settled(planMigration(file, context));
+    const planning = planMigration(file, context, input.accountable);
+    const planned = yield* settled(planning);
     if (!planned.ok) return reportError(planned.error, context);
     const plan = planned.value;
     const stale = staleOf(plan, input.digest);
     if (stale !== undefined) return reportError(stale, context);
-    if (input.mode !== "dry-run") checkAgents(file, plan, input.accountable);
     return yield* runTwoPhase({
       confirm: () =>
         settled(applyPlan(plan, { ...accountableOf(input), context, file })),

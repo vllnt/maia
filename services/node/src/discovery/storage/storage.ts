@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, type Semaphore } from "effect";
 
+import { findGrantRefusal } from "../../connection/index.js";
 import { adoptSession, managerSessionTitle } from "../../session/index.js";
 import {
   findPersistedCommand,
@@ -96,6 +97,8 @@ export const makeDiscoveryDatabaseOperations = (
   semaphore: Semaphore.Semaphore,
 ): DiscoveryDatabaseOperations => ({
   ...makeReads(database),
+  findAdoptionGrantRefusal: (subject) =>
+    wrapStoreRead(() => findGrantRefusal(database, subject)),
   ...makeClaimDatabaseOperations(database, semaphore),
   confirmAdoption: confirmAdoption(database, semaphore),
   readAdoptionWorkspacesAt: (checkoutPath) =>

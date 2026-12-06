@@ -5,7 +5,7 @@ import type {
   RoutineTrigger,
   RoutineTriggerCallOutcome,
 } from "@maiaos/protocol";
-import { Effect, type Semaphore } from "effect";
+import { Clock, Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
@@ -26,6 +26,7 @@ import {
   readPrecheckWorkspace,
   settleFire,
 } from "./fires.js";
+import { requireRoutineCreate } from "./preview.js";
 import { executeRoutineStoreRequest, templateExecutor } from "./store.js";
 import { findTrigger } from "./trigger.js";
 import { type RecordedTriggerCall, recordTriggerCall } from "./trigger-call.js";
@@ -36,6 +37,10 @@ export type RoutineDatabaseOperations = {
     readonly fireId: string;
     readonly sessionId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Runs the checks of a routine create and keeps nothing: no preview, no row. */
+  readonly checkRoutineCreate: (
+    input: Parameters<typeof requireRoutineCreate>[1],
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Claims the fires due now: each due cron routine moves to its next slot, each event routine reads the journal up to its head; one routine's failure leaves the rest claimed. */
   readonly claimDueRoutineFires: (
     limit: number,
@@ -81,16 +86,31 @@ export type RoutineDatabaseOperations = {
   ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
 
+/** The checks of a routine create, at the Node's clock, with no preview kept. */
+const checkCreate =
+  (database: DatabaseSync): RoutineDatabaseOperations["checkRoutineCreate"] =>
+  (input) =>
+    Effect.flatMap(Clock.currentTimeMillis, (millis) =>
+      wrapStoreRead(() => {
+        requireRoutineCreate(
+          { database, now: new Date(millis).toISOString() },
+          input,
+        );
+      }),
+    );
+
 const readOperations = (
   database: DatabaseSync,
 ): Pick<
   RoutineDatabaseOperations,
+  | "checkRoutineCreate"
   | "finishedRoutineSessions"
   | "judgeRoutineFire"
   | "readPrecheckWorkspace"
   | "readRoutineTrigger"
   | "templateExecutor"
 > => ({
+  checkRoutineCreate: checkCreate(database),
   finishedRoutineSessions: (limit) =>
     wrapStoreRead(() => finishedFireSessions(database, limit)),
   judgeRoutineFire: (fire) =>

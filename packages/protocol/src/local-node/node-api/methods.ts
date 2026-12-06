@@ -144,6 +144,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "interaction.list",
   "interaction.respond",
   "interaction.show",
+  "migration.plan.check",
   "monitor.bootstrap.create",
   "node.pairing.confirm",
   "node.pairing.preview",
