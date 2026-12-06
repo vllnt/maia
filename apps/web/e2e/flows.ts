@@ -109,6 +109,21 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F1",
   }),
   shell({
+    id: "cli-setup",
+    operations: [
+      "connection.create",
+      "connection.login.start",
+      "harness.install.confirm",
+      "harness.install.preview",
+      "harness.update.confirm",
+      "harness.update.preview",
+    ],
+    routeKinds: ["settings"],
+    title:
+      "Install or update a coding CLI from Settings and sign a new Codex account in with a device code",
+    userFlow: "F1",
+  }),
+  shell({
     id: "machine-update",
     operations: [
       "node.remote.list",
