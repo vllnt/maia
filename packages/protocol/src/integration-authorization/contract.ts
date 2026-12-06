@@ -181,9 +181,14 @@ type AsIntegration<TValue, TTo extends string> = TValue extends ClaudeCodeId
     ? `${TTo}-session`
     : TValue extends `integration.${infer TVerb}.${ClaudeCodeId}`
       ? `integration.${TVerb}.${TTo}`
-      : TValue extends object
-        ? { readonly [TKey in keyof TValue]: AsIntegration<TValue[TKey], TTo> }
-        : TValue;
+      : // The sign-in owner is Claude Code's alone: no other integration has one.
+        TValue extends readonly [`${ClaudeCodeId}-login`, ...unknown[]]
+        ? never
+        : TValue extends object
+          ? {
+              readonly [TKey in keyof TValue]: AsIntegration<TValue[TKey], TTo>;
+            }
+          : TValue;
 
 export type IntegrationPlanMaiaAgentResult = AsIntegration<
   IntegrationPlanClaudeCodeResult,

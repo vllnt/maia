@@ -47,8 +47,10 @@ export {
   locateVendorCli,
   makeUpdateAvailability,
   makeVendorCliService,
+  parseClaudeStatus,
   type SystemIntegration,
   type UpdateAvailability,
+  vendorCliEnvironment,
   type VendorCliService,
 } from "./system/index.js";
 export {

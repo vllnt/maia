@@ -7,6 +7,7 @@ export {
   type ProjectPageRequest,
   type ProjectPageRequestOf,
   type ProjectPageResult,
+  type ProjectPageSession,
   type ProjectPageStoreContext,
 } from "./contract.js";
 export {
@@ -24,6 +25,9 @@ export {
   readPageRowBySlug,
   readRevisionRow,
   type RevisionRow,
+  updatePagePosition,
   updatePageRow,
 } from "./records.js";
 export { requirePage, requireReach } from "./scope.js";
+export { sessionRecordOf } from "./session.js";
+export { currentPageOf, pageSummaries } from "./summaries.js";

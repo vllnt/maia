@@ -1,3 +1,5 @@
+import { hostname } from "node:os";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
 import { Clock, Config, DateTime, Effect } from "effect";
@@ -53,6 +55,27 @@ const readHost = (stateDirectory: string | undefined) =>
         Effect.provide(NodeFileSystem.layer),
         Effect.catch(() => Effect.undefined),
       );
+
+/** The longest host name `node.status` sends, the most a DNS name holds. */
+const HOST_NAME_LIMIT = 253;
+
+/**
+ * The name the operating system gives the host, trimmed, without control
+ * characters; none when it gives none or one longer than a DNS name.
+ * @param name - the host name as the operating system reports it
+ * @returns the name `node.status` sends, or none
+ */
+export const hostNameOf = (name: string): string | undefined => {
+  const trimmed = name.replaceAll(/\p{Cc}/gu, "").trim();
+  return trimmed === "" || trimmed.length > HOST_NAME_LIMIT
+    ? undefined
+    : trimmed;
+};
+
+/** The host's name, read on each status; a host that cannot give one gives none. */
+const readHostName = Effect.sync(() => hostNameOf(hostname())).pipe(
+  Effect.catchDefect(() => Effect.undefined),
+);
 
 /** The source checkout a development Node runs from. */
 export type NodeCheckout = NonNullable<LocalNodeStatusResult["checkout"]>;
@@ -140,12 +163,14 @@ export const createStatus = (
     const executorHost = yield* nodeExecutorHost;
     const { profile, stateDirectory } = input.paths;
     const host = yield* readHost(stateDirectory);
+    const hostName = yield* readHostName;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
       ...buildFacts(input.options),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
       ...(host === undefined ? {} : { host }),
+      ...(hostName === undefined ? {} : { hostName }),
       hostAuthority: input.options?.hostAuthority ?? "disabled",
       instanceId: input.context.instanceId,
       lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),

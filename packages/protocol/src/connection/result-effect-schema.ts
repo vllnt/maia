@@ -50,9 +50,11 @@ const capacityChange = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   method: Schema.Literal("connection.capacity.set"),
 });
+/** A sign-in page the operator opens: `https://` alone, never a script or plain `http:` link. */
+const secureUrl = boundedText(2048).check(Schema.isPattern(/^https:\/\/\S+$/u));
 /** What the operator must open or type to finish a vendor sign-in. */
 const connectionLoginEffectSchema = Schema.Struct({
-  authUrl: Schema.optional(boundedText(2048)),
+  authUrl: Schema.optional(secureUrl),
   expiresAt: recordedAtEffectSchema,
   loginId: boundedText(128),
   userCode: Schema.optional(boundedText(64)),
@@ -64,11 +66,18 @@ const loginStart = Schema.Struct({
   login: connectionLoginEffectSchema,
   method: Schema.Literal("connection.login.start"),
 });
+/** A finished sign-in: the account's record, never the code that finished it. */
+const loginCompletion = Schema.Struct({
+  ...mutation,
+  expectedRevision: connectionRevisionEffectSchema,
+  method: Schema.Literal("connection.login.complete"),
+});
 const receiptMatches = (
   value:
     | typeof capacityChange.Type
     | typeof creation.Type
     | typeof gatewayCreation.Type
+    | typeof loginCompletion.Type
     | typeof loginStart.Type
     | typeof stateChange.Type,
 ): boolean =>
@@ -142,6 +151,9 @@ export const connectionLoginStartResultEffectSchema = loginStart.check(
           value.login.verificationUrl !== undefined)),
   ),
 );
+export const connectionLoginCompleteResultEffectSchema = loginCompletion.check(
+  Schema.makeFilter((value) => receiptMatches(value) && advancedByOne(value)),
+);
 export const connectionUsageShowResultEffectSchema = Schema.Struct({
   connection: connectionEffectSchema,
   method: Schema.Literal("connection.usage.show"),
@@ -169,6 +181,7 @@ export const connectionResultEffectSchema = Schema.Union([
   connectionCreateResultEffectSchema,
   connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginCompleteResultEffectSchema,
   connectionLoginStartResultEffectSchema,
   connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,

@@ -28,9 +28,12 @@ test.afterEach(async ({ page }) => {
 const aboutRowsOf = (page: Page) =>
   page.getByTestId("about-build").locator("dt, dd").allTextContents();
 
+/** Opens About from the launcher, the one place the app offers it (a shell's own menu has its own About). */
 const openAbout = async (page: Page) => {
-  await page.getByRole("menuitem", { name: "Maia menu" }).click();
-  await page.getByRole("menuitem", { name: "About Maia" }).click();
+  await page.keyboard.press("Control+k");
+  const launcher = page.getByRole("dialog", { name: "Launcher" });
+  await launcher.getByRole("combobox").fill("About");
+  await launcher.getByRole("option", { name: /^About Maia/u }).click();
 };
 
 test(

@@ -634,6 +634,14 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   host: Schema.optional(localNodeHostEffectSchema),
   /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
   hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
+  /**
+   * The name the Node's host goes by, as its operating system reports it, so
+   * a client names the machine a Session runs on. A host that reports none
+   * sends none.
+   */
+  hostName: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^\P{Cc}{1,253}$/u)),
+  ),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({

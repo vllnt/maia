@@ -91,6 +91,8 @@ import type {
   ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
+  ConnectionLoginCompleteParameters,
+  ConnectionLoginCompleteResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
@@ -380,19 +382,14 @@ import type {
 } from "../principal/index.js";
 import type {
   ProjectPageArchiveParameters,
-  ProjectPageArchiveResult,
   ProjectPageCreateParameters,
-  ProjectPageCreateResult,
   ProjectPageHistoryParameters,
-  ProjectPageHistoryResult,
   ProjectPageListParameters,
-  ProjectPageListResult,
+  ProjectPageMoveParameters,
+  ProjectPageOperationResult,
   ProjectPagePatchParameters,
-  ProjectPagePatchResult,
   ProjectPageRestoreParameters,
-  ProjectPageRestoreResult,
   ProjectPageShowParameters,
-  ProjectPageShowResult,
 } from "../project-page/index.js";
 import type {
   ProjectContextListParameters,
@@ -794,6 +791,10 @@ export type LocalNodeRequestPayload =
       ConnectionGrantSetPreviewParameters
     >
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
+  | LocalNodeRequest<
+      "connection.login.complete",
+      ConnectionLoginCompleteParameters
+    >
   | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
   | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
   | LocalNodeRequest<"connection.pool.list", ConnectionPoolListParameters>
@@ -1168,6 +1169,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.create", ProjectPageCreateParameters>
   | LocalNodeRequest<"project.page.history", ProjectPageHistoryParameters>
   | LocalNodeRequest<"project.page.list", ProjectPageListParameters>
+  | LocalNodeRequest<"project.page.move", ProjectPageMoveParameters>
   | LocalNodeRequest<"project.page.patch", ProjectPagePatchParameters>
   | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
@@ -1560,6 +1562,7 @@ export type LocalNodeSuccessResult =
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
   | ConnectionListResult
+  | ConnectionLoginCompleteResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
   | ConnectionPoolListResult
@@ -1652,13 +1655,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
-  | ProjectPageArchiveResult
-  | ProjectPageCreateResult
-  | ProjectPageHistoryResult
-  | ProjectPageListResult
-  | ProjectPagePatchResult
-  | ProjectPageRestoreResult
-  | ProjectPageShowResult
+  | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
@@ -1804,20 +1801,6 @@ export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
 export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
 export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
   localNodeInvocationAuthenticationSchema;
-
-export {
-  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
-  MAX_NODE_API_OBSERVATION_SCOPES,
-  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
-  NODE_API_HTTP_METHOD,
-  NODE_API_OBSERVATION_PATH,
-  NODE_API_OPERATION_PATH,
-  NODE_API_OPERATION_REGISTRY,
-  NODE_API_SCHEMA_VERSION,
-  NODE_API_SIGNED_CURSOR_BINDINGS,
-  NODE_API_STREAM_OPERATION_IDS,
-  nodeApiOperationExposure,
-} from "./node-api/index.js";
 
 export const receiptListParametersSchema = makeEffectRuntimeSchema(
   receiptListParametersEffectSchema,

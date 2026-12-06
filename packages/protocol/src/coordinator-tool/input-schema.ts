@@ -2,6 +2,10 @@ import { Predicate } from "effect";
 import * as Schema from "effect/Schema";
 
 import { localNodeRequestPayloadEffectSchema } from "../local-node/effect-schema.js";
+import {
+  projectPageCreateToolInputEffectSchema,
+  projectPagePatchToolInputEffectSchema,
+} from "../project-page/effect-schema.js";
 
 const collectParameters = (
   schema: unknown,
@@ -37,3 +41,14 @@ export const requestParametersEffectSchemas = (): ReadonlyMap<
   collectParameters(localNodeRequestPayloadEffectSchema, found);
   return found;
 };
+
+/**
+ * Smaller inputs a Session tool lists in place of its request's, where the
+ * request's would cost every tool list kilobytes. Each admits every valid
+ * request; the Node still checks each call against the request schema.
+ */
+export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
+  new Map<string, Schema.Top>([
+    ["project.page.create", projectPageCreateToolInputEffectSchema],
+    ["project.page.patch", projectPagePatchToolInputEffectSchema],
+  ]);

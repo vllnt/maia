@@ -162,8 +162,13 @@ project knowledge add
 project knowledge list
 project knowledge rm
 project list
+project page archive
+project page create
 project page history read
 project page list
+project page move
+project page patch
+project page restore
 project page show
 project propose
 project register

@@ -135,7 +135,7 @@ it.effect("plans Claude Code against its private snapshot", () =>
       },
       executablePath: snapshot,
       executableSha256: claudeSha256,
-      ownerKinds: ["claude-code-session"],
+      ownerKinds: ["claude-code-login", "claude-code-session"],
       sandboxPolicyRevision: "adr-009-claude-read-v1",
       vouchPolicyRevision: "adr-009-claude-vouch-v1",
     });
@@ -185,7 +185,7 @@ it.effect("applies, shows, and removes the Claude Code authorization", () =>
     expect(crossVendor.code).toBe("resource_not_found");
     expect(applied.authorization).toMatchObject({
       executablePath: plan.target.executablePath,
-      ownerKinds: ["claude-code-session"],
+      ownerKinds: ["claude-code-login", "claude-code-session"],
       state: "active",
     });
     expect(applied.receipt.target).toEqual({
@@ -332,7 +332,10 @@ it.effect.skipIf(process.platform !== "darwin")(
         }),
       );
 
-      expect(plan.plan.target.ownerKinds).toEqual(["claude-code-session"]);
+      expect(plan.plan.target.ownerKinds).toEqual([
+        "claude-code-login",
+        "claude-code-session",
+      ]);
       expect(applied.authorization.state).toBe("active");
       expect(status.items[0]).toMatchObject({ nextAction: "none" });
       expect(removed.outcome).toBe("revoked");

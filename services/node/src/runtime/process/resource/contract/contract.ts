@@ -10,6 +10,7 @@ import type {
 
 export type ProcessOwnerKind =
   | "antigravity-session"
+  | "claude-code-login"
   | "claude-code-session"
   | "codex-probe"
   | "codex-session"

@@ -48,6 +48,10 @@ import {
   type PortLeaseService,
 } from "../port-lease/index.js";
 import type { ProjectKnowledgeSearchResult } from "../project-knowledge/index.js";
+import {
+  isProjectPageRequest,
+  type ProjectPageDatabaseOperations,
+} from "../project-page/index.js";
 import type { RoutineRequest, RoutineResult } from "../routine/index.js";
 import {
   makeNodeRuntimeError,
@@ -149,6 +153,11 @@ export type SessionPrincipalServices = {
   readonly mailbox: SessionMailboxDatabaseOperations;
   /** Wakes a message's recipient; absent where the Node queues no wake. */
   readonly notifyMessageRecipient?: NotifyMessageRecipient;
+  /** The Pages of the Session's own Project, as the Session; the store checks keepers and editors. */
+  readonly pages: Pick<
+    ProjectPageDatabaseOperations,
+    "executeSessionPageRequest"
+  >;
   readonly portLeases?: PortLeaseService;
   /** Posts a Session's must-read text for its person (MUSTREAD-1). */
   readonly postToInbox: InboxService["post"];
@@ -232,6 +241,13 @@ const roleDenied = (principal: SessionPrincipal, message: string) =>
     ),
   );
 
+/** The ids a Session works within; a Session of no Project names none. */
+const relatedIds = (principal: SessionPrincipal) => ({
+  ...(principal.projectId.length > 0 ? { projectId: principal.projectId } : {}),
+  sessionId: principal.sessionId,
+  workspaceId: principal.workspaceId,
+});
+
 const showContext = (
   principal: SessionPrincipal,
 ): Effect.Effect<InvocationContextShowResult, NodeRuntimeError> =>
@@ -252,10 +268,7 @@ const showContext = (
         issuedAt: principal.issuedAt,
         method: "context.show",
         principal: { id: principal.sessionId, kind: "session" },
-        related: {
-          sessionId: principal.sessionId,
-          workspaceId: principal.workspaceId,
-        },
+        related: relatedIds(principal),
         role: principal.role,
         schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
       }),
@@ -899,6 +912,28 @@ const readOwnRoutines = (
       );
 };
 
+/**
+ * The Pages of the Session's own Project. The store refuses another Project
+ * with `role_denied` and decides from the Session's role and the Node's
+ * record of its Agent which blocks it changes.
+ */
+const executeOwnPages = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<
+    SessionPrincipalServices["pages"]["executeSessionPageRequest"]
+  >[1],
+) =>
+  services.pages.executeSessionPageRequest(
+    {
+      actorId: sessionActorId(principal),
+      projectId: principal.projectId,
+      role: principal.role,
+      sessionId: principal.sessionId,
+    },
+    request,
+  );
+
 /** A read of the Session's own Project: its guards, knowledge or routines. */
 const readOwnProject = (
   services: SessionPrincipalServices,
@@ -979,7 +1014,7 @@ const executeOwnBoard = (
     request,
   );
 
-/** The Session's own mailbox, leases, browser, board and pull requests; none for any other operation. */
+/** The Session's own mailbox, leases, browser, board, pull requests and Project Pages; none for any other operation. */
 const executeOwnResource = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -995,6 +1030,8 @@ const executeOwnResource = (
     return executeOwnBoard(services, principal, request);
   if (isOwnPullRequestRequest(request))
     return executeOwnPullRequests(services, principal, request);
+  if (isProjectPageRequest(request))
+    return executeOwnPages(services, principal, request);
   return undefined;
 };
 

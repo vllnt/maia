@@ -134,6 +134,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
     case "maia-agent-session":
     case "pi-session":
       return owner.sessionId !== undefined && owner.workspaceId !== undefined;
+    case "claude-code-login":
     case "codex-probe":
       return owner.commandId !== undefined && owner.sessionId === undefined;
     case "execution-command":
@@ -656,6 +657,7 @@ const isProcessOwnerKind = (
   value: unknown,
 ): value is ProcessResourceOwner["kind"] =>
   value === "antigravity-session" ||
+  value === "claude-code-login" ||
   value === "claude-code-session" ||
   value === "codex-probe" ||
   value === "codex-session" ||

@@ -32,9 +32,14 @@ const maximumDeclarationBytes = 256 * 1024;
  * classes and whose result names what a refused item needs, measures
  * 2,257,944 B together with the must-read text (MUSTREAD-1).
  * The source-control scope (SOURCE-CONTROL) on top of it measures 2,263,651 B.
+ * Finishing a Claude Code sign-in with a pasted code (`connection.login.complete`
+ * and its result) and the sign-in owner kind, which every Claude Code
+ * authorization result names, bring it to 2,273,854 B.
+ * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
+ * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_263_651 + 8 * 1024;
+const maximumGraphBytes = 2_282_058 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
