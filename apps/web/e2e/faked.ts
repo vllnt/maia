@@ -478,6 +478,32 @@ export const fakeCodeHost = async (
 };
 
 /**
+ * Answers every `source-control.status` read with what `resultOf` returns:
+ * the test Node runs no `gh`, so a spec lays the provider's state. It counts
+ * the reads; any other request reaches the Node unchanged.
+ */
+export const fakeSourceControl = async (
+  page: Page,
+  resultOf: () => Json,
+): Promise<{ readonly reads: () => number }> => {
+  let reads = 0;
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "source-control.status") {
+      await route.fallback();
+      return;
+    }
+    reads += 1;
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      observedAt: new Date().toISOString(),
+      ...resultOf(),
+    });
+  });
+  return { reads: () => reads };
+};
+
+/**
  * Lays `fields` over one Session in each `session.list` answer, for a state
  * the test Node does not hold on its own, such as a recovery. Every other
  * request reaches the Node unchanged.
@@ -503,6 +529,28 @@ export const laySession = (page: Page, sessionId: string, fields: Json) =>
         isRecord(item) && item.id === sessionId ? { ...item, ...fields } : item,
       ),
     });
+  });
+
+/**
+ * Lays `fields` over each `node.status` answer, for a Node the test Node is
+ * not, such as a dev worktree's. Every other request reaches the Node
+ * unchanged.
+ */
+export const layNodeStatus = (page: Page, fields: Json) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "node.status") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const result = fieldOf(fieldOf(body, "payload"), "result");
+    if (!isRecord(result)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await answer(route, operation.messageId, { ...result, ...fields });
   });
 
 /**

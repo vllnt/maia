@@ -218,6 +218,7 @@ session turn wait
 session unarchive
 session wait
 setup
+source-control status
 terminal close
 terminal controller acquire
 terminal controller release

@@ -14,6 +14,7 @@ export {
   type ExecutorRegistry,
   type FallbackCapability,
   type FallbackPath,
+  isDeclaredCommandLine,
   isVendorExecutor,
   makeExecutorRegistry,
   refusedCommandMessage,

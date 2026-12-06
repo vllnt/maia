@@ -80,6 +80,15 @@ describe("vendor status output", () => {
     );
     expect(key).toEqual({ accountKind: "api-key", auth: "vendor-login" });
     expect(JSON.stringify(key)).not.toContain("abcd");
+    const configured = parseCodexStatus(
+      0,
+      "API key configured - fake-tes***00000\nAuthentication is checked when you send a request.\n",
+    );
+    expect(configured).toEqual({
+      accountKind: "api-key",
+      auth: "vendor-login",
+    });
+    expect(JSON.stringify(configured)).not.toContain("fake");
     expect(parseCodexStatus(1, "Not logged in\n")).toEqual({ auth: "none" });
     expect(parseCodexStatus(0, "Not logged in\n")).toEqual({ auth: "unknown" });
     expect(parseCodexStatus(2, "error: unexpected\n")).toEqual({

@@ -43,6 +43,7 @@ import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { SESSION_TOOL_FEATURE } from "../session-tool/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
+import { SOURCE_CONTROL_FEATURE } from "../source-control/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
@@ -127,6 +128,7 @@ type RegisteredFeatures = readonly [
   typeof PROJECT_PAGE_FEATURE,
   typeof SESSION_TOOL_FEATURE,
   typeof BROWSER_FEATURE,
+  typeof SOURCE_CONTROL_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -176,6 +178,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PROJECT_PAGE_FEATURE,
   SESSION_TOOL_FEATURE,
   BROWSER_FEATURE,
+  SOURCE_CONTROL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

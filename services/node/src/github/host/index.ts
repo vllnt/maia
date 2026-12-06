@@ -9,3 +9,5 @@ export {
   type GithubHostReader,
   makeGithubHostClient,
 } from "./gh-cli.js";
+export { readSourceControlStatus } from "./source-control.js";
+export { githubProvider, type SupportedProvider } from "./status.js";

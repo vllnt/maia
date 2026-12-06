@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before } from "node:test";
 
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { type CliIo, makeCli } from "../../index.js";
 import type { CliNodeConnector } from "../../local-node/index.js";
@@ -49,10 +50,24 @@ const [SESSION] = MIGRATION.sessions;
 
 export const [BUILD] = MIGRATION.hosts;
 
+/** The agent of the synthetic file at home in its session, with a goal and an effort. */
+export const MANAGER = {
+  ...REVIEWER,
+  effort: "high",
+  goal: "Keep every pull request reviewed within a day.",
+  session: { sourceId: "session-41" },
+};
+
+export const MANAGED = { ...MIGRATION, agents: [MANAGER] };
+
+/** A Session of the Node that no item of the file adopts. */
+export const OTHER_SESSION = "session_09";
+
 /** The operations a plan may call: every one is a read in the protocol registry. */
 export const READS = [
   "agents.list",
   "discovery.sessions.list",
+  "goal.show",
   "node.remote.list",
   "project.list",
   "receipt.get",
@@ -179,6 +194,8 @@ export type Held = {
   readonly applied?: Readonly<Record<string, string>>;
   /** What `migration.plan.check` answers for one item; `create` when absent. */
   readonly forecast?: (item: unknown) => object | undefined;
+  /** The goal text of each Session that holds one. */
+  readonly goals?: Readonly<Record<string, string>>;
   /** The running instance of the Node; another one after a restart. */
   readonly instanceId?: string;
   readonly natives?: readonly Partial<typeof adoption>[];
@@ -307,6 +324,39 @@ const checked = (held: Held, parameters: unknown) => {
   };
 };
 
+/** The protocol's absent value, taken from `Option` so no `null` literal appears. */
+export const NONE = Option.getOrNull(Option.none());
+
+/** A Session's goal as the Node records it, at its first revision. */
+export const goalRecord = (sessionId: string, text: string) => ({
+  budget: NONE,
+  digest: `sha256:${"9".repeat(64)}`,
+  dod: [],
+  revision: "1",
+  sessionId,
+  setAt: at,
+  state: "active",
+  text,
+  version: 1,
+});
+
+/** The Sessions the Node holds: the adopted one, and each that holds a goal. */
+const knownSession = ({ goals = {} }: Held, sessionId: string): boolean =>
+  sessionId === SESSION_ID || Object.hasOwn(goals, sessionId);
+
+/** A Session's goal; undefined for a Session the Node does not hold. */
+const goalShown = (held: Held, parameters: unknown) => {
+  const sessionId = String(field(parameters, "sessionId"));
+  if (!knownSession(held, sessionId)) return;
+  const goal = held.goals?.[sessionId];
+  return {
+    goal: goal === undefined ? NONE : goalRecord(sessionId, goal),
+    method: "goal.show",
+    revision: goal === undefined ? NONE : "1",
+    sessionId,
+  };
+};
+
 /** The result of each read a plan sends, from what the Node holds. */
 const resultsOf = (held: Held, parameters: unknown) =>
   new Map<string, object>([
@@ -353,10 +403,14 @@ export const nodeHolding =
         ? refusal("resource_not_found")
         : { ok: true, result: receiptOf(commandId, id) };
     }
-    const result = resultsOf(held, parameters).get(method);
-    return result === undefined
-      ? refusal("permission_denied")
-      : { ok: true, result };
+    const result =
+      method === "goal.show"
+        ? goalShown(held, parameters)
+        : resultsOf(held, parameters).get(method);
+    if (result !== undefined) return { ok: true, result };
+    return refusal(
+      method === "goal.show" ? "resource_not_found" : "permission_denied",
+    );
   };
 
 /** Every test file lives under one root that this file removes when it ends. */
@@ -656,6 +710,7 @@ export const planOf = (classes: object, node: object = LOCAL) => ({
 const WRITES = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "goal.set",
   "node.remote.register.confirm",
   "node.remote.register.preview",
   "project.register",
@@ -773,14 +828,23 @@ const registered = (box: Changing, parameters: unknown) => {
   };
 };
 
-const agentConfirmed = (box: Changing, parameters: unknown) => {
-  const commandId = text(parameters, "commandId");
-  const change = field(parameters, "change");
-  const record = {
-    ...agent(text(field(change, "spec"), "instruction")),
+/** The Agent a create change makes, with every field of its spec. */
+const agentOf = (change: unknown) => {
+  const base = agent(text(field(change, "spec"), "instruction"));
+  return {
+    ...base,
     id: NEW_AGENT,
     projectId: text(change, "projectId"),
+    spec: {
+      ...base.spec,
+      ...(field(change, "spec") as Partial<typeof base.spec>),
+    },
   };
+};
+
+const agentConfirmed = (box: Changing, parameters: unknown) => {
+  const commandId = text(parameters, "commandId");
+  const record = agentOf(field(parameters, "change"));
   box.held = {
     ...box.held,
     agents: [...(box.held.agents ?? []), record],
@@ -935,6 +999,24 @@ const hostConfirmed = (box: Changing, parameters: unknown) => {
   };
 };
 
+/** A goal the Node sets on a Session, with its receipt. */
+const goalSet = (box: Changing, parameters: unknown) => {
+  const commandId = text(parameters, "commandId");
+  const sessionId = text(parameters, "sessionId");
+  const goal = goalRecord(sessionId, text(parameters, "text"));
+  box.held = {
+    ...box.held,
+    goals: { ...box.held.goals, [sessionId]: goal.text },
+  };
+  return {
+    commandId,
+    delivery: "new",
+    goal,
+    method: "goal.set",
+    receipt: receiptFor("goal.set", commandId, [sessionId, "session-goal"]),
+  };
+};
+
 /** Each create a scripted Node takes, and what it answers. */
 const CHANGES = new Map<string, (box: Changing, parameters: unknown) => object>(
   [
@@ -949,6 +1031,7 @@ const CHANGES = new Map<string, (box: Changing, parameters: unknown) => object>(
         method: "agents.change.preview",
       }),
     ],
+    ["goal.set", goalSet],
     ["node.remote.register.confirm", hostConfirmed],
     [
       "node.remote.register.preview",
@@ -1033,12 +1116,12 @@ export const outcomes = (run: Run): readonly string[] => {
 export const APPLY_OUTCOMES = [
   "projects project-orchard applied",
   "projects project-lantern skipped",
+  "sessions session-41 applied",
+  "sessions session-42 skipped",
   "agents agent-reviewer applied",
   "memory agent-reviewer/note-1 skipped",
   "routines routine-digest applied",
   "skills skill-release-notes skipped",
-  "sessions session-41 applied",
-  "sessions session-42 skipped",
   "hosts host-build applied",
 ];
 

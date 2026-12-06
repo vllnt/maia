@@ -50,7 +50,7 @@ export type DelegationServices = {
 /** A Session in one of these states is over, as the child admission guard reads it (`session-guard`). */
 const ENDED_STATES: ReadonlySet<string> = new Set(["failed", "stopped"]);
 
-/** What a spawn preview binds: the operation, the actor, the command, the child, its grant, the parent grant it may not exceed and the parent's depth, role and children it claimed. An unnamed permission mode is the empty text, which no mode is. */
+/** What a spawn preview binds: the operation, the actor, the command, the child, its account, its grant, the parent grant it may not exceed and the parent's depth, role and children it claimed. An unnamed account adds nothing to the digest; an unnamed permission mode is the empty text, which no mode is. */
 export const spawnDigest = (
   actorId: string,
   input: SpawnChild & Pick<SpawnConfirmation, "expectedRevision">,
@@ -59,6 +59,9 @@ export const spawnDigest = (
     canonicalJson({
       actorId,
       commandId: input.commandId,
+      ...(input.connectionId === undefined
+        ? {}
+        : { connectionId: input.connectionId }),
       executor: input.executor,
       expectedRevision: input.expectedRevision,
       hostAuthority: input.hostAuthority === true,
@@ -76,11 +79,14 @@ export const spawnDigest = (
     }),
   );
 
-/** The create a confirmed spawn sends: the child's executor and grant in the Workspace on this Node, nothing the parent chose beyond them. */
+/** The create a confirmed spawn sends: the child's executor, account and grant in the Workspace on this Node, nothing the parent chose beyond them. */
 export const spawnCreateRequest = (input: SpawnChild) => ({
   method: "session.create" as const,
   parameters: {
     commandId: input.commandId,
+    ...(input.connectionId === undefined
+      ? {}
+      : { connectionId: input.connectionId }),
     executor: input.executor,
     expectedRevision: "0" as const,
     workspaceId: input.workspaceId,

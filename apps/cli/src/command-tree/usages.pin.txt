@@ -272,7 +272,7 @@ session search <query> [--project <project-id>] [--limit <1..50>] [--after <curs
 session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]
 session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session show <session-id>
-session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])
+session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--connection <connection-id>] [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])
 session spawn-caps set (--max-depth <1..8> --max-fan-out <1..64> --max-concurrency <1..64> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session spawn-caps show
 session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]
@@ -297,6 +297,7 @@ setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interacti
 skills sync apply --set <set.json> (<node>... --workspace <workspace-key> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 skills sync rollback (<node>... --workspace <workspace-key> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 skills sync show <node>... --workspace <workspace-key>
+source-control status
 status
 terminal close <terminal-id> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 terminal controller acquire <terminal-id> --request <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]

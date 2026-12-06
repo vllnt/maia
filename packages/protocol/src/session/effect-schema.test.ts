@@ -18,6 +18,8 @@ import {
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
   sessionSpawnCapsRecordSchema,
+  sessionSpawnConfirmParametersSchema,
+  sessionSpawnPreviewParametersSchema,
 } from "./contract.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
@@ -221,6 +223,40 @@ describe("session spawn caps (CAP)", () => {
 
 const accepts = (value: Record<string, unknown>): boolean =>
   sessionCreateParametersSchema.safeParse(value).success;
+
+describe("the account a spawned child runs on", () => {
+  const named = {
+    commandId: "command_spawn",
+    connectionId: "connection_gateway",
+    executor: EXECUTOR_IDS.codex,
+    parent: {
+      children: { live: 0, total: 0 },
+      depth: 0,
+      role: "worker",
+      sessionId: "session_parent",
+    },
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("names it with an optional Connection ID, a gateway's alongside the executor it serves", () => {
+    expect(
+      [
+        named,
+        { ...named, connectionId: "" },
+        { ...named, executor: undefined },
+      ].map(
+        (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, false, false]);
+    expect(
+      sessionSpawnConfirmParametersSchema.safeParse({
+        ...named,
+        expectedRevision: "0",
+        ...sealed,
+      }).success,
+    ).toBe(true);
+  });
+});
 
 describe("parent wake opt-in (SELF-3)", () => {
   const session = {

@@ -30,6 +30,14 @@ import {
   REQUEST_DEADLINE,
 } from "../index.js";
 
+import {
+  accountsOfAuthStatus,
+  ghVersionOf,
+  githubProvider,
+  providerOfAccounts,
+  type SupportedProvider,
+} from "./status.js";
+
 /** Why a GraphQL read through `gh` failed, each with its own fix. */
 export type GhReadReason =
   | "forbidden"
@@ -62,6 +70,12 @@ export type GithubHostReader = GithubClient & {
    * `gh auth status` succeeds. Fails naming what is missing.
    */
   readonly ready: Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * Where GitHub stands on this Node for the source-control status: whether
+   * `gh` is on the PATH, its version and its signed-in accounts, or that host
+   * authority is off, in which case no `gh` runs.
+   */
+  readonly status: Effect.Effect<SupportedProvider>;
 };
 
 export class GithubHostClient extends Context.Service<
@@ -363,28 +377,25 @@ const graphqlArguments = (query: string, variables: GhVariables) => [
 const spawnFailure = (error: PlatformError.PlatformError) =>
   ghRead(error.reason._tag === "NotFound" ? "gh_missing" : "unavailable");
 
-/** Both streams of a `gh api graphql` run to their bounds, and its exit code. */
-const runGraphql = (
+/** Both streams of one `gh` run to their bounds, and its exit code; a missing `gh` fails as `gh_missing`. */
+const runPiped = (
   { environment, spawner }: Runner,
-  query: string,
-  variables: GhVariables,
+  arguments_: readonly string[],
 ): Effect.Effect<ApiOutput, GhReadFailure> =>
-  spawner
-    .spawn(ghCommand(environment, graphqlArguments(query, variables), "pipe"))
-    .pipe(
-      Effect.mapError(spawnFailure),
-      Effect.flatMap((handle) =>
-        Effect.all(
-          [
-            collect(handle.stdout, MAX_RESPONSE_BYTES),
-            collect(handle.stderr, MAX_ERROR_BYTES),
-            Effect.map(handle.exitCode, Number),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(Effect.mapError(() => ghRead("unavailable"))),
-      ),
-      Effect.scoped,
-    );
+  spawner.spawn(ghCommand(environment, arguments_, "pipe")).pipe(
+    Effect.mapError(spawnFailure),
+    Effect.flatMap((handle) =>
+      Effect.all(
+        [
+          collect(handle.stdout, MAX_RESPONSE_BYTES),
+          collect(handle.stderr, MAX_ERROR_BYTES),
+          Effect.map(handle.exitCode, Number),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.mapError(() => ghRead("unavailable"))),
+    ),
+    Effect.scoped,
+  );
 
 /** The body of a run that succeeded within the bounds, else why it did not. */
 const graphqlBodyOf = ([stdout, stderr, exitCode]: ApiOutput) => {
@@ -408,13 +419,95 @@ const graphqlText = (
   query: string,
   variables: GhVariables,
 ): Effect.Effect<string, GhReadFailure> =>
-  runGraphql(runner, query, variables).pipe(
+  runPiped(runner, graphqlArguments(query, variables)).pipe(
     Effect.timeoutOrElse({
       duration: runner.deadline,
       orElse: () => Effect.fail(ghRead("unavailable")),
     }),
     Effect.flatMap(graphqlBodyOf),
   );
+
+/** One `gh` run within the time limit; past it, or when it cannot run, why not. */
+const runTimed = (runner: Runner, arguments_: readonly string[]) =>
+  runPiped(runner, arguments_).pipe(
+    Effect.timeoutOrElse({
+      duration: runner.deadline,
+      orElse: () => Effect.fail(ghRead("unavailable")),
+    }),
+  );
+
+const AUTH_STATUS_JSON = [...STATUS_ARGUMENTS, "--json", "hosts"];
+
+/**
+ * Each status run's time limit: two runs stay inside a client's 5-second
+ * request deadline, so the Node answers `unavailable` before the client
+ * gives up.
+ */
+const STATUS_DEADLINE = "2 seconds";
+
+/** The sign-in `gh auth status --json hosts` reports; a `gh` that refuses `--json` is out of date. */
+const signInOf =
+  (runner: Runner) =>
+  (version: string | undefined): Effect.Effect<SupportedProvider> =>
+    runTimed(runner, AUTH_STATUS_JSON).pipe(
+      Effect.map(([stdout, stderr]) =>
+        Option.match(Option.flatMap(stdout, accountsOfAuthStatus), {
+          onNone: () =>
+            githubProvider(
+              /unknown flag/iu.test(Option.getOrElse(stderr, () => ""))
+                ? "tool_outdated"
+                : "unavailable",
+              version,
+            ),
+          onSome: (accounts) => providerOfAccounts(version, accounts),
+        }),
+      ),
+      Effect.catch(() =>
+        Effect.succeed(githubProvider("unavailable", version)),
+      ),
+    );
+
+/**
+ * Where GitHub stands on this Node: `gh --version`, then its sign-in as
+ * JSON. Neither run asks for a token; the Node keeps the version, the
+ * logins, the hosts and the scopes, and nothing else.
+ */
+const statusOf = (runner: Runner): Effect.Effect<SupportedProvider> =>
+  runTimed(runner, ["--version"]).pipe(
+    Effect.flatMap(([stdout, , exitCode]) =>
+      exitCode === 0
+        ? signInOf(runner)(ghVersionOf(Option.getOrElse(stdout, () => "")))
+        : Effect.succeed(githubProvider("unavailable")),
+    ),
+    Effect.catch(({ reason }) =>
+      Effect.succeed(
+        githubProvider(
+          reason === "gh_missing" ? "tool_missing" : "unavailable",
+        ),
+      ),
+    ),
+  );
+
+/**
+ * The reader's two checks of `gh` itself: `ready` before a link, and the
+ * status within its own limit. With host authority off neither runs `gh`.
+ */
+const checksFor = (
+  input: GithubHostInput,
+  runner: Runner,
+): Pick<GithubHostReader, "ready" | "status"> =>
+  input.hostAuthority === "enabled"
+    ? {
+        ready: signInStatus(runner),
+        status: statusOf({
+          ...runner,
+          deadline: input.deadline ?? STATUS_DEADLINE,
+        }),
+      }
+    : {
+        ready: Effect.fail(hostAuthorityOff()),
+        status: Effect.succeed(githubProvider("host_authority_off")),
+      };
 
 /**
  * How long `gh`'s sign-in rests after a rate limit, the limits GitHub set in a
@@ -517,7 +610,7 @@ export const makeGithubHostClient = Effect.fn("Github.makeHostClient")(
         enabled
           ? readPullRequestWith(gatedApi, target)
           : Effect.fail(new GithubReadFailure({ reason: "unauthorized" })),
-      ready: enabled ? signInStatus(runner) : Effect.fail(hostAuthorityOff()),
+      ...checksFor(input, runner),
     });
   },
 );

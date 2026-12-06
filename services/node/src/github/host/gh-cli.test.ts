@@ -561,3 +561,122 @@ describe("why gh api graphql refused", () => {
     });
   });
 });
+
+describe("where GitHub stands on this Node (source-control status)", () => {
+  it.effect("reads the version and each working sign-in, never a token", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      const status = yield* client.status;
+      expect(status).toStrictEqual({
+        accounts: [
+          {
+            active: true,
+            host: "github.com",
+            login: "example-user",
+            scopes: ["gist", "read:org", "repo", "workflow"],
+          },
+        ],
+        id: "github",
+        label: "GitHub",
+        state: "ready",
+        support: "supported",
+        tool: { command: "gh", version: "2.102.0" },
+      });
+      expect(gh.runs.map(({ args }) => args)).toEqual([
+        ["--version"],
+        ["auth", "status", "--hostname", "github.com", "--json", "hosts"],
+      ]);
+      expect(gh.runs.flatMap(({ args }) => args)).not.toContain("--show-token");
+      expect(JSON.stringify(status)).not.toMatch(/token|hosts\.yml|keyring/u);
+      expect(
+        gh.runs.flatMap(({ env }) =>
+          ["GH_TOKEN", "GITHUB_TOKEN"].filter((key) => Object.hasOwn(env, key)),
+        ),
+      ).toEqual([]);
+    }),
+  );
+
+  it.effect("names a signed-out gh with the command that signs it in", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.signedIn = false;
+      const status = yield* client.status;
+      expect(status).toMatchObject({
+        accounts: [],
+        command: "gh auth login",
+        state: "signed_out",
+        tool: { command: "gh", version: "2.102.0" },
+      });
+    }),
+  );
+
+  it.effect("names a missing gh with how to install it", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.missing = true;
+      const status = yield* client.status;
+      expect(status).toMatchObject({
+        state: "tool_missing",
+        tool: { command: "gh" },
+      });
+      expect(status.reason).toContain("Install it");
+      expect(status.tool.version).toBeUndefined();
+      expect(gh.runs).toHaveLength(1);
+    }),
+  );
+
+  it.effect("names a gh too old to report its sign-in as JSON", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.outdated = true;
+      expect((yield* client.status).state).toBe("tool_outdated");
+    }),
+  );
+
+  it.effect(
+    "runs no gh while host authority is off, and says how to turn it on",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.forEach(OFF, (input) =>
+          Effect.gen(function* () {
+            const { client, gh } = yield* setup(input);
+            const status = yield* client.status;
+            expect(status.state).toBe("host_authority_off");
+            expect(status.reason).toContain('host_authority = "enabled"');
+            expect(gh.runs).toEqual([]);
+          }),
+        );
+      }),
+  );
+
+  it.live(
+    "names a gh that does not answer in time as unavailable, and ends it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* hangingGh;
+        const client = yield* Effect.gen(function* () {
+          return yield* GithubHostClient;
+        }).pipe(
+          Effect.provide(
+            githubHostClientLayer({
+              deadline: Duration.millis(300),
+              environment: { ["HOME"]: fake.home, ["PATH"]: fake.path },
+              hostAuthority: "enabled",
+            }),
+          ),
+          Effect.provide(realSpawner),
+        );
+        expect((yield* client.status).state).toBe("unavailable");
+        const pid = Number((yield* fake.pid).trim());
+        const ended = yield* Effect.sync(() => isRunning(pid)).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced(Duration.millis(50)),
+            times: 40,
+            until: (running) => !running,
+          }),
+        );
+        expect(ended).toBe(false);
+      }).pipe(Effect.scoped),
+    10_000,
+  );
+});
