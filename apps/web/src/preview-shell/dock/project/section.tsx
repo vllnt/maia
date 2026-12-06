@@ -15,8 +15,8 @@ export const HomeSection = ({
   /** A control at the end of the heading, such as "New Routine". */
   readonly action?: ReactNode;
   readonly children: ReactNode;
-  /** A number, or `1000+` when the Node holds more than the pages read. */
-  readonly count: number | string;
+  /** A number, or `1000+` when the Node holds more than the pages read; none for a section that counts nothing. */
+  readonly count?: number | string;
   /** The anchor an address names (`#routines`). */
   readonly id?: string;
   readonly ref?: Ref<HTMLElement>;
