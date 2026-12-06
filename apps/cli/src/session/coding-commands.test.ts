@@ -204,7 +204,7 @@ void test("session show prints the revision that every Session mutation needs as
   assert.deepEqual(shown.calls, [["show", session.id]]);
   assert.equal(
     shown.output,
-    `session:   session_coder\nstate:     idle\nrevision:  1\nworkspace: workspace_coder\naccess:    write (own worktree)\nupdated:   ${at}\n`,
+    `session:   session_coder\nstate:     idle\nrevision:  1\nproject:   project_app\nworkspace: workspace_coder\nharness:   codex-cli\naccess:    write (own worktree)\nupdated:   ${at}\n`,
   );
 });
 

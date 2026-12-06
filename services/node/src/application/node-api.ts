@@ -254,13 +254,14 @@ const secretRequests = (
     : { secretUse: resources.secretUse }),
 });
 
-/** A Session's searches of its own Project's knowledge files and Sessions. */
-const projectSearches = (
+/** A Session's own Project: searches of its knowledge files and Sessions, and its Pages. */
+const projectServices = (
   resources: NodeApiResources,
 ): Pick<
   SessionPrincipalServices,
-  "searchProjectKnowledge" | "searchSessions"
+  "pages" | "searchProjectKnowledge" | "searchSessions"
 > => ({
+  pages: resources.database,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   searchSessions: resources.database.searchSessions,
 });
@@ -300,7 +301,7 @@ const sessionPrincipalServices = (
   readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
-  ...projectSearches(resources),
+  ...projectServices(resources),
   ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,

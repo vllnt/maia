@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WindowedList } from "./windowed-list";
+import { scrollTopAt, WindowedList } from "./windowed-list";
 
 const ROWS = Array.from({ length: 1000 }, (_, index) => `row-${String(index)}`);
 
@@ -64,10 +64,55 @@ describe("WindowedList", () => {
     expect(rowsIn(markup).length).toBeLessThan(WINDOW);
   });
 
+  it("tells assistive technology each list item's place among every row, not among the rows in the DOM", () => {
+    const markup = renderToStaticMarkup(
+      <WindowedList
+        as="ul"
+        estimate={40}
+        items={ROWS}
+        keyOf={(row) => row}
+        renderItem={(row) => <p>{row}</p>}
+      />,
+    );
+    expect(markup).toContain('<li aria-posinset="1" aria-setsize="1000"');
+    expect(markup).toContain('aria-posinset="2" aria-setsize="1000"');
+    expect(markupOf()).not.toContain("aria-setsize");
+  });
+
   it("keeps the row it is asked to keep, wherever it sits", () => {
     const markup = markupOf("row-900");
     expect(markup).toContain("<p>row-900</p>");
     expect(rowsIn(markup).length).toBeLessThan(WINDOW + 1);
+  });
+});
+
+/** A scroller 5,000 px tall with 800 px in view, in either direction. */
+const scrollerRunning = (flexDirection: "column" | "column-reverse") => {
+  vi.stubGlobal("getComputedStyle", () => ({ flexDirection }));
+  return Object.assign(Object.create(null) as HTMLElement, {
+    clientHeight: 800,
+    scrollHeight: 5000,
+  });
+};
+
+describe("scrollTopAt", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("stops a list that opens at its end at the scroller's end, which WebKit overshoots", () => {
+    expect(
+      scrollTopAt(Number.MAX_SAFE_INTEGER, scrollerRunning("column")),
+    ).toBe(4200);
+    // A reversed scroller's end sits at 0, the rows above it below 0.
+    expect(
+      scrollTopAt(Number.MAX_SAFE_INTEGER, scrollerRunning("column-reverse")),
+    ).toBe(0);
+  });
+
+  it("scrolls to an offset within reach as asked, in either direction", () => {
+    expect(scrollTopAt(1000, scrollerRunning("column"))).toBe(1000);
+    expect(scrollTopAt(1000, scrollerRunning("column-reverse"))).toBe(-3200);
   });
 });
 

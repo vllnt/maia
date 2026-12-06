@@ -1,5 +1,5 @@
 /*
- * The menu bar's shared classes: a 32 px bar of 24 px controls with 14 px
+ * The top bar's shared classes: a 32 px bar of 24 px controls with 14 px
  * glyphs. Literal strings, so the Tailwind scanner sees every arbitrary value.
  */
 
@@ -39,10 +39,6 @@ export const TEXT_SECONDARY = "text-[oklch(var(--shell-text-secondary))]";
 
 /** The glyph at the start of a menu row. */
 export const ITEM_ICON = "mr-2 h-4 w-4";
-
-/** The shortcut at the end of a menu row. */
-export const SHORTCUT =
-  "ml-6 text-[length:var(--shell-fs-meta)] tracking-normal text-[oklch(var(--shell-text-muted))]";
 
 /** Why a menu row is off, on its own line under the label; secondary, as the row's own dimming fades it. */
 export const REASON =
