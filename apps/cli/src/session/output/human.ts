@@ -276,13 +276,14 @@ const formatPrompt = (
         .join("")}`;
 
 /** One Session's identity, state and failure; `session show` and `session wait` print it. */
-/** One child on another Node, as the parent's Node records it: linked with the state its Node last reported, or orphaned since an instant (D-SPAWN). */
+/** One child on another Node, as the parent's Node records it: linked with the state its Node last reported, or orphaned since an instant (D-SPAWN), and marked when that Node cannot read the child's Node to wake its parent. */
 const formatRemoteChild = ({
   node,
   observedState,
   orphanedAt,
   sessionId,
   state,
+  unreachable,
 }: NonNullable<SessionShowResult["remoteChildren"]>[number]): string =>
   `${tab([
     "child",
@@ -291,6 +292,9 @@ const formatRemoteChild = ({
     state === "orphaned"
       ? `orphaned since ${orphanedAt ?? "-"}`
       : (observedState ?? state),
+    ...(unreachable === true
+      ? [`no parent wake: this Node cannot read Node ${node}`]
+      : []),
   ])}\n`;
 
 export const formatSessionShow = ({

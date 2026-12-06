@@ -1247,7 +1247,10 @@ export const sessionListResultEffectSchema = Schema.Struct({
  * Node did not answer by the fleet ask deadline marks it `orphaned`, never
  * stopped; a client that reached its Node again reconciles it, recording the
  * state that Node reported. `observedState` is always a state the child's own
- * Node reported.
+ * Node reported. `unreachable` says this Node has no ready registered Node of
+ * that name, so it cannot read the child and its parent takes no wakes from
+ * it; the Node reads it from its registry each time, so registering that Node
+ * here clears it.
  */
 export const sessionRemoteChildEffectSchema = Schema.Struct({
   linkedAt: recordedAtEffectSchema,
@@ -1256,6 +1259,7 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
   orphanedAt: Schema.optional(recordedAtEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
   state: Schema.Literals(["linked", "orphaned"]),
+  unreachable: Schema.optional(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
     (value) =>

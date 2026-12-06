@@ -65,15 +65,21 @@ export type SpawnContext = OutputContext & {
 /** The Node that creates the child, and how to call it. */
 type Destination = { readonly call: CliNodeCall; readonly node: string };
 
-/** What a spawn reports: the child, the Node that holds it and the parent it answers to. */
+/**
+ * What a spawn reports: the child, the Node that holds it and the parent it
+ * answers to. `unreachable`: the parent's Node cannot read the child's Node,
+ * so the parent takes no wakes from it.
+ */
 type Spawned = {
   readonly delivery: Confirmed["delivery"];
   readonly executor?: string;
   readonly node: string;
+  readonly parentNode?: string;
   readonly parentSessionId: string;
   readonly receiptId: string;
   readonly sessionId: string;
   readonly state: string;
+  readonly unreachable?: true;
 };
 
 const SPAWN_OPTIONS: OptionSpec = {
@@ -248,7 +254,13 @@ const linkedOnHolder = (
         }),
         (linked): CliNodeResult<Spawned> =>
           linked.ok
-            ? { ok: true, value: created }
+            ? {
+                ok: true,
+                value:
+                  linked.value.unreachable === true
+                    ? { ...created, parentNode: holder.node, unreachable: true }
+                    : created,
+              }
             : {
                 error: {
                   ...linked.error,
@@ -333,6 +345,10 @@ const previewText = (preview: Preview, node: string): string =>
     ["Valid until", preview.validUntil],
   ]);
 
+/** The command that registers the child's Node on the parent's Node, so the parent's wakes can read it. */
+const registerHint = ({ node, parentNode = LOCAL_NODE }: Spawned): string =>
+  `maia ${parentNode === LOCAL_NODE ? "" : `--node ${parentNode} `}node register <host> --name ${node}`;
+
 const spawnedText = (result: Spawned): string =>
   fields([
     ["Session", result.sessionId],
@@ -342,6 +358,12 @@ const spawnedText = (result: Spawned): string =>
     ["State", result.state],
     ["Receipt", result.receiptId],
     ["Delivery", result.delivery],
+    [
+      "Parent wake",
+      result.unreachable === true
+        ? `none, Node ${result.parentNode ?? LOCAL_NODE} cannot read Node ${result.node}; register it there: ${registerHint(result)}`
+        : undefined,
+    ],
   ]);
 
 const previewed = (
