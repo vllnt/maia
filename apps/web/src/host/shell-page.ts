@@ -108,6 +108,20 @@ const pageOf = (connection: ConnectionService): PageConnection => ({
   runtime: ManagedRuntime.make(Layer.succeed(Connection, connection)),
 });
 
+/**
+ * The local Node's page. A shell that pairs signs out by forgetting its
+ * pairing, so the boot screen shows the pairing form; one that holds its
+ * Node's own credential keeps it, and a sign-out changes nothing.
+ */
+const localPageOf = (
+  bridge: ShellBridge,
+  { pairing }: ShellCapabilities,
+  boot: Boot,
+): PageConnection =>
+  pageOf(
+    makeShellConnection(bridge, "local", pairing ? boot.forget : undefined),
+  );
+
 /** Passes once the boot screen finds the Node ready: at once when it already is. */
 const whenReady = (boot: Boot) =>
   SubscriptionRef.changes(boot.state).pipe(
@@ -215,7 +229,7 @@ export const makeShellPage = (
     const lifecycle = shellLifecycleOf(bridge.command);
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
-    const local = pageOf(makeShellConnection(bridge));
+    const local = localPageOf(bridge, capabilities, boot);
     const update = yield* makeShellUpdate(
       shellUpdateCallsOf(bridge.command),
       nodeIdleOf(local.connection),

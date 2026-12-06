@@ -15,6 +15,8 @@ export {
   type ShellPaired,
   type ShellPairing,
   type ShellPairInvoke,
+  type ShellUnpairInvoke,
+  unpairShellNode,
 } from "./pairing.js";
 export {
   createShellStreamRelay,
