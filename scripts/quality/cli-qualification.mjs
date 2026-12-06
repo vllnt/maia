@@ -19,7 +19,7 @@ import { commandOf, readTreeUsages } from "./cli-grammar.mjs";
  *
  * - `malformed`: the list is not `{ "leaves": [{ "leaf", "usedBy" }] }`.
  * - `floor`: the list is shorter than `MINIMUM_LEAVES`, so a leaf left it.
- * - `required-leaf`: the list lacks a leaf that the roadmap row names
+ * - `required-leaf`: the list lacks a leaf that the B7 slice requires
  *   (`REQUIRED_LEAVES`), which no other rule would then check.
  * - `duplicate`: the list names a leaf twice.
  * - `unknown-leaf`: a listed leaf is not a leaf of the command tree, so a
@@ -46,7 +46,7 @@ export const LEAVES_FILE = "apps/cli/qualified-leaves.json";
 export const HELP_TEST = "apps/cli/src/command-tree/command-tree.test.ts";
 
 /**
- * The leaves the roadmap row of B7 names: start, send, read, queue, interrupt,
+ * The leaves the B7 slice requires: start, send, read, queue, interrupt,
  * resume, archive and diff. Dropping one from the list needs this line edited
  * too, so the review sees it.
  */
@@ -463,7 +463,7 @@ export const readCliTests = (root, leaves) => {
 
 /**
  * Pure: the findings about the list itself, which no per-leaf check can see:
- * a leaf that left it, and a leaf that the roadmap row names and it lacks.
+ * a leaf that left it, and a leaf that the B7 slice requires and it lacks.
  * @param {ReadonlyArray<QualifiedLeaf>} list
  * @returns {ReadonlyArray<string>}
  */
@@ -477,7 +477,7 @@ export const checkListCoverage = (list) => [
     (leaf) => !list.some((entry) => entry.leaf === leaf),
   ).map(
     (leaf) =>
-      `${LEAVES_FILE}: [required-leaf] maia ${leaf}: the roadmap row of B7 names it, and the list lacks it; add it with what uses it`,
+      `${LEAVES_FILE}: [required-leaf] maia ${leaf}: the B7 slice requires it, and the list lacks it; add it with what uses it`,
   ),
 ];
 

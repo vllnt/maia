@@ -155,7 +155,7 @@ hold the list, and each fails naming the leaf or the rule:
   run. It fails when a listed leaf
   is not in the command tree or no CLI test runs it, when the list is shorter
   than the 46 leaves it named on 24 November, and when it lacks a leaf that the
-  roadmap row of B7 names (start, send, read, queue, interrupt, resume,
+  B7 slice requires (start, send, read, queue, interrupt, resume,
   archive, diff). A CLI test runs a leaf when a test file calls the CLI (a call
   to the CLI test support, a helper that makes one, or the built executable)
   with an argument list that spells the whole leaf path, after any global
@@ -172,7 +172,7 @@ hold the list, and each fails naming the leaf or the rule:
 
 `node scripts/quality/cli-qualification.mjs --log` prints the qualification
 log: the commit, and for each leaf what uses it and the tests that run it. Its
-pass at the recorded commit is the CLI qualification of the roadmap's B7 slice.
+pass at the recorded commit is the CLI qualification of the B7 slice.
 
 ## Fixtures, snapshots and flakes
 
@@ -207,7 +207,7 @@ its file fails with a message that names that command.
 
 Status: Implemented. No test retries itself, in any stage: a failed test
 fails. A flaky test is fixed, or quarantined by name for a short time with an
-owner and the roadmap row that fixes it. A quarantined test still runs in
+owner and the work item that fixes it. A quarantined test still runs in
 every stage and still reports its failure, as a warning; through its expiry
 day that failure does not fail the run. A quarantine buys time to fix the
 test, never a pass for anything else in the run.
@@ -215,16 +215,16 @@ test, never a pass for anything else in the run.
 Add one entry to `scripts/quality/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
-| Field         | Value                                                                  |
-| ------------- | ---------------------------------------------------------------------- |
-| `package`     | the workspace package name, for example `@maiaos/node`                 |
-| `file`        | the test file, from the repository root, under that package            |
-| `test`        | the test's full name as its runner reports it (below)                  |
-| `reason`      | one sentence on why the test is flaky, with the evidence               |
-| `owner`       | who fixes it: a handle or a lane name                                  |
-| `fix`         | the ID of the roadmap row that fixes the test, for example `FLAKE-HUP` |
-| `quarantined` | the first day, as `YYYY-MM-DD`                                         |
-| `expires`     | the last day, after `quarantined` and at most 14 days later            |
+| Field         | Value                                                                |
+| ------------- | -------------------------------------------------------------------- |
+| `package`     | the workspace package name, for example `@maiaos/node`               |
+| `file`        | the test file, from the repository root, under that package          |
+| `test`        | the test's full name as its runner reports it (below)                |
+| `reason`      | one sentence on why the test is flaky, with the evidence             |
+| `owner`       | who fixes it: a handle or a lane name                                |
+| `fix`         | the ID of the work item that fixes the test, for example `FLAKE-HUP` |
+| `quarantined` | the first day, as `YYYY-MM-DD`                                       |
+| `expires`     | the last day, after `quarantined` and at most 14 days later          |
 
 A Vitest test's full name is its suites and its own name joined with `" > "`,
 without the file: the title of its failure annotation after the file. The
@@ -245,8 +245,7 @@ for it; fix a flaky test there.
 
 `node scripts/quality/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
-pre-push hook runs it. It fails on a malformed entry, on a `fix` that names no
-open roadmap row (missing, or on main already), on a file whose runner has no quarantine, on a test the file
+pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the
 test, its owner and its fix row. An expired entry also stops excusing its
 test, so the test fails the run again. To clear it, fix the test under its
@@ -265,9 +264,12 @@ flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
 
-Status: Implemented. CI runs the Node package's tests in six jobs
-(`--shard=1/6` to `6/6`), about 5 minutes of Vitest time each on a hosted
-runner. Vitest's own split hashes the file paths, so the jobs
+Status: Implemented. CI runs the Node package's tests in seven jobs
+(`--shard=1/7` to `7/7`), about 4.7 to 5.4 minutes of Vitest time each on a
+hosted runner. An 8-minute run leaves the slowest job 360 s of Vitest time.
+Six jobs with fresh weights left it at 342 to 432 s in three runs: the hosted
+runner's speed moves the suite's total by up to 16% between runs, and single
+files vary in both directions, which no weights file predicts. Vitest's own split hashes the file paths, so the jobs
 hold equal file counts and unequal times, and the slowest job sets the pace.
 The Node package splits by measured time instead: its sequencer
 (`services/node/scripts/test-shard-sequencer.mjs`) puts the longest file first
@@ -279,10 +281,12 @@ other file counts for 0.5 s.
 To refresh the weights, save the logs of the shard jobs and run
 `node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]`;
 it reads the default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines and
-rewrites the file. The committed weights come from the shard logs of ten pull
-request runs on hosted runners (3 December 2026). A stale file costs balance and never coverage: a file with
-no weight still runs in exactly one shard, and a weight for a deleted file does
-nothing.
+rewrites the file. The committed weights come from the shard logs of two pull
+request runs on hosted runners (5 December 2026). A stale file costs balance
+and never coverage: a file with no weight still runs in exactly one shard, and
+a weight for a deleted file does nothing. Refresh the weights when one shard
+job runs a minute longer than the others: two days of new tests left shard 4
+at 7 minutes of Vitest time while shard 5 took 4.
 
 ## Coverage
 

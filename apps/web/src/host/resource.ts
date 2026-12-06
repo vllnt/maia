@@ -7,9 +7,9 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import { ticksWhile } from "../connection";
+import { pageShown, ticksWhile } from "../connection";
 
-import { whenShown } from "./visible";
+import { isShown, whenShown } from "./visible";
 
 /** What a page shows of one read of the Node. */
 export type Loaded<TValue, TFault> =
@@ -47,8 +47,8 @@ export type Settings<TFault, TContext = never, TValue = unknown> = {
   /**
    * Events that make the read run again at once, such as the page regaining
    * focus or a change the Node committed (`followChanges`). The wait of
-   * `every` does not restart when one arrives. An event while the page
-   * hides waits until it shows again.
+   * `every` does not restart when one arrives. An event reads even while the
+   * page hides (SYNC-HIDDEN).
    */
   readonly wake?: Stream.Stream<unknown, never, TContext>;
 };
@@ -180,13 +180,18 @@ const scheduledOf = <TContext>(
  * The reads of a resource: its schedule, and the events of `wake` that run it
  * again at once.
  *
- * Policy: the first read runs at once, shown or hidden, and every later or
- * woken read waits while the page hides, so a page opened behind other
- * windows shows real data when it shows, and sends nothing more until then.
- * With `retry`, a pass that answers `false` (it did not settle) reads again
- * every `retry` until one settles, through the same consumer as `wake`;
- * meanwhile the retries alone read and `wake` waits, so a Node that answered
- * busy gets one read per `retry`, not one per change too.
+ * Policy (SYNC-HIDDEN): the first read and each woken read run at once,
+ * shown or hidden, so a hidden or minimized window keeps the Node's state as
+ * it changes; a read that a clock starts (`every`, `retry`) waits while the
+ * page hides, so a hidden page that nothing changes sends the Node nothing.
+ * A wake is an event (a change, a focus, a page shown again); a clock that
+ * wakes a read must wait for a shown page itself (the change feed's ticks
+ * while its stream is down do). With `retry`, a pass that answers `false`
+ * (it did not settle) reads again every `retry` while the page shows, until
+ * one settles, through the same consumer as `wake`; meanwhile the retries
+ * alone read and `wake` waits, so a Node that answered busy gets one read per
+ * `retry`, not one per change too. While the page hides, the retries pause
+ * and each `wake` reads instead.
  */
 export const readsOf = <TContext>(
   step: Effect.Effect<unknown, never, TContext>,
@@ -209,14 +214,18 @@ export const readsOf = <TContext>(
         scheduled,
         Stream.runForEach(
           wokenOf(wake ?? Stream.empty, open, retry),
-          () => shown,
+          () => tracked,
         ),
       ],
       { concurrency: 2, discard: true },
     );
   });
 
-/** The wakes of a read: `wake`, or with `retry`, a tick every `retry` while `open`, and `wake` while not. */
+/**
+ * The passes a read's wakes start: each event of `wake`; or with `retry`, a
+ * tick every `retry` while `open` and the page shows, and each event of
+ * `wake` while neither ticks.
+ */
 const wokenOf = <TContext>(
   wake: Stream.Stream<unknown, never, TContext>,
   open: SubscriptionRef.SubscriptionRef<boolean>,
@@ -227,10 +236,18 @@ const wokenOf = <TContext>(
     : Stream.merge(
         wake.pipe(
           Stream.filterEffect(() =>
-            Effect.map(SubscriptionRef.get(open), (unsettled) => !unsettled),
+            Effect.map(
+              SubscriptionRef.get(open),
+              (unsettled) => !unsettled || !isShown(),
+            ),
           ),
         ),
-        ticksWhile(SubscriptionRef.changes(open), retry),
+        ticksWhile(
+          Stream.zipLatest(SubscriptionRef.changes(open), pageShown).pipe(
+            Stream.map(([unsettled, shown]) => unsettled && shown),
+          ),
+          retry,
+        ),
       );
 
 /**

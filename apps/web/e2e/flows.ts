@@ -504,6 +504,7 @@ export const FLOWS: readonly Flow[] = [
       "approval.show",
       "inbox.list",
       "inbox.settle",
+      "inbox.show",
       "inbox.snooze",
       "session.list",
     ],

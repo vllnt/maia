@@ -1,4 +1,9 @@
 export {
+  type OperationAnswer,
+  statusCode,
+  withFaultWarning,
+} from "./answer-status.js";
+export {
   type CoordinatorApprovalRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
   withWorkerRole,

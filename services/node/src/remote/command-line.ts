@@ -70,13 +70,22 @@ export type RemoteCommandLine =
   | {
       readonly command: "pause";
       readonly json: boolean;
+      /** The profile whose updates pause; absent, every profile on this machine. */
+      readonly profile?: string;
       readonly reason: string;
     }
-  | { readonly command: "resume"; readonly json: boolean }
+  | {
+      readonly command: "resume";
+      readonly json: boolean;
+      /** The profile whose pause lifts; absent, the machine-wide pause. */
+      readonly profile?: string;
+    }
   | {
       readonly command: "update";
       readonly config: string;
       readonly json: boolean;
+      /** The profile whose updater files the tick uses; absent, the config's local Node's, else `default`. */
+      readonly profile?: string;
       readonly repaired?: string;
     };
 
@@ -84,9 +93,9 @@ export const REMOTE_USAGE = [
   "maia-node bridge [--profile <name>]",
   "maia-node remote probe (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
   "maia-node remote install (<ssh-host> | --local) --node-runtime <node> [--release <maia-node.release.json>] [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
-  "maia-node remote pause [--reason <text>] [--json]",
-  "maia-node remote resume [--json]",
-  "maia-node remote update --config <updater.json> [--repaired <node-name>] [--json]",
+  "maia-node remote pause [--profile <name>] [--reason <text>] [--json]",
+  "maia-node remote resume [--profile <name>] [--json]",
+  "maia-node remote update --config <updater.json> [--profile <name>] [--repaired <node-name>] [--json]",
   "maia-node remote rollback (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--json]",
   "maia-node remote uninstall (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--purge] [--json]",
 ] as const;
@@ -317,31 +326,54 @@ const parseSwitch = (
 ): RemoteCommandLine | string => {
   const read = readOptions(tokens);
   if (typeof read === "string") return read;
-  const allowed = subcommand === "pause" ? ["--json", "--reason"] : ["--json"];
+  const allowed =
+    subcommand === "pause"
+      ? ["--json", "--profile", "--reason"]
+      : ["--json", "--profile"];
   const unexpected = unexpectedOption(read.options, allowed);
   if (unexpected !== undefined || read.positional.length > 0) {
-    return `remote ${subcommand} takes ${allowed.join(" and ")} only.`;
+    return `remote ${subcommand} takes ${allowed.join(", ")} only.`;
   }
-  const json = read.options.has("--json");
+  const profile = text(read.options, "--profile");
+  if (profile !== undefined && !PROFILE_PATTERN.test(profile)) {
+    return "The profile name is invalid.";
+  }
+  const scope = {
+    json: read.options.has("--json"),
+    ...(profile === undefined ? {} : { profile }),
+  };
   return subcommand === "pause"
-    ? { command: "pause", json, reason: text(read.options, "--reason") ?? "" }
-    : { command: "resume", json };
+    ? {
+        command: "pause",
+        ...scope,
+        reason: text(read.options, "--reason") ?? "",
+      }
+    : { command: "resume", ...scope };
 };
 
 const parseUpdate = (tokens: readonly string[]): RemoteCommandLine | string => {
   const read = readOptions(tokens);
   if (typeof read === "string") return read;
   const config = text(read.options, "--config");
+  const profile = text(read.options, "--profile");
   const repaired = text(read.options, "--repaired");
+  if (profile !== undefined && !PROFILE_PATTERN.test(profile)) {
+    return "The profile name is invalid.";
+  }
   return config === undefined ||
     read.positional.length > 0 ||
-    unexpectedOption(read.options, ["--config", "--json", "--repaired"]) !==
-      undefined
-    ? "remote update takes --config <file>, --repaired <node-name> and --json only."
+    unexpectedOption(read.options, [
+      "--config",
+      "--json",
+      "--profile",
+      "--repaired",
+    ]) !== undefined
+    ? "remote update takes --config <file>, --profile <name>, --repaired <node-name> and --json only."
     : {
         command: "update",
         config,
         json: read.options.has("--json"),
+        ...(profile === undefined ? {} : { profile }),
         ...(repaired === undefined ? {} : { repaired }),
       };
 };

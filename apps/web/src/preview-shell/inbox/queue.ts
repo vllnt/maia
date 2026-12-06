@@ -91,6 +91,11 @@ const nodeAskOf = (
       return { kind: "finished", summary: "finished" };
     case "goal_drift":
       return { kind: "drift", summary: "drifted from its goal" };
+    case "must_read":
+      return {
+        kind: "read",
+        summary: `wants you to read: ${entry.title ?? "a text"}`,
+      };
     case "question":
       return { kind: "question", summary: "asked you a question" };
     case "secret_request":

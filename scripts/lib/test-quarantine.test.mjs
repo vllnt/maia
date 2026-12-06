@@ -80,7 +80,7 @@ void test("an entry without a file, a test or an expiry excuses nothing", () => 
 void test("the warning names the test, the failure, the expiry, the owner and the fix row, on one line", () => {
   assert.equal(
     excusedFailureLine(entry, "Error: 100% timed out\nat line 2"),
-    "::warning title=Quarantined test failed::services/node/src/a.test.ts > outer > inner > waits on a socket: Error: 100%25 timed out%0Aat line 2 (quarantined until 2026-12-07, owner lane-runtime, fix ROADMAP row FLAKE-A)",
+    "::warning title=Quarantined test failed::services/node/src/a.test.ts > outer > inner > waits on a socket: Error: 100%25 timed out%0Aat line 2 (quarantined until 2026-12-07, owner lane-runtime, fix FLAKE-A)",
   );
 });
 

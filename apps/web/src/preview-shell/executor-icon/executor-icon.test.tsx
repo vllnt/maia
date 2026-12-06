@@ -29,8 +29,19 @@ describe("ExecutorIcon", () => {
     expect(markup).toContain("text-[oklch(var(--shell-text-primary))]");
   });
 
+  it("draws the Maia mark for Maia Agent, in the text colour", () => {
+    const markup = html(EXECUTOR_IDS.maiaAgent);
+    expect(markup).toContain('aria-label="Maia Agent"');
+    expect(markup).toContain('role="img"');
+    expect(markup).toContain('viewBox="0 0 16 16"');
+    expect(markup).toContain("text-[oklch(var(--shell-text-primary))]");
+    expect(markup).not.toContain("lucide-square-terminal");
+    expect(html(EXECUTOR_IDS.maiaAgent, 16, true)).toContain(
+      'aria-hidden="true"',
+    );
+  });
+
   it.each([
-    [EXECUTOR_IDS.maiaAgent, "Maia Agent"],
     [EXECUTOR_IDS.pi, "Pi"],
     ["unlisted", "Executor"],
   ])("gives %s a neutral terminal glyph named %s", (executorId, name) => {

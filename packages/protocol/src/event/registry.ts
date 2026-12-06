@@ -1,5 +1,6 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
+import { inboxMustReadPostedSchema } from "../inbox/index.js";
 import { projectPageChangedSchema } from "../project-page/index.js";
 import {
   projectInstructionsChangedSchema,
@@ -145,7 +146,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ["goal", ["changed"]],
   ["harness", ["installed", "updated"]],
   ["hold", ["placed", "released"]],
-  ["inbox", ["posted", "settled", "snoozed"]],
+  ["inbox", ["must-read.posted", "posted", "settled", "snoozed"]],
   [
     "integration",
     [
@@ -328,6 +329,7 @@ const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
 const SECRET_PAYLOAD_BYTES = 512;
+const MUST_READ_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
 /** Ids and a revision: a Page, its Project and up to 32 block ids. */
@@ -376,6 +378,13 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "goal.changed",
     { maxPayloadBytes: GOAL_PAYLOAD_BYTES, payloadSchema: goalChangedSchema },
+  ],
+  [
+    "inbox.must-read.posted",
+    {
+      maxPayloadBytes: MUST_READ_PAYLOAD_BYTES,
+      payloadSchema: inboxMustReadPostedSchema,
+    },
   ],
   [
     "interaction.answered",

@@ -432,7 +432,9 @@ export const executeRemoteNodeControlRequest = (
         : { jobs: services.remoteNodes }),
       profile: services.profile,
       store: services.database.remoteNodes,
-      updates: readHostListing.pipe(Effect.provide(NodeFileSystem.layer)),
+      updates: readHostListing(services.profile).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
     },
     request,
     context.invocationCredential,

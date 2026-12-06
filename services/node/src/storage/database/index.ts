@@ -2,7 +2,7 @@ export {
   makeEventJournalDatabaseOperations,
   makeEventJournalStatus,
 } from "./event-journal-operations.js";
-export { inspectDatabaseFile } from "./inspect.js";
+export { inspectDatabaseFile, readDatabaseFile } from "./inspect.js";
 export {
   type DatabaseHealth,
   NodeDatabase,
