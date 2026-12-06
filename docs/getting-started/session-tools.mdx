@@ -15,23 +15,23 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 
 ## Groups
 
-| Group      | Tools                                                                                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `core`     | `context_show`, `session_tools_show`                                                                                            |
-| `board`    | The 12 `board_*` tools: tasks and threads                                                                                       |
-| `browser`  | The six `browser_*` tools: your own headless browser                                                                            |
-| `inbox`    | `inbox_post`: a text your person must read, in their inbox until they read it                                                   |
-| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                              |
-| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                     |
-| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                     |
-| `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                 |
-| `secrets`  | `secret_request`                                                                                                                |
-| `spawn`    | `session_create`                                                                                                                |
-| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond` |
-| `goals`    | The six `goal_*` tools, for a child's goal                                                                                      |
-| `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                     |
-| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                            |
-| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                |
+| Group      | Tools                                                                                                                                                             |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`     | `context_show`, `session_tools_show`                                                                                                                              |
+| `board`    | The 12 `board_*` tools: tasks and threads                                                                                                                         |
+| `browser`  | The six `browser_*` tools: your own headless browser                                                                                                              |
+| `inbox`    | `inbox_post`: a text your person must read, in their inbox until they read it                                                                                     |
+| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                                                                |
+| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                                       |
+| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                                                       |
+| `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                                                   |
+| `secrets`  | `secret_request`                                                                                                                                                  |
+| `spawn`    | `session_create`                                                                                                                                                  |
+| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond`; a worker holds `turn_show` alone |
+| `goals`    | The six `goal_*` tools, for a child's goal                                                                                                                        |
+| `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                                                       |
+| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                                                              |
+| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                  |
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
