@@ -149,7 +149,7 @@ const makeDiskImage = (channel, outputs) => {
 };
 
 /** Writes the channel's Tauri overlay and returns its path. @param {Channel} channel */
-const writeOverlay = (channel) => {
+export const writeOverlay = (channel) => {
   const base =
     /** @type {{ app: { windows: ReadonlyArray<Record<string, unknown>> } }} */ (
       JSON.parse(readFileSync(join(tauriRoot, "tauri.conf.json"), "utf8"))
