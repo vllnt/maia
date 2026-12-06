@@ -24,6 +24,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
+import { LOCAL_NODE } from "../command-line/input/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
 import { inputOf } from "./classes.js";
@@ -111,7 +112,9 @@ type ClassName = (typeof PLAN_CLASSES)[number];
  * `unknown`: the Node may have made it; an apply again settles it with the
  * same command ID. `not-attempted`: an item it refers to was not applied in
  * this run (`code` is `dependency_not_applied`). `pending`: a `--dry-run`
- * would ask the Node to create it.
+ * would ask the Node to create it. `paused`: the Node holds the routine
+ * paused, as an import creates every routine; `resume` is the command that
+ * starts one the file enables.
  */
 export type AppliedItem = {
   readonly class: ClassName;
@@ -129,8 +132,10 @@ export type AppliedItem = {
     | "refused"
     | "skipped"
     | "unknown";
+  readonly paused?: true;
   readonly reason?: string;
   readonly receiptId?: string;
+  readonly resume?: string;
   readonly sourceId: string;
 };
 
@@ -277,6 +282,27 @@ const routineInput = (run: Run, item: Items<"routines">) =>
         );
   });
 
+/**
+ * A routine the Node holds paused, and the command that resumes it unless
+ * the file keeps it paused: an apply that made it says so, and so does every
+ * apply after it, while the routine waits.
+ */
+const pausedOf = (
+  { context, file }: Pick<Run, "context" | "file">,
+  sourceId: string,
+  id: string,
+): Pick<Outcome, "paused" | "resume"> => {
+  const node = context.node ?? LOCAL_NODE;
+  const maia = node === LOCAL_NODE ? "maia" : `maia --node ${node}`;
+  const kept = file.routines?.find((item) => item.sourceId === sourceId);
+  return {
+    paused: true,
+    ...(kept?.enabled === false
+      ? {}
+      : { resume: `${maia} routine resume ${id}` }),
+  };
+};
+
 const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
   Effect.gen(function* () {
     const input = yield* routineInput(run, item);
@@ -287,7 +313,11 @@ const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
     const value = yield* ask(
       dependencies.confirmRoutineCreate?.({ ...input, inputDigest, proof }),
     );
-    return done(value.routine.id, value);
+    const { id, state } = value.routine;
+    return {
+      ...done(id, value),
+      ...(state === "paused" ? pausedOf(run, item.sourceId, id) : {}),
+    };
   });
 
 /** The ready main Workspace of a Project: an adoption runs in its checkout. */
@@ -486,6 +516,13 @@ const stepOf =
   (progress: Progress, planned: Planned): Read<Progress> => {
     const [kind, item] = planned;
     const apply = APPLIERS[kind];
+    if (item.action === "exists" && item.paused === true)
+      return Effect.succeed(
+        advance(progress, planned, {
+          ...carried(item),
+          ...pausedOf(base, item.sourceId, item.id),
+        }),
+      );
     if (item.action !== "create" || item.commandId === undefined)
       return Effect.succeed(advance(progress, planned, carried(item)));
     const { commandId, sourceId } = item;

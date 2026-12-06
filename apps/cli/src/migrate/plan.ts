@@ -168,7 +168,8 @@ const classesOf = (
 
 /**
  * The forecast as the digest binds it: a refused item by its code and what
- * it needs, not by the Node's wording, which may name the time it checked.
+ * it needs, not by the Node's wording, which may name the time it checked;
+ * an existing item without `paused`, which no apply acts on.
  */
 const decided = (
   classes: MigrationPlan["classes"],
@@ -179,6 +180,10 @@ const decided = (
       {
         ...planned,
         items: planned.items.map((item) => {
+          if (item.action === "exists") {
+            const { paused: _paused, ...bound } = item;
+            return bound;
+          }
           if (item.action !== "refuse") return item;
           const { fix: _fix, reason: _reason, ...bound } = item;
           return bound;

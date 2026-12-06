@@ -801,6 +801,10 @@ const agentConfirmed = (box: Changing, parameters: unknown) => {
   };
 };
 
+/** The state a routine create asks for: paused, or active. */
+const pausedOr = (parameters: unknown) =>
+  field(parameters, "paused") === true ? "paused" : "active";
+
 const routineConfirmed = (box: Changing, parameters: unknown) => {
   const commandId = text(parameters, "commandId");
   const record = liveRoutine(
@@ -809,7 +813,7 @@ const routineConfirmed = (box: Changing, parameters: unknown) => {
       schedule: new Object(field(parameters, "schedule")),
       template: new Object(field(parameters, "template")),
     },
-    { id: NEW_ROUTINE },
+    { id: NEW_ROUTINE, state: pausedOr(parameters) },
   );
   box.held = {
     ...box.held,
@@ -981,7 +985,7 @@ const CHANGES = new Map<string, (box: Changing, parameters: unknown) => object>(
 );
 
 /** A Node that answers a plan's reads from what it holds, and adds what each confirmation creates. */
-const changing =
+export const changing =
   (box: Changing) =>
   (payload: unknown): ScriptedAnswer => {
     const method = String(field(payload, "method"));
