@@ -220,7 +220,7 @@ With `--json` the plan is one line on standard output: `{ "ok": true, "result": 
 
 A `contentHash` is the SHA-256 of the item as the file gives it, as JSON with its keys sorted, so the order of keys in the file does not change it. An agent's hash leaves its `memory` out: each memory entry is an item of the `memory` class with its own hash. `fileHash` is the same hash over the whole file.
 
-The `digest` is one SHA-256 over three things: `fileHash`, the Node's identity (`node`) and the forecast (`classes`), with a refused item counted by its `code` and `needs`, not its `reason` or `fix`, whose wording may name the moment the Node checked. It proves one thing: that an apply runs the same file against the same running Node with the forecast a person or an agent reviewed. It does not bind the Node to the forecast; each item's own preview and confirmation do that at apply. The digest changes when the file changes, when the Node holds something else, and when the Node restarts, because a Node gets a new `instanceId` each time it starts: plan again after a restart.
+The `digest` is one SHA-256 over three things: `fileHash`, the Node's identity (`node`) and the forecast (`classes`), with a refused item counted by its `code` and `needs`, not its `reason` or `fix`, whose wording may name the moment the Node checked, and an `exists` item without `paused`, which no apply acts on: a routine resumed between plan and apply leaves the digest as it was. It proves one thing: that an apply runs the same file against the same running Node with the forecast a person or an agent reviewed. It does not bind the Node to the forecast; each item's own preview and confirmation do that at apply. The digest changes when the file changes, when the Node holds something else, and when the Node restarts, because a Node gets a new `instanceId` each time it starts: plan again after a restart.
 
 ## Import the plan
 
@@ -248,7 +248,7 @@ Where an item goes on the Node:
 
 - **A project** registers its `path`, with its `name`.
 - **An agent** is created in its project's Project, active and placed locally, with the file's `name`, `instructions` and `executor` as its harness.
-- **A routine** is created in its project's Project, run by its agent or its executor, and paused, whatever `enabled` says: no imported routine fires before a person resumes it. The apply reports it with `paused: true` and, unless the file says `enabled: false`, with `resume`, the command that starts it, such as `maia routine resume routine_…` (with `--node <name>` when the apply addressed another Node). Run it once the routine looks right.
+- **A routine** is created in its project's Project, run by its agent or its executor, and paused, whatever `enabled` says: no imported routine fires before a person resumes it. The apply reports it with `paused: true` and, unless the file says `enabled: false`, with `resume`, the command that starts it, such as `maia routine resume routine_…` (with `--node <name>` when the apply addressed another Node). A later apply reports the routine `exists` with the same `paused` and `resume` while it waits. Run the command once the routine looks right.
 - **A session pointer** is adopted into its Project's ready main Workspace.
 - **A host** is registered on this machine's Node under its `name`, at the address in `reach`.
 

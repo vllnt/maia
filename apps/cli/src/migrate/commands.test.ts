@@ -1142,6 +1142,16 @@ void test("verify passes a complete migration, then names the class and source i
   );
 });
 
+/** What the Node holds once a person resumed each routine. */
+const resumedAll = (held: Held): Held => ({
+  ...held,
+  routines: (held.routines ?? []).map((record) => ({
+    ...record,
+    nextFireAt: "2026-10-02T05:30:00.000Z",
+    state: "active",
+  })),
+});
+
 void test("creates each routine paused, says how to resume one the file enables, and verify reports it paused", async () => {
   const box: Changing = { held: EMPTY };
   const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
@@ -1195,15 +1205,51 @@ void test("creates each routine paused, says how to resume one the file enables,
       ["matches", true],
     ],
   );
-  box.held = {
-    ...box.held,
-    routines: (box.held.routines ?? []).map((record) => ({
-      ...record,
-      state: "active",
-    })),
-  };
+  box.held = resumedAll(box.held);
   const resumed = await migrate(["verify", path], box);
+  assert.equal(resumed.code, 0, resumed.stderr);
+  assert.equal(field(written(resumed), "gaps"), 0);
   assert.doesNotMatch(resumed.stdout, /paused/u);
+});
+
+void test("an apply again still says how to resume a paused routine on its Node, and a resume leaves the plan's digest as it was", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const again = await migrate(["apply", path], box, [
+    ["--node", BUILD.name, "--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(writesOf(again), []);
+  const items = field(written(again), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "outcome"),
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [
+        "exists",
+        true,
+        `maia --node ${BUILD.name} routine resume ${NEW_ROUTINE}`,
+      ],
+      ["exists", true, undefined],
+    ],
+  );
+  const paused = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  box.held = resumedAll(box.held);
+  const active = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  assert.equal(active.code, 0, active.stderr);
+  assert.notEqual(active.stdout, paused.stdout);
+  assert.equal(
+    text(written(active), "digest"),
+    text(written(paused), "digest"),
+  );
 });
 
 void test("confirms the preview piped back to --confirm-stdin by its digest", async () => {

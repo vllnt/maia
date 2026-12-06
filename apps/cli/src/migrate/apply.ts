@@ -282,17 +282,24 @@ const routineInput = (run: Run, item: Items<"routines">) =>
         );
   });
 
-/** A routine the Node created paused, and the command that resumes it unless the file keeps it paused. */
+/**
+ * A routine the Node holds paused, and the command that resumes it unless
+ * the file keeps it paused: an apply that made it says so, and so does every
+ * apply after it, while the routine waits.
+ */
 const pausedOf = (
-  { context }: Run,
-  { enabled }: Items<"routines">,
+  { context, file }: Pick<Run, "context" | "file">,
+  sourceId: string,
   id: string,
 ): Pick<Outcome, "paused" | "resume"> => {
   const node = context.node ?? LOCAL_NODE;
   const maia = node === LOCAL_NODE ? "maia" : `maia --node ${node}`;
+  const kept = file.routines?.find((item) => item.sourceId === sourceId);
   return {
     paused: true,
-    ...(enabled === false ? {} : { resume: `${maia} routine resume ${id}` }),
+    ...(kept?.enabled === false
+      ? {}
+      : { resume: `${maia} routine resume ${id}` }),
   };
 };
 
@@ -309,7 +316,7 @@ const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
     const { id, state } = value.routine;
     return {
       ...done(id, value),
-      ...(state === "paused" ? pausedOf(run, item, id) : {}),
+      ...(state === "paused" ? pausedOf(run, item.sourceId, id) : {}),
     };
   });
 
@@ -509,6 +516,13 @@ const stepOf =
   (progress: Progress, planned: Planned): Read<Progress> => {
     const [kind, item] = planned;
     const apply = APPLIERS[kind];
+    if (item.action === "exists" && item.paused === true)
+      return Effect.succeed(
+        advance(progress, planned, {
+          ...carried(item),
+          ...pausedOf(base, item.sourceId, item.id),
+        }),
+      );
     if (item.action !== "create" || item.commandId === undefined)
       return Effect.succeed(advance(progress, planned, carried(item)));
     const { commandId, sourceId } = item;
