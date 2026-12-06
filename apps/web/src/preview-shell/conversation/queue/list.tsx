@@ -77,7 +77,9 @@ export const QueuedList = ({
   rows.length === 0 ? null : (
     <ol
       aria-label={`${String(rows.length)} queued`}
-      className="m-0 flex list-none flex-col gap-y-1 p-0"
+      className="m-0 flex list-none flex-col gap-y-1 p-0 outline-none"
+      data-queued=""
+      tabIndex={-1}
     >
       {rows.map((row) => (
         <QueuedItem actions={actions} key={row.id} row={row} />

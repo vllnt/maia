@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
 import { requestedOperation } from "../faked.ts";
@@ -18,8 +19,10 @@ import {
 /**
  * The chips over a Session's composer on the seeded Node: the goal chip
  * sets and edits the goal from the bottom of the page, follows a change
- * made elsewhere and never saves over it. A turn that starts with `Wait:`
- * runs for 20 seconds on the stand-in Codex (`codex-driver.ts`).
+ * made elsewhere and never saves over it; the queue and question chips
+ * jump to what they name. A turn that starts with `Wait:` runs for 20
+ * seconds and one that starts with `Ask:` asks a question on the stand-in
+ * Codex (`codex-driver.ts`); the question waits in a worktree Session.
  */
 
 const chips = (page: Page) =>
@@ -58,6 +61,53 @@ const startSession = async (page: Page, words: string, theme: Theme) => {
   return id;
 };
 
+/**
+ * Opens a running Codex Session with its own worktree in the Docs Project,
+ * in the dark theme, and sends `words`: there a question waits for the
+ * person instead of answering itself.
+ */
+const askIn = async (page: Page, words: string) => {
+  const stack = await stackOf();
+  const client = await nodeClientOf(stack.node.root);
+  const key = test.info().project.name;
+  const { session } = await client.createSession(
+    {
+      commandId: `command_web_chips_${key}`,
+      executor: EXECUTOR_IDS.codex,
+      expectedRevision: "0",
+      title: "Ship the chips",
+      workspaceId: stack.seeded.workspaces.docs,
+      worktree: { baseRef: "main" },
+    },
+    { messageId: `request_web_chips_create_${key}` },
+  );
+  started.push(session.id);
+  await client.startSession(
+    {
+      commandId: `command_web_chips_start_${key}`,
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    },
+    { messageId: `request_web_chips_start_${key}` },
+  );
+  const stateOf = async (attempt: number) => {
+    const shown = await client.showSession(
+      { sessionId: session.id },
+      { messageId: `request_web_chips_show_${key}_${String(attempt)}` },
+    );
+    return shown.session.state;
+  };
+  const attempts = { count: 0 };
+  await expect
+    .poll(() => stateOf((attempts.count += 1)), { timeout: 30_000 })
+    .toBe("running");
+  await openIn(page, await projectUrl("docs", `/s/${session.id}`), {
+    theme: "dark",
+  });
+  await composer(page).fill(words);
+  await page.getByRole("button", { name: "Send message" }).click();
+};
+
 /** Below the desktop width every chip is a 44 px touch target, and the row keeps one line. */
 const expectThumbRow = async (page: Page) => {
   const boxes = await chips(page)
@@ -86,7 +136,7 @@ test.describe(
   "The chips over a Session's composer",
   { tag: "@flow:session-chips" },
   () => {
-    test("the goal chip sets and edits the goal and follows a change made elsewhere", async ({
+    test("the goal chip sets and edits the goal, follows a change made elsewhere, and the queue chip jumps to the queue", async ({
       page,
     }) => {
       const guards = watchPage(page);
@@ -112,6 +162,15 @@ test.describe(
       await expect(goalChip).toBeVisible({ timeout: 15_000 });
       await expect(sheet).toHaveCount(0);
       await expect(goalChip).toHaveAttribute("aria-expanded", "false");
+
+      // A message sent while the turn runs waits behind it; its chip jumps to the queue.
+      await composer(page).fill(ownWords("Then tidy the tree"));
+      await page.getByRole("button", { name: "Send message" }).click();
+      const queued = chips(page).getByRole("button", { name: "1 queued" });
+      await expect(queued).toBeVisible({ timeout: 15_000 });
+      await queued.click();
+      await expect(page.locator("[data-queued] :focus")).toHaveCount(1);
+      await expectThumbRow(page);
 
       // Escape closes the sheet unchanged and gives the focus back to the chip.
       await goalChip.click();
@@ -160,6 +219,25 @@ test.describe(
           name: "Goal: Ship the chip row, tests and docs",
         }),
       ).toBeVisible({ timeout: 15_000 });
+      await expectLayoutHolds(page);
+      expectQuiet(guards);
+    });
+
+    test("the question chip jumps to the question, in the dark theme", async ({
+      page,
+    }) => {
+      const guards = watchPage(page);
+      await askIn(page, ownWords("Ask: Ship the chips?"));
+      const question = chips(page).getByRole("button", {
+        name: "Question for you",
+      });
+      await expect(question).toBeVisible({ timeout: 30_000 });
+      await expectThumbRow(page);
+      await shoot(page, "chips-question-dark");
+      await question.click();
+      const footer = page.locator("[data-turn-footer]");
+      await expect(footer.locator(":focus")).toHaveCount(1);
+      await expect(footer).toBeInViewport();
       await expectLayoutHolds(page);
       expectQuiet(guards);
     });

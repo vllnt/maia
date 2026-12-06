@@ -25,7 +25,7 @@ import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
-import { ChipRow } from "./chips";
+import { type ChipJump, ChipRow, StateChips, stateChipsOf } from "./chips";
 import {
   CommandConfirm,
   type CommandName,
@@ -74,7 +74,7 @@ import type {
 export type ConversationViewProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
   readonly attach?: ComposerAttach;
-  /** The chips the page shows in the row over the composer, such as a Session's goal. */
+  /** The chips the page adds first to the row over the composer, such as a Session's goal; the conversation adds its own after them. */
   readonly chips?: ReactNode;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
@@ -379,12 +379,30 @@ export const sendOf =
     }
   };
 
-const Foot = ({
-  onLeave,
-  ...props
-}: ConversationViewProps & { readonly onLeave: () => void }) => {
+type FootProps = ConversationViewProps & {
+  readonly onJump: (jump: ChipJump) => void;
+  readonly onLeave: () => void;
+};
+
+/** The row of chips over the composer: the page's own first, then the conversation's state. */
+const FootChips = ({
+  chips,
+  onJump,
+  queued,
+  subject,
+}: Pick<FootProps, "chips" | "onJump" | "queued" | "subject">) => (
+  <ChipRow>
+    {chips}
+    <StateChips
+      chips={stateChipsOf(subject.turn, (queued ?? subject.queue).length)}
+      onJump={onJump}
+    />
+  </ChipRow>
+);
+
+const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   const { attach, choice, control, draft, harness, mentions, onChoose } = props;
-  const { chips, onDraftChange, onStop, onSwitch } = props;
+  const { onDraftChange, onStop, onSwitch } = props;
   const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
@@ -397,7 +415,7 @@ const Foot = ({
   const waitHint = waitHintOf(harness, outcome, line);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
-      <ChipRow>{chips}</ChipRow>
+      <FootChips {...props} onJump={onJump} />
       {control === undefined ? null : <ControlBar {...control} />}
       {harness === undefined ? null : <CommandConfirm {...harness} />}
       <Composer
@@ -447,6 +465,27 @@ const Foot = ({
       </div>
     </footer>
   );
+};
+
+/** The first control a jump lands on inside its target, which a ring shows. */
+const FIRST_CONTROL =
+  "button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]";
+
+/**
+ * Brings what a chip names into view and puts the focus on its first
+ * control: the card that waits for the person, at the newest end of the
+ * transcript, or the queued messages.
+ */
+const jumpIn = (section: RefObject<HTMLElement | null>, jump: ChipJump) => {
+  const root = section.current;
+  if (root === null) return;
+  if (jump === "turn") root.querySelector('[role="log"]')?.scrollTo({ top: 0 });
+  const target = root.querySelector<HTMLElement>(
+    jump === "turn" ? "[data-turn-footer]" : "[data-queued]",
+  );
+  target?.scrollIntoView({ block: "nearest" });
+  const control = target?.querySelector<HTMLElement>(FIRST_CONTROL) ?? target;
+  control?.focus({ preventScroll: true });
 };
 
 /** Moves the focus to the conversation itself, where the frame's single keys act. */
@@ -557,6 +596,9 @@ export const ConversationView = (props: ConversationViewProps) => {
       )}
       <Foot
         {...props}
+        onJump={(jump) => {
+          jumpIn(section, jump);
+        }}
         onLeave={() => {
           focusConversation(section);
         }}
