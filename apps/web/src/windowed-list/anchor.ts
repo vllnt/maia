@@ -139,14 +139,20 @@ const settle = (scroller: HTMLElement, hold: Hold, writes = 0) => {
  * above it: the scroller moves by as much as the row moved, at once, or
  * once the gesture ends. A scroller at its top shows what arrives there; a
  * scroll since the note, the person's or the browser's own anchoring,
- * stays. With `list`, it holds a noted row of that list alone.
+ * stays. With `list`, it holds a noted row of that list alone, and leaves
+ * the note of another list's row to that list.
  */
 export const holdAnchor = (scroller: HTMLElement, list?: Element | null) => {
   const hold = holdOf(scroller);
   const { anchor, fingers, settling } = hold;
   if (
+    list !== undefined &&
+    anchor !== undefined &&
+    list?.contains(anchor.row) !== true
+  )
+    return;
+  if (
     anchor?.row.isConnected === true &&
-    (list === undefined || list?.contains(anchor.row) === true) &&
     anchor.scrollTop > 0 &&
     anchor.scrollTop === scroller.scrollTop
   ) {

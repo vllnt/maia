@@ -222,6 +222,18 @@ describe("holdAnchor", () => {
     stop();
   });
 
+  it("keeps the note for the list that holds the row when another list goes first", () => {
+    const { arrive, scroller, stop } = followedPage();
+    const ownList = Object.assign(Object.create(null) as Element, {
+      contains: () => true,
+    });
+    arrive(3);
+    holdAnchor(scroller, otherList);
+    holdAnchor(scroller, ownList);
+    expect(scroller.scrollTop).toBe(390);
+    stop();
+  });
+
   it("ends the gesture on touchcancel as on touchend", () => {
     const { arrive, fire, scroller, stop } = followedPage();
     fire("touchstart", 1);
