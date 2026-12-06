@@ -276,6 +276,7 @@ const cooperativeTierFor = (
     case "pi-rpc-session":
       return "cooperative_pi_rpc_conversation";
     case "antigravity-session":
+    case "claude-code-login":
     case "claude-code-session":
     case "codex-probe":
     case "codex-session":
@@ -459,7 +460,8 @@ const requiredAuthorizationMissing = (
 ): boolean => {
   const kind = input.request.owner.kind;
   if (kind === "antigravity-session") return input.antigravity === undefined;
-  if (kind === "claude-code-session") return input.claudeCode === undefined;
+  if (kind === "claude-code-login" || kind === "claude-code-session")
+    return input.claudeCode === undefined;
   if (kind === "grok-cli-session") return input.grokCli === undefined;
   if (kind === "maia-agent-session") return input.maiaAgent === undefined;
   if (kind === "pi-session") return input.pi === undefined;
