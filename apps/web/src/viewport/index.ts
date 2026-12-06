@@ -1,1 +1,1 @@
-export { useFitHeight } from "./use-fit";
+export { useFitFrame } from "./use-fit";

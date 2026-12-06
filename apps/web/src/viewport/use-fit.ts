@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 import { followFit } from "./fit";
 
 /**
- * The height in CSS px a full-window frame holds while an on-screen keyboard
- * covers part of the window (`fit.ts`), or `undefined` to keep its CSS
- * height. It reads the window when the visual viewport changes, never while
- * the frame renders, so a render forces no layout.
+ * The ref of a full-window frame that holds the visible height while an
+ * on-screen keyboard covers part of the window (`fit.ts`). The frame takes
+ * the height in the same task as the viewport change, before the next
+ * paint, and reads layout on a viewport change, never while it renders.
  */
-export const useFitHeight = (): number | undefined => {
-  const [height, setHeight] = useState<number>();
-  useEffect(() => followFit(window, setHeight), []);
-  return height;
+export const useFitFrame = <
+  TFrame extends HTMLElement,
+>(): RefObject<null | TFrame> => {
+  const frame = useRef<TFrame>(null);
+  useEffect(() => {
+    const element = frame.current;
+    return element === null ? undefined : followFit(window, element);
+  }, []);
+  return frame;
 };
