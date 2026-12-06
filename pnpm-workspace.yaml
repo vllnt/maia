@@ -36,12 +36,28 @@ overrides:
   "undici@>=8.0.0 <8.12.2": 8.12.2
   # Expo fingerprint, Pi and typescript-estree before 8.74 ask for
   # minimatch ^10.2.2, and Expo fingerprint for glob ^13.0.0. minimatch
-  # 11.0.1 fixes GHSA-g3hv-75wg-m249 and glob 14.0.2 fixes
-  # GHSA-3g3m-2fjr-6pw4. They call only minimatch(), new Minimatch()
-  # .match/.negate/.pattern and glob(), which both majors keep. Remove
-  # once those packages ask for the fixed majors.
-  "minimatch@>=7.0.0 <11.0.1": 11.0.5
-  "glob@>=9.0.0 <14.0.2": 14.0.4
+  # 11.0.8 and glob 14.0.6 fix every advisory open against the older
+  # releases (latest CVE-2026-140006, CVE-2026-144291). They call only
+  # minimatch(), new Minimatch() .match/.negate/.pattern and glob(), which
+  # both majors keep. Remove once those packages ask for the fixed releases.
+  "minimatch@>=7.0.0 <11.0.8": 11.0.9
+  "glob@>=9.0.0 <14.0.6": 14.0.6
+  # skills (the Node's pinned Skills installer, latest 1.10.1 too) asks for
+  # tar ^7.5.22; every tar 7 release is affected by the CVE-2026-1402xx
+  # series, fixed in 8.0.0 and, for CVE-2026-140240, 8.0.2. skills calls
+  # only tar.x() with strict, filter, cwd, preservePaths, noChmod and file,
+  # and tar.ReadEntry, which tar 8 keeps. Remove once skills asks for 8.
+  "tar@<8.0.2": 8.0.2
+  # Same-major patches for transitive tooling and SDK dependencies, until
+  # their parents ask for them: cross-spawn 7.1.1 (CVE-2026-137197/8/9;
+  # ESLint, Expo, Pi), ws 7.5.14 and 8.23.0 (CVE-2026-140009; Metro, React
+  # Native, Expo CLI, @google/genai), terser 5.51.3 (CVE-2026-140012; Vite,
+  # Metro) and node-forge 1.4.4 (CVE-2026-140099; Expo CLI).
+  "cross-spawn@>=7.0.0 <7.1.1": 7.1.2
+  "ws@>=7.0.0 <7.5.14": 7.5.14
+  "ws@>=8.0.0 <8.23.0": 8.23.1
+  "terser@>=5.0.0 <5.51.3": 5.51.4
+  "node-forge@<1.4.4": 1.4.4
 
 peerDependencyRules:
   # The Claude Agent SDK needs this peer only for in-process MCP servers;
