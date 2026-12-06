@@ -107,28 +107,33 @@ const LAYER_MOVE = "maia-layer-move";
 
 /**
  * Goes back `steps` entries. Until Back lands, a layer that opens waits for
- * it instead of reading the entry Back leaves.
+ * it instead of reading the entry Back leaves. A page the back-forward cache
+ * (WebKit's) shows again has no Back left to land.
  */
 const goBack = (steps: number) => {
   live.backPending = true;
-  globalThis.addEventListener(
-    "popstate",
-    () => {
-      live.backPending = false;
-    },
-    { once: true },
-  );
+  const landed = () => {
+    live.backPending = false;
+    globalThis.removeEventListener("popstate", landed);
+    globalThis.removeEventListener("pageshow", shown);
+  };
+  const shown = (event: PageTransitionEvent) => {
+    if (event.persisted) landed();
+  };
+  globalThis.addEventListener("popstate", landed);
+  globalThis.addEventListener("pageshow", shown);
   globalThis.history.go(-steps);
 };
 
 /**
  * The History API, the browser's alone: the shell's moves inside its tree.
  * A push records the path it leaves; a push to the address in view
- * replaces it, or goes back past open layers' entry, which closes them. On
- * open layers' entry, a push takes that entry for the new page, so it never
- * stays under the new page as a step Back that changes nothing, and a
- * replace keeps the layers unless it changes the path; either tells the
- * layers, which close or keep the new address.
+ * replaces it, or goes back past open layers' entry, which closes them, and
+ * while a Back is on its way (a second tap) does nothing. On layers' entry,
+ * a push takes that entry for the new page, so it never stays under the new
+ * page as a step Back that changes nothing, and a replace keeps the layers
+ * unless it changes the path; either tells the layers, which close or keep
+ * the new address.
  */
 const moveInShell = (href: string, mode: "push" | "replace") => {
   const here = entryNow();
@@ -136,12 +141,13 @@ const moveInShell = (href: string, mode: "push" | "replace") => {
   const target = new URL(href, globalThis.location.href);
   const layered = here.layers.length > 0;
   const same = `${target.pathname}${target.search}` === addressNow();
-  if (mode === "push" && layered && same) {
+  if (mode === "push" && same && live.backPending) return;
+  if (mode === "push" && same && openOf(here.layers).length > 0) {
     goBack(1);
     return;
   }
   const keep =
-    mode === "push" ? !layered : target.pathname === path || !layered;
+    !layered || same || (mode === "replace" && target.pathname === path);
   if (mode === "push" && !layered && !same)
     globalThis.history.pushState(entryOf({ from: path, layers: [] }), "", href);
   else
@@ -415,6 +421,8 @@ export const useBackCloses = (open: boolean, close: () => void) => {
   useEffect(() => {
     if (open || !held.current) return;
     held.current = false;
+    // A Back on its way (a move to the address in view sent it) leaves the entry.
+    if (live.backPending) return;
     const here = entryNow();
     if (!here.layers.includes(id)) return;
     const layers = openOf(here.layers, id);
