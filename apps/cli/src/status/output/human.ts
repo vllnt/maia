@@ -132,6 +132,7 @@ const eventLines = (events: CliStatusResult["node"]["storage"]["events"]) =>
 /** A person reads the Node's state. */
 export const formatHumanStatus = ({ node }: CliStatusResult): string => {
   const lines = [
+    ...(node.hostName === undefined ? [] : [`host: ${node.hostName}`]),
     `profile: ${node.profile}`,
     `pid: ${String(node.pid)}`,
     `instance: ${node.instanceId}`,
