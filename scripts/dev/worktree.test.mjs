@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -32,6 +33,7 @@ import {
   listWorktrees,
   parseWorktreeArguments,
   removeWorktree,
+  worktreeExports,
 } from "./worktree.mjs";
 
 const profileHash = "0123456789abcdef";
@@ -740,6 +742,7 @@ void test("a lab record that fails to parse keeps the worktree without --force",
 void test("parses the worktree commands", () => {
   assert.deepEqual(parseWorktreeArguments(["list"]), { command: "list" });
   assert.deepEqual(parseWorktreeArguments(["adopt"]), { command: "adopt" });
+  assert.deepEqual(parseWorktreeArguments(["env"]), { command: "env" });
   assert.deepEqual(
     parseWorktreeArguments(["create", "alpha", "--base", "main"]),
     { command: "create", name: "alpha", options: { base: "main" } },
@@ -756,10 +759,39 @@ void test("parses the worktree commands", () => {
     ["remove", "alpha", "--base", "x"],
     ["list", "x"],
     ["adopt", "x"],
+    ["env", "x"],
   ].forEach((arguments_) => {
     assert.throws(
       () => parseWorktreeArguments(arguments_),
       /Usage|Unknown or incomplete/u,
     );
   });
+});
+
+void test("env prints the exports that give a plain maia the linked worktree's profile, and the main checkout refuses", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-worktree-env-"));
+  const root = join(sandbox, "it's here");
+  try {
+    mkdirSync(join(sandbox, "admin"));
+    mkdirSync(join(sandbox, "main", ".git"), { recursive: true });
+    mkdirSync(root);
+    writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
+    writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
+    const exports = worktreeExports(root, { ["MAIA_PROFILE"]: "default" });
+    const shell = spawnSync(
+      "/bin/sh",
+      ["-c", `${exports}\nprintf '%s\\n' "$MAIA_PROFILE" "$MAIA_HOME"`],
+      { encoding: "utf8", env: { ["PATH"]: "/usr/bin:/bin" } },
+    );
+    const [profile, home] = shell.stdout.split("\n");
+    assert.match(String(profile), /^dev-it-s-here-[0-9a-f]{6}$/u);
+    assert.equal(home, join(root, ".cache", "dev", "maia-home"));
+    assert.equal(readIsolation(root)?.profile, profile);
+    assert.throws(
+      () => worktreeExports(join(sandbox, "main")),
+      /not a linked worktree, so it has no dev profile/u,
+    );
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
 });

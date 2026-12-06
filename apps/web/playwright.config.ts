@@ -87,6 +87,16 @@ export default defineConfig({
         viewport: { height: 844, width: 390 },
       },
     },
+    // WebKit, the iOS shell's engine, at the phone's size: it has no native
+    // scroll anchoring, so the scroll spec runs in it too.
+    {
+      name: "mobile-webkit",
+      testMatch: "shell/scroll-anchor.spec.ts",
+      use: {
+        ...devices["iPhone 13"],
+        viewport: { height: 844, width: 390 },
+      },
+    },
   ],
   // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows.ts).
   reporter: [

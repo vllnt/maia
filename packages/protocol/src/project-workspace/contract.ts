@@ -204,10 +204,11 @@ export type ProjectRestoreConfirmResult = InferRuntimeSchema<
 >;
 
 /**
- * The archive and restore requests a Local Node accepts. The Local Node
- * request union names this one type, which keeps that file inside its size cap.
+ * The rename, archive and restore requests a Local Node accepts. The Local
+ * Node request union names this one type, which keeps that file inside its
+ * size cap.
  */
-export type ProjectLifecycleRequest =
+export type ProjectMetadataChangeRequest =
   | {
       readonly method: "project.archive.confirm";
       readonly parameters: ProjectArchiveConfirmParameters;
@@ -215,6 +216,14 @@ export type ProjectLifecycleRequest =
   | {
       readonly method: "project.archive.preview";
       readonly parameters: ProjectArchivePreviewParameters;
+    }
+  | {
+      readonly method: "project.rename.confirm";
+      readonly parameters: ProjectRenameConfirmParameters;
+    }
+  | {
+      readonly method: "project.rename.preview";
+      readonly parameters: ProjectRenamePreviewParameters;
     }
   | {
       readonly method: "project.restore.confirm";

@@ -277,6 +277,7 @@ session turn wait
 session unarchive
 session wait
 setup
+source-control status
 status
 terminal close
 terminal controller acquire

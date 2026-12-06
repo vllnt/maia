@@ -2253,6 +2253,14 @@ export {
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
 export {
+  type SourceControlProvider,
+  type SourceControlState,
+  type SourceControlStatusParameters,
+  sourceControlStatusParametersSchema,
+  type SourceControlStatusResult,
+  sourceControlStatusResultSchema,
+} from "./source-control/index.js";
+export {
   MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
   TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,
   TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,

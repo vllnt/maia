@@ -44,9 +44,19 @@ type Standing = "none" | "offered" | "shown";
 const awaitsChild = ({ canCreateChild, relists }: SessionToolFacts): boolean =>
   canCreateChild && !relists;
 
+/**
+ * A person may spawn a child under a worker at any time, and the child's wake
+ * names a turn the worker reads with `turn_show`, the one child tool its role
+ * holds. A worker that cannot list tools again holds it from the start.
+ */
+const awaitsSpawn = ({ relists, role }: SessionToolFacts): boolean =>
+  role === "worker" && !relists;
+
 const childrenStanding = (facts: SessionToolFacts): Standing => {
   if (facts.liveChildren > 0) return "shown";
-  return facts.children > 0 || awaitsChild(facts) ? "offered" : "none";
+  return facts.children > 0 || awaitsChild(facts) || awaitsSpawn(facts)
+    ? "offered"
+    : "none";
 };
 
 /** A group that works on children the Session has: loaded on request once it has one. */

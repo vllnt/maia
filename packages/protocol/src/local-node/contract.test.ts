@@ -474,6 +474,30 @@ describe("local-node process-resource status", () => {
     ]);
   });
 
+  it("carries the checkout of a development Node, with or without a branch, and refuses a short commit or an unsafe branch", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const accepts = (checkout: unknown) =>
+      localNodeStatusResultSchema.safeParse({ ...status, checkout }).success;
+
+    expect(
+      localNodeStatusResultSchema.parse({
+        ...status,
+        checkout: { branch: "wt/fix-login", commit },
+      }),
+    ).toEqual({ ...status, checkout: { branch: "wt/fix-login", commit } });
+    expect(accepts({ commit })).toBe(true);
+    expect(
+      [
+        { commit: "0123456" },
+        { branch: "", commit },
+        { branch: "a b", commit },
+        { branch: "x\n", commit },
+        { branch: "b".repeat(256), commit },
+        { branch: "main" },
+      ].map(accepts),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
   it("reports the approval kill switch as on or off, and nothing else", () => {
     const reported = (value: unknown) =>
       localNodeStatusResultSchema.safeParse({

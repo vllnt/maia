@@ -120,7 +120,9 @@ const idsOf = (
 type LiveAgent = {
   readonly id: string;
   readonly spec: {
+    readonly effort?: string;
     readonly harness: string;
+    readonly homeSessionId?: string;
     readonly instruction: string;
     readonly name: string;
   };
@@ -155,57 +157,160 @@ const activeIn = (
     ),
   );
 
+/** The session plan item an agent's home names, when it names one of the file. */
+const homeItem = (
+  { session: home }: Persona,
+  sessions: readonly PlanItem[],
+): PlanItem | undefined =>
+  home !== undefined && "sourceId" in home
+    ? named(sessions, home.sourceId)
+    : undefined;
+
+/** The Node's id of an agent's home Session; undefined with no home, or one still to adopt. */
+const homeIdOf = (
+  persona: Persona,
+  sessions: readonly PlanItem[],
+): string | undefined => {
+  const { session: home } = persona;
+  if (home === undefined) return undefined;
+  return "id" in home ? home.id : idOf(homeItem(persona, sessions));
+};
+
+/** What each home Session the plan read holds: its goal text, when it has one. A Session the Node does not hold has no entry. */
+type Goals = ReadonlyMap<string, { readonly text?: string }>;
+
+/** The home Sessions whose goal the plan compares: those of agents with a goal. */
+const goalHomes = (
+  personas: readonly Persona[],
+  sessions: readonly PlanItem[],
+): readonly string[] => [
+  ...new Set(
+    personas.flatMap((persona) =>
+      persona.goal === undefined ? [] : (homeIdOf(persona, sessions) ?? []),
+    ),
+  ),
+];
+
+/** One Session's goal as an entry of `Goals`; none when the Node holds no such Session. */
+const goalEntry =
+  (context: PlanScope) =>
+  (
+    sessionId: string,
+  ): Read<readonly (readonly [string, { readonly text?: string }])[]> =>
+    ask(context.dependencies.showGoal?.({ sessionId })).pipe(
+      Effect.map(({ goal }) => [
+        [sessionId, goal === null ? {} : { text: goal.text }] as const,
+      ]),
+      Effect.catch((error) =>
+        error.code === "resource_not_found"
+          ? Effect.succeed([])
+          : Effect.fail(error),
+      ),
+    );
+
+/** The goal of each home Session an agent with a goal names, read once per Session. */
+const goalsOf = (
+  context: PlanScope,
+  personas: readonly Persona[],
+  sessions: readonly PlanItem[],
+): Read<Goals> =>
+  Effect.map(
+    Effect.forEach(goalHomes(personas, sessions), goalEntry(context)),
+    (entries) => new Map(entries.flat()),
+  );
+
+type AgentPlans = Readonly<
+  Record<"projects" | "sessions", readonly PlanItem[]>
+>;
+
+/** Whether a live Agent is the persona: its definition, effort, home Session and that Session's goal. */
+const sameAgent =
+  (persona: Persona, homeId: string | undefined, goals: Goals) =>
+  ({ spec }: LiveAgent): boolean =>
+    spec.instruction === persona.instructions &&
+    spec.harness === persona.executor &&
+    spec.effort === persona.effort &&
+    spec.homeSessionId === homeId &&
+    (persona.goal === undefined ||
+      (homeId !== undefined && goals.get(homeId)?.text === persona.goal));
+
+/** Why an agent cannot import as written, before the plan looks for its Agent. */
+const unplaced = (
+  persona: Persona,
+  homeId: string | undefined,
+  goals: Goals,
+): Decision | undefined => {
+  if (persona.project === undefined)
+    return skip("An Agent lives in a Project: give 'project'.");
+  if (persona.executor === undefined)
+    return skip("An Agent names its executor: give 'executor'.");
+  return persona.goal !== undefined &&
+    homeId !== undefined &&
+    !goals.has(homeId)
+    ? skip("The Node holds no Session of the id the agent names.")
+    : undefined;
+};
+
 const agentDecision =
   (
-    projects: readonly PlanItem[],
+    { projects, sessions }: AgentPlans,
     lives: ReadonlyMap<string, readonly LiveAgent[]>,
+    goals: Goals,
   ) =>
-  ({ executor, instructions, name, project }: Persona): Decision => {
-    if (project === undefined)
-      return skip("An Agent lives in a Project: give 'project'.");
-    if (executor === undefined)
-      return skip("An Agent names its executor: give 'executor'.");
-    const home = idOf(named(projects, project));
+  (persona: Persona): Decision => {
+    const homeId = homeIdOf(persona, sessions);
+    const early = unplaced(persona, homeId, goals);
+    if (early !== undefined) return early;
+    const home = idOf(named(projects, persona.project));
     const same = (lives.get(home ?? "") ?? []).filter(
-      ({ spec }) => spec.name === name,
+      ({ spec }) => spec.name === persona.name,
     );
     const match = same.find(
-      (live) =>
-        active(live) &&
-        live.spec.instruction === instructions &&
-        live.spec.harness === executor,
+      (live) => active(live) && sameAgent(persona, homeId, goals)(live),
     );
     if (match !== undefined) return held(match.id, "name");
     return same.length === 0
       ? CREATE
       : unmatched(
-          "An Agent of this name is disabled, or holds another instruction or executor.",
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
         );
   };
 
+/** An agent waits on its project and on a home Session of the file: the plan skips it when it skips either. */
+const blockedBy =
+  ({ projects, sessions }: AgentPlans) =>
+  (persona: Persona): boolean =>
+    skips(projects, persona.project) ||
+    homeItem(persona, sessions)?.action === "skip";
+
 /**
- * Agents, without their memory: an active Agent of the same name, instruction
- * and executor in the Project is the same Agent. A receipt counts while its
- * Agent is active in a Project the plan read.
+ * Agents, without their memory: an active Agent of the same name,
+ * instruction, executor, effort and home Session in the Project, whose home
+ * Session holds the agent's goal, is the same Agent. A receipt counts while
+ * its Agent is active in a Project the plan read; a change of any of them is
+ * drift.
  */
 export const planAgents = (
   context: PlanScope,
   agents: Items<"agents">,
-  projects: readonly PlanItem[],
+  plans: AgentPlans,
 ): Plans => {
   const personas = agents.map(({ memory: _memory, ...persona }) => persona);
   return Effect.flatMap(
-    perProject(
-      personas.map(({ project }) => project),
-      projects,
-      agentsOf(context),
-    ),
-    (lives: ReadonlyMap<string, readonly LiveAgent[]>) =>
+    Effect.all([
+      perProject(
+        personas.map(({ project }) => project),
+        plans.projects,
+        agentsOf(context),
+      ),
+      goalsOf(context, personas, plans.sessions),
+    ]),
+    ([lives, goals]) =>
       Effect.map(
         planned(
           context,
-          ["agents", personas, ({ project }) => skips(projects, project)],
-          agentDecision(projects, lives),
+          ["agents", personas, blockedBy(plans)],
+          agentDecision(plans, lives, goals),
         ),
         (items) => items.map(listedIn(activeIn(lives))),
       ),

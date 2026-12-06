@@ -62,6 +62,15 @@ describe("the tools the Node shows each kind of Session", () => {
     ]);
   });
 
+  it("shows a worker the turns of a child a person spawned under it, and nothing that steers one", () => {
+    expect(offered(worker)).not.toContain("children");
+    const parent = { ...worker, children: 1, liveChildren: 1 };
+    expect(shown(parent)).toEqual([...CORE, "turn_show"]);
+    expect(showSessionTools({ ...worker, relists: false }).tools).toContain(
+      "turn_show",
+    );
+  });
+
   it("offers no Project tools to a Session that belongs to no Project", () => {
     const facts = { ...worker, project: false };
     expect(shown(facts)).toEqual(CORE);

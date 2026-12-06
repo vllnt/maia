@@ -34,6 +34,7 @@ import {
   ensureIsolation,
   forgetProfile,
   isInside,
+  isolatedCliEnvironment,
   isOwnedProfileDirectory,
   profileTemporaryDirectory,
   readIsolation,
@@ -60,9 +61,12 @@ const usage = `Usage:
   pnpm dev:worktree list
   pnpm dev:worktree remove <name> [--force]
   pnpm dev:worktree adopt
+  pnpm dev:worktree env
 create starts from origin/main unless --base names another ref.
 adopt gives the checkout it runs in the shared Turborepo cache, the
-dependencies, and files group and others cannot write.`;
+dependencies, and files group and others cannot write.
+env prints the shell exports that make a plain maia in this worktree reach
+its own Node: eval "$(pnpm -s -w dev:worktree env)".`;
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 const git = (root, arguments_) =>
@@ -504,6 +508,7 @@ export const removeWorktree = ({
 /**
  * @typedef {Readonly<
  *   | { command: "adopt" }
+ *   | { command: "env" }
  *   | { command: "list" }
  *   | { command: "create"; name: string; options: CreateFlags }
  *   | { command: "remove"; force: boolean; name: string }
@@ -530,7 +535,10 @@ const parseCreateOptions = (tokens, parsed) => {
 /** @param {ReadonlyArray<string>} arguments_ @returns {WorktreeCommand} */
 export const parseWorktreeArguments = (arguments_) => {
   const [command, name, ...rest] = arguments_;
-  if ((command === "list" || command === "adopt") && name === undefined) {
+  if (
+    (command === "list" || command === "adopt" || command === "env") &&
+    name === undefined
+  ) {
     return { command };
   }
   if (command === "create" && name !== undefined) {
@@ -620,6 +628,32 @@ const runAdopt = (root) => {
   );
 };
 
+/** One POSIX shell word: single-quoted, any single quote closed and escaped. @param {string} value */
+const shellWord = (value) => `'${value.replaceAll("'", String.raw`'\''`)}'`;
+
+/**
+ * The exports that make a plain `maia` in the linked worktree at `root` reach
+ * that worktree's Node, as `pnpm maia` does: its profile, its MAIA_HOME and
+ * the runtime folder its Node lives under. A main checkout has no dev profile,
+ * so it refuses rather than print nothing a shell would mistake for success.
+ * @param {string} root @param {Readonly<NodeJS.ProcessEnv>} [inherited]
+ * @returns {string}
+ */
+export const worktreeExports = (root, inherited = {}) => {
+  const isolation = ensureIsolation(root);
+  if (isolation === undefined) {
+    throw new Error(
+      "This checkout is not a linked worktree, so it has no dev profile to export. Run it in one from pnpm dev:worktree create <name>.",
+    );
+  }
+  const environment = isolatedCliEnvironment(isolation, inherited);
+  return Object.entries(environment)
+    .filter(([name, value]) => value !== undefined && inherited[name] !== value)
+    .map(([name, value]) => `export ${name}=${shellWord(value ?? "")}`)
+    .sort()
+    .join("\n");
+};
+
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
 const runWorktreeCommand = (arguments_, root) => {
   const parsed = parseWorktreeArguments(arguments_);
@@ -629,6 +663,9 @@ const runWorktreeCommand = (arguments_, root) => {
       break;
     case "create":
       runCreate(root, parsed.name, parsed.options);
+      break;
+    case "env":
+      console.info(worktreeExports(root));
       break;
     case "list":
       printList(root);

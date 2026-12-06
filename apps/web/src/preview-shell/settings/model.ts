@@ -176,6 +176,8 @@ export type SectionCounts = {
 
 /** A coding CLI the Node detected (`connection.detect`), with where it stands with Maia. */
 export type DetectedCli = {
+  /** What the row offers: install a missing CLI, or update one the Node proposes a newer release for. */
+  readonly change?: "install" | "update";
   readonly executorId: string;
   readonly kind: ExecutorKind;
   readonly name: string;
