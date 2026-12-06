@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 
 import { BellOffer } from "../attention";
-import { ShellLink as Link } from "../navigation";
+import { ShellLink as Link, useBackCloses } from "../navigation";
+import { useCompact } from "../people";
 
 import type { NotificationItem, NotificationKind } from "./model";
 import {
@@ -246,8 +247,11 @@ export const NotificationsBell = ({
   const close = () => {
     setOpen(false);
   };
+  // On a phone the popover covers the page: Back closes it, and a modal popover takes a tap outside to close it, never to press what lies under.
+  const phone = useCompact();
+  useBackCloses(phone && open, close);
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover modal={phone} onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
         <button
           aria-label={bellLabelOf(unread)}

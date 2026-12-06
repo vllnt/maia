@@ -6,7 +6,6 @@ export {
   onWindowKeyDown,
   onWindowKeys,
   readStored,
-  replaceUrl,
   viewportWidth,
   writeStored,
 } from "./browser";
