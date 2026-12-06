@@ -1,7 +1,11 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import { type CodeHostCall, fakePullRequests } from "../faked.ts";
+import {
+  type CodeHostCall,
+  fakePullRequests,
+  layNodeStatus,
+} from "../faked.ts";
 import { nodeClientOf } from "../node.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
@@ -20,12 +24,14 @@ import {
 /**
  * A Session's card over its rows: a worktree Session on the seeded Node,
  * with its `pr.status` answers laid over the Node (the test Node runs no
- * `gh`, as in `pull-request.spec.ts`). Hover and keyboard focus open the card
+ * `gh`, as in `pull-request.spec.ts`), and a stand-in host name laid over
+ * `node.status`. Hover and keyboard focus open the card
  * on the desktop; a long press opens it on a touch screen.
  */
 type Json = Record<string, unknown>;
 
 const AT = "2026-12-01T10:00:00.000Z";
+const HOST_NAME = "build-box";
 const REPOSITORY = "example/app";
 
 const linkOf = (sessionId: string, number: number): Json => ({
@@ -104,6 +110,8 @@ const sessionWithPullRequests = async (page: Page, theme: Theme) => {
     { messageId: `request_web_card_create_${key}` },
   );
   await fakePullRequests(page, answerOf(session.id));
+  // The test Node's host is the machine the run is on: the card shows a stand-in name instead.
+  await layNodeStatus(page, { hostName: HOST_NAME });
   return { sessionId: session.id, title };
 };
 
@@ -119,9 +127,9 @@ const expectCard = async (page: Page, title: string) => {
   await expect(fact("Project")).toHaveText("Docs fixture");
   await expect(fact("Harness")).not.toBeEmpty();
   await expect(fact("Active")).not.toBeEmpty();
-  // The Session names no model, and a browser tab knows no Node name: neither line shows.
+  // A browser tab names the Node by its host; the Session names no model, so that line stays off.
+  await expect(fact("Node")).toHaveText(HOST_NAME);
   await expect(card.locator('dt:text-is("Model")')).toHaveCount(0);
-  await expect(card.locator('dt:text-is("Node")')).toHaveCount(0);
   const prs = card.getByRole("list", { name: "Pull requests" });
   await expect(prs.getByRole("link")).toHaveCount(3);
   await expect(
