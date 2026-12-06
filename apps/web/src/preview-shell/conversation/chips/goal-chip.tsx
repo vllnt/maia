@@ -5,7 +5,7 @@ import { Alert, AlertDescription, Button, Textarea } from "@vllnt/ui";
 import { Target } from "lucide-react";
 import type { KeyboardEvent, Ref } from "react";
 
-import { GOAL_CHIP, QUIET_CHIP } from "./row";
+import { GOAL_CHIP, QUIET_CHIP, SHEET } from "./row";
 
 const SHEET_BUTTON = "h-11 min-[1100px]:h-8";
 
@@ -42,7 +42,11 @@ const keysOf =
     }
   };
 
-/** The field takes the focus once, as the sheet opens. */
+/**
+ * The field takes the focus as the sheet opens, and again as it turns to
+ * the goal that moved or back to the draft (its `key`), so the focus never
+ * falls to the page when a button it sat on leaves.
+ */
 const focusOnOpen = (node: HTMLTextAreaElement | null) => {
   node?.focus({ preventScroll: true });
 };
@@ -124,7 +128,7 @@ export const GoalSheet = (props: GoalSheetProps) => {
   return (
     <form
       aria-label={title}
-      className="flex basis-full flex-col gap-y-2 rounded-2xl border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] p-3 shadow-sm"
+      className={SHEET}
       data-sheet=""
       noValidate
       onSubmit={(event) => {
@@ -136,6 +140,7 @@ export const GoalSheet = (props: GoalSheetProps) => {
         aria-label="Goal"
         className="max-h-40 min-h-16 resize-none text-[length:var(--shell-fs-body)]"
         disabled={busy}
+        key={moved === undefined ? "draft" : "moved"}
         onChange={(event) => {
           onChange(event.target.value);
         }}
@@ -172,6 +177,12 @@ export const GoalChipFace = ({
     aria-label={goal === null ? "Set goal" : `Goal: ${goal.text}`}
     className={goal === null ? QUIET_CHIP : GOAL_CHIP}
     onClick={onPress}
+    onKeyDown={(event) => {
+      if (expanded && event.key === "Escape") {
+        event.preventDefault();
+        onPress();
+      }
+    }}
     ref={ref}
     title={goal?.text}
     type="button"

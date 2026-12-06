@@ -14,20 +14,30 @@ export const CHIP =
  */
 export const GOAL_CHIP = `${CHIP} min-w-24`;
 
+/**
+ * A sheet a chip opens: it rises from the row over the transcript, full
+ * width, placed by the row's outer box, so the scrolling row never clips it.
+ */
+export const SHEET =
+  "absolute inset-x-1 bottom-full z-10 mb-2 flex flex-col gap-y-2 rounded-2xl border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] p-3 shadow-sm";
+
 /** The goal chip with no goal yet: the same place, quieter. */
 export const QUIET_CHIP = `${CHIP} shrink-0 border-dashed text-[oklch(var(--shell-text-secondary))]`;
 
 /**
  * The chips over the composer: one line in the thumb's reach that never
- * wraps; it scrolls sideways when even a truncated goal leaves no room. A chip that opens a sheet (`data-sheet`)
- * puts it on a line of its own above the others, full width.
+ * wraps; it scrolls sideways when even a truncated goal leaves no room.
+ * The outer box places a chip's sheet (`SHEET`) over the row, full width,
+ * so the row keeps its one line while the sheet is open.
  */
 export const ChipRow = ({ children }: { readonly children: ReactNode }) => (
-  <div
-    aria-label="Session at a glance"
-    className="-mx-1 mb-[var(--shell-composer-gap)] flex gap-x-2 gap-y-2 overflow-x-auto overscroll-x-contain px-1 py-0.5 [scrollbar-width:none] empty:hidden has-[[data-sheet]]:flex-wrap has-[[data-sheet]]:overflow-visible"
-    role="group"
-  >
-    {children}
+  <div className="relative -mx-1">
+    <div
+      aria-label="Session at a glance"
+      className="mb-[var(--shell-composer-gap)] flex gap-x-2 overflow-x-auto overscroll-x-contain px-1 py-0.5 [scrollbar-width:none] empty:hidden"
+      role="group"
+    >
+      {children}
+    </div>
   </div>
 );

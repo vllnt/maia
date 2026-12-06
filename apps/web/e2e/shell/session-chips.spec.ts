@@ -176,6 +176,7 @@ test.describe(
       const sheet = page.getByRole("form", { name: "Set the goal" });
       await expect(sheet).toBeInViewport();
       await expect(sheet.getByRole("textbox", { name: "Goal" })).toBeFocused();
+      await expectThumbRow(page);
       const sheetBox = await sheet.boundingBox();
       const chipBox = await setGoal.boundingBox();
       expect((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0)).toBeLessThanOrEqual(
