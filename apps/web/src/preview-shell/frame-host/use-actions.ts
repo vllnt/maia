@@ -23,9 +23,10 @@ import {
 } from "../launcher";
 import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
+import type { CommandId } from "../topbar";
 
 import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
-import { newGoalPathOf } from "./top-row";
+import { useCommandRunner } from "./top-row";
 import {
   type togglesOf,
   type useOverlay,
@@ -255,31 +256,30 @@ type PickContext = FrameParts & {
   readonly go: (path: string) => void;
   /** Opens another Node of the host; nothing where the host reaches one Node. */
   readonly openOnNode: (nodeKey: string, sessionId?: string) => void;
+  /** The frame's command runner (`useCommandRunner`). */
+  readonly runCommand: (id: CommandId) => void;
   readonly toggleTheme: () => void;
   readonly workspaceId: string;
 };
 
 /** What a launcher item's target does. */
 const runTarget = (target: LauncherTarget, context: PickContext) => {
-  const { go, launcher, overlay, toggles, toggleTheme, workspaceId } = context;
+  const { go, launcher, toggles, toggleTheme } = context;
   switch (target.kind) {
+    case "command":
+      context.runCommand(target.command);
+      return;
     case "customise":
       openCustomise();
       return;
     case "go":
       go(pathOf(target.route));
       return;
-    case "new-goal":
-      go(newGoalPathOf(workspaceId));
-      return;
     case "open-on-node":
       context.openOnNode(target.nodeKey, target.sessionId);
       return;
     case "pick-project":
       launcher.openLauncher("pick-project");
-      return;
-    case "show-shortcuts":
-      overlay.setOverlay("shortcuts");
       return;
     case "toggle-panel":
       toggles.togglePanel();
@@ -314,11 +314,41 @@ const useToggleTheme = () => {
   };
 };
 
+/** The launcher's rows: each Project to start a Session in, or everything. */
+const launcherItemsFor = (
+  mode: LauncherMode,
+  data: PreviewStore["data"],
+  workspaceId: string,
+) =>
+  mode === "pick-project"
+    ? projectPickItemsOf(data, workspaceId)
+    : launcherItemsOf(data, workspaceId);
+
+/** The frame's command runner, wired to its panes, its shortcuts and its About dialog. */
+const useFrameCommands = (
+  { overlay, store, toggles }: FrameParts & { readonly store: PreviewStore },
+  onShortcut: (action: ShortcutAction) => void,
+) =>
+  useCommandRunner({
+    onAbout: () => {
+      overlay.setOverlay("about");
+    },
+    onShortcut,
+    shown: {
+      bottom: toggles.bottomOpen,
+      panel: toggles.panelOpen,
+      rail: toggles.railOpen,
+    },
+    store,
+  });
+
 /**
  * The launcher's items and what a pick does, and the global shortcuts.
  * Every navigation goes through the router, so the URL stays the truth.
  */
-export const useFrameActions = (parts: FrameParts) => {
+export const useFrameActions = (
+  parts: FrameParts & { readonly store: PreviewStore },
+) => {
   const navigate = useNavigate();
   const toggleTheme = useToggleTheme();
   const openOnNode = openOnNodeOf(useNodeSwitch());
@@ -331,15 +361,15 @@ export const useFrameActions = (parts: FrameParts) => {
     runShortcut(action, parts, go);
   };
   useShortcuts(handleShortcut);
+  const runCommand = useFrameCommands(parts, handleShortcut);
+  const context = { ...parts, go, openOnNode, runCommand, toggleTheme };
   return {
     go,
     handlePick: (item: LauncherItem) => {
-      pickItem(item, { ...parts, go, openOnNode, toggleTheme, workspaceId });
+      pickItem(item, { ...context, workspaceId });
     },
     handleShortcut,
-    launcherItems:
-      launcher.mode === "pick-project"
-        ? projectPickItemsOf(store.data, workspaceId)
-        : launcherItemsOf(store.data, workspaceId),
+    launcherItems: launcherItemsFor(launcher.mode, store.data, workspaceId),
+    runCommand,
   };
 };

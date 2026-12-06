@@ -19,7 +19,7 @@ import {
   useShellUnconfirmedSignOut,
 } from "../frame";
 import { type InboxItem, inboxItemsOf, inboxPath } from "../inbox";
-import { useHistorySteps, useNavigate, useShellPath } from "../navigation";
+import { useHistorySteps, useNavigate } from "../navigation";
 import { principalOf, type Roster, rosterOf } from "../people";
 import { newRoutinePathOf } from "../routines";
 import {
@@ -28,7 +28,6 @@ import {
   nativeMenusOf,
   notificationsOf,
   type PanesShown,
-  screenOf,
   settingsHref,
   TopBar,
   type TopBarData,
@@ -89,6 +88,8 @@ export const titleOf = (labels: ReturnType<typeof crumbLabelsOf>) =>
 
 type CommandParts = {
   readonly navigate: (href: string) => void;
+  /** Opens About Maia, a dialog of the frame. */
+  readonly onAbout: () => void;
   readonly onShortcut: (action: ShortcutAction) => void;
   readonly shown: PanesShown;
   readonly steps: ReturnType<typeof useHistorySteps>;
@@ -97,8 +98,14 @@ type CommandParts = {
 
 type Run = (parts: CommandParts) => void;
 
-/** The commands the bar's host answers with the router, the launcher or the panes. */
+/** The commands the frame answers with the router, the launcher, the panes or a dialog. */
 const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
+  [
+    "about",
+    ({ onAbout }) => {
+      onAbout();
+    },
+  ],
   [
     "focus-terminal",
     ({ onShortcut, shown }) => {
@@ -126,7 +133,7 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
   ],
 ]);
 
-/** Whether the bar's host answers `id` on `route`: a page, a frame shortcut, or one of its own commands. */
+/** Whether the frame answers `id` on `route`: a page, a frame shortcut, or one of its own commands. */
 export const answersCommand = (
   id: CommandId,
   route: Route | undefined,
@@ -136,7 +143,7 @@ export const answersCommand = (
   isShortcutAction(id) ||
   HOST_COMMANDS.has(id);
 
-/** Runs a menu command: a page, a frame shortcut, or one of the host's own commands. */
+/** Runs a table command: a page, a frame shortcut, or one of the frame's own commands. */
 const runCommand = (id: CommandId, parts: CommandParts) => {
   const { navigate, onShortcut, store } = parts;
   const path = commandPathOf(
@@ -161,7 +168,7 @@ export const bellRowsOf = (
     now: new Date(0).toISOString(),
   });
 
-/** The Sessions the Go menu offers again: the Node's newest, at most five. */
+/** The Sessions the bar's data lists: the Node's newest, at most five. */
 const RECENT = 5;
 
 /** How the Node's link stands: whether the page checks its sign-in again, and whether the Node's last read failed after it answered. */
@@ -173,7 +180,7 @@ const nodeStateOf = (status: ShellStatus, link: Link) => {
   return status === "ready" && !link.unreachable ? "connected" : "offline";
 };
 
-/** What the menu bar shows besides the bell: the Node's link, the operator and their recent Sessions. */
+/** What the top bar shows besides the bell: the Node's link, the operator and their recent Sessions. */
 const barOf = (
   store: PreviewStore,
   status: ShellStatus,
@@ -204,8 +211,8 @@ const barOf = (
 
 /**
  * Binds a shell's native menu bar to the table's commands and runs each
- * picked command through `run`, the menu bar's own runner; nothing in a
- * browser. A later page binds again.
+ * picked command through `run`, the runner the launcher and the top bar
+ * share; nothing in a browser. A later page binds again.
  */
 const useNativeMenu = (run: (id: CommandId) => void) => {
   const bind = useShellMenuBinder();
@@ -221,22 +228,38 @@ const useNativeMenu = (run: (id: CommandId) => void) => {
 };
 
 /**
- * The full-width menu bar above the sidebar and the panes: the top bar
- * builder's `TopBar`, wired to the routes, the launcher and the frame's
- * shortcuts. The Workspace switcher and the Inbox bell live in it.
+ * The frame's one command runner: the launcher's command rows, the top
+ * bar's and a shell's native menus all run a table command through it, so
+ * a command does the same thing wherever a person picks it.
+ */
+export const useCommandRunner = (
+  parts: Pick<CommandParts, "onAbout" | "onShortcut" | "shown" | "store">,
+) => {
+  const navigate = useNavigate();
+  const steps = useHistorySteps();
+  const run = (id: CommandId) => {
+    runCommand(id, { ...parts, navigate, steps });
+  };
+  useNativeMenu(run);
+  return run;
+};
+
+/**
+ * The full-width bar above the sidebar and the panes: the top bar
+ * builder's `TopBar`, wired to the routes and the frame's command runner.
+ * The Workspace switcher and the Inbox bell live in it.
  */
 export const TopRow = ({
-  onShortcut,
+  run,
   shown,
   store,
 }: {
-  readonly onShortcut: (action: ShortcutAction) => void;
+  /** The frame's command runner (`useCommandRunner`). */
+  readonly run: (id: CommandId) => void;
   readonly shown: PanesShown;
   readonly store: PreviewStore;
 }) => {
   const navigate = useNavigate();
-  const steps = useHistorySteps();
-  const pathname = useShellPath();
   const status = useShellStatus();
   const source = useShellSource();
   const link = {
@@ -244,10 +267,6 @@ export const TopRow = ({
     unreachable: source?.unreachable === true,
   };
   const unconfirmed = useShellUnconfirmedSignOut();
-  const run = (id: CommandId) => {
-    runCommand(id, { navigate, onShortcut, shown, steps, store });
-  };
-  useNativeMenu(run);
   const channel = useShellChannel();
   const checkout = useShellCheckout();
   return (
@@ -268,7 +287,6 @@ export const TopRow = ({
       onSignOut={() => {
         navigate(settingsHref("account"));
       }}
-      screen={screenOf(pathname)}
       shown={shown}
       title={titleOf(crumbLabelsOf(store.data, store.route))}
       workspace={{

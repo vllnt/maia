@@ -6,7 +6,7 @@
 
 import { agentsOf, type Route } from "../frame";
 import { SECTIONS } from "../settings";
-import { commandOf } from "../topbar";
+import { type CommandId, commandOf } from "../topbar";
 
 import { hasFilters, parseQuery, passes, type SessionFacets } from "./filters";
 
@@ -17,9 +17,10 @@ export type LauncherKind =
 
 /** What picking an item does: open a page, or one of the frame's actions. */
 export type LauncherTarget =
+  /** Runs a command of the table through the frame's command runner. */
+  | { readonly command: CommandId; readonly kind: "command" }
   | { readonly kind: "customise" }
   | { readonly kind: "go"; readonly route: Route }
-  | { readonly kind: "new-goal" }
   /** Opens another Node of the host: at the Session when named, else at its first Workspace. */
   | {
       readonly kind: "open-on-node";
@@ -27,11 +28,12 @@ export type LauncherTarget =
       readonly sessionId?: string;
     }
   | { readonly kind: "pick-project" }
-  | { readonly kind: "show-shortcuts" }
   | { readonly kind: "toggle-panel" }
   | { readonly kind: "toggle-theme" };
 
 export type LauncherItem = {
+  /** The table command the row answers; its title and keys come from `COMMANDS`. */
+  readonly command?: CommandId;
   /** What the typed filters (`s:`, `a:`, `m:`, `p:`) read of a Session; absent on every other item, which a filter hides. */
   readonly facets?: SessionFacets;
   /** Unique across kinds: `project:pantry:home`, `action:new-session`. */
@@ -261,13 +263,37 @@ const workspaceItemsOf = (data: PreviewData, workspaceId: string) =>
       }),
     );
 
-const goalItemsOf = (workspaceId: string) => [
+/**
+ * A row that answers a table command, named and keyed by the table, so the
+ * launcher, the shortcut sheet and a shell's native menus name it alike. It
+ * runs the command unless `target` says what the row does instead.
+ */
+const commandItem = ({
+  command,
+  id,
+  keywords,
+  target = { command, kind: "command" },
+}: {
+  readonly command: CommandId;
+  readonly id: string;
+  readonly keywords: readonly string[];
+  readonly target?: LauncherTarget;
+}): LauncherItem =>
   item({
+    command,
+    id,
+    keywords,
+    kind: "action",
+    shortcut: commandOf(command).keys,
+    target,
+    title: commandOf(command).label,
+  });
+
+const goalItemsOf = (workspaceId: string) => [
+  commandItem({
+    command: "new-goal",
     id: "action:new-goal",
     keywords: ["create", "task"],
-    kind: "action",
-    target: { kind: "new-goal" },
-    title: "New goal",
   }),
   item({
     id: "action:goals",
@@ -278,14 +304,12 @@ const goalItemsOf = (workspaceId: string) => [
   }),
 ];
 
-/** Settings, the panel, the theme and the shortcut sheet: the same everywhere. */
+/** Settings, the panel, the theme, the shortcut sheet and About: the same everywhere. */
 const viewItems = [
-  item({
+  commandItem({
+    command: "settings",
     id: "action:settings",
-    keywords: ["preferences", "account"],
-    kind: "action",
-    target: go({ kind: "settings" }),
-    title: "Open Settings",
+    keywords: ["preferences", "account", "open"],
   }),
   item({
     id: "action:toggle-panel",
@@ -309,33 +333,42 @@ const viewItems = [
     target: { kind: "toggle-theme" },
     title: "Toggle theme",
   }),
-  item({
+  commandItem({
+    command: "shortcuts",
     id: "action:shortcuts",
-    keywords: ["keys", "help"],
-    kind: "action",
-    shortcut: ["?"],
-    target: { kind: "show-shortcuts" },
-    title: "Show keyboard shortcuts",
+    keywords: ["keys", "help", "show"],
+  }),
+  commandItem({
+    command: "about",
+    id: "action:about",
+    keywords: ["version", "channel", "help"],
   }),
 ];
 
 const actionItemsOf = (data: PreviewData, workspaceId: string) => [
-  item({
+  commandItem({
+    command: "new-session",
     id: "action:new-session",
     keywords: ["start", "create"],
-    kind: "action",
-    shortcut: commandOf("new-session").keys,
     target: { kind: "pick-project" },
-    title: "New Session",
   }),
-  item({
+  commandItem({
+    command: "new-loose-session",
     id: "action:new-loose",
-    keywords: ["scratch", "no project", "start"],
-    kind: "action",
+    keywords: ["scratch", "no project", "start", "without"],
     target: go({ kind: "new-loose", workspaceId }),
-    title: "New Session without a Project",
   }),
   ...goalItemsOf(workspaceId),
+  commandItem({
+    command: "new-agent",
+    id: "action:new-agent",
+    keywords: ["create", "add"],
+  }),
+  commandItem({
+    command: "new-routine",
+    id: "action:new-routine",
+    keywords: ["create", "schedule", "add"],
+  }),
   ...workspaceItemsOf(data, workspaceId),
   ...viewItems,
 ];

@@ -23,7 +23,6 @@ const barWith = (data: TopBarData) =>
       isMac={false}
       onCommand={IGNORE}
       onSignOut={IGNORE}
-      screen={{ kind: "other" }}
       shown={{ bottom: false, panel: false, rail: true }}
       title=""
       workspace={{ currentId: "labs", onSelect: IGNORE, workspaces: [] }}
@@ -75,13 +74,19 @@ describe("the channel badge beside Maia", () => {
   });
 });
 
-describe("the Maia menu", () => {
-  it("opens on the 16-pixel Maia mark, hidden beside the name", () => {
-    const trigger = /aria-label="Maia menu"[^>]*>(<svg[^>]*>)/u.exec(
-      barWith(DATA),
-    )?.[1];
-    expect(trigger).toContain('viewBox="0 0 16 16"');
-    expect(trigger).toContain('aria-hidden="true"');
-    expect(trigger).not.toContain("lucide");
+describe("the bar's left end", () => {
+  it("shows the 16-pixel Maia mark as a name, not a menu", () => {
+    const bar = barWith(DATA);
+    const mark = /(<svg[^>]*viewBox="0 0 16 16"[^>]*>)/u.exec(bar)?.[1];
+    expect(mark).toContain('aria-hidden="true"');
+    expect(bar).toContain(">Maia</span>");
+    expect(bar).not.toContain("Maia menu");
+  });
+
+  it("draws no menu bar: no File, View, Go, Window or Help", () => {
+    const bar = barWith(DATA);
+    ["File", "View", "Go", "Window", "Help"].forEach((name) => {
+      expect(bar).not.toContain(`>${name}<`);
+    });
   });
 });

@@ -12,22 +12,23 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   cn,
+  Menubar,
   TooltipProvider,
 } from "@vllnt/ui";
 import { PanelLeft } from "lucide-react";
 
+import type { ReleaseChannel } from "../frame";
 import { inboxPath } from "../inbox";
 
 import { NotificationsBell } from "./bell";
-import { MenuStrip } from "./menubar";
-import { type CommandId, menusFor, type PanesShown } from "./menus";
+import { Brand } from "./brand";
+import type { CommandId, PanesShown } from "./menus";
 import { CHANNEL_LABEL, type TopBarData } from "./model";
-import type { Screen } from "./route";
 import { NodeStatusDot, UsageRing } from "./status";
 import { FONT, ICON, ICON_BUTTON } from "./styles";
 import { UserMenu } from "./user-menu";
 import {
-  splitWorkspaces,
+  WorkspaceMenu,
   WorkspaceSheet,
   type WorkspaceSwitcherProps,
 } from "./workspaces";
@@ -39,24 +40,22 @@ export type TopBarProps = {
   /** True on macOS and iOS: shortcuts print with `⌘`, otherwise with `Ctrl`. */
   readonly isMac: boolean;
   /**
-   * A person picked a command. The frame answers every `CommandId` except
-   * `about` and `sign-out`, which the bar answers with its own dialog; link
-   * items navigate themselves and never come here.
+   * A person picked a command in the bar. The frame answers every
+   * `CommandId` except `sign-out`, which the bar confirms in its own
+   * dialog; link items navigate themselves and never come here.
    */
   readonly onCommand: (id: CommandId) => void;
   /** A person confirmed Sign out. */
   readonly onSignOut: () => void;
-  /** `screenOf(pathname)`: which context menus the bar shows. */
-  readonly screen: Screen;
-  /** Which panes show now, so the View menu says Hide or Show. */
+  /** Which panes show now: the bar offers the sidebar button while the sidebar stays shut. */
   readonly shown: PanesShown;
-  /** The short title below `md`, where the context menus fold away. */
+  /** The short title below `md`, beside the Workspace switcher. */
   readonly title: string;
   /** The Workspace switcher: the list, the current one and what each choice does. */
   readonly workspace: WorkspaceSwitcherProps;
 };
 
-/** The two commands the bar answers with a dialog of its own. */
+/** The dialogs of the bar's commands: About, which the frame opens, and Sign out, which the bar confirms. */
 type BarDialogId = "about" | "sign-out";
 
 const COPY: Readonly<
@@ -84,9 +83,9 @@ const COPY: Readonly<
 };
 
 /**
- * The bar's dialog: About Maia, or the question before Sign out. The bar keeps
- * `id` while the dialog fades out, so the text stays until the dialog closes, and
- * `returnFocus` sends focus back to the menu that opened it.
+ * A command's dialog: About Maia, or the question before Sign out.
+ * `returnFocus`, when given, sends focus back to the menu that opened it;
+ * without it, focus goes back to where the person was before the dialog opened.
  */
 const BarDialog = ({
   channel,
@@ -102,7 +101,7 @@ const BarDialog = ({
   readonly onClose: () => void;
   readonly onConfirm: () => void;
   readonly open: boolean;
-  readonly returnFocus: () => void;
+  readonly returnFocus?: () => void;
 }) => {
   const copy = COPY[id];
   const { action } = copy;
@@ -121,6 +120,7 @@ const BarDialog = ({
       <AlertDialogContent
         className={FONT}
         onCloseAutoFocus={(event) => {
+          if (returnFocus === undefined) return;
           event.preventDefault();
           returnFocus();
         }}
@@ -146,15 +146,39 @@ const workspaceNameOf = ({ currentId, workspaces }: WorkspaceSwitcherProps) =>
   (workspaces.find(({ id }) => id === currentId) ?? workspaces[0])?.name ?? "";
 
 /**
- * Opens the bar's own dialogs and remembers which menu trigger was open, so
+ * About Maia, as the frame opens it from the launcher: what Maia is, and a
+ * channel other than Stable.
+ */
+export const AboutDialog = ({
+  channel,
+  onClose,
+  open,
+}: {
+  /** The running app's release channel; absent reads Stable. */
+  readonly channel?: ReleaseChannel;
+  readonly onClose: () => void;
+  readonly open: boolean;
+}) => {
+  const badge = channel === undefined ? undefined : CHANNEL_LABEL[channel];
+  return (
+    <BarDialog
+      {...(badge === undefined ? {} : { channel: badge })}
+      id="about"
+      onClose={onClose}
+      onConfirm={onClose}
+      open={open}
+    />
+  );
+};
+
+/**
+ * Opens the Sign out question and remembers which menu trigger was open, so
  * focus returns there when the dialog closes.
  */
-const useBarDialog = (header: RefObject<HTMLElement | null>) => {
+const useSignOutDialog = (header: RefObject<HTMLElement | null>) => {
   const opener = useRef<HTMLElement | null>(null);
-  const [dialog, setDialog] = useState<BarDialogId>("about");
   const [open, setOpen] = useState(false);
   return {
-    dialog,
     handleClose: () => {
       setOpen(false);
     },
@@ -162,19 +186,17 @@ const useBarDialog = (header: RefObject<HTMLElement | null>) => {
     returnFocus: () => {
       opener.current?.focus();
     },
-    show: (id: BarDialogId) => {
-      // The menu that holds the item stays open until now, so its trigger is findable.
+    show: () => {
       opener.current =
         header.current?.querySelector<HTMLElement>(
           '[aria-haspopup="menu"][data-state="open"]',
         ) ?? null;
-      setDialog(id);
       setOpen(true);
     },
   };
 };
 
-/** Below `md` the sidebar is a drawer: this opens it, as View › Show sidebar and `[` do. */
+/** While the sidebar stays shut (below `md` a drawer), this opens it, as `[` does. */
 const SidebarButton = ({ onOpen }: { readonly onOpen: () => void }) => (
   <button
     aria-label="Show the sidebar"
@@ -251,32 +273,13 @@ const PhoneTitle = ({ title }: { readonly title: string }) => (
 );
 
 /**
- * What a picked command does: About and Sign out open the bar's dialog,
- * Personal selects the Personal Workspace, and the frame answers the rest.
- */
-const barCommandsOf = (
-  show: (id: BarDialogId) => void,
-  workspace: WorkspaceSwitcherProps,
-  onCommand: (id: CommandId) => void,
-) => {
-  const personalId = splitWorkspaces(workspace.workspaces).personal?.id;
-  const run = (id: CommandId) => {
-    if (id === "about" || id === "sign-out") show(id);
-    else if (id === "go-personal" && personalId !== undefined)
-      workspace.onSelect(personalId);
-    else onCommand(id);
-  };
-  return { personalId, run };
-};
-
-/**
- * The menu bar across the top of the app, as in an OS: the Maia menu, the
- * Workspace switcher and the context menus of the screen at the left; the
- * Inbox bell, the usage ring, the Node dot and the avatar menu at the right.
- * The sidebar holds the one search field, which opens the launcher. Below `md`
- * the left holds the Maia mark and a short title, and the Maia menu folds in the rest.
- * About and Sign out open a dialog here, Personal selects the Personal
- * Workspace, and every other command goes to `onCommand`.
+ * The bar across the top of the app: the Maia mark and the Workspace
+ * switcher at the left; the Inbox bell, the usage ring, the Node dot and the
+ * avatar menu at the right. It draws no menu bar: the launcher (Mod+K) runs
+ * every command, and a shell lists them in its own native menus. The
+ * sidebar holds the one search field, which opens the launcher. Below `md`
+ * the switcher is a compact sheet beside a short title. Sign out asks here
+ * first; every other command goes to `onCommand`.
  */
 export const TopBar = ({
   className,
@@ -284,23 +287,19 @@ export const TopBar = ({
   isMac,
   onCommand,
   onSignOut,
-  screen,
   shown,
   title,
   workspace,
 }: TopBarProps) => {
   const header = useRef<HTMLElement>(null);
-  const bar = useBarDialog(header);
+  const signOut = useSignOutDialog(header);
   const switcher = { ...workspace, user: data.user };
   const badge =
     data.channel === undefined ? undefined : CHANNEL_LABEL[data.channel];
-  const { personalId, run } = barCommandsOf(bar.show, workspace, onCommand);
-  const menus = menusFor(screen, {
-    hasPersonal: personalId !== undefined,
-    recentSessions: data.recentSessions,
-    shown,
-    workspaceId: workspace.currentId,
-  });
+  const run = (id: CommandId) => {
+    if (id === "sign-out") signOut.show();
+    else onCommand(id);
+  };
   return (
     <TooltipProvider delayDuration={300}>
       <header
@@ -318,14 +317,13 @@ export const TopBar = ({
             }}
           />
         )}
-        <MenuStrip
+        <Brand
           {...(badge === undefined ? {} : { badge })}
           {...(data.checkout === undefined ? {} : { checkout: data.checkout })}
-          isMac={isMac}
-          menus={menus}
-          run={run}
-          workspace={switcher}
         />
+        <Menubar className="h-6 gap-0.5 space-x-0 rounded-none border-0 bg-transparent p-0 max-md:hidden">
+          <WorkspaceMenu {...switcher} />
+        </Menubar>
         <WorkspaceSheet {...switcher} compact={title !== ""} />
         <PhoneTitle title={title} />
         <span className="max-md:hidden md:flex-1" />
@@ -338,12 +336,11 @@ export const TopBar = ({
         />
       </header>
       <BarDialog
-        {...(badge === undefined ? {} : { channel: badge })}
-        id={bar.dialog}
-        onClose={bar.handleClose}
+        id="sign-out"
+        onClose={signOut.handleClose}
         onConfirm={onSignOut}
-        open={bar.open}
-        returnFocus={bar.returnFocus}
+        open={signOut.open}
+        returnFocus={signOut.returnFocus}
       />
     </TooltipProvider>
   );

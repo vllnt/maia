@@ -141,4 +141,18 @@ describe("answersCommand", () => {
     ].filter((id) => !answersCommand(id, PROJECT, "studio"));
     expect(unanswered).toEqual([]);
   });
+
+  it("answers every command a launcher row runs, About included, on any page", () => {
+    const launched = [
+      "about",
+      "new-agent",
+      "new-goal",
+      "new-routine",
+      "settings",
+      "shortcuts",
+    ] as const;
+    expect(
+      launched.filter((id) => !answersCommand(id, undefined, "studio")),
+    ).toEqual([]);
+  });
 });

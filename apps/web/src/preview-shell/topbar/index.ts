@@ -1,18 +1,10 @@
-export type {
-  CommandId,
-  Menu,
-  MenuContext,
-  MenuItem,
-  PanesShown,
-} from "./menus";
+export type { CommandId, PanesShown } from "./menus";
 export {
   commandOf,
   COMMANDS,
   formatShortcut,
   goIds,
   isCommandId,
-  maiaMenu,
-  menusFor,
   NATIVE_MENU_IDS,
   nativeMenusOf,
 } from "./menus";
@@ -36,5 +28,5 @@ export {
   unplacedCommandsOf,
 } from "./shortcut-areas";
 export type { TopBarProps } from "./topbar";
-export { TopBar } from "./topbar";
+export { AboutDialog, TopBar } from "./topbar";
 export type { WorkspaceSwitcherProps } from "./workspaces";
