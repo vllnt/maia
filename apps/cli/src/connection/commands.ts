@@ -102,7 +102,7 @@ const request = <TParameters, TResult extends ConnectionResult>(
     );
     return { parameters, response };
   });
-/** An unknown outcome's recovery: the client's, which knows the Node's profile, else the command's own ID. */
+/** An unknown outcome's recovery: the one the client gives, else the command's own ID. */
 const unknownOutcome = (
   response: Extract<CliNodeResult<ConnectionResult>, { ok: false }>,
   parameters: unknown,
@@ -274,7 +274,7 @@ const typedOrPiped = ({ io }: CommandContext) => {
         )
       : Effect.fail(
           new CliArgumentError(
-            "Prompts are off and standard input is a terminal; pipe the code in, or run without '--no-input'.",
+            "No hidden prompt is possible here and standard input is a terminal; pipe the code in.",
           ),
         );
   return io.stdin === undefined
@@ -295,20 +295,28 @@ const readLoginCode = (context: CommandContext) =>
     ),
   );
 
-/** The code and each `#` part of it, longest first, as the CLI holds them and a Node's message may quote them. */
+/** A real code and its parts are far longer; a shorter value is not secret and would match ordinary words in the Node's message. */
+const SHORTEST_QUOTED = 8;
+
+const asPattern = (text: string) =>
+  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+/** The code and each `#` part of it a Node's message may quote, replaced in one pass, longest first, so a replacement is never matched again. */
 const scrubCode =
   (code: string) =>
   <TValue>(response: CliNodeResult<TValue>): CliNodeResult<TValue> => {
     if (response.ok) return response;
     const parts = [code, ...code.split("#")]
-      .filter((part) => part !== "")
+      .filter((part) => part.length >= SHORTEST_QUOTED)
       .sort((left, right) => right.length - left.length);
-    const message = parts
-      .reduce(
-        (text, part) => text.replaceAll(part, "[code]"),
-        response.error.message,
-      )
-      .slice(0, 1024);
+    const message = (
+      parts.length === 0
+        ? response.error.message
+        : response.error.message.replaceAll(
+            new RegExp(parts.map(asPattern).join("|"), "gu"),
+            "[code]",
+          )
+    ).slice(0, 1024);
     return { ...response, error: { ...response.error, message } };
   };
 

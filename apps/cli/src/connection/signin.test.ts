@@ -312,6 +312,31 @@ void test("login complete removes the code from a Node's refusal that quotes it"
   );
 });
 
+void test("a short paste leaves the Node's refusal readable, and a code-length part is still removed", async () => {
+  const message =
+    "That is not the whole code: copy all of it, including the # in the middle. The sign-in still waits for it.";
+  await Promise.all(
+    ["c#d", "e", "#", "co#de"].map(async (pasted) => {
+      const node = harness(pasted, [
+        { code: "configuration_invalid", message },
+      ]);
+      assert.notEqual(await node.run([...COMPLETE, "--code-stdin"]), 0);
+      assert.equal(node.stderr.join("").includes(message), true, pasted);
+    }),
+  );
+  const quoting = harness("fake.code+Zq81#ab", [
+    {
+      code: "configuration_invalid",
+      message: "fake.code+Zq81 (a+b) was refused; fakeXcode+Zq81 is another.",
+    },
+  ]);
+  assert.notEqual(await quoting.run([...COMPLETE, "--code-stdin"]), 0);
+  assert.match(
+    quoting.stderr.join(""),
+    /\[code\] \(a\+b\) was refused; fakeXcode\+Zq81 is another\./u,
+  );
+});
+
 void test("at a terminal the code is asked at a hidden prompt, never read unasked", async () => {
   const questions: { question: string; secret?: boolean }[] = [];
   const unread = () => assert.fail("stdin was read at a terminal");
@@ -340,7 +365,7 @@ void test("at a terminal the code is asked at a hidden prompt, never read unaske
   const off = harness("", [], { io: { stdin: unread, stdinIsTerminal: true } });
   assert.equal(await off.run([...COMPLETE, "--code-stdin"]), 64);
   assert.deepEqual(off.requests, []);
-  assert.match(off.stderr.join(""), /Prompts are off/u);
+  assert.match(off.stderr.join(""), /No hidden prompt is possible here/u);
 });
 
 void test("login complete refuses a value that is not a sign-in ID before it reads the code", async () => {
@@ -439,7 +464,7 @@ void test("an unknown outcome tells a person to rerun with the command id and th
   expectNoCode(node.output());
 });
 
-void test("an unknown outcome prefers the client's recovery, with its profile", async () => {
+void test("an unknown outcome prefers a recovery the client gives", async () => {
   const node = harness(CODE, [], {
     dependencies: {
       completeConnectionLogin: () =>
