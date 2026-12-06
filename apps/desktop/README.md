@@ -384,11 +384,13 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled, secretEntry }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", channel, folderPicker, nodeService, nodeServiceInstalled, secretEntry, version, buildCommit }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
 exists, `secretEntry` is true (the page may take a secret's value for the
 local Node, which the bridge and the sheet above guard), and an older shell
-that sends neither field reads false.
+that sends neither field reads false. `version` is the app's version and
+`buildCommit` the commit `MAIA_DESKTOP_BUILD_COMMIT` gave the build; a
+development build sends no `buildCommit`, and an older shell neither.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as
@@ -478,7 +480,10 @@ identifier it was built with.
   otherwise refuses at start (exit 78) with a message that names
   `channels.json` and the identifier. It shows the Dev badge.
 - Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
-  and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
+  and icon, in black and white alone: Stable a white mark on a black
+  tile; Nightly a black mark on a white tile over a black NIGHTLY band;
+  Dev a white mark inside a dashed edge over a white DEV band. No channel
+  registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
   window forward and exits. The first process holds a lock in the channel's
   data folder for its life; a later launch wakes it over a socket in the
@@ -488,6 +493,11 @@ identifier it was built with.
   menu bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
+- About (the Maia menu) and Settings > Node > Versions list the channel, the
+  app's version and build commit, and the Node's, from the capability record
+  and `node.status`. The channel build gives the app the version of the Node
+  release it bundles, and records `MAIA_DESKTOP_BUILD_COMMIT`, else the
+  release's `MAIA_SOURCE_REVISION`; a build without either records none.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).
