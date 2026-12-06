@@ -507,9 +507,34 @@ export const movesBackOrUnclear = (
 };
 
 /**
+ * The position with the version the probe found on the Node recorded, from
+ * now, unless the record already names it. A person's `node update apply`
+ * previews from that record, so every Node a run reads gets one, including a
+ * Node whose install the policy, the soak, a busy Node or a held release
+ * keeps back.
+ */
+const seen = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => {
+  const key = stateKey(position.node);
+  return installed === undefined ||
+    position.state.nodes[key]?.version === installed
+    ? position
+    : {
+        ...position,
+        state: withNode(position.state, key, {
+          reachedAt: now,
+          version: installed,
+        }),
+      };
+};
+
+/**
  * The step of a Node that needs the release while the update policy leaves
- * the install to a person. It changes nothing and does not end the run, so the
- * Nodes after it still get their crash watch.
+ * the install to a person. It installs nothing and does not end the run, so
+ * the Nodes after it still get their crash watch.
  */
 const withheld = (
   { node, state }: Position,
@@ -828,6 +853,13 @@ const afterRequest = (
   };
 };
 
+/** The position once the run has read the Node: an unfinished attempt settled, then the version it runs recorded. */
+const readOn = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => seen(reconcile(position, installed, now), installed, now);
+
 /** The step for a target the Node rolled back or the updater held earlier, with the reason of the hold when it has one. */
 const heldEarlier = (position: Position, target: string): Step | undefined => {
   const record = position.state.nodes[stateKey(position.node)];
@@ -853,7 +885,7 @@ const stepNode = <TContext>(
     if ("error" in probed)
       return stopped(position, "failed", describeError(probed.error));
     const now = yield* Clock.currentTimeMillis;
-    const settled = reconcile(position, probed.version, now);
+    const settled = readOn(position, probed.version, now);
     const earlier = heldEarlier(settled, target);
     if (earlier !== undefined) return earlier;
     const watched = yield* watchCrashes(settled, probed.version, environment);

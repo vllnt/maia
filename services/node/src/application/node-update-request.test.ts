@@ -1080,7 +1080,7 @@ describe("update check requests", () => {
     );
   });
 
-  it("checks what a manual policy leaves available, then names the Node once it installs", async () => {
+  it("checks what a manual policy leaves available and names the Node it holds back", async () => {
     await withNode((node) =>
       Effect.gen(function* () {
         yield* node.request(policySet("command_policy_a", "0", "manual"));
@@ -1091,7 +1091,7 @@ describe("update check requests", () => {
           channel: "canary",
           current: OLD,
           method: "node.update.check",
-          node: nil,
+          node: "a",
           paused: nil,
           policy: { revision: "1", value: "manual" },
           requested: nil,
