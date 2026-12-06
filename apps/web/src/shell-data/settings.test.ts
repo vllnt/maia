@@ -168,6 +168,7 @@ describe("settingsDataOf", () => {
         kind: "alpha",
         name: "Claude Code",
         readiness: "signed-out",
+        signIn: { command: "maia login claude", kind: "terminal" },
         version: "2.1.0",
       },
       {

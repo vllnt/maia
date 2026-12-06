@@ -64,6 +64,8 @@ export const CHANNEL_LABEL: Readonly<
 export type TopBarData = {
   /** The release channel of the running app; absent reads Stable. */
   readonly channel?: ReleaseChannel;
+  /** The checkout a dev Node runs from (`branch@0123456`), beside the badge. */
+  readonly checkout?: string;
   readonly node: NodeConnection;
   readonly notifications: readonly NotificationItem[];
   readonly recentSessions: readonly RecentSession[];

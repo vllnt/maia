@@ -362,9 +362,15 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-/** What the CLI says for an answer the Node did not write. */
+/**
+ * What the CLI says for an answer the Node did not write. The SDK builds a
+ * `protocol_incompatible` answer when the Node refuses a request this CLI's
+ * contract validated: the two run different builds.
+ */
 const builtAnswerMessage = (code: string): string =>
-  `The request ended with '${code}'; the Node sent no message of its own.`;
+  code === "protocol_incompatible"
+    ? "This CLI and the Node run different builds of Maia, and the Node refused a request it does not know. Update one of them so both run the same release."
+    : `The request ended with '${code}'; the Node sent no message of its own.`;
 
 /** The answer inside a failed request, whoever built it. */
 const answerOf = (error: unknown): ProtocolError | undefined => {
