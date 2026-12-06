@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import type { LocalNodeStatusResult } from "@maiaos/sdk";
 import type { ShellChannel } from "@maiaos/sdk/shell";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 import { type Connection, type Fault, readNode } from "../connection";
 
@@ -49,43 +49,78 @@ export const checkoutLabel = (checkout?: Checkout): string | undefined => {
     : `${checkout.branch}@${commit}`;
 };
 
-/** The build a page shows: its release channel and a dev Node's checkout. */
+/**
+ * What About shows of the running build: the shell's app, none in a
+ * browser, which the Node serves; and the Node's release and commit once
+ * it answered (a dev Node's checkout commit when it embeds none).
+ */
+export type BuildFacts = {
+  readonly app?: { readonly commit?: string; readonly version?: string };
+  readonly node?: { readonly commit?: string; readonly version?: string };
+};
+
+/** The build a page shows: its release channel, a dev Node's checkout and what About names. */
 export type PageBuild = {
+  readonly about: BuildFacts;
   readonly channel: ShellChannel;
   readonly checkout?: string;
 };
 
-type NodeBuild = { readonly checkout: Checkout; readonly profile: string };
+type NodeBuild = Pick<
+  LocalNodeStatusResult,
+  "checkout" | "commit" | "profile" | "version"
+>;
 
-const NO_PROFILE: Effect.Effect<Option.Option<NodeBuild>> = Effect.succeedNone;
-
-const readNodeProfile = readNode((client, options) =>
-  client.status(options),
+const readNodeBuild: Effect.Effect<NodeBuild, Fault, Connection> = readNode(
+  (client, options) => client.status(options),
 ).pipe(
-  Effect.map(({ checkout, profile }) => Option.some({ checkout, profile })),
+  Effect.map(({ checkout, commit, profile, version }) => ({
+    ...(checkout === undefined ? {} : { checkout }),
+    ...(commit === undefined ? {} : { commit }),
+    profile,
+    ...(version === undefined ? {} : { version }),
+  })),
 );
+
+/** A record of the fields that have a value. */
+const defined = (fields: Readonly<Record<string, string | undefined>>) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
 
 /**
  * The page's release channel: the shell's capability in a shell window,
- * else the Node's profile, read once, with the checkout a dev Node names. A
- * shell window reads no profile.
+ * else the Node's profile, with the checkout a dev Node names in a browser,
+ * and the versions and commits About shows. It reads the Node's status once.
  * @returns the build to show; Stable until the Node answers
  */
 export const useChannel = (): PageBuild => {
   const { shell } = useHost();
-  const shellChannel = shell?.capabilities.channel;
-  const program = useMemo<
-    Effect.Effect<Option.Option<NodeBuild>, Fault, Connection>
-  >(
-    () => (shellChannel === undefined ? readNodeProfile : NO_PROFILE),
-    [shellChannel],
+  const capabilities = shell?.capabilities;
+  const read = useResource(readNodeBuild, "offline");
+  const node = read.status === "ready" ? read.value : undefined;
+  const checkout =
+    capabilities === undefined ? checkoutLabel(node?.checkout) : undefined;
+  const inShell = capabilities !== undefined;
+  const answered = node !== undefined;
+  const appVersion = capabilities?.version;
+  const appCommit = capabilities?.buildCommit;
+  const nodeVersion = node?.version;
+  const nodeCommit = node?.commit ?? node?.checkout?.commit;
+  const about = useMemo<BuildFacts>(
+    () => ({
+      ...(inShell
+        ? { app: defined({ commit: appCommit, version: appVersion }) }
+        : {}),
+      ...(answered
+        ? { node: defined({ commit: nodeCommit, version: nodeVersion }) }
+        : {}),
+    }),
+    [answered, appCommit, appVersion, inShell, nodeCommit, nodeVersion],
   );
-  const read = useResource(program, "offline");
-  const node =
-    read.status === "ready" ? Option.getOrUndefined(read.value) : undefined;
-  const checkout = checkoutLabel(node?.checkout);
   return {
-    channel: channelOf(shellChannel, node?.profile),
+    about,
+    channel: channelOf(capabilities?.channel, node?.profile),
     ...(checkout === undefined ? {} : { checkout }),
   };
 };

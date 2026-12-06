@@ -4,6 +4,7 @@ import { cn } from "@vllnt/ui";
 import { asciiBar } from "../../ascii";
 import { type CliChange, cliChange } from "../../cli-change";
 import { type CliSignInHook, useCliSignInHook } from "../../cli-sign-in";
+import { GatewayItem } from "../../gateway-add";
 import { FlowButton } from "../../node-flow";
 
 import {
@@ -152,8 +153,9 @@ export const ProvidersSection = ({
           now={data.now}
         />
       ))}
+      <GatewayItem taken={new Set(data.connections.map(({ name }) => name))} />
       <GapItem
-        reason="This page reads the accounts and their usage. Adding an account, disabling one or signing one out is not offered here yet."
+        reason="Disabling an account or signing one out is not offered here yet."
         title="Managing accounts"
       />
     </ItemList>

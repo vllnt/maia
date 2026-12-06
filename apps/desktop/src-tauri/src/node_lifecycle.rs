@@ -19,7 +19,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 use crate::node_bridge::{
     probe_ready_node, validate_window, BridgeError, DesktopNodeProfile, ReadyNode,
@@ -640,7 +640,7 @@ impl NodeLifecycle {
 /// The capability report (D-395). A false `node_service` means the shell could
 /// not confirm the service now, not that it is absent: a page that needs to
 /// know asks again, at boot and after a service step, never in a loop.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellCapabilities {
     schema_version: &'static str,
@@ -656,6 +656,12 @@ pub struct ShellCapabilities {
     /// bridge sends `secret.set.*` to the local Node alone and the native
     /// sheet hides the value (D-356).
     secret_entry: bool,
+    /// The app's version, which About shows beside the channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+    /// The commit the app was built from; a development build has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    build_commit: Option<&'static str>,
 }
 
 impl ShellCapabilities {
@@ -667,6 +673,16 @@ impl ShellCapabilities {
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
             secret_entry: true,
+            version: None,
+            build_commit: crate::desktop_ready::BUILD_COMMIT,
+        }
+    }
+
+    /// The report of an app of `version`.
+    fn built_as(self, version: String) -> Self {
+        Self {
+            version: Some(version),
+            ..self
         }
     }
 }
@@ -961,7 +977,8 @@ pub async fn shell_capabilities(
     lifecycle: State<'_, NodeLifecycle>,
 ) -> Result<ShellCapabilities, BridgeError> {
     validate_window(&window)?;
-    Ok(lifecycle.capabilities().await)
+    let version = window.app_handle().package_info().version.to_string();
+    Ok(lifecycle.capabilities().await.built_as(version))
 }
 
 /// An absolute regular file this user can execute and nobody else can alter.
@@ -1564,9 +1581,13 @@ mod tests {
 
     #[test]
     fn the_report_has_six_keys_and_is_never_installed_without_the_service() {
+        // The build's commit has its own test: a development build records none.
         let report = |installed| {
-            serde_json::to_value(ShellCapabilities::answered(ChannelName::Stable, installed))
-                .unwrap()
+            let mut value =
+                serde_json::to_value(ShellCapabilities::answered(ChannelName::Stable, installed))
+                    .unwrap();
+            value.as_object_mut().unwrap().remove("buildCommit");
+            value
         };
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
@@ -1583,6 +1604,20 @@ mod tests {
         assert_eq!(report(Some(true)), expected(true, true));
         let nightly = ShellCapabilities::answered(ChannelName::Nightly, None);
         assert_eq!(serde_json::to_value(nightly).unwrap()["channel"], "nightly");
+    }
+
+    #[test]
+    fn the_report_names_the_app_version_and_the_commit_the_build_records() {
+        let report = serde_json::to_value(
+            ShellCapabilities::answered(ChannelName::Nightly, None)
+                .built_as("0.1.0-canary.195".to_owned()),
+        )
+        .unwrap();
+        assert_eq!(report["version"], "0.1.0-canary.195");
+        assert_eq!(
+            report.get("buildCommit").and_then(Value::as_str),
+            crate::desktop_ready::BUILD_COMMIT
+        );
     }
 
     #[test]

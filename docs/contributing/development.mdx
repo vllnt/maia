@@ -364,7 +364,9 @@ empty `## [Unreleased]`. The canary release job renders the next
 pull request merged since the previous canary tag, into one commit that
 changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
 tag ([D-250](https://maia-os.vllnt.com/en/docs/decisions#d-250)). Read the headings in the copy at a tag. A finding
-names the file, the line and the rule.
+names the file, the line and the rule. The GitHub release's notes are that
+version's entry alone, from `changelog.mjs notes`: its sections and the compare
+link to the canary before it.
 
 ### Release assets
 
@@ -1072,6 +1074,33 @@ runtime folder it uses. Before these commands start a Node or remove a
 profile's data, they also look in the folder your shell names, where a Node
 started by hand or before this behavior still holds its lock; a Node that a
 third shell started that way is not found, so stop it from its own shell.
+
+### Worktree dev identities
+
+`pnpm dev:desktop` gives a worktree's Desktop app an identity of its own,
+derived from the worktree's profile: the bundle identifier
+`dev.maia.desktop.worktree.<profile>` (for example
+`dev.maia.desktop.worktree.dev-try-maia-3f9a1c`) and the name
+`Maia Dev (<name>)`, with the Dev icons. macOS keys an app's data folder,
+privacy permissions and activation by its identifier, so this build never
+shares them with an installed Maia, Maia Nightly or Maia Dev, and two
+worktrees never share them with each other. It serves the worktree's profile
+and `MAIA_HOME`, so it reaches the worktree's Node on the worktree's ports
+and never an installed app's Node. Run it beside an installed app.
+
+`src-tauri/channels.json` does not list these identifiers. The shell treats
+any identifier it does not list the same way: no defaults, and it starts only
+when `MAIA_PROFILE` and `MAIA_HOME` name a profile and an absolute Maia home
+that are no listed channel's. Otherwise it refuses at start (exit 78) with a
+message that names `channels.json` and the identifier, so a misconfigured
+build never opens the `default` profile or `~/.maia`. `pnpm dev:desktop`
+sets both. A hand-made build sets both itself.
+
+`node apps/web/e2e/sync/identity.ts --running <identifier> --build`, then the
+same command without `--build`, proves this on a Mac: it refuses the worktree
+build without its profile, then runs it hidden next to a running app of
+another identity, each on its own test Node. Pass an identifier that no app
+of yours holds.
 
 ### Ports
 

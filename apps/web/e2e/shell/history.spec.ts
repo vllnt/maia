@@ -468,6 +468,58 @@ test.describe(
       await expect(page).toHaveURL(home);
     });
 
+    test("on a phone, the Inbox popover's Open Inbox on the Inbox page closes it and stays, and one Back leaves", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "Below 768 px alone the popover covers the page.",
+      );
+      const home = await inProject("web");
+      const inbox = await inProject("web", "/inbox");
+      await openIn(page, home);
+      await openRail(page);
+      await RAIL_ROWS[0]?.row(page).click();
+      await expect(page).toHaveURL(inbox);
+      const popover = page.getByRole("dialog", { name: "Inbox" });
+      await page.getByRole("button", { name: /^Inbox/u }).click();
+      await expect(popover).toBeVisible();
+      // The link closes the popover and moves to the page in view: one Back, not two.
+      await popover.getByRole("link", { name: "Open Inbox" }).click();
+      await expect(popover).toBeHidden();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.isArray(Reflect.get(new Object(history.state), "maiaLayers")),
+          ),
+        )
+        .toBe(false);
+      await expect(page).toHaveURL(inbox);
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+    });
+
+    test("closing a New Routine form opened from its link leaves no entry that Back reopens", async ({
+      page,
+    }) => {
+      const home = await inProject("web");
+      const project = await projectUrl("web");
+      await openIn(page, home);
+      await page.goto(`${project}?new=1`);
+      await whenHydrated(page);
+      const form = page.getByRole("form", { name: "New Routine" });
+      await expect(form).toBeVisible();
+      const length = await historyLength(page);
+      await form.getByRole("button", { exact: true, name: "Close" }).click();
+      await expect(form).toBeHidden();
+      await expectAt(page, project, length);
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+      await page.goForward();
+      await expect(page).toHaveURL(project);
+      await expect(form).toBeHidden();
+    });
+
     test("on a phone, the sidebar drawer giving way to the right panel's keeps the panel open, and Back closes it", async ({
       page,
     }) => {
