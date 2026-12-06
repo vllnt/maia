@@ -10,6 +10,7 @@ import { hasControlCharacter } from "../envelope/index.js";
 import {
   BROWSER_ACTIONS,
   BROWSER_AGGREGATE_TYPE,
+  BROWSER_DRIVERS,
   BROWSER_KEY_PATTERN,
   BROWSER_NETWORK_SCOPES,
   BROWSER_REF_PATTERN,
@@ -64,6 +65,8 @@ export const browserPageEffectSchema = Schema.Struct({
 
 /** A Session's open browser context. */
 export const browserContextEffectSchema = Schema.Struct({
+  /** Which driver reads and acts on the page; absent on a receipt from before drivers. */
+  driver: Schema.optional(Schema.Literals(BROWSER_DRIVERS)),
   network: Schema.Literals(BROWSER_NETWORK_SCOPES),
   openedAt: recordedAtEffectSchema,
   sessionId: id,

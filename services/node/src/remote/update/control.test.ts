@@ -134,6 +134,41 @@ describe("updater overview", () => {
     });
   });
 
+  it("says why the updater holds a release it never installed, and drops a reason left from an older hold", async () => {
+    await seed({
+      nodes: {
+        [KEY_A]: {
+          failed: "1.0.0-canary.9",
+          held: {
+            reason: "It would migrate the data.",
+            version: "1.0.0-canary.9",
+          },
+          version: "1.0.0-canary.8",
+        },
+        [KEY_B]: {
+          failed: "1.0.0-canary.11",
+          held: {
+            reason: "It would migrate the data.",
+            version: "1.0.0-canary.9",
+          },
+          version: "1.0.0-canary.8",
+        },
+      },
+    });
+    expect(await run(readOverview(files))).toEqual({
+      nodes: [
+        {
+          failed: "1.0.0-canary.9",
+          heldReason: "It would migrate the data.",
+          name: "a",
+          version: "1.0.0-canary.8",
+        },
+        { failed: "1.0.0-canary.11", name: "b", version: "1.0.0-canary.8" },
+      ],
+      paused: false,
+    });
+  });
+
   it("leaves what the last run found to the check", async () => {
     await seed({ available: AVAILABLE, nodes: {} });
     expect(await run(readOverview(files))).toEqual({
@@ -343,6 +378,18 @@ describe("update source", () => {
       message: `rolled ${FOUND} back earlier`,
       nodes: { [KEY_A]: { failed: FOUND, version: VERSION } },
       title: "a release the Node rolled back",
+    },
+    {
+      code: "blocked",
+      message: `The updater holds ${FOUND} for Node a: It would migrate the data.`,
+      nodes: {
+        [KEY_A]: {
+          failed: FOUND,
+          held: { reason: "It would migrate the data.", version: FOUND },
+          version: VERSION,
+        },
+      },
+      title: "a release the updater holds",
     },
     {
       code: "blocked",

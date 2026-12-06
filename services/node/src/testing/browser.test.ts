@@ -20,7 +20,7 @@ describe("the browser fixture", () => {
     "redirects only to its own loopback page, never to a target the request names",
     () =>
       Effect.gen(function* () {
-        const port = yield* serveBrowserFixture;
+        const { port } = yield* serveBrowserFixture;
         expect(
           yield* answerOf(
             port,

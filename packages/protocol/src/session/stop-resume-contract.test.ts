@@ -250,6 +250,16 @@ describe("session.spawn.record contract (D-SPAWN)", () => {
     ).toEqual([true, true, false, false]);
   });
 
+  it("marks a child whose Node the parent's Node cannot read, and only with true", () => {
+    expect(
+      [
+        { ...remoteLinked, unreachable: true },
+        { ...remoteOrphaned, unreachable: true },
+        { ...remoteLinked, unreachable: false },
+      ].map((value) => sessionRemoteChildSchema.safeParse(value).success),
+    ).toEqual([true, true, false]);
+  });
+
   it("returns the record under its own receipt on the child, and no other", () => {
     expect(
       sessionSpawnRecordResultSchema.safeParse(childRecorded).success,

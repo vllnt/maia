@@ -5,6 +5,8 @@ import { type ReactNode, useMemo } from "react";
 import { type PageConnection, rememberOnPage } from "../../connection";
 import { type HostPage, PageHost, useConnectedPage } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
+import { cliChange } from "../../preview-shell/cli-change";
+import { CliSignInContext } from "../../preview-shell/cli-sign-in";
 import {
   TerminalReaderProvider,
   terminalWrite,
@@ -33,6 +35,8 @@ import {
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
+import { useLiveCliChange } from "../cli-change";
+import { useLiveCliSignIn } from "../cli-sign-in";
 import {
   useLiveGithubSearch,
   useLiveProjectAdd,
@@ -159,12 +163,20 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        <ShellReaders
-                          live={live}
-                          secretEntry={page?.secretEntry === true}
+                        <cliChange.Provider
+                          {...(live ? { hook: useLiveCliChange } : {})}
                         >
-                          {children}
-                        </ShellReaders>
+                          <CliSignInContext
+                            value={live ? useLiveCliSignIn : undefined}
+                          >
+                            <ShellReaders
+                              live={live}
+                              secretEntry={page?.secretEntry === true}
+                            >
+                              {children}
+                            </ShellReaders>
+                          </CliSignInContext>
+                        </cliChange.Provider>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

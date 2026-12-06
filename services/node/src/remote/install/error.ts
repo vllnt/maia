@@ -26,6 +26,12 @@ export class RemoteInstallError extends Data.TaggedError("RemoteInstallError")<{
   readonly code: RemoteInstallErrorCode;
   readonly detail?: string;
   readonly facts?: HostFacts;
+  /**
+   * Set when a check before any change found that the Node cannot take the
+   * release: the updater holds that release with this message as its reason
+   * and the Node keeps running unchanged. The in-process macOS install sets it.
+   */
+  readonly held?: true;
   readonly message: string;
   /** The command that recovers, when the step changed the host before it failed. */
   readonly remedy?: string;

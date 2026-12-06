@@ -9,18 +9,29 @@ import {
   isolatedCliEnvironment,
 } from "../../../scripts/dev/isolation.mjs";
 
+import { channelNamed, writeOverlay } from "./channel-build.mjs";
+
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * Desktop reads MAIA_PROFILE and MAIA_HOME as the CLI does, so in a linked
- * worktree it serves that worktree's dev profile, never the user's default
- * Node; the main checkout keeps the user's.
+ * Desktop reads MAIA_PROFILE and MAIA_HOME as the CLI does, so it serves the
+ * linked worktree's dev profile and Maia home. The main checkout has none,
+ * and a development build there would reach the person's own Node, so it
+ * refuses.
  * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} [root]
  */
 export const developmentEnvironment = (
   environment,
   root = resolve(desktopRoot, "../.."),
-) => isolatedCliEnvironment(ensureIsolation(root), environment);
+) => {
+  const isolation = ensureIsolation(root);
+  if (isolation === undefined) {
+    throw new Error(
+      "This checkout is not a linked worktree, so a dev Desktop here would serve your own Node. Run `pnpm dev:desktop` in a worktree: `pnpm dev:worktree create <name>`.",
+    );
+  }
+  return isolatedCliEnvironment(isolation, environment);
+};
 
 /**
  * The one build that may start a Node: `pnpm dev:desktop` enables the Cargo
@@ -34,12 +45,14 @@ export const DEV_NODE_EXECUTABLE_FEATURE = "dev-node-executable";
  * Tauri development on the built web export: `beforeDevCommand` builds it
  * and Tauri waits for that build, and `--no-dev-server` stops Tauri from
  * serving the export itself, so no listener runs and the window trusts no
- * development origin. The feature goes last before any `--`, so `--features` takes
- * no forwarded argument as a feature name and the arguments after `--` still
+ * development origin. `overlay` gives the app the Dev channel's name,
+ * identifier and icons, so it never takes the Stable app's lock or data
+ * folder. The feature goes last before any `--`, so `--features` takes no
+ * forwarded argument as a feature name and the arguments after `--` still
  * reach the app.
- * @param {ReadonlyArray<string>} tauriArguments
+ * @param {ReadonlyArray<string>} tauriArguments @param {string} overlay
  */
-export const tauriDevelopmentArguments = (tauriArguments) => {
+export const tauriDevelopmentArguments = (tauriArguments, overlay) => {
   const split = tauriArguments.indexOf("--");
   const own = split < 0 ? tauriArguments : tauriArguments.slice(0, split);
   const forwarded = split < 0 ? [] : tauriArguments.slice(split);
@@ -48,6 +61,8 @@ export const tauriDevelopmentArguments = (tauriArguments) => {
     "tauri",
     "dev",
     "--no-dev-server",
+    "--config",
+    overlay,
     ...own,
     "--features",
     DEV_NODE_EXECUTABLE_FEATURE,
@@ -56,14 +71,14 @@ export const tauriDevelopmentArguments = (tauriArguments) => {
 };
 
 const run = () => {
+  const environment = developmentEnvironment(process.env);
   const result = spawnSync(
     process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-    tauriDevelopmentArguments(process.argv.slice(2)),
-    {
-      cwd: desktopRoot,
-      env: developmentEnvironment(process.env),
-      stdio: "inherit",
-    },
+    tauriDevelopmentArguments(
+      process.argv.slice(2),
+      writeOverlay(channelNamed("dev")),
+    ),
+    { cwd: desktopRoot, env: environment, stdio: "inherit" },
   );
   if (result.error) throw result.error;
   if (result.signal !== null) {

@@ -104,6 +104,7 @@ import {
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
+  mirrorGoalCommands,
 } from "../session/command/index.js";
 import {
   startKeptAnswers,
@@ -856,6 +857,11 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
+        mirrorGoal: (mirror) =>
+          mirrorGoalCommands(
+            { ...turnRequestServices(services), database: services.database },
+            mirror,
+          ),
         profile: services.profile,
         steerGoal: goalSteer(services),
       },

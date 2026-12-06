@@ -66,6 +66,19 @@ const caFile = Schema.String.check(Schema.isBetweenLength(1, 4096)).pipe(
   }),
 );
 
+/** An absolute POSIX path, a Windows drive path or a UNC path. */
+const ABSOLUTE_PATH_PATTERN = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/u;
+
+const runtimeRoot = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(ABSOLUTE_PATH_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "An absolute folder that holds all of this profile's Node files: database, observability, socket, lock and token, under `<root>/<hash>/`. The Node fails at start, naming this key, when the socket path would be too long. Unset: the platform folders.",
+  }),
+);
+
 const SESSION_CAP_MAXIMUM = 64;
 
 const sessionCap = (fallback: number, description: string) =>
@@ -348,16 +361,17 @@ export const maiaConfigSchema = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
   runtime: Schema.Struct({
-    profile: Schema.String.check(
-      Schema.isBetweenLength(1, 64),
-      Schema.isPattern(PROFILE_NAME_PATTERN),
-    ).pipe(
-      Schema.annotate({
-        default: DEFAULT_PROFILE,
-        description: "The runtime profile a Node and its clients use.",
-      }),
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_PROFILE)),
+    profile: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isBetweenLength(1, 64),
+        Schema.isPattern(PROFILE_NAME_PATTERN),
+      ).pipe(
+        Schema.annotate({
+          description: `Deprecated and ignored: nothing reads it. Remove it; \`--profile\` (or \`MAIA_PROFILE\`) picks the profile, \`${DEFAULT_PROFILE}\` when neither is set.`,
+        }),
+      ),
     ),
+    root: Schema.optionalKey(runtimeRoot),
   }).pipe(
     Schema.annotate({ description: "Settings for the runtime profile." }),
     Schema.withDecodingDefaultKey(Effect.succeed({})),

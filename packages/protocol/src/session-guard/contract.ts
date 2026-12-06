@@ -160,6 +160,7 @@ const workerOperations = [
   "session.search",
   "session.switch.preview",
   "session.tools.show",
+  "turn.show",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 /**
@@ -167,8 +168,8 @@ const workerOperations = [
  * scopes each to the Session itself (its own leases and mailbox, its own
  * Project's guards, Session list, knowledge search and routines, messages, secret
  * requests by name, must-read texts for its person, the board's tasks and threads in its own Workspace, and
- * fork and switch proposals a person confirms, for itself or a child)
- * and, for an orchestrator, to its own child Sessions (D-151): it
+ * fork and switch proposals a person confirms, for itself or a child, and
+ * the turns of its own children, which wake it) and, for an orchestrator, to its own child Sessions (D-151): it
  * creates, starts, steers, shows and stops those, reads their turns, lists,
  * cancels and promotes their queued messages and edits the ones it queued, and
  * sets, marks and moves their goals (D-334), and no other Session. It also lists and shows its children's approvals and answers
@@ -199,7 +200,6 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "turn.queue.list",
     "turn.queue.promote",
     "turn.send",
-    "turn.show",
   ] as const satisfies readonly LocalNodeRequestMethod[]),
   worker: Object.freeze(workerOperations),
 });

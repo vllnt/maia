@@ -173,9 +173,8 @@ const startNode = async (root: string): Promise<ChildProcess> => {
     {
       env: {
         ...process.env,
-        ...builtNodeHomeEnvironment(join(root, "maia-home")),
+        ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
         ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
-        ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
         ["MAIA_TEST_MODE"]: "1",
         ["PATH"]: PRODUCT_PATH,
       },

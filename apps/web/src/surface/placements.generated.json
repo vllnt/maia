@@ -20,6 +20,7 @@
     "board.task.release": ["shell-data/commands.ts"],
     "board.task.reopen": ["shell-data/goals/commands.ts"],
     "board.task.show": ["shell-data/read.ts"],
+    "connection.create": ["shell-data/cli-sign-in/commands.ts"],
     "connection.detect": [
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts",
@@ -33,6 +34,7 @@
       "shell-data/settings.ts",
       "usage/usage.ts"
     ],
+    "connection.login.start": ["shell-data/cli-sign-in/commands.ts"],
     "connection.models.list": [
       "shell-data/picker/sources.ts",
       "shell-data/read.ts"
@@ -47,10 +49,14 @@
     "goal.show": ["goal/commands.ts", "shell-data/control/programs.ts"],
     "goal.transition": ["shell-data/control/programs.ts"],
     "goal.update": ["goal/commands.ts"],
+    "harness.install.confirm": ["shell-data/cli-change/commands.ts"],
+    "harness.install.preview": ["shell-data/cli-change/commands.ts"],
     "harness.installed.list": [
       "shell-data/onboarding/reads.ts",
       "shell-data/skills/reads.ts"
     ],
+    "harness.update.confirm": ["shell-data/cli-change/commands.ts"],
+    "harness.update.preview": ["shell-data/cli-change/commands.ts"],
     "inbox.list": ["shell-data/read.ts"],
     "inbox.settle": ["shell-data/commands.ts"],
     "inbox.show": ["shell-data/commands.ts"],

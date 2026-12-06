@@ -6,6 +6,7 @@ export const DISPLAY_KINDS = [
   "repair",
   "installing",
   "rollback-requested",
+  "held",
   "failed",
   "watching",
   "paused",
@@ -63,6 +64,15 @@ const RULES: readonly ((node: RecordedNode) => Pending | undefined)[] = [
           tone: "warning",
         }
       : undefined,
+  ({ failed, heldReason }) =>
+    failed === undefined || heldReason === undefined
+      ? undefined
+      : {
+          detail: heldReason,
+          kind: "held",
+          label: `Held ${failed}`,
+          tone: "warning",
+        },
   ({ failed }) =>
     failed === undefined
       ? undefined

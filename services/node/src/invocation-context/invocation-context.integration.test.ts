@@ -102,9 +102,8 @@ const startBuiltNode = async (root: string) => {
     {
       env: {
         ...process.env,
-        ...builtNodeHomeEnvironment(join(root, "maia-home")),
+        ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-        ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
         ["MAIA_TEST_MODE"]: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -136,7 +135,7 @@ const runContextShow = (
       encoding: "utf8",
       env: {
         ...process.env,
-        ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
+        ["MAIA_HOME"]: join(root, "maia-home"),
         ["MAIA_TEST_MODE"]: "1",
         ...extra.env,
       },
@@ -253,7 +252,10 @@ it.skipIf(process.platform === "win32")(
         encoding: "utf8",
         env: {
           ...process.env,
-          ["MAIA_CLI_TEST_RUNTIME_ROOT"]: join(tmpdir(), "m-context-missing"),
+          ...builtNodeHomeEnvironment(
+            join(tmpdir(), "m-context-missing-home"),
+            join(tmpdir(), "m-context-missing"),
+          ),
           ["MAIA_TEST_MODE"]: "1",
         },
         timeout: 8000,

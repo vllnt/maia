@@ -27,6 +27,7 @@ import {
   withoutRequest,
   withoutRollback,
   withoutWatch,
+  withRolledBack,
   writeState,
 } from "./state.js";
 import type { WebReport, WebRequest, WebResult } from "./web.js";
@@ -217,7 +218,9 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The step after a failed install. A rollback that finished holds the target;
+ * The step after a failed install. A check before any change that the Node
+ * cannot take the target (`held`) holds it with that reason and reports
+ * `held`; a rollback that finished holds the target;
  * a failure before the Node changed drops the attempt; any other failure
  * keeps the attempt record, so the next run reconciles it and never installs
  * the same target on a Node whose state it cannot vouch for. A failure with a
@@ -226,6 +229,17 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
 /** The failure with the step that closes its repair. */
 const repairNote = (name: string, problem: string): string =>
   `${problem} Once the Node is repaired, run 'maia-node remote update --config <updater.json> --repaired ${name}' to let updates go on.`;
+
+/** A target a check held before any change: the Node keeps its state, and the record names the target and the reason. */
+const heldStep = (position: Position, target: string, reason: string): Step => {
+  const key = stateKey(position.node);
+  const held = { reason, version: target };
+  const state = withNode(withoutBusy(position.state, key), key, {
+    failed: target,
+    held,
+  });
+  return stopped({ ...position, state }, "held", reason);
+};
 
 const afterInstallError = (
   attempt: Attempt,
@@ -244,9 +258,10 @@ const afterInstallError = (
       error.code,
     );
   }
+  if (error.held === true) return heldStep(position, target, error.message);
   if (error.code === "rolled_back") {
     return failed(
-      withNode(withoutBusy(withoutAttempt(state, key), key), key, {
+      withRolledBack(withoutBusy(withoutAttempt(state, key), key), key, {
         failed: target,
       }),
     );
@@ -569,7 +584,7 @@ const reconcile = (
             version: attempt,
             watch: attempt,
           })
-        : withNode(cleared, stateKey(node), { failed: attempt }),
+        : withRolledBack(cleared, stateKey(node), { failed: attempt }),
   };
 };
 
@@ -646,7 +661,7 @@ const endWatch = (
   record: NodeState,
 ): Step => {
   const key = stateKey(position.node);
-  const state = withNode(
+  const state = withRolledBack(
     withoutBusy(withoutWatch(position.state, key), key),
     key,
     record,
@@ -813,6 +828,19 @@ const afterRequest = (
   };
 };
 
+/** The step for a target the Node rolled back or the updater held earlier, with the reason of the hold when it has one. */
+const heldEarlier = (position: Position, target: string): Step | undefined => {
+  const record = position.state.nodes[stateKey(position.node)];
+  if (record?.failed !== target) return undefined;
+  return stopped(
+    position,
+    "held",
+    record.held?.version === target
+      ? record.held.reason
+      : "rolled back earlier; waits for a newer release",
+  );
+};
+
 const stepNode = <TContext>(
   position: Position,
   environment: Environment<TContext>,
@@ -826,13 +854,8 @@ const stepNode = <TContext>(
       return stopped(position, "failed", describeError(probed.error));
     const now = yield* Clock.currentTimeMillis;
     const settled = reconcile(position, probed.version, now);
-    if (settled.state.nodes[stateKey(node)]?.failed === target) {
-      return stopped(
-        settled,
-        "held",
-        "rolled back earlier; waits for a newer release",
-      );
-    }
+    const earlier = heldEarlier(settled, target);
+    if (earlier !== undefined) return earlier;
     const watched = yield* watchCrashes(settled, probed.version, environment);
     if ("report" in watched) return watched;
     const timing = { now, policy, requested, soakMs, target };
@@ -850,21 +873,22 @@ type Progress = {
   readonly state: UpdaterState;
 };
 
-const walk = <TContext>(
-  index: number,
-  progress: Progress,
+type Walked = { readonly progress: Progress; readonly stop: boolean };
+
+/** One Node's step: what it heard, what it did, and the state written after it. */
+const walkNode = <TContext>(
+  walked: Walked,
+  { index, node }: { readonly index: number; readonly node: UpdaterNode },
   environment: Environment<TContext>,
 ): Effect.Effect<
-  readonly NodeReport[],
+  Walked,
   RemoteInstallError,
   FileSystem.FileSystem | Scope.Scope | TContext
 > =>
   Effect.gen(function* () {
     const { nodes, stateFile, target } = environment;
-    const node = nodes[index];
-    if (node === undefined) return progress.reports;
     const heard = hear(
-      { node, previous: nodes[index - 1], state: progress.state },
+      { node, previous: nodes[index - 1], state: walked.progress.state },
       target,
       yield* Clock.currentTimeMillis,
     );
@@ -874,11 +898,27 @@ const walk = <TContext>(
       heard.note,
     );
     yield* writeState(stateFile, step.state);
-    const reports = [...progress.reports, step.report];
-    return step.stop
-      ? reports
-      : yield* walk(index + 1, { reports, state: step.state }, environment);
+    const reports = [...walked.progress.reports, step.report];
+    return { progress: { reports, state: step.state }, stop: step.stop };
   });
+
+/** Steps the Nodes in config order, one after the other in place, until a step stops the run. */
+const walk = <TContext>(
+  progress: Progress,
+  environment: Environment<TContext>,
+): Effect.Effect<
+  readonly NodeReport[],
+  RemoteInstallError,
+  FileSystem.FileSystem | Scope.Scope | TContext
+> =>
+  Effect.reduce(
+    environment.nodes,
+    (): Walked => ({ progress, stop: false }),
+    (walked, node, index) =>
+      walked.stop
+        ? Effect.succeed(walked)
+        : walkNode(walked, { index, node }, environment),
+  ).pipe(Effect.map((walked) => walked.progress.reports));
 
 const isOnChannel = (version: string, channel: string): boolean => {
   try {
@@ -1057,7 +1097,7 @@ const carryOutRollback = <TContext>(
     if (probed.version !== from) return endRequest(position, from);
     const marked = {
       ...position,
-      state: withNode(state, stateKey(node), { failed: from }),
+      state: withRolledBack(state, stateKey(node), { failed: from }),
     };
     yield* writeState(stateFile, marked.state);
     return yield* rollBackMarked(marked, from, operations);
@@ -1073,7 +1113,6 @@ const carryOutRollback = <TContext>(
  * Reports the Nodes it moved or ended a request for, and no others.
  */
 const carryOutRollbacks = <TContext>(
-  index: number,
   progress: Progress,
   environment: RollbackEnvironment<TContext>,
 ): Effect.Effect<
@@ -1081,24 +1120,24 @@ const carryOutRollbacks = <TContext>(
   RemoteInstallError,
   FileSystem.FileSystem | TContext
 > =>
-  Effect.gen(function* () {
-    const { nodes, stateFile } = environment;
-    const node = nodes[index];
-    if (node === undefined) return progress.reports;
-    const from = progress.state.nodes[stateKey(node)]?.rollback?.from;
-    if (from === undefined) {
-      return yield* carryOutRollbacks(index + 1, progress, environment);
-    }
-    const step = yield* carryOutRollback(
-      { node, previous: nodes[index - 1], state: progress.state },
-      from,
-      environment,
-    );
-    const state = withoutRequest(step.state, stateKey(node));
-    yield* writeState(stateFile, state);
-    const reports = [...progress.reports, step.report];
-    return yield* carryOutRollbacks(index + 1, { reports, state }, environment);
-  });
+  Effect.reduce(
+    environment.nodes,
+    () => progress,
+    (carried, node, index) =>
+      Effect.gen(function* () {
+        const { nodes, stateFile } = environment;
+        const from = carried.state.nodes[stateKey(node)]?.rollback?.from;
+        if (from === undefined) return carried;
+        const step = yield* carryOutRollback(
+          { node, previous: nodes[index - 1], state: carried.state },
+          from,
+          environment,
+        );
+        const state = withoutRequest(step.state, stateKey(node));
+        yield* writeState(stateFile, state);
+        return { reports: [...carried.reports, step.report], state };
+      }),
+  ).pipe(Effect.map(({ reports }) => reports));
 
 const isPaused = <TContext>(operations: UpdateOperations<TContext>) =>
   operations.assertNotPaused.pipe(
@@ -1143,7 +1182,6 @@ const endedBeforeRelease = <TContext>(
     const refused = refusals(config.nodes, state);
     if (refused.length > 0) return endedReport(refused, false);
     const rolledBack = yield* carryOutRollbacks(
-      0,
       { reports: [], state },
       { nodes: config.nodes, operations, stateFile },
     );
@@ -1291,7 +1329,7 @@ const runNodes = <TContext>(input: UpdateInput<TContext>) =>
       stateFile,
       target,
     };
-    const nodes = yield* walk(0, { reports: [], state: checked }, environment);
+    const nodes = yield* walk({ reports: [], state: checked }, environment);
     return { nodes, paused: false, target } satisfies UpdateReport;
   }).pipe(Effect.scoped);
 

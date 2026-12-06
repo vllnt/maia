@@ -30,7 +30,7 @@ import {
   type CliNodeOperations,
   makeCliNodeOperations,
 } from "../local-node/index.js";
-import { runWithCliServices } from "../testing/cli.js";
+import { runtimeRootHome, runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import { assertPinned } from "../testing/pins.js";
 import {
@@ -312,10 +312,9 @@ const CHILD_TOOLS = [
   "turn_queue_list",
   "turn_queue_promote",
   "turn_send",
-  "turn_show",
 ];
 
-void test("a Session's MCP server lists the child tools for the orchestrator role only", async () => {
+void test("a Session's MCP server lists the child tools for the orchestrator role only, and the read of a child's turn for both", async () => {
   const orchestrator = await listSessionTools("orchestrator");
   const worker = await listSessionTools("worker");
   const unusable = await listSessionTools(undefined, "authentication_failed");
@@ -324,6 +323,7 @@ void test("a Session's MCP server lists the child tools for the orchestrator rol
     assert.ok(orchestrator.includes(name), `orchestrator lacks ${name}`);
     assert.ok(!worker.includes(name), `worker has ${name}`);
   });
+  assert.ok(orchestrator.includes("turn_show") && worker.includes("turn_show"));
   assert.deepEqual(
     worker.toSorted(),
     workerToolDefinitions()
@@ -525,7 +525,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * lists-once budgets to the measured 35,206 B and 54,795 B. MUSTREAD-1's
  * `inbox_post` sits in the on-demand `inbox` group, so no starting list
  * grows; the lists-once budgets rise to the measured 36,150 B and
- * 55,711 B.
+ * 55,711 B. A worker reads the turns of a child a person spawned under it,
+ * so a lists-once worker starts with `turn_show` too: 36,560 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -558,7 +559,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    36_150,
+    36_560,
   ],
   [
     "a main Session whose executor lists tools once",
@@ -826,7 +827,7 @@ const spawnBuiltMcp = (
     const lines = yield* Queue.unbounded<unknown>();
     const environment = { ...process.env };
     environment.MAIA_TEST_MODE = "1";
-    environment.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
+    environment.MAIA_HOME = runtimeRootHome(runtimeRoot);
     const child = spawn(process.execPath, [CLI_BIN_PATH, ...options, "mcp"], {
       env: environment,
     });

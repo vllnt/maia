@@ -12,7 +12,7 @@ import { WorkspaceGoals } from "../goals";
 import {
   ShellRedirect,
   useNavigate,
-  useReplace,
+  useReturnTo,
   useSearchParameter,
 } from "../navigation";
 import { NewSessionNode } from "../node-switch";
@@ -107,7 +107,7 @@ export const useRoutineCreating = (
 ): RoutineCreating => {
   const { data } = usePreviewStore();
   const navigate = useNavigate();
-  const replace = useReplace();
+  const returnTo = useReturnTo("replace");
   return {
     executors: agentExecutorsOf(data),
     onCreated: (created) => {
@@ -115,7 +115,7 @@ export const useRoutineCreating = (
     },
     onOpenChange: (open) => {
       if (open) navigate(newRoutinePathOf(here));
-      else replace(here);
+      else returnTo(here);
     },
     open: useSearchParameter(NEW_ROUTINE_PARAMETER) === "1",
   };
