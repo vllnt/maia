@@ -8,7 +8,6 @@ import {
 } from "@maiaos/protocol";
 import { Effect, type FileSystem, Option } from "effect";
 
-import { claudeConfigRoot } from "../discovery/index.js";
 import {
   classifyMaiaSkillCopy,
   MAIA_SKILLS,
@@ -33,17 +32,17 @@ const present = (value: string | undefined): value is string =>
 
 /**
  * Claude Code reads `<config>/skills`, where `<config>` is
- * `CLAUDE_CONFIG_DIR` or `~/.claude` (the SDK's rule in
- * `discovery/sources/claude.ts`). Codex reads `$CODEX_HOME/skills`
+ * `CLAUDE_CONFIG_DIR` or `~/.claude` (`claudeConfigRoot` in
+ * `discovery/sources/claude.ts`, which the caller passes). Codex reads `$CODEX_HOME/skills`
  * (`~/.codex` by default, as `connection/testing/vendor-fakes.ts` renders
  * it) and `~/.agents/skills` (`docs/getting-started/sync-skills.mdx`); the
  * pinned skills CLI lists the same three folders. None without a home.
  */
 export const maiaSkillFoldersOf = (
   environment: Readonly<Record<string, string | undefined>>,
+  claude?: string,
 ): MaiaSkillFolders | undefined => {
   const home = environment.HOME;
-  const claude = claudeConfigRoot(environment);
   if (!present(home) || claude === undefined) return undefined;
   const codex = present(environment.CODEX_HOME)
     ? environment.CODEX_HOME

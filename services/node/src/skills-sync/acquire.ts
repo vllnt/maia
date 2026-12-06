@@ -3,19 +3,15 @@ import { join } from "node:path";
 import { Effect, FileSystem } from "effect";
 
 import { makeSkillsSync, type SkillsSyncInput } from "./application.js";
-import { maiaSkillFoldersOf } from "./maia-skills.js";
+import type { MaiaSkillFolders } from "./maia-skills.js";
 
-/**
- * Each Workspace syncs its skills under the Node's own state folder; the
- * harnesses' user skills folders come from the Node's environment.
- */
+/** Each Workspace syncs its skills under the Node's own state folder. */
 export const acquireSkillsSync = (
   database: SkillsSyncInput["database"],
   stateDirectory: string,
-  environment: Readonly<Record<string, string | undefined>>,
+  maiaSkillFolders: MaiaSkillFolders | undefined,
 ) =>
   Effect.gen(function* () {
-    const maiaSkillFolders = maiaSkillFoldersOf(environment);
     return yield* makeSkillsSync({
       database,
       fileSystem: yield* FileSystem.FileSystem,

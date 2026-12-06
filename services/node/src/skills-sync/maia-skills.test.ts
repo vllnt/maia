@@ -47,7 +47,7 @@ const withHome = (use: Use) =>
   );
 
 const foldersIn = (home: string): MaiaSkillFolders => {
-  const folders = maiaSkillFoldersOf({ ["HOME"]: home });
+  const folders = maiaSkillFoldersOf({ ["HOME"]: home }, join(home, ".claude"));
   if (folders === undefined) throw new Error("A home was given.");
   return folders;
 };
@@ -87,32 +87,23 @@ const treeOf = (
   });
 
 describe("Maia skills in each harness's user folders", () => {
-  it("reads Claude Code's config folder and Codex's home and agents folders, honouring their variables", () => {
-    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" })).toEqual({
+  it("reads Claude Code's config folder and Codex's home and agents folders, honouring CODEX_HOME", () => {
+    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" }, "/h/.claude")).toEqual({
       "claude-code": ["/h/.claude/skills"],
       "codex-cli": ["/h/.codex/skills", "/h/.agents/skills"],
     });
     expect(
-      maiaSkillFoldersOf({
-        ["CLAUDE_CONFIG_DIR"]: "/c",
-        ["CODEX_HOME"]: "/x",
-        ["HOME"]: "/h",
-      }),
+      maiaSkillFoldersOf({ ["CODEX_HOME"]: "/x", ["HOME"]: "/h" }, "/c"),
     ).toEqual({
       "claude-code": ["/c/skills"],
       "codex-cli": ["/x/skills", "/h/.agents/skills"],
     });
     expect(
-      maiaSkillFoldersOf({
-        ["CLAUDE_CONFIG_DIR"]: "",
-        ["CODEX_HOME"]: "",
-        ["HOME"]: "/h",
-      }),
-    ).toEqual(maiaSkillFoldersOf({ ["HOME"]: "/h" }));
-    expect(maiaSkillFoldersOf({})).toBeUndefined();
-    expect(
-      maiaSkillFoldersOf({ ["CLAUDE_CONFIG_DIR"]: "/c", ["HOME"]: "" }),
-    ).toBeUndefined();
+      maiaSkillFoldersOf({ ["CODEX_HOME"]: "", ["HOME"]: "/h" }, "/h/.claude"),
+    ).toEqual(maiaSkillFoldersOf({ ["HOME"]: "/h" }, "/h/.claude"));
+    expect(maiaSkillFoldersOf({}, "/c")).toBeUndefined();
+    expect(maiaSkillFoldersOf({ ["HOME"]: "" }, "/c")).toBeUndefined();
+    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" })).toBeUndefined();
   });
 
   it("names every Maia skill missing from an empty home", async () => {

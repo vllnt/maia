@@ -10,6 +10,7 @@ export {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,
 } from "./database-operations.js";
+export { type MaiaSkillFolders, maiaSkillFoldersOf } from "./maia-skills.js";
 export {
   type ApplySet,
   fileDigestOf,
