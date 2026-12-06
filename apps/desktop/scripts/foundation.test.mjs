@@ -530,6 +530,22 @@ void test("only development builds read the Node-executable override", () => {
     });
 });
 
+void test("Desktop compiles the sync timing probe only into a dev-sync-probe build", () => {
+  const library = readTauriSource("src/lib.rs");
+  assert.match(
+    library,
+    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*mod sync_probe;/u,
+  );
+  const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
+  assert.match(cargo, /^dev-sync-probe = \[\]$/mu);
+  const scripts = objectValue(
+    readJsonObject(resolve(desktopRoot, "package.json")).scripts,
+  );
+  Object.values(scripts).forEach((command) => {
+    assert.doesNotMatch(stringValue(command), /dev-sync-probe/u);
+  });
+});
+
 void test("Desktop reads the voice credential from the login store only", () => {
   const voice = readTauriSource("src/voice_bridge.rs");
   const production = voice.slice(0, voice.indexOf("#[cfg(test)]"));
@@ -647,6 +663,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "shell_capabilities",
     "shell_pair",
     "shell_ready",
+    "shell_unpair",
     "shell_update_apply",
     "shell_update_status",
   ]);
@@ -654,7 +671,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
   // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["shell_pair"],
+    ["shell_pair", "shell_unpair"],
   );
 });
 

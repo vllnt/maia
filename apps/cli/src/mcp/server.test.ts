@@ -312,10 +312,9 @@ const CHILD_TOOLS = [
   "turn_queue_list",
   "turn_queue_promote",
   "turn_send",
-  "turn_show",
 ];
 
-void test("a Session's MCP server lists the child tools for the orchestrator role only", async () => {
+void test("a Session's MCP server lists the child tools for the orchestrator role only, and the read of a child's turn for both", async () => {
   const orchestrator = await listSessionTools("orchestrator");
   const worker = await listSessionTools("worker");
   const unusable = await listSessionTools(undefined, "authentication_failed");
@@ -324,6 +323,7 @@ void test("a Session's MCP server lists the child tools for the orchestrator rol
     assert.ok(orchestrator.includes(name), `orchestrator lacks ${name}`);
     assert.ok(!worker.includes(name), `worker has ${name}`);
   });
+  assert.ok(orchestrator.includes("turn_show") && worker.includes("turn_show"));
   assert.deepEqual(
     worker.toSorted(),
     workerToolDefinitions()
@@ -522,7 +522,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * the `project` group a Project's main Session starts with: its 6,926 B
  * become 7,467 B, so that budget rises by the measured 541 B, to 7,709 B
  * (no on-demand group fits a Project read). The same 541 B take the two
- * lists-once budgets to the measured 35,206 B and 54,795 B.
+ * lists-once budgets to the measured 35,206 B and 54,795 B. MUSTREAD-1's
+ * `inbox_post` sits in the on-demand `inbox` group, so no starting list
+ * grows; the lists-once budgets rise to the measured 36,150 B and
+ * 55,711 B. A worker reads the turns of a child a person spawned under it,
+ * so a lists-once worker starts with `turn_show` too: 36,560 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -555,13 +559,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    35_206,
+    36_560,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    54_795,
+    55_711,
   ],
 ];
 

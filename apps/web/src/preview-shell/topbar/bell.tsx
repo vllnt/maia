@@ -11,6 +11,7 @@ import {
   CircleCheck,
   CircleHelp,
   Eye,
+  FileText,
   KeyRound,
   Lightbulb,
   ShieldCheck,
@@ -19,7 +20,8 @@ import {
 } from "lucide-react";
 
 import { BellOffer } from "../attention";
-import { ShellLink as Link } from "../navigation";
+import { useCompact } from "../frame";
+import { ShellLink as Link, useBackCloses } from "../navigation";
 
 import type { NotificationItem, NotificationKind } from "./model";
 import {
@@ -59,6 +61,7 @@ const KIND_ICON: Readonly<
   mention: { Icon: AtSign, tone: TEXT_SECONDARY },
   proposal: { Icon: Lightbulb, tone: WAITING },
   question: { Icon: CircleHelp, tone: WAITING },
+  read: { Icon: FileText, tone: WAITING },
   review: { Icon: Eye, tone: WAITING },
   secret: { Icon: KeyRound, tone: WAITING },
 };
@@ -244,8 +247,11 @@ export const NotificationsBell = ({
   const close = () => {
     setOpen(false);
   };
+  // On a phone the popover covers the page: Back closes it, and a modal popover takes a tap outside to close it, never to press what lies under.
+  const phone = useCompact();
+  useBackCloses(phone && open, close);
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover modal={phone} onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
         <button
           aria-label={bellLabelOf(unread)}

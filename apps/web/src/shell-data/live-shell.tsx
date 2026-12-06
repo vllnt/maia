@@ -29,6 +29,7 @@ import {
   type Command,
   HostProvider,
   type LiveSource as ScreenSource,
+  type PageBuild,
   useBootScreen,
   useChannel,
   useCommand,
@@ -44,7 +45,6 @@ import {
   type AttachmentPort,
   pathOf,
   type QueuePort,
-  type ReleaseChannel,
   type Route,
   routeOfSegments,
   type ShellBoot,
@@ -107,7 +107,13 @@ import {
 } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
-import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
+import {
+  readMustRead,
+  settleInbox,
+  snoozeInbox,
+  startGoal,
+  stopTurn,
+} from "./commands";
 import { controlPortOf, type Fork } from "./control";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
@@ -710,6 +716,9 @@ const sourceOf = ({
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
     inbox: {
+      read: (itemId, onText) => {
+        fork(readMustRead(itemId), onText);
+      },
       settle: (item, onFailed) => {
         run(settleInbox(item), onFailed);
       },
@@ -852,16 +861,16 @@ const LiveBoot = ({
   return null;
 };
 
-/** Hands the shell the release channel the bar badges. */
+/** Hands the shell the release channel the bar badges, and a dev Node's checkout. */
 const LiveChannel = ({
   onChannel,
 }: {
-  readonly onChannel: (channel: ReleaseChannel) => void;
+  readonly onChannel: (build: PageBuild) => void;
 }) => {
-  const channel = useChannel();
+  const { channel, checkout } = useChannel();
   useEffect(() => {
-    onChannel(channel);
-  }, [channel, onChannel]);
+    onChannel({ channel, ...(checkout === undefined ? {} : { checkout }) });
+  }, [channel, checkout, onChannel]);
   return null;
 };
 
@@ -1009,7 +1018,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [channel, setChannel] = useState<ReleaseChannel>("stable");
+  const [build, setBuild] = useState<PageBuild>({ channel: "stable" });
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
@@ -1018,13 +1027,13 @@ export const LiveShellProvider = ({
         <LiveReconnecting onReconnecting={setReconnecting} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
-        <LiveChannel onChannel={setChannel} />
+        <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}
-        channel={channel}
+        {...build}
         {...(parts.source === undefined
           ? {}
           : { source: withReconnecting(reconnecting, parts.source) })}

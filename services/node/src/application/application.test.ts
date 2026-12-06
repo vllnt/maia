@@ -35,7 +35,9 @@ import {
   driver,
   launched,
   launchedCodingLead,
+  sessionOf,
   setGuards,
+  startedChild,
 } from "./testing/orchestrator.js";
 import {
   registerOtherProject,
@@ -688,6 +690,94 @@ const knowledgeInContext = (fixture: Fixture, sessionId: string) =>
     .readSessionProjectKnowledge(sessionId)
     .pipe(Effect.map((set) => projectKnowledgeDeliveryFor(set)?.block));
 
+/** A child the operator spawned under a worker and started, with its first turn sent; returns that turn's ID. */
+const spawnedTurn = (fixture: Fixture, parentSessionId: string) =>
+  Effect.gen(function* () {
+    const preview = yield* fixture.operator({
+      method: "session.spawn.preview",
+      parameters: {
+        commandId: "command_spawned",
+        executor: "codex-cli",
+        parent: {
+          children: { live: 0, total: 0 },
+          depth: 0,
+          role: "worker",
+          sessionId: parentSessionId,
+        },
+        workspaceId: fixture.workspaceId,
+      },
+    });
+    if (preview.method !== "session.spawn.preview")
+      return yield* Effect.die("A spawn preview was expected.");
+    const { method: _preview, ...confirmation } = preview;
+    const spawned = yield* fixture.operator({
+      method: "session.spawn.confirm",
+      parameters: confirmation,
+    });
+    if (spawned.method !== "session.spawn.confirm")
+      return yield* Effect.die("A spawn confirmation was expected.");
+    const sessionId = spawned.session.id;
+    yield* fixture.operator({
+      method: "session.start",
+      parameters: {
+        commandId: "command_spawned_start",
+        expectedRevision: spawned.session.revision,
+        sessionId,
+      },
+    });
+    const { revision } = sessionOf({
+      result: yield* fixture.operator({
+        method: "session.show",
+        parameters: { sessionId },
+      }),
+    });
+    const sent = yield* fixture.operator({
+      method: "turn.send",
+      parameters: {
+        commandId: "command_spawned_turn",
+        expectedRevision: revision,
+        input: { text: "Begin.", type: "text" },
+        sessionId,
+      },
+    });
+    if (sent.method !== "turn.send")
+      return yield* Effect.die("A sent turn was expected.");
+    return sent.turn.id;
+  });
+
+describe("a worker Session woken by a child spawned under it", () => {
+  it.effect(
+    "reads that child's turns, and refuses any other Session's turn alike",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(3);
+        const worker = yield* launched(fixture, "command_worker");
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const own = yield* spawnedTurn(fixture, worker.sessionId);
+        const foreign = yield* startedChild(fixture, lead, {
+          connectionId,
+          name: "foreign",
+        });
+        const show = (turnId: string) =>
+          fixture.asSession(worker.credential, {
+            method: "turn.show",
+            parameters: { turnId },
+          });
+        expect(yield* show(own)).toMatchObject({
+          ok: true,
+          result: { method: "turn.show", turn: { id: own } },
+        });
+        expect(
+          yield* Effect.forEach([foreign, "turn_unknown"], (turnId) =>
+            errorOf(show(turnId)),
+          ),
+        ).toEqual(["role_denied", "role_denied"]);
+      }).pipe(Effect.scoped),
+  );
+});
+
 describe("a worker Session and Project knowledge", () => {
   it.effect(
     "carries a fact of a set under the context size in its turn and finds it through search",
@@ -939,6 +1029,7 @@ describe("a Session principal's Project list", () => {
             driveChild: unused,
             goals: {} as never,
             mailbox: {} as never,
+            postToInbox: unused,
             previewSuccessor: unused,
             propose: unused,
             readLineage: unused,
@@ -1013,6 +1104,7 @@ const fakeServices = (
   driveChild: unused,
   goals: {} as never,
   mailbox: {} as never,
+  postToInbox: unused,
   previewSuccessor: unused,
   propose: unused,
   readLineage: unused,

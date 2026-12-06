@@ -13,6 +13,7 @@ import {
   Conversation,
   type ConversationProps,
   subjectOf,
+  useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
 import {
@@ -29,7 +30,7 @@ import {
   usePreviewStore,
   useShellSource,
 } from "../frame";
-import { ShellLink as Link, useNavigate } from "../navigation";
+import { ShellLink as Link, useNavigate, useReturnTo } from "../navigation";
 import { SessionGitChips } from "../review";
 
 import { useChatCommands } from "./chat-commands";
@@ -165,6 +166,7 @@ const BackLink = ({
 }) => (
   <Link
     aria-label={`Back to ${back.label}`}
+    back
     className={ICON_LINK}
     href={pathOf(back.route)}
   >
@@ -202,7 +204,7 @@ const projectSwitchOf = (
  * words. Nothing for any other conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
-  const navigate = useNavigate();
+  const returnTo = useReturnTo();
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const { data } = usePreviewStore();
@@ -219,7 +221,7 @@ const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
       : {
           onArchive: () => {
             archive({ id: sessionId, title });
-            navigate(pathOf(back));
+            returnTo(pathOf(back));
           },
         }),
     ...(edits === undefined
@@ -326,6 +328,9 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
   const sessionHeader = useSessionHeader(chat, route);
+  const chips = useSessionChips(
+    chat?.show.kind === "session" ? chat.show.sessionId : undefined,
+  );
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -350,6 +355,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         {...sessionTools}
         {...sessionHeader}
         {...commands}
+        chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
         headerEnd={

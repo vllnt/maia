@@ -183,7 +183,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])",
+      "session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--connection <connection-id>] [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])",
       1,
       ["session.spawn.preview", "session.spawn.confirm"],
       "Spawn a child Session on any Node and executor after a preview.",

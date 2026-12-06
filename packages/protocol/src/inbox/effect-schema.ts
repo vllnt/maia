@@ -16,14 +16,19 @@ import { secretNameEffectSchema } from "../secret/effect-schema.js";
 export const INBOX_SCHEMA_VERSION = "maia.inbox/v1";
 export const INBOX_AGGREGATE_TYPE = "inbox_item";
 export const MAX_INBOX_PAGE_SIZE = 50;
+/** A must-read item's title: one line, what a list shows of it. */
+export const MAX_INBOX_TITLE_LENGTH = 120;
+/** A must-read item's Markdown, in UTF-8 bytes. */
+export const MAX_INBOX_MARKDOWN_BYTES = 64 * 1024;
 
 export const inboxItemIdEffectSchema = id.check(
   Schema.isPattern(/^inbox_[a-f0-9]{32}$/u),
 );
 /**
  * What waits for a person; `confirmation` items come from bot confirmation
- * routing (B4), `secret_request` is a secret a Session asks for by name, and
- * `goal_drift` is a goal holder whose work stalled or drifted (D-353).
+ * routing (B4), `secret_request` is a secret a Session asks for by name,
+ * `goal_drift` is a goal holder whose work stalled or drifted (D-353), and
+ * `must_read` is a text a Session posts for its person to read (MUSTREAD-1).
  */
 export const inboxKindEffectSchema = Schema.Literals([
   "approval",
@@ -31,6 +36,7 @@ export const inboxKindEffectSchema = Schema.Literals([
   "failed_turn",
   "finished_session",
   "goal_drift",
+  "must_read",
   "question",
   "secret_request",
 ]);
@@ -104,11 +110,53 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
   ),
 );
 
+const utf8 = new TextEncoder();
+
+/** One line of text: no control character, no bidirectional override, not blank. */
+export const inboxTitleEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, MAX_INBOX_TITLE_LENGTH),
+  Schema.isPattern(/^[^\p{Cc}\u202A-\u202E\u2066-\u2069]*$/u),
+  Schema.isPattern(/\S/u),
+);
+
+/** A control character or bidirectional override. */
+const UNPRINTABLE = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * Whether `value` holds no unprintable character besides its tabs and line
+ * feeds. Two single-class scans, so the check takes linear
+ * time on any input (no alternation inside a repeat to backtrack through).
+ */
+const holdsNoControlButTabsAndLines = (value: string): boolean =>
+  !UNPRINTABLE.test(value.replaceAll(/[\t\n]/gu, ""));
+
+/**
+ * A must-read text: Markdown a client renders as text, never as HTML. It
+ * holds line breaks and tabs, and no other control character, such as a
+ * terminal escape, and no bidirectional override, so a terminal prints what
+ * the Session wrote.
+ */
+export const inboxMarkdownEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, MAX_INBOX_MARKDOWN_BYTES),
+  Schema.makeFilter(holdsNoControlButTabsAndLines, {
+    expected:
+      "Markdown with no control character but tabs and line breaks, and no bidirectional override",
+  }),
+  Schema.isPattern(/\S/u),
+  Schema.makeFilter(
+    (value) => utf8.encode(value).byteLength <= MAX_INBOX_MARKDOWN_BYTES,
+    {
+      expected: `Markdown of at most ${String(MAX_INBOX_MARKDOWN_BYTES)} UTF-8 bytes`,
+    },
+  ),
+);
+
 /** The kinds that name the Session they are about. */
 const SESSION_KINDS = new Set([
   "failed_turn",
   "finished_session",
   "goal_drift",
+  "must_read",
 ]);
 
 const isPrompt = (kind: string): boolean =>
@@ -119,7 +167,9 @@ const isPrompt = (kind: string): boolean =>
  * no text: `inbox.show` returns the request a person reads. `snoozed` holds
  * until `snoozedUntil`, then the item reads `open` again. A `secret_request`
  * item names the secret and the Session that asks, and nothing else: a person
- * answers it by setting the value in the secret store, never in the inbox.
+ * answers it by setting the value in the secret store, never in the inbox. A
+ * `must_read` item names its Session and carries its one-line `title`; a
+ * person reads its Markdown with `inbox.show` and settles it once read.
  */
 export const inboxItemEffectSchema = Schema.Struct({
   approvalId: Schema.optional(id),
@@ -133,6 +183,7 @@ export const inboxItemEffectSchema = Schema.Struct({
   sessionId: Schema.optional(id),
   snoozedUntil: Schema.optional(at),
   state: stateEffectSchema,
+  title: Schema.optional(inboxTitleEffectSchema),
   turnId: Schema.optional(id),
   updatedAt: at,
 }).check(
@@ -148,6 +199,7 @@ export const inboxItemEffectSchema = Schema.Struct({
       (value.kind === "secret_request"
         ? value.secretName !== undefined && value.sessionId !== undefined
         : value.secretName === undefined) &&
+      (value.kind === "must_read") === (value.title !== undefined) &&
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
     { expected: "a consistent inbox item" },
   ),
@@ -194,12 +246,14 @@ export const inboxListResultEffectSchema = Schema.Struct({
 );
 /**
  * `approval` is the request a person reads, present for an approval or a
- * question; `confirmation` is the bot's proposal a `confirmation` item holds.
+ * question; `confirmation` is the bot's proposal a `confirmation` item holds;
+ * `markdown` is the text a `must_read` item holds.
  */
 export const inboxShowResultEffectSchema = Schema.Struct({
   approval: Schema.optional(approvalEffectSchema),
   confirmation: Schema.optional(inboxConfirmationEffectSchema),
   item: inboxItemEffectSchema,
+  markdown: Schema.optional(inboxMarkdownEffectSchema),
   method: Schema.Literal("inbox.show"),
 }).check(
   Schema.makeFilter(
@@ -210,8 +264,9 @@ export const inboxShowResultEffectSchema = Schema.Struct({
       (value.confirmation === undefined) ===
         (value.item.kind !== "confirmation") &&
       (value.confirmation === undefined ||
-        value.confirmation.itemId === value.item.itemId),
-    { expected: "the approval or the proposal the item names" },
+        value.confirmation.itemId === value.item.itemId) &&
+      (value.markdown === undefined) === (value.item.kind !== "must_read"),
+    { expected: "the approval, the proposal or the text the item names" },
   ),
 );
 
@@ -307,10 +362,43 @@ export const inboxSnoozeResultEffectSchema = Schema.Struct({
   method: Schema.Literal("inbox.snooze"),
 }).check(changedItemFilter);
 
+/**
+ * A text a Session posts for its person to read (MUSTREAD-1): a draft, a
+ * report, what a question refers to. The command ID makes one item; a retry
+ * with it returns that item.
+ */
+export const inboxPostParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  markdown: inboxMarkdownEffectSchema,
+  title: inboxTitleEffectSchema,
+});
+/**
+ * `inbox.must-read.posted`: a Session posted a must-read item. The payload
+ * names the item and the Session, never the title or the text.
+ */
+export const inboxMustReadPostedEffectSchema = Schema.Struct({
+  itemId: inboxItemIdEffectSchema,
+  sessionId: id,
+});
+/** The posted item, unread (`open`), bound to its receipt. */
+export const inboxPostResultEffectSchema = Schema.Struct({
+  ...confirmed,
+  method: Schema.Literal("inbox.post"),
+}).check(
+  changedItemFilter,
+  Schema.makeFilter((value) => value.item.kind === "must_read", {
+    expected: "a must-read item",
+  }),
+);
+
 export const inboxRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("inbox.list"),
     parameters: inboxListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("inbox.post"),
+    parameters: inboxPostParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("inbox.respond"),
@@ -331,6 +419,7 @@ export const inboxRequestEffectSchema = Schema.Union([
 ]);
 export const inboxResultEffectSchema = Schema.Union([
   inboxListResultEffectSchema,
+  inboxPostResultEffectSchema,
   inboxRespondResultEffectSchema,
   inboxSettleResultEffectSchema,
   inboxShowResultEffectSchema,

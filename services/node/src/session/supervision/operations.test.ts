@@ -32,7 +32,18 @@ const open = (path: string): DatabaseSync => {
   return database;
 };
 
-/** The parent's Node: a store with the parent and one Session of its own. */
+/** Registers `name` on this Node in `state`, as `node install` and `node register` leave it. */
+const register = (database: DatabaseSync, name: string, state: string) =>
+  database
+    .prepare(
+      `INSERT INTO remote_nodes(name, host, root, profile, state, revision,
+         job_command_id, record_json, created_at, updated_at)
+       VALUES (?, ?, '/home/u/.maia', 'default', ?, 1, 'command_install', '{}', ?, ?)
+       ON CONFLICT(name) DO UPDATE SET state = excluded.state`,
+    )
+    .run(name, `u@${name}.example.com`, state, startedAt, startedAt);
+
+/** The parent's Node: a store with the parent, one Session of its own, and the ready Node `worker`. */
 const parentNode = (path = ":memory:") =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(startedAt));
@@ -50,6 +61,7 @@ const parentNode = (path = ":memory:") =>
                 ('session_local', 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
       )
       .run(startedAt, startedAt, startedAt, startedAt);
+    register(database, "worker", "ready");
     return yield* reopen(database);
   });
 
@@ -133,6 +145,34 @@ describe("children on other Nodes (D-SPAWN)", () => {
         expect(eventTypes(node.database)).toEqual([
           "session.child.linked",
           "session.child.orphaned",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "marks a child on a Node this Node cannot read, so its parent takes no wakes, until that Node is ready here",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* parentNode();
+        const linked = yield* record(node, {
+          node: "laptop",
+          outcome: "linked",
+        });
+        expect(linked.child).toMatchObject({
+          node: "laptop",
+          state: "linked",
+          unreachable: true,
+        });
+        register(node.database, "laptop", "installing");
+        expect(yield* listed(node)).toMatchObject([{ unreachable: true }]);
+        register(node.database, "laptop", "ready");
+        expect(yield* listed(node)).toEqual([
+          {
+            linkedAt: startedAt,
+            node: "laptop",
+            sessionId: "session_child",
+            state: "linked",
+          },
         ]);
       }),
   );

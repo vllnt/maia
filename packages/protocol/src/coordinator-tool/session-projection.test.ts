@@ -52,6 +52,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "inbox",
       "mailbox",
       "project",
       "pulls",
@@ -61,6 +62,15 @@ describe("the tools the Node shows each kind of Session", () => {
     ]);
   });
 
+  it("shows a worker the turns of a child a person spawned under it, and nothing that steers one", () => {
+    expect(offered(worker)).not.toContain("children");
+    const parent = { ...worker, children: 1, liveChildren: 1 };
+    expect(shown(parent)).toEqual([...CORE, "turn_show"]);
+    expect(showSessionTools({ ...worker, relists: false }).tools).toContain(
+      "turn_show",
+    );
+  });
+
   it("offers no Project tools to a Session that belongs to no Project", () => {
     const facts = { ...worker, project: false };
     expect(shown(facts)).toEqual(CORE);
@@ -68,6 +78,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "inbox",
       "mailbox",
       "pulls",
       "runtime",
@@ -86,6 +97,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "inbox",
       "mailbox",
       "pulls",
       "routines",
@@ -130,6 +142,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "children",
       "fork",
       "goals",
+      "inbox",
       "mailbox",
       "pulls",
       "queue",
@@ -146,6 +159,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "inbox",
       "mailbox",
       "project",
       "pulls",
@@ -172,6 +186,7 @@ describe("loading a group", () => {
     expect(loaded.offered.map(({ group }) => group)).toEqual([
       "browser",
       "fork",
+      "inbox",
       "mailbox",
       "project",
       "pulls",

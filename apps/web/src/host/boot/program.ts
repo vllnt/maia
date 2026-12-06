@@ -7,7 +7,9 @@ import {
   type ShellLifecycleInvoke,
   type ShellNodeLifecycle,
   type ShellPairInvoke,
+  type ShellUnpairInvoke,
   startShellNode,
+  unpairShellNode,
 } from "@maiaos/sdk/shell";
 import { Clock, Effect, Option, Ref, SubscriptionRef } from "effect";
 
@@ -45,6 +47,8 @@ export type BootLifecycle = {
   /** Tells the shell the page mounted; once per page. */
   readonly ready: Effect.Effect<void, MaiaClientError>;
   readonly start: Effect.Effect<ShellNodeLifecycle, MaiaClientError>;
+  /** Forgets the shell's pairing: the shell deletes the credential it keeps. */
+  readonly unpair: Effect.Effect<void, MaiaClientError>;
 };
 
 const clientError = (error: unknown) =>
@@ -63,7 +67,7 @@ const pairingIds = Effect.all({
 
 /** The SDK's lifecycle calls over the host's `invoke`. */
 export const shellLifecycleOf = (
-  invoke: ShellLifecycleInvoke & ShellPairInvoke,
+  invoke: ShellLifecycleInvoke & ShellPairInvoke & ShellUnpairInvoke,
 ): BootLifecycle => ({
   pair: (input) =>
     pairingIds.pipe(
@@ -86,6 +90,10 @@ export const shellLifecycleOf = (
   start: Effect.tryPromise({
     catch: clientError,
     try: () => startShellNode(invoke),
+  }),
+  unpair: Effect.tryPromise({
+    catch: clientError,
+    try: () => unpairShellNode(invoke),
   }),
 });
 
@@ -279,6 +287,19 @@ const pairOf =
     );
 
 /**
+ * A sign-out on a shell that pairs: the shell forgets its pairing, then the
+ * page reads its status at once, which is `not_paired`, so the pairing form
+ * shows. A shell that could not forget it still holds it, and the read
+ * shows that instead.
+ */
+const forgetOf = (references: BootReferences): Effect.Effect<void> =>
+  references.lifecycle.unpair.pipe(
+    Effect.ignore,
+    Effect.andThen(settle(references, references.lifecycle.read)),
+    Effect.asVoid,
+  );
+
+/**
  * Reads the status again every 2 s once an answer settled: a Node that
  * went away shows the screen again, keeping the page's drafts, and one
  * the person started from a terminal opens without a Retry.
@@ -302,8 +323,8 @@ const recheckOf = (references: BootReferences): Effect.Effect<never> =>
  * reads again every 250 ms until an answer settles or the page's own
  * deadline passes, then rechecks every 2 s for the page's life. `retry`
  * asks for a start again, at most once per 5 s. `pair` pairs a shell that
- * reaches its Node by pairing. `profile` is the last profile the shell
- * named, none before it named one.
+ * reaches its Node by pairing, and `forget` makes it forget that pairing.
+ * `profile` is the last profile the shell named, none before it named one.
  */
 export const makeBoot = (lifecycle: BootLifecycle) =>
   Effect.gen(function* () {
@@ -314,6 +335,7 @@ export const makeBoot = (lifecycle: BootLifecycle) =>
       state: yield* SubscriptionRef.make<BootState>({ step: "looking" }),
     };
     return {
+      forget: forgetOf(references),
       pair: pairOf(references),
       profile: Ref.get(references.profile).pipe(
         Effect.map(Option.getOrUndefined),

@@ -745,6 +745,7 @@ export {
 export {
   BOT_CONFIRMATION_TTL_MILLISECONDS,
   INBOX_AGGREGATE_TYPE,
+  INBOX_POST_LIMIT_ERROR_CODE,
   INBOX_SCHEMA_VERSION,
   type InboxConfirmation,
   inboxConfirmationSchema,
@@ -754,6 +755,10 @@ export {
   inboxListParametersSchema,
   type InboxListResult,
   inboxListResultSchema,
+  type InboxPostParameters,
+  inboxPostParametersSchema,
+  type InboxPostResult,
+  inboxPostResultSchema,
   type InboxRespondParameters,
   inboxRespondParametersSchema,
   type InboxRespondResult,
@@ -770,7 +775,10 @@ export {
   inboxSnoozeParametersSchema,
   type InboxSnoozeResult,
   inboxSnoozeResultSchema,
+  MAX_INBOX_MARKDOWN_BYTES,
   MAX_INBOX_PAGE_SIZE,
+  MAX_INBOX_TITLE_LENGTH,
+  MAX_OPEN_MUST_READ_PER_SESSION,
 } from "./inbox/index.js";
 export {
   type ClaudeCodeIntegrationAuthorization,
@@ -1067,6 +1075,15 @@ export {
   type MachinePrincipal,
   machinePrincipalSchema,
 } from "./machine-principal/index.js";
+export {
+  MAX_MIGRATION_CHECK_ITEMS,
+  type MigrationPlanCheckItem,
+  type MigrationPlanCheckParameters,
+  migrationPlanCheckParametersSchema,
+  type MigrationPlanCheckResult,
+  migrationPlanCheckResultSchema,
+  type MigrationPlanForecast,
+} from "./migration/index.js";
 export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
@@ -2219,6 +2236,14 @@ export {
   type SkillsSyncShowResult,
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
+export {
+  type SourceControlProvider,
+  type SourceControlState,
+  type SourceControlStatusParameters,
+  sourceControlStatusParametersSchema,
+  type SourceControlStatusResult,
+  sourceControlStatusResultSchema,
+} from "./source-control/index.js";
 export {
   MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
   TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,

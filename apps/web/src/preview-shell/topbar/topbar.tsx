@@ -270,11 +270,11 @@ const barCommandsOf = (
 };
 
 /**
- * The menu bar across the top of the app, as in an OS: the `◉ Maia` menu, the
+ * The menu bar across the top of the app, as in an OS: the Maia menu, the
  * Workspace switcher and the context menus of the screen at the left; the
  * Inbox bell, the usage ring, the Node dot and the avatar menu at the right.
  * The sidebar holds the one search field, which opens the launcher. Below `md`
- * the left holds `◉` and a short title, and the `◉` menu folds in the rest.
+ * the left holds the Maia mark and a short title, and the Maia menu folds in the rest.
  * About and Sign out open a dialog here, Personal selects the Personal
  * Workspace, and every other command goes to `onCommand`.
  */
@@ -320,6 +320,7 @@ export const TopBar = ({
         )}
         <MenuStrip
           {...(badge === undefined ? {} : { badge })}
+          {...(data.checkout === undefined ? {} : { checkout: data.checkout })}
           isMac={isMac}
           menus={menus}
           run={run}

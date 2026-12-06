@@ -52,10 +52,36 @@ describe("the channel badge beside Maia", () => {
     );
   });
 
+  it("names a dev Node's branch and short commit after the Dev badge", () => {
+    const bar = barWith({
+      ...DATA,
+      channel: "dev",
+      checkout: "wt/fix-login@0123456",
+    });
+    expect(bar).toMatch(
+      /data-testid="channel-badge"[^>]*>Dev<\/span><span[^>]*data-testid="dev-checkout"[^>]*title="wt\/fix-login@0123456"[^>]*><span class="[^"]*truncate[^"]*">wt\/fix-login<\/span><span class="shrink-0">@0123456<\/span>/u,
+    );
+    expect(barWith({ ...DATA, channel: "dev", checkout: "0123456" })).toMatch(
+      /data-testid="dev-checkout"[^>]*><span class="shrink-0">0123456</u,
+    );
+    expect(barWith({ ...DATA, channel: "dev" })).not.toContain("dev-checkout");
+  });
+
   it("shows nothing on Stable, named or not", () => {
     expect(barWith(DATA)).not.toContain("channel-badge");
     expect(barWith({ ...DATA, channel: "stable" })).not.toContain(
       "channel-badge",
     );
+  });
+});
+
+describe("the Maia menu", () => {
+  it("opens on the 16-pixel Maia mark, hidden beside the name", () => {
+    const trigger = /aria-label="Maia menu"[^>]*>(<svg[^>]*>)/u.exec(
+      barWith(DATA),
+    )?.[1];
+    expect(trigger).toContain('viewBox="0 0 16 16"');
+    expect(trigger).toContain('aria-hidden="true"');
+    expect(trigger).not.toContain("lucide");
   });
 });

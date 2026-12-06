@@ -39,6 +39,7 @@ import {
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,
+  operationError,
   retryBriefSaturation,
 } from "./client.js";
 
@@ -768,3 +769,20 @@ void test("retryBriefSaturation stops before its deadline and reports the last r
       assert.equal(expired.last.message, "attempt 1");
     }).pipe(Effect.provide(TestClock.layer())),
   ));
+
+/** An answer the SDK built, as it marks one. */
+const built = (code: string) =>
+  new MaiaClientError("remote_error", "sdk text", {
+    remoteError: { code, message: "sdk text", retryable: false },
+    synthetic: true,
+  });
+
+void test("names a Node on another build when the SDK built a protocol_incompatible answer, and keeps the general text for other built answers", () => {
+  const incompatible = operationError(built("protocol_incompatible"));
+  assert.equal(incompatible.code, "protocol_incompatible");
+  assert.match(incompatible.message, /run different builds of Maia/u);
+  assert.match(
+    operationError(built("role_denied")).message,
+    /the Node sent no message of its own/u,
+  );
+});

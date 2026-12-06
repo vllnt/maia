@@ -5,6 +5,7 @@ import { cn } from "@vllnt/ui";
 import type { ComponentProps, ReactNode } from "react";
 
 import { InstructionsLive, SkillsLive } from "../../../shell-data/skills";
+import { SourceControlLive } from "../../../shell-data/source-control";
 import { WebhooksLive } from "../../../shell-data/webhooks";
 import { NotificationsSection } from "../../attention";
 import { useFrameReload } from "../../frame";
@@ -193,10 +194,6 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
     ),
   }),
   instructions: (data) => <InstructionsLive data={data} />,
-  integrations: cliOnly(
-    "Code host account",
-    "maia connection github create --name <name> --app-id <id> --installation-id <id> --private-key-stdin",
-  ),
   machines: notOffered({
     missing: "a list of its machines with their health, load and Sessions",
     ops: ["node.remote.list"],
@@ -211,6 +208,16 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
   secrets: cliOnly("Secrets", "maia secret set <name> [--value-stdin]"),
   shortcuts: () => <ShortcutsSection />,
   skills: (data) => <SkillsLive data={data} />,
+  ["source-control"]: () => (
+    <>
+      <SourceControlLive />
+      <CliOnly
+        command="maia connection github create --name <name> --app-id <id> --installation-id <id> --private-key-stdin"
+        line="Optional: a GitHub App reads pull requests in place of your gh sign-in. This page does not create one yet."
+        title="GitHub App connection"
+      />
+    </>
+  ),
   usage: (data) => (
     <UsageOf level={{ kind: "workspace", workspaceId: data.workspaceId }} />
   ),

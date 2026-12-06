@@ -109,6 +109,21 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F1",
   }),
   shell({
+    id: "cli-setup",
+    operations: [
+      "connection.create",
+      "connection.login.start",
+      "harness.install.confirm",
+      "harness.install.preview",
+      "harness.update.confirm",
+      "harness.update.preview",
+    ],
+    routeKinds: ["settings"],
+    title:
+      "Install or update a coding CLI from Settings and sign a new Codex account in with a device code",
+    userFlow: "F1",
+  }),
+  shell({
     id: "machine-update",
     operations: [
       "node.remote.list",
@@ -315,6 +330,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-chips",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    routeKinds: ["session"],
+    title:
+      "The chips over a Session's composer: the goal set and edited in place, the queue and a question a tap away",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-pause",
     operations: [
       "goal.show",
@@ -504,6 +527,7 @@ export const FLOWS: readonly Flow[] = [
       "approval.show",
       "inbox.list",
       "inbox.settle",
+      "inbox.show",
       "inbox.snooze",
       "session.list",
     ],
@@ -630,6 +654,14 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["settings"],
     title:
       "Every Settings section renders from the Node's reads, and the sidebar lists them",
+    userFlow: "F11",
+  }),
+  shell({
+    id: "source-control",
+    operations: ["source-control.status", "workspace.code-host.access.show"],
+    routeKinds: ["settings", "project"],
+    title:
+      "Source control: each provider's CLI and sign-in in Settings, and a Project's own binding with a link to fix it",
     userFlow: "F11",
   }),
   shell({

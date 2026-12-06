@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useMemo } from "react";
 
+import { useFitFrame } from "../../viewport";
 import { useAgentList, withAgentList } from "../agents";
 import {
   AttentionHost,
@@ -77,6 +78,7 @@ import {
   useFrontSheet,
   useIsDesktopApp,
   useIsMac,
+  useLayerHistory,
   useLocalData,
   useOverlay,
 } from "./use-frame";
@@ -272,6 +274,7 @@ const useFrame = () => {
   const row = usePaneGroup(layoutKeyOf(mode), rowPanesOf(mode), "width");
   const allowPanel = hasProjectPanel(route);
   const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
+  useLayerHistory({ dock, mode, overlay, toggles });
   const sheets = useSheets(mode, {
     bottom: toggles.bottomOpen,
     panel: toggles.panelOpen,
@@ -430,6 +433,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
     store,
     toggles,
   } = frame;
+  const fit = useFitFrame<HTMLDivElement>();
   const centre = (
     <CentreColumn bottomSheet={sheets.bottom} column={column} store={store}>
       <CentreGate store={store}>{children}</CentreGate>
@@ -437,7 +441,10 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
   );
   return (
     <PreviewStoreProvider store={store}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]">
+      <div
+        className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]"
+        ref={fit}
+      >
         <TopRow
           onShortcut={actions.handleShortcut}
           shown={{

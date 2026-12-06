@@ -80,26 +80,29 @@ describe("routine schedule", () => {
   });
 
   it.each([
-    ["every 5 minutes", "*/5 * * * *"],
-    ["two close minutes in one hour", "0,10 9 * * *"],
-    ["two hours bridged by close minutes", "5,55 8,9 * * *"],
-    ["a late and an early time across midnight", "5,55 23,0 * * *"],
+    ["every 4 minutes", "*/4 * * * *"],
+    ["two close minutes in one hour", "0,4 9 * * *"],
+    ["two hours bridged by close minutes", "2,58 8,9 * * *"],
+    ["a late and an early time across midnight", "2,58 23,0 * * *"],
     ["every minute", "* * * * *"],
   ])(
     "refuses a schedule below the minimum interval: %s",
     (_name, expression) => {
       expect(() => validateSchedule(utc(expression))).toThrow(
-        /minimum interval is 15 minutes/u,
+        /minimum interval is 5 minutes/u,
       );
     },
   );
 
   it.each([
+    "*/5 * * * *",
+    "*/10 * * * *",
     "*/15 * * * *",
     "0 * * * *",
     "0,30 9-17 * * 1-5",
+    "0,5 9 * * *",
     "5,50 8,9 * * *",
-    "55 23,0 * * *",
+    "57 23,0 * * *",
     "0 9 1 * *",
   ])(
     "accepts a schedule at or above the minimum interval: %s",
@@ -416,11 +419,11 @@ describe("routine schedule", () => {
     });
 
     it("refuses a step below the minimum interval", () => {
-      expect(() => validateSchedule({ everyMinutes: 14, startsAt })).toThrow(
+      expect(() => validateSchedule({ everyMinutes: 4, startsAt })).toThrow(
         expect.objectContaining({ code: "routine_interval_too_short" }),
       );
       expect(() =>
-        validateSchedule({ everyMinutes: 15, startsAt }),
+        validateSchedule({ everyMinutes: 5, startsAt }),
       ).not.toThrow();
     });
   });

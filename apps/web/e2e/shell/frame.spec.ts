@@ -3,9 +3,11 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { AGENTS, CONTAINERS, PROJECTS } from "../fixture.ts";
 import { sizeOf } from "../page.ts";
+import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
+  composer,
   expectQuiet,
   inProject,
   isMobile,
@@ -437,5 +439,64 @@ test.describe(
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeHidden();
     });
+
+    test("on a phone the frame holds the height an on-screen keyboard leaves, with the page at the top", async ({
+      page,
+    }) => {
+      test.skip(!isMobile(page), "A desktop window raises no keyboard.");
+      await page.addInitScript(fakeKeyboard);
+      await openIn(
+        page,
+        await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
+      );
+      // Until the transcript loads, the page may push the composer below a short frame.
+      await expect(
+        page.getByRole("log", { name: "Conversation" }),
+      ).toBeVisible();
+      const message = composer(page);
+      // A page taller than the window, scrolled down as WebKit scrolls it to a field.
+      await page.evaluate(() => {
+        const tall = document.createElement("div");
+        tall.style.height = "2000px";
+        document.body.append(tall);
+      });
+      await message.focus();
+      const heightOf = () =>
+        message.evaluate(
+          (field) =>
+            field.closest<HTMLElement>(".h-dvh")?.style.height ?? "no frame",
+        );
+      const openKeyboard = (height: number) =>
+        page.evaluate((shown) => {
+          window.scrollTo(0, 300);
+          const fake = window.visualViewport as unknown as { height: number };
+          fake.height = shown;
+          window.visualViewport?.dispatchEvent(new Event("resize"));
+        }, height);
+      await openKeyboard(400);
+      expect(await heightOf()).toBe("400px");
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      // Without a focused field the frame keeps its CSS height.
+      await message.blur();
+      await openKeyboard(400);
+      expect(await heightOf()).toBe("");
+    });
   },
 );
+
+/**
+ * Stands a visual viewport the test sizes in for the browser's: Chromium
+ * raises no on-screen keyboard. It starts as tall as the window.
+ */
+const fakeKeyboard = () => {
+  const fake = Object.assign(new EventTarget(), {
+    height: window.innerHeight,
+    offsetLeft: 0,
+    offsetTop: 0,
+    pageLeft: 0,
+    pageTop: 0,
+    scale: 1,
+    width: window.innerWidth,
+  });
+  Object.defineProperty(window, "visualViewport", { value: fake });
+};

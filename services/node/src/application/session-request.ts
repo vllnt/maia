@@ -150,6 +150,8 @@ export type SessionPrincipalServices = {
   /** Wakes a message's recipient; absent where the Node queues no wake. */
   readonly notifyMessageRecipient?: NotifyMessageRecipient;
   readonly portLeases?: PortLeaseService;
+  /** Posts a Session's must-read text for its person (MUSTREAD-1). */
+  readonly postToInbox: InboxService["post"];
   /** A fork or switch preview, run as the person to check it before a proposal stores it. */
   readonly previewSuccessor: (
     request: SuccessorProposal,
@@ -354,6 +356,35 @@ const showChildTurn = (
     ),
   );
 
+/**
+ * A child's turn, read by its parent: a child through any parent link, the
+ * person's spawn or delegation as much as the parent's own create, since each
+ * wakes the parent with the turn's ID. Steering a child keeps to the children
+ * the parent created (`showChildTurn`).
+ */
+const readChildTurn = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  turnId: string,
+) => {
+  const denied = () =>
+    roleDenied(principal, "reaches its own child Sessions only.");
+  return services.showTurn(turnId).pipe(
+    Effect.catchIf((error) => error.code === "resource_not_found", denied),
+    Effect.tap((shown) =>
+      services
+        .showSession(shown.turn.sessionId)
+        .pipe(
+          Effect.flatMap(({ session }) =>
+            session.parentSessionId === principal.sessionId
+              ? Effect.void
+              : denied(),
+          ),
+        ),
+    ),
+  );
+};
+
 /** An orchestrator shows, starts, steers and stops its own children, and changes their queues, and no other Session. */
 const driveChild = (
   services: SessionPrincipalServices,
@@ -555,7 +586,7 @@ const executeChildGoal = (
     ),
   );
 
-/** A child's goal, turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
+/** A child's goal or approval, read or answered by its orchestrator, or its turn, read by its parent; any other operation is not the role's. */
 const readOrSuperviseChild = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -566,7 +597,7 @@ const readOrSuperviseChild = (
   if (isApprovalRequest(request))
     return superviseChildApproval(services, principal, request);
   return request.method === "turn.show"
-    ? showChildTurn(services, principal, request.parameters.turnId)
+    ? readChildTurn(services, principal, request.parameters.turnId)
     : roleDenied(principal, `does not allow ${request.method}.`);
 };
 
@@ -984,6 +1015,11 @@ export const executeSessionPrincipalRequest = (
     return showOwnTools(services, principal, request.parameters);
   const own = executeOwnResource(services, principal, request);
   if (own !== undefined) return own;
+  if (request.method === "inbox.post")
+    return services.postToInbox(
+      { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+      request.parameters,
+    );
   if (isSecretRequest(request))
     return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);

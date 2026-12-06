@@ -116,6 +116,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
+  "packages/protocol/src/migration/feature.ts",
   "packages/protocol/src/routine/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",
@@ -143,6 +144,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/project-page/feature.ts",
   "packages/protocol/src/session-tool/feature.ts",
   "packages/protocol/src/browser/feature.ts",
+  "packages/protocol/src/source-control/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

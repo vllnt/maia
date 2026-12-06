@@ -64,6 +64,8 @@ export const updaterFilesOf = (
 /** What the updater remembers about one Node it maintains. */
 export type UpdaterNodeView = {
   readonly failed?: string;
+  /** Why the updater holds `failed` when it never started to install it. */
+  readonly heldReason?: string;
   readonly installing?: string;
   readonly name: string;
   readonly reachedAt?: string;
@@ -156,6 +158,9 @@ const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
   const installing = state.attempts?.[key];
   return {
     ...(node?.failed === undefined ? {} : { failed: node.failed }),
+    ...(node?.held === undefined || node.held.version !== node.failed
+      ? {}
+      : { heldReason: node.held.reason.slice(0, REPAIR_LIMIT) }),
     ...(installing === undefined ? {} : { installing }),
     name: nameOf(key),
     ...(node?.reachedAt === undefined
@@ -488,9 +493,10 @@ const unfitBecause = (
   if (from === to) return `Node ${name} already runs ${to}.`;
   if (movesBackOrUnclear(to, from))
     return `${to} does not follow the ${from} that Node ${name} runs on one channel, so the updater will not install it.`;
-  return record?.failed === to
-    ? `Node ${name} rolled ${to} back earlier, so the updater will not install it again.`
-    : undefined;
+  if (record?.failed !== to) return undefined;
+  return record.held?.version === to
+    ? `The updater holds ${to} for Node ${name}: ${record.held.reason}`
+    : `Node ${name} rolled ${to} back earlier, so the updater will not install it again.`;
 };
 
 /**

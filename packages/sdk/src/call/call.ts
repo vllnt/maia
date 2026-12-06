@@ -65,6 +65,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.detach.preview", "none"],
   ["session.detach.confirm", "command-id"],
   ["reference.resolve", "none"],
+  ["migration.plan.check", "none"],
   ["events.read", "none"],
   ["session.pause.preview", "none"],
   ["session.pause.confirm", "command-id"],
@@ -79,6 +80,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["browser.act", "command-id"],
   ["browser.screenshot", "command-id"],
   ["browser.close", "command-id"],
+  ["source-control.status", "none"],
 ] as const satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */

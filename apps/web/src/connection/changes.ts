@@ -104,6 +104,24 @@ export const pageRestores: Stream.Stream<unknown> = Stream.suspend(() =>
   typeof window === "undefined" ? Stream.empty : restoresOf(window),
 );
 
+/** Whether `target`'s page shows on screen: now, then at each `visibilitychange`. */
+const shownOf = (
+  target: EventTarget & { readonly visibilityState: string },
+): Stream.Stream<boolean> => {
+  const now = () => target.visibilityState === "visible";
+  return Stream.concat(
+    Stream.sync(now),
+    Stream.fromEventListener(target, "visibilitychange").pipe(Stream.map(now)),
+  );
+};
+
+/** Whether this page shows on screen; always shown without a document. */
+export const pageShown: Stream.Stream<boolean> = Stream.suspend(() =>
+  typeof document === "undefined"
+    ? Stream.concat(Stream.make(true), Stream.never)
+    : shownOf(document),
+);
+
 /**
  * `open` at once, and fresh again at each restore from the page cache: the
  * restore ends what was open, delivering or not, and opens one new
@@ -186,12 +204,21 @@ export const ticksWhile = (
     ),
   );
 
-/** One tick every `fallback` while `up` says the stream is down; none while it delivers. */
+/**
+ * One tick every `fallback` while `up` says the stream is down and the page
+ * shows; none while it delivers or the page hides: a hidden page polls
+ * nothing, and its reads' safety pass reads once it shows again.
+ */
 const whileDown = (
   up: Stream.Stream<boolean>,
   fallback: Duration.Input,
 ): Stream.Stream<Wake> =>
-  ticksWhile(up.pipe(Stream.map((isUp) => !isUp)), fallback);
+  ticksWhile(
+    Stream.zipLatest(up, pageShown).pipe(
+      Stream.map(([isUp, isShown]) => !isUp && isShown),
+    ),
+    fallback,
+  );
 
 /** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
 const kept = <TValue>(

@@ -22,6 +22,18 @@ By default the Node reads through the GitHub CLI (`gh`) that is signed in on the
    host_authority = "enabled"
    ```
 
+### Check `gh` from Maia
+
+`maia source-control status` shows each source-control provider the Node reads, where it stands and the one command that fixes it. GitHub through `gh` is the one provider today:
+
+```sh
+maia source-control status
+```
+
+It prints `gh`'s version and each signed-in account with its login, host and token scopes, or one state: `tool_missing` (install `gh`), `signed_out` (run `gh auth login`), `host_authority_off` (turn on host authority, above), `tool_outdated` (update `gh`) or `unavailable` (`gh` did not answer in time). `--json` prints the `source-control.status` answer. The Node runs `gh --version` and `gh auth status --json hosts` and keeps neither a token nor where `gh` stores it. While host authority is off it runs no `gh` at all.
+
+The web app shows the same in Settings › Source control & issues, under Code, and checks again every 30 seconds. Each Project's own binding sits in its right panel (Project settings › Source control): the repository the Node detected as `owner/name`, whether its issues and pull requests are readable, and a link to the Settings section when `gh` is missing or signed out.
+
 The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read, bounded in bytes and time: a `gh api --method GET`, or a `gh api graphql` query, never a mutation, for the [Workspace's pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues).
 
 ## Link, read and unlink a pull request

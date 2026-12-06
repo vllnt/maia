@@ -131,6 +131,19 @@ const currentTarget = (
   return { agentId: current.id, current };
 };
 
+/**
+ * Every check an Agent create runs before the Node keeps a preview: its
+ * Project exists, and what its spec points at exists, with the actor who
+ * confirms as the accountable one.
+ */
+export const requireAgentCreate = (
+  database: DatabaseSync,
+  input: Parameters<typeof requireAgentReferences>[1],
+): void => {
+  requireProject(database, input.projectId);
+  requireAgentReferences(database, input);
+};
+
 /** A create keeps the ID `reserved` by an earlier preview of its command, or mints one. */
 const targetOf = (
   context: AgentsWriteContext,
@@ -138,12 +151,10 @@ const targetOf = (
   reserved: string | undefined,
 ) => {
   if (change.kind !== "create") return currentTarget(context, change);
-  const { actorId, database } = context;
-  requireProject(database, change.projectId);
   const agentId =
     reserved ?? `agent_${Buffer.from(context.randomBytes(16)).toString("hex")}`;
-  requireAgentReferences(database, {
-    actorId,
+  requireAgentCreate(context.database, {
+    actorId: context.actorId,
     agentId,
     projectId: change.projectId,
     spec: change.spec,

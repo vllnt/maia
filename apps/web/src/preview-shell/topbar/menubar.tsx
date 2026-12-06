@@ -16,9 +16,10 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "@vllnt/ui";
-import { Check, CircleDot } from "lucide-react";
+import { Check } from "lucide-react";
 import { useTheme } from "next-themes";
 
+import { MaiaMark } from "../maia-mark";
 import { ShellLink as Link } from "../navigation";
 
 import {
@@ -32,7 +33,6 @@ import {
   CAPS,
   CHECK_ROW,
   FONT,
-  ICON,
   ITEM_ICON,
   MENU_TRIGGER,
   REASON,
@@ -190,15 +190,36 @@ const FoldedMenus = ({
 );
 
 /**
- * The strip at the left of the bar, as in an OS menu bar: the `◉ Maia` menu,
+ * A dev build's `branch@0123456`: a long branch truncates, the commit after
+ * `@` always shows (a branch name holds no `@`).
+ */
+const Checkout = ({ label }: { readonly label: string }) => {
+  const at = label.lastIndexOf("@");
+  return (
+    <span
+      className="ml-1.5 flex min-w-0 font-mono text-[length:var(--shell-fs-meta)] font-normal text-[oklch(var(--shell-text-secondary))] max-md:sr-only"
+      data-testid="dev-checkout"
+      title={label}
+    >
+      {at === -1 ? null : (
+        <span className="max-w-40 truncate">{label.slice(0, at)}</span>
+      )}
+      <span className="shrink-0">{at === -1 ? label : label.slice(at)}</span>
+    </span>
+  );
+};
+
+/**
+ * The strip at the left of the bar, as in an OS menu bar: the Maia menu,
  * the Workspace switcher, then the context menus of the screen. A click opens
  * one; while one is open, hovering another opens it instead, and the left and
- * right arrow keys move between them. Below `md` the strip shows `◉`, whose
+ * right arrow keys move between them. Below `md` the strip shows the Maia mark, whose
  * menu holds the context menus, and the Workspace switcher sits beside it as a
  * sheet (see `WorkspaceSheet`).
  */
 export const MenuStrip = ({
   badge,
+  checkout,
   isMac,
   menus,
   run,
@@ -206,6 +227,8 @@ export const MenuStrip = ({
 }: {
   /** The channel badge beside `Maia` (`Nightly`, `Dev`); none on Stable. */
   readonly badge?: string;
+  /** The checkout of a dev build (`branch@0123456`), after the badge. */
+  readonly checkout?: string;
   readonly isMac: boolean;
   readonly menus: readonly Menu[];
   readonly run: Run;
@@ -221,7 +244,7 @@ export const MenuStrip = ({
           TEXT_PRIMARY,
         )}
       >
-        <CircleDot aria-hidden="true" className={cn(ICON, "md:mr-1.5")} />
+        <MaiaMark className="shrink-0 md:mr-1.5" size={16} />
         <span className="max-md:sr-only">Maia</span>
         {badge === undefined ? null : (
           <span
@@ -231,6 +254,7 @@ export const MenuStrip = ({
             {badge}
           </span>
         )}
+        {checkout === undefined ? null : <Checkout label={checkout} />}
       </MenubarTrigger>
       <MenubarContent className={cn(FONT, "w-56")} collisionPadding={8}>
         <Entries isMac={isMac} items={maiaMenu()} run={run} />

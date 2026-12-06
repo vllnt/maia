@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 168] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 170] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -71,6 +71,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 168] = [
     ("harness.update.preview", DesktopRisk::Reversible),
     ("inbox.list", DesktopRisk::Read),
     ("inbox.settle", DesktopRisk::Reversible),
+    ("inbox.show", DesktopRisk::Read),
     ("inbox.snooze", DesktopRisk::Reversible),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
@@ -167,6 +168,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 168] = [
     ("session.unarchive", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
+    ("source-control.status", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
@@ -393,6 +395,7 @@ mod tests {
             "session.placement.show",
             "session.search",
             "skills.sync.show",
+            "source-control.status",
             "webhooks.list",
         ] {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
