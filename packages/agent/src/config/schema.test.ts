@@ -42,6 +42,8 @@ const UNSET_BY_DEFAULT = new Set([
   "network.https_proxy",
   "node.panel_origin",
   "node.secret_store",
+  "runtime.profile",
+  "runtime.root",
 ]);
 
 const generated = (): Node => maiaConfigJsonSchema();
@@ -74,6 +76,7 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.turn_attachment_types",
       "node.warn_memory_available_percent",
       "runtime.profile",
+      "runtime.root",
       "schema_version",
       "telemetry.enabled",
     ],
@@ -305,11 +308,19 @@ void test("the generated JSON Schema is pinned", () => {
         description: "Settings for the runtime profile.",
         properties: {
           profile: {
-            default: "default",
-            description: "The runtime profile a Node and its clients use.",
+            description:
+              "Deprecated and ignored: nothing reads it. Remove it; `--profile` (or `MAIA_PROFILE`) picks the profile, `default` when neither is set.",
             maxLength: 64,
             minLength: 1,
             pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            type: "string",
+          },
+          root: {
+            description:
+              "An absolute folder that holds all of this profile's Node files: database, observability, socket, lock and token, under `<root>/<hash>/`. The Node fails at start, naming this key, when the socket path would be too long. Unset: the platform folders.",
+            maxLength: 4096,
+            minLength: 1,
+            pattern: "^(?:\\/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
             type: "string",
           },
         },
@@ -365,6 +376,11 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ runtime: { profile: "bad name" } }, false],
     [{ runtime: { profile: "p".repeat(65) } }, false],
     [{ runtime: { profile: 5 } }, false],
+    [{ runtime: { root: "/srv/maia" } }, true],
+    [{ runtime: { root: "C:\\Maia" } }, true],
+    [{ runtime: { root: "relative/root" } }, false],
+    [{ runtime: { root: "" } }, false],
+    [{ runtime: { root: "/".repeat(4097) } }, false],
     [
       {
         log: { level: "debug" },

@@ -354,6 +354,7 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
     ProcessResourceManager,
     NodeRuntimeError
   >;
+  readonly testRun?: boolean;
   readonly [testSecrets]?: SecretStoreService;
 };
 
@@ -826,7 +827,8 @@ const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
 };
 
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
-  (input.options.runtimeRootOverride === undefined &&
+  ((input.options.testRun !== true ||
+    input.options.runtimeRootOverride === undefined) &&
     vendorIntegrationsSupported(input)) ||
   (process.env.MAIA_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
@@ -1938,25 +1940,18 @@ const captureInstalledHarnessStartup = () =>
     platform: process.platform,
   });
 
-const executionCommandTestEnabled = (): boolean =>
-  process.env.MAIA_TEST_MODE === "1" &&
-  process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1";
-
 export const runDesktopNode = (
   options: RunDesktopNodeOptions,
-): Effect.Effect<void, NodeRuntimeError> =>
-  executionCommandTestEnabled()
-    ? withExecutionCommandSourceCandidateTestAuthority((authority) =>
-        runDesktopNodeInternal({
-          ...options,
-          executionCommandSourceCandidateTestAuthority: authority,
-          installedHarnessStartup: captureInstalledHarnessStartup(),
-        }),
-      )
+): Effect.Effect<void, NodeRuntimeError> => {
+  const testRun = process.env.MAIA_TEST_MODE === "1";
+  return testRun && process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1"
+    ? runDesktopNodeWithExecutionCommandTestAuthority(options)
     : runDesktopNodeInternal({
         ...options,
         installedHarnessStartup: captureInstalledHarnessStartup(),
+        testRun,
       });
+};
 
 export const runDesktopNodeWithExecutionCommandTestAuthority = (
   options: RunDesktopNodeOptions,
@@ -1966,6 +1961,7 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
       ...options,
       executionCommandSourceCandidateTestAuthority: authority,
       installedHarnessStartup: captureInstalledHarnessStartup(),
+      testRun: true,
     }),
   );
 
@@ -1990,6 +1986,7 @@ export const runDesktopNodeWithExecutors = (
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
     [testHostCapacity]: host.capacity,
+    testRun: true,
     ...(host.processResources === undefined
       ? {}
       : { [testProcessResources]: host.processResources }),

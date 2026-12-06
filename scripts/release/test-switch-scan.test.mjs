@@ -63,7 +63,7 @@ void test("names a test switch by a TEST, FIXTURE or LIVE word and nothing else"
   [
     "MAIA_TEST_MODE",
     "MAIA_NODE_TEST_CODEX_DRIVER",
-    "MAIA_CLI_TEST_RUNTIME_ROOT",
+    "MAIA_CLI_TEST_NODE_ORIGIN",
     "MAIA_LIFECYCLE_PIPE_FIXTURE",
     "MAIA_LIVE_PROVIDER",
   ].forEach((name) => {
@@ -105,9 +105,9 @@ void test("lists member, bracket and quoted reads, and flags the test switches a
 });
 
 void test("flags a test switch that code only names, so a hook that forwards or unsets one fails too", () => {
-  assert.deepEqual(scanText("unset MAIA_NODE_TEST_RUNTIME_ROOT"), {
+  assert.deepEqual(scanText("unset MAIA_NODE_TEST_GIT_DRIVER"), {
     environment: [],
-    testSwitches: ["MAIA_NODE_TEST_RUNTIME_ROOT"],
+    testSwitches: ["MAIA_NODE_TEST_GIT_DRIVER"],
   });
 });
 

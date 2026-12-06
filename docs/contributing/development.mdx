@@ -243,7 +243,13 @@ The standard network variables and the platform's own (`HOME`, `PATH`,
 Node, and the built Node a test starts, gets its settings from the
 `config.toml` of its own Maia home: the dev and lab scripts write the Session
 `port_range` there, and the test helpers turn the compile cache and host
-headroom admission off.
+headroom admission off. A test that needs a Node's files in one scratch
+folder sets `runtime.root` in that file (`builtNodeHomeEnvironment(home,
+root)` in `services/node/src/testing/built-node-environment.ts`,
+`runtimeRootHome(root)` in `apps/cli/src/testing/cli.ts`), and the CLI it
+runs gets the same `MAIA_HOME`. Under `MAIA_TEST_MODE=1` the CLI refuses to
+look for a Node when that file sets no `runtime.root`, so no test reaches a
+real Node, and a test-mode Node with a root runs its test process runtime.
 
 ### Add-a-harness check
 

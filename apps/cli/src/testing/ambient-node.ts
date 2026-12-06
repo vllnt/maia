@@ -116,7 +116,6 @@ export type AmbientNode = {
 /** Variables that pick a Node or profile; the stand-in leaves the choice to its folders. */
 const SELECTION = new Set([
   "MAIA_CLI_TEST_NODE_ORIGIN",
-  "MAIA_CLI_TEST_RUNTIME_ROOT",
   "MAIA_NODE",
   "MAIA_PROFILE",
   "MAIA_TEST_MODE",

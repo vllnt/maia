@@ -212,10 +212,9 @@ const startInstalledNode = async (release: string): Promise<string> => {
     {
       env: {
         ...process.env,
-        ...builtNodeHomeEnvironment(join(state, "maia-home")),
+        ...builtNodeHomeEnvironment(join(state, "maia-home"), state),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: "",
-        ["MAIA_NODE_TEST_RUNTIME_ROOT"]: state,
         ["MAIA_TEST_MODE"]: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],

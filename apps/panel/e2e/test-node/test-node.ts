@@ -65,13 +65,11 @@ const environmentOf = (
 ): Record<string, string> =>
   Object.fromEntries<string>([
     ["HOME", root],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
     // The test hook that lets a test-mode Linux Node run Git for a Project.
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
     ...(options.panelDirectory === undefined
       ? []
       : [["MAIA_NODE_TEST_PANEL_DIRECTORY", options.panelDirectory] as const]),
-    ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["MAIA_TEST_MODE", "1"],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
     ["TMPDIR", root],
@@ -115,10 +113,11 @@ const launch = async (
     ),
   );
   // The Node reads the host's live load, memory and disk before it admits a
-  // Session, so a busy machine would refuse a test's Session.
+  // Session, so a busy machine would refuse a test's Session. The root holds
+  // every file of the Node's profile (`runtime.root`).
   await writeFile(
     join(root, ".maia", "config.toml"),
-    "[node]\nheadroom_enabled = false\n",
+    `[node]\nheadroom_enabled = false\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   const child = spawn(
     process.execPath,
