@@ -1,7 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect } from "effect";
 
-import { makeConnectionUsageService } from "../../connection/index.js";
+import {
+  makeConnectionUsageService,
+  parseClaudeStatus,
+  vendorCliEnvironment,
+} from "../../connection/index.js";
 import { authorizedClaudeLoginExecutable } from "../../harness/claude/index.js";
 import { authorizedCodexExecutable } from "../../harness/codex/index.js";
 
@@ -32,8 +36,9 @@ export const acquireConnectionUsage = Effect.fn(
 )(function* ({ database, nodePrivateRoot, shared }: ConnectionUsageInput) {
   return yield* makeConnectionUsageService({
     claude: {
-      environment: shared.environment,
+      environment: vendorCliEnvironment(shared.environment),
       manager: shared.manager,
+      parseStatus: parseClaudeStatus,
       resolveExecutable: authorizedClaudeLoginExecutable(() =>
         database.showClaudeCodeIntegrationAuthorization(),
       ),

@@ -27,6 +27,7 @@ const service = (scope: Scope.Scope) =>
     claude: {
       environment: {},
       manager: {} as never,
+      parseStatus: () => ({ auth: "unknown" }),
       resolveExecutable: () =>
         Effect.fail(
           makeNodeRuntimeError("command_not_implemented", "No claude."),

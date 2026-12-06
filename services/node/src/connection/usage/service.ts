@@ -25,9 +25,9 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import { vendorCliEnvironment } from "../system/index.js";
 
 import {
+  type ClaudeLoginDependencies,
   type ClaudeLoginService,
   makeClaudeLoginService,
 } from "./claude-login.js";
@@ -70,14 +70,7 @@ export type ConnectionUsageService = {
 
 export type ConnectionUsageDependencies = {
   /** Claude Code's own sign-in runs the approved `claude` under the manager, with the Node's minimal environment. */
-  readonly claude: {
-    readonly environment: Readonly<Record<string, string | undefined>>;
-    readonly manager: ProcessResourceManagerService;
-    readonly resolveExecutable: () => Effect.Effect<
-      { readonly executable: string },
-      NodeRuntimeError
-    >;
-  };
+  readonly claude: Omit<ClaudeLoginDependencies, "minutes">;
   readonly codex: {
     readonly environment: Readonly<NodeJS.ProcessEnv>;
     readonly maiaVersion: string;
@@ -350,10 +343,8 @@ export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
     SecureRandom.SecureRandom
   > {
     const claude = yield* makeClaudeLoginService({
-      environment: vendorCliEnvironment(dependencies.claude.environment),
-      manager: dependencies.claude.manager,
+      ...dependencies.claude,
       minutes: LOGIN_DEADLINE_MINUTES,
-      resolveExecutable: dependencies.claude.resolveExecutable,
     }).pipe(Scope.provide(dependencies.scope));
     return {
       completeLogin: (connection, loginId, authorizationCode) =>

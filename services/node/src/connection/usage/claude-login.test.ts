@@ -27,6 +27,7 @@ import {
   validateProcessLaunch,
 } from "../../runtime/process/resource/contract/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { parseClaudeStatus } from "../system/index.js";
 
 import { claudeSignInLink, makeClaudeLoginService } from "./claude-login.js";
 
@@ -199,6 +200,7 @@ const serviceFor = (
     environment: { ["HOME"]: made.home, ["PATH"]: "/usr/bin:/bin" },
     manager: options.manager ?? made.manager,
     minutes: 15,
+    parseStatus: parseClaudeStatus,
     resolveExecutable: () =>
       (options.resolveGate ?? Effect.void).pipe(
         Effect.as({ executable: join(made.bin, "claude") }),

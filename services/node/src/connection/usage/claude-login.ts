@@ -1,3 +1,4 @@
+import type { DetectedExecutor } from "@maiaos/protocol";
 import {
   Cause,
   DateTime,
@@ -27,7 +28,6 @@ import {
   type ProcessResourceManagerService,
   processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
-import { parseClaudeStatus } from "../system/index.js";
 
 /** What the operator opens to sign a Claude Code account in. */
 type ClaudeLogin = {
@@ -43,6 +43,9 @@ export type ClaudeLoginTarget = {
   readonly temporaryDirectory: string;
 };
 
+/** Whether `claude auth status --json` says the account signed in. */
+export type ClaudeSignInStatus = Pick<DetectedExecutor, "auth">;
+
 export type ClaudeLoginDependencies = {
   /** The variables the CLI inherits (`HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`); no vendor root. */
   readonly environment: Readonly<Record<string, string>>;
@@ -50,6 +53,11 @@ export type ClaudeLoginDependencies = {
   readonly manager: ProcessResourceManagerService;
   /** How long a started sign-in waits for its code, and keeps its result for a retry. */
   readonly minutes: number;
+  /** Reads the status command's exit code and output. */
+  readonly parseStatus: (
+    exitCode: number,
+    stdout: string,
+  ) => ClaudeSignInStatus;
   /** The `claude` a person approved through integration apply. */
   readonly resolveExecutable: () => Effect.Effect<
     { readonly executable: string },
@@ -179,7 +187,11 @@ const noPipes = () =>
  */
 type Attempt = {
   readonly code: Ref.Ref<Option.Option<Redacted.Redacted>>;
-  /** Done once a code arrived; a later one never replaces it. */
+  /**
+   * Done once a code arrived; a later one never replaces it. `complete` checks
+   * and sets it in separate steps, so first-code-wins holds because callers run
+   * it under the account's lock (`serialize`).
+   */
   readonly codeArrived: Deferred.Deferred<void>;
   readonly executable: string;
   readonly expiresAt: DateTime.Utc;
@@ -388,7 +400,7 @@ const loginExit = (context: Context, attempt: Attempt) =>
     ),
   );
 
-const UNKNOWN_STATUS: ReturnType<typeof parseClaudeStatus> = {
+const UNKNOWN_STATUS: ClaudeSignInStatus = {
   auth: "unknown",
 };
 
@@ -414,7 +426,7 @@ const readStatus = (context: Context, attempt: Attempt) =>
         [collect(launched.standardOutput), exitCode(launched.exit)],
         { concurrency: 2 },
       );
-      return parseClaudeStatus(code, stdout);
+      return context.dependencies.parseStatus(code, stdout);
     }),
   ).pipe(
     Effect.timeoutOrElse({
