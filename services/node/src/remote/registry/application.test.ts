@@ -197,7 +197,14 @@ const listWithUpdater = (state?: string) =>
       prefix: "maia-updater-",
     });
     if (state !== undefined) {
-      const directory = join(updaterHome, ".local", "state", "maia");
+      const directory = join(
+        updaterHome,
+        ".local",
+        "state",
+        "maia",
+        "profiles",
+        "default",
+      );
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       yield* fileSystem.writeFileString(
         join(directory, "update-state.json"),
@@ -209,7 +216,7 @@ const listWithUpdater = (state?: string) =>
     return yield* executeRemoteNodeRequest(
       {
         ...context,
-        updates: readHostListing.pipe(
+        updates: readHostListing("default").pipe(
           Effect.provide(platformLayer),
           Effect.provide(
             ConfigProvider.layer(

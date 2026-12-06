@@ -599,6 +599,10 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
       ),
     }),
   ),
+  /** The full source commit a release build embeds; other builds send none. */
+  commit: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)),
+  ),
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   /** Whether approval grants take effect: `off` is the Node's kill switch (D-199). */
   headlessApprovals: Schema.optional(Schema.Literals(["off", "on"])),

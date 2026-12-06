@@ -13,6 +13,7 @@
       "getting-started/node-settings",
       "getting-started/serve-the-panel",
       "getting-started/control-updates",
+      "getting-started/pair-another-node",
       "getting-started/session-goals",
       "getting-started/session-messages",
       "getting-started/session-commands",
@@ -56,7 +57,7 @@
   },
   {
     "id": "operations",
-    "pages": ["operations/replacement-readiness", "operations/coexistence"],
+    "pages": ["operations/coexistence"],
     "title": "Operations"
   },
   {

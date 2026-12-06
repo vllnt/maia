@@ -11,6 +11,8 @@ import {
   DEFAULT_BUSY_RESTART_MINUTES,
   DEFAULT_IDLE_WAIT_MINUTES,
   readUpdaterConfig,
+  type UpdaterConfig,
+  updaterProfileOf,
 } from "./config.js";
 
 let directory: string;
@@ -238,5 +240,34 @@ describe("updater config", () => {
         ),
       ),
     ).toBe("The updater config could not be read.");
+  });
+});
+
+/** The profile an updater uses, or its refusal as `code: message`. */
+const profileOf = (config: UpdaterConfig, given?: string) =>
+  Effect.runSync(
+    updaterProfileOf(config, given).pipe(
+      Effect.match({
+        onFailure: (error) => `${error.code}: ${error.message}`,
+        onSuccess: (profile) => profile,
+      }),
+    ),
+  );
+
+describe("the profile of an updater", () => {
+  const remote = { host: "node-a", name: "vps" };
+  const local = { local: true, name: "mac", profile: "nightly" } as const;
+
+  it("is the local Node's, else the one asked for, else default", () => {
+    expect(profileOf({ nodes: [remote, local] })).toBe("nightly");
+    expect(profileOf({ nodes: [local] }, "nightly")).toBe("nightly");
+    expect(profileOf({ nodes: [remote] }, "dev-s10")).toBe("dev-s10");
+    expect(profileOf({ nodes: [remote] })).toBe("default");
+  });
+
+  it("refuses a --profile that differs from the local Node's", () => {
+    expect(profileOf({ nodes: [local] }, "default")).toBe(
+      "blocked: --profile default differs from profile nightly of the config's local Node mac; the updater of a profile updates that profile's own Node.",
+    );
   });
 });

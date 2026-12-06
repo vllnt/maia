@@ -6,7 +6,8 @@ import type {
   TeamWorkspaceBootstrapPreviewParameters,
   TeamWorkspaceBootstrapPreviewResult,
 } from "@maiaos/protocol";
-import { Crypto, Deferred, Effect, Semaphore } from "effect";
+import { Deferred, Effect, Semaphore } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
@@ -148,7 +149,9 @@ export const startBootstrapService = (options: ServiceHarnessOptions = {}) =>
       epoch: EPOCH,
       ...(options.withoutChannel === undefined ? { openChannel } : {}),
       store: counted.store,
-    }).pipe(Effect.provideService(Crypto.Crypto, sequentialCrypto()));
+    }).pipe(
+      Effect.provideService(SecureRandom.SecureRandom, sequentialCrypto()),
+    );
     return {
       authority: authority.state,
       calls: counted.calls,

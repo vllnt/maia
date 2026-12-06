@@ -159,6 +159,34 @@ describe("helper environment", () => {
     );
   });
 
+  it("runs a Project command in its own sandbox only when the vouched bubblewrap is the target, and keeps Landlock for every other", () => {
+    const setup = {
+      filesystem: "vendor-sandbox" as const,
+      owner: { kind: "execution-command" as const },
+      target: "bubblewrap" as const,
+    };
+    (["linux-arm64", "linux-x64"] as const).forEach((targetTriple) => {
+      expect(helperEnvironment({ targetTriple }, setup)).toEqual(
+        Object.fromEntries([
+          [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
+        ]),
+      );
+    });
+    [
+      { ...setup, target: "git" as const },
+      { filesystem: setup.filesystem, owner: setup.owner },
+      { owner: setup.owner, target: setup.target },
+      { ...setup, owner: { kind: "git-inspection" as const } },
+    ].forEach((launch) => {
+      expect(helperEnvironment({ targetTriple: "linux-x64" }, launch)).toEqual(
+        {},
+      );
+    });
+    expect(helperEnvironment({ targetTriple: "darwin-arm64" }, setup)).toEqual(
+      {},
+    );
+  });
+
   it("keeps every helper's environment empty without denials or off Linux", () => {
     expect(helperEnvironment({ targetTriple: "linux-x64" }, claude)).toEqual(
       {},

@@ -88,3 +88,44 @@ describe("the sections that showed sample values", () => {
     expect(htmlOf("clis")).toContain("1 account, 0 on");
   });
 });
+
+describe("the CLIs section", () => {
+  it("shows each detected CLI's status in its tone, before the CLIs that only have an account", () => {
+    const html = renderToStaticMarkup(
+      <SectionView
+        data={{
+          ...SETTINGS_DATA,
+          clis: [
+            {
+              executorId: "claude-code",
+              kind: "alpha",
+              name: "Claude Code",
+              readiness: "signed-out",
+              version: "2.1.0",
+            },
+            {
+              executorId: "codex-cli",
+              kind: "beta",
+              name: "Codex CLI",
+              readiness: "update-available",
+            },
+          ],
+        }}
+        id="clis"
+      />,
+    );
+    const block = html.slice(html.indexOf("Coding CLIs"));
+    const claude = block.slice(
+      block.indexOf("Claude Code"),
+      block.indexOf("Codex CLI"),
+    );
+    const codex = block.slice(
+      block.indexOf("Codex CLI"),
+      block.indexOf("Gateway"),
+    );
+    expect(claude).toMatch(/data-tone="broken"[^>]*>.*?Signed out/u);
+    expect(claude).toContain("2.1.0 · no account");
+    expect(codex).toMatch(/data-tone="needs-you"[^>]*>.*?Update available/u);
+    expect(block.indexOf("Claude Code")).toBeLessThan(block.indexOf("Gateway"));
+  });
+});

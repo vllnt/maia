@@ -17,10 +17,12 @@ import {
   type LauncherItem,
   launcherItemsOf,
   type LauncherMode,
+  type LauncherTarget,
   projectPickItemsOf,
   pushRecent,
 } from "../launcher";
 import { useNavigate } from "../navigation";
+import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
 
 import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
 import { newGoalPathOf } from "./top-row";
@@ -251,16 +253,15 @@ const runShortcut = (
 
 type PickContext = FrameParts & {
   readonly go: (path: string) => void;
+  /** Opens another Node of the host; nothing where the host reaches one Node. */
+  readonly openOnNode: (nodeKey: string, sessionId?: string) => void;
   readonly toggleTheme: () => void;
   readonly workspaceId: string;
 };
 
-/** What picking a launcher item does. */
-const pickItem = (item: LauncherItem, context: PickContext) => {
+/** What a launcher item's target does. */
+const runTarget = (target: LauncherTarget, context: PickContext) => {
   const { go, launcher, overlay, toggles, toggleTheme, workspaceId } = context;
-  launcher.remember(item.id);
-  launcher.setOpen(false);
-  const { target } = item;
   switch (target.kind) {
     case "customise":
       openCustomise();
@@ -270,6 +271,9 @@ const pickItem = (item: LauncherItem, context: PickContext) => {
       return;
     case "new-goal":
       go(newGoalPathOf(workspaceId));
+      return;
+    case "open-on-node":
+      context.openOnNode(target.nodeKey, target.sessionId);
       return;
     case "pick-project":
       launcher.openLauncher("pick-project");
@@ -284,6 +288,23 @@ const pickItem = (item: LauncherItem, context: PickContext) => {
       toggleTheme();
   }
 };
+
+/** What picking a launcher item does: the launcher closes and remembers it (not another Node's row, which this page's launcher never lists again), then its target runs. */
+const pickItem = (item: LauncherItem, context: PickContext) => {
+  if (item.target.kind !== "open-on-node") context.launcher.remember(item.id);
+  context.launcher.setOpen(false);
+  runTarget(item.target, context);
+};
+
+/** Opens another Node of the host, at a Session when named; nothing where the host reaches one Node. */
+const openOnNodeOf =
+  (nodes: NodeSwitchView | undefined) =>
+  (nodeKey: string, sessionId?: string) => {
+    nodes?.onSelect(
+      nodeKey,
+      sessionId === undefined ? "workspace" : { sessionId },
+    );
+  };
 
 /** Flips the theme between light and dark. */
 const useToggleTheme = () => {
@@ -300,6 +321,7 @@ const useToggleTheme = () => {
 export const useFrameActions = (parts: FrameParts) => {
   const navigate = useNavigate();
   const toggleTheme = useToggleTheme();
+  const openOnNode = openOnNodeOf(useNodeSwitch());
   const { launcher, store } = parts;
   const workspaceId = workspaceIdOf(store.route, store.data);
   const go = (path: string) => {
@@ -312,7 +334,7 @@ export const useFrameActions = (parts: FrameParts) => {
   return {
     go,
     handlePick: (item: LauncherItem) => {
-      pickItem(item, { ...parts, go, toggleTheme, workspaceId });
+      pickItem(item, { ...parts, go, openOnNode, toggleTheme, workspaceId });
     },
     handleShortcut,
     launcherItems:

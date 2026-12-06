@@ -47,6 +47,7 @@
   "scripts": {
     "benchmark:pi-worker-start": "node scripts/pi-worker-cold-start.mjs",
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-executable.mjs",
+    "fixtures:launches": "MAIA_RELAUNCH_FIXTURES=1 vitest run --maxWorkers=1 src/harness/replay/testing/record.test.ts -t \"refreshes the launches\"",
     "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint src scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "test": "vitest run --maxWorkers=2 src scripts",
     "test:darwin-g2": "pnpm test:darwin-g2:matrix && node --max-semi-space-size=1 scripts/darwin-g2-soak.mjs dist/bin/maia-node.release.json 60",
@@ -63,7 +64,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@maiaos/cli": "workspace:*",
     "@maiaos/panel": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@types/node": "catalog:",
@@ -81,6 +81,7 @@
     "@anthropic-ai/claude-agent-sdk": "0.3.285",
     "@effect/platform-node-shared": "catalog:",
     "@maiaos/agent": "workspace:*",
+    "@maiaos/cli": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:",
     "playwright-core": "1.62.1",

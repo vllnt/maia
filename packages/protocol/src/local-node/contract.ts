@@ -517,6 +517,10 @@ import type {
   RuntimeSchema,
 } from "../runtime-schema/index.js";
 import type {
+  SecretHttpParameters,
+  SecretHttpResult,
+  SecretReferenceParameters,
+  SecretReferenceResult,
   SecretRequestParameters,
   SecretRequestResult,
   SecretSetConfirmParameters,
@@ -548,6 +552,7 @@ import type {
   SessionResult,
   SessionResumeParameters,
   SessionSearchParameters,
+  SessionSettingsSetParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -1220,6 +1225,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<"secret.http", SecretHttpParameters>
+  | LocalNodeRequest<"secret.reference", SecretReferenceParameters>
   | LocalNodeRequest<"secret.request", SecretRequestParameters>
   | LocalNodeRequest<"secret.set.confirm", SecretSetConfirmParameters>
   | LocalNodeRequest<"secret.set.preview", SecretSetPreviewParameters>
@@ -1260,6 +1267,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.search", SessionSearchParameters>
+  | LocalNodeRequest<"session.settings.set", SessionSettingsSetParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
@@ -1684,6 +1692,8 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SecretHttpResult
+  | SecretReferenceResult
   | SecretRequestResult
   | SecretSetConfirmResult
   | SecretSetPreviewResult

@@ -6,7 +6,7 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { PreviewData, SendMode } from "..";
+import type { PreviewData, SendMode, SettingsChange } from "..";
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -319,6 +319,12 @@ export type ShellSource = {
     readonly rename: (
       sessionId: string,
       title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+    /** Sets the model or effort a running Session's next turn takes (`session.settings.set`). */
+    readonly settings: (
+      sessionId: string,
+      change: SettingsChange,
       onFailed: (text: string) => void,
     ) => void;
     readonly unarchive: (

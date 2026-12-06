@@ -3,10 +3,13 @@ import { dirname, join } from "node:path";
 import { Clock, DateTime, Effect, FileSystem } from "effect";
 
 import {
-  defaultPauseFile,
+  DOORBELL_FILE,
+  machinePauseFile,
   pauseUpdates,
   RemoteInstallError,
   resumeUpdates,
+  UPDATER_FILES,
+  updaterDirectoryOf,
 } from "../install/index.js";
 
 import { lockPathOf, withUpdateLock } from "./lock.js";
@@ -19,7 +22,6 @@ import {
 } from "./policy.js";
 import { movesBackOrUnclear, staleBecause } from "./run.js";
 import {
-  defaultStateFile,
   identityOfKey,
   type NodeIdentity,
   type NodeState,
@@ -35,17 +37,29 @@ const REPAIR_LIMIT = 2048;
 /** The most Nodes an overview lists, as the protocol bounds it. */
 const NODE_LIMIT = 64;
 
-/** The files of the updater on this machine: its pause flag and its state. */
+/**
+ * The files of one profile's updater on this machine: its pause flag and its
+ * state, and the machine-wide pause that also stops it.
+ */
 export type UpdaterFiles = {
+  readonly machinePause?: string;
   readonly pause: string;
   readonly state: string;
 };
 
-export const defaultUpdaterFiles: Effect.Effect<UpdaterFiles> = Effect.zipWith(
-  defaultPauseFile,
-  defaultStateFile,
-  (pause, state) => ({ pause, state }),
-);
+/** The updater files of `profile`, in its own folder (see `updaterDirectoryOf`). */
+export const updaterFilesOf = (
+  profile: string,
+): Effect.Effect<UpdaterFiles, RemoteInstallError> =>
+  Effect.zipWith(
+    updaterDirectoryOf(profile),
+    machinePauseFile,
+    (folder, machinePause) => ({
+      machinePause,
+      pause: join(folder, UPDATER_FILES.pause),
+      state: join(folder, UPDATER_FILES.state),
+    }),
+  );
 
 /** What the updater remembers about one Node it maintains. */
 export type UpdaterNodeView = {
@@ -127,6 +141,14 @@ const readPause = (file: string) =>
     return text === "" ? { paused } : { paused, reason: text };
   });
 
+/** The profile's pause, else the machine-wide one: either stops the profile's updates. */
+const readPaused = ({ machinePause, pause }: UpdaterFiles) =>
+  Effect.gen(function* () {
+    const own = yield* readPause(pause);
+    if (own.paused || machinePause === undefined) return own;
+    return yield* readPause(machinePause);
+  });
+
 const nameOf = (key: string): string => key.split("|", 1)[0] ?? key;
 
 const viewOf = (state: UpdaterState, key: string): UpdaterNodeView => {
@@ -203,7 +225,7 @@ export const readListing = (
 ): Effect.Effect<UpdaterListing, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const [pause, state] = yield* Effect.all([
-      readPause(files.pause),
+      readPaused(files),
       readState(files.state),
     ]);
     const keys = [
@@ -338,24 +360,23 @@ export const readCheck = (
   });
 
 /**
- * The updater's records on this machine, read from its default files. A
- * machine without HOME fails with a reason instead of stopping the caller.
+ * The records of one profile's updater on this machine. A machine without
+ * HOME fails with a reason instead of stopping the caller.
  */
-export const readHostListing: Effect.Effect<
-  UpdaterListing,
-  RemoteInstallError,
-  FileSystem.FileSystem
-> = defaultUpdaterFiles.pipe(
-  Effect.catchDefect(() =>
-    Effect.fail(
-      new RemoteInstallError({
-        code: "blocked",
-        message: "HOME is not set, so the updater's files cannot be found.",
-      }),
+export const readHostListing = (
+  profile: string,
+): Effect.Effect<UpdaterListing, RemoteInstallError, FileSystem.FileSystem> =>
+  updaterFilesOf(profile).pipe(
+    Effect.catchDefect(() =>
+      Effect.fail(
+        new RemoteInstallError({
+          code: "blocked",
+          message: "HOME is not set, so the updater's files cannot be found.",
+        }),
+      ),
     ),
-  ),
-  Effect.flatMap(readListing),
-);
+    Effect.flatMap(readListing),
+  );
 
 export const pauseWith = (
   files: UpdaterFiles,
@@ -448,7 +469,7 @@ export const requestRollback = (
  * cannot serve, because every run rewrites it.
  */
 export const doorbellPathOf = (stateFile: string): string =>
-  join(dirname(stateFile), "update-requested");
+  join(dirname(stateFile), DOORBELL_FILE);
 
 /** What an update of one Node moves between: the version it runs and the release the updater found. */
 export type UpdaterApply = {
@@ -487,7 +508,7 @@ const applyTargetOf = (
   name: string,
 ) =>
   Effect.gen(function* () {
-    if ((yield* readPause(files.pause)).paused)
+    if ((yield* readPaused(files)).paused)
       return yield* refused("Updates are paused; resume updates first.");
     if ((yield* readPolicyWith(files)).unreadable === true)
       return yield* refused(

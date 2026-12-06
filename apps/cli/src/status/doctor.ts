@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 
 import {
   CliArgumentError,
+  cliBuildCommit,
   type CliServices,
   type CommandContext,
   type CommandEffect,
@@ -405,8 +406,14 @@ const readChecks = (
   Effect.gen(function* () {
     const { dependencies, version } = context;
     const lifecycle = yield* readLifecycle(dependencies);
+    const commit = cliBuildCommit();
     const base: readonly DoctorCheck[] = [
-      { code: "cli", detail: version, ok: true },
+      {
+        code: "cli",
+        detail:
+          commit === undefined ? version : `${version} (commit ${commit})`,
+        ok: true,
+      },
       nodeCheck(lifecycle),
     ];
     if (lifecycle === undefined) return base;

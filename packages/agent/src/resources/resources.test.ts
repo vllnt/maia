@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import {
-  mkdir,
-  mkdtemp,
-  open,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -247,23 +239,5 @@ void test("reads no extension key of the project configuration (SEC-2)", async (
       "projectRoot",
       "skillPaths",
     ]);
-  });
-});
-
-void test("this repository's configuration keeps the extension keys that releases before SEC-2 require (SEC-2b)", async () => {
-  const plan = await Effect.runPromise(resolveAgentResourcePlan(process.cwd()));
-  assert.ok(plan.projectRoot !== undefined);
-  assert.deepEqual(plan.skillPaths, []);
-  const config: unknown = JSON.parse(
-    await readFile(join(plan.projectRoot, ".maia", "maia.json"), "utf8"),
-  );
-  assert.partialDeepStrictEqual(config, {
-    agent: {
-      resources: {
-        extensionPolicy: "explicit",
-        extensionRoot: "agent/extensions",
-        extensions: [],
-      },
-    },
   });
 });

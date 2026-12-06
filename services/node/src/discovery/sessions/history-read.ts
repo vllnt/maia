@@ -3,7 +3,7 @@ import type {
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
 } from "@maiaos/protocol";
-import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -35,12 +35,21 @@ type NativeIdentity = NonNullable<
 >;
 
 /** A Maia turn of the Session and the executor's own key for it, when it kept one. */
-type TurnKey = { readonly nativeTurnId?: string; readonly turnId: string };
+type TurnKey = {
+  readonly handoffFrom?: string;
+  readonly nativeTurnId?: string;
+  readonly turnId: string;
+};
+
+/** The native key of the turn that may carry a handoff, and the source the Node recorded for it. */
+type Handoff = { readonly from: string; readonly key: string };
 
 type Target = {
   /** The account folder the read opens, and no other. */
   readonly configRoot: ConfigRoot;
   readonly executor: NativeExecutor;
+  /** The Session's first message, which alone may carry a handoff; absent for any other Session. */
+  readonly handoff?: Handoff;
   readonly nativeId: string;
   /** The Maia turn of each native key; empty for a native session Maia does not hold. */
   readonly turns: ReadonlyMap<string, string>;
@@ -62,6 +71,18 @@ const accountRoot = ({
       )
     : Effect.succeed(account);
 
+/** The vendor CLI whose transcript a read opens; every other harness keeps none Maia reads. */
+const vendorExecutor = ({
+  executor,
+}: NativeIdentity): Effect.Effect<NativeExecutor, NodeRuntimeError> => {
+  const vendor = VENDOR_EXECUTOR_IDS.find((id) => id === executor);
+  return vendor === undefined
+    ? unsupported(
+        `History reads support Claude Code and Codex Sessions; this Session runs ${executor}.`,
+      )
+    : Effect.succeed(vendor);
+};
+
 type Page = { readonly limit: number; readonly offset: number };
 
 /**
@@ -75,6 +96,13 @@ const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
       nativeTurnId === undefined ? [] : [[nativeTurnId, turnId]],
     ),
   );
+
+const handoffOf = (keys: readonly TurnKey[]): Handoff | undefined => {
+  const first = keys.find(({ handoffFrom }) => handoffFrom !== undefined);
+  return first?.handoffFrom === undefined || first.nativeTurnId === undefined
+    ? undefined
+    : { from: first.handoffFrom, key: first.nativeTurnId };
+};
 
 const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
   services: HistoryServices,
@@ -90,10 +118,13 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
       ),
     );
   const configRoot = yield* accountRoot(identity);
+  const executor = yield* vendorExecutor(identity);
   const keys = yield* services.database.readSessionTurnKeys(sessionId);
+  const handoff = handoffOf(keys);
   return {
     configRoot,
-    executor: identity.executor,
+    executor,
+    ...(handoff === undefined ? {} : { handoff }),
     nativeId: identity.nativeId,
     turns: turnsByKey(keys),
   };
@@ -139,7 +170,14 @@ const claudePage = (services: HistoryServices, target: Target, page: Page) =>
     Effect.map((entries) => ({
       messages: mapped(entries, {
         key: ({ uuid }) => uuid,
-        map: claudeHistoryMessage,
+        map: (index, entry) =>
+          claudeHistoryMessage(
+            index,
+            entry,
+            entry.uuid === target.handoff?.key
+              ? target.handoff.from
+              : undefined,
+          ),
         offset: page.offset,
         turns: target.turns,
       }),
@@ -150,15 +188,28 @@ const claudePage = (services: HistoryServices, target: Target, page: Page) =>
 /** Codex returns the thread's items; Maia keeps the requested slice. */
 const codexPage = (services: HistoryServices, target: Target, page: Page) =>
   services.codex.items(target.nativeId, target.configRoot).pipe(
-    Effect.map((items) => ({
-      messages: mapped(items.slice(page.offset, page.offset + page.limit), {
-        key: ({ turnId }) => turnId,
-        map: (index, { item }) => codexHistoryMessage(index, item),
-        offset: page.offset,
-        turns: target.turns,
-      }),
-      more: page.offset + page.limit < items.length,
-    })),
+    Effect.map((items) => {
+      /** The first item of the handoff's turn: the message it started with. */
+      const { handoff, turns } = target;
+      const first =
+        handoff === undefined
+          ? -1
+          : items.findIndex(({ turnId }) => turnId === handoff.key);
+      return {
+        messages: mapped(items.slice(page.offset, page.offset + page.limit), {
+          key: ({ turnId }) => turnId,
+          map: (index, { item }) =>
+            codexHistoryMessage(
+              index,
+              item,
+              index === first ? handoff?.from : undefined,
+            ),
+          offset: page.offset,
+          turns,
+        }),
+        more: page.offset + page.limit < items.length,
+      };
+    }),
   );
 
 /**

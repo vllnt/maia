@@ -27,12 +27,6 @@ import {
 } from "./git.js";
 import { readSetupScript, type SetupScript } from "./setup.js";
 
-const setupUnavailable = () =>
-  makeNodeRuntimeError(
-    "command_not_implemented",
-    "This Node does not run Project setup commands: its process manager admits no Project command here. Remove 'setup' from .maia/worktree.json or use a Node that runs them.",
-  );
-
 const setupTemporaryDirectory = (
   input: SessionWorktreeServiceInput,
   sessionId: string,
@@ -444,7 +438,6 @@ const runSetup = Effect.fn("SessionWorktree.runSetup")(function* (
   record: SessionWorktreeRecord,
   onSpawn: Effect.Effect<void>,
 ) {
-  if (input.setup === undefined) return yield* Effect.fail(setupUnavailable());
   const worktree = yield* requireLiveWorktree(input, record.workspaceId);
   const gitRead = yield* readableGitDirectories(input, record);
   yield* input.setup({
@@ -471,10 +464,7 @@ const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
 ) {
   if (record.setup === "none" || record.setup === "succeeded") return;
   // A refusal here leaves the setup pending: the script has not run.
-  const script =
-    input.setup === undefined
-      ? undefined
-      : yield* requireSetupConfirmed(input, record);
+  const script = yield* requireSetupConfirmed(input, record);
   const spawned = yield* Ref.make(false);
   const outcome = yield* Effect.result(
     runSetup(input, record, Ref.set(spawned, true)),
@@ -483,9 +473,7 @@ const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
   const launched = yield* Ref.get(spawned);
   yield* input.database.sessionWorktrees.recordSetup({
     sessionId: record.sessionId,
-    ...(script === undefined || !launched
-      ? {}
-      : { setupDigest: script.digest }),
+    ...(launched ? { setupDigest: script.digest } : {}),
     state: outcome._tag === "Success" ? "succeeded" : "failed",
   });
   if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);

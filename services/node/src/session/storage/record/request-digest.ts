@@ -5,6 +5,7 @@ import type {
   SessionCreateParameters,
   SessionPinParameters,
   SessionRenameParameters,
+  SessionSettingsSetParameters,
   SessionStartParameters,
   SessionUnarchiveParameters,
 } from "@maiaos/protocol";
@@ -202,6 +203,22 @@ export const sessionRenameRequestDigest = (
         parameters.expectedRevision,
         parameters.sessionId,
         parameters.title,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionSettingsSetRequestDigest = (
+  parameters: SessionSettingsSetParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.settings.set",
+        parameters.commandId,
+        parameters.effort,
+        parameters.expectedRevision,
+        parameters.model,
+        parameters.sessionId,
       ]),
     )
     .digest("hex");

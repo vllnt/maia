@@ -324,6 +324,13 @@ export {
   watchFleetEvents,
 } from "./fleet-events/index.js";
 export {
+  askEveryNode,
+  FLEET_ASK_CONCURRENCY,
+  type ListedNode,
+  mergeNodePages,
+  type NodeAnswer,
+} from "./fleet-read/index.js";
+export {
   type ConnectionGithubCreateParameters,
   connectionGithubCreateParametersSchema,
   type ConnectionGithubCreateResult,
@@ -731,6 +738,7 @@ export {
 } from "./reach/index.js";
 export {
   makeRemoteNodeClient,
+  REMOTE_NODE_NAME_PATTERN,
   type RemoteNodeClient,
   type RemoteNodeExecutor,
   type RemoteNodeInstallConfirmParameters,
@@ -894,12 +902,17 @@ export {
   type RunLedgerTaskSummary,
 } from "./run-ledger/index.js";
 export {
+  DEFAULT_SECRET_HEADER,
   MAX_SECRET_VALUE_LENGTH,
   SECRET_ERROR_CODES,
   type SecretClient,
   type SecretErrorCode,
+  type SecretHttpParameters,
+  type SecretHttpResult,
   type SecretName,
   secretNameSchema,
+  type SecretReferenceParameters,
+  type SecretReferenceResult,
   type SecretRequestParameters,
   secretRequestParametersSchema,
   type SecretRequestResult,
@@ -1615,6 +1628,7 @@ export {
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionSchema,
+  sessionSettingsChangeInPlace,
   sessionSetupConfirmParametersSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,

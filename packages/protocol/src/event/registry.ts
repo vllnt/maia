@@ -6,7 +6,11 @@ import {
   projectKnowledgeChangedSchema,
 } from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
-import { secretRequestedSchema, secretSetSchema } from "../secret/index.js";
+import {
+  secretRequestedSchema,
+  secretSetSchema,
+  secretUsedSchema,
+} from "../secret/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
@@ -211,7 +215,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "ledger.task.settled",
     ],
   ],
-  ["secret", ["requested", "set"]],
+  ["secret", ["requested", "set", "used"]],
   [
     "session",
     [
@@ -219,6 +223,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "spawned",
       "renamed",
       "pinned",
+      "settings.changed",
       "stopped",
       "archived",
       "unarchived",
@@ -445,6 +450,10 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "secret.set",
     { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretSetSchema },
+  ],
+  [
+    "secret.used",
+    { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretUsedSchema },
   ],
   [
     "session.activity.changed",

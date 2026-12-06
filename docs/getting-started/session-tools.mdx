@@ -11,7 +11,7 @@ The list decides what a Session sees, never what it may do. The Node checks ever
 
 The MCP server serves the tools its list names. A call to a tool the list hides answers that the tool is not found; the Session loads the tool's group and calls it again.
 
-The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package installed beside `@maiaos/node`. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
+The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package that `@maiaos/node` depends on, at the Node's own version. npm and pnpm both install that dependency where the Node finds it, including pnpm 11's global install, which gives each package its own folder. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
 
 ## Groups
 
@@ -21,7 +21,7 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `board`    | The 12 `board_*` tools: tasks and threads                                                                                       |
 | `browser`  | The six `browser_*` tools: your own headless browser                                                                            |
 | `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                              |
-| `project`  | `session_list`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                       |
+| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                     |
 | `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                     |
 | `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                 |
 | `secrets`  | `secret_request`                                                                                                                |
@@ -34,6 +34,14 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
+## Who a message reaches
+
+`session_message_send` names its recipient by exact Session ID, and reaches any Session of the sender's Project: one in the same Workspace, or one in another Workspace of the Project, such as a Session with its own worktree. A recipient in another Project refuses the message as `session_message_cross_project` (the CLI exits 77). A delivered message names its sender as `senderSessionId`; its `workspaceId` is the recipient's Workspace, which keeps it.
+
+## A message wakes its recipient
+
+`session_message_send` delivers the message, then queues one short notice turn on the recipient, so a Session that waits between turns reads the message without a person prompting it. The notice asks the recipient to read its inbox with `session_inbox_check`, do what the message asks and acknowledge it with `session_inbox_ack`. A recipient that is running gets the notice after its current turn, never in the middle of it. A recipient holds one waiting notice at most: further messages before it runs share it. A replay of the same send adds no notice, and a host-authority Session never takes one, because only a person prompts it. Its messages still wait in its inbox.
+
 ## Changes a person confirms
 
 A Session never forks or switches a Session itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
@@ -41,7 +49,7 @@ A Session never forks or switches a Session itself. `session_fork_preview` and `
 What a proposal binds, and what it does not:
 
 - The inputs and the fork's turn are fixed when the Session proposes. The Session's revision, its latest checkpoint and the switch's account are read again when you approve, so you confirm the Session as it stands then.
-- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too.
+- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too; `maia session set` changes a coding Session's model or effort in place, from its next turn.
 - A proposal stays in your inbox after the proposing Session stops, until it expires (24 hours) or you decline it.
 
 ## From facts to the list
@@ -76,7 +84,7 @@ The answer names the whole list now (`tools`), the groups loaded (`loaded`), the
 
 After every tool call, the MCP server asks the Node for the list again. When the names changed, it sends the standard MCP `notifications/tools/list_changed` notification before the tool's result. A Session that creates its first child therefore gets the `children` tools, `session_start` among them, with the result of `session_create`, and loses them from the list once every child ended.
 
-`claude-code` lists tools again on that notification. A Session on any other executor starts with every group it is offered, and with `children`, `goals` and `queue` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
+`claude-code` lists tools again on that notification. In the middle of a turn, Claude Code shows the new tools as deferred ones, whose schemas it has not loaded, so a worker Session also gets Claude's `ToolSearch` tool: it fetches the schemas, and the turn that loads a group calls its tools. `ToolSearch` grants nothing; each call still passes the worker guard and the Node's role gate. A Session on any other executor starts with every group it is offered, and with `children`, `goals` and `queue` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
 
 When the Node does not answer `session.tools.show`, the server lists every tool of the role, as it did before.
 
@@ -90,12 +98,12 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 | A Session with no Project                      | 2     | 1,210  | 1,280  |
 | An orchestrator at the depth limit             | 2     | 1,210  | 1,280  |
 | An orchestrator with no Project                | 3     | 4,365  | 4,608  |
-| A Project's main Session                       | 6     | 6,926  | 7,168  |
-| A main Session with a live child               | 14    | 13,586 | 14,336 |
-| A worker whose executor lists tools once       | 39    | 33,117 | 33,792 |
-| A main Session whose executor lists tools once | 59    | 52,706 | 53,248 |
+| A Project's main Session                       | 7     | 7,467  | 7,709  |
+| A main Session with a live child               | 15    | 14,127 | 14,336 |
+| A worker whose executor lists tools once       | 42    | 35,206 | 35,206 |
+| A main Session whose executor lists tools once | 62    | 54,795 | 54,795 |
 
-A test per row pins the exact tools and fails above the budget. One tool with its schema stays within 3,072 bytes and its description within 768.
+A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. One tool with its schema stays within 3,072 bytes and its description within 768.
 
 ## Add a tool
 

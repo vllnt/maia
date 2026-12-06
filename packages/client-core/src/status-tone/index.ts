@@ -1,12 +1,20 @@
-export type { ExecutorFacts, ExecutorReadiness } from "./executor.js";
-export { EXECUTOR_READINESS, executorReadinessOf } from "./executor.js";
+export type {
+  ExecutorAccount,
+  ExecutorFacts,
+  ExecutorReadiness,
+} from "./executor.js";
+export {
+  detectedReadinessOf,
+  EXECUTOR_READINESS,
+  executorAccountOf,
+  executorReadinessOf,
+} from "./executor.js";
 export type { SessionAttention } from "./session.js";
 export { SESSION_ATTENTION, sessionToneOf } from "./session.js";
 export type { StatusTone, StatusWords } from "./tone.js";
 export {
   APPROVAL_STATUS_TONE,
   CONNECTION_STATE_TONE,
-  EXECUTOR_AUTH_TONE,
   INBOX_STATE_TONE,
   INSTALLED_HARNESS_TONE,
   INTERACTION_STATUS_TONE,

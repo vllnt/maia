@@ -14,6 +14,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  exitCodeOf,
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
@@ -29,7 +30,7 @@ import {
 import { formatSessionTasks } from "./output/index.js";
 import { readTaskFile } from "./task-file.js";
 
-/** Exit categories of a batch that ran: an item unknown, or one refused. */
+/** A batch that ran with an item unknown; a failed one exits as its error. */
 const EXIT_OUTCOME_UNKNOWN = 76;
 const EXIT_REFUSED = 70;
 
@@ -152,14 +153,20 @@ export const defaultsHint = (error: ProtocolError): string | undefined =>
     ? "Name '--harness' or '--connection' to pick the account."
     : undefined;
 
-const exitCode = (items: readonly CliSessionTaskItem[]): number => {
+/**
+ * An unknown item exits 76; otherwise the batch's error exits as any command's
+ * error does (`exitCodeOf`), so a full host or guard exits 75, and a failure
+ * with no error 70.
+ */
+const exitCode = (
+  items: readonly CliSessionTaskItem[],
+  error: ProtocolError | undefined,
+): number => {
   if (items.some((item) => item.stage === "unknown"))
     return EXIT_OUTCOME_UNKNOWN;
-  return items.every(
-    (item) => item.stage === "sent" || item.stage === "started",
-  )
-    ? 0
-    : EXIT_REFUSED;
+  if (items.every((item) => item.stage === "sent" || item.stage === "started"))
+    return 0;
+  return error === undefined ? EXIT_REFUSED : exitCodeOf(error);
 };
 
 /** A batch that ran: its plan, each item's outcome and the selection it asked for. */
@@ -175,8 +182,8 @@ const writeBatch = (
   context: CommandContext,
 ): number => {
   const items = outcomes.map((outcome) => reportItem(plan, outcome));
-  const code = exitCode(items);
   const error = batchError(items);
+  const code = exitCode(items, error);
   const hint = hostAuthorityHint(selection, error);
   writeSuccess(
     {

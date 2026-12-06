@@ -455,6 +455,25 @@ describe("local-node process-resource status", () => {
     expect(accepts({ version: "" })).toBe(false);
   });
 
+  it("carries the full source commit of the Node's build, and refuses a short or named one", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const accepts = (value: string) =>
+      localNodeStatusResultSchema.safeParse({ ...status, commit: value })
+        .success;
+
+    expect(localNodeStatusResultSchema.parse({ ...status, commit })).toEqual({
+      ...status,
+      commit,
+    });
+    expect(accepts("a".repeat(64))).toBe(true);
+    expect(["0123456", "HEAD", commit.toUpperCase(), ""].map(accepts)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
   it("reports the approval kill switch as on or off, and nothing else", () => {
     const reported = (value: unknown) =>
       localNodeStatusResultSchema.safeParse({

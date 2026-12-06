@@ -29,6 +29,7 @@ export {
   runSessionPlacementShow,
   runSessionReconcile,
   runSessionResume,
+  runSessionSearch,
   runSessionShow,
   runSessionSpawn,
   runSessionStart,
@@ -39,5 +40,6 @@ export { runSessionGitStatus } from "./git-status.js";
 export {
   runSessionPin,
   runSessionRename,
+  runSessionSettings,
   runSessionUnarchive,
 } from "./marks/index.js";

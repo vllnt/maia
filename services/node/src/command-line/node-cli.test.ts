@@ -8,7 +8,7 @@ import { type NodeCliIo, runNodeCli } from "./node-cli.js";
 
 const VERSION = "0.0.0";
 
-const createHarness = () => {
+const createHarness = (commit?: string) => {
   const stderr: string[] = [];
   const stdout: string[] = [];
   const starts: RunDesktopNodeOptions[] = [];
@@ -29,6 +29,7 @@ const createHarness = () => {
               starts.push(options);
             }),
         },
+        ...(commit === undefined ? {} : { commit }),
         io,
         version: VERSION,
       }),
@@ -48,6 +49,43 @@ const expectInvalidWithoutStartup = (arguments_: readonly string[]) => {
     ok: false,
   });
 };
+
+describe("maia-node version", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+
+  it("names the build's source commit in JSON, keeps the text the version alone, and hands the commit to the Node", () => {
+    const harness = createHarness(commit);
+
+    expect(harness.execute(["--json", "version"])).toBe(0);
+    expect(harness.execute(["version"])).toBe(0);
+    expect(harness.execute(["--version"])).toBe(0);
+    expect(harness.execute([])).toBe(0);
+    const [json, ...text] = harness.stdout;
+    expect(JSON.parse(json ?? "")).toEqual({
+      ok: true,
+      result: {
+        command: "version",
+        commit,
+        name: "maia-node",
+        version: VERSION,
+      },
+    });
+    expect(text).toEqual([`${VERSION}\n`, `${VERSION}\n`]);
+    expect(harness.starts).toEqual([
+      { commit, io: harness.io, version: VERSION },
+    ]);
+  });
+
+  it("names no commit when the build embeds none", () => {
+    const harness = createHarness();
+
+    expect(harness.execute(["--json", "--version"])).toBe(0);
+    expect(JSON.parse(harness.stdout.join(""))).toEqual({
+      ok: true,
+      result: { command: "version", name: "maia-node", version: VERSION },
+    });
+  });
+});
 
 describe("maia-node start", () => {
   it.each([[[]], [["--json"]], [["--desktop"]], [["--desktop", "--json"]]])(

@@ -51,17 +51,22 @@ const sha256 = (bytes: string | Uint8Array) =>
 /** The pnpm version the fake `pnpm` reports and a release names by default. */
 export const FAKE_PNPM_VERSION = "11.20.0";
 
-const projectAsset = (version: string, pnpm: string): string => {
+const projectAsset = (
+  version: string,
+  pnpm: string,
+  pinned: boolean,
+): string => {
   const specs = Object.fromEntries(
     PACKAGES.map((name) => [
       `@maiaos/${name}`,
       `file:tarballs/maiaos-${name}-${version}.tgz`,
     ]),
   );
+  const packageManager = pinned ? { packageManager: `pnpm@${pnpm}` } : {};
   return JSON.stringify({
     files: {
       lockfile: `lock for ${version}\n`,
-      packageJson: `${JSON.stringify({ dependencies: specs, name: "maia-install-check", private: true, version: "0.0.0" })}\n`,
+      packageJson: `${JSON.stringify({ dependencies: specs, name: "maia-install-check", ...packageManager, private: true, version: "0.0.0" })}\n`,
       workspace: `overrides:\n${Object.entries(specs)
         .map(([id, spec]) => `  "${id}": "${spec}"\n`)
         .join("")}`,
@@ -73,11 +78,15 @@ const projectAsset = (version: string, pnpm: string): string => {
 
 /**
  * The files a release holds: one tarball per published package, the install project and the list
- * of their digests. `pnpm` is the version the project names.
+ * of their digests. `pnpm` is the version the project names, in its
+ * `packageManager` too unless `pinned` is false, as releases before that pin.
  */
 export const fakeAssets = (
   version: string,
-  pnpm: string = FAKE_PNPM_VERSION,
+  {
+    pinned = true,
+    pnpm = FAKE_PNPM_VERSION,
+  }: { readonly pinned?: boolean; readonly pnpm?: string } = {},
 ): Map<string, Uint8Array> => {
   const files = new Map<string, Uint8Array>(
     PACKAGES.map((name) => [
@@ -85,7 +94,10 @@ export const fakeAssets = (
       Buffer.from(`tarball ${name} ${version}`),
     ]),
   );
-  files.set("maia-install.json", Buffer.from(projectAsset(version, pnpm)));
+  files.set(
+    "maia-install.json",
+    Buffer.from(projectAsset(version, pnpm, pinned)),
+  );
   const sums = [...files]
     .map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`)
     .join("");
@@ -163,7 +175,24 @@ export type PnpmBehavior =
   | "link-main-outside"
   | "link-outside"
   | "no-main-bundle"
-  | "ok";
+  | "ok"
+  | "pnpm-12"
+  | "pnpm-12-offline";
+
+/**
+ * What `pnpm --version` prints. pnpm 12, as installed or through Corepack,
+ * runs the exact pnpm the project's `packageManager` names and its own
+ * version without one; offline, it cannot fetch the pinned pnpm and fails
+ * as real pnpm 12 does. The other behaviors are the release's pnpm.
+ */
+const versionScript = (behavior: PnpmBehavior): string => {
+  const pinned = `pinned=$(sed -n 's/.*"packageManager":"pnpm@\\([0-9.]*\\)".*/\\1/p' package.json)`;
+  if (behavior === "pnpm-12")
+    return `[ "$*" = "--version" ] && { ${pinned}; echo "\${pinned:-12.26.0}"; exit 0; }`;
+  if (behavior === "pnpm-12-offline")
+    return `[ "$*" = "--version" ] && { ${pinned}; [ -n "$pinned" ] && { echo "Failed to resolve pnpm@$pinned in package mirror" >&2; exit 1; }; echo 12.26.0; exit 0; }`;
+  return `[ "$*" = "--version" ] && { echo '${FAKE_PNPM_VERSION}'; exit 0; }`;
+};
 
 const fakePnpmScript = (input: {
   readonly behavior: PnpmBehavior;
@@ -171,7 +200,7 @@ const fakePnpmScript = (input: {
   readonly log: string;
 }) => `#!/bin/sh
 { printf 'args:'; printf ' %s' "$@"; printf '\\n'; printf 'cwd:%s\\n' "$PWD"; env | sort | sed 's/^/env:/'; } >> '${input.log}'
-[ "$*" = "--version" ] && { echo '${FAKE_PNPM_VERSION}'; exit 0; }
+${versionScript(input.behavior)}
 case "$*" in "install --frozen-lockfile --ignore-scripts"*) ;; *) exit 2 ;; esac
 [ '${input.behavior}' = fail ] && { echo "ERR_PNPM_LOCKFILE_CONFIG_MISMATCH" >&2; exit 1; }
 version=$(sed -n 's/^lock for \\(.*\\)$/\\1/p' pnpm-lock.yaml | head -1)
@@ -219,6 +248,23 @@ const writeFakeTools = (base: string, binDirectory: string, log: string) =>
       );
   });
 
+/** Makes `home`, `binDirectory` and `runtimeRoot`, and a `config.toml` naming the root. */
+const makeHome = (paths: {
+  readonly binDirectory: string;
+  readonly home: string;
+  readonly runtimeRoot: string;
+}) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* Effect.forEach(Object.values(paths), (path) =>
+      fileSystem.makeDirectory(path, { mode: 0o700 }),
+    );
+    yield* fileSystem.writeFileString(
+      join(paths.home, "config.toml"),
+      `[runtime]\nroot = ${JSON.stringify(paths.runtimeRoot)}\n`,
+    );
+  });
+
 /**
  * A temporary Maia home whose `config.toml` sets `runtime.root` to a folder
  * beside it, and a `pnpm` that pretends to
@@ -234,13 +280,7 @@ export const releaseWorld = (behavior: PnpmBehavior = "ok") =>
     const home = join(base, "home");
     const binDirectory = join(base, "fake-bin");
     const runtimeRoot = join(base, "rt");
-    yield* Effect.forEach([home, binDirectory, runtimeRoot], (path) =>
-      fileSystem.makeDirectory(path, { mode: 0o700 }),
-    );
-    yield* fileSystem.writeFileString(
-      join(home, "config.toml"),
-      `[runtime]\nroot = ${JSON.stringify(runtimeRoot)}\n`,
-    );
+    yield* makeHome({ binDirectory, home, runtimeRoot });
     const log = join(base, "pnpm.log");
     yield* (yield* writeFakeTools(base, binDirectory, log))(behavior);
     return {

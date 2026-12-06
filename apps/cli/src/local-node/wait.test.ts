@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as Clock from "effect/Clock";
@@ -97,4 +100,45 @@ void test("a wall-clock rollback neither stretches nor ends the budget", async (
   );
   assert.deepEqual(result, { ok: true, value: { done: false } });
   assert.deepEqual(asked, [4000, 4000, 1000]);
+});
+
+const isCollector = (value: unknown): value is () => void =>
+  typeof value === "function";
+
+/** Heap in use after a full collection; the flag exposes `gc` to a new context. */
+const settledHeap = (): number => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  if (isCollector(collect)) collect();
+  return process.memoryUsage().heapUsed;
+};
+
+/** Before the fix each request nested one more generator and kept about 0.85 KB: 3,000 kept 2.5 MB. */
+void test("a long wait keeps no memory per request: `session wait --timeout 60m` holds the same heap", async () => {
+  const passes = 3000;
+  const heap: number[] = [];
+  const calls = { count: 0 };
+  await Effect.runPromise(
+    repeatBoundedWait({
+      maxRequestMilliseconds: 4000,
+      once: () =>
+        Effect.sync(() => {
+          calls.count += 1;
+          if (calls.count === passes || calls.count === 2 * passes)
+            heap.push(settledHeap());
+          return {
+            ok: true as const,
+            value: { done: calls.count >= 2 * passes },
+          };
+        }),
+      satisfied: (value) => value.done,
+      timeoutMilliseconds: 3_600_000,
+    }).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+  const growth = (heap[1] ?? 0) - (heap[0] ?? 0);
+  assert.equal(calls.count, 2 * passes);
+  assert.ok(
+    growth < 1024 * 1024,
+    `${String(passes)} requests kept ${String(Math.round(growth / 1024))} KiB`,
+  );
 });

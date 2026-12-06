@@ -158,6 +158,18 @@ export const kickstart = (target: ServiceTarget) =>
   });
 
 /**
+ * Restarts a loaded service: `kickstart -k` stops the process it runs, if
+ * any, and starts it again, so the Node starts on the version selected now.
+ */
+export const restart = (target: ServiceTarget) =>
+  Effect.gen(function* () {
+    const result = yield* run(["kickstart", "-k", nameOf(target)]);
+    if (result.exitCode !== 0) {
+      return yield* Effect.fail(failed(`restart ${target.label}`, result));
+    }
+  });
+
+/**
  * How long `unload` reads the state again after `bootout`: launchd answers
  * before the job has ended, and gives the Node `EXIT_TIMEOUT_SECONDS` to
  * stop before it kills it.

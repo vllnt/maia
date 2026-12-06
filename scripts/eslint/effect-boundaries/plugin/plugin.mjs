@@ -15,6 +15,7 @@ import { moduleState } from "../module-state/index.mjs";
 import { effectLink } from "../policy/index.mjs";
 import { promiseOrchestration } from "../promise-orchestration/index.mjs";
 import { rawGlobals } from "../raw-globals/index.mjs";
+import { recursiveLoop } from "../recursive-loop/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
 import { sqlRowAssertion } from "../sql-row-assertion/index.mjs";
 
@@ -30,6 +31,7 @@ export const effectRules = Object.freeze([
   promiseOrchestration,
   restrictedImports,
   rawGlobals,
+  recursiveLoop,
   ambientReads,
   moduleState,
   errorClasses,

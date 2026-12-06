@@ -227,6 +227,8 @@ const SKIP_DIRECTORY_NAMES = new Set([
   ".expo",
   ".git",
   ".next",
+  // The web dev server's build folder (`pnpm --filter @maiaos/web dev`).
+  ".next-dev",
   ".test-dist",
   ".turbo",
   "coverage",
@@ -1191,7 +1193,9 @@ const isHelpOnlyUsage = (usage) =>
   usage === "maia mcp [--worker [--credential-file <path> --origin <url>]]" ||
   usage.startsWith("maia login") ||
   usage.startsWith("maia agent") ||
-  usage === "maia dashboard [--plain]";
+  usage === "maia dashboard [--plain]" ||
+  // Forgets a paired Node's files on this machine; it asks no Node.
+  usage === "maia node pair remove <name>";
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
 const missingFrom = (left, right) => {

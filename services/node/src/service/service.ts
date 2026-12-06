@@ -14,14 +14,19 @@ import {
   replaceAtomically,
   sha256Hex,
 } from "../release/index.js";
+import { DOORBELL_FILE, updaterFolderOf } from "../remote/install/index.js";
 
 import {
   isRenderable,
   MANAGED_COMMENT,
   pinnedPathOf,
   renderDefinition,
+  renderUpdaterConfig,
+  renderUpdaterDefinition,
   SERVICE_SCHEMA,
   unsafePathsOf,
+  type UpdaterAgent,
+  updaterAgent,
   type UserService,
   userService,
 } from "./definition.js";
@@ -31,6 +36,7 @@ import {
   load,
   readState,
   readTemporaryDirectory,
+  restart,
   type ServiceState,
   type ServiceTarget,
   unload,
@@ -82,11 +88,24 @@ export type ServiceConfirmation =
 export type ServiceRequest = ServiceHost & {
   readonly confirmation: ServiceConfirmation;
   readonly profile: string;
+  /** Install also writes the profile's updater agent (`--updater`); without it, install leaves that agent alone. */
+  readonly updater?: boolean;
 };
+
+/** One step of a plan: on the Node's definition, or on its updater agent's (`...Updater`). */
+export type ServiceAction =
+  | "delete"
+  | "deleteUpdater"
+  | "load"
+  | "loadUpdater"
+  | "unload"
+  | "unloadUpdater"
+  | "write"
+  | "writeUpdater";
 
 export type ServicePlan = Partial<PlanPins> & {
   /** What applying does, in order; empty when nothing remains to do. */
-  readonly actions: readonly ("delete" | "load" | "unload" | "write")[];
+  readonly actions: readonly ServiceAction[];
   /** The exact text `install` writes. */
   readonly definition?: string;
   readonly definitionPath: string;
@@ -102,6 +121,10 @@ export type ServicePlan = Partial<PlanPins> & {
   readonly profile: string;
   /** The digest of a definition at the path that differs from the one an install writes over it. */
   readonly replaces?: string;
+  /** The exact text of the updater agent an install writes. */
+  readonly updaterDefinition?: string;
+  readonly updaterDefinitionPath: string;
+  readonly updaterLabel: string;
 };
 
 export type ServiceResult = {
@@ -263,20 +286,23 @@ const STOP_NOTICES = {
 type PlanChange = Partial<PlanPins> &
   Pick<
     ServicePlan,
-    "actions" | "definition" | "deletes" | "operation" | "replaces"
+    | "actions"
+    | "definition"
+    | "deletes"
+    | "operation"
+    | "replaces"
+    | "updaterDefinition"
   >;
 
 const planOf = (
   request: ServiceRequest,
-  service: UserService,
+  { agent, service }: Parts,
   given: PlanChange,
 ): ServicePlan => {
-  const body = {
-    ...given,
-    ...(given.actions.includes("unload")
-      ? { notice: STOP_NOTICES[given.operation] }
-      : {}),
-  };
+  const stops = given.actions.includes("unload");
+  const body = stops
+    ? { ...given, notice: STOP_NOTICES[given.operation] }
+    : given;
   return {
     ...body,
     definitionPath: service.unitPath,
@@ -293,6 +319,8 @@ const planOf = (
     label: service.unitName,
     logPath: service.logPath,
     profile: request.profile,
+    updaterDefinitionPath: agent.unitPath,
+    updaterLabel: agent.label,
   };
 };
 
@@ -401,13 +429,14 @@ const describeInstall = (request: ServiceRequest) =>
  * the log or one of their two folders would send the definition or the Node's
  * output to wherever it points. A preview refuses like an apply.
  */
-const requireNoLink = (service: UserService) =>
+const requireNoLink = ({ agent, service }: Parts, withAgent: boolean) =>
   Effect.forEach(
     [
       dirname(service.unitPath),
       service.unitPath,
       dirname(service.logPath),
       service.logPath,
+      ...(withAgent ? [agent.unitPath, agent.logPath] : []),
     ],
     (path) =>
       isSymlink(path).pipe(
@@ -425,8 +454,8 @@ const requireNoLink = (service: UserService) =>
   );
 
 /** The definition already at the path, unless a hand other than Maia's wrote it. */
-const requireOwnDefinition = (service: UserService, otherwise: ServiceError) =>
-  readIfPresent(service.unitPath).pipe(
+const requireOwnDefinition = (path: string, otherwise: ServiceError) =>
+  readIfPresent(path).pipe(
     Effect.map(Option.getOrUndefined),
     Effect.filterOrFail(
       (existing) =>
@@ -445,57 +474,180 @@ const installActions = (current: boolean, loaded: boolean) => {
   return [...(loaded ? (["unload"] as const) : []), "write", "load"] as const;
 };
 
+/** A profile's Node service and the updater agent beside it. */
+type Parts = { readonly agent: UpdaterAgent; readonly service: UserService };
+
+const partsOf = (request: ServiceRequest, service: UserService): Parts => ({
+  agent: updaterAgent(service, {
+    doorbellPath: join(
+      updaterFolderOf(request.userHome, request.profile),
+      DOORBELL_FILE,
+    ),
+    profile: request.profile,
+    userHome: request.userHome,
+  }),
+  service,
+});
+
+const agentTargetOf = (agent: UpdaterAgent, uid: number): ServiceTarget => ({
+  label: agent.label,
+  uid,
+});
+
+/** The updater agent's own steps, as `installActions` decides the Node's. */
+const updaterActions = (current: boolean, loaded: boolean) => {
+  if (current) return loaded ? [] : (["loadUpdater"] as const);
+  return [
+    ...(loaded ? (["unloadUpdater"] as const) : []),
+    "writeUpdater",
+    "loadUpdater",
+  ] as const;
+};
+
+/** The Node's definition at its path, when there is one, and whether the manager holds the service. */
+type HeldNode = { readonly existing?: string; readonly loaded: boolean };
+
+/** The updater agent at its path: its text when Maia wrote it, whether another hand did, and whether the manager holds it. */
+type HeldAgent = {
+  readonly foreign: boolean;
+  readonly loaded: boolean;
+  readonly text?: string;
+};
+
+/** The Node's definition and its state; a definition Maia did not write fails with `foreign`. */
+const readNode = (
+  request: ServiceRequest,
+  service: UserService,
+  foreign: ServiceError,
+) =>
+  Effect.gen(function* () {
+    const existing = yield* requireOwnDefinition(service.unitPath, foreign);
+    const { loaded } = yield* readState(targetOf(service, request.uid));
+    const held: HeldNode = {
+      ...(existing === undefined ? {} : { existing }),
+      loaded,
+    };
+    return held;
+  });
+
+/** The updater agent as the machine holds it; a link at its path counts as another hand's. */
+const readAgent = (request: ServiceRequest, agent: UpdaterAgent) =>
+  Effect.gen(function* () {
+    const linked = yield* isSymlink(agent.unitPath).pipe(
+      Effect.mapError(asFileFailure),
+    );
+    const text = linked
+      ? undefined
+      : Option.getOrUndefined(yield* readIfPresent(agent.unitPath));
+    const foreign =
+      linked || (text !== undefined && !text.includes(MANAGED_COMMENT));
+    const { loaded } = yield* readState(agentTargetOf(agent, request.uid));
+    const held: HeldAgent = {
+      foreign,
+      loaded,
+      ...(text === undefined || foreign ? {} : { text }),
+    };
+    return held;
+  });
+
+/** The steps and texts of an install over what the machine holds; `agent` is absent without `--updater`. */
+const installChange = (
+  parts: Parts,
+  { existing, loaded }: HeldNode,
+  agent: HeldAgent | undefined,
+): PlanChange => {
+  const definition = renderDefinition(parts.service);
+  const updaterDefinition =
+    agent === undefined ? undefined : renderUpdaterDefinition(parts.agent);
+  return {
+    actions: [
+      ...installActions(existing === definition, loaded),
+      ...(agent === undefined
+        ? []
+        : updaterActions(agent.text === updaterDefinition, agent.loaded)),
+    ],
+    definition,
+    operation: "install",
+    ...(existing === undefined || existing === definition
+      ? {}
+      : { replaces: sha256Hex(existing) }),
+    ...(updaterDefinition === undefined ? {} : { updaterDefinition }),
+  };
+};
+
+const differs = (path: string, profile: string) =>
+  refusal(
+    "definition_differs",
+    `${path} holds a definition Maia did not write. Move the file, then run 'maia-node service install --profile ${profile}' again.`,
+  );
+
+/** The updater agent an install with `--updater` writes over: none of another hand's. */
+const agentToWrite = (request: ServiceRequest, agent: UpdaterAgent) =>
+  readAgent(request, agent).pipe(
+    Effect.filterOrFail(
+      ({ foreign }) => !foreign,
+      () => differs(agent.unitPath, request.profile),
+    ),
+  );
+
 const planInstall = (request: ServiceRequest) =>
   Effect.gen(function* () {
     yield* requireSupported(request.platform);
     const { pins, service } = yield* describeInstall(request);
-    yield* requireNoLink(service);
-    const definition = renderDefinition(service);
-    const existing = yield* requireOwnDefinition(
+    const parts = partsOf(request, service);
+    const withAgent = request.updater === true;
+    yield* requireNoLink(parts, withAgent);
+    const node = yield* readNode(
+      request,
       service,
-      refusal(
-        "definition_differs",
-        `${service.unitPath} holds a definition Maia did not write. Move the file, then run 'maia-node service install --profile ${request.profile}' again.`,
-      ),
+      differs(service.unitPath, request.profile),
     );
-    const { loaded } = yield* readState(targetOf(service, request.uid));
+    const agent = withAgent
+      ? yield* agentToWrite(request, parts.agent)
+      : undefined;
     return {
-      plan: planOf(request, service, {
-        actions: installActions(existing === definition, loaded),
-        definition,
-        operation: "install",
+      parts,
+      plan: planOf(request, parts, {
+        ...installChange(parts, node, agent),
         ...pins,
-        ...(existing === undefined || existing === definition
-          ? {}
-          : { replaces: sha256Hex(existing) }),
       }),
-      service,
     };
   });
+
+/** The agent's steps of a remove: Maia's agent goes first, another hand's stays untouched. */
+const removeAgentActions = ({ foreign, loaded, text }: HeldAgent) =>
+  foreign
+    ? []
+    : [
+        ...(loaded ? (["unloadUpdater"] as const) : []),
+        ...(text === undefined ? [] : (["deleteUpdater"] as const)),
+      ];
 
 const planRemove = (request: ServiceRequest) =>
   Effect.gen(function* () {
     yield* requireSupported(request.platform);
-    const service = userService(request);
-    yield* requireNoLink(service);
-    const existing = yield* requireOwnDefinition(
-      service,
+    const parts = partsOf(request, userService(request));
+    yield* requireNoLink(parts, false);
+    const { existing, loaded } = yield* readNode(
+      request,
+      parts.service,
       refusal(
         "definition_foreign",
-        `Maia did not write ${service.unitPath}, so it does not remove it.`,
+        `Maia did not write ${parts.service.unitPath}, so it does not remove it.`,
       ),
     );
-    const { loaded } = yield* readState(targetOf(service, request.uid));
+    const actions = [
+      ...removeAgentActions(yield* readAgent(request, parts.agent)),
+      ...(loaded ? (["unload"] as const) : []),
+      ...(existing === undefined ? [] : (["delete"] as const)),
+    ];
     return {
-      plan: planOf(request, service, {
-        actions: [
-          ...(loaded ? (["unload"] as const) : []),
-          ...(existing === undefined ? [] : (["delete"] as const)),
-        ],
+      parts,
+      plan: planOf(request, parts, {
+        actions,
         operation: "remove",
         ...(existing === undefined ? {} : { deletes: sha256Hex(existing) }),
       }),
-      service,
     };
   });
 
@@ -514,27 +666,60 @@ const ensureLog = (path: string) =>
     ),
   );
 
+const removeFile = (path: string) =>
+  FileSystem.FileSystem.use((fileSystem) => fileSystem.remove(path)).pipe(
+    Effect.mapError(fileFailed(`remove ${path}`)),
+  );
+
+const writeDefinition = (path: string, text: string) =>
+  makePrivateDirectory(dirname(path)).pipe(
+    Effect.andThen(
+      replaceAtomically(path, text, 0o600).pipe(Effect.mapError(asFileFailure)),
+    ),
+  );
+
+/** Writes the home's updater config where the home has none; a config a person wrote stays untouched. */
+const writeConfigOnce = (agent: UpdaterAgent) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.writeFileString(agent.configPath, renderUpdaterConfig(agent), {
+      flag: "wx",
+      mode: 0o600,
+    }),
+  ).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "AlreadyExists",
+      () => Effect.void,
+    ),
+    Effect.mapError(fileFailed(`create ${agent.configPath}`)),
+  );
+
 const STEPS = {
-  delete: (service: UserService) =>
-    FileSystem.FileSystem.use((fileSystem) =>
-      fileSystem.remove(service.unitPath),
-    ).pipe(Effect.mapError(fileFailed(`remove ${service.unitPath}`))),
-  load: (service: UserService, uid: number) =>
+  delete: ({ service }: Parts) => removeFile(service.unitPath),
+  deleteUpdater: ({ agent }: Parts) => removeFile(agent.unitPath),
+  load: ({ service }: Parts, uid: number) =>
     ensureLog(service.logPath).pipe(
       Effect.andThen(load(targetOf(service, uid), service.unitPath)),
     ),
-  unload: (service: UserService, uid: number) => unload(targetOf(service, uid)),
-  write: (service: UserService) =>
-    makePrivateDirectory(dirname(service.unitPath)).pipe(
+  loadUpdater: ({ agent }: Parts, uid: number) =>
+    ensureLog(agent.logPath).pipe(
+      Effect.andThen(load(agentTargetOf(agent, uid), agent.unitPath)),
+    ),
+  unload: ({ service }: Parts, uid: number) => unload(targetOf(service, uid)),
+  unloadUpdater: ({ agent }: Parts, uid: number) =>
+    unload(agentTargetOf(agent, uid)),
+  write: ({ service }: Parts) =>
+    writeDefinition(service.unitPath, renderDefinition(service)),
+  writeUpdater: ({ agent }: Parts) =>
+    makePrivateDirectory(dirname(agent.doorbellPath)).pipe(
+      Effect.andThen(writeConfigOnce(agent)),
       Effect.andThen(
-        replaceAtomically(
-          service.unitPath,
-          renderDefinition(service),
-          0o600,
-        ).pipe(Effect.mapError(asFileFailure)),
+        writeDefinition(agent.unitPath, renderUpdaterDefinition(agent)),
       ),
     ),
-} as const;
+} as const satisfies Record<
+  ServiceAction,
+  (parts: Parts, uid: number) => Effect.Effect<void, ServiceError, unknown>
+>;
 
 /**
  * Previews, or with a confirmation applies, one plan. Applying makes the plan
@@ -546,7 +731,7 @@ const settle = (
   makePlan: typeof planInstall | typeof planRemove,
 ) =>
   Effect.gen(function* () {
-    const { plan, service } = yield* makePlan(request);
+    const { parts, plan } = yield* makePlan(request);
     const { confirmation, uid } = request;
     if (confirmation.kind === "none") return { applied: false, plan };
     if (confirmation.kind === "digest" && confirmation.digest !== plan.digest) {
@@ -557,11 +742,9 @@ const settle = (
         ),
       );
     }
-    yield* Effect.forEach(
-      plan.actions,
-      (action) => STEPS[action](service, uid),
-      { discard: true },
-    );
+    yield* Effect.forEach(plan.actions, (action) => STEPS[action](parts, uid), {
+      discard: true,
+    });
     return { applied: plan.actions.length > 0, plan } satisfies ServiceResult;
   });
 
@@ -669,4 +852,59 @@ export const startService = (
     const target = { label, uid: request.uid };
     yield* loaded ? kickstart(target) : load(target, definitionPath);
     return { installed, label, started: true } satisfies ServiceStart;
+  });
+
+/** A profile's service as the updater stops and restarts it: the Maia home, the profile and the signed-in user. */
+export type ServiceNode = Pick<ServiceHost, "layout" | "uid" | "userHome"> & {
+  readonly profile: string;
+};
+
+/** The target of the profile's service, once Maia's definition is in place; the updater acts on no other. */
+const installedTarget = (node: ServiceNode) =>
+  Effect.gen(function* () {
+    const service = userService(node);
+    const text = Option.getOrElse(
+      yield* readIfPresent(service.unitPath),
+      () => "",
+    );
+    if (!text.includes(MANAGED_COMMENT)) {
+      return yield* Effect.fail(
+        refusal(
+          "service_missing",
+          `Profile ${node.profile} has no background service, so the updater cannot stop or start its Node: run 'maia-node service install --profile ${node.profile}'.`,
+        ),
+      );
+    }
+    return {
+      definitionPath: service.unitPath,
+      target: targetOf(service, node.uid),
+    };
+  });
+
+/** Fails unless Maia's definition of the profile's service is in place. */
+export const requireService = (node: ServiceNode) =>
+  Effect.asVoid(installedTarget(node));
+
+/** What the manager says of the profile's service: loaded, running and its process. */
+export const readServiceState = (node: ServiceNode) =>
+  readState(targetOf(userService(node), node.uid));
+
+/** Stops the profile's Node through the service manager and waits until it has stopped. */
+export const stopService = (node: ServiceNode) =>
+  Effect.gen(function* () {
+    const { target } = yield* installedTarget(node);
+    if ((yield* readState(target)).loaded) yield* unload(target);
+  });
+
+/**
+ * Starts the profile's Node on the version selected now: a loaded service
+ * restarts with `kickstart -k`, which stops a process it still runs; one the
+ * manager does not hold loads and starts at once.
+ */
+export const restartService = (node: ServiceNode) =>
+  Effect.gen(function* () {
+    const { definitionPath, target } = yield* installedTarget(node);
+    yield* (yield* readState(target)).loaded
+      ? restart(target)
+      : load(target, definitionPath);
   });

@@ -32,6 +32,7 @@ import {
 } from "../local-node/index.js";
 import { runtimeRootHome, runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+import { assertPinned } from "../testing/pins.js";
 import {
   answeringTransport,
   scriptedConnection,
@@ -140,7 +141,7 @@ const resultOf = (response: Readonly<Record<string, unknown>>) => {
   return result;
 };
 
-void test("the MCP server lists coordinator tools and answers calls over stdio", () =>
+void test("the MCP server lists the pinned coordinator tools and answers calls over stdio", (context) =>
   runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
@@ -176,7 +177,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 66);
+    assertPinned(context, names.map(String), "mcp/tools.pin.txt");
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
@@ -486,6 +487,7 @@ const PROJECT = [
   "project_guard_show",
   "project_knowledge_search",
   "session_list",
+  "session_search",
 ];
 const SPAWN = ["session_create"];
 const CHILDREN = [
@@ -512,9 +514,15 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
  * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.
  * BROWSER-1's six browser tools take them to 33,117 B and 52,706 B, so
- * they hold 33 and 52 KiB. `session_tools_show` names every group it
+ * they held 33 and 52 KiB. SECRET-REQUEST's `secret_reference` and
+ * `secret_http`, trimmed to their plain facts, take them to 34,665 B and
+ * 54,254 B, which they hold. `session_tools_show` names every group it
  * loads: with `browser` an orchestrator with no Project starts with
- * 4,365 B, so it holds 4.5 KiB.
+ * 4,365 B, so it holds 4.5 KiB. SEARCH-ALL-NODES adds `session_search` to
+ * the `project` group a Project's main Session starts with: its 6,926 B
+ * become 7,467 B, so that budget rises by the measured 541 B, to 7,709 B
+ * (no on-demand group fits a Project read). The same 541 B take the two
+ * lists-once budgets to the measured 35,206 B and 54,795 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -536,7 +544,7 @@ const STARTING_TOOLS: readonly (readonly [
     [...CORE, ...SPAWN],
     4608,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7168],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
@@ -547,13 +555,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    33_792,
+    35_206,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    53_248,
+    54_795,
   ],
 ];
 
@@ -892,7 +900,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 66);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 68);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

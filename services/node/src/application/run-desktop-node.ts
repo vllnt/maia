@@ -180,7 +180,6 @@ import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.
 import {
   processResourceLayer,
   ProcessResourceManager,
-  testRuntimeRoot,
   withCodexIntegrationAuthorization,
 } from "../runtime/process/resource/index.js";
 import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/launch/index.js";
@@ -188,6 +187,7 @@ import {
   nativeHostPlatformForTarget,
   type NativeProcessHostReleaseIdentity,
 } from "../runtime/process/resource/native-host/artifact/index.js";
+import { makeHostSecretUse } from "../secret/index.js";
 import {
   keychainStoreFor,
   loginKeychainPath,
@@ -207,6 +207,7 @@ import {
   type HostAuthoritySetting,
 } from "../session/host-authority/index.js";
 import {
+  bubblewrapReady,
   makeBubblewrapScriptRunner,
   makeSessionWorktreeService,
   readFileInside,
@@ -266,7 +267,11 @@ import {
   makeNodeRequestExecutorInput,
   makeSessionRequestExecutor,
 } from "./node-api.js";
-import { configuredStatus, nodeExecutorHost } from "./node-status.js";
+import {
+  configuredStatus,
+  type NodeBuild,
+  nodeExecutorHost,
+} from "./node-status.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -274,7 +279,7 @@ export type DesktopNodeIo = {
   readonly stdout: (text: string) => void;
 };
 
-export type RunDesktopNodeOptions = {
+export type RunDesktopNodeOptions = NodeBuild & {
   /**
    * Runs once the Node holds the profile's instance lock and before it
    * serves anything, with the profile it starts. A failure stops the start and
@@ -295,7 +300,6 @@ export type RunDesktopNodeOptions = {
   readonly nodeExecutablePath?: string;
   readonly profile?: string;
   readonly runtimeRootOverride?: string;
-  readonly version?: string;
 };
 
 /** What a test executor may use from the Node: the approvals a worker raises, the credential a launch gets and, on a started Node, the Session item streams. */
@@ -528,13 +532,13 @@ const createTestBarrier = (barrierPath: string) =>
       ).pipe(Effect.ignoreCause),
   );
 
+/** A test run; a release build folds this gate away. */
+const testMode = (): boolean => process.env.MAIA_TEST_MODE === "1";
+
 const waitAtTestStartupBarrier = Effect.fn(
   "DesktopNode.waitAtTestStartupBarrier",
 )(function* (paths: ResolvedProfilePaths) {
-  if (
-    process.env.MAIA_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_STARTUP_BARRIER !== "1"
-  ) {
+  if (!testMode() || process.env.MAIA_NODE_TEST_STARTUP_BARRIER !== "1") {
     return;
   }
   const barrierPath = join(paths.runtimeDirectory, "startup.barrier");
@@ -546,7 +550,7 @@ const waitAtTestDatabaseAcquisitionBarrier = Effect.fn(
   "DesktopNode.waitAtTestDatabaseAcquisitionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
   if (
-    process.env.MAIA_TEST_MODE !== "1" ||
+    !testMode() ||
     process.env.MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER !== "1"
   ) {
     return;
@@ -560,10 +564,7 @@ const waitAtTestDatabaseAcquisitionBarrier = Effect.fn(
 const waitAtTestReconciliationAdmissionBarrier = Effect.fn(
   "DesktopNode.waitAtTestReconciliationAdmissionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
-  if (
-    process.env.MAIA_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_RECONCILE_BARRIER !== "1"
-  ) {
+  if (!testMode() || process.env.MAIA_NODE_TEST_RECONCILE_BARRIER !== "1") {
     return;
   }
   yield* createTestBarrier(
@@ -575,10 +576,7 @@ const waitAtTestReconciliationAdmissionBarrier = Effect.fn(
 const failClosedTestReconciliationIfRequested = Effect.fn(
   "DesktopNode.failClosedTestReconciliation",
 )(function* () {
-  if (
-    process.env.MAIA_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_RECONCILE_FAILURE !== "1"
-  ) {
+  if (!testMode() || process.env.MAIA_NODE_TEST_RECONCILE_FAILURE !== "1") {
     return;
   }
   return yield* Effect.fail(
@@ -822,10 +820,9 @@ const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
 };
 
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
-  (testRuntimeRoot(input.options.runtimeRootOverride) === undefined &&
+  ((!testMode() || input.options.runtimeRootOverride === undefined) &&
     vendorIntegrationsSupported(input)) ||
-  (process.env.MAIA_TEST_MODE === "1" &&
-    process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
+  (testMode() && process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 
 const acquireAuthorizedProcessResources = Effect.fn(
   "DesktopNode.acquireAuthorizedProcessResources",
@@ -1102,28 +1099,24 @@ const acquireExecutionCandidates = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
   });
-  const scripts =
-    executionCommand === undefined
-      ? undefined
-      : yield* acquireContainedScripts(input, base);
+  const scripts = yield* acquireContainedScripts(input, base);
   const sessionWorktrees = yield* acquireSessionWorktrees(input, base, {
     executionWorktree,
-    ...(scripts === undefined ? {} : { setup: scripts.setup }),
+    setup: scripts.setup,
   });
   return {
     ...(executionCommand === undefined ? {} : { executionCommand }),
     ...(executionFileReader === undefined ? {} : { executionFileReader }),
     executionWorktree,
-    ...(scripts === undefined
-      ? {}
-      : { routinePrecheck: scripts.routinePrecheck }),
+    routinePrecheck: scripts.routinePrecheck,
     sessionWorktrees,
   };
 });
 
 /**
- * The Node's one contained script runner, where it admits Project commands at
- * all: Project setup and routine prechecks both run in it, inside bubblewrap.
+ * The Node's one contained script runner: Project setup and routine prechecks
+ * both run in it, inside bubblewrap, on every Node. A host without bwrap
+ * refuses each run with the reason; nothing runs unconfined.
  */
 const acquireContainedScripts = Effect.fn(
   "DesktopNode.acquireContainedScripts",
@@ -1140,6 +1133,7 @@ const acquireContainedScripts = Effect.fn(
   return {
     routinePrecheck: makeRoutinePrecheck({
       fileSystem,
+      ready: bubblewrapReady({ fileSystem }),
       run,
       scratchRoot: input.paths.stateDirectory,
       workspace: base.storage.database.readPrecheckWorkspace,
@@ -1156,7 +1150,7 @@ const acquireSessionWorktrees = Effect.fn(
   base: LocalPrerequisites,
   options: {
     readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-    readonly setup?: SessionWorktreeSetupRunner;
+    readonly setup: SessionWorktreeSetupRunner;
   },
 ) {
   const fileSystem = yield* FileSystem.FileSystem.pipe(
@@ -1168,7 +1162,7 @@ const acquireSessionWorktrees = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
     nodePrivateRoot: input.paths.stateDirectory,
-    ...(options.setup === undefined ? {} : { setup: options.setup }),
+    setup: options.setup,
     worktrees: options.executionWorktree,
   });
   yield* Effect.forkScoped(service.runPruning);
@@ -1549,6 +1543,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
     ),
+    secretUse: makeHostSecretUse(base),
     skillsList: acquireSkillsList(input, base),
     skillsSync: acquireSkillsSync(
       base.storage.database,
@@ -1916,7 +1911,8 @@ const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
   options: InternalRunDesktopNodeOptions,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resources =
-    options[testProcessResources] ?? (yield* processResourceLayer(options));
+    options[testProcessResources] ??
+    (yield* processResourceLayer({ ...options, testRun: testMode() }));
   const hostAuthority =
     options.hostAuthority ?? (yield* hostAuthorityFromSettings);
   const definitions =
@@ -1937,8 +1933,7 @@ const captureInstalledHarnessStartup = () =>
   });
 
 const executionCommandTestEnabled = (): boolean =>
-  process.env.MAIA_TEST_MODE === "1" &&
-  process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1";
+  testMode() && process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1";
 
 export const runDesktopNode = (
   options: RunDesktopNodeOptions,

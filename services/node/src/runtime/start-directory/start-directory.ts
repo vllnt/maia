@@ -23,7 +23,7 @@ export const directoryIdentity = (fs: FileSystem.FileSystem, path: string) =>
   fs.stat(path).pipe(
     Effect.map((info) =>
       info.type === "Directory" && Option.isSome(info.ino)
-        ? Option.some({ dev: info.dev, ino: info.ino.value })
+        ? Option.some({ dev: Number(info.dev), ino: Number(info.ino.value) })
         : Option.none(),
     ),
     Effect.orElseSucceed(() => Option.none()),

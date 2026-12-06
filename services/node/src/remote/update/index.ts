@@ -2,6 +2,7 @@ export {
   MAX_IDLE_WAIT_MINUTES,
   readUpdaterConfig,
   type UpdaterConfig,
+  updaterProfileOf,
 } from "./config.js";
 export {
   contractAnswer,
@@ -11,7 +12,7 @@ export {
 } from "./contract.js";
 export {
   applySource,
-  defaultUpdaterFiles,
+  doorbellPathOf,
   pauseWith,
   readCheck,
   readHostListing,
@@ -25,6 +26,7 @@ export {
   setPolicyWith,
   type UpdaterCheck,
   type UpdaterFiles,
+  updaterFilesOf,
   type UpdaterNodeView,
   type UpdaterOverview,
 } from "./control.js";
@@ -51,4 +53,4 @@ export {
   type UpdateOperations,
   type UpdateReport,
 } from "./run.js";
-export { clearRepair, defaultStateFile } from "./state.js";
+export { clearRepair, stateFileOf } from "./state.js";

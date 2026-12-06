@@ -1,6 +1,6 @@
 import type { Socket } from "node:net";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,

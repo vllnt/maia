@@ -3,7 +3,6 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import type { Scope } from "effect";
 import {
-  Crypto,
   Duration,
   Effect,
   FileSystem,
@@ -13,6 +12,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   hasAuthorizedSpawn,
@@ -98,7 +98,7 @@ const entriesSchema = Schema.fromJsonString(
 type Context = {
   /** Inspects on the first Linux read; Option.none when the package fails the check. */
   readonly artifact: Effect.Effect<Option.Option<ResolvedSkillsPackage>>;
-  readonly crypto: Crypto.Crypto;
+  readonly crypto: SecureRandom.SecureRandom["Service"];
   readonly environment: Readonly<Record<string, string>>;
   /** Set once a tree the manager could not confirm gone exists; the listing then stops starting the CLI. */
   readonly fenced: Ref.Ref<boolean>;
@@ -222,7 +222,7 @@ const run = (
   Effect.gen(function* () {
     const { artifact } = where;
     const manager = context.manager;
-    const commandId = yield* context.crypto.randomUUIDv4;
+    const commandId = yield* context.crypto.uuidV4();
     if (!hasAuthorizedSpawn(manager)) return { reason: "failed" } as const;
     const launchRequest = launchRequestFor(context, where, commandId);
     const process_ = yield* manager[processResourceManagerAuthorizedSpawn](
@@ -401,7 +401,7 @@ export const makeSkillsListService = (
 ): Effect.Effect<
   SkillsListService,
   never,
-  Crypto.Crypto | FileSystem.FileSystem | Scope.Scope
+  FileSystem.FileSystem | Scope.Scope | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     // A package that is missing or refused turns the scope off, never the Node.
@@ -415,7 +415,7 @@ export const makeSkillsListService = (
     }
     const read = readWith({
       artifact,
-      crypto: yield* Crypto.Crypto,
+      crypto: yield* SecureRandom.SecureRandom,
       environment: childEnvironment(input.environment),
       fenced: yield* Ref.make(false),
       fileSystem,

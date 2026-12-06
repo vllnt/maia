@@ -635,6 +635,7 @@ void test("retries only a saturated answer that admission pressure caused", () =
                   Effect.succeed(
                     scriptedConnection(refusingTransport(error, requests)),
                   ),
+                discoveryOptions: {},
               }).runNodeClientOperation((client, options) =>
                 client.status(options),
               ),
@@ -661,6 +662,7 @@ void test("reports a host headroom refusal at once, with the host and its resour
                 refusingTransport(remoteRefusal("host"), requests),
               ),
             ),
+          discoveryOptions: {},
         }).runNodeClientOperation((client, options) => client.status(options)),
       );
       yield* TestClock.adjust("30 seconds");
@@ -683,6 +685,7 @@ void test("retries a saturated Node with the same request body, then reports it"
       const node = makeCliNodeOperations({
         connector: () =>
           Effect.succeed(scriptedConnection(saturatedTransport(2, requests))),
+        discoveryOptions: {},
       });
       const fiber = yield* Effect.forkChild(
         node.runNodeClientOperation((client, options) =>
@@ -703,6 +706,7 @@ void test("retries a saturated Node with the same request body, then reports it"
         makeCliNodeOperations({
           connector: () =>
             Effect.succeed(scriptedConnection(saturatedTransport(99, always))),
+          discoveryOptions: {},
         }).runNodeClientOperation((client, options) => client.status(options)),
       );
       yield* TestClock.adjust("30 seconds");

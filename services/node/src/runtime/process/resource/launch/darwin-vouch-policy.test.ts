@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type BigIntStats, createReadStream } from "node:fs";
+import { type BigIntStats, createReadStream, lstatSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -54,6 +54,16 @@ const sparseExecutable = async (
   await chmod(path, 0o700);
   return path;
 };
+
+/** A regular file root owns, standing in for `/usr/bin/bwrap`; a host without one skips that case. */
+const rootOwnedFile = ["/usr/bin/true", "/bin/true"].find((path) => {
+  try {
+    const metadata = lstatSync(path);
+    return metadata.isFile() && metadata.uid === 0;
+  } catch {
+    return false;
+  }
+});
 
 const digest = (path: string): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -339,6 +349,95 @@ describeDarwin("darwin vouched target policy", () => {
       denied: Array.from({ length: 7 }, () => "Failure"),
     });
   });
+
+  it.skipIf(rootOwnedFile === undefined)(
+    "admits bubblewrap only for the execution-command owner in the hard-containment tier",
+    async () => {
+      const path = rootOwnedFile ?? "";
+      const bwrap: DarwinVouchedTargetExpectation = {
+        ...expectation(path, await digest(path)),
+        adapter: "bubblewrap",
+        ownerKinds: ["execution-command"],
+      };
+      const setupRequest: RegisteredProcessResourceLaunchRequest = {
+        ...request(path),
+        owner: {
+          commandId: "command_setup",
+          kind: "execution-command",
+          workspaceId: "workspace_setup",
+        },
+        selectedTier: "hard_containment",
+      };
+      const outcome = (
+        launch: RegisteredProcessResourceLaunchRequest,
+        target: DarwinVouchedTargetExpectation,
+      ) =>
+        Effect.result(openDarwinVouchedTarget(launch, [target])).pipe(
+          Effect.map(({ _tag }) => _tag),
+        );
+      const result = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const target = yield* openDarwinVouchedTarget(setupRequest, [
+              bwrap,
+            ]);
+            return {
+              adapter: target.adapter,
+              denied: yield* Effect.all([
+                outcome(request(path), bwrap),
+                outcome(
+                  {
+                    ...setupRequest,
+                    owner: { commandId: "c", kind: "git-inspection" },
+                  },
+                  bwrap,
+                ),
+                outcome(
+                  { ...setupRequest, selectedTier: "vouched_runtime" },
+                  bwrap,
+                ),
+                outcome(
+                  { ...setupRequest, executable: `${path}-other` },
+                  bwrap,
+                ),
+                outcome(setupRequest, {
+                  ...bwrap,
+                  ownerKinds: ["git-inspection"],
+                }),
+                Effect.result(
+                  retainDarwinVouchedAuthorizationTarget(bwrap),
+                ).pipe(Effect.map(({ _tag }) => _tag)),
+              ]),
+            };
+          }),
+        ),
+      );
+
+      expect(result).toEqual({
+        adapter: "bubblewrap",
+        denied: Array.from({ length: 6 }, () => "Failure"),
+      });
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    "refuses a bubblewrap that root does not own, which it would vouch as another tool",
+    async () => {
+      const path = await sparseExecutable("bwrap", 4096);
+      const [asBwrap, asCreds] = await Promise.all(
+        (["bubblewrap", "systemd-creds"] as const).map((adapter) =>
+          Effect.runPromise(
+            Effect.result(inspectDarwinVouchedTarget(path, adapter)),
+          ),
+        ),
+      );
+
+      expect(asBwrap?._tag).toBe("Failure");
+      if (asBwrap?._tag === "Failure")
+        expect(failureDetailOf(asBwrap.failure).message).toContain("not root");
+      expect(asCreds?._tag).toBe("Success");
+    },
+  );
 
   g2ReleaseOnly(
     "hashes an exact Codex-sized class without retaining the whole executable",

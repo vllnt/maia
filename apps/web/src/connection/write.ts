@@ -36,8 +36,8 @@ export type WriteFailure = {
   readonly unanswered?: true;
 };
 
-/** How long a request waits for the Node before the page calls it unanswered. */
-const DEADLINE = "30 seconds";
+/** How long a write waits for the Node when its connection names no deadline: a browser page, where no sheet holds it. */
+export const BROWSER_WRITE_DEADLINE_MILLISECONDS = 30_000;
 
 /** What a page tells a person when the Node gave no text of its own, by kind of failure. */
 const KIND_TEXT: Readonly<Record<MaiaErrorKind, string>> = {
@@ -101,7 +101,7 @@ export const writeFailureOf = (error: unknown): WriteFailure => {
 
 /**
  * One command to the Node through the page's connection: a command ID and a
- * request ID, a deadline, and an abort on interruption of the program. It
+ * request ID, the connection's write deadline, and an abort on interruption of the program. It
  * sends once and never retries; a failure carries the sentence to show.
  * Pass the SDK call and hand `call.options` on:
  * `writeNode((client, call) => client.stopSession({ commandId: call.commandId, ... }, call.options))`.
@@ -113,7 +113,11 @@ export const writeNode = <TResult>(
   commandId?: string,
 ): Effect.Effect<TResult, WriteFailure, Connection> =>
   Effect.gen(function* () {
-    const { client, forgetReads } = yield* Connection;
+    const {
+      client,
+      forgetReads,
+      writeDeadlineMillis = BROWSER_WRITE_DEADLINE_MILLISECONDS,
+    } = yield* Connection;
     const command = commandId ?? (yield* nextCompactId("command"));
     const messageId = yield* nextCompactId("panel");
     return yield* Effect.tryPromise({
@@ -122,7 +126,7 @@ export const writeNode = <TResult>(
         request(client, { commandId: command, options: { messageId, signal } }),
     }).pipe(
       Effect.timeoutOrElse({
-        duration: DEADLINE,
+        duration: writeDeadlineMillis,
         orElse: () => Effect.fail(unanswered),
       }),
       // Whatever the end (an answer, a refusal, no answer in time), the write

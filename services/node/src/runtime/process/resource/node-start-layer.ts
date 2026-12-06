@@ -22,19 +22,13 @@ export type ProcessResourceLayerOptions = {
   readonly keepTerminals?: boolean;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
-  /**
-   * The folder of this Node's files (`runtime.root`). Under the test-mode gate
-   * that a release build folds away, it also selects the test runtime, whose
-   * drivers live there; otherwise it changes no process policy.
-   */
   readonly runtimeRootOverride?: string;
+  /**
+   * A test run, whose `runtimeRootOverride` holds the test runtime's drivers.
+   * Outside one the root moves the Node's files and changes no process policy.
+   */
+  readonly testRun?: boolean;
 };
-
-/** The runtime root of a test run, or nothing: a release build folds the test-mode gate away. */
-export const testRuntimeRoot = (
-  runtimeRootOverride: string | undefined,
-): string | undefined =>
-  process.env.MAIA_TEST_MODE === "1" ? runtimeRootOverride : undefined;
 
 type ProcessResourceLayer = Layer.Layer<
   ProcessResourceManager,
@@ -69,13 +63,14 @@ const keepingTerminals = (
 ): ProcessResourceLayer =>
   layer.pipe(Layer.provide(Layer.succeed(KeepTerminals, keep)));
 
-/** The process manager of one Node: the source candidate, or the test runtime of a test run (`testRuntimeRoot`). */
+/** The process manager of one Node: the source candidate, or in a test run the test runtime under `runtimeRootOverride`. */
 export const processResourceLayer = (
   options: ProcessResourceLayerOptions,
 ): Effect.Effect<ProcessResourceLayer, NodeRuntimeError> => {
   const identity = options.nativeProcessHostIdentity;
   const nodeExecutablePath = options.nodeExecutablePath;
-  const runtimeRoot = testRuntimeRoot(options.runtimeRootOverride);
+  const runtimeRoot =
+    options.testRun === true ? options.runtimeRootOverride : undefined;
   return (
     runtimeRoot === undefined
       ? Effect.succeed(productionProcessResourceLayer(options))

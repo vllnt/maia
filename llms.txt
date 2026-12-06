@@ -19,6 +19,7 @@
 - [Set the Node's limits and policy](docs/getting-started/node-settings.mdx): Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml.
 - [Serve the panel to another machine](docs/getting-started/serve-the-panel.mdx): Use the Node's local web panel from a browser on another machine of your private network, through one HTTPS address that you run in front of the Node.
 - [Pause, resume and roll back updates](docs/getting-started/control-updates.mdx): Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.
+- [Pair another Node](docs/getting-started/pair-another-node.mdx): Reach a Node on another machine by name with a one-time pairing code, read every paired Node with one command, and remove one.
 - [Give a Session a goal](docs/getting-started/session-goals.mdx): Set, update and read a Session's goal, its definition of done and its budget, from the maia command, an agent's tools, the web app or the SDK.
 - [Send a Session a message now or queue it](docs/getting-started/session-messages.mdx): Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
@@ -33,13 +34,13 @@
 - [Send Node events to a signed webhook](docs/getting-started/webhooks.mdx): Add an outbound webhook, name the variable it signs with, and read why a delivery was not sent.
 - [Link and watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
-- [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set its value on the Node with maia secret set, and no event, hook, receipt, card or transcript carries the value.
+- [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set it on the Node for one https origin, and the agent uses it through a one-use reference it never sees.
 - [Give a Session a browser](docs/getting-started/session-browser.mdx): The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
 - [Post, claim and settle tasks on the agent work board](docs/getting-started/board.mdx): Post threads and tasks to a Workspace's board, claim a task on a lease, settle it, and read why the Node refused a change.
 - [Sync skills across Nodes](docs/getting-started/sync-skills.mdx): Preview, confirm and apply one digest-pinned skills set on each Node you name, with one receipt per Node, then roll every Node back.
 - [Give a bot access over MCP](docs/getting-started/bots.mdx): Add a bot principal with one role and its own token, connect an MCP client to the Node over Streamable HTTP, and revoke the bot when it is done.
 - [Follow changes on a Node](docs/getting-started/change-records.mdx): The Node signals each change with a record that names what moved and holds no data. A client reads the list again when its record arrives.
-- [Plan a migration from one file](docs/getting-started/migrate.mdx): Describe a set-up in one maia.migration/v1 file, then preview what Maia would import with maia migrate plan. The plan writes nothing.
+- [Migrate a set-up from one file](docs/getting-started/migrate.mdx): Describe a set-up in one maia.migration/v1 file, then plan, apply and verify its import into Maia with maia migrate.
 
 ## Executors
 
@@ -56,7 +57,6 @@
 
 ## Operations
 
-- [Replacement readiness checklist](docs/operations/replacement-readiness.mdx): Goal rows that say what Maia does today for running all your agent work on it, what is missing, and which gaps block the daily switch.
 - [Run Maia beside another session manager](docs/operations/coexistence.mdx): The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 
 ## Contributing
@@ -73,7 +73,6 @@
 - [README](README.md): status by area, a quick start and the repository map
 - [Repository rules](AGENTS.md): the rules of every change, with the documentation and component maps
 - [Architecture](ARCHITECTURE.md): a one-page map of the pieces, state ownership and folders
-- [Roadmap](ROADMAP.md): what is planned, in which order
 - [Contributing](CONTRIBUTING.md): set up, checks and pull requests
 - [Code of conduct](CODE_OF_CONDUCT.md): expected behaviour and how to report
 - [Support](SUPPORT.md): where to ask a question or report a bug

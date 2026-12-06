@@ -1,4 +1,4 @@
-import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import type * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   type EventsReadParameters,
   type EventsWatchFrame,

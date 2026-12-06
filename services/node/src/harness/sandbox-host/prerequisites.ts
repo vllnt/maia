@@ -32,6 +32,12 @@ const UNPRIVILEGED_BWRAP_PROFILE = /^unpriv_bwrap\.\d+$/u;
 
 type FileSystemService = FileSystem.FileSystem;
 
+/** The files the user-namespace reading takes; tests point them at fixtures. */
+export type UserNamespaceSources = Pick<
+  ExecutorHostSources,
+  "profiles" | "restrictSysctl"
+>;
+
 /**
  * A relative or empty PATH entry would resolve inside the vendor's working
  * folder, the Session's worktree, so a program found there alone counts as
@@ -69,7 +75,7 @@ const onPath = (
  */
 const userNamespaces = Effect.fnUntraced(function* (
   fileSystem: FileSystemService,
-  sources: ExecutorHostSources,
+  sources: UserNamespaceSources,
 ) {
   const restricted =
     (yield* fileSystem
@@ -91,6 +97,12 @@ const userNamespaces = Effect.fnUntraced(function* (
     return "restricted" as const;
   return restricted || strips ? ("no_nesting" as const) : ("allowed" as const);
 });
+
+/** Whether bubblewrap may create a user namespace here, and a nested one, read without running anything. */
+export const readUserNamespaces = (
+  fileSystem: FileSystemService,
+  sources: UserNamespaceSources = {},
+) => userNamespaces(fileSystem, sources);
 
 /**
  * What a Linux host gives the vendors' own sandboxes, read without running

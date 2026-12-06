@@ -3,6 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { HANDOFF_FROM_SQL } from "../../session/handoff/index.js";
+
 import {
   type AdoptionTargetRow,
   type MaiaKnowledge,
@@ -177,8 +179,9 @@ export const readConnection = (
   };
 };
 
+/** Any harness a Session runs: a gateway account serves the vendor CLIs and every other harness. */
 const identitySchema = Schema.Struct({
-  executor: executorSchema,
+  executor: Schema.String,
   gateway: Schema.Literals([0, 1]),
   nativeId: Schema.NullOr(Schema.String),
   rootKind: Schema.Literals(["maia-managed", "system-default"]),
@@ -224,11 +227,12 @@ export const readNativeIdentity = (
 };
 
 const turnKeySchema = Schema.Struct({
+  handoffFrom: Schema.NullOr(Schema.String),
   nativeTurnId: Schema.NullOr(Schema.String),
   turnId: Schema.String,
 });
 
-/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one. */
+/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one and the source of the handoff it may carry. */
 export const readTurnKeys = (
   database: DatabaseSync,
   sessionId: string,
@@ -237,13 +241,17 @@ export const readTurnKeys = (
     turnKeySchema,
     database
       .prepare(
-        `SELECT turn_id AS turnId, native_turn_id AS nativeTurnId
-         FROM session_turns WHERE session_id = ? ORDER BY sequence`,
+        `SELECT t.turn_id AS turnId, t.native_turn_id AS nativeTurnId,
+           ${HANDOFF_FROM_SQL} AS handoffFrom
+         FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
+         WHERE t.session_id = ? ORDER BY t.sequence`,
       )
       .all(sessionId),
-  ).map(({ nativeTurnId, turnId }) =>
-    nativeTurnId === null ? { turnId } : { nativeTurnId, turnId },
-  );
+  ).map(({ handoffFrom, nativeTurnId, turnId }) => ({
+    turnId,
+    ...(nativeTurnId === null ? {} : { nativeTurnId }),
+    ...(handoffFrom === null ? {} : { handoffFrom }),
+  }));
 
 const adoptionSchema = Schema.Struct({
   executor: executorSchema,

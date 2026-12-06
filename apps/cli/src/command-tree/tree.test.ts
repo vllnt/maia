@@ -8,6 +8,7 @@ import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_STREAM_INVENTORY,
 } from "../testing/node-operation-registry.js";
+import { assertPinned } from "../testing/pins.js";
 
 import { parseUsage } from "./grammar.js";
 import {
@@ -27,12 +28,6 @@ import {
   treeUsages,
 } from "./tree.js";
 
-/**
- * The grammar identity: every usage line in tree order. A change here is a
- * change to a command's path or arguments; re-measure it once per slice.
- */
-const STABLE_TREE_DIGEST =
-  "sha256:f6cbd6cd1ff1617e3a1d7e6ef40299519aeb8e3707241228ca6683fe2d7c9d76";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -175,6 +170,7 @@ const LEAF_VERBS = new Set([
   "unarchive",
   "unlink",
   "update",
+  "verify",
   "wait",
   "watch",
   "write",
@@ -512,11 +508,16 @@ void test("finds the deepest node the leading tokens name, and which reach a Nod
   assert.equal(isNodeBacked(findNode(["session"]).node), false);
 });
 
-void test("keeps every usage unique and the grammar identity stable", () => {
+/**
+ * The grammar: every usage line, pinned in `usages.pin.txt`. A change there
+ * is a change to a command's path or arguments. The digest the CLI reports
+ * hashes the lines in tree order, so a new order is a new grammar identity.
+ */
+void test("keeps every usage unique and the grammar pinned", (context) => {
   const usages = treeUsages();
   assert.equal(new Set(usages).size, usages.length);
-  assert.equal(createTreeDigest(), STABLE_TREE_DIGEST);
-  assert.notEqual(createTreeDigest(usages.toReversed()), STABLE_TREE_DIGEST);
+  assertPinned(context, usages, "command-tree/usages.pin.txt");
+  assert.notEqual(createTreeDigest(usages.toReversed()), createTreeDigest());
 });
 
 void test("starts every option after a space, bracket, parenthesis or bar", () => {

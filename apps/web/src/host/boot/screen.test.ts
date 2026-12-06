@@ -71,6 +71,7 @@ describe("the boot screen's words", () => {
         nodeService: true,
         nodeServiceInstalled: true,
         pairing: false,
+        secretEntry: false,
       },
       "work",
     )?.details;

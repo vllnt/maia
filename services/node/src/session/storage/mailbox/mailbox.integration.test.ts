@@ -49,6 +49,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
 import {
   codexFixtureTarget,
   collectText,
@@ -56,7 +57,6 @@ import {
   request,
   supportsDarwinHost,
 } from "../../../testing/darwin-native-host.js";
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
 import { seedSessionTestProject } from "../../../testing/database.js";
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
@@ -91,12 +91,13 @@ const profilePaths = (root: string): ResolvedProfilePaths => {
 
 const seedDatabase = (database: DatabaseSync): void => {
   seedSessionTestProject(database, "project_s1", { name: "S1", recordedAt });
+  seedSessionTestProject(database, "project_s2", { name: "S2", recordedAt });
   database.exec(`
     INSERT INTO workspaces(
       workspace_id, project_id, name, kind, state, revision, created_at, updated_at
     ) VALUES
       ('workspace_s1', 'project_s1', 'main', 'local-main', 'ready', 1, '${recordedAt}', '${recordedAt}'),
-      ('workspace_other', 'project_s1', 'other', 'local-main', 'ready', 1, '${recordedAt}', '${recordedAt}');
+      ('workspace_other', 'project_s2', 'other', 'local-main', 'ready', 1, '${recordedAt}', '${recordedAt}');
     INSERT INTO sessions(
       session_id, workspace_id, workspace_revision, runtime, profile, state,
       revision, created_at, updated_at
@@ -620,7 +621,7 @@ describeDarwin("built S1 attached Session mailbox", () => {
         result: { result: { count: 0, deliveries: [] } },
       });
 
-      const crossWorkspace = await runAttachedCommand({
+      const crossProject = await runAttachedCommand({
         command: {
           action: "session.message.send",
           arguments_: [
@@ -635,15 +636,19 @@ describeDarwin("built S1 attached Session mailbox", () => {
             "--body-stdin",
           ],
           body,
-          commandId: "process_s1_cross_workspace",
+          commandId: "process_s1_cross_project",
           sessionId: "session_sender",
           workspaceId: "workspace_s1",
         },
         paths,
         root,
       });
-      expect(crossWorkspace.exitCode).not.toBe(0);
-      expect(crossWorkspace.stdout).not.toContain(body);
+      expect(crossProject.exitCode).toBe(77);
+      expect(crossProject.stdout).not.toContain(body);
+      expect(outputResult(crossProject)).toMatchObject({
+        error: { code: "session_message_cross_project" },
+        ok: false,
+      });
 
       const revoked = await runAttachedCommand({
         command: {

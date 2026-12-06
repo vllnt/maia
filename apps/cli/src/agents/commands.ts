@@ -5,7 +5,7 @@ import {
   type AgentsChangePreviewResult,
   type AgentsDetectResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -118,7 +118,7 @@ type ChangeSpec = {
   ) => Effect.Effect<
     AgentsChangePreviewParameters,
     CliArgumentError,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   >;
 };
 

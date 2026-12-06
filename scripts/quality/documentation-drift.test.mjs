@@ -209,25 +209,6 @@ void test("fails when a source of truth cannot be read", () => {
   });
 });
 
-void test("rejects a link to the old site roadmap and names the file and line", () => {
-  const example = text([
-    "# Example",
-    "",
-    "See the [roadmap](https://maia-os.vllnt.com/en/docs/roadmap#m0--measurement).",
-    "Or the [bare one](https://maia-os.vllnt.com/docs/roadmap).",
-    "Not this one: [decision](https://maia-os.vllnt.com/en/docs/decisions#d-001).",
-    "Nor this one: [roadmap](../ROADMAP.md).",
-  ]);
-  withRepository([["docs/example.md", example]], (root) => {
-    const finding =
-      "link to the old site roadmap; link the repository ROADMAP.md with a relative path instead";
-    assert.deepEqual(checkDocumentationDrift({ root }), [
-      `docs/example.md:3: ${finding}`,
-      `docs/example.md:4: ${finding}`,
-    ]);
-  });
-});
-
-void test("the repository states the counts its code holds and links its own roadmap", () => {
+void test("the repository states the counts its code holds", () => {
   assert.deepEqual(checkDocumentationDrift(), []);
 });

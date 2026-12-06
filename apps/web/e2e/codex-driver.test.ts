@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,54 @@ const exchange = (messages: readonly object[]): string[] => {
   }
 };
 
+/**
+ * Preloaded into the stand-in: each write to a thread's file stops halfway
+ * while a second stand-in reads the thread, as the Node's history read can
+ * while a turn writes, and notes the reader's exit status in `reads.log`.
+ */
+const HALF_WRITE_HOOK = `
+const fs = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { basename, dirname, join } = require("node:path");
+const write = fs.writeFileSync;
+const read = { id: 1, method: "thread/read", params: { includeTurns: true, threadId: "t" } };
+fs.writeFileSync = (file, data, ...rest) => {
+  if (typeof file !== "string" || !basename(file).startsWith("thread-")) return write(file, data, ...rest);
+  const text = String(data);
+  write(file, text.slice(0, Math.floor(text.length / 2)));
+  const reader = spawnSync(process.execPath, [process.argv[1]], { input: JSON.stringify(read) + "\\n" });
+  fs.appendFileSync(join(dirname(file), "reads.log"), String(reader.status) + "\\n");
+  return write(file, text, ...rest);
+};
+`;
+
+/** The exit statuses of the readers that read thread `t` while one turn wrote it. */
+const readsDuringTurn = (): string[] => {
+  const directory = mkdtempSync(join(tmpdir(), "codex-driver-"));
+  try {
+    const script = join(directory, "driver.cjs");
+    const hook = join(directory, "half-write.cjs");
+    writeFileSync(script, CODEX_DRIVER_SOURCE);
+    writeFileSync(hook, HALF_WRITE_HOOK);
+    const turn = {
+      id: 1,
+      method: "turn/start",
+      params: { input: [{ text: "first", type: "text" }], threadId: "t" },
+    };
+    const run = spawnSync(process.execPath, ["--require", hook, script], {
+      encoding: "utf8",
+      input: `${JSON.stringify(turn)}\n`,
+      timeout: 20_000,
+    });
+    expect(run.status).toBe(0);
+    return readFileSync(join(directory, "reads.log"), "utf8")
+      .trim()
+      .split("\n");
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
 /** A turn input of one text part. */
 const text = (words: string) => [{ text: words, type: "text" }];
 
@@ -41,6 +89,12 @@ describe("the Codex stand-in", () => {
     expect(
       exchange([{ id: 1, method: "thread/list", params: { limit: 50 } }]),
     ).toEqual(['{"id":1,"result":{"data":[],"nextCursor":null}}']);
+  });
+
+  it("answers the configuration read with no MCP server, as a Session start reads it", () => {
+    expect(
+      exchange([{ id: 1, method: "config/read", params: { cwd: "/work" } }]),
+    ).toEqual(['{"id":1,"result":{"config":{},"origins":{}}}']);
   });
 
   it("lists its models with one hidden, as Codex's model/list does", () => {
@@ -172,6 +226,12 @@ describe("the Codex stand-in", () => {
     ).toBe(true);
     expect(page.data.map(({ items }) => items.length)).toEqual([2, 2]);
     expect(page.nextCursor).toBe("4");
+  });
+
+  it("lets another process read a thread while a turn writes it", () => {
+    const statuses = readsDuringTurn();
+    expect(statuses.length).toBeGreaterThan(0);
+    expect(new Set(statuses)).toEqual(new Set(["0"]));
   });
 
   it("does not answer a reply to a request it never sent", () => {

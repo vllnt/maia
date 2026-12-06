@@ -3,7 +3,7 @@ description: A need Maia does not meet today
 body:
   - type: markdown
     attributes:
-      value: Read ROADMAP.md first; the slice may already be planned.
+      value: Search the open issues first; someone may already have asked for it.
   - type: textarea
     id: need
     attributes:
@@ -39,7 +39,7 @@ body:
     validations:
       required: true
   - type: input
-    id: roadmap
+    id: related
     attributes:
-      label: Roadmap row
-      description: The ROADMAP.md row that covers it, if one does.
+      label: Related issue or pull request
+      description: An issue or pull request that covers it, if one does.

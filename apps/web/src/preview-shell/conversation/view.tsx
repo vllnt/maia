@@ -21,6 +21,7 @@ import { ExecutorIcon } from "../executor-icon";
 import type { ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
+import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
@@ -62,7 +63,12 @@ import type { QueueActions, QueuedRow } from "./queue";
 import { ReadNotice } from "./read-notice";
 import { Transcript, TurnFooter } from "./transcript";
 
-import type { ForkPoint, PickerOptions, SwitchTarget } from "..";
+import type {
+  ForkPoint,
+  PickerOptions,
+  SettingsChange,
+  SwitchTarget,
+} from "..";
 
 export type ConversationViewProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
@@ -117,6 +123,13 @@ export type ConversationViewProps = {
   readonly onSend: (text: string, mode?: SendMode) => void;
   /** Starts a new Session with plain text in the background on Mod+Enter, keeping the draft page; absent makes Mod+Enter send. */
   readonly onSendInBackground?: (text: string) => void;
+  /**
+   * Sends a model or effort a started Session's picker changed in place
+   * (`session.settings.set`, where `subject.picker.changeable` allows it);
+   * `onFailed` puts the picker back on what the Node holds. Absent keeps the
+   * change in the picker.
+   */
+  readonly onSettings?: (change: SettingsChange, onFailed: () => void) => void;
   readonly onStop?: () => void;
   readonly onStopSession?: (sessionId: string) => void;
   /** "New Session with…" in a started Session's picker: the Node carries this conversation to that executor or model (`session.switch`); absent hides the action. */
@@ -292,6 +305,7 @@ const Top = ({
         start={headerStart}
       />
       {goal === undefined ? null : <GoalBar goal={goal} onEdit={onEditGoal} />}
+      <SecretAsks names={subject.secretNames} />
     </>
   );
 };

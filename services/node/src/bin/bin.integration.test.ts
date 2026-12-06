@@ -136,11 +136,19 @@ const freshProfile = (prefix: string): string =>
   `${prefix}-${randomBytes(4).toString("hex")}`;
 
 /** Every file and socket under `root`, relative to it, sorted. */
-const walk = async (root: string): Promise<string[]> =>
-  (await readdir(root, { recursive: true, withFileTypes: true }))
+const walk = async (root: string): Promise<string[]> => {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  return entries
     .filter((entry) => !entry.isDirectory())
     .map((entry) => relative(root, join(entry.parentPath, entry.name)))
     .toSorted();
+};
+
+/** Every file and socket under `root`, as absolute paths. */
+const walkAbsolute = async (root: string): Promise<string[]> => {
+  const files = await walk(root);
+  return files.map((file) => join(root, file));
+};
 
 /** Starts the built Node with `environment` alone and waits for its readiness record. */
 const startOnly = async (
@@ -200,33 +208,28 @@ describe.runIf(process.platform === "linux")(
           join(runtimeRoot, hash),
         ];
       });
-      leftovers.push(...folders.map(([, , runtime]) => runtime ?? ""));
+      leftovers.push(...folders.map((paths) => paths[2] ?? ""));
       const started = await Promise.all(
         profiles.map((profile) => startOnly(environment, profile)),
       );
 
       const files = await Promise.all(
-        folders.map(async (paths) =>
-          (
-            await Promise.all(
-              paths.map(async (path) =>
-                (await walk(path)).map((file) => join(path, file)),
-              ),
-            )
-          ).flat(),
-        ),
+        folders.map(async (paths) => {
+          const lists = await Promise.all(paths.map(walkAbsolute));
+          return lists.flat();
+        }),
       );
       const [aFiles = [], bFiles = []] = files;
       expect(aFiles).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/\/maia\.sqlite$/u),
-          expect.stringMatching(/\/node\.sock$/u),
+          expect.stringMatching(/\/connection\.json$/u),
         ]),
       );
       expect(bFiles).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/\/maia\.sqlite$/u),
-          expect.stringMatching(/\/node\.sock$/u),
+          expect.stringMatching(/\/connection\.json$/u),
         ]),
       );
       expect(aFiles.filter((file) => bFiles.includes(file))).toEqual([]);
@@ -260,7 +263,8 @@ describe.runIf(process.platform === "linux")(
 
       // The launcher's compile cache is the one file outside <root>/<hash>/,
       // and it stays in the root too.
-      expect((await readdir(root)).toSorted()).toEqual(
+      const rootEntries = await readdir(root);
+      expect(rootEntries.toSorted()).toEqual(
         [hash, "compile-cache"].toSorted(),
       );
       const written = await walk(join(root, hash));
@@ -268,13 +272,12 @@ describe.runIf(process.platform === "linux")(
       expect(written).toEqual(
         expect.arrayContaining([expect.stringMatching(/^events\.ndjson/u)]),
       );
+      const cached = await walk(join(root, "compile-cache"));
       expect(await walk(home)).toEqual(
         [
           ".maia/config.toml",
           ...written.map((file) => `r/${hash}/${file}`),
-          ...(await walk(join(root, "compile-cache"))).map(
-            (file) => `r/compile-cache/${file}`,
-          ),
+          ...cached.map((file) => `r/compile-cache/${file}`),
         ].toSorted(),
       );
       expect(

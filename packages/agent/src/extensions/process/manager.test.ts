@@ -3,10 +3,15 @@ import test from "node:test";
 
 import { SessionProcessManager } from "./manager.js";
 
+/**
+ * Polls every 10 ms for up to 10 s and returns once the process ends. The
+ * manager runs a login shell, which reads the user's profile before the
+ * command, and a busy runner can take more than half a second for that.
+ */
 const waitForExit = async (
   manager: SessionProcessManager,
   id: string,
-  remaining = 50,
+  remaining = 1000,
 ): Promise<void> => {
   if (manager.get(id).status !== "running") return;
   if (remaining === 0) throw new Error("The process did not settle.");

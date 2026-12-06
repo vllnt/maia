@@ -1785,6 +1785,20 @@ const stoppedDevelopmentLab = (t, checkout = "checkout") => {
 };
 
 /** A stand-in CLI that records its arguments, folder and environment in its folder, and exits 3. */
+/**
+ * A recorded environment without what macOS sets in every Node process as
+ * it starts, whatever its parent passed.
+ * @param {unknown} environment
+ */
+const withoutStartupVariables = (environment) =>
+  typeof environment === "object" && environment !== null
+    ? Object.fromEntries(
+        Object.entries(environment).filter(
+          ([name]) => name !== "__CF_USER_TEXT_ENCODING",
+        ),
+      )
+    : environment;
+
 const stubCliSource = `require("node:fs").writeFileSync("cli-call.json", JSON.stringify({ arguments: process.argv.slice(2), cwd: process.cwd(), env: process.env })); process.exit(3);`;
 
 /** A stopped lab whose CLI artifacts are the stand-in, newer than any source, so nothing rebuilds. @param {import("node:test").TestContext} t */
@@ -1829,7 +1843,10 @@ void test("maia <n> runs this checkout's CLI with lab Node n's profile, environm
     "list",
   ]);
   assert.equal(pick(call, "cwd"), nodeFolder);
-  assert.deepEqual(pick(call, "env"), labEnvironment(node, lab));
+  assert.deepEqual(
+    withoutStartupVariables(pick(call, "env")),
+    labEnvironment(node, lab),
+  );
 });
 
 /** @typedef {Readonly<{ failUnits?: boolean; manager?: boolean; ps?: Readonly<{ status: number; stdout: string }>; units?: ReadonlyArray<readonly [prefix: string, state: string, directory: string]> }>} FakeHost */

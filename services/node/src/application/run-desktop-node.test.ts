@@ -524,6 +524,41 @@ it("reads storage health on every status run", async () => {
   expect(after.storage.integrity).toBe("unavailable");
 });
 
+it("reports the release version and the build's source commit, and neither when the build has none", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const build = (options?: {
+    readonly commit?: string;
+    readonly version?: string;
+  }) =>
+    createStatus(
+      {
+        context: {
+          actor: { getSnapshot: () => ({ value: "ready" }) },
+          instanceId: "instance_status_test",
+        },
+        ...(options === undefined ? {} : { options }),
+        paths: { profile: "default" },
+        startedAt: "2026-10-31T00:00:00.000Z",
+      },
+      () => ({
+        integrity: "ok",
+        journalMode: "wal",
+        schemaTag: "maia.node-storage/v1",
+        schemaVersion: 1,
+      }),
+      { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+    );
+
+  const built = await Effect.runPromise(
+    build({ commit, version: "0.1.0-canary.1" })(),
+  );
+  const unbuilt = await Effect.runPromise(build()());
+
+  expect([built.version, built.commit]).toEqual(["0.1.0-canary.1", commit]);
+  expect(localNodeStatusResultSchema.parse(built).commit).toBe(commit);
+  expect("commit" in unbuilt || "version" in unbuilt).toBe(false);
+});
+
 it("reports the event retention block only when the database gives one", async () => {
   const events = { checkpointBlocked: true, excessBytes: 9, oldestAgeMs: 5 };
   const seen: number[] = [];

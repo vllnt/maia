@@ -40,11 +40,14 @@ import { retireUpdates } from "./update-record.js";
 const PLAN_SCHEMA = "maia.release-plan/v1";
 const STATE_CHECK_DEADLINE = "30 seconds";
 
+/** Why `release use` and `release update` refuse a target that would migrate the profile's data; the updater holds such a release. */
+export const MIGRATES_REFUSAL =
+  "the target would migrate it, and release use does not migrate or restore data yet";
+
 const NOT_SWITCHABLE = {
   diverged:
     "its migration history differs from the target's; run the build that wrote it",
-  migrates:
-    "the target would migrate it, and release use does not migrate or restore data yet",
+  migrates: MIGRATES_REFUSAL,
   newer: "it is newer than the target can read",
   unreadable: "the target cannot read it",
 } as const;

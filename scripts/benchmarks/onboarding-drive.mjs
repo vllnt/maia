@@ -233,10 +233,22 @@ const writeFixture = async (root, bin, headroom) => {
   return source;
 };
 
-/** @param {ReadonlyArray<string>} folders */
+/**
+ * Removes the drive's folders. script(1) runs the Node in its own terminal
+ * session, so the Node can still be writing its database while it drains
+ * after script(1) exits; `rm` retries until it has stopped.
+ * @param {ReadonlyArray<string>} folders
+ */
 const removeFolders = (...folders) =>
   Promise.all(
-    folders.map((path) => rm(path, { force: true, recursive: true })),
+    folders.map((path) =>
+      rm(path, {
+        force: true,
+        maxRetries: 10,
+        recursive: true,
+        retryDelay: 100,
+      }),
+    ),
   );
 
 /** @param {boolean} headroom @returns {Promise<Fixture>} */

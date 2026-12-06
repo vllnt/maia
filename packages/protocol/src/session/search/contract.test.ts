@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  coordinatorToolDefinitions,
+  workerToolDefinitions,
+} from "../../coordinator-tool/index.js";
+import {
   agentExposureOf,
   MAIA_FEATURE_OPERATIONS,
 } from "../../feature/index.js";
@@ -237,21 +241,46 @@ describe("session.search registry entry", () => {
     expect(entry?.sdk).toEqual({ client: "local-node", operation: "call" });
   });
 
-  it("reaches the CLI, a paired client and the reviewed Desktop renderer, like the other Session reads", () => {
+  it("reaches the CLI, a paired client, the reviewed Desktop renderer and the coordinator as a read", () => {
     expect(entry?.projections).toMatchObject({
       cli: true,
-      coordinator: false,
+      coordinator: { destructive: false, readOnly: true },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,
     });
     expect(agentExposureOf("session.search").access).toBe("unsupported");
+    const tool = coordinatorToolDefinitions().find(
+      ({ operation }) => operation === "session.search",
+    );
+    expect(tool).toMatchObject({
+      destructive: false,
+      name: "session_search",
+      readOnly: true,
+    });
   });
 
-  it("is never offered to a Session's own credential", () => {
-    Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
-      expect(operations).not.toContain("session.search");
+  it("is a read-only worker tool in the project group for every Session role, scoped to its own Project (SEARCH-ALL-NODES)", () => {
+    expect(entry?.projections).toMatchObject({
+      session: { group: "project" },
+    });
+    Object.entries(SESSION_ROLE_OPERATIONS).forEach(([role, operations]) => {
+      expect(operations, role).toContain("session.search");
+      const tool = workerToolDefinitions(
+        role as keyof typeof SESSION_ROLE_OPERATIONS,
+      ).find(({ name }) => name === "session_search");
+      expect(tool, role).toMatchObject({
+        destructive: false,
+        operation: "session.search",
+        readOnly: true,
+      });
+      expect(tool?.description).toMatch(
+        /your Project's Session titles and messages/u,
+      );
+      expect(
+        Object.keys(tool?.inputSchema.properties ?? {}).toSorted(),
+      ).toEqual(["afterCursor", "limit", "projectId", "query"]);
     });
   });
 
