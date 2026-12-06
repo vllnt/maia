@@ -187,6 +187,18 @@ const secretSetting = [
   }),
 ];
 
+/** A gateway add that names its key's variable or carries the key itself. */
+const gatewayCreate = (key: { apiKey: string } | { apiKeyEnv: string }) =>
+  envelope({
+    method: "connection.gateway.create",
+    parameters: {
+      baseUrl: "http://127.0.0.1:8080",
+      commandId: "command_gateway",
+      name: "gateway-1",
+      ...key,
+    },
+  });
+
 const reader: PairingSecretPrincipal = {
   clientId: "laptop",
   kind: "credential",
@@ -450,6 +462,40 @@ describe("pairing credential request executor", () => {
     });
     expect(calls.delegate).toEqual(["workspace.context.show", "turn.cancel"]);
     expect(calls.redeem).toEqual([]);
+  });
+
+  describe("a gateway account from a paired client (D-356)", () => {
+    const byName = gatewayCreate({ apiKeyEnv: "MAIA_GATEWAY_API_KEY" });
+    const byValue = gatewayCreate({ apiKey: "fake-gateway-key-not-real" });
+
+    it("delegates an operator's request that names the key's environment variable", async () => {
+      const { calls, run } = fixture(operator);
+      await run(byName);
+      expect(calls.delegate).toEqual(["connection.gateway.create"]);
+    });
+
+    it("refuses an operator's request that carries the key, before any handler and without echoing it", async () => {
+      const { calls, refused } = fixture(operator);
+      const error = await refused(byValue);
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      expect(error.message).toBe(
+        "A paired client never sends an API key. Name the environment variable that holds it, or run 'maia login gateway --api-key-stdin' on the Node's machine.",
+      );
+      expect(JSON.stringify(error)).not.toContain("not-real");
+      expect(calls).toEqual({ delegate: [], redeem: [] });
+    });
+
+    it("refuses a reader by its role, whichever key source it names", async () => {
+      const { calls, refused } = fixture(reader);
+      const errors = await Promise.all([byName, byValue].map(refused));
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "The reader role of this pairing credential does not allow connection.gateway.create.",
+        );
+      });
+      expect(calls.delegate).toEqual([]);
+    });
   });
 
   it("refuses a secret that does not resolve before any handler, naming why", async () => {

@@ -1,6 +1,7 @@
 import {
   type InvocationContextShowResult,
   type LocalNodeRequestEnvelope,
+  type LocalNodeRequestPayload,
   type PairingRedeemResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
@@ -86,6 +87,33 @@ const ROLE_OPERATIONS: Readonly<Record<PairingRole, ReadonlySet<string>>> =
 const denied = (message: string) =>
   makeNodeRuntimeError(SESSION_ROLE_DENIED_ERROR_CODE, message);
 
+/**
+ * The secret parameters a paired client never sends, by method (D-356): a
+ * browser is no place to type a key, so the operation takes a reference the
+ * Node resolves itself. The executor refuses a request carrying one before
+ * any handler runs.
+ */
+const PAIRED_SECRET_PARAMETERS: Readonly<
+  Record<
+    string,
+    { readonly message: string; readonly names: readonly string[] }
+  >
+> = {
+  "connection.gateway.create": {
+    message:
+      "A paired client never sends an API key. Name the environment variable that holds it, or run 'maia login gateway --api-key-stdin' on the Node's machine.",
+    names: ["apiKey"],
+  },
+};
+
+/** The refusal for a paired request that carries a secret value in; never echoes the value. */
+const carriedSecret = ({ method, parameters }: LocalNodeRequestPayload) => {
+  const policy = PAIRED_SECRET_PARAMETERS[method];
+  return policy?.names.some((name) => Object.hasOwn(parameters, name)) === true
+    ? denied(policy.message)
+    : undefined;
+};
+
 const redeemOnly = (method: string) =>
   denied(
     `A pairing code redeems itself with node.pairing.redeem and calls nothing else, not ${method}.`,
@@ -120,9 +148,9 @@ const redeemWithCode = (
 /**
  * Authenticates a pairing secret, then admits what that secret is for: a code
  * redeems once, a credential runs the operations of its role, and its
- * `context.show` names the person who paired it (#539). The resolution
- * and the role gate change nothing, so a refusal runs before any handler or
- * write to storage.
+ * `context.show` names the person who paired it (#539). The resolution,
+ * the role gate and the secret-parameter check change nothing, so a refusal
+ * runs before any handler or write to storage.
  */
 export const makePairingCredentialRequestExecutor =
   (input: PairingCredentialExecutorInput): PairingCredentialRequestExecutor =>
@@ -134,6 +162,8 @@ export const makePairingCredentialRequestExecutor =
       const { method } = request.payload;
       if (!ROLE_OPERATIONS[principal.role].has(method))
         return yield* Effect.fail(roleDenied(principal.role, method));
+      const carried = carriedSecret(request.payload);
+      if (carried !== undefined) return yield* Effect.fail(carried);
       if (method === "context.show")
         return {
           response: successResponse(input.person, request.messageId),

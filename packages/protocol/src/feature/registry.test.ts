@@ -797,6 +797,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "connection.detect",
       "connection.executors.list",
       "connection.executors.show",
+      "connection.gateway.create",
       "connection.github.create",
       "connection.github.revoke",
       "connection.github.show",
