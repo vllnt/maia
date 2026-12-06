@@ -62,9 +62,10 @@ export type ConnectionUsageService = {
 };
 
 export type ConnectionUsageDependencies = {
-  /** Claude Code's own sign-in runs the approved `claude` with the Node's minimal environment. */
+  /** Claude Code's own sign-in runs the approved `claude` under the manager, with the Node's minimal environment. */
   readonly claude: {
     readonly environment: Readonly<Record<string, string | undefined>>;
+    readonly manager: ProcessResourceManagerService;
     readonly resolveExecutable: () => Effect.Effect<
       { readonly executable: string },
       NodeRuntimeError
@@ -327,6 +328,7 @@ export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
   > {
     const claude = yield* makeClaudeLoginService({
       environment: vendorCliEnvironment(dependencies.claude.environment),
+      manager: dependencies.claude.manager,
       minutes: LOGIN_DEADLINE_MINUTES,
       resolveExecutable: dependencies.claude.resolveExecutable,
     }).pipe(Scope.provide(dependencies.scope));

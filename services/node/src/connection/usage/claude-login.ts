@@ -11,16 +11,20 @@ import {
   Stream,
 } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as ChildProcess from "effect/process/ChildProcess";
-import {
-  type ChildProcessHandle,
-  ChildProcessSpawner,
-} from "effect/process/ChildProcessSpawner";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import { executorSessionMemoryBytes } from "../../harness/host-authority/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  type ManagedProcess,
+  type ManagedProcessInput,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+} from "../../runtime/process/resource/contract/index.js";
 import { readClaudeStatus } from "../system/index.js";
 
 /** What the operator opens to sign a Claude Code account in. */
@@ -40,6 +44,8 @@ export type ClaudeLoginTarget = {
 export type ClaudeLoginDependencies = {
   /** The variables the CLI inherits (`HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`); no vendor root. */
   readonly environment: Readonly<Record<string, string>>;
+  /** The Node's process manager, which admits the run under the `claude-code-login` owner. */
+  readonly manager: ProcessResourceManagerService;
   /** How long a started sign-in waits for its code. */
   readonly minutes: number;
   /** The `claude` a person approved through integration apply. */
@@ -123,6 +129,17 @@ const notFinished = () =>
     "configuration_invalid",
     "Claude Code could not finish sign-in. Start sign-in again.",
   );
+/** The CLI re-prompts on a code without its `#state` part and never exits. */
+const partialCode = () =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    "That is not the whole code: copy all of it, including the # in the middle. The sign-in still waits for it.",
+  );
+const noPipes = () =>
+  makeNodeRuntimeError(
+    "transport_failed",
+    "The Claude Code sign-in process has no input to take the code.",
+  );
 
 /** One sign-in waiting for its code; it takes one, and every completion awaits its one result. */
 type Waiting = {
@@ -143,26 +160,46 @@ type Context = {
   readonly waiting: Map<string, Waiting>;
 };
 
-/** The account's own root and no browser: `BROWSER=true` runs `true`, which opens nothing. */
-const loginCommand = (
+const LOGIN_STREAM_LIMITS = {
+  maximumDataChunkBytes: 16 * 1024,
+  maximumPendingInputBytes: 64 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
+} as const;
+
+/** The manager ends the tree a minute after the code's wait, if nothing ended it before. */
+const loginLimits = (minutes: number) => {
+  const wallTime = Duration.toMillis(Duration.minutes(minutes + 1));
+  return {
+    maximumCpuTimeMilliseconds: wallTime,
+    maximumMemoryBytes: executorSessionMemoryBytes({}),
+    maximumProcessCount: 16,
+    maximumWallTimeMilliseconds: wallTime,
+  };
+};
+
+/** The account's own root and no browser (`BROWSER=true` runs `true`, which opens nothing), under the sign-in owner. */
+const loginRequest = (
   context: Context,
   entry: Waiting,
   temporaryDirectory: string,
-) =>
-  ChildProcess.make(entry.executable, ["auth", "login", "--claudeai"], {
-    cwd: temporaryDirectory,
-    env: {
-      ...context.dependencies.environment,
-      ["BROWSER"]: "true",
-      ["CLAUDE_CONFIG_DIR"]: entry.root,
-      ["DISABLE_AUTOUPDATER"]: "1",
-    },
-    extendEnv: false,
-    forceKillAfter: Duration.seconds(1),
-    stderr: "pipe",
-    stdin: "pipe",
-    stdout: "pipe",
-  });
+): ProcessResourceLaunchRequest => ({
+  arguments_: ["auth", "login", "--claudeai"],
+  environment: {
+    ...context.dependencies.environment,
+    ["BROWSER"]: "true",
+    ["CLAUDE_CONFIG_DIR"]: entry.root,
+    ["DISABLE_AUTOUPDATER"]: "1",
+  },
+  executable: entry.executable,
+  limits: loginLimits(context.dependencies.minutes),
+  owner: {
+    commandId: `connection.login.${entry.loginId}`,
+    kind: "claude-code-login",
+  },
+  standardInput: "pipe",
+  streamLimits: LOGIN_STREAM_LIMITS,
+  workingDirectory: temporaryDirectory,
+});
 
 /** Reads every line to the end, so the CLI never writes to a closed pipe, and keeps the first link. */
 const watchLink = (
@@ -180,7 +217,7 @@ const watchLink = (
 
 type LoginProcess = {
   readonly exit: Fiber.Fiber<number>;
-  readonly handle: ChildProcessHandle;
+  readonly input: ManagedProcessInput;
 };
 
 /** Writes the code and its newline once it arrives; the CLI's exit or the deadline first fails. */
@@ -193,11 +230,9 @@ const handOver = (context: Context, entry: Waiting, process: LoginProcess) =>
     ).pipe(Effect.andThen(Effect.fail(notFinished()))),
   ).pipe(
     Effect.flatMap((pasted) =>
-      Stream.run(
-        Stream.make(new TextEncoder().encode(`${pasted}\n`)),
-        process.handle.stdin,
-      ),
+      process.input.write(new TextEncoder().encode(`${pasted}\n`)),
     ),
+    Effect.andThen(process.input.close),
   );
 
 /**
@@ -231,34 +266,46 @@ const result = (context: Context, entry: Waiting, process: LoginProcess) =>
     }),
   );
 
-/** Spawns the CLI in the caller's scope and waits for its link; an exit first fails. */
+/** The CLI's exit code; a signal or a host failure reads as -1. */
+const exitCode = (exit: ManagedProcess["exit"]) =>
+  exit.pipe(
+    Effect.map((ended) =>
+      ended.state === "exited" && ended.code !== null ? ended.code : -1,
+    ),
+    Effect.orElseSucceed(() => -1),
+  );
+
+/** The link, or a failure once the CLI exits or the deadline passes first. */
+const awaitLink = (link: SignInInput["link"], exit: Fiber.Fiber<number>) =>
+  Effect.raceFirst(
+    Deferred.await(link),
+    Fiber.join(exit).pipe(Effect.andThen(Effect.fail(noLink()))),
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: LINK_DEADLINE,
+      orElse: () => Effect.fail(noLink()),
+    }),
+  );
+
+/** Spawns the CLI through the manager in the caller's scope and waits for its link. */
 const spawnLogin = (
   context: Context,
   entry: Waiting,
   input: SignInInput,
 ): Effect.Effect<LoginProcess, unknown, Scope.Scope> =>
   Effect.gen(function* () {
-    const handle = yield* context.spawner.spawn(
-      loginCommand(context, entry, input.temporaryDirectory),
+    const launched = yield* context.dependencies.manager.spawn(
+      loginRequest(context, entry, input.temporaryDirectory),
     );
-    yield* Effect.forkScoped(watchLink(handle.stdout, input.link));
-    yield* Effect.forkScoped(Effect.ignore(Stream.runDrain(handle.stderr)));
-    const exit = yield* Effect.forkScoped(
-      handle.exitCode.pipe(
-        Effect.map(Number),
-        Effect.orElseSucceed(() => -1),
-      ),
+    if (launched.control !== "process" || launched.standardInput === undefined)
+      return yield* Effect.fail(noPipes());
+    yield* Effect.forkScoped(watchLink(launched.standardOutput, input.link));
+    yield* Effect.forkScoped(
+      Effect.ignore(Stream.runDrain(launched.standardError)),
     );
-    yield* Effect.raceFirst(
-      Deferred.await(input.link),
-      Fiber.join(exit).pipe(Effect.andThen(Effect.fail(noLink()))),
-    ).pipe(
-      Effect.timeoutOrElse({
-        duration: LINK_DEADLINE,
-        orElse: () => Effect.fail(noLink()),
-      }),
-    );
-    return { exit, handle };
+    const exit = yield* Effect.forkScoped(exitCode(launched.exit));
+    yield* awaitLink(input.link, exit);
+    return { exit, input: launched.standardInput };
   });
 
 type SignInInput = {
@@ -349,6 +396,8 @@ const complete = Effect.fn("ClaudeLogin.complete")(function* (
   const entry = context.waiting.get(request.connectionId);
   if (entry?.loginId !== request.loginId)
     return yield* Effect.fail(nothingWaiting());
+  if (!Redacted.value(request.authorizationCode).includes("#"))
+    return yield* Effect.fail(partialCode());
   yield* Deferred.succeed(entry.authorizationCode, request.authorizationCode);
   return yield* Deferred.await(entry.outcome);
 });

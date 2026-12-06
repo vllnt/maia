@@ -19,6 +19,12 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import { describe, expect } from "vitest";
 
+import {
+  type ProcessResourceLaunchRequest,
+  validateProcessLaunch,
+} from "../../runtime/process/resource/contract/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+
 import { claudeSignInLink, makeClaudeLoginService } from "./claude-login.js";
 
 const platform = Layer.merge(
@@ -107,7 +113,17 @@ const fixture = (mode: "silent" | "waits" = "waits") =>
         root,
         temporaryDirectory,
       };
-      return { base, bin, home, records, target };
+      // Every launch goes through the manager, which keeps each live tree.
+      const managed = makeTestProcessResourceManager();
+      const launches: ProcessResourceLaunchRequest[] = [];
+      const manager = {
+        ...managed.manager,
+        spawn: (request: ProcessResourceLaunchRequest) => {
+          launches.push(request);
+          return managed.manager.spawn(request);
+        },
+      };
+      return { base, bin, home, launches, managed, manager, records, target };
     }),
     (made) =>
       Effect.promise(() => rm(made.base, { force: true, recursive: true })),
@@ -118,6 +134,7 @@ type Fixture = Effect.Success<ReturnType<typeof fixture>>;
 const serviceFor = (made: Fixture) =>
   makeClaudeLoginService({
     environment: { ["HOME"]: made.home, ["PATH"]: "/usr/bin:/bin" },
+    manager: made.manager,
     minutes: 15,
     resolveExecutable: () =>
       Effect.succeed({ executable: join(made.bin, "claude") }),
@@ -298,7 +315,7 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
         const failures = yield* Effect.forEach(
-          ["wrong-code", SIGNED_OUT_CODE],
+          ["wrong-code#state_value", SIGNED_OUT_CODE],
           (code) =>
             logins
               .start(made.target)
@@ -323,7 +340,7 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
           expect(failure.message).not.toMatch(/wrong-code|signed-out/u);
         });
         expect(yield* read(join(made.records, "codes"))).toBe(
-          `wrong-code\n${SIGNED_OUT_CODE}\n`,
+          `wrong-code#state_value\n${SIGNED_OUT_CODE}\n`,
         );
       }).pipe(Effect.scoped, Effect.provide(platform)),
   );
@@ -356,16 +373,62 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
-  it.effect("ends a waiting CLI when the Node's scope closes", () =>
-    Effect.gen(function* () {
-      const made = yield* fixture();
-      yield* Effect.scoped(
-        Effect.flatMap(serviceFor(made), (logins) => logins.start(made.target)),
-      );
-      const pid = Number(yield* read(join(made.records, "login.pid")));
-      expect(pid).toBeGreaterThan(1);
-      expect(running(pid)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(platform)),
+  it.effect(
+    "runs the CLI under the process manager as the sign-in owner, which ends it when the Node's scope closes",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture();
+        const login = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const logins = yield* serviceFor(made);
+            const started = yield* logins.start(made.target);
+            expect(made.managed.processes.size).toBe(1);
+            return started;
+          }),
+        );
+        expect(made.launches).toHaveLength(1);
+        made.launches.forEach((launch) => {
+          expect(launch.owner).toEqual({
+            commandId: `connection.login.${login.loginId}`,
+            kind: "claude-code-login",
+          });
+          expect(launch.standardInput).toBe("pipe");
+          expect(validateProcessLaunch(launch)).toBeUndefined();
+        });
+        expect(made.managed.processes.size).toBe(0);
+        const pid = Number(yield* read(join(made.records, "login.pid")));
+        expect(pid).toBeGreaterThan(1);
+        expect(running(pid)).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect(
+    "refuses a code without its # part before the CLI sees it, and keeps waiting",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture();
+        const logins = yield* serviceFor(made);
+        const login = yield* logins.start(made.target);
+        const partial = yield* Effect.flip(
+          logins.complete(
+            made.target.connectionId,
+            login.loginId,
+            Redacted.make("good-code"),
+          ),
+        );
+        expect(partial).toMatchObject({
+          code: "configuration_invalid",
+          message:
+            "That is not the whole code: copy all of it, including the # in the middle. The sign-in still waits for it.",
+        });
+        expect(yield* read(join(made.records, "codes"))).toBe("");
+        yield* logins.complete(
+          made.target.connectionId,
+          login.loginId,
+          Redacted.make(GOOD_CODE),
+        );
+        expect(yield* read(join(made.records, "codes"))).toBe(`${GOOD_CODE}\n`);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.effect(

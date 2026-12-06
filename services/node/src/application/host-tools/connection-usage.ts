@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect } from "effect";
 
 import { makeConnectionUsageService } from "../../connection/index.js";
-import { authorizedClaudeExecutable } from "../../harness/claude/index.js";
+import { authorizedClaudeLoginExecutable } from "../../harness/claude/index.js";
 import { authorizedCodexExecutable } from "../../harness/codex/index.js";
 import { remotePlatformLayer } from "../../remote/index.js";
 
@@ -12,7 +12,7 @@ type ConnectionUsageInput = {
   readonly database: {
     readonly recordConnectionUsage: Dependencies["recordUsage"];
     readonly showClaudeCodeIntegrationAuthorization: Parameters<
-      typeof authorizedClaudeExecutable
+      typeof authorizedClaudeLoginExecutable
     >[0];
     readonly showCodexIntegrationAuthorization: Parameters<
       typeof authorizedCodexExecutable
@@ -25,8 +25,8 @@ type ConnectionUsageInput = {
 
 /**
  * Account probes and sign-ins run the same approved `codex` as Codex workers.
- * A Claude Code sign-in runs the approved `claude` like the host tools,
- * outside the process resource manager; its own scope ends it.
+ * A Claude Code sign-in runs the approved `claude` under the same manager, as
+ * the `claude-code-login` owner its approval must name; its own scope ends it.
  */
 export const acquireConnectionUsage = Effect.fn(
   "DesktopNode.acquireConnectionUsage",
@@ -34,7 +34,8 @@ export const acquireConnectionUsage = Effect.fn(
   return yield* makeConnectionUsageService({
     claude: {
       environment: shared.environment,
-      resolveExecutable: authorizedClaudeExecutable(() =>
+      manager: shared.manager,
+      resolveExecutable: authorizedClaudeLoginExecutable(() =>
         database.showClaudeCodeIntegrationAuthorization(),
       ),
     },

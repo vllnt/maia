@@ -36,6 +36,7 @@ const service = (scope: Scope.Scope) =>
   makeConnectionUsageService({
     claude: {
       environment: {},
+      manager: {} as never,
       resolveExecutable: () =>
         Effect.fail(
           makeNodeRuntimeError("command_not_implemented", "No claude."),
