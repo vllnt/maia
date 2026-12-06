@@ -26,8 +26,11 @@ import {
   readPrecheckWorkspace,
   settleFire,
 } from "./fires.js";
-import { requireRoutineCreate } from "./preview.js";
-import { executeRoutineStoreRequest, templateExecutor } from "./store.js";
+import {
+  executeRoutineStoreRequest,
+  requireRoutineCreate,
+  templateExecutor,
+} from "./store.js";
 import { findTrigger } from "./trigger.js";
 import { type RecordedTriggerCall, recordTriggerCall } from "./trigger-call.js";
 

@@ -11,12 +11,7 @@ import {
 } from "../storage/journal/index.js";
 
 import type { AgentsStoreRequest, AgentsStoreResult } from "./contract.js";
-import { requireAgentCreate } from "./preview.js";
-import { requireAgentReferences } from "./references.js";
-import { executeAgentsStoreRequest } from "./store.js";
-
-/** The id a checked Agent goes by: a create mints its own, and no record holds this one. */
-const CHECKED_AGENT_ID = "agent_00000000000000000000000000000000";
+import { checkAgentStoreCreate, executeAgentsStoreRequest } from "./store.js";
 
 export type AgentsDatabaseOperations = {
   /**
@@ -43,12 +38,9 @@ export const makeAgentsDatabaseOperations = (
   // Each Node holds one wrapper: a second would mint its own key and retire this one's proofs.
   const proofKey = randomBytes(32);
   return {
-    checkAgentCreate: ({ actorId, projectId, spec }) =>
+    checkAgentCreate: (input) =>
       wrapStoreRead(() => {
-        const agent = { actorId, agentId: CHECKED_AGENT_ID, spec };
-        if (projectId === undefined)
-          requireAgentReferences(database, { ...agent, projectId: "" });
-        else requireAgentCreate(database, { ...agent, projectId });
+        checkAgentStoreCreate(database, input);
       }),
     executeAgentsRequest: (actorId, request) =>
       wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
