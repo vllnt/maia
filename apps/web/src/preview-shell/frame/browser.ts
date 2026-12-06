@@ -29,6 +29,29 @@ export const onViewportChange = (listener: () => void) => {
 };
 
 /**
+ * Calls `listener` in the frame after each change of `element`'s size;
+ * returns the call that stops it. The resizable group refits its panes in
+ * that frame too, from its own observer made before this one, so the
+ * listener runs after the refit. Nothing listens where the browser has no
+ * `ResizeObserver`.
+ */
+export const onSizeSettled = (element: Element, listener: () => void) => {
+  const frame = { id: 0 };
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          cancelAnimationFrame(frame.id);
+          frame.id = requestAnimationFrame(listener);
+        });
+  observer?.observe(element);
+  return () => {
+    cancelAnimationFrame(frame.id);
+    observer?.disconnect();
+  };
+};
+
+/**
  * Listens to key presses on the window twice: `first` before any element
  * sees them (the capture phase), `last` after the page had its turn.
  * Returns the call that stops both.

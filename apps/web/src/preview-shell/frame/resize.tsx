@@ -5,6 +5,7 @@ import {
   type RefObject,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -16,7 +17,7 @@ import {
   ResizablePanelGroup,
 } from "@vllnt/ui";
 
-import { readStored, writeStored } from "./browser";
+import { onSizeSettled, readStored, writeStored } from "./browser";
 import {
   type DockSides,
   encodeLayout,
@@ -59,8 +60,11 @@ export type PaneGroup = {
   readonly panelRef: (id: PaneId) => RefObject<null | PanelHandle>;
   /** Whether the group has reported a layout yet; until then `collapsed` guesses open. */
   readonly reported: boolean;
-  /** Keeps `px` as the pinned pane's width and sizes it so; nothing without a pinned pane. */
-  readonly setPinnedPx: (px: number) => void;
+  /** Sizes the pinned pane from a width chosen elsewhere (`PinnedWidthChange`); nothing without a pinned pane. */
+  readonly setPinnedWidth: (
+    px: number | undefined,
+    from: PinnedWidthChange,
+  ) => void;
   /** Collapses an open pane or opens a collapsed one at its last (else default) size. */
   readonly toggle: (id: PaneId) => void;
 };
@@ -78,55 +82,78 @@ const openPane = (handle: PanelHandle, id: PaneId) => {
 /** A pane whose width in px holds on every page: the person's last resize, kept under `key`. */
 export type PinnedPane = { readonly id: PaneId; readonly key: string };
 
+/**
+ * Where a width for the pinned pane comes from. `first`: the saved width
+ * the page read at load, which yields to a width this browser keeps
+ * already. `saved`: a saved change, which the browser keeps from now on
+ * (`undefined`, a cleared width, keeps the width as dragged). `preview`: a
+ * width the pane shows while a preview lasts and the browser never keeps;
+ * `undefined` ends the preview. The last width a person chose wins.
+ */
+export type PinnedWidthChange = "first" | "preview" | "saved";
+
 type PinParts = {
   readonly groupPx: () => number;
   readonly groupRef: RefObject<GroupHandle | null>;
   readonly ids: readonly PaneId[];
-  readonly pinned: PinnedPane;
-};
-
-/** Sets the pinned pane back to `px` (else its kept width) in the group; gives the layout the group now holds. */
-const applyPin = (
-  { groupPx, groupRef, ids, pinned }: PinParts,
-  next: Layout,
-  px = pinnedPxOf(readStored(pinned.key), pinned.id),
-): Layout => {
-  const fixed =
-    px === undefined
-      ? undefined
-      : pinnedLayoutOf({
-          groupPx: groupPx(),
-          id: pinned.id,
-          ids,
-          layout: next,
-          px,
-        });
-  return fixed === undefined
-    ? next
-    : (groupRef.current?.setLayout(fixed) ?? next);
+  readonly keep: (next: Layout) => void;
+  readonly pinned?: PinnedPane;
 };
 
 /**
- * A layout the group reported, as the pinned pane sees it: a person's
- * resize keeps the pane's new width; anything else (a pane that came or
- * went, a collapse or expand) puts the kept width back.
+ * The pinned pane's side of a group: holds the pane at its kept width (or a
+ * preview's) whenever the layout changes by anything but a person's
+ * resize, and once the group settles at a new size; the filler pane takes
+ * the difference. A person's resize keeps the pane's new width.
  */
-const pinnedChange = (parts: PinParts, next: Layout, byPerson: boolean) => {
-  const { groupPx, pinned } = parts;
-  const size = next[pinned.id];
-  if (size === undefined) return next;
-  if (!byPerson) return applyPin(parts, next);
-  if (size >= 0.5)
-    writeStored(pinned.key, String(Math.round((size / 100) * groupPx())));
-  return next;
+const usePinnedPane = ({ groupPx, groupRef, ids, keep, pinned }: PinParts) => {
+  const preview = useRef<number>(undefined);
+  const apply = (next: Layout): Layout => {
+    if (pinned === undefined) return next;
+    const px = preview.current ?? pinnedPxOf(readStored(pinned.key), pinned.id);
+    const fixed =
+      px === undefined
+        ? undefined
+        : pinnedLayoutOf({
+            groupPx: groupPx(),
+            id: pinned.id,
+            ids,
+            layout: next,
+            px,
+          });
+    return fixed === undefined
+      ? next
+      : (groupRef.current?.setLayout(fixed) ?? next);
+  };
+  const change = (next: Layout, byPerson: boolean): Layout => {
+    const size = pinned === undefined ? undefined : next[pinned.id];
+    if (pinned === undefined || size === undefined) return next;
+    if (!byPerson) return apply(next);
+    preview.current = undefined;
+    if (size >= 0.5)
+      writeStored(pinned.key, String(Math.round((size / 100) * groupPx())));
+    return next;
+  };
+  const repinNow = () => {
+    const now = groupRef.current?.getLayout();
+    if (now !== undefined) keep(change(now, false));
+  };
+  const setWidth = (px: number | undefined, from: PinnedWidthChange) => {
+    if (pinned === undefined) return;
+    const first = from === "first" && readStored(pinned.key) !== undefined;
+    preview.current = from === "preview" ? px : undefined;
+    if (from !== "preview" && px !== undefined && !first)
+      writeStored(pinned.key, String(px));
+    repinNow();
+  };
+  return { change, repinNow, setWidth };
 };
 
 /**
  * One resizable group's handles and memory: restores the layout this
  * browser kept for `storageKey` once the group has a size, keeps each change,
  * and tracks which panes sit collapsed. A `pinned` pane holds its width in
- * px when a pane comes or goes and when the group restores its layout: the
- * filler pane takes the difference, and a person's resize sets the width.
+ * px (`usePinnedPane`).
  */
 export const usePaneGroup = ({
   axis,
@@ -143,22 +170,31 @@ export const usePaneGroup = ({
   const groupRef = useRef<GroupHandle | null>(null);
   const references = useRef(new Map<PaneId, RefObject<null | PanelHandle>>());
   const [layout, setLayout] = useState<Layout>();
-  const groupPx = () => elementRef.current?.getBoundingClientRect()[axis] ?? 0;
-  const pin =
-    pinned === undefined ? undefined : { groupPx, groupRef, ids, pinned };
   const keep = (next: Layout) => {
     setLayout(next);
     writeStored(storageKey, encodeLayout(next));
   };
-  const pinRestored = useEffectEvent(() => {
-    const now = groupRef.current?.getLayout();
-    if (pin !== undefined && now !== undefined) pinnedChange(pin, now, false);
+  const pin = usePinnedPane({
+    groupPx: () => elementRef.current?.getBoundingClientRect()[axis] ?? 0,
+    groupRef,
+    ids,
+    keep,
+    ...(pinned === undefined ? {} : { pinned }),
   });
+  const repinRestored = useEffectEvent(() => {
+    pin.repinNow();
+  });
+  const pinning = pinned !== undefined;
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!pinning || element === null) return;
+    return onSizeSettled(element, repinRestored);
+  }, [pinning]);
   useEffect(() => {
     const size = elementRef.current?.getBoundingClientRect()[axis] ?? 0;
     const restored = restoreLayout(readStored(storageKey), ids, size);
     if (restored !== undefined) groupRef.current?.setLayout(restored);
-    pinRestored();
+    repinRestored();
   }, [axis, ids, storageKey]);
   const panelRef = (id: PaneId) => {
     const existing = references.current.get(id);
@@ -172,20 +208,11 @@ export const usePaneGroup = ({
     elementRef,
     groupRef,
     handleLayoutChanged: (next, meta) => {
-      keep(
-        pin === undefined
-          ? next
-          : pinnedChange(pin, next, meta?.isUserInteraction === true),
-      );
+      keep(pin.change(next, meta?.isUserInteraction === true));
     },
     panelRef,
     reported: layout !== undefined,
-    setPinnedPx: (px) => {
-      const now = groupRef.current?.getLayout();
-      if (pin === undefined || now === undefined) return;
-      writeStored(pin.pinned.key, String(px));
-      keep(applyPin(pin, now, px));
-    },
+    setPinnedWidth: pin.setWidth,
     toggle: (id) => {
       const handle = panelRef(id).current;
       if (handle === null) return;
@@ -199,7 +226,8 @@ export const usePaneGroup = ({
  * Keeps a dock and the pane that holds it in step (`syncStepOf`): the
  * dock's own buttons and shortcuts open or close the pane, and dragging the
  * pane shut (or open) folds (or unfolds) the dock. Off while the pane is not
- * in the group, such as a dock shown in a drawer.
+ * in the group, such as a dock shown in a drawer. It runs before paint, so a
+ * page without the dock shuts its pane before the person sees it open.
  */
 export const useDockSync = ({
   dockOpen,
@@ -225,7 +253,7 @@ export const useDockSync = ({
     else if (step === "collapse-pane") handle?.collapse();
     else if (step === "expand-pane" && handle !== null) openPane(handle, id);
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) seen.current = undefined;
     else if (paneOpen === undefined) apply({ dock: dockOpen });
     else apply({ dock: dockOpen, pane: paneOpen });

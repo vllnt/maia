@@ -334,7 +334,6 @@ const pinnedAt300 = (layout: Record<string, number>) =>
 
 describe("pinnedLayoutOf", () => {
   it("puts the rail back at its px when the right dock leaves, the centre taking the rest", () => {
-    // 1440 px with the dock gone: the library scaled rail 20% of three panes to 32%.
     const layout = pinnedLayoutOf({
       groupPx: 1440,
       id: "rail",
@@ -364,14 +363,39 @@ describe("pinnedLayoutOf", () => {
     expect(pinnedAt300({ centre: 100 })).toBeUndefined();
   });
 
-  it("moves nothing when the centre would fall under its floor", () => {
+  it("takes from the right panel first when the centre would fall under its floor", () => {
+    const layout = pinnedLayoutOf({
+      groupPx: 1150,
+      id: "rail",
+      ids: DESKTOP,
+      layout: { centre: 39.043, panel: 38, rail: 22.957 },
+      px: 380,
+    });
+    expect(pxOf(layout?.rail, 1150)).toBe(380);
+    expect(pxOf(layout?.centre, 1150)).toBe(PANE_LIMITS.centre.minPx);
+    expect(pxOf(layout?.panel, 1150)).toBe(1150 - 380 - 360);
+  });
+
+  it("narrows the rail itself only as far as the centre's floor needs", () => {
+    const layout = pinnedLayoutOf({
+      groupPx: 700,
+      id: "rail",
+      ids: TABLET,
+      layout: { centre: 60, rail: 40 },
+      px: 400,
+    });
+    expect(pxOf(layout?.rail, 700)).toBe(700 - PANE_LIMITS.centre.minPx);
+    expect(pxOf(layout?.centre, 700)).toBe(PANE_LIMITS.centre.minPx);
+  });
+
+  it("moves nothing in a group too narrow for every floor", () => {
     expect(
       pinnedLayoutOf({
-        groupPx: 700,
+        groupPx: 500,
         id: "rail",
         ids: TABLET,
-        layout: { centre: 60, rail: 40 },
-        px: 400,
+        layout: { centre: 52, rail: 48 },
+        px: 300,
       }),
     ).toBeUndefined();
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { cn } from "@vllnt/ui";
 import { X } from "lucide-react";
@@ -140,18 +140,37 @@ const FloatingPanel = ({
 export const CustomizeHost = ({
   onRailWidth,
 }: {
-  /** Sizes the rail's pane; absent where the frame has no resizable rail. */
-  readonly onRailWidth?: (px: number) => void;
+  /**
+   * Sizes the rail's pane; absent where the frame has no resizable rail.
+   * `first` is the saved width at load (the server render and the
+   * hydration pass hold no store and wait), `saved` a saved change,
+   * `preview` a width shown while a preview lasts (`undefined` ends it).
+   */
+  readonly onRailWidth?: (
+    px: number | undefined,
+    from: "first" | "preview" | "saved",
+  ) => void;
 }) => {
   const { config, state, store } = useCustomize();
   const css = cssOf(config);
-  const { width } = config.layout.rail;
-  const resize = useEffectEvent((px: number) => {
-    onRailWidth?.(px);
-  });
+  const saved = state.saved.config.layout.rail.width;
+  const shown = config.layout.rail.width;
+  const previewed = shown === saved ? undefined : shown;
+  const loaded = useRef(false);
+  const resize = useEffectEvent(
+    (px: number | undefined, from: "first" | "preview" | "saved") => {
+      onRailWidth?.(px, from);
+    },
+  );
   useEffect(() => {
-    if (width !== undefined) resize(width);
-  }, [width]);
+    if (store === undefined) return;
+    const from = loaded.current ? "saved" : "first";
+    loaded.current = true;
+    if (saved !== undefined || from === "saved") resize(saved, from);
+  }, [saved, store]);
+  useEffect(() => {
+    resize(previewed, "preview");
+  }, [previewed]);
   return (
     <>
       {css === "" ? null : <style data-customize-theme="">{css}</style>}

@@ -149,44 +149,6 @@ export const pinnedPxOf = (raw: string | undefined, id: PaneId) => {
   return fallback === undefined ? undefined : Number(fallback);
 };
 
-/**
- * The layout that holds `id` at `px` in a group `groupPx` wide, the filler
- * pane (the one without a default) taking the difference, or `undefined`
- * when nothing needs to move: the pane is absent or collapsed, already
- * within a pixel of `px`, or the filler would fall under its floor.
- */
-export const pinnedLayoutOf = ({
-  groupPx,
-  id,
-  ids,
-  layout,
-  px,
-}: {
-  readonly groupPx: number;
-  readonly id: PaneId;
-  /** The group's panes; the one without a default is the filler. */
-  readonly ids: readonly PaneId[];
-  readonly layout: Layout;
-  readonly px: number;
-}): Layout | undefined => {
-  const filler = ids.find(
-    (pane) => PANE_LIMITS[pane].defaultSize === undefined,
-  );
-  const size = layout[id] ?? 0;
-  const fillerSize = filler === undefined ? undefined : layout[filler];
-  if (size < 0.5 || filler === undefined || fillerSize === undefined)
-    return undefined;
-  const delta = px - (size / 100) * groupPx;
-  const fillerPx = (fillerSize / 100) * groupPx - delta;
-  const fits = groupPx > 0 && fillerPx >= PANE_LIMITS[filler].minPx;
-  if (Math.abs(delta) < 1 || !fits) return undefined;
-  return {
-    ...layout,
-    [filler]: round((fillerPx / groupPx) * 100),
-    [id]: round((px / groupPx) * 100),
-  };
-};
-
 /** A pane under half a percent reads as collapsed. */
 export const isCollapsed = (layout: Layout | undefined, id: PaneId) => {
   const size = layout?.[id];
@@ -253,6 +215,59 @@ const giveBack = (
     px.set(id, size - give);
     return missing - give;
   }, deficit);
+
+/** A pinned pane's width to hold in a group's layout. */
+type PinRequest = {
+  readonly groupPx: number;
+  readonly id: PaneId;
+  /** The group's panes; the one without a default is the filler. */
+  readonly ids: readonly PaneId[];
+  readonly layout: Layout;
+  readonly px: number;
+};
+
+/** Each pane's size in px, from a layout in percent of `groupPx`. */
+const pxMapOf = (layout: Layout, ids: readonly PaneId[], groupPx: number) =>
+  new Map<PaneId, number>(
+    ids.map((pane) => [pane, ((layout[pane] ?? 0) / 100) * groupPx]),
+  );
+
+/**
+ * The layout that holds `id` at `px` in a group `groupPx` wide, or
+ * `undefined` when nothing needs to move: the pane is absent or collapsed,
+ * or already within a pixel of `px`. The filler pane (the one without a
+ * default) takes the difference. When that would put the filler under its
+ * floor, the other open side panes give space back down to their floors,
+ * then `id` itself down to its own; a group too narrow for every floor
+ * gives `undefined`.
+ */
+export const pinnedLayoutOf = ({
+  groupPx,
+  id,
+  ids,
+  layout,
+  px,
+}: PinRequest): Layout | undefined => {
+  const filler = ids.find(
+    (pane) => PANE_LIMITS[pane].defaultSize === undefined,
+  );
+  const sizes = pxMapOf(layout, ids, groupPx);
+  const moved = Math.abs(px - (sizes.get(id) ?? 0)) >= 1;
+  const open = (layout[id] ?? 0) >= 0.5 && groupPx > 0;
+  if (!open || filler === undefined || !moved) return undefined;
+  sizes.set(id, px);
+  sizes.set(filler, 0);
+  const sides = ids.filter((pane) => pane !== filler && pane !== id);
+  const taken = () => [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  const floor = PANE_LIMITS[filler].minPx - (groupPx - taken());
+  if (giveBack(sizes, [id, ...sides], floor) > 0) return undefined;
+  sizes.set(filler, groupPx - taken());
+  return Object.fromEntries(
+    ids
+      .filter((pane) => layout[pane] !== undefined)
+      .map((pane) => [pane, round(((sizes.get(pane) ?? 0) / groupPx) * 100)]),
+  );
+};
 
 /**
  * Fits a remembered layout to the current group size: each side pane keeps

@@ -174,22 +174,26 @@ type RowProps = {
 /**
  * The resizable row: rail, centre and (on desktop) the right dock. The dock
  * decides whether its pane shows; a maximized right dock fills the centre.
- * A phone keeps the same row with the centre alone (its rails are drawers),
- * so the page keeps its place when the server's desktop render gives way to
- * the phone layout after hydration.
+ * On desktop the right dock's pane stays in the row on every page, shut where
+ * the page has no panel: a pane that left the row would make the library
+ * rescale the others, and the sidebar would change width. A phone keeps the
+ * same row with the centre alone (its rails are drawers), so the page keeps
+ * its place when the server's desktop render gives way to the phone layout
+ * after hydration.
  */
 const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
   const dock = useDock();
   const phone = mode === "mobile";
   const maximized = allowPanel && dock.layout.maximized === "right";
-  const withPanel = allowPanel && mode === "desktop" && !maximized;
+  const panelPane = mode === "desktop";
+  const withPanel = allowPanel && panelPane && !maximized;
   useDockSync({
-    dockOpen: dock.isOpen("right"),
-    enabled: withPanel,
+    dockOpen: withPanel && dock.isOpen("right"),
+    enabled: panelPane,
     group: row,
     id: "panel",
     setDockOpen: (open) => {
-      dock.setCollapsed("right", !open);
+      if (withPanel) dock.setCollapsed("right", !open);
     },
   });
   return (
@@ -220,11 +224,13 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
       {withPanel ? (
         <PaneHandle label="Resize the panel" orientation="vertical" />
       ) : null}
-      {withPanel ? (
+      {panelPane ? (
         <Pane group={row} id="panel">
-          <PanelCard>
-            <FramePanel dock="right" store={store} />
-          </PanelCard>
+          {withPanel ? (
+            <PanelCard>
+              <FramePanel dock="right" store={store} />
+            </PanelCard>
+          ) : null}
         </Pane>
       ) : null}
     </PaneGroupView>
@@ -419,8 +425,8 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
       />
       <UndoToast />
       <CustomizeHost
-        onRailWidth={(px) => {
-          row.setPinnedPx(px);
+        onRailWidth={(px, from) => {
+          row.setPinnedWidth(px, from);
         }}
       />
     </>
