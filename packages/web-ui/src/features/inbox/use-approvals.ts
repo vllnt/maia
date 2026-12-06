@@ -36,6 +36,8 @@ export type ApprovalsSnapshot = {
   readonly mustRead: readonly InboxItem[];
   /** Why the latest read failed, while the list comes from an earlier read. */
   readonly stale?: Fault;
+  /** Why the latest `inbox.list` failed: the requests are current, the texts may be missing or old. */
+  readonly textsFault?: Fault;
   /** Whether the Node may hold more waiting requests or texts: it serves one page of each and no cursor. */
   readonly truncated: boolean;
 };
@@ -55,8 +57,29 @@ export type ApprovalsSink = {
   readonly wakeups: Queue.Dequeue<Wake>;
 };
 
-/** The waiting requests (`approval.list`) and the open must-read texts (`inbox.list`), read together. */
-const readBoth = (client: LocalNodeClient) =>
+/**
+ * The open must-read texts (`inbox.list`). A failed read never hides the
+ * requests: it keeps the texts of the last read and says why.
+ */
+const readTexts = (client: LocalNodeClient, kept?: ApprovalsSnapshot) =>
+  readOnce((options) =>
+    client.listInbox({ limit: MAX_INBOX_PAGE_SIZE, state: "open" }, options),
+  ).pipe(
+    Effect.match({
+      onFailure: (textsFault) => ({
+        full: false,
+        mustRead: kept?.mustRead ?? [],
+        textsFault,
+      }),
+      onSuccess: ({ items }) => ({
+        full: items.length >= MAX_INBOX_PAGE_SIZE,
+        mustRead: items.filter(({ kind }) => kind === "must_read"),
+      }),
+    }),
+  );
+
+/** The waiting requests (`approval.list`) and the open must-read texts, read together. */
+const readBoth = (client: LocalNodeClient, kept?: ApprovalsSnapshot) =>
   Effect.all(
     [
       readOnce((options) =>
@@ -65,21 +88,14 @@ const readBoth = (client: LocalNodeClient) =>
           options,
         ),
       ),
-      readOnce((options) =>
-        client.listInbox(
-          { limit: MAX_INBOX_PAGE_SIZE, state: "open" },
-          options,
-        ),
-      ),
+      readTexts(client, kept),
     ],
     { concurrency: 2 },
   ).pipe(
-    Effect.map(([{ items }, inbox]): ApprovalsSnapshot => ({
+    Effect.map(([{ items }, { full, ...texts }]): ApprovalsSnapshot => ({
       items,
-      mustRead: inbox.items.filter(({ kind }) => kind === "must_read"),
-      truncated:
-        items.length >= INBOX_LIMIT ||
-        inbox.items.length >= MAX_INBOX_PAGE_SIZE,
+      ...texts,
+      truncated: items.length >= INBOX_LIMIT || full,
     })),
   );
 
@@ -88,7 +104,7 @@ const read = (
   client: LocalNodeClient,
   kept?: ApprovalsSnapshot,
 ): Effect.Effect<ApprovalsState> =>
-  readBoth(client).pipe(
+  readBoth(client, kept).pipe(
     Effect.match({
       onFailure: (fault): ApprovalsState =>
         kept === undefined

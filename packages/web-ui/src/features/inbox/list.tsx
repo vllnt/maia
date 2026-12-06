@@ -17,8 +17,8 @@ import {
   useSessionLabels,
 } from "./session-labels.js";
 import {
+  type ApprovalsSnapshot,
   type ApprovalsState,
-  INBOX_LIMIT,
   INBOX_POLL_SECONDS,
 } from "./use-approvals.js";
 import { useWatch } from "./watch.js";
@@ -94,6 +94,31 @@ const ApprovalRow = ({
   );
 };
 
+/** Why the list may be out of date or short: a failed read, missing texts, a full page. */
+const Notices = ({
+  state: { stale, textsFault, truncated },
+}: {
+  readonly state: ApprovalsSnapshot;
+}) => (
+  <>
+    {stale === undefined ? null : (
+      <p className="notice" data-state="offline" role="status">
+        {STALE_TEXT[stale]}
+      </p>
+    )}
+    {textsFault === undefined ? null : (
+      <p className="notice" data-state="offline" role="status">
+        The Node did not list the texts to read, so some may be missing.
+      </p>
+    )}
+    {truncated ? (
+      <p className="notice" data-state="truncated" role="status">
+        The Node may hold more requests or texts than this list shows.
+      </p>
+    ) : null}
+  </>
+);
+
 /**
  * The requests and must-read texts of a state, newest first: a list of
  * buttons, an empty state, or why there is none. The row of `focusId` takes
@@ -120,20 +145,11 @@ export const ApprovalListView = ({
         unavailable="The Node must serve approval.list."
       />
     );
-  const { items, mustRead, stale, truncated } = state.value;
+  const { items, mustRead } = state.value;
   const rows = rowsOf(items, mustRead);
   return (
     <>
-      {stale === undefined ? null : (
-        <p className="notice" data-state="offline" role="status">
-          {STALE_TEXT[stale]}
-        </p>
-      )}
-      {truncated ? (
-        <p className="notice" data-state="truncated" role="status">
-          Showing the newest {INBOX_LIMIT} requests. The Node may hold more.
-        </p>
-      ) : null}
+      <Notices state={state.value} />
       {rows.length === 0 ? (
         <p className="empty">Nothing waiting.</p>
       ) : (

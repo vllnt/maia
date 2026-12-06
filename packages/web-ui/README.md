@@ -267,7 +267,8 @@ open for a person and the texts Sessions posted for them to read
   Opening one reads its Markdown with `inbox.show` and shows it as text, never
   as HTML. **Mark read** is `inbox.settle` through `useCommand`, at the
   revision read: the Node refuses it when the item changed or was already
-  read, and the screen says so and reads the list again.
+  read, and the screen says so, turns Mark read off and reads the list again.
+  A failed `inbox.list` keeps the requests and says the texts may be missing.
 - `AppShell` mounts `InboxWatch` around every screen. It reads `approval.list`
   once for the whole panel, so the Inbox and the notifications below share one
   read, and a new request notifies while any screen is open.

@@ -98,7 +98,7 @@ const failureText = (failure: CommandFailure): string => {
     case "busy":
       return busyText(failure);
     case "conflict":
-      return "This text is gone or has changed on the Node, so it was not marked read.";
+      return "This text is gone or has changed on the Node, so it was not marked read. Go back to the Inbox and open it again.";
     case "denied":
       return "This session may not mark Inbox items read on this Node.";
     case "offline":
@@ -144,7 +144,7 @@ const TextView = ({ shown }: { readonly shown: Loaded<InboxShowResult> }) => {
 };
 
 /** Mark read, Retry after a mark the Node did not answer, and what the last mark came to. */
-const MarkRead = ({
+export const MarkRead = ({
   item,
   ready,
   settle,
@@ -157,12 +157,20 @@ const MarkRead = ({
 }) => {
   const { state } = settle;
   const lost = state.status === "failed" && state.reason === "offline";
+  /** A mark that cannot succeed at this revision: the item changed, or someone already read it. */
+  const closed =
+    state.status === "failed" &&
+    (state.reason === "conflict" ||
+      ("code" in state && state.code === "approval_closed"));
   return (
     <div className="inbox-answer">
       <div className="inbox-actions">
         <button
           disabled={
-            !ready || state.status === "running" || state.status === "done"
+            !ready ||
+            closed ||
+            state.status === "running" ||
+            state.status === "done"
           }
           onClick={() => {
             if (lost) settle.retry();

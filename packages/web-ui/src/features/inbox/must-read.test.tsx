@@ -1,11 +1,12 @@
 import type { InboxSettleResult } from "@maiaos/sdk";
-import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CommandState } from "../../command/index.js";
 import { scriptedReads } from "../../testing/scripted-reads.js";
 import { answerWith } from "../../testing/scripted-transport.js";
 
-import { settleRun, settleText } from "./must-read.js";
+import { MarkRead, settleRun, settleText } from "./must-read.js";
 import { makeMustRead } from "./testing/approval-fixtures.js";
 
 const failed = (
@@ -54,5 +55,25 @@ describe("Mark read of a must-read text (MUSTREAD-1)", () => {
     expect(failed({ reason: "unknown", status: "failed" })).toBe(
       "The Node could not mark this text read.",
     );
+  });
+
+  it.each([
+    [{ reason: "conflict" }, true],
+    [{ code: "approval_closed", reason: "unknown" }, true],
+    [{ reason: "busy", saturation: "host" }, false],
+  ] as const)("after a failure %j, Mark read is off: %s", (failure, off) => {
+    const markup = renderToStaticMarkup(
+      <MarkRead
+        item={makeMustRead(2)}
+        ready
+        settle={{
+          reset: vi.fn(),
+          retry: vi.fn(),
+          start: vi.fn(),
+          state: { ...failure, status: "failed" },
+        }}
+      />,
+    );
+    expect(markup.includes("disabled")).toBe(off);
   });
 });

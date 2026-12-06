@@ -185,15 +185,20 @@ describe("the Inbox read of must-read texts (MUSTREAD-1)", () => {
     expect(valueOf(seen[1]).truncated).toBe(true);
   });
 
-  it("reports a refused inbox.list before any list as the Inbox's fault", async () => {
+  it("keeps the requests when inbox.list is refused, and the texts of the last read", async () => {
+    const text = makeMustRead(2);
     const { seen } = await follow(
       {
         "approval.list": listReply([one]),
-        "inbox.list": { refusal: "role_denied" },
+        "inbox.list": [inboxReply([text]), { refusal: "role_denied" }],
       },
-      5,
+      INBOX_POLL_SECONDS + 5,
     );
-    expect(statuses(seen)).toEqual(["loading", "denied"]);
+    expect(statuses(seen)).toEqual(["loading", "ready", "ready"]);
+    expect(idsOf(seen[2])).toEqual([one.approvalId]);
+    expect(valueOf(seen[2]).mustRead).toEqual([text]);
+    expect(valueOf(seen[2]).textsFault).toBe("denied");
+    expect(valueOf(seen[2]).stale).toBeUndefined();
   });
 });
 
