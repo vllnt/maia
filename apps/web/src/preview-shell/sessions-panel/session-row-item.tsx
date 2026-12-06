@@ -23,6 +23,7 @@ import { useFrameData, useShellNow } from "../frame";
 import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
+import { SessionMarks } from "../session-marks";
 
 import { InlineAnswer } from "./inline-answer";
 import { type RowAction, RowMenu } from "./row-menu";
@@ -33,7 +34,7 @@ import {
   rowActionOf,
   statusTextOf,
 } from "./session-row";
-import { ErrorPill, SessionMarks, StatusDot } from "./session-row-marks";
+import { ErrorPill, StatusDot } from "./session-row-marks";
 
 import { nodeOnlyOf, type SessionRow as SessionRowData } from "..";
 

@@ -8,7 +8,7 @@ import { usePreviewStore } from "../frame";
 import { sessionPath } from "../mentions";
 import { ShellLink } from "../navigation";
 import { CAPS } from "../people";
-import { SessionMarks } from "../sessions-panel";
+import { SessionMarks } from "../session-marks";
 
 import { runningOf } from "./queue";
 

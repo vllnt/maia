@@ -1,4 +1,5 @@
 import type { PanelTools } from "./dock";
+import type { SessionGoalMark } from "./session-marks";
 
 /**
  * The view model of the preview shell: plain data the three regions render.
@@ -45,10 +46,7 @@ export type SessionRow = {
   /** The protocol executor id (`EXECUTOR_IDS`), for `ExecutorIcon`; absent when the data names none. */
   readonly executorId?: string;
   /** The Session's open goal: its state and the start of its text; the Session shows the whole goal. */
-  readonly goal?: {
-    readonly state: "active" | "blocked" | "paused";
-    readonly text: string;
-  };
+  readonly goal?: SessionGoalMark;
   readonly id: string;
   /** The machine the Session runs on; absent when the data names none. */
   readonly machine?: Machine;

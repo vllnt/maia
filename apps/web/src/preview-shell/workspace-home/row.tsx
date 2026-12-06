@@ -4,7 +4,8 @@ import { cn } from "@vllnt/ui";
 import type { MouseEvent, Ref } from "react";
 
 import { ExecutorIcon, executorNameOf } from "../executor-icon";
-import { dotOf, ErrorPill, SessionMarks, StatusDot } from "../sessions-panel";
+import { SessionMarks } from "../session-marks";
+import { dotOf, ErrorPill, StatusDot } from "../sessions-panel";
 
 import type { HomeRow } from "./list";
 
