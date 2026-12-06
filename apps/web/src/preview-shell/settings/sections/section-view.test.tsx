@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { SETTINGS_DATA } from "../../testing/settings";
 
-import { executorsOf } from "./providers";
+import { executorsOf, existingWords } from "./providers";
 import { SectionView } from "./section-view";
 
 import { cliNameOf, type SectionId } from "..";
@@ -89,6 +89,16 @@ describe("the sections that showed sample values", () => {
   });
 });
 
+/** With no Node, the gateway row copies its terminal command; the CLI row that shows what the Node found adds no button. */
+const GATEWAY_COPY =
+  "Copy maia login gateway --name gateway-1 --base-url &lt;url&gt; --api-key-stdin";
+
+/** Each button's accessible label, in page order. */
+const buttonsOf = (html: string) =>
+  [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/gu)].map(
+    ([, label]) => label,
+  );
+
 describe("the CLIs section", () => {
   it("shows each detected CLI's status in its tone, before the CLIs that only have an account", () => {
     const html = renderToStaticMarkup(
@@ -127,5 +137,61 @@ describe("the CLIs section", () => {
     expect(claude).toContain("2.1.0 · no account");
     expect(codex).toMatch(/data-tone="needs-you"[^>]*>.*?Update available/u);
     expect(block.indexOf("Claude Code")).toBeLessThan(block.indexOf("Gateway"));
+  });
+
+  it("names what the Node found of a CLI and the person's own login, read-only", () => {
+    const html = renderToStaticMarkup(
+      <SectionView
+        data={{
+          ...SETTINGS_DATA,
+          clis: [
+            {
+              executorId: "codex-cli",
+              existing: {
+                kind: "chatgpt",
+                login: "signed-in",
+                path: "/usr/local/bin/codex",
+              },
+              kind: "beta",
+              name: "Codex CLI",
+              readiness: "ready",
+            },
+          ],
+        }}
+        id="clis"
+      />,
+    );
+    expect(html).toContain(
+      "Found at /usr/local/bin/codex. Your own Codex CLI login is signed in with ChatGPT. Run &#x27;maia setup&#x27; on the Node&#x27;s machine to let Sessions use it. Maia reads it and never changes it.",
+    );
+    expect(buttonsOf(html)).toEqual([GATEWAY_COPY]);
+  });
+});
+
+describe("the words for an existing CLI", () => {
+  it("names the account Sessions use, a custom endpoint's host, and a login it could not read", () => {
+    const path = "/usr/bin/claude";
+    expect(
+      existingWords("Claude Code", {
+        account: "claude",
+        login: "signed-in",
+        path,
+      }),
+    ).toBe(
+      "Found at /usr/bin/claude. Your own Claude Code login is signed in. Sessions can use it as account claude. Maia reads it and never changes it.",
+    );
+    expect(
+      existingWords("Claude Code", {
+        host: "proxy.example.com",
+        login: "custom-endpoint",
+        path,
+      }),
+    ).toContain("settings send requests to proxy.example.com.");
+    expect(
+      existingWords("Claude Code", { login: "signed-out", path }),
+    ).not.toContain("maia setup");
+    expect(existingWords("Claude Code", { login: "unknown", path })).toContain(
+      "could not read your own Claude Code login",
+    );
   });
 });

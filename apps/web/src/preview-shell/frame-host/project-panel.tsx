@@ -5,13 +5,8 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { type PaneKind, useDock } from "../dock";
-import {
-  pathOf,
-  type ProjectView,
-  projectViewOf,
-  replaceUrl,
-  type Route,
-} from "../frame";
+import { pathOf, type ProjectView, projectViewOf, type Route } from "../frame";
+import { useReplace } from "../navigation";
 
 const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
   pane === "home" ||
@@ -29,6 +24,7 @@ const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
 export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
   const panel = projectViewOf(useSearchParams().get("panel") ?? undefined);
   const dock = useDock();
+  const replace = useReplace();
   const project = route?.kind === "project" ? route : undefined;
   const projectId = project?.projectId;
   const active = [dock.layout.right.active, dock.layout.bottom.active].find(
@@ -42,7 +38,7 @@ export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
     const changed = seen.current !== tab;
     seen.current = tab;
     if (!changed || project === undefined || tab === undefined) return;
-    if (tab !== panel) replaceUrl(pathOf({ ...project, view: tab }));
+    if (tab !== panel) replace(pathOf({ ...project, view: tab }));
   });
   // Keyed on the Project's id, not the route object: the frame builds a new
   // route on every store update, and `activate` always sets a new layout, so

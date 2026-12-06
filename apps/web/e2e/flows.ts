@@ -111,6 +111,9 @@ export const FLOWS: readonly Flow[] = [
   shell({
     id: "cli-setup",
     operations: [
+      "connection.create",
+      "connection.gateway.create",
+      "connection.login.start",
       "harness.install.confirm",
       "harness.install.preview",
       "harness.update.confirm",
@@ -118,7 +121,7 @@ export const FLOWS: readonly Flow[] = [
     ],
     routeKinds: ["settings"],
     title:
-      "Install or update a coding CLI from Settings: the Node's preview, one confirm and its receipt",
+      "Install or update a coding CLI from Settings, sign a new Codex account in with a device code, and add a gateway account by its key's variable",
     userFlow: "F1",
   }),
   shell({
@@ -460,6 +463,14 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["project", "session"],
     title:
       "A Project: its chat, and Home with its Sessions, Agents and Routines",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "session-list-marks",
+    operations: ["goal.set", "session.list", "session.start", "turn.send"],
+    routeKinds: ["project"],
+    title:
+      "A listed Session marks its open goal and counts its working sub-agents",
     userFlow: "F5",
   }),
   shell({

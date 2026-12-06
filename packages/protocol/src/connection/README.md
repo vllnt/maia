@@ -62,6 +62,10 @@ operator without an Invocation attachment may call these operations.
   Today only `codex-cli` supports it. A Claude Code account signs in with
   `claude auth login` run for its own config root, which keeps one Keychain
   login per root; Maia never stores or reads a vendor credential.
+- A paired client with the operator role, such as the web app, may call
+  `connection.create` and `connection.login.start`: neither carries a
+  secret, and the device-code sign-in returns only the code and the address
+  the person opens.
 
 ## Installed CLIs and setup
 
@@ -126,6 +130,11 @@ operator without an Invocation attachment may call these operations.
   Connection can name no other variable. The Node stores only the name
   (`gateway.keyEnv`, in the record and the request digest), reads the variable
   at each launch and keeps no copy; `keyCustody` is `referenced`.
+- `connection.gateway.create` is consequential: Desktop sends it to its own
+  machine's Node alone, after its native sheet shows the name and base URL
+  and hides `apiKey`.
+- A paired operator may create a gateway by its key's variable at a loopback
+  base URL alone; see [Use an AI gateway account](https://maia-os.vllnt.com/en/docs/providers/gateway-account#add-the-account-from-the-web-app).
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches

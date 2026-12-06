@@ -6,10 +6,10 @@ export {
   onWindowKeyDown,
   onWindowKeys,
   readStored,
-  replaceUrl,
   viewportWidth,
   writeStored,
 } from "./browser";
+export { useCompact } from "./compact";
 export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
 export type {
   CommandKeys,
@@ -31,6 +31,7 @@ export {
   frameModeOf,
   frontSheetOf,
   layoutKeyOf,
+  RAIL_WIDTH_KEY,
   rowPanesOf,
 } from "./layout";
 export type { PaneGroup } from "./resize";
@@ -78,9 +79,13 @@ export type {
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
+  BuildFacts,
   ControlPort,
   InboxTarget,
+  MenuBinder,
   MustReadText,
+  NativeMenuRow,
+  NativeMenus,
   PausePreview,
   QueuedChange,
   QueuePort,
@@ -103,9 +108,11 @@ export {
   CommandNotice,
   ShellSourceProvider,
   useShellBoot,
+  useShellBuild,
   useShellChannel,
   useShellCheckout,
   useShellFailure,
+  useShellMenuBinder,
   useShellNow,
   useShellSource,
   useShellStatus,

@@ -21,7 +21,7 @@ import { inboxPath } from "../inbox";
 import { NotificationsBell } from "./bell";
 import { MenuStrip } from "./menubar";
 import { type CommandId, menusFor, type PanesShown } from "./menus";
-import { CHANNEL_LABEL, type TopBarData } from "./model";
+import { type AboutLine, CHANNEL_LABEL, type TopBarData } from "./model";
 import type { Screen } from "./route";
 import { NodeStatusDot, UsageRing } from "./status";
 import { FONT, ICON, ICON_BUTTON } from "./styles";
@@ -89,6 +89,7 @@ const COPY: Readonly<
  * `returnFocus` sends focus back to the menu that opened it.
  */
 const BarDialog = ({
+  about = [],
   channel,
   id,
   onClose,
@@ -96,6 +97,8 @@ const BarDialog = ({
   open,
   returnFocus,
 }: {
+  /** What About lists of the running build. */
+  readonly about?: readonly AboutLine[];
   /** The badge of a channel other than Stable, which About names. */
   readonly channel?: string;
   readonly id: BarDialogId;
@@ -105,12 +108,11 @@ const BarDialog = ({
   readonly returnFocus: () => void;
 }) => {
   const copy = COPY[id];
-  const { action } = copy;
-  const named = id === "about" && channel !== undefined;
-  const title = named ? `About Maia ${channel}` : copy.title;
-  const description = named
-    ? `${copy.description} Channel: ${channel}.`
-    : copy.description;
+  const { action, description } = copy;
+  const title =
+    id === "about" && channel !== undefined
+      ? `About Maia ${channel}`
+      : copy.title;
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -129,6 +131,9 @@ const BarDialog = ({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {id === "about" && about.length > 0 ? (
+          <BuildList lines={about} />
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>
             {action === undefined ? "Close" : "Cancel"}
@@ -141,6 +146,21 @@ const BarDialog = ({
     </AlertDialog>
   );
 };
+
+/** About's rows of the running build, label beside value. */
+const BuildList = ({ lines }: { readonly lines: readonly AboutLine[] }) => (
+  <dl
+    className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+    data-testid="about-build"
+  >
+    {lines.map(({ label, value }) => (
+      <div className="contents" key={label}>
+        <dt className="text-[oklch(var(--shell-text-secondary))]">{label}</dt>
+        <dd className="m-0 break-words font-mono text-xs leading-5">{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
 
 const workspaceNameOf = ({ currentId, workspaces }: WorkspaceSwitcherProps) =>
   (workspaces.find(({ id }) => id === currentId) ?? workspaces[0])?.name ?? "";
@@ -292,8 +312,7 @@ export const TopBar = ({
   const header = useRef<HTMLElement>(null);
   const bar = useBarDialog(header);
   const switcher = { ...workspace, user: data.user };
-  const badge =
-    data.channel === undefined ? undefined : CHANNEL_LABEL[data.channel];
+  const badge = CHANNEL_LABEL[data.channel ?? "stable"];
   const { personalId, run } = barCommandsOf(bar.show, workspace, onCommand);
   const menus = menusFor(screen, {
     hasPersonal: personalId !== undefined,
@@ -338,6 +357,7 @@ export const TopBar = ({
         />
       </header>
       <BarDialog
+        {...(data.about === undefined ? {} : { about: data.about })}
         {...(badge === undefined ? {} : { channel: badge })}
         id={bar.dialog}
         onClose={bar.handleClose}

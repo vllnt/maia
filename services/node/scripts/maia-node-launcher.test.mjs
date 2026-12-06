@@ -105,6 +105,28 @@ test("compile_cache = false under [node] starts without creating a cache, and sa
   expect(() => statSync(staged.cache)).toThrow();
 });
 
+test("runtime.root moves the cache into that folder, as the Node keeps every file there", () => {
+  const staged = stage();
+  const root = join(staged.root, "runtime-root");
+  writeConfig(
+    staged,
+    `[runtime]\nroot = ${JSON.stringify(root)} # one folder\n`,
+  );
+  const run = start(staged);
+  expect(run).toMatchObject({ status: 0, stderr: "" });
+  expect(run.cache.startsWith(join(root, "compile-cache"))).toBe(true);
+  expect(() => statSync(staged.cache)).toThrow();
+});
+
+test.each([
+  ["a relative runtime.root", '[runtime]\nroot = "relative/root"\n'],
+  ["a root key outside [runtime]", '[log]\nroot = "/srv/elsewhere"\n'],
+])("%s leaves the cache in the state folder", (_name, text) => {
+  const staged = stage();
+  writeConfig(staged, text);
+  expect(start(staged).cache.startsWith(staged.cache)).toBe(true);
+});
+
 // The launcher reads one line; the Node reads the file with the real schema.
 // Each valid file turns the cache off in the launcher when the schema reads
 // compile_cache as false, and in no other case.
@@ -115,7 +137,7 @@ test.each([
   ["another [node] key only", "[node]\nmax_active_sessions = 4\n"],
   [
     "comments, other tables and a trailing comment",
-    '# policy\nschema_version = 1\n\n[log]\nlevel = "info"\n\n[node] # limits\nmax_active_sessions = 4\ncompile_cache = false # no cache\n\n[runtime]\nprofile = "default"\n',
+    '# policy\nschema_version = 1\n\n[log]\nlevel = "info"\n\n[node] # limits\nmax_active_sessions = 4\ncompile_cache = false # no cache\n\n[runtime]\nroot = "/srv/maia"\n',
   ],
   [
     "spaces around the key and value",

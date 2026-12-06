@@ -35,6 +35,14 @@ const nodeStateSchema = Schema.Struct({
     Schema.Struct({ since: Schema.Number, version: Schema.String }),
   ),
   failed: Schema.optionalKey(Schema.String),
+  /**
+   * Why the updater holds a release it never started to install, such as one
+   * that would migrate the profile's data. It explains `failed` while both
+   * name the same version.
+   */
+  held: Schema.optionalKey(
+    Schema.Struct({ reason: Schema.String, version: Schema.String }),
+  ),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
@@ -343,6 +351,20 @@ export const withoutRequest = (
 export const withoutBusy = (state: UpdaterState, key: string): UpdaterState => {
   const { busy: _ended, ...rest } = state.nodes[key] ?? {};
   return { ...state, nodes: { ...state.nodes, [key]: rest } };
+};
+
+/**
+ * The state with `record` merged into the Node's, which names a release a
+ * rollback took out as `failed`: the reason an earlier check held a release
+ * for stops applying.
+ */
+export const withRolledBack = (
+  state: UpdaterState,
+  key: string,
+  record: NodeState,
+): UpdaterState => {
+  const { held: _explained, ...rest } = state.nodes[key] ?? {};
+  return { ...state, nodes: { ...state.nodes, [key]: { ...rest, ...record } } };
 };
 
 /** The state once the Node's crashes stop counting: its watch has ended. */

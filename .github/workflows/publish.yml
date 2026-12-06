@@ -182,11 +182,15 @@ jobs:
     name: Build and test the tarballs
     needs: [plan, linux-host, darwin-host]
     # The Node package needs both process hosts: a skipped or failed darwin
-    # job stops the release.
+    # job stops the release. This job runs the release commit's code with a
+    # token that can write main's cache, so it repeats the plan's check that
+    # the commit came from this repository rather than trust a skipped plan.
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       needs.linux-host.result == 'success' &&
-      needs.darwin-host.result == 'success'
+      needs.darwin-host.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository)
     # The Node package carries the linux-x64 and darwin-arm64 process hosts
     # built above.
     runs-on: ubuntu-latest
@@ -652,10 +656,16 @@ jobs:
         run: |
           (cd "$WEB" && sha256sum --check --strict maia-web.SHA256SUMS)
           node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
+      # The notes are this version's changelog entry, from the copy the docs
+      # bundle took from the tag. GitHub's generated notes start at the last
+      # full release, and every Maia release is a pre-release, so they listed
+      # every pull request ever merged.
       - name: Create the GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          node scripts/release/changelog.mjs notes --file "$REFERENCES/CHANGELOG.md" --version "$VERSION" > "$notes"
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             # cmp compares the bytes and fails on any error, so a missing tool refuses rather than matching.
@@ -670,11 +680,11 @@ jobs:
               fi
             done
             [ -z "$missing" ] || gh release upload "v$VERSION" $missing --repo "$GITHUB_REPOSITORY"
-            gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false --prerelease
+            gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false --prerelease --notes-file "$notes"
           else
             gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/maia-install.json" "$ARTIFACTS/SHA256SUMS" "$REFERENCES"/* "$WEB"/* \
               --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --prerelease --generate-notes --title "v$VERSION"
+              --prerelease --notes-file "$notes" --title "v$VERSION"
           fi
 
   latest:
@@ -721,7 +731,13 @@ jobs:
     # release exists. npm has the packages by then, and no npm job waits for
     # this one. A run that publishes nothing (a dry run, a dispatch from a
     # branch) builds the app with the newest canary and attaches nothing.
-    if: "!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success')"
+    # Like the build, it runs the release commit's code with a token that can
+    # write main's cache, so it repeats the plan's same-repository check.
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' &&
+      (needs.plan.outputs.release != 'true' || needs.release.result == 'success') &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: macos-latest
     timeout-minutes: 60
     # The disk image's SHA-256 reaches the attach job through GitHub, as the

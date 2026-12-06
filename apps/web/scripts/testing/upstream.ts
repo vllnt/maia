@@ -26,6 +26,7 @@ const echoServer = (name: string, hosts: string[], delayMs: number): Server => {
   const server = createServer((incoming, response) => {
     hosts.push(incoming.headers.host ?? "");
     setTimeout(() => {
+      response.setHeader("content-type", "text/plain; charset=utf-8");
       response.end(`${name} ${incoming.url ?? ""}`);
     }, delayMs);
   });

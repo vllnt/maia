@@ -5,10 +5,15 @@ import { isIP } from "node:net";
 import type { BrowserNetworkScope } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { admitsAddresses } from "./address.js";
+import { admitsAddresses, isPrivateAddress } from "./address.js";
 
-/** Why the gate refused a connection: an address the scope excludes, a name that resolves to none, or a scheme other than http. */
-export type BrowserRefusal = "private_address" | "scheme" | "unresolved";
+/**
+ * Why the gate refused a connection: an address the scope excludes, a name
+ * that resolves to none, a scheme other than http, or a port the Node's own
+ * browsers listen on.
+ */
+export type BrowserRefusal =
+  "node_port" | "private_address" | "scheme" | "unresolved";
 
 /**
  * How the gate reaches the network: the addresses a host name resolves to,
@@ -62,6 +67,9 @@ export type BrowserProxy = {
   readonly blocked: (password: string) => Grant["blocked"];
   readonly clearBlocked: (password: string) => void;
   readonly grant: (network: BrowserNetworkScope) => BrowserProxyCredential;
+  readonly release: (port: number) => void;
+  /** Refuses `port` on every private address while a Session's browser listens on it, until its release. */
+  readonly reserve: (port: number) => void;
   readonly revoke: (password: string) => void;
 };
 
@@ -95,15 +103,17 @@ export type Admission =
   | { readonly address: string; readonly admitted: true }
   | { readonly admitted: false; readonly reason: BrowserRefusal };
 
-/** The gate's state: one grant per context credential, and how it resolves a host. */
+/** The gate's state: one grant per browser credential, the browsers' own ports, and how it resolves a host. */
 export type Gate = {
   readonly grants: Map<string, Grant>;
   readonly network: BrowserNetwork;
+  readonly reserved: Set<number>;
 };
 
 export const makeGate = (network: BrowserNetwork): Gate => ({
   grants: new Map(),
   network,
+  reserved: new Set(),
 });
 
 /** The grant a `Proxy-Authorization` header names, if any. */
@@ -112,21 +122,33 @@ export const grantOf = (
   header: string | undefined,
 ): Grant | undefined => gate.grants.get(passwordOf(header) ?? "");
 
-/** Resolves `host` once and admits it when every address fits `scope`. */
+/** Whether `port` on one of `addresses` is a port the Node's own browsers listen on. */
+const reservedTarget = (
+  gate: Gate,
+  addresses: readonly string[],
+  port: number | undefined,
+): boolean =>
+  port !== undefined &&
+  gate.reserved.has(port) &&
+  addresses.some((address) => isPrivateAddress(address));
+
+/** Resolves `host` once and admits it when every address fits `scope` and none is a browser's own port. */
 export const resolveHost = (
   gate: Gate,
-  host: string,
+  target: { readonly host: string; readonly port?: number },
   scope: BrowserNetworkScope,
 ): Effect.Effect<Admission> => {
-  const name = bareHost(host);
+  const name = bareHost(target.host);
   const addresses =
     isIP(name) === 0 ? gate.network.lookup(name) : Effect.succeed([name]);
   return Effect.map(addresses, (found): Admission => {
     const [first] = found;
     if (first === undefined) return { admitted: false, reason: "unresolved" };
-    return admitsAddresses(scope, found)
-      ? { address: gate.network.dial(first), admitted: true }
-      : { admitted: false, reason: "private_address" };
+    if (!admitsAddresses(scope, found))
+      return { admitted: false, reason: "private_address" };
+    return reservedTarget(gate, found, target.port)
+      ? { admitted: false, reason: "node_port" }
+      : { address: gate.network.dial(first), admitted: true };
   });
 };
 
@@ -142,7 +164,7 @@ export const recordRefusal = (
 /** The browser host's view of a gate served at `serverUrl`. */
 export const proxyOf = (gate: Gate, serverUrl: string): BrowserProxy => ({
   admit: (host, scope) =>
-    Effect.flatMap(resolveHost(gate, host, scope), (admission) =>
+    Effect.flatMap(resolveHost(gate, { host }, scope), (admission) =>
       admission.admitted
         ? Effect.succeed(admission.address)
         : Effect.fail(admission.reason),
@@ -156,6 +178,12 @@ export const proxyOf = (gate: Gate, serverUrl: string): BrowserProxy => ({
     const password = randomBytes(32).toString("base64url");
     gate.grants.set(password, { network: scope });
     return { password, server: serverUrl, username: PROXY_USERNAME };
+  },
+  release: (port) => {
+    gate.reserved.delete(port);
+  },
+  reserve: (port) => {
+    gate.reserved.add(port);
   },
   revoke: (password) => {
     gate.grants.delete(password);

@@ -33,7 +33,7 @@ import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
 import { managerOf, projectOf, type TurnWords } from "./project";
-import { sessionRowOf } from "./rows";
+import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
 export type LiveContainer = {
@@ -289,6 +289,7 @@ const agentSessionsOf = (
   agents: readonly AgentRecord[],
 ): ById<readonly SessionRow[]> => {
   const entries = allEntries(live);
+  const running = runningChildrenOf(entries);
   return Object.fromEntries(
     agents.map((agent) => [
       agent.id,
@@ -296,7 +297,9 @@ const agentSessionsOf = (
         .toSorted((left, right) =>
           right.session.updatedAt.localeCompare(left.session.updatedAt),
         )
-        .map((entry) => sessionRowOf(entry, live.readAt)),
+        .map((entry) =>
+          withRunningChildren(sessionRowOf(entry, live.readAt), running),
+        ),
     ]),
   );
 };

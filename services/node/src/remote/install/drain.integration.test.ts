@@ -63,14 +63,11 @@ const waitForReady = (child: ChildProcess): Promise<void> =>
 const testEnvironment = (root: string, node: boolean): NodeJS.ProcessEnv => {
   const environment = { ...process.env };
   environment.MAIA_TEST_MODE = "1";
-  environment[`${node ? "MAIA_NODE" : "MAIA_CLI"}_TEST_RUNTIME_ROOT`] = root;
-  if (node) {
-    Object.assign(
-      environment,
-      builtNodeHomeEnvironment(join(root, "maia-home")),
-    );
-    environment.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
-  }
+  Object.assign(
+    environment,
+    builtNodeHomeEnvironment(join(root, "maia-home"), root),
+  );
+  if (node) environment.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
   return environment;
 };
 

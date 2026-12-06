@@ -966,7 +966,9 @@ layer(platformLayer)("maia-node release", (it) => {
       const result = yield* cli(world, ["release", "use", "nightly"]);
       expect(result.exitCode).toBe(64);
       expect(result.stderr).toContain("--profile");
-      expect(yield* fileSystem.readDirectory(world.layout.root)).toEqual([]);
+      expect(yield* fileSystem.readDirectory(world.layout.root)).toEqual([
+        "config.toml",
+      ]);
     }),
   );
 

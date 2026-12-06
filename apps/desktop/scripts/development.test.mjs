@@ -11,10 +11,15 @@ import { join } from "node:path";
 import test from "node:test";
 import { URL } from "node:url";
 
-import { channelNamed, channelOverlay } from "./channel-build.mjs";
 import {
-  developmentEnvironment,
+  channelNamed,
+  channelOverlay,
+  readChannels,
+} from "./channel-build.mjs";
+import {
+  development,
   tauriDevelopmentArguments,
+  worktreeChannel,
 } from "./development.mjs";
 
 const overlay = "/tmp/dev.conf.json";
@@ -45,7 +50,7 @@ void test("development trusts no origin the release build does not", () => {
   );
 });
 
-void test("development runs as the Dev channel and alone enables the Node-executable feature, last before the app's arguments", () => {
+void test("development alone enables the Node-executable feature, last before the app's arguments", () => {
   assert.deepEqual(tauriDevelopmentArguments(["--verbose"], overlay), [
     "exec",
     "tauri",
@@ -75,35 +80,61 @@ void test("development runs as the Dev channel and alone enables the Node-execut
   );
 });
 
-void test("development's overlay is the Dev channel's name and identifier", () => {
-  const development = channelOverlay(channelNamed("dev"), {
+void test("development's overlay is the worktree's own identity with the Dev look, never an installed channel's", () => {
+  const isolation = { name: "one", profile: "dev-one-abc123" };
+  const overlay = channelOverlay(worktreeChannel(isolation), {
     app: { windows: [{}] },
   });
-  assert.equal(development.identifier, "dev.maia.desktop.dev");
-  assert.equal(development.productName, "Maia Dev");
+  assert.equal(overlay.identifier, "dev.maia.desktop.worktree.dev-one-abc123");
+  assert.equal(overlay.productName, "Maia Dev (one)");
+  assert.deepEqual(
+    overlay.bundle.icon,
+    channelOverlay(channelNamed("dev"), { app: { windows: [{}] } }).bundle.icon,
+  );
+  assert.deepEqual(
+    readChannels().filter(
+      ({ identifier, productName }) =>
+        identifier === overlay.identifier ||
+        productName === overlay.productName,
+    ),
+    [],
+  );
+  assert.notEqual(
+    worktreeChannel({ name: "two", profile: "dev-two-def456" }).identifier,
+    overlay.identifier,
+  );
 });
 
-void test("development in a linked worktree serves that worktree's profile, and the main checkout refuses", () => {
+/** A main checkout and a linked worktree at `root`, in `sandbox`. @param {string} sandbox @param {string} root */
+const makeCheckouts = (sandbox, root) => {
+  mkdirSync(join(sandbox, "admin"));
+  mkdirSync(join(sandbox, "main", ".git"), { recursive: true });
+  mkdirSync(root);
+  writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
+  writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
+};
+
+void test("development in a linked worktree serves that worktree's profile under its identity, and the main checkout refuses", () => {
   const sandbox = mkdtempSync(join(tmpdir(), "maia-desktop-dev-"));
   const root = join(sandbox, "worktree");
   const inherited = { ["MAIA_PROFILE"]: "default", ["PATH"]: "/bin" };
   try {
-    mkdirSync(join(sandbox, "admin"));
-    mkdirSync(join(sandbox, "main", ".git"), { recursive: true });
-    mkdirSync(root);
-    writeFileSync(join(sandbox, "admin", "commondir"), ".\n");
-    writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
-    const environment = developmentEnvironment(inherited, root);
+    makeCheckouts(sandbox, root);
+    const { channel, environment } = development(inherited, root);
     assert.match(
       String(environment.MAIA_PROFILE),
       /^dev-worktree-[0-9a-f]{6}$/u,
+    );
+    assert.equal(
+      channel.identifier,
+      `dev.maia.desktop.worktree.${String(environment.MAIA_PROFILE)}`,
     );
     assert.equal(
       environment.MAIA_HOME,
       join(root, ".cache", "dev", "maia-home"),
     );
     assert.throws(
-      () => developmentEnvironment(inherited, join(sandbox, "main")),
+      () => development(inherited, join(sandbox, "main")),
       /not a linked worktree, so a dev Desktop here would serve your own Node/u,
     );
   } finally {

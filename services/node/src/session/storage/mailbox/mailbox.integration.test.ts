@@ -49,6 +49,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
 import {
   codexFixtureTarget,
   collectText,
@@ -272,7 +273,10 @@ const launchAttachedCli = Effect.fn("S1Test.launchAttachedCli")(
         ],
         {
           environment: {
-            ["MAIA_CLI_TEST_RUNTIME_ROOT"]: input.root,
+            ...builtNodeHomeEnvironment(
+              join(input.root, "cli-home"),
+              input.root,
+            ),
             ["MAIA_TEST_MODE"]: "1",
           },
           owner,

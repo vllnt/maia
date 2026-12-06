@@ -104,6 +104,16 @@ describe("projectOf", () => {
     ]);
     expect(project.sessions[2]?.result).toBe("Heard: done");
     expect(project.unread).toBe(0);
+    expect(project.managerSessionId).toBe("session_manager");
+  });
+
+  it("names no manager Session before the Project chat's first message", () => {
+    expect(
+      projectOf({ id: "project_one", name: "Web fixture" }, [child], {
+        now: NOW,
+        results: new Map(),
+      }).managerSessionId,
+    ).toBeUndefined();
   });
 });
 

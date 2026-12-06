@@ -331,7 +331,7 @@ const hostileEnvironment = Object.fromEntries([
     "MAIA_HOME",
     "MAIA_LAB_GATEWAY_KEY_COMMAND",
     "MAIA_NODE",
-    "MAIA_NODE_TEST_RUNTIME_ROOT",
+    "MAIA_NODE_TEST_GIT_DRIVER",
     "MAIA_SESSION_CREDENTIAL",
     "OPENAI_API_KEY",
     "XDG_CONFIG_HOME",
@@ -2293,7 +2293,7 @@ const stubReport = (log) => {
 
 void test("a lab Node starts with the allow-listed environment, its own HOME, TMPDIR and port share", async (t) => {
   setEnvironment(t, "MAIA_SESSION_CREDENTIAL", "hostile-credential");
-  setEnvironment(t, "MAIA_NODE_TEST_RUNTIME_ROOT", "/hostile");
+  setEnvironment(t, "MAIA_NODE_TEST_GIT_DRIVER", "/hostile");
   const { lab, launch, log, node } = launchStub(t);
   await exited(launch());
   const text = readFileSync(log, "utf8");
