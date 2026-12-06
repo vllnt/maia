@@ -643,6 +643,8 @@ describe("host-authority Codex launch", () => {
     expect(argv).toEqual([
       "app-server",
       "--stdio",
+      "-c",
+      `projects={${JSON.stringify(directory)}={trust_level="trusted"}}`,
       "--enable",
       "default_mode_request_user_input",
       "-c",
@@ -854,9 +856,11 @@ describe("host-authority Codex launch", () => {
     expect(launches).toHaveLength(1);
     expect(launch?.request).not.toHaveProperty("readDenials");
     expect(launch?.request).not.toHaveProperty("filesystem");
-    expect(launch?.request.arguments_.slice(-4)).toEqual([
+    expect(launch?.request.arguments_.slice(-6)).toEqual([
       "app-server",
       "--stdio",
+      "-c",
+      'projects={"/home/user/checkout"={trust_level="trusted"}}',
       "--enable",
       "default_mode_request_user_input",
     ]);
