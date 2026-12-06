@@ -50,7 +50,14 @@ test.describe(
       const watched = watchPage(page);
       await openIn(page, await inProject("load"));
       await expect(rows(page).first()).toBeVisible();
-      expect(await rows(page).count()).toBeGreaterThanOrEqual(LOAD_COUNT);
+      // The groups count every Session; the page renders the rows near the viewport (`WindowedList`).
+      const counts = await page
+        .locator("[data-home-list] h2 span")
+        .allTextContents();
+      expect(
+        counts.reduce((sum, count) => sum + Number(count), 0),
+      ).toBeGreaterThanOrEqual(LOAD_COUNT);
+      expect(await rows(page).count()).toBeLessThan(LOAD_COUNT);
       expect(await rowsInView(page)).toBeGreaterThanOrEqual(25);
       const height = await rows(page)
         .first()
