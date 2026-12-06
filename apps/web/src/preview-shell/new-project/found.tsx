@@ -230,8 +230,16 @@ export const FoundRepositories = ({
   onAdded,
 }: {
   readonly onAdded: (result: AddedMany) => void;
+}) => <FoundRepositoriesOf find={useProjectFind()} onAdded={onAdded} />;
+
+/** The found repositories over a discovery the caller reads, so one read can serve the sheet's other lists. */
+export const FoundRepositoriesOf = ({
+  find,
+  onAdded,
+}: {
+  readonly find: ProjectFind;
+  readonly onAdded: (result: AddedMany) => void;
 }) => {
-  const find = useProjectFind();
   const [result, setResult] = useState<AddedMany>();
   return (
     <>

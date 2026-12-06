@@ -504,6 +504,35 @@ export const fakeSourceControl = async (
 };
 
 /**
+ * Answers every `source-control.repositories.list` read with what
+ * `resultOf` returns for its text: the test Node runs no `gh`. It records
+ * the text of each read that reached it; any other request reaches the Node
+ * unchanged.
+ */
+export const fakeGithubRepositories = async (
+  page: Page,
+  resultOf: (query: string | undefined) => Json,
+): Promise<{ readonly queries: () => readonly (string | undefined)[] }> => {
+  const queries: (string | undefined)[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "source-control.repositories.list") {
+      await route.fallback();
+      return;
+    }
+    const query = fieldOf(operation.parameters, "query");
+    const text = typeof query === "string" ? query : undefined;
+    queries.push(text);
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      provider: "github",
+      ...resultOf(text),
+    });
+  });
+  return { queries: () => queries };
+};
+
+/**
  * Lays `fields` over one Session in each `session.list` answer, for a state
  * the test Node does not hold on its own, such as a recovery. Every other
  * request reaches the Node unchanged.

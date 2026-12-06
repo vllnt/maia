@@ -7,6 +7,7 @@ import {
   MAX_PROJECT_PATH_CHARACTERS,
   nameOfPath,
   pathProblemOf,
+  withCheckouts,
 } from "./rules";
 
 describe("a New Project's folder and name", () => {
@@ -81,5 +82,29 @@ describe("found repositories", () => {
     expect(addManyPreviewOf(["a", "b", "c", "d", "e"])).toBe(
       "Adds 5 Projects: a, b, c and 2 more.",
     );
+  });
+});
+
+describe("a GitHub repository's checkout", () => {
+  it("maps a repository to the folder whose remote it is, whatever the case, and leaves the others without one", () => {
+    const listed = [
+      { host: "github.com", name: "example-org/app" },
+      { host: "github.com", name: "example-org/site" },
+    ];
+    const found = [
+      {
+        path: "/srv/code/app",
+        remote: { host: "GitHub.com", repository: "Example-Org/App" },
+      },
+      { path: "/srv/code/notes" },
+      {
+        path: "/srv/code/site-mirror",
+        remote: { host: "example.com", repository: "example-org/site" },
+      },
+    ];
+    expect(withCheckouts(listed, found)).toEqual([
+      { host: "github.com", name: "example-org/app", path: "/srv/code/app" },
+      { host: "github.com", name: "example-org/site" },
+    ]);
   });
 });
