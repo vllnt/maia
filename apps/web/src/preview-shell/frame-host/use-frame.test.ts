@@ -86,7 +86,7 @@ describe("togglesOf", () => {
     expect(calls).toEqual([["setOverlay", undefined]]);
   });
 
-  it("reports whether the bottom dock is open, for the menu bar's Hide or Show", () => {
+  it("reports whether the bottom dock is open, for the sidebar button and the command runner", () => {
     const shown = parts({
       bottomOpen: true,
       mode: "desktop",

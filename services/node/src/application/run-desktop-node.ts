@@ -1540,6 +1540,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     skillsSync: acquireSkillsSync(
       base.storage.database,
       input.paths.stateDirectory,
+      input.executorEnvironment,
     ).pipe(Effect.provide(remotePlatformLayer)),
     vendorCli: acquireVendorCli(hostToolsOf(input)),
   });

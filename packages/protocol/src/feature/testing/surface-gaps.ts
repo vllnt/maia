@@ -45,7 +45,6 @@ type MaiaSurfaceGapOperation = Extract<
  */
 export const MAIA_SURFACE_GAPS = [
   ["connection.capacity.set", "pending-ask", "SP-R21"],
-  ["connection.login.complete", "pending-ask", "SP-R21"],
   ["connection.state.set", "pending-ask", "SP-R21"],
   ["container.create.confirm", "pending-ask", "SP-R37"],
   ["container.create.preview", "pending-ask", "SP-R37"],
@@ -112,10 +111,6 @@ export const MAIA_SURFACE_GAPS = [
   ["project.guard.confirm", "pending-ask", "SP-R13"],
   ["project.guard.preview", "pending-ask", "SP-R13"],
   ["project.knowledge.search", "node-internal"],
-  ["project.page.archive", "pending-ask", "SP-R40"],
-  ["project.page.create", "pending-ask", "SP-R40"],
-  ["project.page.patch", "pending-ask", "SP-R40"],
-  ["project.page.restore", "pending-ask", "SP-R40"],
   ["project.rename.confirm", "pending-ask", "SP-R12"],
   ["project.rename.preview", "pending-ask", "SP-R12"],
   ["run.create", "pending-ask", "SP-R38"],
@@ -260,9 +255,6 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["project.discover", "pending"],
   ["project.knowledge.list", "pending"],
   ["project.list", "pending"],
-  ["project.page.history", "pending"],
-  ["project.page.list", "pending"],
-  ["project.page.show", "pending"],
   ["project.register", "pending"],
   ["project.show", "pending"],
   ["provider.pool.list", "pending"],

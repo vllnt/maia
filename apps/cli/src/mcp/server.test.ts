@@ -527,6 +527,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * grows; the lists-once budgets rise to the measured 36,150 B and
  * 55,711 B. A worker reads the turns of a child a person spawned under it,
  * so a lists-once worker starts with `turn_show` too: 36,560 B.
+ * KNOWLEDGE K1's `pages` group sits on demand, so no starting list grows;
+ * the lists-once budgets rise to the measured 42,394 B (a worker's five
+ * Page tools) and 64,464 B (an orchestrator's eight). Of those,
+ * `project_page_patch` alone passes 1.2 KiB: it names who may change
+ * which block, the rule a Session needs before it writes.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -559,13 +564,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    36_560,
+    42_394,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    55_711,
+    64_464,
   ],
 ];
 

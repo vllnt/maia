@@ -146,6 +146,11 @@ const workerOperations = [
   "pr.status",
   "pr.unlink",
   "project.knowledge.search",
+  "project.page.history",
+  "project.page.list",
+  "project.page.patch",
+  "project.page.restore",
+  "project.page.show",
   "routine.list",
   "routine.runs",
   "routine.show",
@@ -166,7 +171,7 @@ const workerOperations = [
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards, Session list, knowledge search and routines, messages, secret
+ * Project's guards, Session list, knowledge search, Pages and routines, messages, secret
  * requests by name, must-read texts for its person, the board's tasks and threads in its own Workspace, and
  * fork and switch proposals a person confirms, for itself or a child, and
  * the turns of its own children, which wake it) and, for an orchestrator, to its own child Sessions (D-151): it
@@ -191,6 +196,9 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "goal.transition",
     "goal.update",
     "project.guard.show",
+    "project.page.archive",
+    "project.page.create",
+    "project.page.move",
     "session.create",
     "session.show",
     "session.start",

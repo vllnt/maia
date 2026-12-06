@@ -64,7 +64,7 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 maia inbox settle inbox_0123456789abcdef0123456789abcdef
 ```
 
-In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived.
+In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived. The Node's local panel at `/panel/` lists it in its Inbox beside the requests, with its title, its Session and when it was posted. Open it to read the text, shown as plain text, and press **Mark read** to settle it.
 
 The text stays on the Node, in the item alone: its event, its receipt and webhooks never carry the title or the text. A Session holds at most 16 unread must-read items; a 17th post is refused with `inbox_post_limit` until you read one. A Session posts with its own credential alone, so neither you nor a bot can post one. A read item keeps its text on the Node: `maia inbox list --state settled` lists it and `maia inbox show` still prints it. Never put a secret in a must-read text.
 
@@ -89,6 +89,8 @@ An item about a Session can archive that Session in one press: hover its row and
 ## Act on a Session from its row in the app
 
 Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle and H to snooze its Inbox item; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+
+Rest the pointer on a Session row, in the Sessions panel, on Workspace Home or in the Inbox, or reach the row with the keyboard, and a card shows the Session: its title and status, its Project, the Node it runs on (**This machine** in the app on the Node's own computer, else the name the Node's host goes by, from `node.status`), its harness and model, when it last changed, and each linked pull request with its state (open, draft, merged or closed), number and title. On a touch screen, press and hold the row. A line the Node has not reported stays off the card. The CLI reads the same facts: `maia session show <session-id>` prints the Session's `state`, `project`, `harness`, `model`, `effort` and `updated` lines, `maia pr status <session-id>` its pull requests, and `maia status` the Node's `host`.
 
 A pinned Session shows under **Pinned**, after what needs you. An archived Session leaves every list for **Archived**, folded at the end of the panel. Its toast offers **Undo** for 5 seconds before the archive is sent, and for 5 seconds more once the Node has archived it. After that, **Restore** on its row in **Archived** brings it back. A restored Session comes back stopped and resumes as before. A coding Session gets its worktree back while the Node still keeps it: once the worktree's prune time has passed, restore is refused, and you start a new Session from the Session's branch instead.
 

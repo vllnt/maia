@@ -910,6 +910,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.page.create",
       "project.page.history",
       "project.page.list",
+      "project.page.move",
       "project.page.patch",
       "project.page.restore",
       "project.page.show",

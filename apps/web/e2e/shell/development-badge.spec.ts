@@ -55,7 +55,7 @@ test(
     await openIn(page, await urlOf());
     await status;
     await expect(
-      page.getByRole("menuitem", { name: "Maia menu" }),
+      page.getByRole("banner").first().getByText("Maia", { exact: true }),
     ).toBeVisible();
     await expect(page.getByTestId("channel-badge")).toHaveCount(0);
     await expect(page.getByTestId("dev-checkout")).toHaveCount(0);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { type CommandId, COMMANDS, goIds, NATIVE_MENU_IDS } from "../topbar";
+
 import {
   defaultPickOf,
   FRONT_DOOR_ID,
@@ -111,12 +113,20 @@ describe("launcherItemsOf", () => {
       "action:new-loose",
       "action:new-goal",
       "action:goals",
+      "action:go-needs-you",
+      "action:go-back",
+      "action:go-forward",
+      "action:new-agent",
+      "action:new-routine",
       "action:workspace:studio",
       "action:settings",
+      "action:toggle-rail",
       "action:toggle-panel",
+      "action:toggle-bottom",
       "action:customise",
       "action:toggle-theme",
       "action:shortcuts",
+      "action:about",
     ]);
   });
 
@@ -158,7 +168,10 @@ describe("launcherItemsOf", () => {
       kind: "go",
       route: { ...W, kind: "goals" },
     });
-    expect(itemOf("action:new-goal")?.target).toEqual({ kind: "new-goal" });
+    expect(itemOf("action:new-goal")?.target).toEqual({
+      command: "new-goal",
+      kind: "command",
+    });
   });
 
   it("offers the other Workspaces to switch to", () => {
@@ -301,8 +314,8 @@ describe("rankLauncher", () => {
       ["session", ["session:export"]],
     ]);
     expect(ids(rankLauncher(ITEMS, "goal", []))).toEqual([
-      // Both match a word start; a tie keeps the list order.
-      ["action", ["action:new-goal", "action:goals"]],
+      // "Goals" starts with the query, so it leads "New goal".
+      ["action", ["action:goals", "action:new-goal"]],
     ]);
   });
 
@@ -377,5 +390,80 @@ describe("defaultPickOf", () => {
     const rows = groups.flatMap((group) => group.items).map(({ id }) => id);
     expect(rows.slice(0, 2)).toEqual([FRONT_DOOR_ID, "session:net"]);
     expect(defaultPickOf(groups)).toBe(FRONT_DOOR_ID);
+  });
+});
+
+/**
+ * The app draws no menu bar: the launcher runs what its menus did, and a
+ * shell's native menus list the same table.
+ */
+describe("the launcher and the command table", () => {
+  const items = launcherItemsOf(DATA, "maia-labs");
+  const answered = new Set(items.flatMap(({ command }) => command ?? []));
+
+  /** Commands without a shortcut that a person runs from elsewhere in the app, not the launcher. */
+  const ELSEWHERE: ReadonlyMap<CommandId, string> = new Map([
+    ["sign-out", "the avatar menu"],
+    ["tab-automation", "the right panel's tabs"],
+    ["tab-home", "the right panel's tabs"],
+    ["tab-settings", "the right panel's tabs"],
+  ]);
+
+  it("runs every create, Settings, About and shortcut-sheet action the in-app menus offered", () => {
+    const menuActions: readonly CommandId[] = [
+      "new-session",
+      "new-loose-session",
+      "new-goal",
+      "new-agent",
+      "new-routine",
+      "settings",
+      "about",
+      "shortcuts",
+    ];
+    expect(menuActions.filter((id) => !answered.has(id))).toEqual([]);
+  });
+
+  /** Native menu rows a person reaches without a launcher row. */
+  const NOT_A_ROW: ReadonlyMap<CommandId, string> = new Map([
+    ["go-composer", "a focus move, which the closing launcher undoes"],
+    ["go-personal", "the Workspace switcher and its rows"],
+    ["go-projects", "a focus move, which the closing launcher undoes"],
+    ["go-sessions", "a focus move, which the closing launcher undoes"],
+    ["launcher", "the launcher itself"],
+  ]);
+
+  it("runs every command a shell's native menus list, as the in-app menus did", () => {
+    const native = [...Object.values(NATIVE_MENU_IDS).flat(), ...goIds()];
+    expect(
+      native.filter((id) => !answered.has(id) && !NOT_A_ROW.has(id)),
+    ).toEqual([]);
+  });
+
+  it("reaches every command without a shortcut, or one place names it", () => {
+    const keyless = [...COMMANDS].flatMap(([id, { keys }]) =>
+      keys.length === 0 ? [id] : [],
+    );
+    expect(
+      keyless.filter((id) => !answered.has(id) && !ELSEWHERE.has(id)),
+    ).toEqual([]);
+    expect([...ELSEWHERE.keys()].filter((id) => answered.has(id))).toEqual([]);
+  });
+
+  it("names and keys each command row as the table does", () => {
+    items.forEach(({ command, shortcut, title }) => {
+      if (command === undefined) return;
+      expect({ keys: shortcut, label: title }).toEqual(COMMANDS.get(command));
+    });
+  });
+
+  it("runs the command itself unless the row says what it does instead", () => {
+    const byCommand = new Map(items.map((item) => [item.command, item]));
+    expect(byCommand.get("about")?.target).toEqual({
+      command: "about",
+      kind: "command",
+    });
+    expect(byCommand.get("new-session")?.target).toEqual({
+      kind: "pick-project",
+    });
   });
 });

@@ -136,6 +136,24 @@ const restoreInput = {
   commandId: "command_restore",
   toRevision: "1",
 };
+const moveInput = {
+  after: "page_02",
+  commandId: "command_move",
+  pageId: "page_01",
+  projectId: "project_01",
+};
+const moved = {
+  commandId: "command_move",
+  delivery: "new",
+  method: "project.page.move",
+  pageId: "page_01",
+  pages: [summary],
+  projectId: "project_01",
+  receipt: receipt(
+    { commandId: "command_move", method: "project.page.move" },
+    "1",
+  ),
+};
 const listed = {
   method: "project.page.list",
   pages: [summary],
@@ -204,6 +222,7 @@ void test("project page SDK maps every operation to its method and back", async 
       ).archiveProjectPage(archiveInput, options),
       written("project.page.archive", "command_archive", "3"),
     ],
+    [await clientFor(moved, seen).moveProjectPage(moveInput, options), moved],
     [
       await clientFor(
         written("project.page.restore", "command_restore", "3"),
@@ -228,6 +247,7 @@ void test("project page SDK maps every operation to its method and back", async 
       "project.page.create",
       "project.page.patch",
       "project.page.archive",
+      "project.page.move",
       "project.page.restore",
     ],
   );
@@ -254,6 +274,13 @@ void test("project page SDK treats a mismatched write echo as an unknown outcome
     clientFor(
       written("project.page.archive", "command_archive", "3"),
     ).archiveProjectPage({ ...archiveInput, expectedRevision: "1" }, options),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(moved).moveProjectPage(
+      { ...moveInput, pageId: "page_03" },
+      options,
+    ),
     isOutcomeUnknown,
   );
 });

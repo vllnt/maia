@@ -23,6 +23,7 @@ import { useFrameData, useShellNow } from "../frame";
 import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
+import { isLongPress, SessionHoverCard } from "../session-card";
 import { SessionMarks } from "../session-marks";
 
 import { InlineAnswer } from "./inline-answer";
@@ -227,6 +228,8 @@ const RowTarget = ({
     className,
     "data-session-row": "",
     onContextMenu: (event: MouseEvent) => {
+      // A long press on a touch screen shows the Session's card; the "…" button keeps the menu.
+      if (isLongPress(event.nativeEvent)) return;
       event.preventDefault();
       onMenu();
     },
@@ -479,7 +482,7 @@ const RowBody = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
-    <>
+    <SessionHoverCard session={row.session}>
       <RowLink
         {...row}
         menuOpen={menuOpen}
@@ -505,7 +508,7 @@ const RowBody = ({
           {...(href === undefined ? {} : { href })}
         />
       </MenuSlot>
-    </>
+    </SessionHoverCard>
   );
 };
 

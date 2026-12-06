@@ -8,6 +8,8 @@ import {
   projectPageHistoryResultSchema,
   type ProjectPageListParameters,
   projectPageListResultSchema,
+  type ProjectPageMoveParameters,
+  projectPageMoveResultSchema,
   type ProjectPagePatchParameters,
   projectPagePatchResultSchema,
   type ProjectPageRestoreParameters,
@@ -86,6 +88,16 @@ const parsePatch = (value: unknown, input: ProjectPagePatchParameters) => {
     result.outcome === "conflict"
       ? result.pageId === input.pageId
       : result.commandId === input.commandId && samePage(result.page, input),
+  );
+  return result;
+};
+const parseMove = (value: unknown, input: ProjectPageMoveParameters) => {
+  const result = projectPageMoveResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.pageId === input.pageId &&
+      result.projectId === input.projectId &&
+      result.pages.every((page) => page.projectId === input.projectId),
   );
   return result;
 };
@@ -169,16 +181,25 @@ const makeContentWrites = <TError>(
   };
 };
 
-/** The writes that archive a Page and restore an earlier revision. */
+/** The writes that archive, move and restore a Page. */
 const makeLifecycleWrites = <TError>(
   request: LocalNodeEffectRequester<TError>,
-): PageOperations<TError, "archiveProjectPage" | "restoreProjectPage"> => {
+): PageOperations<
+  TError,
+  "archiveProjectPage" | "moveProjectPage" | "restoreProjectPage"
+> => {
   const mutate = verified(request);
   return {
     archiveProjectPage: (parameters, options) =>
       mutate(
         { method: "project.page.archive", parameters },
         (value) => parseArchive(value, parameters),
+        options,
+      ),
+    moveProjectPage: (parameters, options) =>
+      mutate(
+        { method: "project.page.move", parameters },
+        (value) => parseMove(value, parameters),
         options,
       ),
     restoreProjectPage: (parameters, options) =>

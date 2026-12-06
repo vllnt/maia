@@ -25,6 +25,7 @@ connection grant list
 connection grant set
 connection install
 connection list
+connection login complete
 connection login start
 connection models list
 connection pool list
@@ -127,8 +128,13 @@ project knowledge add
 project knowledge list
 project knowledge rm
 project list
+project page archive
+project page create
 project page history read
 project page list
+project page move
+project page patch
+project page restore
 project page show
 project register
 project show

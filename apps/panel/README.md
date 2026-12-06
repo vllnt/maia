@@ -4,7 +4,8 @@ The local web panel of Maia OS: a static single-page build of
 [`@maiaos/web-ui`](../../packages/web-ui/README.md) that a Node serves to a
 browser on the same origin (D-278, local web panel first). It lists the Node's
 Agents, Sessions, Routines and Interactions, the Inbox of requests that wait
-on a person, each approved, denied or answered there, and the skills a
+on a person, each approved, denied or answered there, and of texts Sessions
+posted for them to read, each marked read there, and the skills a
 Workspace pins. A Session shows its branch, its
 live transcript and its goal, and takes a message or a steer of its running
 turn; an Agent's persona is edited through a preview, and Chat opens a Session
@@ -154,8 +155,9 @@ A screen's spec builds on two conventions, so a new area edits no shared file:
   `projectId` and the test Node's temporary `root`, and lists the areas that
   seeded in `Harness.seeded`. `seed-routines.ts` and `seed-sessions.ts` are
   empty stubs for the two areas, and `seed-inbox.ts` is one too: the test Node
-  starts no worker, so it holds no approval, and `inbox.spec.ts` answers the
-  approval methods at the relay with the faked Node of `seed-inbox.ts`.
+  starts no worker, so it holds no approval or must-read text, and
+  `inbox.spec.ts` answers the approval and inbox methods at the relay with the
+  faked Node of `seed-inbox.ts`.
   `notifications.spec.ts` reuses that faked Node and replaces the page's
   `Notification` before the panel loads with one that records what the panel
   asks it to show, so the spec asserts the notification's title, tag and data

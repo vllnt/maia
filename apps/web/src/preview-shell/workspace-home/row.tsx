@@ -4,6 +4,7 @@ import { cn } from "@vllnt/ui";
 import type { MouseEvent, Ref } from "react";
 
 import { ExecutorIcon, executorNameOf } from "../executor-icon";
+import { SessionHoverCard } from "../session-card";
 import { SessionMarks } from "../session-marks";
 import { dotOf, ErrorPill, StatusDot } from "../sessions-panel";
 
@@ -125,39 +126,41 @@ export const HomeRowItem = ({
   selected,
   showChip,
 }: HomeRowItemProps) => (
-  <div
-    className={cn(
-      ROW,
-      selected &&
-        "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]",
-    )}
-    data-home-row={row.session.id}
-  >
-    <a
-      aria-current={selected ? "true" : undefined}
-      className={LINK}
-      href={href}
-      onClick={(event) => {
-        if (!isPlain(event)) return;
-        event.preventDefault();
-        onOpen();
-      }}
-      onFocus={onFocus}
-      ref={linkRef}
-      tabIndex={active ? 0 : -1}
+  <SessionHoverCard session={row.session}>
+    <div
+      className={cn(
+        ROW,
+        selected &&
+          "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]",
+      )}
+      data-home-row={row.session.id}
     >
-      <RowBody row={row} showChip={showChip} />
-    </a>
-    {onRetry === undefined ? null : (
-      <button
-        aria-label={`Retry “${row.session.title}”`}
-        className={ACTION}
-        onClick={onRetry}
+      <a
+        aria-current={selected ? "true" : undefined}
+        className={LINK}
+        href={href}
+        onClick={(event) => {
+          if (!isPlain(event)) return;
+          event.preventDefault();
+          onOpen();
+        }}
+        onFocus={onFocus}
+        ref={linkRef}
         tabIndex={active ? 0 : -1}
-        type="button"
       >
-        Retry
-      </button>
-    )}
-  </div>
+        <RowBody row={row} showChip={showChip} />
+      </a>
+      {onRetry === undefined ? null : (
+        <button
+          aria-label={`Retry “${row.session.title}”`}
+          className={ACTION}
+          onClick={onRetry}
+          tabIndex={active ? 0 : -1}
+          type="button"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  </SessionHoverCard>
 );
