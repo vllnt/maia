@@ -72,7 +72,7 @@ text works and microphone startup fails closed.
   follower launched the app) and no plugins. The web renderer calls fourteen
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
-  dictation, which it does not use yet. The SDK also names `shell_pair`,
+  dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
   `node_request` admits only the 169 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that

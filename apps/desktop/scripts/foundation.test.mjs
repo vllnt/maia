@@ -647,6 +647,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "shell_capabilities",
     "shell_pair",
     "shell_ready",
+    "shell_unpair",
     "shell_update_apply",
     "shell_update_status",
   ]);
@@ -654,7 +655,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
   // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["shell_pair"],
+    ["shell_pair", "shell_unpair"],
   );
 });
 
