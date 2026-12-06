@@ -1986,6 +1986,7 @@ export const runDesktopNodeWithExecutors = (
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
     [testHostCapacity]: host.capacity,
+    testRun: true,
     ...(host.processResources === undefined
       ? {}
       : { [testProcessResources]: host.processResources }),
