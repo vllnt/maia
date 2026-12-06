@@ -113,10 +113,15 @@ text works and microphone startup fails closed.
   goes (the origin and header, or nowhere), which Sessions may use it and
   the preview's expiry, and shows `secretValue` as `(hidden)`: the value is
   in neither the parameters nor the digest the sheet shows. For
-  `connection.gateway.create` it shows the account's name and the base URL
-  the Node sends the key and model requests to, and where the key comes
-  from: a variable it names, or `apiKey`, shown as `(hidden)` in the same
-  way.
+  `connection.gateway.create` it shows the account's name, the base URL the
+  Node sends the key and model requests to, that URL's host on a line of
+  its own (whole, or cut from the start so the end of the domain shows),
+  and where the key comes from: a variable it names, or `apiKey`, shown as
+  `(hidden)` in the same way; a request with neither or both says the Node
+  will refuse it. Rust refuses a gateway whose base URL's host, as a URL
+  parser reads it, is not `localhost`, `127.0.0.0/8` or `[::1]` with
+  `request_denied` before any sheet: the Desktop holds the operator's
+  credential, which the Node's paired loopback rule does not hold to.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click

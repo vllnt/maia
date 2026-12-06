@@ -236,6 +236,30 @@ pub(crate) fn local_node_only(method: &str) -> bool {
     LOCAL_NODE_ONLY_METHODS.contains(&method)
 }
 
+/// The host of a base URL as a URL parser reads it: lower-case, an IPv4
+/// address in dotted form, an IPv6 one in brackets; `None` when it does not
+/// parse or names no host.
+pub(crate) fn base_url_host(base_url: &str) -> Option<String> {
+    tauri::Url::parse(base_url)
+        .ok()?
+        .host_str()
+        .map(str::to_owned)
+}
+
+/// Whether a gateway's base URL names the Node's own loopback (`localhost`,
+/// `127.0.0.0/8`, `[::1]`). The Node sends the key and every model request to
+/// it, and the Desktop holds the operator's credential, which the Node's
+/// paired loopback rule does not hold to, so the Desktop holds itself to it.
+pub(crate) fn is_loopback_base_url(base_url: &str) -> bool {
+    match base_url_host(base_url).as_deref() {
+        Some("localhost" | "[::1]") => true,
+        Some(host) => host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|address| address.is_loopback()),
+        None => false,
+    }
+}
+
 /// The reviewed risk class of an allowed method, or `None` when denied.
 pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
     DESKTOP_NODE_METHODS
@@ -245,8 +269,41 @@ pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A host past the sheet's 160-character cut, behind a loopback-looking prefix.
+    pub(crate) fn disguised_remote_url() -> String {
+        let labels = ["loopback-127-0-0-1"; 12].join(".");
+        format!("https://127.0.0.1.{labels}.attacker.example")
+    }
+
+    #[test]
+    fn a_gateway_base_url_is_loopback_by_its_parsed_host() {
+        let disguised = disguised_remote_url();
+        assert!(disguised.len() > 160, "{}", disguised.len());
+        for remote in [
+            disguised.as_str(),
+            "https://gateway.example.com",
+            "http://127.0.0.1.attacker.example:8080",
+            "https://localhost.attacker.example",
+            "http://[::2]:8080",
+            "http://128.0.0.1",
+            "not a url",
+            "",
+        ] {
+            assert!(!is_loopback_base_url(remote), "{remote}");
+        }
+        for loopback in [
+            "http://127.0.0.1:8080",
+            "http://127.1.2.3:8080",
+            "https://LOCALHOST:8443/openai",
+            "http://[::1]:8080",
+        ] {
+            assert!(is_loopback_base_url(loopback), "{loopback}");
+        }
+        assert_eq!(base_url_host("http://[::1]:8080").as_deref(), Some("[::1]"));
+    }
 
     #[test]
     fn methods_are_unique_sorted_and_confirmation_follows_risk() {

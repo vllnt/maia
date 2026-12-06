@@ -14,7 +14,7 @@ use std::{
 };
 
 use crate::node_bridge::{BridgeError, BridgeErrorReason};
-use crate::node_methods::DesktopRisk;
+use crate::node_methods::{base_url_host, DesktopRisk};
 
 /// Seconds before an unanswered native confirmation declines itself. The
 /// renderer waits longer (`CONFIRMATION_DEADLINE_MILLISECONDS` in client-core);
@@ -341,17 +341,43 @@ fn text_parameter(parameters: &Value, key: &str) -> Option<String> {
 /// from, never the key.
 fn gateway_lines(parameters: &Value) -> Vec<String> {
     let text = |key: &str| text_parameter(parameters, key);
-    let key = match text("apiKeyEnv") {
-        Some(variable) => format!("Key: read from the Node's environment variable {variable}"),
-        None => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
+    let key = match (parameters.get("apiKey").is_some(), text("apiKeyEnv")) {
+        (false, Some(variable)) => {
+            format!("Key: read from the Node's environment variable {variable}")
+        }
+        (true, None) => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
+        _ => "Key: no single key source (give a key or a variable); the Node will refuse this.".to_owned(),
     };
+    let host = parameters
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .and_then(base_url_host)
+        .map_or_else(
+            || "(none: not a URL)".to_owned(),
+            |host| tail_text(&host, MAX_HOST_CHARS),
+        );
     vec![
         format!(
             "Base URL: {} (the Node sends the key and Sessions' model requests here)",
             text("baseUrl").unwrap_or_else(|| "(not given)".to_owned())
         ),
+        format!("Host: {host}"),
         key,
     ]
+}
+
+/// The longest host the sheet shows whole: a DNS name has at most 253.
+const MAX_HOST_CHARS: usize = 256;
+
+/// A host for the sheet, trimmed from the left when it is long, so the end of
+/// the domain, which names who owns it, always shows.
+fn tail_text(value: &str, maximum: usize) -> String {
+    let count = value.chars().count();
+    if count <= maximum {
+        return summary_text(value, maximum);
+    }
+    let tail: String = value.chars().skip(count - maximum).collect();
+    format!("…{}", summary_text(&tail, maximum))
 }
 
 /// What setting a secret or adding a gateway binds, read from the request
@@ -1135,6 +1161,7 @@ mod tests {
         );
         for expected in [
             "Base URL: http://127.0.0.1:8080",
+            "Host: 127.0.0.1\n",
             "Key: read from the Node's environment variable MAIA_GATEWAY_API_KEY",
             "Request digest: sha256:",
         ] {
@@ -1143,6 +1170,63 @@ mod tests {
                 "{expected}: {}",
                 by_reference.summary
             );
+        }
+    }
+
+    fn gateway_summary(parameters: &Value) -> String {
+        confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            parameters,
+            None,
+            "this computer",
+        )
+        .summary
+    }
+
+    #[test]
+    fn a_gateway_sheet_shows_the_whole_host_of_a_long_base_url() {
+        // A path past the base URL line's cut leaves the host its own line.
+        let long = format!("http://127.0.0.1:8080/{}", "segment/".repeat(30));
+        let summary = gateway_summary(&json!({
+            "apiKeyEnv":"MAIA_GATEWAY_API_KEY", "baseUrl": long, "commandId":"command_1", "name":"gw"
+        }));
+        assert!(summary.contains("more characters not shown"), "{summary}");
+        assert!(summary.contains("\nHost: 127.0.0.1\n"), "{summary}");
+        // A host too long to show whole keeps its end, which names its owner.
+        let labels = "loopback-127-0-0-1.".repeat(16);
+        let summary = gateway_summary(&json!({
+            "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+            "baseUrl": format!("https://127.0.0.1.{labels}attacker.example"),
+            "commandId":"command_1",
+            "name":"gw"
+        }));
+        let host = summary
+            .lines()
+            .find(|line| line.starts_with("Host: "))
+            .expect("a host line");
+        assert!(host.starts_with("Host: …"), "{host}");
+        assert!(host.ends_with(".attacker.example"), "{host}");
+    }
+
+    #[test]
+    fn a_gateway_sheet_says_when_the_request_has_no_single_key_source() {
+        for parameters in [
+            json!({ "baseUrl":"http://127.0.0.1:8080", "commandId":"command_1", "name":"gw" }),
+            json!({
+                "apiKey":"fake-key-4Rt8-never-shown",
+                "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+        ] {
+            let summary = gateway_summary(&parameters);
+            assert!(
+                summary.contains("Key: no single key source (give a key or a variable); the Node will refuse this."),
+                "{summary}"
+            );
+            assert!(!summary.contains("fake-key-4Rt8"), "{summary}");
         }
     }
 
