@@ -17,6 +17,7 @@ import type {
   PiManagedSessionBinding,
   PiManagedTurnOperations,
 } from "../../harness/pi-managed/index.js";
+import { isDeclaredCommandLine } from "../../harness/registry/index.js";
 import type {
   TurnContextBlock,
   TurnContextSource,
@@ -662,7 +663,8 @@ const receivedAtLaunch = (
 /**
  * What an executor launch carries of the Project instructions and what its
  * turns lead with, both from one read of them: the text the launch carries
- * counts as received, so the first turn does not repeat it.
+ * counts as received, so the first turn does not repeat it. A turn that is a
+ * command line its executor declares leads with nothing.
  */
 const executorInstructionsInput = Effect.fn(
   "Session.executorInstructionsInput",
@@ -680,6 +682,12 @@ const executorInstructionsInput = Effect.fn(
     ...(launch?.block === undefined
       ? {}
       : { projectInstructions: launch.block }),
+    isCommandLine: (text: string) =>
+      isDeclaredCommandLine(
+        services.executors,
+        activation.executor?.kind,
+        text,
+      ),
     turnContext: makeExecutorTurnContext(
       services,
       activation.sessionId,

@@ -36,6 +36,7 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
+import { readSourceControlStatus } from "../github/host/index.js";
 import {
   executeGithubRequest,
   type GithubRequestServices,
@@ -57,6 +58,7 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMigrationRequest } from "../migration/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -99,6 +101,7 @@ import {
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
+  mirrorGoalCommands,
 } from "../session/command/index.js";
 import {
   startKeptAnswers,
@@ -851,6 +854,11 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
+        mirrorGoal: (mirror) =>
+          mirrorGoalCommands(
+            { ...turnRequestServices(services), database: services.database },
+            mirror,
+          ),
         profile: services.profile,
         steerGoal: goalSteer(services),
       },
@@ -876,6 +884,16 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  migration: (services, request) =>
+    executeMigrationRequest(
+      {
+        database: services.database,
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
+      },
+      request,
+    ),
   monitor: (services) => services.monitor.createBootstrap,
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
@@ -972,6 +990,10 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
+  sourceControl: ({ githubHost }) =>
+    githubHost === undefined
+      ? unavailable("Source-control reads are unavailable on this Node.")
+      : readSourceControlStatus(githubHost),
   teamWorkspace: (services, request) =>
     executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,

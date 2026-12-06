@@ -154,6 +154,12 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   returns, and answers without it. The SDK drops a credential a shell passes
   on anyway. A shell that does not answer within 6 seconds rejects with
   `outcome_unknown`.
+- `unpairShellNode(invoke)` asks a shell that reports `pairing` to forget
+  its pairing, over `shell_unpair`: the shell deletes the credential it
+  keeps and answers `null`, and its next lifecycle read is `not_paired`.
+  The Node keeps the pairing until a person revokes it. Any other answer
+  rejects with `invalid_response`, a shell without the command with
+  `invalid_request`, and no answer within 6 seconds with `outcome_unknown`.
 - `readShellUpdateStatus(invoke)` reads what the shell knows about updates,
   over `shell_update_status`: `bundleVersion`, and `pendingBundle`,
   `nativeUpdate` and `fallback`, each `null` when the shell reported none.

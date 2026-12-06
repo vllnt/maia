@@ -187,3 +187,32 @@ void test("names a sandboxed executor Session without a worktree read-only in cr
   assert.doesNotMatch(show({ containment: "none" }), /access/u);
   assert.doesNotMatch(show({ executor: undefined }), /access/u);
 });
+
+void test("marks a child on another Node whose Node the parent's Node cannot read", () => {
+  const session = {
+    id: "session_parent",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "running",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const child = {
+    linkedAt: "2026-11-03T08:00:00.000Z",
+    node: "laptop",
+    observedState: "running",
+    sessionId: "session_child",
+    state: "linked",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({
+      remoteChildren: [{ ...child, ...extra }],
+      session: session as never,
+    });
+  assert.match(
+    show({ unreachable: true }),
+    /^child\tlaptop\tsession_child\trunning\tno parent wake: this Node cannot read Node laptop$/mu,
+  );
+  assert.match(show({}), /^child\tlaptop\tsession_child\trunning$/mu);
+});

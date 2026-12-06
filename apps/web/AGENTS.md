@@ -48,5 +48,8 @@ near the viewport, each row measured once it renders (owner, 4 Dec).
   at its newest message, and `keep` holds a linked row in the DOM.
 - `WindowedList` alone imports `@tanstack/react-virtual`; its test fails on
   any other import.
+- Rows that arrive or grow above the viewport leave the rows in view in
+  place in every engine, WebKit too, which has no scroll anchoring.
+  `WindowedList` owns that correction; a list adds no scroll fix of its own.
 - The `lists` benchmark (`docs/contributing/benchmarks.mdx`) measures the
   result against the DOM, first-row and scroll budgets.

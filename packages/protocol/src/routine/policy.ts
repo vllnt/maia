@@ -2,7 +2,7 @@ export const ROUTINE_SCHEMA_VERSION = "maia.routine/v1";
 /** The change stream of one routine: its definition and its state. */
 export const ROUTINE_AGGREGATE_TYPE = "routine";
 /** The shortest gap the Node accepts between two fires of a cron schedule; an event schedule has none. */
-export const MIN_ROUTINE_INTERVAL_MINUTES = 15;
+export const MIN_ROUTINE_INTERVAL_MINUTES = 5;
 /** The longest `everyMinutes` of an interval schedule: 366 days. */
 export const MAX_ROUTINE_INTERVAL_MINUTES = 527_040;
 /** Active and paused schedules one Project may hold; disabled ones do not count. */

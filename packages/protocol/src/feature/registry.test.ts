@@ -94,6 +94,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "port-lease",
       "run-ledger",
       "reference",
+      "migration",
       "events",
       "team-workspace",
       "agents",
@@ -121,6 +122,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "project-page",
       "session-tool",
       "browser",
+      "source-control",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -741,6 +743,7 @@ test("pins the exact set of paired reads a reader credential may not call", () =
       entry.projections.operatorOnly === true,
   );
   assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
+    "migration.plan.check",
     "project.discover",
   ]);
   operatorOnly.forEach(({ method, policy, projections }) => {
@@ -849,6 +852,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "interaction.list",
       "interaction.respond",
       "interaction.show",
+      "migration.plan.check",
       "node.pairing.show",
       "node.reach.show",
       "node.remote.list",
@@ -974,6 +978,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "skills.sync.confirm",
       "skills.sync.preview",
       "skills.sync.show",
+      "source-control.status",
       "team-workspace.bootstrap.apply",
       "team-workspace.bootstrap.preview",
       "terminal.controller.acquire",

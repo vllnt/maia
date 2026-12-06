@@ -1076,6 +1076,15 @@ export {
   machinePrincipalSchema,
 } from "./machine-principal/index.js";
 export {
+  MAX_MIGRATION_CHECK_ITEMS,
+  type MigrationPlanCheckItem,
+  type MigrationPlanCheckParameters,
+  migrationPlanCheckParametersSchema,
+  type MigrationPlanCheckResult,
+  migrationPlanCheckResultSchema,
+  type MigrationPlanForecast,
+} from "./migration/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,
@@ -2227,6 +2236,14 @@ export {
   type SkillsSyncShowResult,
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
+export {
+  type SourceControlProvider,
+  type SourceControlState,
+  type SourceControlStatusParameters,
+  sourceControlStatusParametersSchema,
+  type SourceControlStatusResult,
+  sourceControlStatusResultSchema,
+} from "./source-control/index.js";
 export {
   MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
   TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,

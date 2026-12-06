@@ -179,19 +179,39 @@ export const requireLiveCapacity = (
     );
 };
 
+/**
+ * Every check a routine create runs before the Node keeps a preview: the
+ * schedule, its precheck, its targets and its Project's capacity. A routine
+ * whose Project is still to create has no `template` yet, so the check
+ * covers its schedule alone. Answers the next fires a preview lists.
+ */
+export const requireRoutineCreate = (
+  { database, now }: Pick<RoutineStoreContext, "database" | "now">,
+  input: {
+    readonly precheck?: CreateInput["precheck"];
+    readonly schedule: CreateInput["schedule"];
+    readonly template?: RoutineTemplate;
+  },
+): readonly string[] => {
+  requirePrecheckOnTimeSchedule(input);
+  const nextFires = admitSchedule(
+    input.schedule,
+    now,
+    MAX_ROUTINE_PREVIEW_FIRES,
+  );
+  if (input.template !== undefined) {
+    requireTemplateTargets(database, input.template);
+    requireLiveCapacity(database, input.template.projectId);
+  }
+  return nextFires;
+};
+
 const makeCreatePreview = (
   context: RoutineStoreContext,
   request: CreatePreviewRequest,
 ): RoutineCreatePreviewResult => {
   const { parameters } = request;
-  requirePrecheckOnTimeSchedule(parameters);
-  const nextFires = admitSchedule(
-    parameters.schedule,
-    context.now,
-    MAX_ROUTINE_PREVIEW_FIRES,
-  );
-  requireTemplateTargets(context.database, parameters.template);
-  requireLiveCapacity(context.database, parameters.template.projectId);
+  const nextFires = requireRoutineCreate(context, parameters);
   const routineId = routineIdOf(context.actorId, parameters.commandId);
   const binding = createBinding(context, parameters, routineId);
   const value = parseRoutineResult({

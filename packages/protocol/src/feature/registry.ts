@@ -21,6 +21,7 @@ import type {
   AGENT_REQUEST_OPERATION_IDS,
   LocalNodeRequestMethod,
 } from "../local-node/node-api/index.js";
+import { MIGRATION_FEATURE } from "../migration/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
@@ -42,6 +43,7 @@ import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { SESSION_TOOL_FEATURE } from "../session-tool/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
+import { SOURCE_CONTROL_FEATURE } from "../source-control/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
@@ -98,6 +100,7 @@ type RegisteredFeatures = readonly [
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
+  typeof MIGRATION_FEATURE,
   typeof EVENT_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
@@ -125,6 +128,7 @@ type RegisteredFeatures = readonly [
   typeof PROJECT_PAGE_FEATURE,
   typeof SESSION_TOOL_FEATURE,
   typeof BROWSER_FEATURE,
+  typeof SOURCE_CONTROL_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -146,6 +150,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
+  MIGRATION_FEATURE,
   EVENT_FEATURE,
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,
@@ -173,6 +178,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PROJECT_PAGE_FEATURE,
   SESSION_TOOL_FEATURE,
   BROWSER_FEATURE,
+  SOURCE_CONTROL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

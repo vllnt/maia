@@ -304,6 +304,10 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  MigrationPlanCheckParameters,
+  MigrationPlanCheckResult,
+} from "../migration/index.js";
+import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
@@ -605,6 +609,7 @@ import type {
   SkillsSyncShowParameters,
   SkillsSyncShowResult,
 } from "../skills-sync/index.js";
+import type { SourceControlStatusResult } from "../source-control/index.js";
 import type {
   TeamWorkspaceBootstrapApplyParameters,
   TeamWorkspaceBootstrapApplyResult,
@@ -1024,6 +1029,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"interaction.list", InteractionListParameters>
   | LocalNodeRequest<"interaction.respond", InteractionRespondParameters>
   | LocalNodeRequest<"interaction.show", InteractionShowParameters>
+  | LocalNodeRequest<"migration.plan.check", MigrationPlanCheckParameters>
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
@@ -1296,6 +1302,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
   | LocalNodeRequest<"skills.sync.show", SkillsSyncShowParameters>
+  | LocalNodeRequest<"source-control.status", Record<string, never>>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
       TeamWorkspaceBootstrapApplyParameters
@@ -1613,6 +1620,7 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
@@ -1722,6 +1730,7 @@ export type LocalNodeSuccessResult =
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult
+  | SourceControlStatusResult
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult

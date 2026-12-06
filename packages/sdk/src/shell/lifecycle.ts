@@ -139,8 +139,9 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * shell also answers false while another check runs. `folderPicker` is
  * true when the shell offers its folder chooser (`folder_pick`); an older
  * shell sends no such field, which reads false. `pairing` is true when the
- * shell reaches a Node by a paired credential it keeps itself, and pairs
- * with `shell_pair` (`pairShellNode`). `secretEntry` is true when the
+ * shell reaches a Node by a paired credential it keeps itself, pairs with
+ * `shell_pair` (`pairShellNode`) and forgets that pairing with
+ * `shell_unpair` (`unpairShellNode`). `secretEntry` is true when the
  * shell lets a person type a secret's value for its own machine's Node
  * (`secret.set.*`) and hides the value in its confirmation (D-356); an
  * older shell sends no such field, which reads false. `channel` is the release channel of the

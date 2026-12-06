@@ -138,6 +138,7 @@ interaction.create
 interaction.list
 interaction.respond
 interaction.show
+migration.plan.check
 monitor.bootstrap.create
 node.pairing.confirm
 node.pairing.preview
@@ -311,6 +312,7 @@ session.wait
 skills.sync.confirm
 skills.sync.preview
 skills.sync.show
+source-control.status
 team-workspace.bootstrap.apply
 team-workspace.bootstrap.preview
 terminal.controller.acquire

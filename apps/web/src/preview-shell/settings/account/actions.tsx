@@ -6,7 +6,7 @@ import { createContext, type ReactNode, use } from "react";
 export type AccountActions = {
   /** Keeps the sign-in on this device, or in this tab alone. */
   readonly remember: (on: boolean) => void;
-  /** Ends this browser's session at the Node; the page then shows the sign-in. */
+  /** Signs this device out: a browser ends its session at the Node, a paired app forgets its pairing; the page then shows the sign-in. */
   readonly signOut: () => void;
 };
 
