@@ -312,3 +312,32 @@ void test("says so when nothing was merged, and refuses a version the changelog 
   assert.equal(done.stdout, releaseNotes(empty, "0.1.0-canary.2"));
   assert.equal(cli(["notes", "--file", file]).status, 1);
 });
+
+// The GitHub notes of canary.196 listed every pull request since #5. The
+// fixture holds the entries 194 to 196 of that tag's changelog.
+void test("gives canary.196 exactly the four pull requests its tag's entry names", () => {
+  const changelog = fixture("changelog-canary-196.md");
+  assert.deepEqual(
+    checkChangelog(changelog, { newest: "0.1.0-canary.196" }),
+    [],
+  );
+  const notes = releaseNotes(changelog, "0.1.0-canary.196");
+  assert.deepEqual(
+    [...notes.matchAll(/\(#(?<pull>\d+)\)$/gmu)].map(
+      ({ groups }) => groups?.pull,
+    ),
+    ["228", "242", "246", "241"],
+  );
+  assert.match(
+    notes,
+    /Full changes: https:\/\/github\.com\/vllnt\/maia\/compare\/v0\.1\.0-canary\.195\.\.\.v0\.1\.0-canary\.196\n$/u,
+  );
+  assert.deepEqual(
+    [
+      ...releaseNotes(changelog, "0.1.0-canary.195").matchAll(
+        /\(#(?<pull>\d+)\)$/gmu,
+      ),
+    ].map(({ groups }) => groups?.pull),
+    ["238", "239"],
+  );
+});
