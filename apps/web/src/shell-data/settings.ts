@@ -34,6 +34,7 @@ import type {
   WebhookEntry,
 } from "../preview-shell/settings";
 
+import { signInOf } from "./cli-sign-in";
 import { executorRowsOf } from "./onboarding";
 import { glyphOf } from "./rows";
 
@@ -319,9 +320,14 @@ const clisOf = (
   now: number,
 ): NonNullable<SettingsData["clis"]> =>
   executorRowsOf(detected, connections, now).map(
-    ({ executorId, label, readiness, version }) => {
+    ({ executorId, installed, label, readiness, version }) => {
       const change = cliChangeOf(
         detected.executors.find(({ executor }) => executor === executorId),
+      );
+      const signIn = signInOf(
+        executorId,
+        installed,
+        new Set(connections.map(({ name }) => name)),
       );
       return {
         ...(change === undefined ? {} : { change }),
@@ -329,6 +335,7 @@ const clisOf = (
         kind: glyphOf(executorId),
         name: label,
         readiness,
+        ...(signIn === undefined ? {} : { signIn }),
         ...(version === undefined ? {} : { version }),
       };
     },

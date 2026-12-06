@@ -62,6 +62,10 @@ operator without an Invocation attachment may call these operations.
   Today only `codex-cli` supports it. A Claude Code account signs in with
   `claude auth login` run for its own config root, which keeps one Keychain
   login per root; Maia never stores or reads a vendor credential.
+- A paired client with the operator role, such as the web app, may call
+  `connection.create` and `connection.login.start`: neither carries a
+  secret, and the device-code sign-in returns only the code and the address
+  the person opens.
 
 ## Installed CLIs and setup
 
