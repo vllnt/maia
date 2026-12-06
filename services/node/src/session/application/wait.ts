@@ -16,11 +16,12 @@ type WaitDatabase = {
   ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
 };
 
-const poll = (
+/** One read of the Session; a read that does not end the wait pauses before the next. */
+const read = (
   database: WaitDatabase,
   parameters: SessionWaitParameters,
   deadline: number,
-): Effect.Effect<SessionWaitResult, NodeRuntimeError> =>
+) =>
   Effect.gen(function* () {
     const { session } = yield* database.showSession(parameters.sessionId);
     const satisfied =
@@ -28,13 +29,26 @@ const poll = (
       (session.activity !== undefined &&
         parameters.activities?.includes(session.activity) === true);
     const remaining = deadline - (yield* Clock.currentTimeMillis);
-    if (satisfied || remaining <= 0)
-      return { method: "session.wait" as const, satisfied, session };
-    yield* Effect.sleep(
-      Duration.millis(Math.min(WAIT_POLL_MILLISECONDS, remaining)),
-    );
-    return yield* poll(database, parameters, deadline);
+    const ended = satisfied || remaining <= 0;
+    if (!ended)
+      yield* Effect.sleep(
+        Duration.millis(Math.min(WAIT_POLL_MILLISECONDS, remaining)),
+      );
+    return {
+      ended,
+      result: { method: "session.wait" as const, satisfied, session },
+    };
   });
+
+/** Reads again in place until a read ends the wait. */
+const poll = (
+  database: WaitDatabase,
+  parameters: SessionWaitParameters,
+  deadline: number,
+): Effect.Effect<SessionWaitResult, NodeRuntimeError> =>
+  Effect.repeat(read(database, parameters, deadline), {
+    until: ({ ended }) => ended,
+  }).pipe(Effect.map(({ result }) => result));
 
 /**
  * Holds one request until the Session is in one of the asked states or activities or the bounded

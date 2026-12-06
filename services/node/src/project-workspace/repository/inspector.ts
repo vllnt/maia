@@ -266,14 +266,11 @@ const requireCleanManagedGit = Effect.fn(
 const writeRepositoryCleanupTestBarrier = (
   process_: Pick<ManagedProcess, "treeId">,
 ): Effect.Effect<void, NodeRuntimeError> => {
-  if (
-    process.env.MAIA_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER !== "1"
-  ) {
-    return Effect.void;
-  }
-  const runtimeRoot = process.env.MAIA_NODE_TEST_RUNTIME_ROOT;
-  if (runtimeRoot === undefined) return Effect.void;
+  const barrierDirectory =
+    process.env.MAIA_TEST_MODE === "1"
+      ? process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER
+      : undefined;
+  if (barrierDirectory === undefined) return Effect.void;
   return Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError(
@@ -282,7 +279,7 @@ const writeRepositoryCleanupTestBarrier = (
       ),
     try: () =>
       writeFile(
-        join(runtimeRoot, `repository-cleanup-${process_.treeId}.barrier`),
+        join(barrierDirectory, `repository-cleanup-${process_.treeId}.barrier`),
         "reaped\n",
         { encoding: "utf8", flag: "wx", mode: 0o600 },
       ),

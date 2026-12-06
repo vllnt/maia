@@ -76,15 +76,6 @@ export const onWindowKeyDown = (listener: (event: KeyboardEvent) => void) => {
   };
 };
 
-/**
- * Replaces the address bar's URL in place, with no server round trip: Next
- * keeps `useSearchParams` in step with it. A tab pick takes effect at once,
- * so a late navigation can never pull the dock back to an older tab.
- */
-export const replaceUrl = (href: string) => {
-  globalThis.history.replaceState(undefined, "", href);
-};
-
 /** Whether the page runs in the Maia Desktop app (Tauri), which hands Mod+N to the page. */
 export const isDesktopApp = () => "__TAURI_INTERNALS__" in globalThis;
 

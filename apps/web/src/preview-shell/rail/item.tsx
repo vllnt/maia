@@ -52,17 +52,21 @@ export const RailItem = ({
     ...extras,
     className: cn(ROW_BASE, className, active && ROW_ACTIVE),
     "data-rail-row": "",
-    onClick: () => {
-      nav.onNavigate?.(target);
-    },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       onKeyDown?.(event);
       if (!event.defaultPrevented) handleRailKey(event);
     },
     title,
   };
+  // A link moves on its own; calling `onNavigate` too would add the address twice, a step Back that changes nothing.
   return nav.hrefOf === undefined ? (
-    <button {...props} type="button">
+    <button
+      {...props}
+      onClick={() => {
+        nav.onNavigate?.(target);
+      }}
+      type="button"
+    >
       {children}
     </button>
   ) : (

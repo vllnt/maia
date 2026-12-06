@@ -46,6 +46,7 @@
     "dev:node": "node scripts/dev/node.mjs",
     "dev:ports": "node scripts/dev/ports.mjs",
     "dev:remote": "node scripts/dev/remote-deploy.mjs",
+    "dev:self": "node scripts/dev/self.mjs",
     "dev:setup": "node scripts/dev/setup.mjs",
     "dev:web": "node scripts/dev/web.mjs",
     "dev:worktree": "node scripts/dev/worktree.mjs",

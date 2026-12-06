@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-/** Below Tailwind's `md`: the picker opens a bottom drawer instead of a popover. */
+/** Below Tailwind's `md`, the phone frame (`frameModeOf`): pickers open a bottom drawer, and popovers cover the page. */
 const COMPACT = "(max-width: 767px)";
 
 const subscribe = (notify: () => void) => {

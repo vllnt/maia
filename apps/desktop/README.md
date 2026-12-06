@@ -31,10 +31,14 @@ pnpm dev:desktop
 
 `pnpm dev:desktop` builds the web export, waits for that build, and runs Tauri
 on it with `--no-dev-server`: no development server or listener runs, and the
-window trusts no development origin. In a linked worktree it serves that
-worktree's dev profile and Maia home, never your default-profile Node, so run
-`pnpm dev:node` there for a Node to reach; the main checkout keeps your
-profile. To enable voice, store the
+window trusts no development origin. It runs with the Dev icons under the
+worktree's own identity (`Maia Dev (<name>)`,
+`dev.maia.desktop.worktree.<profile>`) and serves the linked worktree's dev
+profile and Maia home, never your default-profile Node, so run
+`pnpm dev:node` there for a Node to reach. Each worktree has its own
+identity, data folder, database and lock, so two worktrees run their dev
+apps side by side, beside an installed Stable, Nightly or Dev app. The main checkout refuses: run it in a worktree from
+`pnpm dev:worktree create <name>`. To enable voice, store the
 gateway key in the login store with `maia login` (in a dev worktree,
 `pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
 the key from `auth.json` in the Maia home and from nowhere else. Without the key,
@@ -456,7 +460,12 @@ identifier it was built with.
   channel's home for itself and every Node command it runs, and the service
   pins it.
 - `MAIA_PROFILE` and `MAIA_HOME` still win over the channel's defaults, as
-  before; agents running `Maia Dev` set both.
+  before.
+- An identifier the file does not list has no defaults and never falls back
+  to Stable's: it starts only when `MAIA_PROFILE` and `MAIA_HOME` name a
+  profile and an absolute Maia home that are no listed channel's, and
+  otherwise refuses at start (exit 78) with a message that names
+  `channels.json` and the identifier. It shows the Dev badge.
 - Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
   and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
@@ -471,10 +480,9 @@ identifier it was built with.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).
-- `pnpm dev:desktop` runs with the Stable identity, so it shares the profile,
-  lock and Node of an installed `Maia.app`: a second copy wakes that app and
-  exits. Set `MAIA_PROFILE` (and `MAIA_HOME`) to run beside it, or build Dev
-  with `node scripts/channel-build.mjs dev`.
+- `pnpm dev:desktop` runs with the worktree's own identity, profile and Maia
+  home, so it never shares a lock, data folder, profile or Node with an
+  installed app ([worktree dev identities](../../docs/contributing/development.mdx#worktree-dev-identities)).
 - Services installed before the service pinned `MAIA_HOME` restart once on
   the next `maia-node service install`, which writes the new definition.
 

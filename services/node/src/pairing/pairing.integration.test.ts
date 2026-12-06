@@ -1,5 +1,12 @@
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { it } from "@effect/vitest";
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_OPERATION_PATH,
+  NODE_API_PAIRING_SCHEME,
+} from "@maiaos/protocol";
 import { connectNodeApi } from "@maiaos/sdk/node";
+import { redeemPairingToFileEffect } from "@maiaos/sdk/node/effect";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
@@ -197,6 +204,119 @@ it.live(
 
       yield* stopInteractionTestNode(nodeA, a.client, []);
       yield* stopInteractionTestNode(nodeB, b.client, [minted.code ?? ""]);
+    }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
+  60_000,
+);
+
+/** D-356: two gateways a paired client may not add, with its key or off the Node's loopback. */
+const REFUSED_GATEWAYS = [
+  {
+    method: "connection.gateway.create",
+    parameters: {
+      apiKey: "fake-gateway-key-not-real",
+      baseUrl: "http://127.0.0.1:8080",
+      commandId: "command_gateway_key",
+      name: "gateway-key",
+    },
+  },
+  {
+    method: "connection.gateway.create",
+    parameters: {
+      apiKeyEnv: "MAIA_GATEWAY_API_KEY",
+      baseUrl: "https://gateway.example.com",
+      commandId: "command_gateway_remote",
+      name: "gateway-remote",
+    },
+  },
+] as const;
+
+/** One request with a paired credential, straight to the Node API: its status and its body as sent. */
+const sendPaired = (
+  origin: string,
+  credential: string,
+  payload: (typeof REFUSED_GATEWAYS)[number],
+) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise((signal) =>
+      fetch(`${origin}${NODE_API_OPERATION_PATH}`, {
+        body: JSON.stringify({
+          kind: "request",
+          messageId: `request_${payload.parameters.commandId}`,
+          payload,
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        }),
+        headers: new Headers([
+          ["authorization", `${NODE_API_PAIRING_SCHEME} ${credential}`],
+          ["content-type", "application/json"],
+        ]),
+        method: "POST",
+        signal,
+      }),
+    );
+    const body = yield* Effect.tryPromise(() => response.text());
+    return { body, status: response.status };
+  });
+
+const errorCodeOf = (body: string): unknown =>
+  Reflect.get(
+    Reflect.get(Reflect.get(JSON.parse(body) as object, "payload"), "error"),
+    "code",
+  );
+
+it.live(
+  "a paired operator on loopback adds no gateway that carries its key or sits off the Node's loopback, and no handler runs",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "m-pg-",
+      });
+      const node = yield* startInteractionTestNode(root, "paired-gateway");
+      const operator = yield* connect(root);
+      const minted = yield* changePairing(
+        operator,
+        { kind: "create", role: "operator" },
+        "gateway",
+      );
+      const origin = operator.descriptor.endpoint.origin;
+      const credentialPath = `${root}/gateway.credential`;
+      yield* redeemPairingToFileEffect({
+        clientId: "laptop",
+        code: minted.code ?? "",
+        credentialPath,
+        origin,
+      }).pipe(Effect.provide(NodeCrypto.layer));
+      const credential = (yield* fs.readFileString(credentialPath)).trim();
+
+      const answers = yield* Effect.forEach(REFUSED_GATEWAYS, (payload) =>
+        sendPaired(origin, credential, payload),
+      );
+      expect(answers.map(({ status }) => status)).toEqual([403, 403]);
+      expect(answers.map(({ body }) => errorCodeOf(body))).toEqual([
+        "role_denied",
+        "role_denied",
+      ]);
+      expect(answers[0]?.body).toContain("never sends an API key");
+      expect(answers[1]?.body).toContain("loopback base URL");
+      expect(answers.map(({ body }) => body).join("\n")).not.toContain(
+        "not-real",
+      );
+      const listed = yield* Effect.tryPromise((signal) =>
+        operator.client.listConnections(
+          { limit: 50 },
+          { messageId: "request_list_gateways", signal },
+        ),
+      );
+      expect(
+        listed.items.filter(({ executor }) => executor === "gateway"),
+      ).toEqual([]);
+
+      yield* stopInteractionTestNode(node, operator.client, [
+        minted.code ?? "",
+        credential,
+        "fake-gateway-key-not-real",
+      ]);
     }).pipe(Effect.scoped, Effect.provide(interactionTestPlatform)),
   60_000,
 );

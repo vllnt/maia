@@ -9,8 +9,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import { discoveryOptionsFor } from "../index.js";
-
 export class LocalNodeLaunchError extends Data.TaggedError(
   "LocalNodeLaunchError",
 )<{ readonly message: string }> {}
@@ -81,25 +79,6 @@ const launchFailed = () =>
   failure(
     `The Node could not be started: '${NODE_EXECUTABLE}' is not on the PATH or cannot run.`,
   );
-
-/**
- * In test mode the Node serves the CLI's test runtime root. A release build
- * defines `MAIA_RELEASE_BUILD`, which folds this branch away with the name it
- * passes, so a release has none (`scripts/lib/release-build.mjs`).
- */
-const testEnvironment = (
-  profile: string | undefined,
-): Effect.Effect<Record<string, string>> =>
-  typeof MAIA_RELEASE_BUILD === "undefined"
-    ? Effect.map(
-        Effect.orElseSucceed(discoveryOptionsFor(profile), () => ({})),
-        (options): Record<string, string> =>
-          "runtimeRootOverride" in options &&
-          typeof options.runtimeRootOverride === "string"
-            ? { ["MAIA_NODE_TEST_RUNTIME_ROOT"]: options.runtimeRootOverride }
-            : {},
-      )
-    : Effect.succeed({});
 
 const text = (stream: Stream.Stream<Uint8Array, unknown>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
@@ -224,14 +203,17 @@ const matchingNode = (version: string) =>
         ),
   );
 
-/** Starts `maia-node` detached, with no standard streams, and lets it go. */
+/**
+ * Starts `maia-node` detached, with no standard streams, and lets it go. It
+ * inherits this command's environment, so it reads the same `config.toml`
+ * and serves the `runtime.root` this command looks in.
+ */
 const spawnNode = (profile: string | undefined) =>
   Effect.gen(function* () {
-    const environment = yield* testEnvironment(profile);
     const handle = yield* ChildProcess.make(
       NODE_EXECUTABLE,
       launchArguments(profile),
-      { ...DETACHED, env: environment },
+      DETACHED,
     );
     yield* handle.unref;
     const exited = handle.exitCode.pipe(

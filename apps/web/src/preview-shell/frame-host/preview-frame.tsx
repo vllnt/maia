@@ -79,6 +79,7 @@ import {
   useFrontSheet,
   useIsDesktopApp,
   useIsMac,
+  useLayerHistory,
   useLocalData,
   useOverlay,
 } from "./use-frame";
@@ -292,6 +293,7 @@ const useFrame = () => {
   });
   const allowPanel = hasProjectPanel(route);
   const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
+  useLayerHistory({ dock, mode, overlay, toggles });
   const sheets = useSheets(mode, {
     bottom: toggles.bottomOpen,
     panel: toggles.panelOpen,

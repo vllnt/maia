@@ -6,14 +6,18 @@ import {
   conversationDataOf,
   pathOf,
   type PreviewStore,
-  replaceUrl,
   sessionRouteOf,
   usePreviewStore,
   useShellFailure,
   useShellStatus,
 } from "../frame";
 import { ErrorPanel } from "../frame-pages";
-import { useAddress, useNavigate, useSearchParameter } from "../navigation";
+import {
+  useAddress,
+  useNavigate,
+  useReplace,
+  useSearchParameter,
+} from "../navigation";
 
 import { FilterBar, projectChoicesOf } from "./filter-bar";
 import {
@@ -56,10 +60,11 @@ const useFilters = () => {
     [FILTER_PARAMETERS.status, useSearchParameter(FILTER_PARAMETERS.status)],
   ]);
   const [path = "", query = ""] = useAddress().split("?");
+  const replace = useReplace();
   return {
     filters: filtersOf((name) => values.get(name)),
     handleFilters: (next: HomeFilters) => {
-      replaceUrl(`${path}${queryOf(next, query)}`);
+      replace(`${path}${queryOf(next, query)}`);
     },
   };
 };

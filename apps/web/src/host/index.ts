@@ -1,3 +1,4 @@
+export type { PageBuild } from "./channel";
 export { channelOf, useChannel } from "./channel";
 export type { SessionActions } from "./context";
 export {

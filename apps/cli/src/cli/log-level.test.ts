@@ -86,8 +86,12 @@ void test("an invalid config.toml stops a Node-backed command at start with exit
   );
 });
 
-void test("a CLI built without a log level source reads no config.toml", async () => {
-  const outcome = await runWith(undefined, ["status"], "not toml [");
+void test("a CLI built without a log level source ignores log.level of config.toml", async () => {
+  const outcome = await runWith(
+    undefined,
+    ["status"],
+    '[log]\nlevel = "warn"\n',
+  );
   assert.deepEqual(outcome.levels, ["Info"]);
 });
 

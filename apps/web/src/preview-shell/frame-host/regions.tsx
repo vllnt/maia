@@ -103,9 +103,6 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             assistant={data.assistant}
             hrefOf={hrefOf}
             isMac={isMac}
-            onNavigate={(target) => {
-              navigate(hrefOf(target));
-            }}
             onNewProject={newProject.handleOpen}
             onSearch={() => {
               store.openLauncher();

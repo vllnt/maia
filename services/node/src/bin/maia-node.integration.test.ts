@@ -14,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
@@ -68,8 +68,10 @@ const CLI_BIN_PATH = fileURLToPath(
  */
 const uncachedHome = uncachedNodeHome();
 const UNCACHED_ENVIRONMENT = uncachedHome.environment;
-/** The Maia home of every Node `spawnNode` starts, outside each runtime root. */
+/** The Maia homes of the Nodes `spawnNode` starts, outside each runtime root. */
 const nodeHome = await mkdtemp(join(tmpdir(), "m-home-"));
+/** The home of the Node at `root`, which its CLI shares. */
+const homeOf = (root: string): string => join(nodeHome, basename(root));
 /** A hang guard for every wait on a child process: a boot takes 0.2 s idle, and a starved one has passed 2 s. */
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
@@ -166,11 +168,10 @@ const spawnNode = (
 ): ChildProcess => {
   const environment = {
     ...process.env,
-    ...builtNodeHomeEnvironment(nodeHome),
+    ...builtNodeHomeEnvironment(homeOf(root), root),
     ...options.environment,
     ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-    ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
     ["MAIA_TEST_MODE"]: "1",
     ...(options.databaseAcquisitionBarrier === true
       ? { ["MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER"]: "1" }
@@ -479,7 +480,7 @@ const readStatusThroughBuiltCli = (node: RunningNode): ProcessOutput => {
       encoding: "utf8",
       env: {
         ...process.env,
-        ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+        ["MAIA_HOME"]: homeOf(node.root),
         ["MAIA_TEST_MODE"]: "1",
       },
       maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
@@ -503,7 +504,7 @@ const runBuiltCli = (
     encoding: "utf8",
     env: {
       ...process.env,
-      ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+      ["MAIA_HOME"]: homeOf(node.root),
       ["MAIA_TEST_MODE"]: "1",
     },
     maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
@@ -1088,7 +1089,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     runtimeRoots.add(home);
     await writeFile(
       join(home, "config.toml"),
-      `${builtNodeConfig}headless_approvals = "off"\nmax_active_sessions = 3\ndefault_account_sessions = 5\n`,
+      `${builtNodeConfig}headless_approvals = "off"\nmax_active_sessions = 3\ndefault_account_sessions = 5\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
     );
     const node = await startNode(root, {
       environment: {

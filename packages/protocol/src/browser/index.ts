@@ -35,10 +35,12 @@ export { BROWSER_FEATURE } from "./feature.js";
 export {
   BROWSER_ACTIONS,
   BROWSER_AGGREGATE_TYPE,
+  BROWSER_DRIVERS,
   BROWSER_ERROR_CODES,
   BROWSER_NETWORK_SCOPES,
   BROWSER_SCHEMA_VERSION,
   type BrowserAction,
+  type BrowserDriver,
   type BrowserErrorCode,
   type BrowserNetworkScope,
   DEFAULT_BROWSER_SNAPSHOT_BYTES,

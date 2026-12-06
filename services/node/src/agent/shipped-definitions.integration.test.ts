@@ -38,10 +38,8 @@ it.effect(
       const environment = Object.fromEntries([
         ["HOME", root],
         ["MAIA_TEST_MODE", "1"],
-        ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-        ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
+        ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`, root)),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
-        ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
         ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
         ["TMPDIR", root],
         ["USERPROFILE", root],

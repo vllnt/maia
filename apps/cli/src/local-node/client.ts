@@ -89,37 +89,50 @@ export const fillCommandIdentifier = (
     : Effect.succeed(input);
 
 const testRuntimeRootMissing = () =>
-  new Error("The CLI test runtime root is missing.");
+  new Error(
+    "In test mode, config.toml in MAIA_HOME must set runtime.root, so no test reaches a real Node.",
+  );
 
 /**
- * Discovery options from the environment: in test mode a test runtime root
- * and, to prove the suite over a private-network reach listener (D-230), the
- * Node origin to use. A product client has no such option until pairing (N3).
- * A release build defines `MAIA_RELEASE_BUILD`, which folds the test branch
- * away with the names it reads (`scripts/lib/release-build.mjs`).
+ * In test mode, the Node origin to prove the suite over a private-network
+ * reach listener (D-230). A release build defines `MAIA_RELEASE_BUILD`,
+ * which folds this branch away with the names it reads
+ * (`scripts/lib/release-build.mjs`).
  */
-const cliDiscoveryOptions: Effect.Effect<
-  NodeApiEffectDiscoveryOptions,
-  unknown
-> = Effect.suspend(() =>
+const testDiscoveryOptions = (
+  runtimeRoot: string | undefined,
+): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
   typeof MAIA_RELEASE_BUILD === "undefined"
     ? Effect.gen(function* () {
         const testMode = yield* Config.option(Config.String("MAIA_TEST_MODE"));
         if (Option.getOrUndefined(testMode) !== "1") return {};
-        const root = yield* Config.option(
-          Config.String("MAIA_CLI_TEST_RUNTIME_ROOT"),
-        );
-        if (Option.isNone(root))
+        if (runtimeRoot === undefined)
           return yield* Effect.fail(testRuntimeRootMissing());
         const origin = yield* Config.option(
           Config.String("MAIA_CLI_TEST_NODE_ORIGIN"),
         );
-        return {
-          runtimeRootOverride: root.value,
-          ...(Option.isSome(origin) ? { origin: origin.value } : {}),
-        };
+        return Option.isSome(origin) ? { origin: origin.value } : {};
       })
-    : Effect.succeed({}),
+    : Effect.succeed({});
+
+/**
+ * Discovery options of every command: `runtime.root` of `config.toml`, where
+ * the profile's Node keeps its socket, token and descriptor, and the test
+ * options of `testDiscoveryOptions`.
+ */
+const cliDiscoveryOptions: Effect.Effect<
+  NodeApiEffectDiscoveryOptions,
+  unknown
+> = Effect.promise(() => import("./runtime-root.js")).pipe(
+  Effect.flatMap((module) => module.configuredRuntimeRoot),
+  Effect.flatMap((runtimeRoot) =>
+    Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
+      ...options,
+      ...(runtimeRoot === undefined
+        ? {}
+        : { runtimeRootOverride: runtimeRoot }),
+    })),
+  ),
 );
 
 /** The SDK's discovery of this machine's Node. */
@@ -362,9 +375,15 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-/** What the CLI says for an answer the Node did not write. */
+/**
+ * What the CLI says for an answer the Node did not write. The SDK builds a
+ * `protocol_incompatible` answer when the Node refuses a request this CLI's
+ * contract validated: the two run different builds.
+ */
 const builtAnswerMessage = (code: string): string =>
-  `The request ended with '${code}'; the Node sent no message of its own.`;
+  code === "protocol_incompatible"
+    ? "This CLI and the Node run different builds of Maia, and the Node refused a request it does not know. Update one of them so both run the same release."
+    : `The request ended with '${code}'; the Node sent no message of its own.`;
 
 /** The answer inside a failed request, whoever built it. */
 const answerOf = (error: unknown): ProtocolError | undefined => {

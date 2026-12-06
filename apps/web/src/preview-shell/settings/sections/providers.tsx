@@ -3,6 +3,7 @@ import { cn } from "@vllnt/ui";
 
 import { asciiBar } from "../../ascii";
 import { type CliChange, cliChange } from "../../cli-change";
+import { type CliSignInHook, useCliSignInHook } from "../../cli-sign-in";
 import { FlowButton } from "../../node-flow";
 
 import {
@@ -14,12 +15,14 @@ import {
 
 import { StatusChip, TONE_TEXT } from "..";
 import {
+  ActionButton,
   Block,
   cliNameOf,
   type ConnectionRecord,
   countText,
   type DetectedCli,
   ExecutorMark,
+  type ExistingCli,
   formatInstant,
   GapItem,
   Item,
@@ -194,19 +197,132 @@ const CliChangeButton = ({
   );
 };
 
+/** A device-code sign-in for a new account: the button, then the code and the address the person opens. */
+const DeviceCodeSignIn = ({
+  executorId,
+  hook,
+  name,
+}: {
+  readonly executorId: string;
+  readonly hook: CliSignInHook;
+  readonly name: string;
+}) => {
+  const { start, state } = hook();
+  if (state.status === "done") {
+    const login = state.value;
+    return (
+      <div className={cn("space-y-1", META_TEXT, SECONDARY)} role="status">
+        <p>
+          Open{" "}
+          <a
+            className={cn("underline", PRIMARY)}
+            href={login.verificationUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {login.verificationUrl}
+          </a>{" "}
+          and enter{" "}
+          <code className={cn("font-mono", MEDIUM, PRIMARY)}>
+            {login.userCode}
+          </code>{" "}
+          before {login.expiresAt.slice(11, 16)} UTC.
+        </p>
+        <p className={MUTED}>
+          Account {login.account} takes the sign-in once you finish. Receipt{" "}
+          {login.receiptId}.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <span className="inline-flex flex-col items-start gap-y-1">
+      <ActionButton
+        disabled={state.status === "running"}
+        onClick={() => {
+          start({ executorId, name });
+        }}
+      >
+        {state.status === "running" ? "Asking the Node…" : "Sign in"}
+      </ActionButton>
+      {state.status === "failed" ? (
+        <p className={cn(META_TEXT, TONE_TEXT.broken)} role="alert">
+          {state.text}
+        </p>
+      ) : null}
+    </span>
+  );
+};
+
+/** How a new account signs in on this row: here with a device code, or at a terminal on the Node's machine. */
+const SignInAction = ({
+  executorId,
+  signIn,
+}: {
+  readonly executorId: string;
+  readonly signIn: NonNullable<DetectedCli["signIn"]>;
+}) => {
+  const hook = useCliSignInHook();
+  if (signIn.kind === "device-code" && hook !== undefined)
+    return (
+      <DeviceCodeSignIn
+        executorId={executorId}
+        hook={hook}
+        name={signIn.name}
+      />
+    );
+  return (
+    <p className={cn(META_TEXT, SECONDARY)}>
+      {"Sign a new account in at a terminal on the Node's machine: "}
+      <code className="font-mono">{signIn.command}</code>
+    </p>
+  );
+};
+
 /** One CLI's line: its mark and name, a fact beside the name, its status when the Node detected it, and what it offers. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  ["api-key"]: " with an API key",
+  chatgpt: " with ChatGPT",
+};
+
+/** What the Node found of a CLI and the person's own login, in words; Maia reads it and changes nothing. */
+export const existingWords = (name: string, existing: ExistingCli): string => {
+  const kind =
+    existing.kind === undefined
+      ? ""
+      : (KIND_WORDS[existing.kind] ?? ` (${existing.kind})`);
+  const login = {
+    ["custom-endpoint"]: `Your own ${name} settings send requests to ${existing.host ?? "a custom endpoint"}.`,
+    ["signed-in"]: `Your own ${name} login is signed in${kind}.`,
+    ["signed-out"]: `Your own ${name} login is signed out.`,
+    unknown: `The Node could not read your own ${name} login.`,
+  }[existing.login];
+  const usable =
+    existing.login === "signed-in" || existing.login === "custom-endpoint";
+  const setUp = usable
+    ? " Run 'maia setup' on the Node's machine to let Sessions use it."
+    : "";
+  const use =
+    existing.account === undefined
+      ? setUp
+      : ` Sessions can use it as account ${existing.account}.`;
+  return `Found at ${existing.path}. ${login}${use} Maia reads it and never changes it.`;
+};
+
 const CliItem = ({
-  change,
+  cli,
   kind,
   meta,
   name,
-  readiness,
 }: {
-  readonly change?: { readonly executorId: string; readonly kind: CliChange };
+  /** The CLI as the Node detected it, with what its row offers. */
+  readonly cli?: Pick<
+    DetectedCli,
+    "change" | "executorId" | "existing" | "readiness" | "signIn"
+  >;
   readonly kind: ConnectionRecord["executor"];
   readonly meta: string;
   readonly name: string;
-  readonly readiness?: DetectedCli["readiness"];
 }) => (
   <Item className="flex flex-wrap items-center gap-x-3 gap-y-2">
     <ExecutorMark kind={kind} />
@@ -214,14 +330,30 @@ const CliItem = ({
       {name}
     </p>
     <span className={cn(META_TEXT, SECONDARY)}>{meta}</span>
-    {readiness === undefined ? null : (
-      <StatusChip tone={EXECUTOR_READINESS[readiness].tone}>
-        {EXECUTOR_READINESS[readiness].label}
+    {cli === undefined ? null : (
+      <StatusChip tone={EXECUTOR_READINESS[cli.readiness].tone}>
+        {EXECUTOR_READINESS[cli.readiness].label}
       </StatusChip>
     )}
-    {change === undefined ? null : (
+    {cli?.existing === undefined ? null : (
+      <p
+        className={cn(
+          "basis-full [overflow-wrap:anywhere]",
+          META_TEXT,
+          SECONDARY,
+        )}
+      >
+        {existingWords(name, cli.existing)}
+      </p>
+    )}
+    {cli?.change === undefined ? null : (
       <div className="basis-full">
-        <CliChangeButton change={change.kind} executorId={change.executorId} />
+        <CliChangeButton change={cli.change} executorId={cli.executorId} />
+      </div>
+    )}
+    {cli?.signIn === undefined ? null : (
+      <div className="basis-full">
+        <SignInAction executorId={cli.executorId} signIn={cli.signIn} />
       </div>
     )}
   </Item>
@@ -251,13 +383,12 @@ export const ExecutorsSection = ({
   return (
     <Block count={clis.length + others.length} title="Coding CLIs">
       <ItemList>
-        {clis.map(({ change, executorId, kind, name, readiness, version }) => {
+        {clis.map((cli) => {
+          const { executorId, kind, name, version } = cli;
           const own = accountsOf(executorId);
           return (
             <CliItem
-              {...(change === undefined
-                ? {}
-                : { change: { executorId, kind: change } })}
+              cli={cli}
               key={executorId}
               kind={kind}
               meta={[
@@ -269,7 +400,6 @@ export const ExecutorsSection = ({
                 .filter((part) => part !== undefined)
                 .join(" · ")}
               name={name}
-              readiness={readiness}
             />
           );
         })}
