@@ -7,7 +7,7 @@ import process from "node:process";
 import test, { after } from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
-import { checkChangelog, renderChangelog } from "./changelog.mjs";
+import { checkChangelog, releaseNotes, renderChangelog } from "./changelog.mjs";
 
 const script = fileURLToPath(new URL("changelog.mjs", import.meta.url));
 const fixture = (/** @type {string} */ name) =>
@@ -265,4 +265,99 @@ void test("the command line fails a planted entry and a planted link, naming the
     /planted\.md:7: The compare link for \[0\.1\.0-canary\.65\]/u,
   );
   assert.equal(cli(["render"]).status, 1);
+});
+
+// The GitHub notes of canary.196 listed every pull request since #5: they
+// compared with the latest release, and every canary is a pre-release. The
+// body now comes from the tag's own entry.
+const canary196 = fixture("changelog-canary-196.md");
+const notes196 = `### Added
+
+- carry an agent's goal, effort and home Session in a migration file (#228)
+- install or update a coding CLI from Settings (#242)
+- a goal chip over a Session's composer, editable in place (#246)
+
+### Fixed
+
+- let a woken worker read its own children's turns (#241)
+
+**Full Changelog**: ${repository}/compare/v0.1.0-canary.195...v0.1.0-canary.196
+`;
+
+/** @param {string} text */
+const pullNumbers = (text) =>
+  [...text.matchAll(/\(#(?<number>\d+)\)$/gmu)].map(
+    ({ groups }) => groups?.number,
+  );
+
+void test("the release notes of a canary hold exactly its own entry and compare link", () => {
+  assert.deepEqual(
+    checkChangelog(canary196, { newest: "0.1.0-canary.196" }),
+    [],
+  );
+  assert.equal(
+    releaseNotes({ changelog: canary196, version: "0.1.0-canary.196" }),
+    notes196,
+  );
+  const older = releaseNotes({
+    changelog: canary196,
+    version: "0.1.0-canary.195",
+  });
+  assert.deepEqual(pullNumbers(older), ["238", "239"]);
+  assert.match(
+    older,
+    /compare\/v0\.1\.0-canary\.194\.\.\.v0\.1\.0-canary\.195\n$/u,
+  );
+});
+
+void test("the release notes of a rendered canary list the pull requests it was rendered from", () => {
+  const notes = releaseNotes({
+    changelog: rendered,
+    version: "0.1.0-canary.65",
+  });
+  assert.deepEqual(
+    pullNumbers(notes).toSorted(),
+    [...new Set(pulls.map(({ number }) => String(number)))].toSorted(),
+  );
+  const empty = renderChangelog({
+    changelog: main,
+    date: "2026-11-19",
+    previous: "v0.1.0-canary.6",
+    pulls: [],
+    version: "0.1.0-canary.7",
+  });
+  assert.equal(
+    releaseNotes({ changelog: empty, version: "0.1.0-canary.7" }),
+    `Nothing was merged since the previous canary.\n\n**Full Changelog**: ${repository}/compare/v0.1.0-canary.6...v0.1.0-canary.7\n`,
+  );
+});
+
+void test("the notes command writes the body of one version and fails a version without an entry", () => {
+  const file = fileURLToPath(
+    new URL("fixtures/changelog-canary-196.md", import.meta.url),
+  );
+  const output = join(directory, "notes.md");
+  const done = cli([
+    "notes",
+    "--file",
+    file,
+    "--version",
+    "0.1.0-canary.196",
+    "--output",
+    output,
+  ]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(readFileSync(output, "utf8"), notes196);
+  const missing = cli([
+    "notes",
+    "--file",
+    file,
+    "--version",
+    "0.1.0-canary.197",
+    "--output",
+    output,
+  ]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /no entry for 0\.1\.0-canary\.197/u);
+  assert.equal(cli(["notes", "--file", file]).status, 1);
 });

@@ -23,6 +23,11 @@ import { isDirectRun } from "../dev/environment.mjs";
  * to Changed. An entry reads as the title without its prefix and the `(#N)`
  * that GitHub adds, then `(#N)` once. The same input renders the same bytes.
  * It trusts its base file; the `check` that follows judges the result.
+ *
+ * `notes` prints the body of one version's GitHub release from its entry: the
+ * same sections and lines, then its compare link. The release body comes from
+ * the changelog because GitHub's generated notes compare with the latest
+ * release, and every canary is a pre-release, so they list the whole history.
  */
 
 /** @typedef {Readonly<{ number: number; title: string }>} PullRequest */
@@ -44,7 +49,7 @@ const sectionOfPrefix = new Map([
   ["security", "Security"],
 ]);
 const usage =
-  "Usage: changelog.mjs check [--file F] [--newest V] | render --base F --date D --previous TAG --pulls F --version V --output F";
+  "Usage: changelog.mjs check [--file F] [--newest V] | render --base F --date D --previous TAG --pulls F --version V --output F | notes --file F --version V --output F";
 const releaseHeading =
   /^## \[(?<version>\d+\.\d+\.\d+-canary\.\d+)\] - (?<date>\d{4}-\d{2}-\d{2})$/u;
 const linkDefinition = /^\[(?<label>[^\]]+)\]: (?<url>\S+)$/u;
@@ -330,6 +335,24 @@ export const renderChangelog = ({
     .join("\n\n")}\n`;
 };
 
+/**
+ * The GitHub release body of `version`: the sections of its entry, then the
+ * compare link with the previous tag. Fails when the entry is missing.
+ * @param {Readonly<{ changelog: string; version: string }>} input
+ */
+export const releaseNotes = ({ changelog, version }) => {
+  const { links, releases } = parseChangelog(changelog);
+  const release = releases.find((found) => found.version === version);
+  const link = links.find(({ label }) => label === version);
+  if (release === undefined || link === undefined)
+    throw new Error(`The changelog holds no entry for ${version}.`);
+  const sections =
+    release.sections.length === 0
+      ? ["Nothing was merged since the previous canary."]
+      : releaseText(release).split("\n\n").slice(1);
+  return `${[...sections, `**Full Changelog**: ${link.url}`].join("\n\n")}\n`;
+};
+
 /** @param {unknown} value @returns {PullRequest[]} */
 const pullsOf = (value) => {
   if (!Array.isArray(value))
@@ -371,6 +394,13 @@ const renderFile = ({ base, date, output, previous, pulls, version }) => {
   writeFileSync(output, renderChangelog(input));
 };
 
+/** @param {Readonly<Record<string, string | undefined>>} options */
+const notesFile = ({ file, output, version }) => {
+  if (!(file && output && version)) throw new Error(usage);
+  const changelog = readFileSync(file, "utf8");
+  writeFileSync(output, releaseNotes({ changelog, version }));
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
     const { positionals, values } = parseArgs({
@@ -388,9 +418,12 @@ if (isDirectRun(import.meta.url)) {
         ].map((name) => [name, { type: "string" }]),
       ),
     });
-    if (positionals[0] === "check") checkFile(values);
-    else if (positionals[0] === "render") renderFile(values);
-    else throw new Error(usage);
+    const commands = { check: checkFile, notes: notesFile, render: renderFile };
+    const command = Object.entries(commands).find(
+      ([name]) => name === positionals[0],
+    )?.[1];
+    if (command === undefined) throw new Error(usage);
+    command(values);
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,

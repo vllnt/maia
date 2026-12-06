@@ -366,6 +366,13 @@ changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
 tag ([D-250](https://maia-os.vllnt.com/en/docs/decisions#d-250)). Read the headings in the copy at a tag. A finding
 names the file, the line and the rule.
 
+The body of the GitHub release is that same entry:
+`scripts/release/changelog.mjs notes` prints its sections and its compare
+link from the tag's `CHANGELOG.md`, and a release without an entry for its
+version is never created. GitHub's generated notes are not used: they compare
+with the latest release, and every canary is a pre-release, so they listed
+every pull request since the first commit.
+
 ### Release assets
 
 Each canary release carries five files and their index

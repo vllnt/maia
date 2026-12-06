@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1114,7 +1115,10 @@ case "$1 $2" in
     shift 3
     clobber=0
     for argument in "$@"; do [ "$argument" = --clobber ] && clobber=1; done
+    value=0
     for argument in "$@"; do
+      [ $value = 1 ] && { value=0; continue; }
+      [ "$argument" = --notes-file ] && { value=1; continue; }
       [ -f "$argument" ] || continue
       name=$(basename "$argument")
       [ -f "$store/$name" ] && [ $clobber = 0 ] && { echo "asset exists" >&2; exit 1; }
@@ -1125,6 +1129,9 @@ exit 0
 `;
 
 const RELEASE_VERSION = "0.1.0-canary.9";
+const releaseChangelogScript = fileURLToPath(
+  new URL("changelog.mjs", import.meta.url),
+);
 const LOCAL_ASSETS = {
   [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
   [`maiaos-node-${RELEASE_VERSION}.tgz`]: "node",
@@ -1139,9 +1146,30 @@ const BUILT_REFERENCES = Object.fromEntries(
     version: RELEASE_VERSION,
   }),
 );
+// The tag's changelog, from which the release body comes.
+const RELEASE_CHANGELOG = `# Changelog
+
+## [Unreleased]
+
+## [${RELEASE_VERSION}] - 2026-11-19
+
+### Fixed
+
+- the one change of this canary (#9)
+
+## [0.1.0-canary.8] - 2026-11-18
+
+### Added
+
+- an older change (#8)
+
+[Unreleased]: https://github.com/vllnt/maia/compare/v${RELEASE_VERSION}...HEAD
+[${RELEASE_VERSION}]: https://github.com/vllnt/maia/compare/v0.1.0-canary.8...v${RELEASE_VERSION}
+[0.1.0-canary.8]: https://github.com/vllnt/maia/compare/v0.1.0-canary.7...v0.1.0-canary.8
+`;
 const REFERENCE_ASSETS = {
   ...BUILT_REFERENCES,
-  [CHANGELOG_NAME]: "changelog",
+  [CHANGELOG_NAME]: RELEASE_CHANGELOG,
   [DOCS_BUNDLE_NAME]: "bundle",
   [REFERENCE_INDEX_NAME]: "index",
 };
@@ -1186,7 +1214,9 @@ const readOutcome = (work) => {
         readFileSync(join(assets, name), "utf8"),
       ]),
     ),
-    log: readFileSync(join(work, "log"), "utf8").split("\n"),
+    log: existsSync(join(work, "log"))
+      ? readFileSync(join(work, "log"), "utf8").split("\n")
+      : [],
   };
 };
 
@@ -1205,8 +1235,8 @@ const releaseStepEnvironment = (work) => ({
 
 /**
  * Runs the release job's tag step against a fake `gh` that keeps the
- * published assets in a folder.
- * @param {{ published?: Record<string, string> }} input
+ * published assets in a folder. `changelog` replaces the tag's changelog.
+ * @param {{ changelog?: string; published?: Record<string, string> }} input
  */
 const runReleaseStep = (input) => {
   const work = mkdtempSync(join(tmpdir(), "maia-release-step-"));
@@ -1216,12 +1246,21 @@ const runReleaseStep = (input) => {
     );
     assert.equal(typeof step?.run, "string");
     prepareRelease(work, input.published);
-    const result = spawnSync("sh", ["-c", String(step?.run)], {
+    if (input.changelog !== undefined)
+      writeFileSync(join(work, "references", CHANGELOG_NAME), input.changelog);
+    // The runner's shell stops at the first failing command, as `-e` does.
+    const run = String(step?.run).replace(
+      "node scripts/release/changelog.mjs",
+      `"${process.execPath}" "${releaseChangelogScript}"`,
+    );
+    const result = spawnSync("sh", ["-e", "-c", run], {
       encoding: "utf8",
-      env: releaseStepEnvironment(work),
+      env: { ...releaseStepEnvironment(work), ["RUNNER_TEMP"]: work },
     });
+    const notes = join(work, "release-notes.md");
     return {
       ...readOutcome(work),
+      notes: existsSync(notes) ? readFileSync(notes, "utf8") : undefined,
       status: result.status,
       stderr: result.stderr,
     };
@@ -1400,6 +1439,38 @@ void test("creates the release with every asset when none exists", () => {
     ...REFERENCE_ASSETS,
     ...WEB_ASSETS,
   });
+});
+
+void test("writes the release body from the tag's changelog entry, never from GitHub's generated notes", () => {
+  const notes = `### Fixed\n\n- the one change of this canary (#9)\n\n**Full Changelog**: https://github.com/vllnt/maia/compare/v0.1.0-canary.8...v${RELEASE_VERSION}\n`;
+  const created = runReleaseStep({});
+  assert.equal(created.status, 0, created.stderr);
+  assert.equal(created.notes, notes);
+  const edited = runReleaseStep({ published: {} });
+  assert.equal(edited.status, 0, edited.stderr);
+  assert.equal(edited.notes, notes);
+  [created, edited].forEach(({ log }) => {
+    assert.ok(
+      log.some((line) =>
+        /^release (create|edit) .*--notes-file \S+release-notes\.md/u.test(
+          line,
+        ),
+      ),
+    );
+    assert.equal(
+      log.some((line) => line.includes("--generate-notes")),
+      false,
+    );
+  });
+});
+
+void test("creates no release when the tag's changelog has no entry for the version", () => {
+  const result = runReleaseStep({
+    changelog: RELEASE_CHANGELOG.replaceAll(RELEASE_VERSION, "0.1.0-canary.10"),
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no entry for 0\.1\.0-canary\.9/u);
+  assert.deepEqual(result.kept, {});
 });
 
 void test("refuses to replace a published reference whose bytes differ", () => {
