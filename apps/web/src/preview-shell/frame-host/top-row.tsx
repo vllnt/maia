@@ -217,7 +217,7 @@ export const TopRow = ({
       data={{
         ...barOf(store, status, link),
         ...(channel === "stable" ? {} : { channel }),
-        ...(checkout === undefined ? {} : { checkout }),
+        ...(channel === "dev" && checkout !== undefined ? { checkout } : {}),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
           workspaceIdOf(store.route, store.data),

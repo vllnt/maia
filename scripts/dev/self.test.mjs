@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
+  exclusively,
   formatSelfState,
   parseSelfArguments,
   readNodeRecord,
@@ -34,7 +36,7 @@ const webRunning = {
 
 /**
  * @typedef {Readonly<{
- *   configured?: boolean;
+ *   configuredAt?: number;
  *   ignoresTerm?: boolean;
  *   readyAfter?: number;
  *   running?: Readonly<{ pid: number; started: string }>;
@@ -131,7 +133,7 @@ const createHost = (options = {}) => {
     },
     configure: (named) => {
       calls.push(`configure ${named}`);
-      return options.configured ?? false;
+      return options.configuredAt ?? 0;
     },
     now: () => clock.time,
     sleep: (milliseconds) => {
@@ -232,13 +234,14 @@ void test("start uses a Node that already runs with the same panel_origin, and n
 
 void test("start refuses a running Node that started before its panel_origin, and a Node between states", async (context) => {
   const configured = stage(context, {
-    configured: true,
+    configuredAt: Date.parse(`${started} UTC`) + 1000,
     running: { pid: 7171, started },
   });
   await assert.rejects(
     startSelf(configured.context),
-    /pid 7171\) started before its panel_origin was https:\/\/127\.0\.0\.1:26005/u,
+    /pid 7171\) started before its config\.toml last changed/u,
   );
+  await assert.rejects(startSelf(configured.context), /last changed/u);
   const unknown = stage(context, { unknown: true });
   await assert.rejects(
     startSelf(unknown.context),
@@ -246,6 +249,42 @@ void test("start refuses a running Node that started before its panel_origin, an
   );
   assert.equal(configured.calls.includes("launch"), false);
   assert.equal(unknown.calls.includes("launch"), false);
+});
+
+void test("start uses a Node that started in the same second as the last config change", async (context) => {
+  const { calls, context: selfContext } = stage(context, {
+    configuredAt: Date.parse(`${started} UTC`) + 999,
+    running: { pid: 7171, started },
+  });
+  await startSelf(selfContext);
+  assert.deepEqual(calls.at(-1), `web start ${origin}`);
+});
+
+void test("a web app that fails after the Node started says the Node keeps running", async (context) => {
+  const { context: base } = stage(context);
+  const host = {
+    ...base.host,
+    web: {
+      ...base.host.web,
+      start: () =>
+        Promise.reject(new Error("Port 26005 is in use by pid 777.")),
+    },
+  };
+  await assert.rejects(
+    startSelf({ ...base, host }),
+    /in use by pid 777\.\nThe dev Node keeps running; pnpm dev:self stop ends it\./u,
+  );
+});
+
+void test("a second start or stop in the same worktree refuses while one runs, and the lock goes after", async (context) => {
+  const { root } = stage(context);
+  const first = exclusively(root, () => delay(20).then(() => "first"));
+  await assert.rejects(
+    exclusively(root, () => Promise.resolve("second")),
+    /Another pnpm dev:self start or stop runs in this worktree/u,
+  );
+  assert.equal(await first, "first");
+  assert.equal(await exclusively(root, () => Promise.resolve("next")), "next");
 });
 
 void test("a Node that never gets ready is stopped and the start fails", async (context) => {

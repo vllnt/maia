@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { createProfileName } from "../../../../scripts/dev/isolation.mjs";
+
 import { channelOf, checkoutLabel } from "./channel";
 
 describe("the release channel a page shows", () => {
@@ -17,6 +19,7 @@ describe("the release channel a page shows", () => {
   it("is Dev in a browser for a dev worktree's profile", () => {
     expect(channelOf(undefined, "dev-fix-login-0a1b2c")).toBe("dev");
     expect(channelOf(undefined, "dev-a-ffffff")).toBe("dev");
+    expect(channelOf(undefined, createProfileName("fix-login"))).toBe("dev");
   });
 
   it.each([

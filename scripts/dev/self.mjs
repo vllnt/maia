@@ -8,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -51,7 +52,7 @@ import { startWeb, stopWeb, systemHost, webState } from "./web.mjs";
  * @typedef {Readonly<{ pid?: number; state: "running" | "stopped" | "unknown" }>} NodeLiveness
  * @typedef {Readonly<{
  *   build: () => void;
- *   configure: (front: string) => boolean;
+ *   configure: (front: string) => number;
  *   identityOf: (pid: number) => Identity | undefined;
  *   launchNode: () => number;
  *   nodeState: () => NodeLiveness;
@@ -255,18 +256,21 @@ const launchAndWait = async (context) => {
 
 /**
  * Refuses a Node it cannot use: one between start and ready, or one that
- * runs without the `panel_origin` written now.
- * @param {SelfContext} context @param {NodeLiveness} current @param {boolean} configured
+ * started before `config.toml` last changed, since a Node reads it at start
+ * and never again. `ps` gives the start in whole UTC seconds.
+ * @param {SelfContext} context @param {NodeLiveness} current @param {number} configuredAt
  */
-const assertUsableNode = ({ front, isolation }, current, configured) => {
+const assertUsableNode = ({ host, isolation }, current, configuredAt) => {
   if (current.state === "unknown") {
     throw new Error(
       `The dev Node of ${isolation.profile} is starting or did not stop cleanly: its instance lock remains without a descriptor. Wait for it, or stop it, then run start again.`,
     );
   }
-  if (current.state === "running" && configured) {
+  const started =
+    current.pid === undefined ? undefined : host.identityOf(current.pid);
+  if (Date.parse(`${started?.started ?? ""} UTC`) + 1000 <= configuredAt) {
     throw new Error(
-      `The dev Node (pid ${String(current.pid)}) started before its panel_origin was ${front}, and reads it only at start. Stop it (pnpm dev:self stop, or Ctrl-C where pnpm dev:node runs), then run start again.`,
+      `The dev Node (pid ${String(current.pid)}) started before its config.toml last changed (panel_origin), and reads it only at start. Stop it (pnpm dev:self stop, or Ctrl-C where pnpm dev:node runs), then run start again.`,
     );
   }
 };
@@ -277,9 +281,8 @@ const assertUsableNode = ({ front, isolation }, current, configured) => {
  */
 export const startSelf = async (context) => {
   const { front, host, isolation } = context;
-  const configured = host.configure(front);
   const current = host.nodeState();
-  assertUsableNode(context, current, configured);
+  assertUsableNode(context, current, host.configure(front));
   if (current.state === "stopped") await launchAndWait(context);
   const origin = host.origin();
   if (origin === undefined) {
@@ -287,8 +290,35 @@ export const startSelf = async (context) => {
       `The dev Node of ${isolation.profile} runs but publishes no loopback origin.`,
     );
   }
-  await host.web.start(origin);
+  await host.web.start(origin).catch((/** @type {unknown} */ error) => {
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\nThe dev Node keeps running; pnpm dev:self stop ends it.`,
+    );
+  });
   return selfState(context);
+};
+
+/**
+ * Runs `action` while this worktree's `.maia/dev/self.lock` is its own, so two
+ * starts or stops never race over one Node; a lock left by a crash names
+ * itself.
+ * @template T @param {string} root @param {() => Promise<T>} action @returns {Promise<T>}
+ */
+export const exclusively = async (root, action) => {
+  const lock = join(selfPaths(root).directory, "self.lock");
+  mkdirSync(selfPaths(root).directory, { mode: 0o700, recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch {
+    throw new Error(
+      `Another pnpm dev:self start or stop runs in this worktree; remove ${lock} if none does.`,
+    );
+  }
+  try {
+    return await action();
+  } finally {
+    rmSync(lock, { force: true, recursive: true });
+  }
 };
 
 /**
@@ -452,8 +482,10 @@ const systemContext = (root) => {
       build: () => {
         buildNode(root, ["ignore", 2, 2]);
       },
-      configure: (front) =>
-        writeNodeSetting(isolation.maiaHome, "panel_origin", `"${front}"`),
+      configure: (front) => {
+        writeNodeSetting(isolation.maiaHome, "panel_origin", `"${front}"`);
+        return statSync(join(isolation.maiaHome, "config.toml")).mtimeMs;
+      },
       identityOf: systemHost.identityOf,
       launchNode: () => launchNode(root, isolation),
       nodeState: () => developmentNodeState(isolation.profile, runtime),
@@ -470,9 +502,9 @@ const systemContext = (root) => {
 
 /** @type {Readonly<Record<"start" | "status" | "stop", (context: SelfContext) => Promise<SelfState>>>} */
 const handlers = {
-  start: startSelf,
+  start: (context) => exclusively(context.root, () => startSelf(context)),
   status: (context) => Promise.resolve(selfState(context)),
-  stop: stopSelf,
+  stop: (context) => exclusively(context.root, () => stopSelf(context)),
 };
 
 if (isDirectRun(import.meta.url)) {

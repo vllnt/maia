@@ -435,7 +435,10 @@ export const startWeb = async (context, options) => {
   const port = options.port ?? defaultPort();
   const frontPort =
     options.node === undefined ? undefined : context.frontPort?.();
-  await assertPortsFree(host, [port, frontPort ?? port]);
+  await assertPortsFree(
+    host,
+    frontPort === undefined ? [port] : [port, frontPort],
+  );
   const { node, publicOrigin } = options;
   const pid = host.launch({
     ...(node === undefined ? {} : { node }),

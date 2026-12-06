@@ -190,14 +190,6 @@ const FoldedMenus = ({
 );
 
 /**
- * The strip at the left of the bar, as in an OS menu bar: the Maia menu,
- * the Workspace switcher, then the context menus of the screen. A click opens
- * one; while one is open, hovering another opens it instead, and the left and
- * right arrow keys move between them. Below `md` the strip shows the Maia mark, whose
- * menu holds the context menus, and the Workspace switcher sits beside it as a
- * sheet (see `WorkspaceSheet`).
- */
-/**
  * A dev build's `branch@0123456`: a long branch truncates, the commit after
  * `@` always shows (a branch name holds no `@`).
  */
@@ -217,6 +209,14 @@ const Checkout = ({ label }: { readonly label: string }) => {
   );
 };
 
+/**
+ * The strip at the left of the bar, as in an OS menu bar: the Maia menu,
+ * the Workspace switcher, then the context menus of the screen. A click opens
+ * one; while one is open, hovering another opens it instead, and the left and
+ * right arrow keys move between them. Below `md` the strip shows the Maia mark, whose
+ * menu holds the context menus, and the Workspace switcher sits beside it as a
+ * sheet (see `WorkspaceSheet`).
+ */
 export const MenuStrip = ({
   badge,
   checkout,
