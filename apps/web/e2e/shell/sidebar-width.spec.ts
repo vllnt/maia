@@ -296,11 +296,16 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("a Project opened straight after Routines shows its right panel", async ({
+    test("loading Routines straight after a Project keeps the panel's pane shut, and the Project shows it again", async ({
       page,
     }) => {
       test.skip(!isDesktop(page), "The right panel is a drawer below 1100 px.");
-      await openIn(page, await inProject("web", "/routines"));
+      await openIn(page, await projectUrl("web"));
+      await expect(rightPanel(page)).toBeVisible();
+      await page.goto(await inProject("web", "/routines"));
+      await expect(railRows(page)).toHaveCount(5);
+      await settleAnimations(page);
+      expect(await widthOf(page.locator("[data-panel]#panel"))).toBe(0);
       await expect(railRows(page)).toHaveCount(5);
       await page.goto(await projectUrl("web"));
       await expect(rightPanel(page)).toBeVisible();
