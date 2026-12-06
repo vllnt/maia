@@ -345,6 +345,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["deadline_exceeded", 504],
   ["frame_invalid", 400],
   ["frame_too_large", 413],
+  ["inbox_post_limit", 429],
   ["resource_not_found", 404],
   ["routine_busy", 429],
   ["routine_not_active", 409],

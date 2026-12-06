@@ -100,6 +100,7 @@ hold.place.preview
 hold.release.confirm
 hold.release.preview
 inbox.list
+inbox.post
 inbox.respond
 inbox.settle
 inbox.show

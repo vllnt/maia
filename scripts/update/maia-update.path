@@ -1,8 +1,10 @@
 # Starts maia-update.service at once when a person confirms an update, so the request does not
 # wait for the next maia-update.timer tick (https://maia-os.vllnt.com/en/docs/operations, "Automatic canary updates").
-# The Node writes the request into the updater's state, then creates the file below; the service
+# The Node writes the request into its profile's updater state, then creates the file below; the service
 # removes it as it starts, so one ring starts one run. The state file itself cannot be watched:
 # every run rewrites it. The timer stays the fallback: a run finds the request even without this unit.
+# The path names the profile default; for a Node of another profile, put its name in place of
+# default here and in maia-update.service.
 # Copy this file together with the maia-update.service beside it, then: systemctl --user enable --now maia-update.path
 # A service unit without the ExecStartPre line never removes the file: systemd then starts the service
 # 5 times in a row and fails this unit with unit-start-limit-hit.
@@ -10,7 +12,7 @@
 Description=Start the Maia canary updater when an update is requested
 
 [Path]
-PathExists=%h/.local/state/maia/update-requested
+PathExists=%h/.local/state/maia/profiles/default/update-requested
 Unit=maia-update.service
 
 [Install]

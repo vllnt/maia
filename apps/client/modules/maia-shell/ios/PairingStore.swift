@@ -47,4 +47,11 @@ enum PairingStore {
     let item = query.merging(attributes) { _, new in new }
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
   }
+
+  /// Forgets `pairing` when it is still the one kept, so a refusal of an
+  /// older credential never removes a pairing made since.
+  static func forget(_ pairing: Pairing) {
+    guard load() == pairing else { return }
+    SecItemDelete(query as CFDictionary)
+  }
 }

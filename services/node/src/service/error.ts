@@ -10,7 +10,8 @@ export type ServiceRefusalReason =
   | "path_unsafe"
   | "plan_changed"
   | "platform_unsupported"
-  | "profile_not_served";
+  | "profile_not_served"
+  | "service_missing";
 
 /** A refusal, or a step that failed: a file or the service manager. */
 export class ServiceError extends Data.TaggedError("ServiceError")<{

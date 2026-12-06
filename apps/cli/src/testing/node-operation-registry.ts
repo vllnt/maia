@@ -179,6 +179,7 @@ const inventoryRows = [
   [1, "approval.show", "showApproval"],
   [1, "approval.respond", "respondToApproval"],
   [1, "inbox.list", "listInbox"],
+  [3, "inbox.post", "postInboxItem"],
   [1, "inbox.show", "showInboxItem"],
   [1, "inbox.respond", "respondToInboxItem"],
   [1, "inbox.settle", "settleInboxItem"],

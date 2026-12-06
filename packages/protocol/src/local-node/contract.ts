@@ -245,6 +245,8 @@ import type {
 import type {
   InboxListParameters,
   InboxListResult,
+  InboxPostParameters,
+  InboxPostResult,
   InboxRespondParameters,
   InboxRespondResult,
   InboxSettleParameters,
@@ -925,6 +927,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
   | LocalNodeRequest<"inbox.list", InboxListParameters>
+  | LocalNodeRequest<"inbox.post", InboxPostParameters>
   | LocalNodeRequest<"inbox.respond", InboxRespondParameters>
   | LocalNodeRequest<"inbox.settle", InboxSettleParameters>
   | LocalNodeRequest<"inbox.show", InboxShowParameters>
@@ -1600,6 +1603,7 @@ export type LocalNodeSuccessResult =
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
   | InboxListResult
+  | InboxPostResult
   | InboxRespondResult
   | InboxSettleResult
   | InboxShowResult

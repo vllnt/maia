@@ -9,6 +9,10 @@ export {
   inboxListParametersSchema,
   type InboxListResult,
   inboxListResultSchema,
+  type InboxPostParameters,
+  inboxPostParametersSchema,
+  type InboxPostResult,
+  inboxPostResultSchema,
   type InboxRespondParameters,
   inboxRespondParametersSchema,
   type InboxRespondResult,
@@ -25,5 +29,7 @@ export {
   inboxSnoozeParametersSchema,
   type InboxSnoozeResult,
   inboxSnoozeResultSchema,
+  MAX_INBOX_MARKDOWN_BYTES,
   MAX_INBOX_PAGE_SIZE,
+  MAX_INBOX_TITLE_LENGTH,
 } from "./inbox.js";

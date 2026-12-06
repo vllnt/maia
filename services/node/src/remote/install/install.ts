@@ -23,7 +23,7 @@ import {
 import { NodeDrain } from "./drain.js";
 import { RemoteInstallError } from "./error.js";
 import { rollbackHeld } from "./lifecycle.js";
-import { assertNotPaused, defaultPauseFile } from "./pause.js";
+import { assertNotPaused, machinePauseFile } from "./pause.js";
 import {
   asNotReady,
   liveSessions,
@@ -289,7 +289,7 @@ const sessionsBefore = (plan: InstallPlan) =>
 
 /** Runs a stage while updates are running, never while paused. */
 const unlessPaused =
-  (pauseFile: string) =>
+  (pauseFile: readonly string[] | string) =>
   <TValue, TError, TContext>(
     stage: Effect.Effect<TValue, TError, TContext>,
   ): Effect.Effect<
@@ -429,7 +429,11 @@ const swapOrRollBack = (target: UpdateTarget, nonce: string) =>
   );
 
 /** Uploads and verifies the release, takes the restore point, then drains an upgrade, none of it while paused. */
-const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
+const stageRelease = (
+  plan: InstallPlan,
+  nonce: string,
+  pauseFile: readonly string[] | string,
+) =>
   Effect.gen(function* () {
     const gate = unlessPaused(pauseFile);
     const [, uploadMs] = yield* timed(
@@ -456,7 +460,7 @@ const stageRelease = (plan: InstallPlan, nonce: string, pauseFile: string) =>
 export const applyWithRollback = (
   root: RootSpec,
   plan: InstallPlan,
-  pauseFile: string,
+  pauseFile: readonly string[] | string,
 ) =>
   withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
     Effect.gen(function* () {
@@ -510,8 +514,8 @@ type InstallInput = {
   ) => Effect.Effect<void, RemoteInstallError>;
   readonly artifacts: ReleaseArtifacts;
   readonly executables?: ExecutableOverrides;
-  /** The kill-switch flag file; the machine's default when absent. */
-  readonly pauseFile?: string;
+  /** The kill-switch flag files; this machine's machine-wide pause when absent. */
+  readonly pauseFile?: readonly string[] | string;
   readonly request: InstallRequest;
   readonly root: RootSpec;
 };
@@ -534,7 +538,7 @@ export const installRemoteNode = (
 > =>
   timed(
     Effect.gen(function* () {
-      const pauseFile = input.pauseFile ?? (yield* defaultPauseFile);
+      const pauseFile = input.pauseFile ?? (yield* machinePauseFile);
       yield* assertNotPaused(pauseFile);
       const [facts, probeMs] = yield* timed(
         probeFor(input).pipe(logStep("probe")),

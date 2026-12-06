@@ -264,9 +264,12 @@ flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
 
-Status: Implemented. CI runs the Node package's tests in six jobs
-(`--shard=1/6` to `6/6`), about 5 minutes of Vitest time each on a hosted
-runner. Vitest's own split hashes the file paths, so the jobs
+Status: Implemented. CI runs the Node package's tests in seven jobs
+(`--shard=1/7` to `7/7`), about 4.7 to 5.4 minutes of Vitest time each on a
+hosted runner. An 8-minute run leaves the slowest job 360 s of Vitest time.
+Six jobs with fresh weights left it at 342 to 432 s in three runs: the hosted
+runner's speed moves the suite's total by up to 16% between runs, and single
+files vary in both directions, which no weights file predicts. Vitest's own split hashes the file paths, so the jobs
 hold equal file counts and unequal times, and the slowest job sets the pace.
 The Node package splits by measured time instead: its sequencer
 (`services/node/scripts/test-shard-sequencer.mjs`) puts the longest file first
