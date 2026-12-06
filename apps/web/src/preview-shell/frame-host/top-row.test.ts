@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { pathOf, type Route } from "../frame";
 import { inboxBadgeOf, inboxPath } from "../inbox";
+import { launcherItemsOf } from "../launcher";
 import { principalOf } from "../people";
 import { inboxMockOf } from "../testing/inbox";
 import { rosterOf } from "../testing/roster";
+import { PREVIEW_DATA } from "../testing/workspace";
 import { goIds, NATIVE_MENU_IDS } from "../topbar";
 
 import {
@@ -82,9 +84,12 @@ describe("commandPathOf", () => {
   it("gives no page to a command that is not one", () => {
     expect(commandPathOf("go-back", PROJECT, "studio")).toBeUndefined();
     expect(commandPathOf("launcher", PROJECT, "studio")).toBeUndefined();
-    expect(
-      commandPathOf("new-loose-session", PROJECT, "studio"),
-    ).toBeUndefined();
+  });
+
+  it("opens a scratch Session for New Session (no Project), as the launcher's row does", () => {
+    expect(commandPathOf("new-loose-session", PROJECT, "studio")).toBe(
+      pathOf({ kind: "new-loose", workspaceId: "studio" }),
+    );
   });
 });
 
@@ -142,17 +147,13 @@ describe("answersCommand", () => {
     expect(unanswered).toEqual([]);
   });
 
-  it("answers every command a launcher row runs, About included, on any page", () => {
-    const launched = [
-      "about",
-      "new-agent",
-      "new-goal",
-      "new-routine",
-      "settings",
-      "shortcuts",
-    ] as const;
+  it("answers every command a launcher row runs, on any page", () => {
+    const run = launcherItemsOf(PREVIEW_DATA, "maia-labs").flatMap(
+      ({ target }) => (target.kind === "command" ? [target.command] : []),
+    );
+    expect(run.length).toBeGreaterThan(0);
     expect(
-      launched.filter((id) => !answersCommand(id, undefined, "studio")),
+      run.filter((id) => !answersCommand(id, undefined, "maia-labs")),
     ).toEqual([]);
   });
 });

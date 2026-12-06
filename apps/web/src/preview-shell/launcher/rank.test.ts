@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CommandId, COMMANDS } from "../topbar";
+import { type CommandId, COMMANDS, goIds, NATIVE_MENU_IDS } from "../topbar";
 
 import {
   defaultPickOf,
@@ -113,11 +113,20 @@ describe("launcherItemsOf", () => {
       "action:new-loose",
       "action:new-goal",
       "action:goals",
+      "action:go-needs-you",
+      "action:go-projects",
+      "action:go-composer",
+      "action:go-sessions",
+      "action:focus-terminal",
+      "action:go-back",
+      "action:go-forward",
       "action:new-agent",
       "action:new-routine",
       "action:workspace:studio",
       "action:settings",
+      "action:toggle-rail",
       "action:toggle-panel",
+      "action:toggle-bottom",
       "action:customise",
       "action:toggle-theme",
       "action:shortcuts",
@@ -309,8 +318,8 @@ describe("rankLauncher", () => {
       ["session", ["session:export"]],
     ]);
     expect(ids(rankLauncher(ITEMS, "goal", []))).toEqual([
-      // Both match a word start; a tie keeps the list order.
-      ["action", ["action:new-goal", "action:goals"]],
+      // "Goals" starts with the query, so it leads "New goal".
+      ["action", ["action:goals", "action:new-goal"]],
     ]);
   });
 
@@ -404,7 +413,7 @@ describe("the launcher and the command table", () => {
     ["tab-settings", "the right panel's tabs"],
   ]);
 
-  it("runs every action the in-app menus offered", () => {
+  it("runs every create, Settings, About and shortcut-sheet action the in-app menus offered", () => {
     const menuActions: readonly CommandId[] = [
       "new-session",
       "new-loose-session",
@@ -416,6 +425,19 @@ describe("the launcher and the command table", () => {
       "shortcuts",
     ];
     expect(menuActions.filter((id) => !answered.has(id))).toEqual([]);
+  });
+
+  /** Native menu rows a person reaches without a launcher row. */
+  const NOT_A_ROW: ReadonlyMap<CommandId, string> = new Map([
+    ["go-personal", "the Workspace switcher and its rows"],
+    ["launcher", "the launcher itself"],
+  ]);
+
+  it("runs every command a shell's native menus list, as the in-app menus did", () => {
+    const native = [...Object.values(NATIVE_MENU_IDS).flat(), ...goIds()];
+    expect(
+      native.filter((id) => !answered.has(id) && !NOT_A_ROW.has(id)),
+    ).toEqual([]);
   });
 
   it("reaches every command without a shortcut, or one place names it", () => {

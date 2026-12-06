@@ -283,8 +283,8 @@ and the shortcuts sheet read. Desktop holds no list of commands.
   V, W, X, Z).
 - **The docs link** opens one fixed address through a native helper that
   takes no input.
-- Linux keeps no menu bar; the page's launcher (Cmd/Ctrl+K) offers every
-  command.
+- Linux keeps no menu bar; the page's launcher (Cmd/Ctrl+K) runs every
+  command of these menus, and the app draws no menu bar of its own.
 
 ## Updates
 
@@ -499,7 +499,7 @@ identifier it was built with.
   temporary folder (`$TMPDIR/maia-desktop-<digest>.sock`). Another
   channel, or another profile in the same channel, runs beside it.
 - The page shows the channel: a `Nightly` or `Dev` badge beside `Maia` in the
-  menu bar, and the name in About. Stable shows none. The shell reports its
+  top bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the

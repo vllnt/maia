@@ -39,11 +39,15 @@ import { useIsMac, workspaceIdOf } from "./use-frame";
 export const newGoalPathOf = (workspaceId: string) =>
   `${pathOf({ kind: "goals", workspaceId })}?new=1`;
 
-/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open), "Settings…" the settings. */
+/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open), "New Session (no Project)" a scratch Session, "Settings…" the settings. */
 const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
   new Map<CommandId, (workspaceId: string) => string>([
     ["new-agent", (workspaceId) => pathOf({ kind: "agents", workspaceId })],
     ["new-goal", newGoalPathOf],
+    [
+      "new-loose-session",
+      (workspaceId) => pathOf({ kind: "new-loose", workspaceId }),
+    ],
     [
       "new-routine",
       (workspaceId) =>
@@ -125,12 +129,6 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
       steps.forward();
     },
   ],
-  [
-    "new-loose-session",
-    ({ store }) => {
-      store.openLauncher("pick-project");
-    },
-  ],
 ]);
 
 /** Whether the frame answers `id` on `route`: a page, a frame shortcut, or one of its own commands. */
@@ -168,9 +166,6 @@ export const bellRowsOf = (
     now: new Date(0).toISOString(),
   });
 
-/** The Sessions the bar's data lists: the Node's newest, at most five. */
-const RECENT = 5;
-
 /** How the Node's link stands: whether the page checks its sign-in again, and whether the Node's last read failed after it answered. */
 type Link = { readonly reconnecting: boolean; readonly unreachable: boolean };
 
@@ -180,7 +175,7 @@ const nodeStateOf = (status: ShellStatus, link: Link) => {
   return status === "ready" && !link.unreachable ? "connected" : "offline";
 };
 
-/** What the top bar shows besides the bell: the Node's link, the operator and their recent Sessions. */
+/** What the top bar shows besides the bell: the Node's link and the operator. */
 const barOf = (
   store: PreviewStore,
   status: ShellStatus,
@@ -192,20 +187,6 @@ const barOf = (
         ?.name ?? "Workspace",
     state: nodeStateOf(status, link),
   },
-  recentSessions: store.data.projects
-    .flatMap((project) =>
-      project.sessions.map((session) => ({
-        href: pathOf({
-          kind: "session",
-          projectId: project.id,
-          sessionId: session.id,
-          workspaceId: workspaceIdOf(store.route, store.data),
-        }),
-        id: session.id,
-        title: session.title,
-      })),
-    )
-    .slice(0, RECENT),
   user: { handle: "operator", name: "You" },
 });
 
@@ -230,7 +211,9 @@ const useNativeMenu = (run: (id: CommandId) => void) => {
 /**
  * The frame's one command runner: the launcher's command rows, the top
  * bar's and a shell's native menus all run a table command through it, so
- * a command does the same thing wherever a person picks it.
+ * a command does the same thing wherever a person picks it. The
+ * launcher's New Session row is the one row that does otherwise: it always
+ * opens the Project picker, where N starts in the open Project.
  */
 export const useCommandRunner = (
   parts: Pick<CommandParts, "onAbout" | "onShortcut" | "shown" | "store">,

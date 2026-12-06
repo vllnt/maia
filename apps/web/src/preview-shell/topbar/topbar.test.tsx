@@ -11,7 +11,6 @@ const IGNORE = () => {
 const DATA: TopBarData = {
   node: { name: "studio-node", state: "offline" },
   notifications: [],
-  recentSessions: [],
   usage: [],
   user: { handle: "operator", name: "Operator" },
 };

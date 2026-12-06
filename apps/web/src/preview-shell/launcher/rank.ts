@@ -28,7 +28,6 @@ export type LauncherTarget =
       readonly sessionId?: string;
     }
   | { readonly kind: "pick-project" }
-  | { readonly kind: "toggle-panel" }
   | { readonly kind: "toggle-theme" };
 
 export type LauncherItem = {
@@ -225,17 +224,17 @@ const routineItemsOf = (data: PreviewData, workspaceId: string) =>
 const pageItemsOf = (workspaceId: string) => [
   ...(
     [
-      ["inbox", "Inbox", ["needs you", "questions", "approvals"]],
-      ["agents", "Agents", ["teammates", "bots"]],
-      ["routines", "Routines", ["schedules", "automations"]],
+      ["inbox", "go-inbox", ["needs you", "questions", "approvals"]],
+      ["agents", "go-agents", ["teammates", "bots"]],
+      ["routines", "go-routines", ["schedules", "automations"]],
     ] as const
-  ).map(([kind, title, keywords]) =>
-    item({
+  ).map(([kind, command, keywords]) =>
+    commandItem({
+      command,
       id: `page:${kind}`,
       keywords,
       kind: "page",
       target: go({ kind, workspaceId }),
-      title,
     }),
   ),
   ...SECTIONS.map(({ description, id, title }) =>
@@ -272,18 +271,20 @@ const commandItem = ({
   command,
   id,
   keywords,
+  kind = "action",
   target = { command, kind: "command" },
 }: {
   readonly command: CommandId;
   readonly id: string;
   readonly keywords: readonly string[];
+  readonly kind?: LauncherKind;
   readonly target?: LauncherTarget;
 }): LauncherItem =>
   item({
     command,
     id,
     keywords,
-    kind: "action",
+    kind,
     shortcut: commandOf(command).keys,
     target,
     title: commandOf(command).label,
@@ -295,12 +296,11 @@ const goalItemsOf = (workspaceId: string) => [
     id: "action:new-goal",
     keywords: ["create", "task"],
   }),
-  item({
+  commandItem({
+    command: "go-goals",
     id: "action:goals",
-    keywords: ["org", "tasks", "board"],
-    kind: "action",
+    keywords: ["org", "tasks", "board", "workspace"],
     target: go({ kind: "goals", workspaceId }),
-    title: "Workspace goals",
   }),
 ];
 
@@ -311,13 +311,20 @@ const viewItems = [
     id: "action:settings",
     keywords: ["preferences", "account", "open"],
   }),
-  item({
+  commandItem({
+    command: "toggle-rail",
+    id: "action:toggle-rail",
+    keywords: ["show", "hide", "sidebar"],
+  }),
+  commandItem({
+    command: "toggle-panel",
     id: "action:toggle-panel",
     keywords: ["show", "hide"],
-    kind: "action",
-    shortcut: commandOf("toggle-panel").keys,
-    target: { kind: "toggle-panel" },
-    title: "Toggle the right panel",
+  }),
+  commandItem({
+    command: "toggle-bottom",
+    id: "action:toggle-bottom",
+    keywords: ["show", "hide", "terminal"],
   }),
   item({
     id: "action:customise",
@@ -345,6 +352,21 @@ const viewItems = [
   }),
 ];
 
+/** Where focus or the page goes: the next that needs the person, the Projects, the chat, the panel, the terminal, Back and Forward. */
+const MOVE_ITEMS = (
+  [
+    ["go-needs-you", ["next", "waiting", "attention"]],
+    ["go-projects", ["sidebar", "list"]],
+    ["go-composer", ["message", "type"]],
+    ["go-sessions", ["sessions", "focus"]],
+    ["focus-terminal", ["shell", "console"]],
+    ["go-back", ["history", "previous"]],
+    ["go-forward", ["history", "next"]],
+  ] as const
+).map(([command, keywords]) =>
+  commandItem({ command, id: `action:${command}`, keywords }),
+);
+
 const actionItemsOf = (data: PreviewData, workspaceId: string) => [
   commandItem({
     command: "new-session",
@@ -356,9 +378,9 @@ const actionItemsOf = (data: PreviewData, workspaceId: string) => [
     command: "new-loose-session",
     id: "action:new-loose",
     keywords: ["scratch", "no project", "start", "without"],
-    target: go({ kind: "new-loose", workspaceId }),
   }),
   ...goalItemsOf(workspaceId),
+  ...MOVE_ITEMS,
   commandItem({
     command: "new-agent",
     id: "action:new-agent",

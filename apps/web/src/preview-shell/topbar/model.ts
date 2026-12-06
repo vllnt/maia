@@ -4,7 +4,7 @@ import type { InboxKind } from "../inbox";
 import type { UsageMeter } from "..";
 
 /**
- * What the menu bar renders: plain data, like the rest of the preview shell.
+ * What the top bar renders: plain data, like the rest of the preview shell.
  * Mock data fills it today (`mock.ts`). The Node reports an actor and never a
  * display name, so `TopBarUser` has no SDK source yet; notifications are the
  * Inbox's open items (`notificationsOf`) plus a client-side read mark; usage
@@ -49,13 +49,6 @@ export type NotificationItem = {
   readonly when: string;
 };
 
-/** A Session the Go menu offers again. */
-export type RecentSession = {
-  readonly href: string;
-  readonly id: string;
-  readonly title: string;
-};
-
 /** The badge beside `Maia` for each channel; Stable wears none. */
 export const CHANNEL_LABEL: Readonly<
   Record<ReleaseChannel, string | undefined>
@@ -68,7 +61,6 @@ export type TopBarData = {
   readonly checkout?: string;
   readonly node: NodeConnection;
   readonly notifications: readonly NotificationItem[];
-  readonly recentSessions: readonly RecentSession[];
   /** This tab signed out, but the Node did not confirm it ended the session: the bar says so. */
   readonly revocation?: "unconfirmed";
   /** The executors' meters, as the rail's foot has them. */

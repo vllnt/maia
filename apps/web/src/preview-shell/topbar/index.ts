@@ -13,14 +13,12 @@ export type {
   NodeState,
   NotificationItem,
   NotificationKind,
-  RecentSession,
   TopBarData,
   TopBarUser,
 } from "./model";
 export type { NotificationContext } from "./notifications";
 export { notificationsOf, unreadCountOf } from "./notifications";
-export type { Screen } from "./route";
-export { ROUTE_BASE, screenOf, settingsHref } from "./route";
+export { ROUTE_BASE, settingsHref } from "./route";
 export type { ShortcutArea, ShortcutRow } from "./shortcut-areas";
 export {
   newSessionKeysOf,

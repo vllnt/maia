@@ -85,7 +85,7 @@ const COPY: Readonly<
 /**
  * A command's dialog: About Maia, or the question before Sign out.
  * `returnFocus`, when given, sends focus back to the menu that opened it;
- * without it, focus goes back to where the person was before the dialog opened.
+ * without it, the dialog's library places focus when it closes.
  */
 const BarDialog = ({
   channel,

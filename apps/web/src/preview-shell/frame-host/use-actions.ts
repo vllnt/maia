@@ -264,7 +264,7 @@ type PickContext = FrameParts & {
 
 /** What a launcher item's target does. */
 const runTarget = (target: LauncherTarget, context: PickContext) => {
-  const { go, launcher, toggles, toggleTheme } = context;
+  const { go, launcher, toggleTheme } = context;
   switch (target.kind) {
     case "command":
       context.runCommand(target.command);
@@ -280,9 +280,6 @@ const runTarget = (target: LauncherTarget, context: PickContext) => {
       return;
     case "pick-project":
       launcher.openLauncher("pick-project");
-      return;
-    case "toggle-panel":
-      toggles.togglePanel();
       return;
     case "toggle-theme":
       toggleTheme();
