@@ -67,6 +67,8 @@ const withWebExport: ConfigPlugin = (config) =>
 export default ({ config }: ConfigContext): ExpoConfig =>
   withWebExport({
     ...config,
+    /** The white Maia mark on a black square; iOS applies its own mask. */
+    icon: "./assets/icon.png",
     ios: {
       bundleIdentifier: "dev.maia.mobile",
       infoPlist: {

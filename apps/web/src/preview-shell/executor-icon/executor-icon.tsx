@@ -1,5 +1,8 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol/executor";
 import { cn } from "@vllnt/ui";
 import { SquareTerminal } from "lucide-react";
+
+import { MaiaMark } from "../maia-mark";
 
 import { logoOf, nameOf } from "./logos";
 
@@ -17,7 +20,7 @@ const DEFAULT_SIZE = 16;
 
 /**
  * The official mark of a vendor CLI executor, drawn inline: no image file and
- * no dependency. An executor without a mark, or an id the shell does not
+ * no dependency. Maia Agent draws the Maia mark. An executor without a mark, or an id the shell does not
  * know, gets a neutral terminal glyph. The icon announces the executor's name
  * unless `decorative` hides it.
  */
@@ -27,6 +30,17 @@ export const ExecutorIcon = ({
   executorId,
   size = DEFAULT_SIZE,
 }: ExecutorIconProps) => {
+  if (executorId === EXECUTOR_IDS.maiaAgent)
+    return (
+      <MaiaMark
+        className={cn(
+          "shrink-0 text-[oklch(var(--shell-text-primary))]",
+          className,
+        )}
+        {...(decorative ? {} : { label: nameOf(executorId) })}
+        size={size}
+      />
+    );
   const logo = logoOf(executorId);
   const announce = decorative
     ? { "aria-hidden": true as const }

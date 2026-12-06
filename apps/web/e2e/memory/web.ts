@@ -16,13 +16,10 @@
  * Build the Node, the CLI and the web app first (`pnpm --filter
  * "@maiaos/web..." --filter "@maiaos/node..." build`).
  */
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 import {
   type BrowserContext,
@@ -33,6 +30,7 @@ import {
 
 import { webPorts } from "../../scripts/ports.ts";
 import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
+import { startNext } from "../next-server.ts";
 import {
   freshCode,
   signInUrl,
@@ -70,9 +68,6 @@ const MINUTES = Number(argument("--minutes", "10"));
 const OUT = argument("--out", "");
 const SNAPSHOTS = argument("--snapshots", "");
 
-const WEB_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const SERVER = join(WEB_ROOT, ".next/standalone/apps/web/server.js");
-
 /** One sample at the end of a cycle, on the same page each time. */
 export type WebSample = {
   readonly cycle: number;
@@ -88,53 +83,6 @@ export type WebSample = {
 
 const round = (value: number, places = 2) =>
   Math.round(value * 10 ** places) / 10 ** places;
-
-/** Answers once the Next server serves `url`. */
-const answers = (url: string) =>
-  new Promise<boolean>((resolve) => {
-    const asked = request(url, (response) => {
-      response.resume();
-      resolve((response.statusCode ?? 500) < 500);
-    });
-    asked.on("error", () => {
-      resolve(false);
-    });
-    asked.end();
-  });
-
-const pause = (ms: number) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-/** Asks `url` every half second, at most `tries` times, while the server runs. */
-const answersWithin = async (
-  url: string,
-  child: ChildProcess,
-  tries: number,
-): Promise<boolean> => {
-  if (await answers(url)) return true;
-  if (tries <= 1 || child.exitCode !== null) return false;
-  await pause(500);
-  return answersWithin(url, child, tries - 1);
-};
-
-/** The production Next server on the checkout's e2e port, as the e2e run starts it. */
-const startNext = async (port: number): Promise<ChildProcess> => {
-  const child = spawn(process.execPath, [SERVER], {
-    env: {
-      ...process.env,
-      ["HOSTNAME"]: "127.0.0.1",
-      ["NEXT_TELEMETRY_DISABLED"]: "1",
-      ["PORT"]: String(port),
-    },
-    stdio: "ignore",
-  });
-  const url = `http://127.0.0.1:${String(port)}/preview`;
-  if (await answersWithin(url, child, 120)) return child;
-  child.kill("SIGTERM");
-  throw new Error("The Next server did not answer in time.");
-};
 
 /** What the samples read: the page's DevTools session and the browser's own profile folder. */
 type Probe = {

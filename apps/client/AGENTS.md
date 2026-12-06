@@ -24,9 +24,13 @@ changing its scope.
   `shell_pair`, `node_request` and `node_cancel`. `scripts/bridge.test.mjs`
   checks the Swift bridge against the SDK's names.
 - It sends each envelope the SDK built to the paired Node and returns the
-  answer. It never builds, inspects or rewrites an operation, except that
-  it removes the credential from a redemption's answer before the page sees
-  it.
+  answer. It never builds, inspects or rewrites an operation, with two
+  exceptions:
+  - it removes the credential from a redemption's answer before the page
+    sees it;
+  - on an HTTP 401 it reads only the error's code and message, to forget a
+    pairing the Node refused (`pairingRefusals` in `ShellBridge.swift`). That
+    changes nothing the page receives and logs nothing.
 - The credential lives in the iOS Keychain alone (this device, after first
   unlock). Never log it, the pairing code, the Node's address or a payload.
 - The only App Transport Security exception is `NSAllowsLocalNetworking`.
