@@ -82,16 +82,14 @@ export const readConnectionUsage = (tokens: readonly string[]) => {
   };
 };
 
-/** The flow a sign-in names: a device code, a pasted code (Claude Code), or the browser. */
+/** The flow a sign-in names, a device code or a pasted code; with neither, the account's executor decides. */
 const readSigninFlow = (flags: ReadonlySet<string>) => {
   if (flags.has("--device-code") && flags.has("--pasted-code"))
     throw new CliArgumentError(
       "Give '--device-code' or '--pasted-code', not both.",
     );
   if (flags.has("--pasted-code")) return "pasted-code" as const;
-  return flags.has("--device-code")
-    ? ("device-code" as const)
-    : ("browser" as const);
+  return flags.has("--device-code") ? ("device-code" as const) : undefined;
 };
 
 /** Sign-in through the Node, for a Node on another machine or a client without a terminal. */
@@ -107,6 +105,15 @@ export const readConnectionSignin = (tokens: readonly string[]) => {
     connection: parsed.positionals[0] ?? "",
     flow: readSigninFlow(parsed.flags),
   };
+};
+
+/** A sign-in ID as `login start` prints it; the refusal never repeats the value, which may be the code by mistake. */
+const readLoginId = (value: string) => {
+  if (!value.startsWith("login_") || value.includes("#"))
+    throw new CliArgumentError(
+      "'--login' takes the sign-in ID 'login start' printed, which begins with 'login_'.",
+    );
+  return value;
 };
 
 /**
@@ -131,7 +138,7 @@ export const readConnectionLoginComplete = (tokens: readonly string[]) => {
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
     ),
-    loginId: requireOption(parsed.options, "--login"),
+    loginId: readLoginId(requireOption(parsed.options, "--login")),
   };
 };
 

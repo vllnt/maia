@@ -56,6 +56,8 @@ type Operation<TParameters, TResult extends ConnectionResult> = {
   readonly input: () => unknown;
   readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
   readonly parameters: { readonly parse: (input: unknown) => TParameters };
+  /** The next step after an unknown outcome, named with the command's ID. */
+  readonly retry?: (commandId: string) => string;
 };
 const recoveryFor = (parameters: unknown) =>
   typeof parameters === "object" &&
@@ -100,16 +102,41 @@ const request = <TParameters, TResult extends ConnectionResult>(
     );
     return { parameters, response };
   });
-const writeResponse = (
-  response: CliNodeResult<ConnectionResult>,
+/** An unknown outcome's recovery: the client's, which knows the Node's profile, else the command's own ID. */
+const unknownOutcome = (
+  response: Extract<CliNodeResult<ConnectionResult>, { ok: false }>,
   parameters: unknown,
+  retry?: (commandId: string) => string,
+) => {
+  const { recovery } =
+    response.recovery === undefined
+      ? recoveryFor(parameters)
+      : { recovery: response.recovery };
+  return recovery === undefined
+    ? {}
+    : {
+        recovery,
+        ...(retry === undefined ? {} : { hint: retry(recovery.commandId) }),
+      };
+};
+const writeResponse = (
+  {
+    parameters,
+    response,
+  }: {
+    readonly parameters: unknown;
+    readonly response: CliNodeResult<ConnectionResult>;
+  },
   context: CommandContext,
+  retry?: (commandId: string) => string,
 ): number => {
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
     return reportError(error, {
       ...context,
-      ...(error.code === "outcome_unknown" ? recoveryFor(parameters) : {}),
+      ...(error.code === "outcome_unknown"
+        ? unknownOutcome(response, parameters, retry)
+        : {}),
     });
   }
   writeSuccess(
@@ -127,9 +154,7 @@ const invoke = <TParameters, TResult extends ConnectionResult>(
   context: CommandContext,
 ) =>
   request(spec).pipe(
-    Effect.map(({ parameters, response }) =>
-      writeResponse(response, parameters, context),
-    ),
+    Effect.map((answered) => writeResponse(answered, context, spec.retry)),
   );
 
 const usage = (tokens: readonly string[], context: CommandContext) =>
@@ -237,22 +262,58 @@ export const runConnectionLoginStart = leaf(signInThroughNode);
 const NO_CODE =
   "Give the one-time code the sign-in page shows on standard input: one word, at most 4096 characters, with its '#' part.";
 
-/** The one-time code on standard input, trimmed; a refusal never repeats it. */
-const readLoginCode = (context: CommandContext) => {
-  const { stdin } = context.io;
-  return stdin === undefined
+/** At a terminal, a hidden prompt, so the screen never shows the code; else standard input to its end. */
+const typedOrPiped = ({ io }: CommandContext) => {
+  if (io.stdinIsTerminal === true)
+    return io.interactive === true && io.prompt !== undefined
+      ? Effect.map(
+          io.prompt("Code from the sign-in page (input is hidden): ", {
+            secret: true,
+          }),
+          (answer) => answer ?? "",
+        )
+      : Effect.fail(
+          new CliArgumentError(
+            "Prompts are off and standard input is a terminal; pipe the code in, or run without '--no-input'.",
+          ),
+        );
+  return io.stdin === undefined
     ? Effect.fail(new CliArgumentError("Standard input is unavailable."))
     : recoverStdin(
-        stdin({ label: "sign-in code", maxBytes: 8 * 1024, maxChunks: 8 }),
+        io.stdin({ label: "sign-in code", maxBytes: 8 * 1024, maxChunks: 8 }),
         () => new CliArgumentError(NO_CODE),
-      ).pipe(
-        Effect.map((text) => text.trim()),
-        Effect.filterOrFail(
-          (code) => /^\S{1,4096}$/u.test(code),
-          () => new CliArgumentError(NO_CODE),
-        ),
       );
 };
+
+/** The one-time code, trimmed; a refusal never repeats it. */
+const readLoginCode = (context: CommandContext) =>
+  typedOrPiped(context).pipe(
+    Effect.map((text) => text.trim()),
+    Effect.filterOrFail(
+      (code) => /^\S{1,4096}$/u.test(code),
+      () => new CliArgumentError(NO_CODE),
+    ),
+  );
+
+/** The code and each `#` part of it, longest first, as the CLI holds them and a Node's message may quote them. */
+const scrubCode =
+  (code: string) =>
+  <TValue>(response: CliNodeResult<TValue>): CliNodeResult<TValue> => {
+    if (response.ok) return response;
+    const parts = [code, ...code.split("#")]
+      .filter((part) => part !== "")
+      .sort((left, right) => right.length - left.length);
+    const message = parts
+      .reduce(
+        (text, part) => text.replaceAll(part, "[code]"),
+        response.error.message,
+      )
+      .slice(0, 1024);
+    return { ...response, error: { ...response.error, message } };
+  };
+
+const RETRY_WITH = (commandId: string) =>
+  `Run the same command again with '--command-id ${commandId}' and paste the same code; the Node answers with the first result.`;
 
 /**
  * `maia connection login complete <connection> --code-stdin`: hands the
@@ -267,16 +328,26 @@ export const runConnectionLoginComplete = leaf((tokens, context) =>
     try: () => readConnectionLoginComplete(tokens),
   }).pipe(
     Effect.flatMap((input) =>
-      Effect.flatMap(readLoginCode(context), (authorizationCode) =>
-        invoke(
+      Effect.flatMap(readLoginCode(context), (authorizationCode) => {
+        const complete = context.dependencies.completeConnectionLogin;
+        return invoke(
           {
             input: () => ({ ...input, authorizationCode }),
-            operation: context.dependencies.completeConnectionLogin,
+            ...(complete === undefined
+              ? {}
+              : {
+                  operation: (parameters: Parameters<typeof complete>[0]) =>
+                    Effect.map(
+                      complete(parameters),
+                      scrubCode(authorizationCode),
+                    ),
+                }),
             parameters: connectionLoginCompleteParametersSchema,
+            retry: RETRY_WITH,
           },
           context,
-        ),
-      ),
+        );
+      }),
     ),
   ),
 );

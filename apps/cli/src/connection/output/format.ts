@@ -138,7 +138,7 @@ const describeLogin = (
     return `Open ${login.verificationUrl ?? ""} and enter ${login.userCode ?? ""} before ${login.expiresAt}.`;
   const open = `Open ${login.authUrl} before ${login.expiresAt}.`;
   return connection.executor === EXECUTOR_IDS.claudeCode
-    ? `${open}\nThen pipe the code it shows to: maia connection login complete ${connection.connectionId} --login ${login.loginId} --expected-revision ${connection.revision} --code-stdin`
+    ? `${open}\nThen run this and paste the code the page shows at its hidden prompt:\n  maia connection login complete ${connection.connectionId} --login ${login.loginId} --expected-revision ${connection.revision} --code-stdin`
     : open;
 };
 

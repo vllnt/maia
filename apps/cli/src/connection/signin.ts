@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -26,6 +27,20 @@ const parseSignin = (tokens: readonly string[]) =>
     try: () => readConnectionSignin(tokens),
   });
 
+/**
+ * Without a flag, Claude Code takes a pasted code and any other account a
+ * browser sign-in; a browser sign-in needs a browser here, else a device code.
+ */
+const flowFor = (
+  flag: SigninInput["flow"],
+  executor: string,
+  localBrowser: boolean,
+) => {
+  const flow =
+    flag ?? (executor === EXECUTOR_IDS.claudeCode ? "pasted-code" : "browser");
+  return flow === "browser" && !localBrowser ? "device-code" : flow;
+};
+
 /** The sign-in binds the revision Maia reads right before it. */
 const startSignin = (context: CommandContext, input: SigninInput) =>
   Effect.gen(function* () {
@@ -40,11 +55,7 @@ const startSignin = (context: CommandContext, input: SigninInput) =>
         commandId,
         connectionId,
         expectedRevision: shown.connection.revision,
-        // A browser sign-in needs a browser here; without one, a device code.
-        flow:
-          input.flow === "browser" && !localBrowser
-            ? "device-code"
-            : input.flow,
+        flow: flowFor(input.flow, shown.connection.executor, localBrowser),
       }),
     );
   });

@@ -4,7 +4,8 @@ import test from "node:test";
 import type { Connection } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import type { CliIo } from "../index.js";
+import { replayStdin } from "../command-line/input/index.js";
+import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import {
   scriptedConnection,
@@ -68,8 +69,18 @@ const revised = ({ method, parameters }: Request) => {
 
 type Refusal = { readonly code: string; readonly message: string };
 
-/** A Node with one Claude Code account at revision 1; `refusals` answers the next completions. */
-const harness = (stdin: string, refusals: Refusal[] = []) => {
+type Options = {
+  readonly dependencies?: Partial<CliDependencies>;
+  readonly executor?: string;
+  readonly io?: Partial<CliIo>;
+};
+
+/** A Node with one account at revision 1, Claude Code unless named; `refusals` answers the next completions. */
+const harness = (
+  stdin: string,
+  refusals: Refusal[] = [],
+  options: Options = {},
+) => {
   const requests: Request[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -79,7 +90,13 @@ const harness = (stdin: string, refusals: Refusal[] = []) => {
     if (request.method === "connection.show")
       return {
         ok: true,
-        result: { connection: account("1"), method: "connection.show" },
+        result: {
+          connection: {
+            ...account("1"),
+            executor: options.executor ?? "claude-code",
+          },
+          method: "connection.show",
+        },
       };
     if (request.method === "connection.login.start")
       return {
@@ -96,11 +113,16 @@ const harness = (stdin: string, refusals: Refusal[] = []) => {
   });
   const io: CliIo = {
     stderr: (text) => stderr.push(text),
-    stdin: () => Effect.succeed(stdin),
+    // The CLI's own replay, so the read keeps its byte and chunk limits.
+    stdin: replayStdin(stdin),
     stdout: (text) => stdout.push(text),
+    ...options.io,
   };
   const cli = makeTestCli(
-    scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
+    scriptedDependencies(
+      scriptedConnector(scriptedConnection(transport)),
+      options.dependencies,
+    ),
   );
   return {
     output: () => `${stdout.join("")}\n${stderr.join("")}`,
@@ -153,8 +175,9 @@ void test("login start --pasted-code starts Claude Code's sign-in and names the 
   );
   assert.match(
     printed,
-    /maia connection login complete connection_c1 --login login_claude --expected-revision 2 --code-stdin/u,
+    /paste the code the page shows at its hidden prompt:\n {2}maia connection login complete connection_c1 --login login_claude --expected-revision 2 --code-stdin\n/u,
   );
+  assert.equal(/\becho\b|\bpipe\b/u.test(printed), false);
 
   const json = harness("");
   assert.equal(
@@ -188,6 +211,20 @@ void test("login start --pasted-code starts Claude Code's sign-in and names the 
   });
   assert.equal(result.connection.revision, "2");
   assert.deepEqual(result.connection.configRoot, { kind: "maia-managed" });
+});
+
+void test("login start without a flag takes a pasted code for Claude Code alone", async () => {
+  const START = ["connection", "login", "start", "connection_c1"];
+  const claude = harness("");
+  assert.equal(await claude.run(START), 0, claude.stderr.join(""));
+  assert.equal(claude.requests[1]?.parameters.flow, "pasted-code");
+  const codex = harness("", [], { executor: "codex-cli" });
+  assert.equal(await codex.run(START), 0, codex.stderr.join(""));
+  assert.notEqual(codex.requests[1]?.parameters.flow, "pasted-code");
+  // A flag still wins. This Node answers with a link, so the test reads the request.
+  const asked = harness("", [], { executor: "codex-cli" });
+  await asked.run([...START, "--device-code"]);
+  assert.equal(asked.requests[1]?.parameters.flow, "device-code");
 });
 
 void test("login start refuses a device code and a pasted code at once", async () => {
@@ -255,6 +292,85 @@ void test("login complete shows the Node's refusal in its words, never the code"
   expectNoCode(node.output());
 });
 
+void test("login complete removes the code from a Node's refusal that quotes it", async () => {
+  const quoting = `The code ${CODE} was refused; fake-code-Zq81 has expired.`;
+  await Promise.all(
+    [[], ["--json"]].map(async (mode) => {
+      const node = harness(CODE, [
+        { code: "configuration_invalid", message: quoting },
+      ]);
+      assert.notEqual(
+        await node.run([...mode, ...COMPLETE, "--code-stdin"]),
+        0,
+      );
+      assert.match(
+        node.stderr.join(""),
+        /The code \[code\] was refused; \[code\] has expired\./u,
+      );
+      expectNoCode(node.output());
+    }),
+  );
+});
+
+void test("at a terminal the code is asked at a hidden prompt, never read unasked", async () => {
+  const questions: { question: string; secret?: boolean }[] = [];
+  const unread = () => assert.fail("stdin was read at a terminal");
+  const typed = harness("", [], {
+    io: {
+      interactive: true,
+      prompt: (question, options) => {
+        questions.push({ question, ...options });
+        return Effect.succeed(` ${CODE} `);
+      },
+      stdin: unread,
+      stdinIsTerminal: true,
+    },
+  });
+  assert.equal(await typed.run([...COMPLETE, "--code-stdin"]), 0);
+  assert.deepEqual(questions, [
+    {
+      question: "Code from the sign-in page (input is hidden): ",
+      secret: true,
+    },
+  ]);
+  assert.equal(typed.requests[0]?.parameters.authorizationCode, CODE);
+  expectNoCode(typed.output());
+
+  // `--no-input` at a terminal: no prompt and no wait, a refusal instead.
+  const off = harness("", [], { io: { stdin: unread, stdinIsTerminal: true } });
+  assert.equal(await off.run([...COMPLETE, "--code-stdin"]), 64);
+  assert.deepEqual(off.requests, []);
+  assert.match(off.stderr.join(""), /Prompts are off/u);
+});
+
+void test("login complete refuses a value that is not a sign-in ID before it reads the code", async () => {
+  await Promise.all(
+    [CODE, "fake-code-Zq81", "login_x#y"].map(async (value) => {
+      const node = harness(CODE, [], {
+        io: { stdin: () => assert.fail("stdin was read") },
+      });
+      const argv = COMPLETE.map((token) =>
+        token === "login_claude" ? value : token,
+      );
+      assert.equal(await node.run([...argv, "--code-stdin"]), 64, value);
+      assert.deepEqual(node.requests, []);
+      assert.match(
+        node.stderr.join(""),
+        /'--login' takes the sign-in ID 'login start' printed, which begins with 'login_'\./u,
+      );
+      expectNoCode(node.output());
+      assert.equal(node.output().includes("login_x"), false);
+    }),
+  );
+});
+
+void test("standard input past 8 KiB is refused before the Node, even when the code inside fits", async () => {
+  const node = harness(`${CODE}${"\n".repeat(8 * 1024)}`);
+  assert.equal(await node.run([...COMPLETE, "--code-stdin"]), 64);
+  assert.deepEqual(node.requests, []);
+  assert.match(node.stderr.join(""), /on standard input/u);
+});
+
 void test("login complete takes the code from stdin alone: an argument, an option or no stdin flag is refused before the Node", async () => {
   const attempts: readonly (readonly string[])[] = [
     [...COMPLETE, CODE, "--code-stdin"],
@@ -296,4 +412,54 @@ void test("an unknown outcome names the command id, and a retry with it sends th
   );
   assert.equal(node.requests[1]?.parameters.commandId, commandId);
   assert.equal(node.requests[1]?.parameters.authorizationCode, CODE);
+});
+
+void test("an unknown outcome tells a person to rerun with the command id and the same code", async () => {
+  const node = harness(CODE, [
+    { code: "outcome_unknown", message: "The Node did not answer in time." },
+  ]);
+  assert.equal(await node.run([...COMPLETE, "--code-stdin"]), 76);
+  const commandId = node.requests[0]?.parameters.commandId ?? "";
+  const printed = node.stderr.join("");
+  assert.match(printed, /^maia: The Node did not answer in time\.\n/u);
+  assert.equal(
+    printed.includes(
+      `Run the same command again with '--command-id ${commandId}' and paste the same code; the Node answers with the first result.\n`,
+    ),
+    true,
+    printed,
+  );
+  assert.equal(
+    printed.includes(
+      `Outcome unknown. Recover with:\n  maia receipt show ${commandId}\n`,
+    ),
+    true,
+    printed,
+  );
+  expectNoCode(node.output());
+});
+
+void test("an unknown outcome prefers the client's recovery, with its profile", async () => {
+  const node = harness(CODE, [], {
+    dependencies: {
+      completeConnectionLogin: () =>
+        Effect.succeed({
+          error: {
+            code: "outcome_unknown",
+            message: `The Node dropped the request for ${CODE}.`,
+            retryable: false,
+          },
+          ok: false,
+          recovery: { commandId: "command_from_client", profile: "work" },
+        }),
+    },
+  });
+  assert.equal(await node.run([...COMPLETE, "--code-stdin"]), 76);
+  const printed = node.stderr.join("");
+  assert.match(
+    printed,
+    /maia --profile work receipt show command_from_client/u,
+  );
+  assert.match(printed, /'--command-id command_from_client'/u);
+  expectNoCode(node.output());
 });
