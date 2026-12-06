@@ -15,6 +15,7 @@ import {
 import {
   archivePage,
   createPage,
+  movePage,
   patchPage,
   restorePage,
 } from "./write/index.js";
@@ -53,6 +54,8 @@ const dispatch = (
       return patchPage(context, request);
     case "project.page.archive":
       return archivePage(context, request);
+    case "project.page.move":
+      return movePage(context, request);
     case "project.page.restore":
       return restorePage(context, request);
   }

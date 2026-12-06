@@ -1,0 +1,158 @@
+import { PROJECT_PAGE_AGGREGATE_TYPE } from "@maiaos/protocol";
+
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  commitCommandWithMutation,
+  getAggregateRevision,
+  type PersistedCommandResult,
+} from "../../storage/journal/index.js";
+import type {
+  PageRow,
+  ProjectPageRequest,
+  ProjectPageResult,
+  ProjectPageStoreContext,
+} from "../stored/index.js";
+import {
+  listPageRows,
+  pageSummaries,
+  requireReach,
+  updatePagePosition,
+} from "../stored/index.js";
+
+import { requireOrchestrator } from "./authority.js";
+import {
+  type CommandIdentity,
+  commandIdentity,
+  priorCommand,
+  receiptFields,
+} from "./commit.js";
+
+type Move = Extract<
+  ProjectPageRequest,
+  { readonly method: "project.page.move" }
+>;
+
+/**
+ * A Project's Page order keeps its own revision: a move never writes a Page
+ * revision, so it never conflicts with a writer of the Page's blocks.
+ */
+const ORDER_AGGREGATE_TYPE = "project_page_order";
+
+const activePage = (
+  rows: readonly PageRow[],
+  pageId: string,
+  archivedHint: string,
+): PageRow => {
+  const row = rows.find((candidate) => candidate.pageId === pageId);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      `The Project has no Page ${pageId}.`,
+    );
+  if (row.state === "archived")
+    throw makeNodeRuntimeError(
+      "page_archived",
+      `The Page ${pageId} is archived; ${archivedHint}.`,
+    );
+  return row;
+};
+
+/** Every Page of the Project in its new order: the active ones, then the archived ones. */
+const reordered = (
+  context: ProjectPageStoreContext,
+  parameters: Move["parameters"],
+): readonly PageRow[] => {
+  const rows = listPageRows(context.database, parameters.projectId);
+  const anchorId = parameters.after ?? parameters.before ?? "";
+  const moving = activePage(
+    rows,
+    parameters.pageId,
+    "restore it before moving it",
+  );
+  activePage(rows, anchorId, "place the Page next to an active one");
+  const others = rows.filter(
+    ({ pageId, state }) => state === "active" && pageId !== moving.pageId,
+  );
+  const anchor = others.findIndex(({ pageId }) => pageId === anchorId);
+  const at = parameters.after === undefined ? anchor : anchor + 1;
+  return [
+    ...others.slice(0, at),
+    moving,
+    ...others.slice(at),
+    ...rows.filter(({ state }) => state === "archived"),
+  ];
+};
+
+/** The order's next revision, guarded against a concurrent move. */
+const orderRevision = (
+  context: ProjectPageStoreContext,
+  projectId: string,
+): bigint =>
+  BigInt(
+    getAggregateRevision(context.database, {
+      aggregateId: projectId,
+      aggregateType: ORDER_AGGREGATE_TYPE,
+    }) ?? "0",
+  );
+
+/** Numbers the Pages from 0 in their new order. */
+const writeOrder = (
+  context: ProjectPageStoreContext,
+  order: readonly PageRow[],
+): void => {
+  order.forEach((row, position) => {
+    updatePagePosition(context.database, row.pageId, position);
+  });
+};
+
+const commitMove = (
+  context: ProjectPageStoreContext,
+  parameters: Move["parameters"],
+  identity: CommandIdentity,
+): PersistedCommandResult => {
+  requireOrchestrator(context, "orders a Project's Pages");
+  const { pageId, projectId } = parameters;
+  const order = reordered(context, parameters);
+  const ids = JSON.stringify({ pageId, projectId });
+  return commitCommandWithMutation({
+    database: context.database,
+    input: {
+      ...identity,
+      aggregateId: projectId,
+      aggregateType: ORDER_AGGREGATE_TYPE,
+      eventPayloadJson: ids,
+      eventType: "project.page.moved",
+      expectedRevision: orderRevision(context, projectId),
+      resultJson: ids,
+      targetId: pageId,
+      targetType: PROJECT_PAGE_AGGREGATE_TYPE,
+    },
+    mutate: () => {
+      writeOrder(context, order);
+    },
+    recordedAt: context.now,
+  });
+};
+
+/**
+ * Puts a Page before or after another active Page and numbers the Project's
+ * Pages again from 0. A replay returns the first receipt and today's order.
+ */
+export const movePage = (
+  context: ProjectPageStoreContext,
+  request: Move,
+): ProjectPageResult => {
+  const { method, parameters } = request;
+  requireReach(context, parameters.projectId);
+  const identity = commandIdentity(context, request);
+  const persisted =
+    priorCommand(context, identity) ??
+    commitMove(context, parameters, identity);
+  return {
+    ...receiptFields(parameters.commandId, persisted),
+    method,
+    pageId: parameters.pageId,
+    pages: pageSummaries(context, { projectId: parameters.projectId }),
+    projectId: parameters.projectId,
+  };
+};

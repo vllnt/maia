@@ -8,6 +8,7 @@ import {
   OPERATOR,
   patch,
   SESSION_OF_PROJECT_01,
+  setEditors,
   setText,
 } from "../testing/store-fixture.js";
 
@@ -25,7 +26,11 @@ describe("Project page records", () => {
   it.effect("reads a block as it stood, within the history depth", () =>
     Effect.gen(function* () {
       const store = yield* makePageTestStore;
-      yield* store.run(patch("command_1", [setText("blk_about", "first")]));
+      yield* store.run(
+        patch("command_1", [
+          setEditors("blk_about", "first", ["agent:builder"]),
+        ]),
+      );
       yield* store.run(
         patch("command_3", [setText("blk_about", "second", "2")]),
         SESSION_OF_PROJECT_01,

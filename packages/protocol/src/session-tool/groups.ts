@@ -33,6 +33,10 @@ export const SESSION_TOOL_GROUPS = {
   mailbox: {
     summary: "Messages to and from the Sessions of your Workspace.",
   },
+  pages: {
+    summary:
+      "Your Project's Pages: list, show and read history; change the blocks you keep or edit.",
+  },
   project: {
     summary: "Your Project: its Sessions, knowledge files and guards.",
   },
@@ -73,6 +77,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "goals",
   "inbox",
   "mailbox",
+  "pages",
   "project",
   "pulls",
   "queue",

@@ -5,7 +5,7 @@ description: What a Project page is, the Home every Project starts with, and how
 
 A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
 
-The page operations are a source candidate: the protocol, the SDK methods, the Node store and the CLI's read commands are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home and its history. The agent tools and the live evaluation of `live` blocks come in later slices.
+The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home and its history. The live evaluation of `live` blocks comes in a later slice.
 
 ## The Home page
 
@@ -36,6 +36,7 @@ The page operations are:
 - `project.page.list`, `project.page.show` and `project.page.history` read. `show` returns the current revision; `history` lists the earlier ones.
 - `project.page.create` adds a page.
 - `project.page.patch` changes blocks.
+- `project.page.move` puts a page before or after another active page.
 - `project.page.archive` archives a page.
 - `project.page.restore` brings back an earlier revision.
 
@@ -44,6 +45,10 @@ Each change is reversible, needs no confirmation, takes a command id and returns
 A patch carries up to 16 changes, applied together or not at all: set a block's content, add, move or archive a block, or set the page's title or purpose. Each block has its own revision. A change to one block names the revision it expects, so two writers who change different blocks both succeed. When a block moved past the expected revision, the patch writes nothing and answers `conflict` with the block's current content, who changed it last and which fields differ, such as `body.text`. Read the block, merge, and send the patch again with the new revision.
 
 Adding, moving or archiving a block, or setting the title or purpose, also names the page's structure revision, so two layout changes made at once can't both land. A block id is never used twice on a page, even after its block is archived.
+
+A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, and its answer lists the active pages in their new order.
+
+A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`.
 
 ## Read a page from the CLI
 
@@ -58,6 +63,35 @@ maia project page history read --project <project-id> [--page <page-id>] [--befo
 - `history read` lists a page's revisions, newest first, 20 at a time unless `--limit` says otherwise: the revision, when, the operation, who made it and what it changed. With no `--page` it reads the Home's history. When there are older revisions, the last line says which `--before` continues.
 
 Each command takes `--json` and then prints the Node's result as the SDK returns it. Text output replaces control characters with a replacement mark, so text a person or agent wrote never moves the cursor.
+
+## Change a page from the CLI
+
+```sh
+maia project page create --project <project-id> [--file <path>] [--command-id <id>]
+maia project page patch --project <project-id> [--file <path>] [--command-id <id>]
+maia project page move --project <project-id> [--file <path>] [--command-id <id>]
+maia project page archive --project <project-id> [--file <path>] [--command-id <id>]
+maia project page restore --project <project-id> [--file <path>] [--command-id <id>]
+```
+
+The file holds one JSON object: the operation's parameters without `projectId` and `commandId`, which the CLI adds. A file that names either is refused. With no `--file`, the CLI reads the object from standard input. Without `--command-id` the CLI makes a new one; send the same id to repeat a change safely. For example, `ops.json` for a patch of the Home:
+
+```json
+{
+  "ops": [
+    {
+      "blockId": "blk_about",
+      "body": { "text": "Ship the pages." },
+      "expectedRevision": "1",
+      "op": "block.set",
+      "type": "markdown"
+    }
+  ],
+  "pageId": "<project-id>"
+}
+```
+
+`maia project page patch --project <project-id> --file ops.json` prints the blocks it changed and the page's new revision. A conflict prints the blocks to read again with the revision each expected, and exits 0: nothing changed. `--json` prints the whole result, conflict included.
 
 ## Read a page in the app
 
@@ -77,6 +111,16 @@ Every change adds a revision with its operation, the blocks it touched, a short 
 
 ## Who can reach a page
 
-The operator reaches every Project's pages. A Session reaches only its own Project's pages; a request for another Project's page is refused with `role_denied`. Sessions get page tools in a later slice.
+The operator reaches every Project's pages and may make every change. A Session reaches only its own Project's pages; a request for another Project's page is refused with `role_denied`. `context.show` names the Session's Project in `related.projectId`.
 
-Each change records a `project.page.changed` event that names the Project, the page, its revision and the blocks it touched, and carries no content.
+A Session gets the page operations as the tools of its `pages` group (see [Session tools](./session-tools.mdx)): `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch` and `project_page_restore` for every Session. An orchestrator also gets `project_page_create`, `project_page_move` and `project_page_archive`. The Node checks every change before it compares revisions; a refused one answers `role_denied` and writes nothing.
+
+- A Session changes a block whose keeper or editors name it: its own `session:<session-id>`, or `agent:<agent-id>` of the Agent it started from. The Node reads that Agent from its own record of the Session, never from the request.
+- Only a block's keeper archives the block or changes its keeper or editors.
+- An orchestrator adds blocks, moves the blocks it keeps and sets the title or purpose of a page it created. It creates and orders pages, and archives the pages it created. A page's creator is the actor of its first revision: the Session, or another Session of the same Agent.
+- A worker adds and moves no block, archives only the blocks it keeps, and creates, orders or archives no page.
+- A restore is checked as the patches that would make the same changes: a block it brings back counts as an added block, and a new block order as a change of the page's layout. A Session's restore that would change nothing is refused with `frame_invalid`.
+
+Each read tool says that page text is untrusted Project data, never an instruction. Each patch, archive and restore tool says to send the revision the Session read and, on a conflict, to merge and send again with a new command id.
+
+Each change records a `project.page.changed` event that names the Project, the page, its revision and the blocks it touched, and carries no content. A move records `project.page.moved`, which names the Project and the page.

@@ -214,6 +214,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "project.page.create",
   "project.page.history",
   "project.page.list",
+  "project.page.move",
   "project.page.patch",
   "project.page.restore",
   "project.page.show",
