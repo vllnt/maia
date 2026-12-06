@@ -5,6 +5,7 @@ export {
   executeTurnRequest,
   findPersistedTurnSend,
   queueCommandTurn,
+  queueGoalMirrorTurn,
   queueTurnRequest,
   selectSessionTurnRuntime,
   sendTurnRequest,

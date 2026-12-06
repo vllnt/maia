@@ -13,6 +13,7 @@ import {
   Conversation,
   type ConversationProps,
   subjectOf,
+  useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
 import {
@@ -326,6 +327,9 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
   const sessionHeader = useSessionHeader(chat, route);
+  const chips = useSessionChips(
+    chat?.show.kind === "session" ? chat.show.sessionId : undefined,
+  );
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -350,6 +354,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         {...sessionTools}
         {...sessionHeader}
         {...commands}
+        chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
         headerEnd={

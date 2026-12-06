@@ -609,6 +609,7 @@ import type {
   SkillsSyncShowParameters,
   SkillsSyncShowResult,
 } from "../skills-sync/index.js";
+import type { SourceControlStatusResult } from "../source-control/index.js";
 import type {
   TeamWorkspaceBootstrapApplyParameters,
   TeamWorkspaceBootstrapApplyResult,
@@ -1301,6 +1302,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
   | LocalNodeRequest<"skills.sync.show", SkillsSyncShowParameters>
+  | LocalNodeRequest<"source-control.status", Record<string, never>>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
       TeamWorkspaceBootstrapApplyParameters
@@ -1728,6 +1730,7 @@ export type LocalNodeSuccessResult =
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult
+  | SourceControlStatusResult
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult

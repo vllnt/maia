@@ -31,9 +31,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * `migration.plan.check`, whose parameters name the create input of four
  * classes and whose result names what a refused item needs, measures
  * 2,257,944 B together with the must-read text (MUSTREAD-1).
+ * The source-control scope (SOURCE-CONTROL) on top of it measures 2,263,651 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_257_944 + 8 * 1024;
+const maximumGraphBytes = 2_263_651 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -147,19 +148,20 @@ const maximumGraphBytes = 2_257_944 + 8 * 1024;
  * package entry, measured (244 and 210). The browser scope (entry,
  * contract, policy and descriptor) adds four more to both, measured
  * (248 and 214). The migration scope (entry, contract, policy and
- * descriptor of `migration.plan.check`) adds four more to both, measured
- * (252 and 218).
+ * descriptor of `migration.plan.check`) adds four more to both, and the
+ * source-control scope (entry, contract and descriptor) three more,
+ * measured (255 and 221).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 252,
+      ["."]: 255,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 218,
+      ["./feature-registry"]: 221,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

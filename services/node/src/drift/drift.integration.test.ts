@@ -156,6 +156,13 @@ type ScriptedRuntime = {
   readonly stage: Stage;
 };
 
+/**
+ * The harness version the scripted executors report: below every native
+ * command table, so a person's goal is not mirrored into `/goal` turns and
+ * the replay holds the turns people and executors sent.
+ */
+const SCRIPTED_VERSION = "0.0.0-fake";
+
 /** One executor that does what the test tells it: each turn runs until the script ends it. */
 const scriptedRuntime = ({
   admission,
@@ -177,7 +184,7 @@ const scriptedRuntime = ({
               runtimeSessionId: `${kind}_thread_${activation.sessionId}`,
               runtimeThreadId: `${kind}_thread_${activation.sessionId}`,
             },
-            executableVersion: "999.0.0",
+            executableVersion: SCRIPTED_VERSION,
             failure: Effect.never,
             prompt: (input) =>
               Effect.gen(function* () {

@@ -47,10 +47,14 @@
     "goal.show": ["goal/commands.ts", "shell-data/control/programs.ts"],
     "goal.transition": ["shell-data/control/programs.ts"],
     "goal.update": ["goal/commands.ts"],
+    "harness.install.confirm": ["shell-data/cli-change/commands.ts"],
+    "harness.install.preview": ["shell-data/cli-change/commands.ts"],
     "harness.installed.list": [
       "shell-data/onboarding/reads.ts",
       "shell-data/skills/reads.ts"
     ],
+    "harness.update.confirm": ["shell-data/cli-change/commands.ts"],
+    "harness.update.preview": ["shell-data/cli-change/commands.ts"],
     "inbox.list": ["shell-data/read.ts"],
     "inbox.settle": ["shell-data/commands.ts"],
     "inbox.show": ["shell-data/commands.ts"],
@@ -174,6 +178,7 @@
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],
+    "source-control.status": ["shell-data/source-control/live.tsx"],
     "terminal.controller.acquire": ["shell-data/terminal/programs.ts"],
     "terminal.controller.release": ["shell-data/terminal/programs.ts"],
     "terminal.controller.request": ["shell-data/terminal/programs.ts"],

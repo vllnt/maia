@@ -111,7 +111,7 @@ const RowBody = ({
 /**
  * One Session on one 28 px line: status dot, title, Project chip, executor,
  * the last line (question, error or latest answer) and the age. A failed
- * row adds Retry.
+ * row adds Retry. The list (`WindowedList`) draws the list item around it.
  */
 export const HomeRowItem = ({
   active,
@@ -124,7 +124,7 @@ export const HomeRowItem = ({
   selected,
   showChip,
 }: HomeRowItemProps) => (
-  <li
+  <div
     className={cn(
       ROW,
       selected &&
@@ -158,5 +158,5 @@ export const HomeRowItem = ({
         Retry
       </button>
     )}
-  </li>
+  </div>
 );
