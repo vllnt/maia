@@ -189,7 +189,7 @@ const registryJson = async (path, timeoutMilliseconds) => {
 };
 
 /** @param {string} id */
-const packagePath = (id) => id.replace("/", "%2f");
+const packagePath = (id) => id.replaceAll("/", "%2f");
 
 /**
  * The integrity npm serves for one version, or "" before it holds it.

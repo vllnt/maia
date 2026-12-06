@@ -49,12 +49,11 @@ const blockerOf = <TError>(
     : Effect.succeed([{ sessionId: id, why: reason }]);
 };
 
-/** Every blocking Session from `cursor` on, in creation order, after the ones in `seen`. */
-const blockersFrom = <TError>(
+/** The blocking Sessions of the page after `cursor`, and the cursor of the next page. */
+const blockersOfPage = <TError>(
   reads: UpdateBlockerReads<TError>,
-  cursor?: string,
-  seen: readonly Blocker[] = [],
-): Effect.Effect<readonly Blocker[], TError> =>
+  cursor: string | undefined,
+) =>
   Effect.gen(function* () {
     const page = yield* reads.listSessions({
       ...(cursor === undefined ? {} : { afterCursor: cursor }),
@@ -64,10 +63,27 @@ const blockersFrom = <TError>(
     const found = yield* Effect.forEach(page.items, (session) =>
       blockerOf(reads, session),
     );
-    const blockers = [...seen, ...found.flat()];
-    return page.nextCursor === undefined
-      ? blockers
-      : yield* blockersFrom(reads, page.nextCursor, blockers);
+    return { blockers: found.flat(), nextCursor: page.nextCursor };
+  });
+
+/** Every blocking Session, in creation order: one page after the other, read in place. */
+const blockersFrom = <TError>(
+  reads: UpdateBlockerReads<TError>,
+): Effect.Effect<readonly Blocker[], TError> =>
+  Effect.gen(function* () {
+    let cursor: string | undefined;
+    let blockers: readonly Blocker[] = [];
+    let more = true;
+    yield* Effect.whileLoop({
+      body: () => blockersOfPage(reads, cursor),
+      step: (page) => {
+        blockers = [...blockers, ...page.blockers];
+        cursor = page.nextCursor;
+        more = page.nextCursor !== undefined;
+      },
+      while: () => more,
+    });
+    return blockers;
   });
 
 /**

@@ -35,7 +35,6 @@ export const SURFACE_BASELINE: Partial<
   ["connection.capacity.set"]: "SP-R21",
   ["connection.executors.list"]: "SP-W23",
   ["connection.executors.show"]: "SP-W23",
-  ["connection.gateway.create"]: "SP-R21",
   ["connection.github.create"]: "SP-W36",
   ["connection.github.revoke"]: "SP-W36",
   ["connection.grant.list"]: "SP-W22",

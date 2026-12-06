@@ -122,7 +122,7 @@ export const expectOverlaysInView = async (page: Page) => {
  * checked where it comes to rest, not while it slides in. The endless ones
  * (a running Session's ASCII motion) never end, so the wait skips them.
  */
-const settleAnimations = async (page: Page) => {
+export const settleAnimations = async (page: Page) => {
   await page.evaluate(async () => {
     const finite = document
       .getAnimations()

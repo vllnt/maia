@@ -5,8 +5,15 @@ import { inboxBadgeOf, inboxPath } from "../inbox";
 import { principalOf } from "../people";
 import { inboxMockOf } from "../testing/inbox";
 import { rosterOf } from "../testing/roster";
+import { goIds, NATIVE_MENU_IDS } from "../topbar";
 
-import { bellRowsOf, commandPathOf, newGoalPathOf, titleOf } from "./top-row";
+import {
+  answersCommand,
+  bellRowsOf,
+  commandPathOf,
+  newGoalPathOf,
+  titleOf,
+} from "./top-row";
 
 const PROJECT: Route = {
   kind: "project",
@@ -123,5 +130,15 @@ describe("bellRowsOf", () => {
     expect(expected).toEqual(
       expected.map(([id]) => [id, titles.get(id ?? "")]),
     );
+  });
+});
+
+describe("answersCommand", () => {
+  it("answers every command a shell's native menu bar lists", () => {
+    const unanswered = [
+      ...Object.values(NATIVE_MENU_IDS).flat(),
+      ...goIds(),
+    ].filter((id) => !answersCommand(id, PROJECT, "studio"));
+    expect(unanswered).toEqual([]);
   });
 });

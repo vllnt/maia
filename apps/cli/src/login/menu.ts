@@ -200,10 +200,13 @@ const choose = (context: CommandContext, choice: string, logins: Logins) => {
     : say(context, "Choose 1, 2, 3, 4 or q.");
 };
 
-/** One round: show accounts, take a choice; a failed sign-in keeps the menu open. */
+/**
+ * One round: show accounts, take a choice; a failed sign-in keeps the menu
+ * open. Answers whether the menu closes.
+ */
 const round = (
   context: CommandContext,
-): Effect.Effect<number, unknown, CliServices> =>
+): Effect.Effect<boolean, unknown, CliServices> =>
   Effect.gen(function* () {
     const logins: Logins = {
       ...(yield* listAccounts(context)),
@@ -214,14 +217,19 @@ const round = (
     const choice = yield* ask(context, "> ").pipe(
       Effect.orElseSucceed(() => "q"),
     );
-    if (choice === "q" || choice === "") return 0;
+    if (choice === "q" || choice === "") return true;
     yield* choose(context, choice, logins).pipe(
       Effect.catch((error: unknown) =>
         say(context, loginFailureMessage(error)),
       ),
     );
-    return yield* round(context);
+    return false;
   });
 
 /** `maia login` at a terminal: see every sign-in, then add or renew one with the keyboard. */
-export const runLoginMenu = (context: CommandContext) => round(context);
+export const runLoginMenu = (
+  context: CommandContext,
+): Effect.Effect<number, unknown, CliServices> =>
+  Effect.repeat(round(context), { until: (closed) => closed }).pipe(
+    Effect.as(0),
+  );

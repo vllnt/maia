@@ -16,7 +16,10 @@ import {
   connectionModelIdSchema as modelId,
   connectionModelsListParametersSchema as modelsList,
   connectionModelsListResultSchema as modelsListResult,
+  isConnectionName,
   isEndpointBaseUrl,
+  isGatewayKeyEnvironment,
+  isLoopbackGatewayBaseUrl,
   MAX_CONNECTION_MODELS,
 } from "./contract.js";
 
@@ -136,6 +139,48 @@ describe("endpoint base URLs", () => {
     ].forEach((baseUrl) => {
       expect(isEndpointBaseUrl(baseUrl)).toBe(false);
     });
+  });
+});
+
+describe("what a paired client may name (D-356)", () => {
+  it("accepts a gateway on the Node's loopback alone, over http or https", () => {
+    [
+      "http://127.0.0.1:8080",
+      "https://127.0.0.1:8443/openai",
+      "http://localhost:8080",
+      "http://[::1]:8080",
+    ].forEach((baseUrl) => {
+      expect(isLoopbackGatewayBaseUrl(baseUrl), baseUrl).toBe(true);
+    });
+    [
+      "https://gateway.example.com",
+      "https://127.0.0.1.example.com",
+      "https://localhost.example.com",
+      "http://127.0.0.1:8080/v1",
+      "http://192.0.2.1:8080",
+      "not a url",
+    ].forEach((baseUrl) => {
+      expect(isLoopbackGatewayBaseUrl(baseUrl), baseUrl).toBe(false);
+    });
+  });
+
+  it("checks a Connection name and a key variable as the request schema does", () => {
+    expect(["gateway-1", "a"].map(isConnectionName)).toEqual([true, true]);
+    expect(
+      ["Gateway", "1gw", "", "a".repeat(64)].map(isConnectionName),
+    ).toEqual([false, false, false, false]);
+    expect(
+      ["MAIA_GATEWAY_API_KEY", "MAIA_GATEWAY_API_KEY_TEAM_B"].map(
+        isGatewayKeyEnvironment,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      [
+        "PATH",
+        "MAIA_GATEWAY_API_KEY_team",
+        `MAIA_GATEWAY_API_KEY_${"A".repeat(44)}`,
+      ].map(isGatewayKeyEnvironment),
+    ).toEqual([false, false, false]);
   });
 });
 

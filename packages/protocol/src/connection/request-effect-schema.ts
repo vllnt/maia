@@ -32,6 +32,7 @@ const connectionConfigRootKindEffectSchema = Schema.Literals([
 export const connectionNameEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
 );
+export const isConnectionName = Schema.is(connectionNameEffectSchema);
 export const connectionStateEffectSchema = Schema.Literals([
   "disabled",
   "enabled",

@@ -27,6 +27,7 @@
       "shell-data/settings.ts",
       "shell-data/skills/reads.ts"
     ],
+    "connection.gateway.create": ["shell-data/gateway-add/commands.ts"],
     "connection.github.show": ["shell-data/review/programs.ts"],
     "connection.list": [
       "shell-data/onboarding/reads.ts",

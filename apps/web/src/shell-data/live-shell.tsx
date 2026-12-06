@@ -43,6 +43,7 @@ import {
 } from "../host";
 import {
   type AttachmentPort,
+  type MenuBinder,
   pathOf,
   type QueuePort,
   type Route,
@@ -861,18 +862,36 @@ const LiveBoot = ({
   return null;
 };
 
-/** Hands the shell the release channel the bar badges, and a dev Node's checkout. */
+/** The build the page runs, and the native menu bar of a shell hosting it. */
+type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
+
+/** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
   onChannel,
 }: {
-  readonly onChannel: (build: PageBuild) => void;
+  readonly onChannel: (build: ShellBuild) => void;
 }) => {
-  const { channel, checkout } = useChannel();
+  const { about, channel, checkout } = useChannel();
+  const { runtime, shell } = useHost();
   useEffect(() => {
-    onChannel({ channel, ...(checkout === undefined ? {} : { checkout }) });
-  }, [channel, checkout, onChannel]);
+    onChannel({
+      about,
+      channel,
+      ...(checkout === undefined ? {} : { checkout }),
+      ...(shell === undefined
+        ? {}
+        : {
+            bindMenu: (menus, run) => {
+              runtime.runFork(shell.bindMenu(menus, run));
+            },
+          }),
+    });
+  }, [about, channel, checkout, onChannel, runtime, shell]);
   return null;
 };
+
+/** The build before the host answers: Stable, with nothing for About. */
+const NO_BUILD: PageBuild = { about: {}, channel: "stable" };
 
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
@@ -1018,7 +1037,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [build, setBuild] = useState<PageBuild>({ channel: "stable" });
+  const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>

@@ -7,6 +7,7 @@ import {
 } from "@maiaos/sdk";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
@@ -170,25 +171,44 @@ const finish = (attachment: Attachment, outcome: Outcome) =>
     }),
   );
 
-const follow = (
+/**
+ * One attachment: the exit code when the follow ends, or nothing once the
+ * backoff before the next attachment passed. `idle` counts the attachments
+ * in a row that brought no new item.
+ */
+const followOnce = (
   attachment: Attachment,
-  idle: number,
-): Effect.Effect<number, CliArgumentError, CliServices> =>
+  idle: Ref.Ref<number>,
+): Effect.Effect<Option.Option<number>, CliArgumentError, CliServices> =>
   Effect.gen(function* () {
     const before = (yield* Ref.get(attachment.state)).view.sequence;
     const outcome = yield* attachOnce(attachment);
-    if (outcome.kind !== "reattach") return yield* finish(attachment, outcome);
+    if (outcome.kind !== "reattach")
+      return Option.some(yield* finish(attachment, outcome));
     const progressed =
       (yield* Ref.get(attachment.state)).view.sequence > before;
-    const nextIdle = progressed ? 0 : idle + 1;
+    const nextIdle = yield* Ref.updateAndGet(idle, (count) =>
+      progressed ? 0 : count + 1,
+    );
     if (nextIdle > MAX_IDLE_REATTACHES)
-      return yield* finish(attachment, {
-        error: NODE_UNAVAILABLE,
-        kind: "failed",
-      });
+      return Option.some(
+        yield* finish(attachment, { error: NODE_UNAVAILABLE, kind: "failed" }),
+      );
     yield* Effect.sleep(Duration.times(REATTACH_BACKOFF, nextIdle));
-    return yield* follow(attachment, nextIdle);
+    return Option.none();
   });
+
+const follow = (
+  attachment: Attachment,
+): Effect.Effect<number, CliArgumentError, CliServices> =>
+  Ref.make(0).pipe(
+    Effect.flatMap((idle) =>
+      Effect.repeat(followOnce(attachment, idle), {
+        until: (code): code is Option.Some<number> => Option.isSome(code),
+      }),
+    ),
+    Effect.map((code) => code.value),
+  );
 
 /** The options that name a native session to claim, not a Maia Session to follow. */
 const NATIVE_FORM = ["--runtime", "--external-id", ...TWO_PHASE_FLAGS];
@@ -241,13 +261,10 @@ const followSession = (
       after === undefined
         ? initialSessionAttachView
         : { ...initialSessionAttachView, ...after };
-    return yield* follow(
-      {
-        context,
-        follow: !parsed.flags.has("--no-follow"),
-        sessionId,
-        state: yield* Ref.make(initialAttachRenderState(view)),
-      },
-      0,
-    );
+    return yield* follow({
+      context,
+      follow: !parsed.flags.has("--no-follow"),
+      sessionId,
+      state: yield* Ref.make(initialAttachRenderState(view)),
+    });
   });

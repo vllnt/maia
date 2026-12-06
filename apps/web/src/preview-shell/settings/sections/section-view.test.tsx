@@ -89,6 +89,16 @@ describe("the sections that showed sample values", () => {
   });
 });
 
+/** With no Node, the gateway row copies its terminal command; the CLI row that shows what the Node found adds no button. */
+const GATEWAY_COPY =
+  "Copy maia login gateway --name gateway-1 --base-url &lt;url&gt; --api-key-stdin";
+
+/** Each button's accessible label, in page order. */
+const buttonsOf = (html: string) =>
+  [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/gu)].map(
+    ([, label]) => label,
+  );
+
 describe("the CLIs section", () => {
   it("shows each detected CLI's status in its tone, before the CLIs that only have an account", () => {
     const html = renderToStaticMarkup(
@@ -154,7 +164,7 @@ describe("the CLIs section", () => {
     expect(html).toContain(
       "Found at /usr/local/bin/codex. Your own Codex CLI login is signed in with ChatGPT. Run &#x27;maia setup&#x27; on the Node&#x27;s machine to let Sessions use it. Maia reads it and never changes it.",
     );
-    expect(html).not.toContain("<button");
+    expect(buttonsOf(html)).toEqual([GATEWAY_COPY]);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   showPanel,
   sidebar,
   watchPage,
+  whenHydrated,
 } from "./shell.ts";
 
 /**
@@ -383,14 +384,21 @@ test.describe(
       );
       const { project } = await openProjectFromHome(page);
       const length = await historyLength(page);
-      // Three presses in one task: the third opens it before the second's Back lands.
-      await page.evaluate(() => {
+      // Three presses in one task: where each renders at once (Chromium), the
+      // third opens it before the second's Back lands; WebKit batches them.
+      // Either way the step waits for that Back, if any, to land.
+      await page.evaluate(async () => {
         const bell = [...document.querySelectorAll("button")].find((button) =>
           (button.getAttribute("aria-label") ?? "").startsWith("Inbox"),
         );
+        const settled = new Promise((resolve) => {
+          globalThis.addEventListener("popstate", resolve, { once: true });
+          globalThis.setTimeout(resolve, 500);
+        });
         bell?.click();
         bell?.click();
         bell?.click();
+        await settled;
       });
       const inbox = page.getByRole("dialog", { name: "Inbox" });
       await expect
@@ -405,6 +413,111 @@ test.describe(
       await page.goBack();
       await expect(inbox).toBeHidden();
       await expectAt(page, project, length + 1);
+    });
+
+    test("on a phone, Forward onto a shut popover's entry, then the popover again: Back closes it", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "Below 768 px alone the popover covers the page.",
+      );
+      const { home, project } = await openProjectFromHome(page);
+      const length = await historyLength(page);
+      const bell = page.getByRole("button", { name: /^Inbox/u });
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      await bell.click();
+      await expect(inbox).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(inbox).toBeHidden();
+      await expectAt(page, project, length + 1);
+      // Forward returns to the entry the shut popover left.
+      await page.goForward();
+      await bell.click();
+      await expect(inbox).toBeVisible();
+      await page.goBack();
+      await expect(inbox).toBeHidden();
+      await expect(page).toHaveURL(project);
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+    });
+
+    test("on a phone, after a reload on the sidebar drawer's entry, the popover's control leaves no entry behind", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "Below 768 px alone the layers cover the page.",
+      );
+      const { home, project } = await openProjectFromHome(page);
+      await openRail(page);
+      // The reload keeps the drawer's entry and shuts the drawer.
+      await page.reload();
+      await whenHydrated(page);
+      await expect(page.getByRole("dialog", { name: "Sidebar" })).toHaveCount(
+        0,
+      );
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      await page.getByRole("button", { name: /^Inbox/u }).click();
+      await expect(inbox).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(inbox).toBeHidden();
+      await expect(page).toHaveURL(project);
+      // One Back leaves the Project: no dead entry stays for either layer.
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+    });
+
+    test("on a phone, the Inbox popover's Open Inbox on the Inbox page closes it and stays, and one Back leaves", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "Below 768 px alone the popover covers the page.",
+      );
+      const home = await inProject("web");
+      const inbox = await inProject("web", "/inbox");
+      await openIn(page, home);
+      await openRail(page);
+      await RAIL_ROWS[0]?.row(page).click();
+      await expect(page).toHaveURL(inbox);
+      const popover = page.getByRole("dialog", { name: "Inbox" });
+      await page.getByRole("button", { name: /^Inbox/u }).click();
+      await expect(popover).toBeVisible();
+      // The link closes the popover and moves to the page in view: one Back, not two.
+      await popover.getByRole("link", { name: "Open Inbox" }).click();
+      await expect(popover).toBeHidden();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.isArray(Reflect.get(new Object(history.state), "maiaLayers")),
+          ),
+        )
+        .toBe(false);
+      await expect(page).toHaveURL(inbox);
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+    });
+
+    test("closing a New Routine form opened from its link leaves no entry that Back reopens", async ({
+      page,
+    }) => {
+      const home = await inProject("web");
+      const project = await projectUrl("web");
+      await openIn(page, home);
+      await page.goto(`${project}?new=1`);
+      await whenHydrated(page);
+      const form = page.getByRole("form", { name: "New Routine" });
+      await expect(form).toBeVisible();
+      const length = await historyLength(page);
+      await form.getByRole("button", { exact: true, name: "Close" }).click();
+      await expect(form).toBeHidden();
+      await expectAt(page, project, length);
+      await page.goBack();
+      await expect(page).toHaveURL(home);
+      await page.goForward();
+      await expect(page).toHaveURL(project);
+      await expect(form).toBeHidden();
     });
 
     test("on a phone, the sidebar drawer giving way to the right panel's keeps the panel open, and Back closes it", async ({
