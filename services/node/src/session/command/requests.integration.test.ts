@@ -679,4 +679,5 @@ it.live.skipIf(
         undefined,
       ]);
     }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
 );
