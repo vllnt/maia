@@ -34,6 +34,8 @@ import {
   useDockSync,
   usePaneGroup,
   useShellBoot,
+  useShellBuild,
+  useShellChannel,
   useShellFailure,
   useShellStatus,
   withWorkspaceSuggestions,
@@ -51,7 +53,7 @@ import {
 } from "../frame-pages";
 import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
-import { newSessionKeysOf } from "../topbar";
+import { AboutDialog, newSessionKeysOf } from "../topbar";
 
 import { ProjectPanelSync } from "./project-panel";
 import {
@@ -397,11 +399,13 @@ const Drawers = ({ frame }: { readonly frame: Frame }) => {
   );
 };
 
-/** The drawers below their breakpoints, the launcher and the shortcut sheet. */
+/** The drawers below their breakpoints, the launcher, the shortcut sheet and About. */
 const Overlays = ({ frame }: { readonly frame: Frame }) => {
   const { actions, launcher, overlay, row, store } = frame;
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
+  const channel = useShellChannel();
+  const build = useShellBuild();
   const handleClose = () => {
     overlay.setOverlay(undefined);
   };
@@ -428,6 +432,12 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         newSessionKeys={newSessionKeysOf(desktop)}
         onClose={handleClose}
         open={overlay.overlay === "shortcuts"}
+      />
+      <AboutDialog
+        build={build}
+        channel={channel}
+        onClose={handleClose}
+        open={overlay.overlay === "about"}
       />
       <UndoToast />
       <CustomizeHost
@@ -465,7 +475,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
         ref={fit}
       >
         <TopRow
-          onShortcut={actions.handleShortcut}
+          run={actions.runCommand}
           shown={{
             bottom: toggles.bottomOpen,
             panel: toggles.panelOpen,
