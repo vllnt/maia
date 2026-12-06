@@ -196,8 +196,10 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * (SOURCE-CONTROL; tree help 135,342 B).
  * 6 Dec: +1 KiB for the five `project page` write leaves (KNOWLEDGE K1;
  * tree help 137,130 B).
+ * 6 Dec: +1 KiB for the `connection login complete` leaf and the pasted-code
+ * start (tree help 137,583 B).
  */
-const TREE_HELP_BUDGET_BYTES = 134 * 1024;
+const TREE_HELP_BUDGET_BYTES = 135 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
