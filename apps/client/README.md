@@ -115,8 +115,10 @@ pnpm --filter @maiaos/client test:maestro iphone      # each flow 3 times; or: i
 `test:maestro` clears the Keychain first, so it needs a fresh code, which its
 first pairing run redeems and its later runs reuse. The Node needs one Project, or
 the page opens onboarding instead of Workspace Home. Screenshots and logs
-land in `.artifacts/maestro/<class>/` at the repository root. No CI job
-runs the flows yet.
+land in `.artifacts/maestro/<class>/` at the repository root. The
+[iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs
+`boot-not-paired` 3 times on iPhone and iPad for a pull request that touches
+the shell, the web UI or the SDK's shell bridge.
 
 ## Development
 

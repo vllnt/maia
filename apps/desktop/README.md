@@ -426,6 +426,12 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   work without your shell's `PATH`. For a
   repository build, point it at a private wrapper such as
   `exec /absolute/path/to/node /absolute/path/to/services/node/dist/bin/maia-node.mjs "$@"`.
+- `MAIA_DESKTOP_SYNC_PROBE` and `MAIA_DESKTOP_SYNC_LAUNCH` are read only by a
+  build with the `dev-sync-probe` Cargo feature. Only the SYNC-HIDDEN timing
+  harness (`apps/web/e2e/sync`) enables it; no release or `pnpm dev:desktop`
+  build does. Such a build launches on macOS without taking focus. It then
+  hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
+  that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
 
 ## Release channels
 
