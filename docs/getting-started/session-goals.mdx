@@ -39,7 +39,7 @@ maia goal mark <session-id> 1 --evidence "commit 1a2b3c4"
 
 Each `--dod` adds one numbered line, in order, up to 32. A `--check <command>` after a line names the command that proves it. The Session's agent runs the check; the Node never does. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
 
-`--budget-turns <n>` caps the turns the Session may run toward the goal, from 1 to 10,000. Every turn the Node admits counts: a turn sent with `turn.send`, a native command and a run dispatch. The turn after the last one the budget allows is refused with `goal_budget_exhausted`, the goal moves to `budget` and the Node stops the Session. To continue, clear the goal and set a new one.
+`--budget-turns <n>` caps the turns the Session may run toward the goal, from 1 to 10,000. Every turn the Node admits counts: a turn sent with `turn.send`, a native command and a run dispatch. The two `/goal` turns that mirror a person's goal change into the harness (below) do not count. The turn after the last one the budget allows is refused with `goal_budget_exhausted`, the goal moves to `budget` and the Node stops the Session. To continue, clear the goal and set a new one.
 
 ## States
 
@@ -86,7 +86,7 @@ Each change prints a receipt. Repeat a command with the same `--command-id` and 
 
 ## What the agent receives
 
-Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context. A change made while a turn runs reaches that turn as a steer, followed by a line saying it replaces what the turn started with:
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text (a command line the executor declares goes alone, and the block waits for the turn after it), once after each change, again after the Node restarts and again on the first turn after the executor compacts its context. A change made while a turn runs reaches that turn as a steer, followed by a line saying it replaces what the turn started with:
 
 ```text
 <maia-goal revision="3" version="2">
@@ -148,3 +148,5 @@ While the pause holds, an agent's new turn, steer or child on the Session or und
 ## Native goal commands
 
 Claude Code and Codex each have a native `/goal` command. Maia declares it as a mutating native command on both executors: `maia session command send <session-id> goal --arguments "…"` previews it, a person confirms it, and it reaches the executor as a turn. It never writes the stored goal, so a native goal that disagrees with the store is not Maia's goal (D-235). Typed as plain turn text, `/goal …` is refused, as every declared native command is.
+
+When a person sets, clears or changes the text of a Session's goal (`maia goal set`, `update` or `clear`, the SDK's `setGoal`, `updateGoal` or `clearGoal`, or the app), the Node also replaces the harness's own goal: it queues `/goal clear`, then `/goal <new text>`, as two command turns in that order, behind a running turn. A clear queues `/goal clear` alone, and an update of the definition-of-done lines alone queues nothing. The person's save is the confirmation, so no preview follows, and the turns are that person's. A retried change mirrors nothing again. Before each line the Node checks that the goal still stands at the change's revision, so an older change's mirror never lands after a newer one's. A Session whose executor does not declare `/goal` at its harness version gets nothing, and a change by a parent agent is never mirrored. The stored goal stays Maia's: the harness's goal follows it, never the other way round (D-235). If the Node cannot queue the turns (a stopped Session, for one), the change still stands, the Node logs `maia.node.goal_mirror_failed`, and the next turn still leads with the `<maia-goal>` block.

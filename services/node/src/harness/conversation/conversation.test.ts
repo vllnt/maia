@@ -25,6 +25,7 @@ const runWithAttachments = (
   readAttachments: AttachmentReader,
   finishOn: string,
   extra: {
+    readonly isCommandLine?: (text: string) => boolean;
     readonly queued?: readonly (typeof turn)[];
     readonly readSettings?: ExecutorSessionActivationInput["turns"]["readSettings"];
     readonly turnContext?: readonly TurnContextSource[];
@@ -54,6 +55,9 @@ const runWithAttachments = (
         const base = activation(state, finishOn, extra.queued);
         yield* runtime.activateSession({
           ...base,
+          ...(extra.isCommandLine === undefined
+            ? {}
+            : { isCommandLine: extra.isCommandLine }),
           ...(extra.turnContext === undefined
             ? {}
             : { turnContext: extra.turnContext }),
@@ -70,6 +74,9 @@ const runWithAttachments = (
       }),
     ),
   );
+
+/** The test's one declared command: `/goal`. */
+const isGoalLine = (text: string) => text.startsWith("/goal");
 
 describe("shared Session conversation scheduler", () => {
   describe("model and effort", () => {
@@ -153,6 +160,25 @@ describe("shared Session conversation scheduler", () => {
           requestId: "executor.turn_executor",
           turnId: "turn_executor",
         },
+      ]);
+    });
+
+    it("sends a declared command line alone, and an undeclared /word after the due block", async () => {
+      const source: TurnContextSource = {
+        name: "goal",
+        read: () => Effect.succeed({ block: "[Goal]", revision: "2" }),
+      };
+      const sent = (text: string) =>
+        runWithAttachments(() => Effect.succeed([]), "turn.completed", {
+          isCommandLine: isGoalLine,
+          queued: [{ ...turn, input: { text, type: "text" } }],
+          turnContext: [source],
+        }).then(({ prompts }) => prompts);
+      expect(await sent("/goal clear")).toMatchObject([
+        { message: "/goal clear" },
+      ]);
+      expect(await sent("/plan the release")).toMatchObject([
+        { message: "[Goal]\n\n/plan the release" },
       ]);
     });
 
