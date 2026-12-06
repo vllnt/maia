@@ -12,6 +12,7 @@ import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 import {
   cliChangeOf,
   concernsSettings,
+  existingOf,
   SETTINGS_PACE,
   type SettingsBase,
   settingsDataOf,
@@ -165,6 +166,7 @@ describe("settingsDataOf", () => {
     ).toEqual([
       {
         executorId: "claude-code",
+        existing: { login: "signed-out", path: "/usr/bin/claude" },
         kind: "alpha",
         name: "Claude Code",
         readiness: "signed-out",
@@ -221,6 +223,50 @@ describe("settingsDataOf", () => {
         },
       }),
     ).toBeUndefined();
+  });
+
+  it("reads the installed CLI and the person's own login as the Node found them", () => {
+    const binary = {
+      found: true,
+      onNodePath: true,
+      path: "/usr/bin/codex",
+    } as const;
+    const base = {
+      auth: "vendor-login",
+      binary,
+      executableApproved: true,
+      executor: "codex-cli",
+    } as const;
+    expect(existingOf()).toBeUndefined();
+    expect(existingOf({ ...base, binary: { found: false } })).toBeUndefined();
+    expect(
+      existingOf({
+        ...base,
+        accountKind: "chatgpt",
+        connection: {
+          connectionId: "connection_codex",
+          name: "codex",
+          state: "enabled",
+        },
+      }),
+    ).toEqual({
+      account: "codex",
+      kind: "chatgpt",
+      login: "signed-in",
+      path: "/usr/bin/codex",
+    });
+    expect(
+      existingOf({
+        ...base,
+        auth: "custom-endpoint",
+        endpoint: { credential: "env-key", host: "gateway.example.com" },
+      }),
+    ).toEqual({
+      host: "gateway.example.com",
+      login: "custom-endpoint",
+      path: "/usr/bin/codex",
+    });
+    expect(existingOf({ ...base, auth: "unknown" })?.login).toBe("unknown");
   });
 
   it("shows the updater once the Node gave both its finding and its policy", () => {

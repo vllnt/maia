@@ -1,9 +1,9 @@
 ---
 title: Run Maia beside another session manager
-description: The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
+description: Driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 ---
 
-This page states a design that is **Planned**, with its first slice built: attach and detach (COE-1a) are a **source candidate**. Nothing else on it is built except what the section "What works today" lists. The planned command grammar below can still change until its operations land.
+Status: attach and detach are a **Source candidate**. The rest of this design, the lease, the check before every turn, the handoff and the live tail, is **Planned**. The section "What works today" lists what is built.
 
 ## The goal
 
@@ -53,7 +53,7 @@ So a driver that ignores the lease is **detected, not prevented**:
 
 Other limits:
 
-- Evidence differs by runtime. Where a runtime keeps no record Maia can read, the Session stays read-only until the evidence exists (COE-1h).
+- Evidence differs by runtime. Where a runtime keeps no record Maia can read, the Session stays read-only until the evidence exists.
 - A process of another user, a container, or a host with no readable process table gives no evidence. The Session stays read-only there.
 - The check and the turn are two moments. A writer that starts between them is caught by the back-off, not by the check.
 - The tail shows what the runtime wrote to its files. A turn the other driver has not yet written is not shown.
@@ -65,7 +65,7 @@ Other limits:
 | The runtime's process record         | a process that runs this session             | yes, for `claude-code`                             |
 | The process table and its open files | a process that holds the session file open   | yes, for `codex-cli`, for the observed status only |
 | The runtime's own active mark        | the runtime reports the session as active    | yes, for `codex-cli`                               |
-| The writer lock                      | a process that holds the session for writing | not established; COE-1h records it                 |
+| The writer lock                      | a process that holds the session for writing | no                                                 |
 
 ## Commands
 
@@ -98,20 +98,20 @@ To apply the exact preview you reviewed, pass the preview's JSON back on standar
 
 Two refusals have their own error code. `session_read_only`: another driver holds the native session, so Maia launches nothing on it. `session_detached`: a detach released the claim, so Maia no longer resumes the Session.
 
-Until the handoff lands, a read-only Session becomes writable in one way: once the session has ended in the other driver, detach it and attach it again. Maia refuses a read-only Session where it would launch the runtime, so a turn you send to it is accepted and then fails with `session_read_only`; the refusal at the moment you send comes with COE-1b and COE-1c.
+Today a read-only Session becomes writable in one way: once the session has ended in the other driver, detach it and attach it again. Maia refuses a read-only Session where it would launch the runtime, so a turn you send to it is accepted and then fails with `session_read_only`.
 
-### Handoff (planned)
+### Handoff (Planned)
 
 ```sh
 maia session handoff <session-id> --to <maia|external>
 ```
 
 - `session handoff --to maia` takes the lease when the evidence shows no other writer. `--to external` releases the lease and marks the Session read-only.
-- On a read-only Session, `maia session attach <session-id>` will carry the tail.
+- On a read-only Session, `maia session attach <session-id>` carries the tail.
 
 ### Events
 
-Four journal events record every change: `session.attached`, `session.detached`, `session.lease.acquired` and `session.lease.released`. Each names the Session, the runtime, the native id, the holder and a reason. None carries prompt or transcript text. The first two are written today; the lease pair comes with COE-1b.
+Four journal events record every change: `session.attached`, `session.detached`, `session.lease.acquired` and `session.lease.released`. Each names the Session, the runtime, the native id, the holder and a reason. None carries prompt or transcript text. The first two are written today; the lease pair is Planned.
 
 ## What works today
 
@@ -128,8 +128,8 @@ These are a source candidate: built and tested, not release-qualified.
 
 A read that waits on a runtime's own process ends after 10 seconds: a scan reports the runtime that did not answer as an unavailable source and still lists the others, and an adoption, a history read or a resume is refused with a retryable `deadline_exceeded`.
 
-Missing today, and planned in COE-1: the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the back-off during a turn, and the two lease events. Until they land, nothing in Maia notices another driver that sends a turn to a session Maia writes, outside the two reads above.
+Not built: the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the back-off during a turn, and the two lease events. So nothing in Maia notices another driver that sends a turn to a session Maia writes, outside the two reads above.
 
 ## Moving to Maia step by step
 
-A session that a migration file lists is attached in place by its pointer, the runtime and the native id. Its history is not copied. The guide for a gradual move, one session at a time, comes with COE-1g.
+A session that a migration file lists is attached in place by its pointer, the runtime and the native id. Its history is not copied.

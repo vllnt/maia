@@ -622,7 +622,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       desktop: false,
       loopbackOnly: true,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createGatewayConnection" },

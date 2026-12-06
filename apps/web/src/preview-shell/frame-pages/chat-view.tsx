@@ -30,7 +30,7 @@ import {
   usePreviewStore,
   useShellSource,
 } from "../frame";
-import { ShellLink as Link, useNavigate } from "../navigation";
+import { ShellLink as Link, useNavigate, useReturnTo } from "../navigation";
 import { SessionGitChips } from "../review";
 
 import { useChatCommands } from "./chat-commands";
@@ -166,6 +166,7 @@ const BackLink = ({
 }) => (
   <Link
     aria-label={`Back to ${back.label}`}
+    back
     className={ICON_LINK}
     href={pathOf(back.route)}
   >
@@ -203,7 +204,7 @@ const projectSwitchOf = (
  * words. Nothing for any other conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
-  const navigate = useNavigate();
+  const returnTo = useReturnTo();
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const { data } = usePreviewStore();
@@ -220,7 +221,7 @@ const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
       : {
           onArchive: () => {
             archive({ id: sessionId, title });
-            navigate(pathOf(back));
+            returnTo(pathOf(back));
           },
         }),
     ...(edits === undefined

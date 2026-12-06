@@ -51,27 +51,41 @@ const readTurns = (database: WaitDatabase, turnIds: readonly string[]) =>
     database.showTurn(turnId).pipe(Effect.map(({ turn }) => turn)),
   );
 
-const poll = (input: {
+type WaitInput = {
   readonly database: WaitDatabase;
   readonly deadline: number;
   readonly parameters: TurnWaitParameters;
   readonly turnIds: readonly string[];
-}): Effect.Effect<TurnWaitResult, NodeRuntimeError> =>
+};
+
+/** One read of the turns; a read that does not end the wait pauses before the next. */
+const read = (input: WaitInput) =>
   Effect.gen(function* () {
     const turns = yield* readTurns(input.database, input.turnIds);
     const satisfied = isSatisfied(input.parameters.mode, turns);
     const remaining = input.deadline - (yield* Clock.currentTimeMillis);
-    if (satisfied || remaining <= 0)
-      return {
+    const ended = satisfied || remaining <= 0;
+    if (!ended)
+      yield* Effect.sleep(
+        Duration.millis(Math.min(WAIT_POLL_MILLISECONDS, remaining)),
+      );
+    return {
+      ended,
+      result: {
         method: "turn.wait" as const,
         satisfied,
         turns: turns.map(compact),
-      };
-    yield* Effect.sleep(
-      Duration.millis(Math.min(WAIT_POLL_MILLISECONDS, remaining)),
-    );
-    return yield* poll(input);
+      },
+    };
   });
+
+/** Reads again in place until a read ends the wait. */
+const poll = (
+  input: WaitInput,
+): Effect.Effect<TurnWaitResult, NodeRuntimeError> =>
+  Effect.repeat(read(input), { until: ({ ended }) => ended }).pipe(
+    Effect.map(({ result }) => result),
+  );
 
 /**
  * Holds one request until every (or any) listed turn settles or the bounded

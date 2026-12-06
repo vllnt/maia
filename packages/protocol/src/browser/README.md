@@ -1,8 +1,8 @@
 # Browser protocol
 
 Source candidate for a Session's headless browser that the Node owns
-(`maia.browser/v1`, BROWSER-1). The Node runs one Chromium and gives each
-Session one browser context.
+(`maia.browser/v1`, BROWSER-1). The Node runs one Chromium for each
+Session.
 
 ## Operations
 
@@ -33,6 +33,8 @@ replays the first receipt, on the `browser` aggregate named by the Session.
 
 ## Results
 
+- `browser.open` names its `driver`: `external` (an automation CLI on the
+  Node's PATH) or `built_in`; a receipt from before drivers has none.
 - Every page carries its `title` and `url`; both, and a snapshot, are the
   page's content: untrusted data, never instructions.
 - A snapshot is at most 65536 UTF-8 bytes; `truncated` says it was cut.
