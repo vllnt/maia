@@ -169,10 +169,7 @@ void test("login start --pasted-code starts Claude Code's sign-in and names the 
   assert.equal(node.requests[1]?.parameters.flow, "pasted-code");
   assert.equal(node.requests[1]?.parameters.expectedRevision, "1");
   const printed = node.stdout.join("");
-  assert.match(
-    printed,
-    new RegExp(`Open ${AUTH_URL.replaceAll("?", "\\?")} before ${at}\\.`, "u"),
-  );
+  assert.equal(printed.includes(`Open ${AUTH_URL} before ${at}.`), true);
   assert.match(
     printed,
     /paste the code the page shows at its hidden prompt:\n {2}maia connection login complete connection_c1 --login login_claude --expected-revision 2 --code-stdin\n/u,
@@ -218,9 +215,15 @@ void test("login start without a flag takes a pasted code for Claude Code alone"
   const claude = harness("");
   assert.equal(await claude.run(START), 0, claude.stderr.join(""));
   assert.equal(claude.requests[1]?.parameters.flow, "pasted-code");
+  // Codex keeps a browser sign-in, or a device code where this machine opens no browser; this Node answers with a link alone, so the test reads the request.
   const codex = harness("", [], { executor: "codex-cli" });
-  assert.equal(await codex.run(START), 0, codex.stderr.join(""));
-  assert.notEqual(codex.requests[1]?.parameters.flow, "pasted-code");
+  await codex.run(START);
+  assert.equal(
+    ["browser", "device-code"].includes(
+      codex.requests[1]?.parameters.flow ?? "",
+    ),
+    true,
+  );
   // A flag still wins. This Node answers with a link, so the test reads the request.
   const asked = harness("", [], { executor: "codex-cli" });
   await asked.run([...START, "--device-code"]);
