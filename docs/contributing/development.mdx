@@ -1259,9 +1259,9 @@ runtime folder and port block.
 - **A busy machine refuses new Sessions** with `saturated` while the load per CPU is above
   `max_load_per_cpu` (1). For a dev profile, raise it under `[node]` in the worktree's
   `config.toml` and restart its Node.
-- **Desktop:** `pnpm dev:desktop` in a dev worktree serves that worktree's profile; its app identity
-  and lock are in `apps/desktop/README.md`. The Nightly app and a Dev app built with the channel build
-  keep apart.
+- **Desktop:** `pnpm dev:desktop` in a dev worktree runs the Dev app (`Maia Dev`) on that worktree's
+  profile, so it opens beside your installed Nightly app and never shares its lock or Node
+  (`apps/desktop/README.md`).
 
 ## Clean up
 
