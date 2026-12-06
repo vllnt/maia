@@ -1,22 +1,22 @@
 import {
+  Cause,
   DateTime,
   Deferred,
   Duration,
   Effect,
   Exit,
   Fiber,
-  FiberMap,
   Redacted,
   type Scope,
+  Semaphore,
   Stream,
 } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { executorSessionMemoryBytes } from "../../harness/host-authority/index.js";
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
   type ManagedProcess,
@@ -25,7 +25,7 @@ import {
   type ProcessResourceManagerService,
   processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
-import { readClaudeStatus } from "../system/index.js";
+import { parseClaudeStatus } from "../system/index.js";
 
 /** What the operator opens to sign a Claude Code account in. */
 type ClaudeLogin = {
@@ -44,9 +44,9 @@ export type ClaudeLoginTarget = {
 export type ClaudeLoginDependencies = {
   /** The variables the CLI inherits (`HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`); no vendor root. */
   readonly environment: Readonly<Record<string, string>>;
-  /** The Node's process manager, which admits the run under the `claude-code-login` owner. */
+  /** The Node's process manager, which admits every run under the `claude-code-login` owner. */
   readonly manager: ProcessResourceManagerService;
-  /** How long a started sign-in waits for its code. */
+  /** How long a started sign-in waits for its code, and keeps its result for a retry. */
   readonly minutes: number;
   /** The `claude` a person approved through integration apply. */
   readonly resolveExecutable: () => Effect.Effect<
@@ -55,19 +55,32 @@ export type ClaudeLoginDependencies = {
   >;
 };
 
+/**
+ * Claude Code sign-ins, one account at a time. `start`, `complete` and `end`
+ * read and change the account's sign-ins, so a caller runs them inside
+ * `serialize` for that account, together with its journal write.
+ */
 export type ClaudeLoginService = {
   /**
-   * Hands the waiting CLI the code once and resolves with its result; a
-   * retry while that result is pending waits for the same result.
+   * Hands the waiting CLI the code once and resolves with its result. Until
+   * the sign-in expires, a retry for the same sign-in gets the same result.
    */
   readonly complete: (
     connectionId: string,
     loginId: string,
     authorizationCode: Redacted.Redacted,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  /** Ends this sign-in if it still waits, as when the journal refuses its start. */
+  /** Ends this sign-in if it still runs, as when the journal refuses its start. */
   readonly end: (connectionId: string, loginId: string) => Effect.Effect<void>;
-  /** Runs `claude auth login` for the account's own root and returns the link it prints. */
+  /** Holds the account's sign-in lock for the whole effect. */
+  readonly serialize: <TValue, TError, TContext>(
+    connectionId: string,
+    effect: Effect.Effect<TValue, TError, TContext>,
+  ) => Effect.Effect<TValue, TError, TContext>;
+  /**
+   * Ends the account's older sign-in and its CLI first, then runs
+   * `claude auth login` for the account's own root and returns its link.
+   */
   readonly start: (
     target: ClaudeLoginTarget,
   ) => Effect.Effect<ClaudeLogin, NodeRuntimeError>;
@@ -85,6 +98,7 @@ const LINK_DEADLINE = Duration.seconds(12);
 const EXIT_DEADLINE = Duration.seconds(15);
 const STATUS_DEADLINE = Duration.seconds(5);
 const MAX_LINK_LENGTH = 2048;
+const MAX_STATUS_LENGTH = 64 * 1024;
 
 const vendorUrl = (candidate: string): undefined | URL => {
   if (candidate.length > MAX_LINK_LENGTH || !URL.canParse(candidate)) return;
@@ -129,7 +143,22 @@ const notFinished = () =>
     "configuration_invalid",
     "Claude Code could not finish sign-in. Start sign-in again.",
   );
-/** The CLI re-prompts on a code without its `#state` part and never exits. */
+const unconfirmed = () =>
+  makeNodeRuntimeError(
+    "transport_failed",
+    "Claude Code finished, but the Node could not confirm the sign-in. Check the account before you use it.",
+  );
+const replaced = () =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    "This sign-in was replaced by a newer sign-in. Use the newest link.",
+  );
+const ended = () =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    "This Claude Code sign-in ended. Start sign-in again.",
+  );
+/** The CLI prompts again for a code without its `#state` part and never exits. */
 const partialCode = () =>
   makeNodeRuntimeError(
     "configuration_invalid",
@@ -141,23 +170,46 @@ const noPipes = () =>
     "The Claude Code sign-in process has no input to take the code.",
   );
 
-/** One sign-in waiting for its code; it takes one, and every completion awaits its one result. */
-type Waiting = {
+/** One sign-in: it takes one code, and its outcome answers every completion until it expires. */
+type Attempt = {
   readonly authorizationCode: Deferred.Deferred<Redacted.Redacted>;
   readonly connectionId: string;
   readonly executable: string;
+  readonly expiresAt: DateTime.Utc;
+  /** A minute past the code's wait, so a retry that lost its answer near the end still gets it. */
+  readonly keptUntil: DateTime.Utc;
+  readonly link: Deferred.Deferred<string, NodeRuntimeError>;
   readonly loginId: string;
   readonly outcome: Deferred.Deferred<void, NodeRuntimeError>;
   readonly root: string;
+  readonly temporaryDirectory: string;
+};
+
+/** One account's sign-ins, changed under its lock alone: the running one, and every one kept for a retry. */
+type Account = {
+  readonly attempts: Map<string, Attempt>;
+  readonly lock: Semaphore.Semaphore;
+  readonly running: Map<string, Fiber.Fiber<void>>;
 };
 
 type Context = {
+  readonly accounts: Map<string, Account>;
   readonly dependencies: ClaudeLoginDependencies;
-  /** One sign-in fiber per account: a new start replaces the older one. */
-  readonly fibers: FiberMap.FiberMap<string>;
   readonly random: SecureRandom.SecureRandom["Service"];
-  readonly spawner: ChildProcessSpawner["Service"];
-  readonly waiting: Map<string, Waiting>;
+  /** The service's scope: closing it ends every sign-in and its CLI. */
+  readonly scope: Scope.Scope;
+};
+
+const accountFor = (context: Context, connectionId: string): Account => {
+  const known = context.accounts.get(connectionId);
+  if (known !== undefined) return known;
+  const account: Account = {
+    attempts: new Map(),
+    lock: Semaphore.makeUnsafe(1),
+    running: new Map(),
+  };
+  context.accounts.set(connectionId, account);
+  return account;
 };
 
 const LOGIN_STREAM_LIMITS = {
@@ -166,40 +218,62 @@ const LOGIN_STREAM_LIMITS = {
   maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
-/** The manager ends the tree a minute after the code's wait, if nothing ended it before. */
-const loginLimits = (minutes: number) => {
-  const wallTime = Duration.toMillis(Duration.minutes(minutes + 1));
+const limitsFor = (duration: Duration.Duration) => {
+  const milliseconds = Duration.toMillis(duration);
   return {
-    maximumCpuTimeMilliseconds: wallTime,
+    maximumCpuTimeMilliseconds: milliseconds,
     maximumMemoryBytes: executorSessionMemoryBytes({}),
     maximumProcessCount: 16,
-    maximumWallTimeMilliseconds: wallTime,
+    maximumWallTimeMilliseconds: milliseconds,
   };
 };
 
-/** The account's own root and no browser (`BROWSER=true` runs `true`, which opens nothing), under the sign-in owner. */
-const loginRequest = (
+/**
+ * One run of the approved `claude` under the sign-in owner: the account's
+ * own root, no browser (`BROWSER=true` runs `true`, which opens nothing) and
+ * the attempt's private working directory.
+ */
+const launch = (
   context: Context,
-  entry: Waiting,
-  temporaryDirectory: string,
+  attempt: Attempt,
+  run: {
+    readonly arguments_: readonly string[];
+    readonly commandId: string;
+    readonly duration: Duration.Duration;
+    readonly standardInput: "ignore" | "pipe";
+  },
 ): ProcessResourceLaunchRequest => ({
-  arguments_: ["auth", "login", "--claudeai"],
+  arguments_: run.arguments_,
   environment: {
     ...context.dependencies.environment,
     ["BROWSER"]: "true",
-    ["CLAUDE_CONFIG_DIR"]: entry.root,
+    ["CLAUDE_CONFIG_DIR"]: attempt.root,
     ["DISABLE_AUTOUPDATER"]: "1",
   },
-  executable: entry.executable,
-  limits: loginLimits(context.dependencies.minutes),
-  owner: {
-    commandId: `connection.login.${entry.loginId}`,
-    kind: "claude-code-login",
-  },
-  standardInput: "pipe",
+  executable: attempt.executable,
+  limits: limitsFor(run.duration),
+  owner: { commandId: run.commandId, kind: "claude-code-login" },
+  standardInput: run.standardInput,
   streamLimits: LOGIN_STREAM_LIMITS,
-  workingDirectory: temporaryDirectory,
+  workingDirectory: attempt.temporaryDirectory,
 });
+
+/** The manager ends the login tree a minute after the code's wait, if nothing ended it before. */
+const loginRequest = (context: Context, attempt: Attempt) =>
+  launch(context, attempt, {
+    arguments_: ["auth", "login", "--claudeai"],
+    commandId: `connection.login.${attempt.loginId}`,
+    duration: Duration.minutes(context.dependencies.minutes + 1),
+    standardInput: "pipe",
+  });
+
+const statusRequest = (context: Context, attempt: Attempt) =>
+  launch(context, attempt, {
+    arguments_: ["auth", "status", "--json"],
+    commandId: `connection.login.${attempt.loginId}.status`,
+    duration: Duration.times(STATUS_DEADLINE, 2),
+    standardInput: "ignore",
+  });
 
 /** Reads every line to the end, so the CLI never writes to a closed pipe, and keeps the first link. */
 const watchLink = (
@@ -215,70 +289,24 @@ const watchLink = (
     Effect.ignore,
   );
 
+/** The CLI's exit code; a signal or a host failure reads as -1. */
+const exitCode = (exit: ManagedProcess["exit"]) =>
+  exit.pipe(
+    Effect.map((ended_) =>
+      ended_.state === "exited" && ended_.code !== null ? ended_.code : -1,
+    ),
+    Effect.orElseSucceed(() => -1),
+  );
+
 type LoginProcess = {
   readonly exit: Fiber.Fiber<number>;
   readonly input: ManagedProcessInput;
 };
 
-/** Writes the code and its newline once it arrives; the CLI's exit or the deadline first fails. */
-const handOver = (context: Context, entry: Waiting, process: LoginProcess) =>
-  Effect.raceFirst(
-    Deferred.await(entry.authorizationCode).pipe(Effect.map(Redacted.value)),
-    Effect.raceFirst(
-      Fiber.join(process.exit),
-      Effect.sleep(Duration.minutes(context.dependencies.minutes)),
-    ).pipe(Effect.andThen(Effect.fail(notFinished()))),
-  ).pipe(
-    Effect.flatMap((pasted) =>
-      process.input.write(new TextEncoder().encode(`${pasted}\n`)),
-    ),
-    Effect.andThen(process.input.close),
-  );
-
-/**
- * A failed exit fails. After a clean exit, a status that says signed out
- * fails, and one Maia cannot read leaves the sign-in standing.
- */
-const result = (context: Context, entry: Waiting, process: LoginProcess) =>
-  Fiber.join(process.exit).pipe(
-    Effect.timeoutOrElse({
-      duration: EXIT_DEADLINE,
-      orElse: () => Effect.succeed(-1),
-    }),
-    Effect.flatMap((exitCode) =>
-      exitCode === 0
-        ? readClaudeStatus({
-            configDirectory: entry.root,
-            environment: context.dependencies.environment,
-            executable: entry.executable,
-            spawner: context.spawner,
-            timeout: STATUS_DEADLINE,
-          })
-        : Effect.fail(notFinished()),
-    ),
-    Effect.flatMap(({ auth }) => {
-      if (auth === "none") return Effect.fail(notFinished());
-      return auth === "vendor-login"
-        ? Effect.void
-        : Effect.logWarning(
-            "Claude Code signed in; the Node could not confirm it yet.",
-          );
-    }),
-  );
-
-/** The CLI's exit code; a signal or a host failure reads as -1. */
-const exitCode = (exit: ManagedProcess["exit"]) =>
-  exit.pipe(
-    Effect.map((ended) =>
-      ended.state === "exited" && ended.code !== null ? ended.code : -1,
-    ),
-    Effect.orElseSucceed(() => -1),
-  );
-
 /** The link, or a failure once the CLI exits or the deadline passes first. */
-const awaitLink = (link: SignInInput["link"], exit: Fiber.Fiber<number>) =>
+const awaitLink = (attempt: Attempt, exit: Fiber.Fiber<number>) =>
   Effect.raceFirst(
-    Deferred.await(link),
+    Deferred.await(attempt.link),
     Fiber.join(exit).pipe(Effect.andThen(Effect.fail(noLink()))),
   ).pipe(
     Effect.timeoutOrElse({
@@ -290,73 +318,201 @@ const awaitLink = (link: SignInInput["link"], exit: Fiber.Fiber<number>) =>
 /** Spawns the CLI through the manager in the caller's scope and waits for its link. */
 const spawnLogin = (
   context: Context,
-  entry: Waiting,
-  input: SignInInput,
-): Effect.Effect<LoginProcess, unknown, Scope.Scope> =>
+  attempt: Attempt,
+): Effect.Effect<LoginProcess, NodeRuntimeError, Scope.Scope> =>
   Effect.gen(function* () {
     const launched = yield* context.dependencies.manager.spawn(
-      loginRequest(context, entry, input.temporaryDirectory),
+      loginRequest(context, attempt),
     );
     if (launched.control !== "process" || launched.standardInput === undefined)
       return yield* Effect.fail(noPipes());
-    yield* Effect.forkScoped(watchLink(launched.standardOutput, input.link));
+    yield* Effect.forkScoped(watchLink(launched.standardOutput, attempt.link));
     yield* Effect.forkScoped(
       Effect.ignore(Stream.runDrain(launched.standardError)),
     );
     const exit = yield* Effect.forkScoped(exitCode(launched.exit));
-    yield* awaitLink(input.link, exit);
+    yield* awaitLink(attempt, exit);
     return { exit, input: launched.standardInput };
   });
 
-type SignInInput = {
-  readonly link: Deferred.Deferred<string, NodeRuntimeError>;
-  readonly temporaryDirectory: string;
-};
-
-/** Every way a sign-in ends, an interruption included, stops taking codes first, then settles both waits once. */
-const settle =
-  (context: Context, entry: Waiting, link: SignInInput["link"]) =>
-  (exit: Exit.Exit<unknown, unknown>) =>
-    Effect.sync(() => {
-      if (context.waiting.get(entry.connectionId) === entry)
-        context.waiting.delete(entry.connectionId);
-    }).pipe(
-      Effect.andThen(Deferred.fail(link, noLink())),
-      Effect.andThen(
-        Exit.isSuccess(exit)
-          ? Deferred.done(entry.outcome, Exit.void)
-          : Deferred.fail(entry.outcome, notFinished()),
-      ),
-    );
-
-/** The whole sign-in, in one scope: closing it ends the CLI and its tree. */
-const signIn = (context: Context, entry: Waiting, input: SignInInput) =>
-  spawnLogin(context, entry, input).pipe(
-    Effect.flatMap((process) =>
-      handOver(context, entry, process).pipe(
-        Effect.andThen(result(context, entry, process)),
-      ),
+/** Writes the code and its newline once it arrives; the CLI's exit or the code's wait first fails. */
+const handOver = (context: Context, attempt: Attempt, process: LoginProcess) =>
+  Effect.raceFirst(
+    Deferred.await(attempt.authorizationCode).pipe(Effect.map(Redacted.value)),
+    Effect.raceFirst(
+      Fiber.join(process.exit),
+      Effect.sleep(Duration.minutes(context.dependencies.minutes)),
+    ).pipe(Effect.andThen(Effect.fail(notFinished()))),
+  ).pipe(
+    Effect.flatMap((pasted) =>
+      process.input.write(new TextEncoder().encode(`${pasted}\n`)),
     ),
-    Effect.scoped,
-    Effect.onExit(settle(context, entry, input.link)),
+    Effect.andThen(process.input.close),
   );
 
-const makeOutcome: Effect.Effect<Waiting["outcome"]> = Deferred.make();
+/** The CLI's exit code once it took the code; one that runs past the deadline reads as -1. */
+const loginExit = (context: Context, attempt: Attempt) =>
+  Effect.scoped(
+    spawnLogin(context, attempt).pipe(
+      Effect.flatMap((process) =>
+        handOver(context, attempt, process).pipe(
+          Effect.andThen(
+            Fiber.join(process.exit).pipe(
+              Effect.timeoutOrElse({
+                duration: EXIT_DEADLINE,
+                orElse: () => Effect.succeed(-1),
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
-const waitingFor = (
+const UNKNOWN_STATUS: ReturnType<typeof parseClaudeStatus> = {
+  auth: "unknown",
+};
+
+const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
+  Stream.decodeText(stream).pipe(
+    Stream.runFold(
+      () => "",
+      (text, chunk: string) => `${text}${chunk}`.slice(0, MAX_STATUS_LENGTH),
+    ),
+  );
+
+/** `claude auth status --json` on the account's root, under the same owner; a failed or late read reads as unknown. */
+const readStatus = (context: Context, attempt: Attempt) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched = yield* context.dependencies.manager.spawn(
+        statusRequest(context, attempt),
+      );
+      yield* Effect.forkScoped(
+        Effect.ignore(Stream.runDrain(launched.standardError)),
+      );
+      const [stdout, code] = yield* Effect.all(
+        [collect(launched.standardOutput), exitCode(launched.exit)],
+        { concurrency: 2 },
+      );
+      return parseClaudeStatus(code, stdout);
+    }),
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: STATUS_DEADLINE,
+      orElse: () => Effect.succeed(UNKNOWN_STATUS),
+    }),
+    Effect.orElseSucceed(() => UNKNOWN_STATUS),
+  );
+
+/** Signed in when the status says so; signed out fails, and a status the Node cannot read fails closed. */
+const confirm = (context: Context, attempt: Attempt) =>
+  readStatus(context, attempt).pipe(
+    Effect.flatMap(({ auth }) => {
+      if (auth === "vendor-login") return Effect.void;
+      return Effect.fail(auth === "none" ? notFinished() : unconfirmed());
+    }),
+  );
+
+/** Why a sign-in ended: its own error, or a plain one for an interruption or a defect. */
+const failureOf = (
+  exit: Exit.Exit<void, NodeRuntimeError>,
+): NodeRuntimeError | undefined => {
+  if (Exit.isSuccess(exit)) return undefined;
+  if (Cause.hasInterruptsOnly(exit.cause)) return ended();
+  const error = Cause.squash(exit.cause);
+  return error instanceof NodeRuntimeError ? error : notFinished();
+};
+
+/**
+ * Settles the link and the outcome once. A sign-in that a newer start
+ * replaced, or that `end` ended, already holds its reason. Logs carry the
+ * error alone, never the code.
+ */
+const settle =
+  (attempt: Attempt) => (exit: Exit.Exit<void, NodeRuntimeError>) => {
+    const failure = failureOf(exit);
+    if (failure === undefined) return Deferred.done(attempt.outcome, Exit.void);
+    return Deferred.fail(attempt.link, failure).pipe(
+      Effect.andThen(Deferred.fail(attempt.outcome, failure)),
+      Effect.andThen(
+        Effect.logWarning("Claude Code sign-in ended without signing in.").pipe(
+          Effect.annotateLogs({
+            errorCode: failure.code,
+            errorMessage: failure.message,
+          }),
+        ),
+      ),
+    );
+  };
+
+/** The whole sign-in: the CLI in its own scope, then the status read. */
+const signIn = (context: Context, attempt: Attempt) =>
+  loginExit(context, attempt).pipe(
+    Effect.flatMap((code) =>
+      code === 0 ? confirm(context, attempt) : Effect.fail(notFinished()),
+    ),
+    Effect.onExit(settle(attempt)),
+    Effect.ignore,
+  );
+
+/** Gives each sign-in of the account that still runs its reason, then ends its CLI and waits until it ends. */
+const stopRunning = (
+  account: Account,
+  reason: NodeRuntimeError,
+  loginId?: string,
+) =>
+  Effect.forEach(
+    [...account.running].filter(
+      ([id]) => loginId === undefined || id === loginId,
+    ),
+    ([id, fiber]) => {
+      const attempt = account.attempts.get(id);
+      account.running.delete(id);
+      const settled =
+        attempt === undefined
+          ? Effect.void
+          : Deferred.fail(attempt.link, reason).pipe(
+              Effect.andThen(Deferred.fail(attempt.outcome, reason)),
+            );
+      return settled.pipe(Effect.andThen(Fiber.interrupt(fiber)));
+    },
+    { discard: true },
+  );
+
+/** Forgets sign-ins a minute past their expiry. */
+const prune = (account: Account) =>
+  DateTime.now.pipe(
+    Effect.map((now) => {
+      account.attempts.forEach((attempt, loginId) => {
+        if (DateTime.isGreaterThan(now, attempt.keptUntil))
+          account.attempts.delete(loginId);
+      });
+    }),
+  );
+
+const makeOutcome: Effect.Effect<Attempt["outcome"]> = Deferred.make();
+
+const newAttempt = (
   context: Context,
   target: ClaudeLoginTarget,
-): Effect.Effect<Waiting, NodeRuntimeError> =>
+): Effect.Effect<Attempt, NodeRuntimeError> =>
   Effect.gen(function* () {
     const { executable } = yield* context.dependencies.resolveExecutable();
     const uuid = yield* context.random.uuidV4();
+    const now = yield* DateTime.now;
+    const { minutes } = context.dependencies;
     return {
       authorizationCode: yield* Deferred.make<Redacted.Redacted>(),
       connectionId: target.connectionId,
       executable,
+      expiresAt: DateTime.add(now, { minutes }),
+      keptUntil: DateTime.add(now, { minutes: minutes + 1 }),
+      link: yield* Deferred.make<string, NodeRuntimeError>(),
       loginId: `login_${uuid.replaceAll("-", "")}`,
       outcome: yield* makeOutcome,
       root: target.root,
+      temporaryDirectory: target.temporaryDirectory,
     };
   });
 
@@ -364,24 +520,20 @@ const start = Effect.fn("ClaudeLogin.start")(function* (
   context: Context,
   target: ClaudeLoginTarget,
 ) {
-  const entry = yield* waitingFor(context, target);
-  const now = yield* DateTime.now;
-  const link = yield* Deferred.make<string, NodeRuntimeError>();
-  context.waiting.set(target.connectionId, entry);
-  yield* FiberMap.run(
-    context.fibers,
-    target.connectionId,
-    signIn(context, entry, {
-      link,
-      temporaryDirectory: target.temporaryDirectory,
-    }).pipe(Effect.ignore),
+  const account = accountFor(context, target.connectionId);
+  yield* prune(account);
+  // The older CLI ends before the new one starts: two never share one root.
+  yield* stopRunning(account, replaced());
+  const attempt = yield* newAttempt(context, target);
+  account.attempts.set(attempt.loginId, attempt);
+  account.running.set(
+    attempt.loginId,
+    yield* Effect.forkIn(signIn(context, attempt), context.scope),
   );
   return {
-    authUrl: yield* Deferred.await(link),
-    expiresAt: DateTime.formatIso(
-      DateTime.add(now, { minutes: context.dependencies.minutes }),
-    ),
-    loginId: entry.loginId,
+    authUrl: yield* Deferred.await(attempt.link),
+    expiresAt: DateTime.formatIso(attempt.expiresAt),
+    loginId: attempt.loginId,
   };
 });
 
@@ -393,44 +545,57 @@ const complete = Effect.fn("ClaudeLogin.complete")(function* (
     readonly loginId: string;
   },
 ) {
-  const entry = context.waiting.get(request.connectionId);
-  if (entry?.loginId !== request.loginId)
-    return yield* Effect.fail(nothingWaiting());
-  if (!Redacted.value(request.authorizationCode).includes("#"))
+  const account = accountFor(context, request.connectionId);
+  yield* prune(account);
+  const attempt = account.attempts.get(request.loginId);
+  if (attempt === undefined) return yield* Effect.fail(nothingWaiting());
+  const settled = yield* Deferred.isDone(attempt.outcome);
+  if (!settled && !Redacted.value(request.authorizationCode).includes("#"))
     return yield* Effect.fail(partialCode());
-  yield* Deferred.succeed(entry.authorizationCode, request.authorizationCode);
-  return yield* Deferred.await(entry.outcome);
+  yield* Deferred.succeed(attempt.authorizationCode, request.authorizationCode);
+  return yield* Deferred.await(attempt.outcome);
 });
+
+const end = (context: Context, connectionId: string, loginId: string) =>
+  Effect.suspend(() => {
+    const account = context.accounts.get(connectionId);
+    if (account === undefined) return Effect.void;
+    return stopRunning(account, ended(), loginId).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          account.attempts.delete(loginId);
+        }),
+      ),
+    );
+  });
 
 /**
  * Claude Code's sign-in for a Maia-managed account, finished by a code the
  * person pastes. The CLI keeps the PKCE verifier and writes the credential in
  * the account's own root; Maia sees the link and passes the code through
- * once, keeping neither. Waiting sign-ins live in memory and in the caller's
- * scope, so a Node restart ends them and the person starts again.
+ * once, keeping neither. Sign-ins live in memory and in the caller's scope,
+ * so a Node restart ends them and the person starts again.
  */
 export const makeClaudeLoginService = (
   dependencies: ClaudeLoginDependencies,
 ): Effect.Effect<
   ClaudeLoginService,
   never,
-  ChildProcessSpawner | Scope.Scope | SecureRandom.SecureRandom
+  Scope.Scope | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const context: Context = {
+      accounts: new Map(),
       dependencies,
-      fibers: yield* FiberMap.make<string>(),
       random: yield* SecureRandom.SecureRandom,
-      spawner: yield* ChildProcessSpawner,
-      waiting: new Map(),
+      scope: yield* Effect.scope,
     };
     return {
       complete: (connectionId, loginId, authorizationCode) =>
         complete(context, { authorizationCode, connectionId, loginId }),
-      end: (connectionId, loginId) =>
-        context.waiting.get(connectionId)?.loginId === loginId
-          ? FiberMap.remove(context.fibers, connectionId)
-          : Effect.void,
+      end: (connectionId, loginId) => end(context, connectionId, loginId),
+      serialize: (connectionId, effect) =>
+        accountFor(context, connectionId).lock.withPermits(1)(effect),
       start: (target) => start(context, target),
     };
   });

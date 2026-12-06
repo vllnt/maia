@@ -276,6 +276,7 @@ describe("connection.models.list", () => {
           }),
         refresh: () => Effect.die("A model list reads no usage."),
         startLogin: () => Effect.die("A model list starts no login."),
+        withLoginLock: (_connectionId, effect) => effect,
       },
     };
     const vendor = (
@@ -339,6 +340,7 @@ describe("connection.models.list", () => {
           } as const),
         refresh: () => Effect.die("A model list reads no usage."),
         startLogin: () => Effect.die("A model list starts no login."),
+        withLoginLock: (_connectionId, effect) => effect,
       },
     };
     await run(services, {
@@ -643,6 +645,7 @@ const vendorDouble = (read: string[]): ConnectionUsageService => ({
       };
     }),
   startLogin: () => Effect.die("An executors read never starts a login."),
+  withLoginLock: (_connectionId, effect) => effect,
 });
 
 describe("connection.executors.list with refresh", () => {
@@ -765,6 +768,8 @@ type SignInSeen = {
   readonly codes: string[];
   readonly ended: string[];
   readonly flows: string[];
+  /** Each vendor call, marked with whether it ran inside the account's sign-in lock. */
+  readonly locked: string[];
 };
 
 /** A vendor sign-in double: Claude's link on start, and the CLI's verdict on the code. */
@@ -774,6 +779,7 @@ const signInDouble = (
 ): ConnectionUsageService => ({
   completeLogin: (_connection, loginId, authorizationCode) =>
     Effect.suspend(() => {
+      seen.locked.push("complete");
       seen.codes.push(`${loginId}:${Redacted.value(authorizationCode)}`);
       return finishes
         ? Effect.void
@@ -792,6 +798,7 @@ const signInDouble = (
   refresh: () => Effect.die("A sign-in reads no usage."),
   startLogin: (_connection, flow) =>
     Effect.sync(() => {
+      seen.locked.push("start");
       seen.flows.push(flow);
       return {
         authUrl: "https://claude.com/cai/oauth/authorize?code=true",
@@ -799,10 +806,21 @@ const signInDouble = (
         loginId: "login_01",
       };
     }),
+  withLoginLock: (connectionId, effect) =>
+    Effect.sync(() => {
+      seen.locked.push(`enter:${connectionId}`);
+    }).pipe(
+      Effect.andThen(effect),
+      Effect.ensuring(
+        Effect.sync(() => {
+          seen.locked.push(`leave:${connectionId}`);
+        }),
+      ),
+    ),
 });
 
 const signInServices = async (finishes = true) => {
-  const seen: SignInSeen = { codes: [], ended: [], flows: [] };
+  const seen: SignInSeen = { codes: [], ended: [], flows: [], locked: [] };
   const services = {
     ...(await makeServices()),
     connectionUsage: signInDouble(finishes, seen),
@@ -873,10 +891,19 @@ describe("connection.login.complete", () => {
         target: { id: "connection_1", type: "connection" },
       },
     });
+    // Each vendor call runs inside the account's sign-in lock.
     expect(seen).toEqual({
       codes: [`login_01:${PASTED_CODE}`],
       ended: [],
       flows: ["pasted-code"],
+      locked: [
+        "enter:connection_1",
+        "start",
+        "leave:connection_1",
+        "enter:connection_1",
+        "complete",
+        "leave:connection_1",
+      ],
     });
     expect(JSON.stringify(finished)).not.toContain(PASTED_CODE);
     expect(allRows(services.sqlite)).not.toContain(PASTED_CODE);

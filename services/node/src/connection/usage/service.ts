@@ -12,7 +12,6 @@ import {
 } from "@maiaos/protocol";
 import { DateTime, Effect, Exit, type Redacted, Scope } from "effect";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import {
   CODEX_MODEL_LIST_REQUEST,
@@ -59,6 +58,14 @@ export type ConnectionUsageService = {
     connection: Connection,
     flow: ConnectionLoginStartParameters["flow"],
   ) => Effect.Effect<ConnectionLogin, NodeRuntimeError>;
+  /**
+   * Holds the account's sign-in lock for the whole effect: a start or a
+   * completion runs inside it, from its replay check to its journal write.
+   */
+  readonly withLoginLock: <TValue, TError, TContext>(
+    connectionId: string,
+    effect: Effect.Effect<TValue, TError, TContext>,
+  ) => Effect.Effect<TValue, TError, TContext>;
 };
 
 export type ConnectionUsageDependencies = {
@@ -279,6 +286,9 @@ const startCodexLogin = Effect.fn("ConnectionUsage.startLogin")(function* (
   );
 });
 
+const refuseLogin = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
+
 /** A Maia-managed account's own root and private directory; the CLI writes nowhere else. */
 const startClaudeLogin = (
   dependencies: ConnectionUsageDependencies,
@@ -296,13 +306,26 @@ const startClaudeLogin = (
           }),
         ),
       )
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "Maia signs in Maia-managed roots alone.",
-        ),
-      );
+    : refuseLogin("Maia signs in Maia-managed roots alone.");
 };
+
+/** The account's executor picks the vendor first; a flow that vendor lacks fails before anything starts. */
+const startLoginWith =
+  (dependencies: ConnectionUsageDependencies, claude: ClaudeLoginService) =>
+  (
+    connection: Connection,
+    flow: ConnectionLoginStartParameters["flow"],
+  ): Effect.Effect<ConnectionLogin, NodeRuntimeError> => {
+    if (connection.executor === EXECUTOR_IDS.claudeCode)
+      return flow === "pasted-code"
+        ? startClaudeLogin(dependencies, claude, connection)
+        : refuseLogin(
+            "A Claude Code account signs in with the pasted-code flow.",
+          );
+    if (connection.executor === EXECUTOR_IDS.codex && flow !== "pasted-code")
+      return startCodexLogin(dependencies, connection, flow);
+    return refuseLogin("This account does not sign in with that flow.");
+  };
 
 const listModels = (
   dependencies: ConnectionUsageDependencies,
@@ -324,7 +347,7 @@ export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
   ): Effect.fn.Return<
     ConnectionUsageService,
     never,
-    ChildProcessSpawner | SecureRandom.SecureRandom
+    SecureRandom.SecureRandom
   > {
     const claude = yield* makeClaudeLoginService({
       environment: vendorCliEnvironment(dependencies.claude.environment),
@@ -339,10 +362,9 @@ export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
         claude.end(connection.connectionId, loginId),
       listModels: (connection) => listModels(dependencies, connection),
       refresh: (connection) => refresh(dependencies, connection),
-      startLogin: (connection, flow) =>
-        flow === "pasted-code"
-          ? startClaudeLogin(dependencies, claude, connection)
-          : startCodexLogin(dependencies, connection, flow),
+      startLogin: startLoginWith(dependencies, claude),
+      withLoginLock: (connectionId, effect) =>
+        claude.serialize(connectionId, effect),
     };
   },
 );

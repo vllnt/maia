@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import { makeConnectionUsageService } from "../../connection/index.js";
 import { authorizedClaudeLoginExecutable } from "../../harness/claude/index.js";
 import { authorizedCodexExecutable } from "../../harness/codex/index.js";
-import { remotePlatformLayer } from "../../remote/index.js";
 
 type Dependencies = Parameters<typeof makeConnectionUsageService>[0];
 
@@ -50,5 +49,5 @@ export const acquireConnectionUsage = Effect.fn(
     nodePrivateRoot,
     recordUsage: database.recordConnectionUsage,
     scope: yield* Effect.scope,
-  }).pipe(Effect.provide([NodeCrypto.layer, remotePlatformLayer]));
+  }).pipe(Effect.provide(NodeCrypto.layer));
 });

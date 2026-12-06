@@ -1,9 +1,6 @@
-import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import * as NodePath from "@effect/platform-node-shared/NodePath";
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Layer, type Scope } from "effect";
+import { Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -24,13 +21,6 @@ const claude: Connection = {
   state: "enabled",
   updatedAt: "2026-10-01T00:00:00.000Z",
 };
-
-const platform = Layer.merge(
-  NodeChildProcessSpawner.layer.pipe(
-    Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
-  ),
-  NodeCrypto.layer,
-);
 
 const service = (scope: Scope.Scope) =>
   makeConnectionUsageService({
@@ -54,7 +44,7 @@ const service = (scope: Scope.Scope) =>
     nodePrivateRoot: "/private/maia/state",
     recordUsage: () => Effect.void,
     scope,
-  }).pipe(Effect.provide(platform));
+  }).pipe(Effect.provide(NodeCrypto.layer));
 
 describe("connection usage service", () => {
   it("returns a Claude account's stored snapshot, or says how it gets one", async () => {
@@ -112,5 +102,42 @@ describe("connection usage service", () => {
       code: "configuration_invalid",
       message: "Maia signs in Maia-managed roots alone.",
     });
+  });
+
+  it("picks the vendor by the account's executor, so no flow reaches the other vendor's CLI", async () => {
+    const managed: Connection = {
+      ...claude,
+      configRoot: { kind: "maia-managed", path: "/private/maia/state/root" },
+    };
+    const failures = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const usage = yield* service(yield* Effect.scope);
+          return yield* Effect.forEach(
+            [
+              [managed, "browser"],
+              [managed, "device-code"],
+              [{ ...managed, executor: "codex-cli" }, "pasted-code"],
+            ] as const,
+            ([connection, flow]) =>
+              Effect.flip(usage.startLogin(connection, flow)),
+          );
+        }),
+      ),
+    );
+    expect(failures.map(({ code, message }) => ({ code, message }))).toEqual([
+      {
+        code: "configuration_invalid",
+        message: "A Claude Code account signs in with the pasted-code flow.",
+      },
+      {
+        code: "configuration_invalid",
+        message: "A Claude Code account signs in with the pasted-code flow.",
+      },
+      {
+        code: "configuration_invalid",
+        message: "This account does not sign in with that flow.",
+      },
+    ]);
   });
 });

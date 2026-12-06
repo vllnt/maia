@@ -7,6 +7,7 @@ export {
 export { readCliConfigFile } from "./config-file.js";
 export {
   type ClaudeEndpointLaunch,
+  parseClaudeStatus,
   readClaudeEndpointLaunch,
 } from "./parse.js";
 export {
@@ -35,7 +36,6 @@ export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
   locateVendorCli,
   makeVendorCliService,
-  readClaudeStatus,
   inheritedEnvironment as vendorCliEnvironment,
   type VendorCliInput,
   type VendorCliService,

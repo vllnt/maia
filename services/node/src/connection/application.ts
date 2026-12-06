@@ -177,26 +177,50 @@ const loginUsage = (services: Services, verb: "finish" | "start") =>
       )
     : Effect.succeed(services.connectionUsage);
 
+/** Holds the account's sign-in lock when this Node signs accounts in at all. */
+const withLoginLock = <TValue, TError, TContext>(
+  services: Services,
+  connectionId: string,
+  effect: Effect.Effect<TValue, TError, TContext>,
+) =>
+  services.connectionUsage === undefined
+    ? effect
+    : services.connectionUsage.withLoginLock(connectionId, effect);
+
+const startLocked = (
+  services: Services,
+  actorId: string,
+  request: LoginRequest,
+) =>
+  Effect.gen(function* () {
+    const replay = yield* services.database.replayConnectionLogin(
+      actorId,
+      request,
+    );
+    if (replay !== undefined) return replay;
+    const connection = yield* services.database.readConnection(
+      request.parameters.connectionId,
+    );
+    yield* requireLoginTarget(connection, request);
+    const usage = yield* loginUsage(services, "start");
+    const login = yield* usage.startLogin(connection, request.parameters.flow);
+    // A start the journal refuses or a caller cuts short leaves no sign-in running.
+    return yield* services.database
+      .recordConnectionLogin(actorId, request, login)
+      .pipe(Effect.onError(() => usage.endLogin(connection, login.loginId)));
+  });
+
+/** One sign-in step per account at a time, from the replay check to the journal write. */
 const startLogin = Effect.fn("Connection.startLogin")(function* (
   services: Services,
   actorId: string,
   request: LoginRequest,
 ) {
-  const replay = yield* services.database.replayConnectionLogin(
-    actorId,
-    request,
-  );
-  if (replay !== undefined) return replay;
-  const connection = yield* services.database.readConnection(
+  return yield* withLoginLock(
+    services,
     request.parameters.connectionId,
+    startLocked(services, actorId, request),
   );
-  yield* requireLoginTarget(connection, request);
-  const usage = yield* loginUsage(services, "start");
-  const login = yield* usage.startLogin(connection, request.parameters.flow);
-  // A start the journal refuses, as when the account changed meanwhile, leaves no sign-in waiting.
-  return yield* services.database
-    .recordConnectionLogin(actorId, request, login)
-    .pipe(Effect.tapError(() => usage.endLogin(connection, login.loginId)));
 });
 
 /** The CLI already wrote the credential; the account's record moved on meanwhile. */
@@ -214,31 +238,49 @@ const signedInMeanwhile = (error: NodeRuntimeError) =>
  * further than the CLI's standard input: not the journal, its digest, a
  * result or an error.
  */
+const completeLocked = (
+  services: Services,
+  actorId: string,
+  request: LoginCompleteRequest,
+) =>
+  Effect.gen(function* () {
+    const replay = yield* services.database.replayConnectionLogin(
+      actorId,
+      request,
+    );
+    if (replay !== undefined) return replay;
+    const { authorizationCode, connectionId, expectedRevision, loginId } =
+      request.parameters;
+    const connection = yield* services.database.readConnection(connectionId);
+    yield* requireRevision(connection, expectedRevision);
+    if (connection.executor !== EXECUTOR_IDS.claudeCode)
+      return yield* refuse("Only a Claude Code sign-in finishes with a code.");
+    const usage = yield* loginUsage(services, "finish");
+    // From the hand-over to the journal write nothing cuts in: the CLI's
+    // deadlines bound the wait, and a retry replays the kept result.
+    return yield* Effect.uninterruptible(
+      usage
+        .completeLogin(connection, loginId, Redacted.make(authorizationCode))
+        .pipe(
+          Effect.andThen(
+            services.database
+              .recordConnectionLogin(actorId, request)
+              .pipe(Effect.mapError(signedInMeanwhile)),
+          ),
+        ),
+    );
+  });
+
 const completeLogin = Effect.fn("Connection.completeLogin")(function* (
   services: Services,
   actorId: string,
   request: LoginCompleteRequest,
 ) {
-  const replay = yield* services.database.replayConnectionLogin(
-    actorId,
-    request,
+  return yield* withLoginLock(
+    services,
+    request.parameters.connectionId,
+    completeLocked(services, actorId, request),
   );
-  if (replay !== undefined) return replay;
-  const { authorizationCode, connectionId, expectedRevision, loginId } =
-    request.parameters;
-  const connection = yield* services.database.readConnection(connectionId);
-  yield* requireRevision(connection, expectedRevision);
-  if (connection.executor !== EXECUTOR_IDS.claudeCode)
-    return yield* refuse("Only a Claude Code sign-in finishes with a code.");
-  const usage = yield* loginUsage(services, "finish");
-  yield* usage.completeLogin(
-    connection,
-    loginId,
-    Redacted.make(authorizationCode),
-  );
-  return yield* services.database
-    .recordConnectionLogin(actorId, request)
-    .pipe(Effect.mapError(signedInMeanwhile));
 });
 
 /** Reads the vendor now and stores what it answered, or why it could not. */
