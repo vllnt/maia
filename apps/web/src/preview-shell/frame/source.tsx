@@ -359,6 +359,16 @@ const FailureContext = createContext<ShellFailure | undefined>(undefined);
 const BootContext = createContext<ShellBoot | undefined>(undefined);
 const ChannelContext = createContext<ReleaseChannel>("stable");
 const CheckoutContext = createContext<string | undefined>(undefined);
+const BuildContext = createContext<BuildFacts>({});
+
+/**
+ * What About names of the running build: the shell's app (none in a
+ * browser) and the Node the page talks to, each with what it reported.
+ */
+export type BuildFacts = {
+  readonly app?: { readonly commit?: string; readonly version?: string };
+  readonly node?: { readonly commit?: string; readonly version?: string };
+};
 
 /**
  * The release channel of the app the person runs: the shell's own build, or
@@ -368,8 +378,11 @@ export type ReleaseChannel = "dev" | "nightly" | "stable";
 
 const UnconfirmedSignOutContext = createContext(false);
 
+const NO_BUILD: BuildFacts = {};
+
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
+  about = NO_BUILD,
   boot,
   channel = "stable",
   checkout,
@@ -379,6 +392,8 @@ export const ShellSourceProvider = ({
   status = source === undefined ? "starting" : "ready",
   unconfirmedSignOut = false,
 }: {
+  /** What About names of the app and the Node; nothing until they answer. */
+  readonly about?: BuildFacts;
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
   /** The release channel the bar badges; Stable until the host knows. */
@@ -400,11 +415,13 @@ export const ShellSourceProvider = ({
     <BootContext value={boot}>
       <ChannelContext value={channel}>
         <CheckoutContext value={checkout}>
-          <FailureContext value={failure}>
-            <UnconfirmedSignOutContext value={unconfirmedSignOut}>
-              <SourceContext value={source}>{children}</SourceContext>
-            </UnconfirmedSignOutContext>
-          </FailureContext>
+          <BuildContext value={about}>
+            <FailureContext value={failure}>
+              <UnconfirmedSignOutContext value={unconfirmedSignOut}>
+                <SourceContext value={source}>{children}</SourceContext>
+              </UnconfirmedSignOutContext>
+            </FailureContext>
+          </BuildContext>
         </CheckoutContext>
       </ChannelContext>
     </BootContext>
@@ -419,6 +436,9 @@ export const useShellChannel = () => use(ChannelContext);
 
 /** The checkout a dev Node runs from; none on any other build. */
 export const useShellCheckout = () => use(CheckoutContext);
+
+/** What About names of the app and the Node; nothing until they answer. */
+export const useShellBuild = () => use(BuildContext);
 
 /** True when the Node did not confirm it ended the session of this tab's last sign-out. */
 export const useShellUnconfirmedSignOut = () => use(UnconfirmedSignOutContext);
