@@ -636,7 +636,7 @@ const sdkShellCommands = () =>
 void test("the web renderer touches the shell through one adapter", () => {
   assert.deepEqual(
     tauriDependencies(dependenciesFor("apps/web/package.json")),
-    [["@tauri-apps/api", "2.11.1"]],
+    [["@tauri-apps/api", "2.13.0"]],
   );
   const importers = [
     ...typeScriptSources("apps/web/src"),
