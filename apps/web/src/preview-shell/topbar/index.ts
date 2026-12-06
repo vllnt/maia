@@ -9,8 +9,12 @@ export {
   commandOf,
   COMMANDS,
   formatShortcut,
+  goIds,
+  isCommandId,
   maiaMenu,
   menusFor,
+  NATIVE_MENU_IDS,
+  nativeMenusOf,
 } from "./menus";
 export type {
   AboutLine,

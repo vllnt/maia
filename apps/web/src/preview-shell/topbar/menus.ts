@@ -14,6 +14,8 @@
  * question card `answer-pick`. A command with no keys has no shortcut yet.
  */
 
+import type { NativeMenuRow, NativeMenus } from "../frame";
+
 import type { RecentSession } from "./model";
 import { type Screen, settingsHref, workspaceHref } from "./route";
 
@@ -74,6 +76,7 @@ const ENTRIES = [
   ["row-peek", { keys: ["Space"], label: "Peek at the focused Session" }],
   ["row-pin", { keys: ["P"], label: "Pin or unpin the focused Session" }],
   ["row-rename", { keys: ["R"], label: "Rename the focused Session" }],
+  ["settings", { keys: [], label: "Settings…" }],
   [
     "new-session-pick",
     { keys: ["Shift", "N"], label: "New Session in another Project" },
@@ -325,3 +328,52 @@ export const maiaMenu = (): readonly MenuItem[] => [
   SEPARATOR,
   command("sign-out"),
 ];
+
+/**
+ * The table ids each native menu of a shell lists, besides Go, which lists
+ * every `go-*` id. Labels and shortcuts come from `COMMANDS` alone; this
+ * names the menus' rows, the File rows those of the page's own File menu.
+ */
+export const NATIVE_MENU_IDS = {
+  app: ["settings"],
+  file: [
+    "new-session",
+    "new-loose-session",
+    "new-goal",
+    "new-agent",
+    "new-routine",
+  ],
+  help: ["shortcuts"],
+  view: ["toggle-rail", "toggle-panel", "toggle-bottom", "launcher"],
+} as const satisfies Record<
+  Exclude<keyof NativeMenus, "go">,
+  readonly CommandId[]
+>;
+
+/** Back and Forward close the Go menu, after its pages. */
+const HISTORY: ReadonlySet<CommandId> = new Set(["go-back", "go-forward"]);
+
+/** Every `go-*` id of the table, the pages first. */
+export const goIds = (): readonly CommandId[] => {
+  const go = [...COMMANDS.keys()].filter((id) => id.startsWith("go-"));
+  return [...go.filter((id) => !HISTORY.has(id)), ...HISTORY];
+};
+
+const nativeRowOf = (id: CommandId): NativeMenuRow => ({
+  id,
+  ...commandOf(id),
+});
+
+/** A shell's native menus, read from the command table. */
+export const nativeMenusOf = (): NativeMenus => ({
+  app: NATIVE_MENU_IDS.app.map(nativeRowOf),
+  file: NATIVE_MENU_IDS.file.map(nativeRowOf),
+  go: goIds().map(nativeRowOf),
+  help: NATIVE_MENU_IDS.help.map(nativeRowOf),
+  view: NATIVE_MENU_IDS.view.map(nativeRowOf),
+});
+
+const COMMAND_IDS: ReadonlySet<string> = new Set(COMMANDS.keys());
+
+/** Whether a shell sent an id of the table. */
+export const isCommandId = (id: string): id is CommandId => COMMAND_IDS.has(id);
