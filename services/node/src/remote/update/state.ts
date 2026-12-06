@@ -35,6 +35,14 @@ const nodeStateSchema = Schema.Struct({
     Schema.Struct({ since: Schema.Number, version: Schema.String }),
   ),
   failed: Schema.optionalKey(Schema.String),
+  /**
+   * Why the updater holds a release it never started to install, such as one
+   * that would migrate the profile's data. It explains `failed` while both
+   * name the same version.
+   */
+  held: Schema.optionalKey(
+    Schema.Struct({ reason: Schema.String, version: Schema.String }),
+  ),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),

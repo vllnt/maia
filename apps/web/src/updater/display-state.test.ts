@@ -13,6 +13,10 @@ const recorded = (fields: Partial<RecordedNode> = {}): RecordedNode => ({
 /** One record for each state; the test below fails when a kind has none. */
 const SAMPLES: readonly (readonly [DisplayKind, UpdaterRecord])[] = [
   ["failed", recorded({ failed: "0.3.0" })],
+  [
+    "held",
+    recorded({ failed: "0.3.0", heldReason: "0.3.0 would migrate the data." }),
+  ],
   ["idle", recorded()],
   ["installing", recorded({ installing: "0.4.0" })],
   ["paused", recorded({ paused: true, pauseReason: "release freeze" })],
