@@ -105,14 +105,18 @@ test.describe(
  * not touch, as "index: gap px": a row drawn at a stale height leaves a
  * gap or overlaps the next one.
  */
-const misfitsOf = (scroller: Element) =>
-  [...scroller.querySelectorAll<HTMLElement>("[data-index]")].flatMap((row) => {
+const misfitsOf = (scroller: Element) => {
+  const pairs = [
+    ...scroller.querySelectorAll<HTMLElement>("[data-index]"),
+  ].flatMap((row) => {
     const next = row.nextElementSibling;
-    if (
-      !(next instanceof HTMLElement) ||
-      Number(next.dataset.index) !== Number(row.dataset.index) + 1
-    )
-      return [];
+    return next instanceof HTMLElement &&
+      Number(next.dataset.index) === Number(row.dataset.index) + 1
+      ? [{ next, row }]
+      : [];
+  });
+  if (pairs.length === 0) return ["no neighbouring rows"];
+  return pairs.flatMap(({ next, row }) => {
     const gap = Math.round(
       next.getBoundingClientRect().top - row.getBoundingClientRect().bottom,
     );
@@ -120,6 +124,7 @@ const misfitsOf = (scroller: Element) =>
       ? [`${row.dataset.index ?? ""}: ${String(gap)}`]
       : [];
   });
+};
 
 /** A width on the other side of the phone breakpoint from `width`, where every row wraps anew. */
 const otherSize = (width: number) =>
@@ -177,6 +182,42 @@ const dragDown = async (element: Element) => {
   };
 };
 
+/**
+ * In the page: scrolls Home to the middle and on until its top cuts a row
+ * in half that has a row of its own list after it, marks that row
+ * `data-cut` and reads where it sits.
+ */
+const cutRow = async (element: Element) => {
+  element.scrollTop = Math.round(
+    (element.scrollHeight - element.clientHeight) / 2,
+  );
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  const top = element.getBoundingClientRect().top;
+  const row = [...element.querySelectorAll<HTMLElement>("[data-index]")].find(
+    (candidate) => {
+      const next = candidate.nextElementSibling;
+      return (
+        candidate.getBoundingClientRect().top >= top &&
+        next instanceof HTMLElement &&
+        Number(next.dataset.index) === Number(candidate.dataset.index) + 1
+      );
+    },
+  );
+  if (row === undefined) return;
+  const { height, top: rowTop } = row.getBoundingClientRect();
+  element.scrollTop += Math.round(rowTop - top + height / 2);
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  row.dataset.cut = "";
+  return row.getBoundingClientRect().top;
+};
+
+/** In the page: a row's height. */
+const heightOf = (element: Element) => element.getBoundingClientRect().height;
+
 /** Creates three Sessions in the Load Workspace, as another client would: the newest, so the top of the list. */
 const addSessions = async (stamp: string) => {
   const stack = await stackOf();
@@ -196,11 +237,6 @@ const addSessions = async (stamp: string) => {
   await add(3);
 };
 
-/**
- * iOS 26's WebKit has no scroll anchoring (`overflow-anchor`); Chromium and
- * Playwright's WebKit do. Each engine runs both ways: without its own, as
- * the iOS shell, and with it, where the list must not move the rows twice.
- */
 test.describe(
   "long lists keep their rows packed when the window changes width",
   { tag: ["@flow:workspace-home", "@flow:session-transcript"] },
@@ -209,6 +245,13 @@ test.describe(
       page,
       viewport,
     }) => {
+      const watched = watchPage(page);
+      // The browser reports a ResizeObserver loop on the window alone.
+      await page.addInitScript(() => {
+        addEventListener("error", ({ message }) => {
+          console.error(message);
+        });
+      });
       await openIn(page, await inProject("load"));
       await expect(homeRow(page).first()).toBeVisible();
       await page.setViewportSize(otherSize(viewport?.width ?? 0));
@@ -224,10 +267,16 @@ test.describe(
       await expect
         .poll(() => conversation(page).evaluate(misfitsOf))
         .toEqual([]);
+      expectQuiet(watched);
     });
   },
 );
 
+/**
+ * iOS 26's WebKit has no scroll anchoring (`overflow-anchor`); Chromium and
+ * Playwright's WebKit do. Each engine runs both ways: without its own, as
+ * the iOS shell, and with it, where the list must not move the rows twice.
+ */
 const ENGINE_ANCHORING = [
   { name: "without the engine's own scroll anchoring", own: false },
   { name: "with the engine's own scroll anchoring", own: true },
@@ -265,6 +314,36 @@ test.describe(
         expect(Math.abs(top - held.top)).toBeLessThanOrEqual(1);
         expectQuiet(watched);
       });
+    });
+
+    test("a row the top cuts that grows at its bottom keeps its part in view in place", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("load"));
+      await expect(homeRow(page).first()).toBeVisible();
+      await page.addStyleTag({
+        content: "* { overflow-anchor: none !important; }",
+      });
+      const scroller = homeScroller(page);
+      const top = await scroller.evaluate(cutRow);
+      expect(top).toBeDefined();
+      const row = page.locator("[data-cut]");
+      const height = await row.evaluate(heightOf);
+      // A status line wraps: the row grows at its bottom.
+      await row.evaluate((element) => {
+        if (element instanceof HTMLElement)
+          element.style.paddingBottom = "40px";
+      });
+      await expect
+        .poll(() => row.evaluate(heightOf))
+        .toBeGreaterThanOrEqual(height + 40);
+      await twoFrames(scroller);
+      const now = await row.evaluate(
+        (element) => element.getBoundingClientRect().top,
+      );
+      expect(Math.abs(now - (top ?? 0))).toBeLessThanOrEqual(1);
+      expectQuiet(watched);
     });
 
     test("a correction waits while a finger drags the list, then lands once the scroll settles", async ({

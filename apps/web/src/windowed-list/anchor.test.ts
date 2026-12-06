@@ -70,9 +70,11 @@ const pageOf = (count: number, height = 30) => {
       },
     },
   }) as HTMLElement;
-  const fire = (type: string, touches = 0) => {
+  const fire = (type: string, touches = 0, target?: object) => {
     (listeners.get(type) ?? []).forEach((listener) => {
-      listener(type === "scroll" ? {} : { touches: { length: touches } });
+      listener(
+        type === "scroll" ? {} : { target, touches: { length: touches } },
+      );
     });
   };
   return {
@@ -106,6 +108,26 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** An element a touch starts on, which hears the touch end. */
+const touchedOf = () => {
+  const ends = new Map<string, (event: object) => void>();
+  const target = {
+    addEventListener: (type: string, listener: (event: object) => void) => {
+      ends.set(type, listener);
+    },
+  };
+  /** The touch ends on the element alone, as on a row that unmounted. */
+  const end = () => {
+    ends.get("touchend")?.({ target, touches: { length: 0 } });
+  };
+  return { end, target };
+};
+
+/** A list that holds none of the page's rows. */
+const otherList = Object.assign(Object.create(null) as Element, {
+  contains: () => false,
 });
 
 /** A page scrolled to 300 px, its scroller followed: the row at index 10 is the first in view. */
@@ -163,6 +185,40 @@ describe("holdAnchor", () => {
     fire("touchend");
     runFrames(25);
     expect(scroller.scrollTop).toBe(390);
+    stop();
+  });
+
+  it("hears a touch end on a row that unmounted under the finger", () => {
+    const { arrive, fire, scroller, stop } = followedPage();
+    const { end, target } = touchedOf();
+    fire("touchstart", 1, target);
+    arrive(3);
+    holdAnchor(scroller);
+    end();
+    runFrames(25);
+    expect(scroller.scrollTop).toBe(390);
+    stop();
+  });
+
+  it("stops waiting for a scroll that never goes quiet", () => {
+    const { arrive, fire, scroller, stop } = followedPage();
+    fire("touchstart", 1);
+    arrive(3);
+    holdAnchor(scroller);
+    fire("touchend");
+    Array.from({ length: 400 }).forEach(() => {
+      fire("scroll");
+      runFrames(1);
+    });
+    expect(scroller.scrollTop).toBe(390);
+    stop();
+  });
+
+  it("leaves a row of another list to that list", () => {
+    const { arrive, scroller, stop } = followedPage();
+    arrive(3);
+    holdAnchor(scroller, otherList);
+    expect(scroller.scrollTop).toBe(300);
     stop();
   });
 

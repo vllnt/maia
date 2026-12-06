@@ -68,7 +68,7 @@ const ROW = "[data-index]";
  */
 const QUIET_FRAMES = 20;
 
-/** Frames a settle waits for a bounce to end before it writes anyway: about 5 s. */
+/** Frames a settle waits for the scroll to go quiet before it writes anyway: about 5 s. */
 const MOST_FRAMES = 300;
 
 /** Writes a settle tries before it lets a correction the browser keeps dropping go. */
@@ -120,7 +120,7 @@ const settle = (scroller: HTMLElement, hold: Hold, writes = 0) => {
     hold.quiet += 1;
     frames += 1;
     const waiting =
-      hold.quiet < QUIET_FRAMES || (pastEdge(scroller) && frames < MOST_FRAMES);
+      frames < MOST_FRAMES && (hold.quiet < QUIET_FRAMES || pastEdge(scroller));
     if (waiting) {
       requestAnimationFrame(tick);
       return;
@@ -139,13 +139,14 @@ const settle = (scroller: HTMLElement, hold: Hold, writes = 0) => {
  * above it: the scroller moves by as much as the row moved, at once, or
  * once the gesture ends. A scroller at its top shows what arrives there; a
  * scroll since the note, the person's or the browser's own anchoring,
- * stays.
+ * stays. With `list`, it holds a noted row of that list alone.
  */
-export const holdAnchor = (scroller: HTMLElement) => {
+export const holdAnchor = (scroller: HTMLElement, list?: Element | null) => {
   const hold = holdOf(scroller);
   const { anchor, fingers, settling } = hold;
   if (
     anchor?.row.isConnected === true &&
+    (list === undefined || list?.contains(anchor.row) === true) &&
     anchor.scrollTop > 0 &&
     anchor.scrollTop === scroller.scrollTop
   ) {
@@ -207,6 +208,8 @@ export const keepNote = (scroller: HTMLElement) => {
 
 const LISTENING = { capture: true, passive: true } as const;
 
+const ENDING = { ...LISTENING, once: true } as const;
+
 /** The fingers a touch event leaves on the screen. */
 const fingersOf = (event: Event) =>
   "touches" in event && event.touches instanceof Object
@@ -220,14 +223,20 @@ const listen = (scroller: HTMLElement, hold: Hold) => {
     // Momentum after the finger lifts: the gesture runs while it scrolls.
     if (hold.settling) hold.quiet = 0;
   };
+  const onUp = (event: Event) => {
+    // A row's listener can outlive the lists that followed the scroller.
+    if (holds.get(scroller) !== hold) return;
+    hold.fingers = fingersOf(event);
+    if (hold.fingers === 0) settle(scroller, hold);
+  };
   const onDown = (event: Event) => {
     hold.fingers = Math.max(1, fingersOf(event));
     hold.runs += 1;
     hold.settling = false;
-  };
-  const onUp = (event: Event) => {
-    hold.fingers = fingersOf(event);
-    if (hold.fingers === 0) settle(scroller, hold);
+    // A touch ends on the element it started on: a row that unmounts under
+    // the finger hears the end the scroller no longer does.
+    event.target?.addEventListener("touchend", onUp, ENDING);
+    event.target?.addEventListener("touchcancel", onUp, ENDING);
   };
   scroller.addEventListener("scroll", onScroll, LISTENING);
   scroller.addEventListener("touchstart", onDown, LISTENING);

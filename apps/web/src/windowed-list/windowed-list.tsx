@@ -176,12 +176,18 @@ const usePlacement = (
     const element = scroller?.current ?? scrollParentOf(box.current);
     if (element === null) return;
     holds.current = !reversed(element);
+    let last = marginOf(box.current, element);
     const observer = new ResizeObserver(() => {
-      setMargin(marginOf(box.current, element));
-      if (holds.current) holdAnchor(element);
+      const next = marginOf(box.current, element);
+      setMargin(next);
+      // What sits above the list moves it, and this holds its rows: a row
+      // of its own that changes size is the virtualizer's, which leaves a
+      // row the top cuts in place as it grows; rows that arrive, `order`'s.
+      if (holds.current && next !== last) holdAnchor(element, box.current);
       // A reversed scroller's offset from its top grows with what it holds
       // and fires no scroll event; this makes the list read it again.
-      else element.dispatchEvent(new Event("scroll"));
+      else if (!holds.current) element.dispatchEvent(new Event("scroll"));
+      last = next;
     });
     [...element.children].forEach((child) => {
       observer.observe(child);
