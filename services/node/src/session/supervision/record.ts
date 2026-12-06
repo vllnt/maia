@@ -66,6 +66,21 @@ const childOf = (row: unknown): SessionRemoteChild => {
   });
 };
 
+/**
+ * The child as this Node can follow it: `unreachable` when this Node has no
+ * ready registered Node of the child's Node's name, the bridge its parent's
+ * wakes read through. Read from the registry each time, never stored.
+ */
+const withReach = (
+  database: DatabaseSync,
+  child: SessionRemoteChild,
+): SessionRemoteChild =>
+  database
+    .prepare("SELECT 1 FROM remote_nodes WHERE name = ? AND state = 'ready'")
+    .get(child.node) === undefined
+    ? { ...child, unreachable: true }
+    : child;
+
 const readRow = (database: DatabaseSync, childSessionId: string) => {
   const row = database
     .prepare(`${SELECT} WHERE child_session_id = ?`)
@@ -83,7 +98,7 @@ export const readRemoteChildren = (
       `${SELECT} WHERE parent_session_id = ? ORDER BY linked_at, child_session_id LIMIT ?`,
     )
     .all(parentSessionId, MAX_LISTED)
-    .map(childOf);
+    .map((row) => withReach(database, childOf(row)));
 
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message);
@@ -225,11 +240,13 @@ const resultSchema = Schema.fromJsonString(
 const decodeResult = Schema.decodeUnknownSync(resultSchema);
 
 const resultOf = (
+  database: DatabaseSync,
   input: Record,
   persisted: PersistedCommandResult,
 ): SessionSpawnRecordResult => ({
-  child: sessionRemoteChildSchema.parse(
-    decodeResult(persisted.resultJson).child,
+  child: withReach(
+    database,
+    sessionRemoteChildSchema.parse(decodeResult(persisted.resultJson).child),
   ),
   delivery: persisted.duplicate ? "duplicate" : "new",
   method: METHOD,
@@ -292,12 +309,13 @@ export const recordRemoteChild = (
 ): SessionSpawnRecordResult => {
   const identity = identityOf(context.actorId, input);
   const existing = findPersistedCommand(context.database, identity);
-  if (existing !== undefined) return resultOf(input, existing);
+  if (existing !== undefined)
+    return resultOf(context.database, input, existing);
   requireRecordable(context.database, input);
   const child = nextChild(
     readRow(context.database, input.childSessionId),
     input,
     context.now,
   );
-  return resultOf(input, commitRecord(context, input, child));
+  return resultOf(context.database, input, commitRecord(context, input, child));
 };

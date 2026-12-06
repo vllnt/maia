@@ -26,6 +26,7 @@ import type { LiveSource } from "../host";
 import type {
   ConnectionRecord,
   ConnectionUsage,
+  DetectedCli,
   NamedEntry,
   SectionCounts,
   SettingsData,
@@ -298,6 +299,19 @@ const webhooksOf = (
       url: spec.url,
     }));
 
+type DetectedExecutor = ConnectionDetectResult["executors"][number];
+
+/** What a CLI's row offers: install a missing one, update one whose upkeep proposes a newer release. */
+export const cliChangeOf = (
+  found?: DetectedExecutor,
+): DetectedCli["change"] => {
+  if (found === undefined) return undefined;
+  if (!found.binary.found) return "install";
+  return found.upkeep?.proposal?.kind === "update-available"
+    ? "update"
+    : undefined;
+};
+
 /** Each CLI the Node detected, with its status read against the account its Sessions run on. */
 const clisOf = (
   detected: ConnectionDetectResult,
@@ -305,13 +319,19 @@ const clisOf = (
   now: number,
 ): NonNullable<SettingsData["clis"]> =>
   executorRowsOf(detected, connections, now).map(
-    ({ executorId, label, readiness, version }) => ({
-      executorId,
-      kind: glyphOf(executorId),
-      name: label,
-      readiness,
-      ...(version === undefined ? {} : { version }),
-    }),
+    ({ executorId, label, readiness, version }) => {
+      const change = cliChangeOf(
+        detected.executors.find(({ executor }) => executor === executorId),
+      );
+      return {
+        ...(change === undefined ? {} : { change }),
+        executorId,
+        kind: glyphOf(executorId),
+        name: label,
+        readiness,
+        ...(version === undefined ? {} : { version }),
+      };
+    },
   );
 
 /** The lists Settings shows: the CLIs, the provider accounts with their last usage, and the webhooks. */

@@ -23,7 +23,10 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import {
+  grantConnectionToProject,
+  grantTestConnection,
+} from "../../testing/connection-access.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
@@ -61,6 +64,25 @@ const inspector = RepositoryInspector.of({
   revalidate: () => Effect.void,
 });
 
+/** The gateway account each test Node also holds; a gateway serves any executor the request names. */
+const GATEWAY_ID = "connection_gateway";
+
+const seedGateway = (database: DatabaseSync, projectId: string): void => {
+  database
+    .prepare(
+      `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+        config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+       VALUES (?, 'gateway', 'codex-cli', 'maia-managed', '/accounts/gateway', 'enabled', 4, 1, ?, ?)`,
+    )
+    .run(GATEWAY_ID, sessionTestRecordedAt, sessionTestRecordedAt);
+  database
+    .prepare(
+      "INSERT INTO connection_gateways(connection_id, base_url, created_at) VALUES (?, 'https://gateway.example.com', ?)",
+    )
+    .run(GATEWAY_ID, sessionTestRecordedAt);
+  grantTestConnection(database, GATEWAY_ID, { id: projectId, kind: "project" });
+};
+
 const openDatabase = (
   root: string,
   scope: { readonly projectId: string; readonly workspaceId: string },
@@ -88,6 +110,7 @@ const openDatabase = (
           path: `/workspace/${scope.workspaceId}`,
           workspaceId: scope.workspaceId,
         });
+        seedGateway(seeded, scope.projectId);
       } finally {
         seeded.close();
       }
@@ -383,6 +406,34 @@ it.effect(
       ).toEqual([spawned.session.id]);
       expect(yield* childrenOf(context.nodeA, context.parent.id)).toEqual([]);
       expect(yield* sessionCount(context.nodeA)).toBe(1);
+    }),
+);
+
+it.effect(
+  "confirms a sandboxed child on the gateway account the spawn names, not the vendor account the Node would pick",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const minted = yield* executeSessionRequest(context.nodeB.services, {
+        method: "session.spawn.preview",
+        parameters: {
+          commandId: "command_spawn",
+          connectionId: GATEWAY_ID,
+          executor: EXECUTOR_IDS.codex,
+          parent: { ...rootStanding, sessionId: context.parent.id },
+          workspaceId: context.nodeB.workspaceId,
+        },
+      });
+      if (minted.method !== "session.spawn.preview")
+        return yield* Effect.die("A preview was expected.");
+
+      const spawned = yield* confirmed(context.nodeB, confirmation(minted));
+
+      expect(minted.connectionId).toBe(GATEWAY_ID);
+      expect(spawned.session).toMatchObject({
+        executor: { connectionId: GATEWAY_ID, kind: "codex-cli" },
+        parentSessionId: context.parent.id,
+      });
     }),
 );
 

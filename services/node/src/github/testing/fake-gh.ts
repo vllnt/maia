@@ -42,8 +42,48 @@ export type FakeGhState = {
   readonly host: FakeHostState;
   /** No `gh` on the PATH: every spawn fails as a missing file does. */
   missing: boolean;
-  /** Whether `gh auth status` succeeds. */
+  /** An older `gh` refuses `auth status --json` as an unknown flag. */
+  outdated: boolean;
+  /** Whether `gh auth status` succeeds, and whether its JSON lists a working github.com sign-in. */
   signedIn: boolean;
+  /** What `gh --version` names. */
+  version: string;
+};
+
+/** What `gh auth status --json hosts` prints: the signed-in account, with a token source a test checks never leaves the Node. */
+const authStatusJson = (signedIn: boolean) =>
+  JSON.stringify({
+    hosts: signedIn
+      ? {
+          ["github.com"]: [
+            {
+              active: true,
+              gitProtocol: "https",
+              host: "github.com",
+              login: "example-user",
+              scopes: "gist, read:org, repo, workflow",
+              state: "success",
+              tokenSource: "$HOME/.config/gh/hosts.yml",
+            },
+            {
+              active: false,
+              host: "github.com",
+              login: "example-bot",
+              scopes: "",
+              state: "error",
+              tokenSource: "keyring",
+            },
+          ],
+        }
+      : {},
+  });
+
+const authRun = (state: FakeGhState, arguments_: readonly string[]) => {
+  if (!arguments_.includes("--json"))
+    return finished(state.signedIn ? 0 : 1, "", "");
+  return state.outdated
+    ? finished(1, "", "unknown flag: --json\n")
+    : finished(0, authStatusJson(state.signedIn), "");
 };
 
 const bytes = (text: string) => Stream.make(new TextEncoder().encode(text));
@@ -115,6 +155,22 @@ const missingGh = () =>
 const plainWord = (word: Redacted.Redacted | string): string =>
   Redacted.isRedacted(word) ? Redacted.value(word) : word;
 
+/** The answer to one run, from the state: missing, the version, sign-in, a REST read or a GraphQL read. */
+const answerOf = (state: FakeGhState, arguments_: readonly string[]) => {
+  if (state.missing) return Effect.fail(missingGh());
+  if (arguments_[0] === "--version")
+    return Effect.succeed(
+      finished(0, `gh version ${state.version} (2026-09-30)\n`, ""),
+    );
+  if (arguments_[0] === "auth")
+    return Effect.succeed(authRun(state, arguments_));
+  if (arguments_[1] !== "graphql")
+    return Effect.succeed(apiRun(state, arguments_.at(-1) ?? ""));
+  return Effect.map(state.hold ?? Effect.void, () =>
+    graphqlRun(state, arguments_),
+  );
+};
+
 /** Records the run, then answers it from the state. */
 const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
   Spawner.make((command) =>
@@ -133,14 +189,7 @@ const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
         ),
         stdout: command.options.stdout,
       });
-      if (state.missing) return Effect.fail(missingGh());
-      if (arguments_[0] === "auth")
-        return Effect.succeed(finished(state.signedIn ? 0 : 1, "", ""));
-      if (arguments_[1] !== "graphql")
-        return Effect.succeed(apiRun(state, arguments_.at(-1) ?? ""));
-      return Effect.map(state.hold ?? Effect.void, () =>
-        graphqlRun(state, arguments_),
-      );
+      return answerOf(state, arguments_);
     }),
   );
 
@@ -154,7 +203,9 @@ export const makeFakeGh = () => {
   const state: FakeGhState = {
     host: initialHostState(),
     missing: false,
+    outdated: false,
     signedIn: true,
+    version: "2.102.0",
   };
   return {
     layer: Layer.succeed(Spawner.ChildProcessSpawner, spawnerOver(state, runs)),

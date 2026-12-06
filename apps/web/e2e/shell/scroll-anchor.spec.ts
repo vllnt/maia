@@ -1,0 +1,200 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import { LONG_TURNS, replyTo } from "../fixture.ts";
+import { nodeClientOf } from "../node.ts";
+import { idOf } from "../seed.ts";
+
+import {
+  expectQuiet,
+  inProject,
+  openIn,
+  projectUrl,
+  seededOf,
+  stackOf,
+  watchPage,
+} from "./shell.ts";
+
+/**
+ * Long lists hold still in every engine, WebKit too: a chat opens at its
+ * newest message, a scripted scroll moves once, and rows the Node adds
+ * above the viewport leave the rows in view where they were. The
+ * `mobile-webkit` project runs this file in WebKit at an iPhone's size.
+ */
+test.skip(
+  ({ viewport }) =>
+    (viewport?.width ?? 0) >= 768 && (viewport?.width ?? 0) < 1100,
+  "Scrolling does not change with the width; desktop and the phone run it.",
+);
+
+const conversation = (page: Page) =>
+  page.getByRole("log", { name: "Conversation" });
+
+/** Waits two frames in the page, so a scroll and the render after it land. */
+const twoFrames = (scroller: Locator) =>
+  scroller.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      }),
+  );
+
+const openLongTranscript = async (page: Page) => {
+  await openIn(
+    page,
+    await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
+  );
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Web app thread" }),
+  ).toBeVisible();
+};
+
+/** In the page: scrolls `element` by `by` and reports how far it moved three frames later. */
+const stepBy = async (element: Element, by: number) => {
+  const from = element.scrollTop;
+  element.scrollBy(0, by);
+  await new Promise((resolve) => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+  });
+  return Math.round(element.scrollTop - from);
+};
+
+test.describe(
+  "a long transcript opens at its end and scrolls as asked",
+  { tag: "@flow:session-transcript" },
+  () => {
+    test("opens at the newest message with no Jump to latest", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openLongTranscript(page);
+      const newest = conversation(page).getByText(
+        replyTo(LONG_TURNS.at(-1) ?? ""),
+      );
+      await expect(newest).toBeInViewport();
+      // It stays there once the list measures the rows past the first screen.
+      await twoFrames(conversation(page));
+      await expect(newest).toBeInViewport();
+      await expect(
+        page.getByRole("button", { name: "Jump to latest" }),
+      ).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
+    test("one scripted scroll step moves the transcript once", async ({
+      page,
+    }) => {
+      await openLongTranscript(page);
+      const scroller = conversation(page);
+      await expect(scroller.getByRole("article").first()).toBeVisible();
+      await twoFrames(scroller);
+      // Two steps toward the older messages, then one back.
+      const moves = [
+        await scroller.evaluate(stepBy, -120),
+        await scroller.evaluate(stepBy, -120),
+        await scroller.evaluate(stepBy, 120),
+      ];
+      expect(moves).toEqual([-120, -120, 120]);
+    });
+  },
+);
+
+const homeRow = (page: Page) => page.locator("[data-home-row]");
+
+/** The scroller around Home's list. */
+const homeScroller = (page: Page) =>
+  page.locator(".overflow-y-auto:has([data-home-list])");
+
+/**
+ * In the page: a Home row's place in its group, which grows as rows arrive
+ * above it: the windowed row's index, else its place among its siblings.
+ */
+const rankOf = (row: Element) =>
+  Number(
+    row.closest("[data-index]")?.getAttribute("data-index") ??
+      [...(row.parentElement?.children ?? [])].indexOf(row),
+  );
+
+/** In the page: scrolls Home to the middle and reads the first row wholly in view. */
+const holdMiddle = async (element: Element) => {
+  element.scrollTop = Math.round(
+    (element.scrollHeight - element.clientHeight) / 2,
+  );
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  const top = element.getBoundingClientRect().top;
+  const row = [
+    ...element.querySelectorAll<HTMLElement>("[data-home-row]"),
+  ].find((candidate) => candidate.getBoundingClientRect().top >= top);
+  return {
+    id: row?.dataset.homeRow ?? "",
+    top: row?.getBoundingClientRect().top ?? 0,
+  };
+};
+
+/** Creates three Sessions in the Load Workspace, as another client would: the newest, so the top of the list. */
+const addSessions = async (stamp: string) => {
+  const stack = await stackOf();
+  const client = await nodeClientOf(stack.node.root);
+  const add = (index: number) =>
+    client.createSession(
+      {
+        commandId: `command_web_anchor_${stamp}_${String(index)}`,
+        expectedRevision: "0",
+        title: `Arrived above ${stamp} ${String(index)}`,
+        workspaceId: stack.seeded.workspaces.load,
+      },
+      { messageId: `request_web_anchor_${stamp}_${String(index)}` },
+    );
+  await add(1);
+  await add(2);
+  await add(3);
+};
+
+/**
+ * iOS 26's WebKit has no scroll anchoring (`overflow-anchor`); Chromium and
+ * Playwright's WebKit do. Each engine runs both ways: without its own, as
+ * the iOS shell, and with it, where the list must not move the rows twice.
+ */
+const ENGINE_ANCHORING = [
+  { name: "without the engine's own scroll anchoring", own: false },
+  { name: "with the engine's own scroll anchoring", own: true },
+] as const;
+
+test.describe(
+  "Workspace Home keeps its rows in place as Sessions arrive",
+  { tag: "@flow:workspace-home" },
+  () => {
+    ENGINE_ANCHORING.forEach(({ name, own }) => {
+      test(`rows added above the viewport leave the first row in view where it was, ${name}`, async ({
+        page,
+      }) => {
+        const watched = watchPage(page);
+        await openIn(page, await inProject("load"));
+        await expect(homeRow(page).first()).toBeVisible();
+        if (!own)
+          await page.addStyleTag({
+            content: "* { overflow-anchor: none !important; }",
+          });
+        const scroller = homeScroller(page);
+        const held = await scroller.evaluate(holdMiddle);
+        expect(held.id).not.toBe("");
+        const row = page.locator(`[data-home-row="${held.id}"]`);
+        const rank = await row.evaluate(rankOf);
+        await addSessions(
+          `${test.info().project.name}_${String(own)}_${String(Date.now())}`,
+        );
+        // The new rows land above it once the change stream delivers them.
+        await expect.poll(() => row.evaluate(rankOf)).toBeGreaterThan(rank);
+        await twoFrames(scroller);
+        const top = await row.evaluate(
+          (element) => element.getBoundingClientRect().top,
+        );
+        expect(Math.abs(top - held.top)).toBeLessThanOrEqual(1);
+        expectQuiet(watched);
+      });
+    });
+  },
+);

@@ -8,7 +8,8 @@ screen of its own.
 
 > **Status:** source candidate, not release-qualified. The first slice
 > builds for the iOS simulator, loads the export and boots to the shared
-> pairing form on iPhone and iPad. On an iOS 26.5 iPhone simulator, pairing
+> pairing form on iPhone and iPad, on iOS 26.5 and on an iOS 27 iPhone
+> simulator. On an iOS 26.5 iPhone simulator, pairing
 > by code and listing Sessions ran, a revoked pairing returned to the
 > pairing form, and signing out returned to the pairing form, also after a
 > cold relaunch; reading a Session is written but not yet run on a
@@ -92,6 +93,12 @@ needed.
 [`app.config.ts`](./app.config.ts), [`index.ts`](./index.ts) and the Swift
 module in [`modules/maia-shell`](./modules/maia-shell). A build without the
 export fails and names the command that makes it.
+
+The app uses the UIScene life cycle, which iOS 27 requires at launch:
+`app.config.ts` names Expo's scene delegate in the Info.plist and edits the
+generated app delegate so the scene, not the app delegate, opens the window.
+If an Expo upgrade changes that app delegate, `expo prebuild` fails and says
+so.
 
 ### Maestro flows
 

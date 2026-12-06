@@ -42,7 +42,7 @@ export const operationOf = (route: Route) =>
   requestedOperation(route.request());
 
 /** The Node's answer envelope to a request, with `result` as its result. */
-const answer = (route: Route, messageId: unknown, result: Json) =>
+export const answer = (route: Route, messageId: unknown, result: Json) =>
   route.fulfill({
     json: {
       correlationId: messageId,
@@ -475,6 +475,32 @@ export const fakeCodeHost = async (
     });
   });
   return { calls: () => calls };
+};
+
+/**
+ * Answers every `source-control.status` read with what `resultOf` returns:
+ * the test Node runs no `gh`, so a spec lays the provider's state. It counts
+ * the reads; any other request reaches the Node unchanged.
+ */
+export const fakeSourceControl = async (
+  page: Page,
+  resultOf: () => Json,
+): Promise<{ readonly reads: () => number }> => {
+  let reads = 0;
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "source-control.status") {
+      await route.fallback();
+      return;
+    }
+    reads += 1;
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      observedAt: new Date().toISOString(),
+      ...resultOf(),
+    });
+  });
+  return { reads: () => reads };
 };
 
 /**

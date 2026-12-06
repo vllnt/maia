@@ -21,7 +21,7 @@ Tools below load by group.
   leased ports.
 - `port_lease_list`
 - `port_lease_renew`: `leaseId`, `expectedRevision`.
-- `port_lease_release`: when finished.
+- `port_lease_release`
 - `session_message_send`: `recipientSessionId`, `subject`, `body`.
 - `session_inbox_check`: your unread messages.
 - `session_inbox_ack`: after handling one.
@@ -49,7 +49,7 @@ Tools below load by group.
 - `inbox_post`: show your user a text: `title`, `markdown`.
 - `pr_link`: link your pull request by `url`.
 - `pr_status`: your pull requests' state.
-- `pr_unlink`: `linkId` and `expectedRevision` from `pr_status`.
+- `pr_unlink`: `linkId`, `expectedRevision` from `pr_status`.
 - `session_fork_preview`: propose a fork; your user confirms.
 - `session_switch_preview`: propose a new executor or model.
 - `browser_open`
@@ -58,6 +58,7 @@ Tools below load by group.
 - `browser_act`
 - `browser_screenshot`
 - `browser_close`
+- `turn_show`: a child's turn.
 
 Board work:
 
@@ -84,7 +85,7 @@ Retry a mutation with the same command ID and input after an uncertain
 result. A worker does not create or steer Sessions.
 
 Orchestrator only: your own children, within the depth and child caps:
-`session_create`, `session_start`, `turn_send`, `turn_show`; `goal_set` gives a
+`session_create`, `session_start`, `turn_send`; `goal_set` gives a
 child its goal; `session_stop` each when done. A child you create without a
 role may create its own. On `saturated`, wait; do not loop.
 

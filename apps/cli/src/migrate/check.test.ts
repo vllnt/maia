@@ -10,6 +10,7 @@ import {
   EMPTY,
   field,
   fileOf,
+  MANAGED,
   migrate,
   nodeHolding,
   plan,
@@ -26,9 +27,9 @@ import {
 /** The refusal the Node's routine check gives an interval too short. */
 const TOO_SHORT = {
   code: "routine_interval_too_short",
-  fix: "Fire the routine at most once every 15 minutes.",
+  fix: "Fire the routine at most once every 5 minutes.",
   forecast: "refuse",
-  reason: "A routine fires at most once every 15 minutes.",
+  reason: "A routine fires at most once every 5 minutes.",
 };
 
 const writesTo = (run: Run, prefix: string): readonly string[] =>
@@ -180,4 +181,38 @@ void test("a plan fails when the Node's check answers a forecast count other tha
   assert.equal(run.code, 69);
   assert.equal(run.stdout, "");
   assert.match(run.stderr, /forecast count/u);
+});
+
+void test("plan refuses an agent whose home Session the Node's check refuses, and the apply sends neither", async () => {
+  const held = {
+    ...EMPTY,
+    forecast: (entry: unknown) =>
+      field(entry, "class") === "sessions"
+        ? {
+            code: "executor_unavailable",
+            fix: "Install the session's executor on this Node.",
+            forecast: "refuse",
+            reason: "The Node has no executor of this name.",
+          }
+        : undefined,
+  };
+  const path = await fileOf(MANAGED);
+  const planned = await migrate(["plan", path], { held }, [ACCOUNTABLE]);
+  const items = field(classOf(planned, "agents"), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items.map((entry: unknown) => [text(entry, "code"), text(entry, "fix")]),
+    [["dependency_not_applied", "Fix the sessions item session-41 first."]],
+  );
+  const applied = await migrate(["apply", path], { held }, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.deepEqual(
+    [
+      ...writesTo(applied, "session.adopt"),
+      ...writesTo(applied, "agents."),
+      ...writesTo(applied, "goal."),
+    ],
+    [],
+  );
 });

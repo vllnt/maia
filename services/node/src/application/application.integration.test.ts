@@ -20,7 +20,7 @@ import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, vi } from "vitest";
 
-import type { GithubHostReader } from "../github/host/index.js";
+import { type GithubHostReader, githubProvider } from "../github/host/index.js";
 import { makeCodeHostListing } from "../github/listing/index.js";
 import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -1408,6 +1408,11 @@ const githubHost: GithubHostReader = {
   readPullRequest: () =>
     Effect.die("A link that is not watched is not polled."),
   ready: Effect.void,
+  status: Effect.succeed(
+    githubProvider("ready", "2.102.0", [
+      { active: true, host: "github.com", login: "octo", scopes: ["repo"] },
+    ]),
+  ),
 };
 
 const requestOptions = (id: string) => ({ messageId: `request_${id}` });
@@ -1516,5 +1521,32 @@ describe("a Session's pull requests", () => {
         });
         expect((yield* status()).statuses).toEqual([]);
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("source-control status", () => {
+  it.effect(
+    "a person reads where GitHub stands through the Node API, with no token",
+    () =>
+      Effect.gen(function* () {
+        const served = yield* serveWithGithub;
+        const status = yield* served.fixture.operator({
+          method: "source-control.status",
+          parameters: {},
+        });
+        expect(status).toMatchObject({
+          method: "source-control.status",
+          providers: [
+            {
+              accounts: [{ active: true, login: "octo" }],
+              id: "github",
+              state: "ready",
+              support: "supported",
+              tool: { command: "gh", version: "2.102.0" },
+            },
+          ],
+        });
+        expect(JSON.stringify(status)).not.toMatch(/token/u);
+      }),
   );
 });
