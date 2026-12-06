@@ -245,6 +245,8 @@ import type {
 import type {
   InboxListParameters,
   InboxListResult,
+  InboxPostParameters,
+  InboxPostResult,
   InboxRespondParameters,
   InboxRespondResult,
   InboxSettleParameters,
@@ -301,6 +303,10 @@ import type {
   InvocationContextResult,
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
+import type {
+  MigrationPlanCheckParameters,
+  MigrationPlanCheckResult,
+} from "../migration/index.js";
 import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
@@ -921,6 +927,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
   | LocalNodeRequest<"inbox.list", InboxListParameters>
+  | LocalNodeRequest<"inbox.post", InboxPostParameters>
   | LocalNodeRequest<"inbox.respond", InboxRespondParameters>
   | LocalNodeRequest<"inbox.settle", InboxSettleParameters>
   | LocalNodeRequest<"inbox.show", InboxShowParameters>
@@ -1021,6 +1028,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"interaction.list", InteractionListParameters>
   | LocalNodeRequest<"interaction.respond", InteractionRespondParameters>
   | LocalNodeRequest<"interaction.show", InteractionShowParameters>
+  | LocalNodeRequest<"migration.plan.check", MigrationPlanCheckParameters>
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
@@ -1595,6 +1603,7 @@ export type LocalNodeSuccessResult =
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
   | InboxListResult
+  | InboxPostResult
   | InboxRespondResult
   | InboxSettleResult
   | InboxShowResult
@@ -1609,6 +1618,7 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult

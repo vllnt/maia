@@ -11,12 +11,15 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     "Object.defineProperty(window, '__MAIA_SHELL__', { value: Object.freeze({ version: 1 }) });"
 
   /// A web content process that dies reloads the page, at most this many
-  /// times a minute, so a crash loop stops on the last state instead of spinning.
+  /// times in `reloadWindow` seconds, so a crash loop cannot spin.
   private static let reloadsPerMinute = 3
+  private static let reloadWindow: TimeInterval = 60
 
   private let bridge = ShellBridge()
   private let webView: WKWebView
-  private var reloads: [Date] = []
+  /// When each reload in the window ran, on the monotonic uptime clock.
+  private var reloads: [TimeInterval] = []
+  private var reloadPending = false
 
   required init(appContext: AppContext? = nil) {
     let configuration = WKWebViewConfiguration()
@@ -58,12 +61,24 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
   }
 
   /// WebKit reloads a dead page once on its own, and leaves it blank when it
-  /// dies again soon after; the shell reloads it instead, within its bound.
+  /// dies again soon after; the shell reloads it instead. Past the bound it
+  /// reloads once more when the oldest reload leaves the window.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    let now = Date()
-    reloads = reloads.filter { now.timeIntervalSince($0) < 60 }
-    guard reloads.count < Self.reloadsPerMinute else { return }
-    reloads.append(now)
-    webView.load(URLRequest(url: webView.url ?? ExportSchemeHandler.start))
+    let now = ProcessInfo.processInfo.systemUptime
+    reloads = reloads.filter { now - $0 < Self.reloadWindow }
+    if reloads.count < Self.reloadsPerMinute {
+      reloads.append(now)
+      webView.load(URLRequest(url: webView.url ?? ExportSchemeHandler.start))
+      return
+    }
+    guard !reloadPending, let oldest = reloads.first else { return }
+    reloadPending = true
+    let wait = max(oldest + Self.reloadWindow - now, 0) + 0.1
+    Task { @MainActor [weak self, weak webView] in
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+      guard let self, let webView else { return }
+      self.reloadPending = false
+      self.webViewWebContentProcessDidTerminate(webView)
+    }
   }
 }

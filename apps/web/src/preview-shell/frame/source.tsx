@@ -84,6 +84,11 @@ export type ReadFiles = {
 };
 
 /** How a page reads what a Session takes and reads the files a person picks. */
+/** A must-read item's Markdown, as the Node returned it, or why the page cannot show it. */
+export type MustReadText =
+  | { readonly markdown: string; readonly status: "ready" }
+  | { readonly status: "failed"; readonly text: string };
+
 /** A page or drawing a turn carried, as the Node returned it, or why the page cannot show it. */
 export type AttachedFile =
   | {
@@ -277,6 +282,11 @@ export type ShellSource = {
    * where nothing can change an item.
    */
   readonly inbox?: {
+    /** Reads the text a must-read item holds (`inbox.show`), by the Node's item ID. */
+    readonly read: (
+      itemId: string,
+      onText: (text: MustReadText) => void,
+    ) => void;
     readonly settle: (
       item: InboxTarget,
       onFailed: (text: string) => void,

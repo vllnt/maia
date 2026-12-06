@@ -100,6 +100,7 @@ hold.place.preview
 hold.release.confirm
 hold.release.preview
 inbox.list
+inbox.post
 inbox.respond
 inbox.settle
 inbox.show
@@ -137,6 +138,7 @@ interaction.create
 interaction.list
 interaction.respond
 interaction.show
+migration.plan.check
 monitor.bootstrap.create
 node.pairing.confirm
 node.pairing.preview

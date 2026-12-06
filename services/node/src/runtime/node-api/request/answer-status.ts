@@ -1,0 +1,142 @@
+import {
+  ALREADY_ADOPTED_ERROR_CODE,
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+  HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  MANAGER_EXISTS_ERROR_CODE,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+  SESSION_COMMAND_REFUSED_ERROR_CODE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
+  SESSION_DETACHED_ERROR_CODE,
+  SESSION_GUARD_ERROR_CODES,
+  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
+  SESSION_PAUSED_ERROR_CODE,
+  SESSION_READ_ONLY_ERROR_CODE,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+  SESSION_SPAWN_CAP_ERROR_CODES,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+} from "@maiaos/protocol";
+import { Cause, Clock, Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../errors/index.js";
+
+import type { ParsedRequest } from "./parse.js";
+
+/**
+ * The HTTP status of each error an operation can answer with. A code
+ * missing here is a server fault and answers 500.
+ */
+const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
+  ["approval_closed", 409],
+  ["approval_expired", 409],
+  ["approval_pending_limit", 429],
+  ["approval_request_changed", 409],
+  ["authentication_failed", 401],
+  ["browser_action_failed", 422],
+  ["browser_limit_reached", 429],
+  ["browser_navigation_blocked", 403],
+  ["browser_not_installed", 503],
+  ["browser_not_open", 409],
+  ["browser_ref_not_found", 409],
+  ["browser_unavailable", 503],
+  ["command_not_implemented", 404],
+  // A request the Node understood and refuses for the state of its target,
+  // such as a diff of a Session that has no worktree: never a server fault.
+  ["configuration_invalid", 409],
+  ["deadline_exceeded", 504],
+  ["frame_invalid", 400],
+  ["frame_too_large", 413],
+  ["inbox_post_limit", 429],
+  ["resource_not_found", 404],
+  ["routine_busy", 429],
+  ["routine_not_active", 409],
+  ["saturated", 429],
+  ["secret_already_set", 409],
+  ["secret_answer_refused", 422],
+  ["secret_not_set", 404],
+  ["secret_origin_refused", 422],
+  ["secret_preview_changed", 409],
+  ["secret_preview_expired", 409],
+  ["secret_reference_invalid", 409],
+  ["secret_request_limit", 429],
+  ["secret_session_refused", 403],
+  ["secret_unbound", 409],
+  ["storage_conflict", 409],
+  ["turn_attachment_refused", 422],
+  ["turn_not_queued", 409],
+  ["turn_queue_full", 429],
+  [ALREADY_ADOPTED_ERROR_CODE, 409],
+  [GOAL_BUDGET_EXHAUSTED_ERROR_CODE, 409],
+  [HOST_AUTHORITY_DISABLED_ERROR_CODE, 403],
+  [MANAGER_EXISTS_ERROR_CODE, 409],
+  [PROTOCOL_INCOMPATIBLE_ERROR_CODE, 426],
+  [SESSION_COMMAND_REFUSED_ERROR_CODE, 403],
+  [SESSION_DEFAULT_STALE_ERROR_CODE, 409],
+  [SESSION_DETACHED_ERROR_CODE, 409],
+  [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
+  [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
+  [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
+  [SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute, 429],
+  [SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE, 403],
+  [SESSION_PAUSED_ERROR_CODE, 409],
+  [SESSION_READ_ONLY_ERROR_CODE, 409],
+  [SESSION_ROLE_DENIED_ERROR_CODE, 403],
+  [SESSION_SPAWN_CAP_ERROR_CODES.concurrency, 429],
+  [SESSION_SPAWN_CAP_ERROR_CODES.depth, 429],
+  [SESSION_SPAWN_CAP_ERROR_CODES.fanOut, 429],
+  [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
+  [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
+]);
+
+export const statusCode = (code: NodeRuntimeError["code"]): number =>
+  STATUS_CODES.get(code) ?? 500;
+
+/** The status an operation answered with, and its error code when it failed. */
+export type OperationAnswer = {
+  readonly code?: string;
+  readonly status: number;
+};
+
+/**
+ * One warning for a server fault, so the Node's own log keeps a record of
+ * it (#218): an operation that answered 500, with its error code, or one
+ * whose handler died (`defect`), which closes the socket with no answer. It
+ * names the operation, the code, the request's message ID and the time the
+ * Node took; never an input value, a credential or the error's message.
+ */
+const warnServerFault = (
+  request: ParsedRequest,
+  code: string,
+  startedAt: number,
+) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      Effect.logWarning(
+        "maia.node.operation_internal_error",
+        new Map<string, unknown>([
+          ["code", code],
+          ["correlationId", request.messageId],
+          ["durationMs", now - startedAt],
+          ["operation", request.payload.method],
+        ]),
+      ),
+    ),
+  );
+
+/** Runs `answer`, which replies to `request`, and warns once for a 500 or a defect. */
+export const withFaultWarning = <TError, TRequirements>(
+  request: ParsedRequest,
+  answer: Effect.Effect<OperationAnswer, TError, TRequirements>,
+) =>
+  Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    const { code, status } = yield* answer.pipe(
+      Effect.onError((cause) =>
+        Cause.hasDies(cause)
+          ? warnServerFault(request, "defect", startedAt)
+          : Effect.void,
+      ),
+    );
+    if (status === 500)
+      yield* warnServerFault(request, code ?? "unknown", startedAt);
+  });

@@ -586,7 +586,12 @@ const EXPECTED: readonly Cell[] = [
   ["trigger", "CLI", "fired Session: inbox approve", "role_denied"],
   ["trigger", "SDK", "fired Session: inbox.list", "role_denied"],
   ["trigger", "SDK", "fired Session: inbox.respond", "role_denied"],
-  ["trigger", "MCP", "fired Session's tools", "no inbox, create or approve"],
+  [
+    "trigger",
+    "MCP",
+    "fired Session's tools",
+    "inbox_post alone; no inbox read, create or approve",
+  ],
   ["trigger", "MCP", "fired Session on /mcp", "401"],
   [
     "another Node's credential",
@@ -1021,18 +1026,21 @@ it.live.skipIf(process.platform !== "linux")(
       const workerTools = (
         (yield* worker.listTools).tools as readonly { readonly name: string }[]
       ).map(({ name }) => name);
+      // A fired Session posts a must-read text (`inbox_post`, MUSTREAD-1),
+      // such as its Routine's report; it never reads or answers the inbox.
+      const overreach = workerTools.filter(
+        (name) =>
+          (name.startsWith("inbox_") && name !== "inbox_post") ||
+          name === "session_create" ||
+          name === "approval_respond",
+      );
       record(
         "trigger",
         "MCP",
         "fired Session's tools",
-        workerTools.some(
-          (name) =>
-            name.startsWith("inbox_") ||
-            name === "session_create" ||
-            name === "approval_respond",
-        )
+        overreach.length > 0 || !workerTools.includes("inbox_post")
           ? workerTools.join(" ")
-          : "no inbox, create or approve",
+          : "inbox_post alone; no inbox read, create or approve",
       );
       record(
         "trigger",

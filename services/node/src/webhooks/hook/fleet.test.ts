@@ -131,6 +131,24 @@ describe("projectFleetHookEvent", () => {
     ).toBeUndefined();
   });
 
+  it("sends a must-read post as an inbox item, without its title or text (MUSTREAD-1)", () => {
+    const posted = event(
+      "inbox.must-read.posted",
+      { itemId: `inbox_${"b".repeat(32)}`, sessionId: "session_1" },
+      { id: `inbox_${"b".repeat(32)}`, type: "inbox_item" },
+    );
+    expect(projectFleetHookEvent(posted)).toMatchObject({
+      data: { itemId: `inbox_${"b".repeat(32)}`, itemKind: "must_read" },
+      kind: "inbox.item.created",
+      sessionId: "session_1",
+    });
+    expect(
+      projectFleetHookEvent(
+        event("inbox.must-read.posted", { sessionId: "session_1" }),
+      ),
+    ).toBeUndefined();
+  });
+
   it("sends a raised or settled goal drift as its Session, state and rule alone", () => {
     ["drift.raised", "drift.settled"].forEach((kind) => {
       const source = drift(kind, {

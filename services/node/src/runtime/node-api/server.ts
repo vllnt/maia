@@ -10,15 +10,11 @@ import type { Duplex } from "node:stream";
 
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
-  ALREADY_ADOPTED_ERROR_CODE,
   type ApprovalRespondParameters,
   type ApprovalRespondResult,
   COORDINATOR_TOOL_OPERATIONS,
-  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
-  HOST_AUTHORITY_DISABLED_ERROR_CODE,
   isReachBind,
   localNodeRequestChannel,
-  MANAGER_EXISTS_ERROR_CODE,
   MAX_NODE_API_BODY_BYTES,
   MAX_NODE_API_HEADER_BYTES,
   MAX_NODE_API_HEADER_COUNT,
@@ -50,17 +46,7 @@ import {
   ROUTINE_TRIGGER_PATH_PREFIX,
   type RoutineTriggerCall,
   type RoutineTriggerCallOutcome,
-  SESSION_COMMAND_REFUSED_ERROR_CODE,
-  SESSION_DEFAULT_STALE_ERROR_CODE,
-  SESSION_DETACHED_ERROR_CODE,
-  SESSION_GUARD_ERROR_CODES,
-  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
-  SESSION_PAUSED_ERROR_CODE,
-  SESSION_READ_ONLY_ERROR_CODE,
   SESSION_ROLE_DENIED_ERROR_CODE,
-  SESSION_SPAWN_CAP_ERROR_CODES,
-  SESSION_SPAWN_WIDER_ERROR_CODE,
-  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   MAIA_FEATURE_OPERATIONS,
@@ -128,10 +114,13 @@ import {
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
+  type OperationAnswer,
   type PairingCredentialRequestExecutor,
   type ParsedRequest,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
+  statusCode,
+  withFaultWarning,
   withWorkerRole,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
@@ -324,70 +313,6 @@ const invocationCredential = (
   }
   return bytes;
 };
-
-const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
-  ["approval_closed", 409],
-  ["approval_expired", 409],
-  ["approval_pending_limit", 429],
-  ["approval_request_changed", 409],
-  ["authentication_failed", 401],
-  ["browser_action_failed", 422],
-  ["browser_limit_reached", 429],
-  ["browser_navigation_blocked", 403],
-  ["browser_not_installed", 503],
-  ["browser_not_open", 409],
-  ["browser_ref_not_found", 409],
-  ["browser_unavailable", 503],
-  ["command_not_implemented", 404],
-  // A request the Node understood and refuses for the state of its target,
-  // such as a diff of a Session that has no worktree: never a server fault.
-  ["configuration_invalid", 409],
-  ["deadline_exceeded", 504],
-  ["frame_invalid", 400],
-  ["frame_too_large", 413],
-  ["resource_not_found", 404],
-  ["routine_busy", 429],
-  ["routine_not_active", 409],
-  ["saturated", 429],
-  ["secret_already_set", 409],
-  ["secret_answer_refused", 422],
-  ["secret_not_set", 404],
-  ["secret_origin_refused", 422],
-  ["secret_preview_changed", 409],
-  ["secret_preview_expired", 409],
-  ["secret_reference_invalid", 409],
-  ["secret_request_limit", 429],
-  ["secret_session_refused", 403],
-  ["secret_unbound", 409],
-  ["storage_conflict", 409],
-  ["turn_attachment_refused", 422],
-  ["turn_not_queued", 409],
-  ["turn_queue_full", 429],
-  [ALREADY_ADOPTED_ERROR_CODE, 409],
-  [GOAL_BUDGET_EXHAUSTED_ERROR_CODE, 409],
-  [HOST_AUTHORITY_DISABLED_ERROR_CODE, 403],
-  [MANAGER_EXISTS_ERROR_CODE, 409],
-  [PROTOCOL_INCOMPATIBLE_ERROR_CODE, 426],
-  [SESSION_COMMAND_REFUSED_ERROR_CODE, 403],
-  [SESSION_DEFAULT_STALE_ERROR_CODE, 409],
-  [SESSION_DETACHED_ERROR_CODE, 409],
-  [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
-  [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
-  [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
-  [SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute, 429],
-  [SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE, 403],
-  [SESSION_PAUSED_ERROR_CODE, 409],
-  [SESSION_READ_ONLY_ERROR_CODE, 409],
-  [SESSION_ROLE_DENIED_ERROR_CODE, 403],
-  [SESSION_SPAWN_CAP_ERROR_CODES.concurrency, 429],
-  [SESSION_SPAWN_CAP_ERROR_CODES.depth, 429],
-  [SESSION_SPAWN_CAP_ERROR_CODES.fanOut, 429],
-  [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
-  [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
-]);
-
-const statusCode = (code: NodeRuntimeError["code"]): number =>
-  STATUS_CODES.get(code) ?? 500;
 
 const encodeHttpResponse = (value: unknown) =>
   Effect.try({
@@ -815,12 +740,18 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
       authentication,
       request,
     );
+    const status = outcomeStatus(outcome);
     yield* writeJson(
       context.response,
       answeredIn(outcome.response, protocolVersion),
-      outcomeStatus(outcome),
+      status,
     );
     if (outcome.stop) yield* context.input.requestStop;
+    const { payload } = outcome.response;
+    const answer: OperationAnswer = payload.ok
+      ? { status }
+      : { code: payload.error.code, status };
+    return answer;
   },
 );
 
@@ -844,6 +775,29 @@ const dispatchParsedRequest = (
       );
 };
 
+/** Runs an admitted request and answers it; a typed failure answers as its error. */
+const answerParsedRequest = (
+  context: RequestContext,
+  authentication: RequestAuthentication,
+  admitted: AdmittedRequest,
+) => {
+  const { protocolVersion, request } = admitted;
+  return requireLoopbackForAccess(context.bind, request.payload.method).pipe(
+    Effect.andThen(dispatchParsedRequest(context, authentication, admitted)),
+    Effect.catch((error) => {
+      const status = statusCode(error.code);
+      return writeJson(
+        context.response,
+        answeredIn(
+          localNodeErrorResponse(error, request.messageId),
+          protocolVersion,
+        ),
+        status,
+      ).pipe(Effect.as<OperationAnswer>({ code: error.code, status }));
+    }),
+  );
+};
+
 /** Reads the request body; a client outside the protocol window gets the update prompt before any handler runs. */
 const executeRequestBody = Effect.fn("NodeApiServer.executeRequestBody")(
   function* (context: RequestContext, authentication: RequestAuthentication) {
@@ -857,19 +811,9 @@ const executeRequestBody = Effect.fn("NodeApiServer.executeRequestBody")(
         statusCode(PROTOCOL_INCOMPATIBLE_ERROR_CODE),
       );
     const admitted = yield* admitRequest(body, supported);
-    const { protocolVersion, request } = admitted;
-    yield* requireLoopbackForAccess(context.bind, request.payload.method).pipe(
-      Effect.andThen(dispatchParsedRequest(context, authentication, admitted)),
-      Effect.catch((error) =>
-        writeJson(
-          context.response,
-          answeredIn(
-            localNodeErrorResponse(error, request.messageId),
-            protocolVersion,
-          ),
-          statusCode(error.code),
-        ),
-      ),
+    yield* withFaultWarning(
+      admitted.request,
+      answerParsedRequest(context, authentication, admitted),
     );
   },
 );
