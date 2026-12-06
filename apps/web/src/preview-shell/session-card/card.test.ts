@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PrBadge } from "../review";
 
 import {
+  cardNodeOf,
   cardPullRequestOf,
   cardStatusOf,
   listedSessionOf,
@@ -85,6 +86,19 @@ describe("a Session's card", () => {
         ["running", "needs-you", "failed", "done", "idle", "unread"] as const
       ).map(cardStatusOf),
     ).toEqual(["Working", "Needs you", "Failed", "Finished", "Ready", "Ready"]);
+  });
+});
+
+describe("the Node on the card", () => {
+  it("takes the shell's name for its own Node first, then the host name the Node gives", () => {
+    expect(cardNodeOf("This machine", "build-box")).toBe("This machine");
+    expect(cardNodeOf(undefined, "build-box")).toBe("build-box");
+    expect(cardNodeOf(" ", " build-box ")).toBe("build-box");
+  });
+
+  it("names no Node when neither the shell nor the Node names one", () => {
+    expect(cardNodeOf()).toBeUndefined();
+    expect(cardNodeOf("", "")).toBeUndefined();
   });
 });
 

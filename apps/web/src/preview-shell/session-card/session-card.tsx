@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
 
 import { cn, HoverCard, HoverCardContent, HoverCardTrigger } from "@vllnt/ui";
 import { GitPullRequestDraft } from "lucide-react";
@@ -10,6 +10,7 @@ import { useNodeSwitch } from "../node-switch";
 import { PR_STATE_GLYPH, PR_STATE_TONE, useRowPullRequests } from "../review";
 
 import {
+  cardNodeOf,
   type CardPullRequest,
   type CardPullRequestState,
   projectNameOf,
@@ -124,12 +125,39 @@ export const SessionCardView = ({ card }: { readonly card: SessionCard }) => (
   </div>
 );
 
+/**
+ * The name the Node gives its host (`node.status`), for the cards under it.
+ * A card that needs the name watches while it shows, so the page reads the
+ * Node while one does, and not otherwise.
+ */
+export type CardNode = {
+  readonly hostName?: string;
+  /** Starts watching the name; the returned function stops. */
+  readonly watch: () => () => void;
+};
+
+const CardNodeContext = createContext<CardNode | undefined>(undefined);
+
+/** Gives every Session card under it the Node's host name. */
+export const SessionCardNodeProvider = ({
+  children,
+  value,
+}: {
+  readonly children: ReactNode;
+  readonly value: CardNode;
+}) => <CardNodeContext value={value}>{children}</CardNodeContext>;
+
 /** The card's content while open: the Session's pull requests stay watched as long as it shows. */
 const LiveCard = ({ session }: { readonly session: SessionRow }) => {
   const { data } = usePreviewStore();
-  const node = useNodeSwitch()?.current.label;
+  const shellLabel = useNodeSwitch()?.current.label;
+  const cardNode = use(CardNodeContext);
+  // The shell names its own Node; a page without that name reads the Node's.
+  const watch = shellLabel === undefined ? cardNode?.watch : undefined;
+  useEffect(() => watch?.(), [watch]);
   const pullRequests = useRowPullRequests([session.id])?.get(session.id);
   const model = data.pickers?.[session.id]?.model;
+  const node = cardNodeOf(shellLabel, cardNode?.hostName);
   const project = projectNameOf(data.projects, session.id);
   return (
     <SessionCardView

@@ -114,6 +114,16 @@ export const sessionCardOf = ({
   };
 };
 
+/**
+ * The Node the card names: the shell's own name for the Node it reads
+ * ("This machine", or a registered Node's name), else the name the Node
+ * gives its host (`node.status`); none when neither names one.
+ */
+export const cardNodeOf = (
+  shellLabel?: string,
+  hostName?: string,
+): string | undefined => present(shellLabel) ?? present(hostName);
+
 /** The name of the Project that lists the Session; absent for a Session no Project lists. */
 export const projectNameOf = (
   projects: readonly Pick<Project, "name" | "sessions">[],

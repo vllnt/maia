@@ -1,3 +1,9 @@
 export type { CardPullRequest, SessionCard } from "./card";
 export { listedSessionOf } from "./card";
-export { isLongPress, SessionCardView, SessionHoverCard } from "./session-card";
+export {
+  type CardNode,
+  isLongPress,
+  SessionCardNodeProvider,
+  SessionCardView,
+  SessionHoverCard,
+} from "./session-card";
