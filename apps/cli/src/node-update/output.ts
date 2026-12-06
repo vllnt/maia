@@ -44,7 +44,13 @@ const NODE_TABLE = {
 export const pendingPhrases = (node: NodeView): readonly string[] => [
   ...(node.installing === undefined ? [] : [`installing ${node.installing}`]),
   ...(node.watching === undefined ? [] : [`watching ${node.watching}`]),
-  ...(node.failed === undefined ? [] : [`rolled back ${node.failed}`]),
+  ...(node.failed === undefined
+    ? []
+    : [
+        node.heldReason === undefined
+          ? `rolled back ${node.failed}`
+          : `held ${node.failed}`,
+      ]),
   ...(node.rollbackRequested === true ? ["rollback requested"] : []),
   ...(node.repair === undefined ? [] : ["repair open"]),
 ];
@@ -57,14 +63,17 @@ const stateOf = (node: NodeView): string => {
 const nodeRow = (node: NodeView): string =>
   tab([cell(node.name), cell(node.version ?? "-"), stateOf(node)]);
 
-/** An open repair holds every update, so its text shows in full under the table. */
+/** An open repair holds every update and a held release says why, so their texts show in full under the table. */
 export const repairLines = (
-  nodes: readonly Pick<NodeView, "name" | "repair">[],
+  nodes: readonly Pick<NodeView, "heldReason" | "name" | "repair">[],
 ): string =>
   nodes
-    .flatMap(({ name, repair }) =>
-      repair === undefined ? [] : [`Repair ${name}: ${cell(repair)}\n`],
-    )
+    .flatMap(({ heldReason, name, repair }) => [
+      ...(heldReason === undefined
+        ? []
+        : [`Held ${name}: ${cell(heldReason)}\n`]),
+      ...(repair === undefined ? [] : [`Repair ${name}: ${cell(repair)}\n`]),
+    ])
     .join("");
 
 const showText = (result: NodeUpdateShowResult): string =>
