@@ -1,3 +1,4 @@
+import { MAX_INBOX_PAGE_SIZE } from "@maiaos/sdk";
 import { Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
@@ -5,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import { scriptedReads } from "../../testing/scripted-reads.js";
 import { answerWith, type Script } from "../../testing/scripted-transport.js";
 
-import { listReply, makeApproval } from "./testing/approval-fixtures.js";
+import {
+  inboxReply,
+  listReply,
+  makeApproval,
+  makeMustRead,
+} from "./testing/approval-fixtures.js";
 import {
   type ApprovalsSnapshot,
   type ApprovalsState,
@@ -24,7 +30,9 @@ const wait = (seconds: number) =>
 
 /** Follows the Inbox of a scripted Node for `seconds`, waking it once at `wakeAt` seconds when given. */
 const follow = async (script: Script, seconds: number, wakeAt?: number) => {
-  const { client, requests } = scriptedReads(answerWith(script));
+  const { client, requests } = scriptedReads(
+    answerWith({ "inbox.list": inboxReply([]), ...script }),
+  );
   const seen: ApprovalsState[] = [];
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -47,6 +55,7 @@ const follow = async (script: Script, seconds: number, wakeAt?: number) => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
   return {
+    inboxRequests: requests.filter(({ method }) => method === "inbox.list"),
     requests: requests.filter(({ method }) => method === "approval.list"),
     seen,
   };
@@ -139,6 +148,57 @@ describe("the Inbox read", () => {
     expect(requests).toHaveLength(2);
     expect(idsOf(seen[1])).toEqual([one.approvalId]);
     expect(idsOf(seen[2])).toEqual([]);
+  });
+});
+
+describe("the Inbox read of must-read texts (MUSTREAD-1)", () => {
+  it("lists the open must-read items beside the requests, and no other inbox item", async () => {
+    const text = makeMustRead(2);
+    const { title: _title, ...prompt } = makeMustRead(3, {
+      approvalId: one.approvalId,
+      kind: "approval",
+      turnId: "turn_one",
+    });
+    const { inboxRequests, seen } = await follow(
+      {
+        "approval.list": listReply([one]),
+        "inbox.list": inboxReply([prompt, text]),
+      },
+      5,
+    );
+    expect(idsOf(seen[1])).toEqual([one.approvalId]);
+    expect(valueOf(seen[1]).mustRead).toEqual([text]);
+    expect(inboxRequests[0]).toMatchObject({
+      method: "inbox.list",
+      parameters: { limit: MAX_INBOX_PAGE_SIZE, state: "open" },
+    });
+  });
+
+  it("says the Node may hold more once inbox.list returns a whole page", async () => {
+    const page = Array.from({ length: MAX_INBOX_PAGE_SIZE }, (_, index) =>
+      makeMustRead(index + 1),
+    );
+    const { seen } = await follow(
+      { "approval.list": listReply([]), "inbox.list": inboxReply(page) },
+      5,
+    );
+    expect(valueOf(seen[1]).truncated).toBe(true);
+  });
+
+  it("keeps the requests when inbox.list is refused, and the texts of the last read", async () => {
+    const text = makeMustRead(2);
+    const { seen } = await follow(
+      {
+        "approval.list": listReply([one]),
+        "inbox.list": [inboxReply([text]), { refusal: "role_denied" }],
+      },
+      INBOX_POLL_SECONDS + 5,
+    );
+    expect(statuses(seen)).toEqual(["loading", "ready", "ready"]);
+    expect(idsOf(seen[2])).toEqual([one.approvalId]);
+    expect(valueOf(seen[2]).mustRead).toEqual([text]);
+    expect(valueOf(seen[2]).textsFault).toBe("denied");
+    expect(valueOf(seen[2]).stale).toBeUndefined();
   });
 });
 
