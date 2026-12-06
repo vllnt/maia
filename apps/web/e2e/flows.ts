@@ -422,6 +422,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-card",
+    operations: ["pr.status", "session.create", "session.list"],
+    routeKinds: ["project"],
+    title:
+      "A Session's card shows its status, Project, harness, activity and pull requests on hover, focus or a long press",
+    userFlow: "F5",
+  }),
+  shell({
     id: "review-pull-request",
     operations: [
       "connection.github.show",

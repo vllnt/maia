@@ -31,6 +31,8 @@ const relatedIdsEffectSchema = Schema.Struct({
   dispatchId: Schema.optional(protocolIdentifierEffectSchema),
   instanceId: Schema.optional(protocolIdentifierEffectSchema),
   mailboxId: Schema.optional(protocolIdentifierEffectSchema),
+  /** A Session credential's own Project, which its Project-scoped tools name. */
+  projectId: Schema.optional(protocolIdentifierEffectSchema),
   runId: Schema.optional(protocolIdentifierEffectSchema),
   sessionId: Schema.optional(protocolIdentifierEffectSchema),
   taskId: Schema.optional(protocolIdentifierEffectSchema),

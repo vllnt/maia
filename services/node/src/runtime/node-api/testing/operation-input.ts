@@ -241,6 +241,7 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["mcp.servers.change.preview", MCP_SERVER],
   ["pr.link", { url: "https://github.com/a/b/pull/1" }],
   ["presentation.session-list.show", { page: { limit: 1, projectId: "A" } }],
+  ["project.page.move", { after: "page_b" }],
   ["project.page.show", { slug: "home" }],
   ["reference.resolve", { kind: "project" }],
   ["routine.create.confirm", ROUTINE],

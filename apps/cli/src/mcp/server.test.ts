@@ -527,10 +527,15 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * grows; the lists-once budgets rise to the measured 36,150 B and
  * 55,711 B. A worker reads the turns of a child a person spawned under it,
  * so a lists-once worker starts with `turn_show` too: 36,560 B.
+ * KNOWLEDGE K1's `pages` group sits on demand, so no starting list grows;
+ * the lists-once budgets rise to the measured 42,394 B (a worker's five
+ * Page tools) and 64,464 B (an orchestrator's eight). Of those,
+ * `project_page_patch` alone passes 1.2 KiB: it names who may change
+ * which block, the rule a Session needs before it writes.
  * CONNECTORS gives `session_create` its optional `tools` and `mcpServers`,
  * so a Session can start its child with a chosen set; each list that holds
- * it rises to its measured size: 4,725 B, 7,827 B and 14,487 B, and the
- * orchestrator's lists-once 55,971 B.
+ * it rises to its measured size: 4,748 B, 7,850 B and 14,510 B, and the
+ * orchestrator's lists-once 64,785 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -550,26 +555,26 @@ const STARTING_TOOLS: readonly (readonly [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...CORE, ...SPAWN],
-    4725,
+    4748,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7827],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7850],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN],
-    14_487,
+    14_510,
   ],
   [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    36_560,
+    42_394,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    55_971,
+    64_785,
   ],
 ];
 

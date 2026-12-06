@@ -684,8 +684,10 @@ export {
 } from "./project-knowledge/index.js";
 export {
   MAX_PROJECT_PAGE_BLOCKS,
+  MAX_PROJECT_PAGE_EDITORS,
   MAX_PROJECT_PAGE_HISTORY_PAGE,
   MAX_PROJECT_PAGE_MARKDOWN_BYTES,
+  MAX_PROJECT_PAGE_PARENT_CHAIN,
   MAX_PROJECT_PAGE_PATCH_OPS,
   MAX_PROJECT_PAGES,
   MAX_PROJECT_PAGES_TOTAL,
@@ -739,6 +741,12 @@ export {
   projectPageListParametersSchema,
   type ProjectPageListResult,
   projectPageListResultSchema,
+  type ProjectPageMoved,
+  projectPageMovedSchema,
+  type ProjectPageMoveParameters,
+  projectPageMoveParametersSchema,
+  type ProjectPageMoveResult,
+  projectPageMoveResultSchema,
   type ProjectPagePatchOp,
   projectPagePatchOpSchema,
   type ProjectPagePatchParameters,

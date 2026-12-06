@@ -102,7 +102,8 @@ export const useLocalData = (route: Route | undefined) => {
   };
 };
 
-export type Overlay = "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
+export type Overlay =
+  "about" | "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
 
 /** Which drawer or sheet is open; a navigation closes the drawers. */
 export const useOverlay = () => {

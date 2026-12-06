@@ -1070,7 +1070,16 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeProjectPageClient(node),
     {
       ...binding,
-      names: ["listProjectPageHistory", "listProjectPages", "showProjectPage"],
+      names: [
+        "archiveProjectPage",
+        "createProjectPage",
+        "listProjectPageHistory",
+        "listProjectPages",
+        "moveProjectPage",
+        "patchProjectPage",
+        "restoreProjectPage",
+        "showProjectPage",
+      ],
     },
   ),
   ...lazyDependencies(

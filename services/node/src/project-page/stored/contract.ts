@@ -4,6 +4,7 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
   ProjectPageActor,
+  SessionRole,
 } from "@maiaos/protocol";
 
 const PROJECT_PAGE_METHODS = [
@@ -11,6 +12,7 @@ const PROJECT_PAGE_METHODS = [
   "project.page.create",
   "project.page.history",
   "project.page.list",
+  "project.page.move",
   "project.page.patch",
   "project.page.restore",
   "project.page.show",
@@ -36,6 +38,15 @@ export type ProjectPageCaller = {
   readonly actor: ProjectPageActor;
   readonly actorId: string;
   readonly projectId?: string;
+  /** A Session's role, id and Agent, which the keeper and editor checks read; absent for a person. */
+  readonly session?: ProjectPageSession;
+};
+
+/** A Session caller: its role, its id and the Agent the Node recorded it starting from. */
+export type ProjectPageSession = {
+  readonly agentId?: string;
+  readonly role: SessionRole;
+  readonly sessionId: string;
 };
 
 export type ProjectPageStoreContext = {

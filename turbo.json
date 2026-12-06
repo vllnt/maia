@@ -204,6 +204,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/maia/skills/**",
         "$TURBO_ROOT$/plugins/maia/worker-skills/**"
       ]
     },

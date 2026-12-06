@@ -45,9 +45,9 @@ import { UserAvatar } from "./user-menu";
 import type { Workspace } from "..";
 
 /*
- * The Workspace switcher, in the bar after the Maia menu. Above `md` the
- * switcher is a menu in the strip, so the arrow keys and hover reach it like
- * the others; below `md` a compact name opens a bottom sheet. Both list the
+ * The Workspace switcher, in the top bar after the Maia mark. Above `md`
+ * the switcher is a menu that opens under its name; below `md` a compact
+ * name opens a bottom sheet. Both list the
  * same rows: the person's Personal Workspace first with their picture, a
  * divider, then the team Workspaces with a tile; each row shows what waits on
  * the person there and a check on the current Workspace; then "Create
@@ -208,7 +208,7 @@ const PersonalFirst = ({
   );
 };
 
-/** The switcher as a menu in the strip. */
+/** The switcher as a menu that opens under its name, above `md`. */
 export const WorkspaceMenu = (props: WorkspaceViewProps) => {
   const current = currentOf(props);
   if (current === undefined) return null;

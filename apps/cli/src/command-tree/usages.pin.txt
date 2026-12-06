@@ -184,8 +184,13 @@ project knowledge add <project-id> <path>... [--expected-revision <revision>] [-
 project knowledge list --project <project-id>
 project knowledge rm <project-id> <knowledge-path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
 project list [--limit <1..100>] [--after <cursor>]
+project page archive --project <project-id> [--file <path>] [--command-id <id>]
+project page create --project <project-id> [--file <path>] [--command-id <id>]
 project page history read --project <project-id> [--page <page-id>] [--before <revision>] [--limit <1..50>]
 project page list --project <project-id> [--state <active|all>]
+project page move --project <project-id> [--file <path>] [--command-id <id>]
+project page patch --project <project-id> [--file <path>] [--command-id <id>]
+project page restore --project <project-id> [--file <path>] [--command-id <id>]
 project page show --project <project-id> [--page <page-id> | --slug <slug>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)

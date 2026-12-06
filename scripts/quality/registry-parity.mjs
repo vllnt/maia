@@ -1822,6 +1822,11 @@ const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "approval.respond",
   "connection.login.start",
   "inbox.respond",
+  // `project page <verb> --file` reads the revisions a change expects from
+  // its file: a patch names one per op, which no single flag can (K1).
+  "project.page.archive",
+  "project.page.patch",
+  "project.page.restore",
   "run.create",
   // `session reconcile` records each orphaned child under its own command ID;
   // a rerun lists no child it already reconciled (D-SPAWN).
