@@ -542,7 +542,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   records the commit's tree, the base it compared against, the Node version
   with the real path of its executable, and the variables `turbo.json` hashes
   in the worktree's Git directory. A gate without `--quick` also keeps its own
-  time in whole seconds, the change set's local loop time (DX-3.1): the push
+  time in whole seconds, the change set's local loop time: the push
   names it as a `Loop-Time: <n> s` line for the last paragraph of the pull
   request description, so the squash commit records it for the phase exit.
   Each gate replaces the worktree's stamp, so
@@ -801,7 +801,7 @@ did not come through the merge queue is missed.
 
 Only the owner changes the repository's visibility. At the flip its history is
 rewritten in place so that it holds no private or product names, with the real
-dates kept (D-457). `pnpm public:check` (PUB-1) says whether it may go public:
+dates kept (D-457). `pnpm public:check` says whether it may go public:
 it exits 0 only when every check below passes, and exits 1 with one line per
 finding that names the check, the commit, blob, tree, ref, file or setting, and
 the fix. `--json` prints the same report as JSON, `--list` prints the
@@ -837,11 +837,11 @@ MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
   (`commit`, `tag`, `blob`, `tree` for a file name, `ref`), the full object id
   (for a ref, its place in the ref list), the lines, and a path that holds the
   object. No term prints, and a path or ref name that holds one prints as a
-  placeholder. The in-place rewrite (PUB-3) works from this list.
+  placeholder. The in-place rewrite works from this list.
 - **Pull request refs** stay on the host after a rewrite, and a push cannot
   change them. A hit that a pull request ref alone reaches fails the check
   apart from the work list (the report counts it as `pullRequestRefOnlyHits`)
-  until GitHub Support purges the cached pull refs (PUB-3).
+  until GitHub Support purges the cached pull refs.
 - **Hosted settings** are read with `gh api --method GET`, so `gh` must be
   signed in with a token that can read the repository's settings. A setting
   the API refuses to show for a private repository (fork pull request
@@ -928,9 +928,7 @@ place of the related tests, plus the affected packages' lint, typecheck,
 build and tests, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
-check run nowhere yet: both are planned ([agent gates](#agent-gates-planned)),
-and an audit gate would fail today on advisories that have no accepted
-exception.
+check run in no gate.
 
 ### Merge queue
 
@@ -1167,10 +1165,9 @@ no new disk, against 32 s and 1.7 GB of `node_modules` for a new worktree.
 `pnpm --silent dev:web start --json` runs the web app's Next server alone, on loopback with no
 HTTPS front and no Node, in the background on the block's first + 2 port, or `--port`, and prints
 one JSON object when the app answers: `url`, `port`, `publicUrl`, `logs`, `pid`, `state`. A second
-`start` changes nothing. Sign-in still needs `pnpm --filter @maiaos/web dev`, which also starts the
-HTTPS front on first + 5, until later slices of the web app land. `--public https://<host>:<port>`
-names the TLS proxy in front (development only); the web app reads it, and its own dist directory
-`.next-dev`, from a later slice. `status`, `stop` (the recorded process group alone) and `logs -f`
+`start` changes nothing. Sign-in needs `pnpm --filter @maiaos/web dev`, which also starts the
+HTTPS front on first + 5. `--public https://<host>:<port>` names the TLS proxy in front
+(development only); the web app reads neither it nor its own dist directory `.next-dev`. `status`, `stop` (the recorded process group alone) and `logs -f`
 do the rest; `dev:clean` keeps a running one.
 
 ## Clean up
@@ -1286,8 +1283,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
   worktree's Session ports. Those shares split the whole range that
   `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
-  state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, until
-  [one home](https://maia-os.vllnt.com/en/docs/release#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
+  state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, so your `~/.maia`, `~/.codex`
   and `~/.claude` stay untouched. On Linux that state home is `ml-<6 hex>` in
   `/run/user/<uid>`, the `XDG_RUNTIME_DIR` systemd-logind makes for you, and
   in no other folder. A coding Claude Code Session keeps its sandbox sockets
@@ -1856,8 +1852,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   report goes there as its run wrote it, byte for byte, from a run by someone
   other than the builder of the change it records (a verifier's run of the
   command, or the daily job's artifact).
-- **Limits.** A published canary cannot be recorded today, because none
-  can be published while npm is blocked (CP1) and the release workflow does
+- **Limits.** A published canary cannot be recorded today, because the release workflow does
   not write a timing file or a ship result. The checks read a report as
   written. These still pass: a report relabelled by hand so that its commit,
   its windows, its numbers and its counts all still agree; a ship result and
@@ -1922,7 +1917,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   report that times no step (one collected without a timing file) leaves the
   two counts.
   Two phase reports, and two canary reports, compare key by key.
-- **`target --runs <file|-> [--workflow <file>]`** is the Phase 1 exit target
+- **`target --runs <file|-> [--workflow <file>]`** is the target
   for PR CI time: the median of the runs at most 8 minutes, the p90 at most 15
   and no required job over 10. A run takes its job work (D-446): the critical
   path through the `needs:` graph of the workflow, where each job counts
@@ -2239,13 +2234,12 @@ listens on an abstract Unix socket that a reconnect reaches only with the
 lease token and the launch nonce. A wrong or expired token gets no answer,
 and the helper ends the tree when the lease expires. The re-attach test cuts a
 Terminal's control connection and checks each of these. The lease length is a
-launch-level constant in `processResourcePolicy` for now; its `[node]` config
-key is deferred. The process manager can launch a Terminal under a lease and
-adopt it again (ZU1a-3b-1), and a Terminal's holder can hand its helper the
+launch-level constant in `processResourcePolicy`. The process manager can launch a Terminal under a lease and
+adopt it again, and a Terminal's holder can hand its helper the
 tree when the scope that holds it closes. A Terminal launched under a lease has
 a record in `kept-terminals/<id>.json` in the state directory (an owner-only
 file in an owner-only folder, removed when the Terminal ends), and the Node's
-shutdown keeps each recorded Terminal's tree (ZU1a-3b-2a). A Node that starts
+shutdown keeps each recorded Terminal's tree. A Node that starts
 finds the records before it accepts requests: for
 each recorded Terminal its database still holds as running it re-attaches with
 the token, adopts the Terminal with the generation and last operation stored
@@ -2259,13 +2253,13 @@ manager keeps the lost helper's launch slot fenced until the Node restarts.
 Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
-does (ZU1a-3b-2b). The start-up
+does. The start-up
 option `keepTerminals` forces a lease for every Terminal; the restart test turns
 it on and a Node you install leaves it off. An installed Node keeps a Terminal
-exactly when its helper can live in the helper unit (ZU1a-3c, below).
+exactly when its helper can live in the helper unit (below).
 
 A helper under a lease also keeps a tail of the output it already sent, so the
-Node that adopts the Terminal reads again what the last Node took (ZU1a-3d): a
+Node that adopts the Terminal reads again what the last Node took: a
 Node holds a Terminal's output in memory only, so the tail is all of it that
 outlives the Node. The tail has bounds of its own, 4,096 chunks and 1 MiB, the
 same for every launch: the oldest kept chunk goes when a chunk the Node takes
@@ -2303,7 +2297,7 @@ they did before. The restart test reads one program's output through two
 restarts with the cursor of the first Node and checks that it is whole.
 
 A Terminal a Node adopted holds its program back when the program prints faster
-than the Node takes the output (ZU1a-3e). The connection waits for room in the
+than the Node takes the output. The connection waits for room in the
 pending-output budget and stops reading the helper, so the helper stops reading
 the program's pty and nothing is lost, instead of ending the tree with
 `saturated`. The wait has no deadline and ends with the connection's scope. The
@@ -2357,81 +2351,13 @@ Stop the Node unit before the helper unit, as the uninstall and a rollback that
 restores the database do. A Terminal helper that is killed under a running Node ends its
 own Terminal, and the Node keeps serving.
 
-No CI job runs two real user units yet. The packed-install case of the upgrade
+No CI job runs two real user units. The packed-install case of the upgrade
 suite does, when the [recorded-canary command](#track-ship-velocity) runs it:
 2 installed Nodes, each with its Node unit and helper unit, keep a Terminal's
 program across an update to another release. The check was also run by hand on
 an installed Node: after a restart of the Node unit, and after a switch to
 another release, the Terminal kept its shell and took new input; a stop of the
-helper unit ended it (ZU1a-3c).
-
-## Agent gates (planned)
-
-The DX track (agent developer experience and CI gates)
-gives an agent the same loop a person uses, with output it can parse. It adds
-no package: Node built-ins, Git, GitHub-native features and the tools above.
-
-```sh
-pnpm verify --plan          # what runs for this change, and why (JSON)
-pnpm verify                 # run it; findings as NDJSON, exit code is the verdict
-pnpm verify --base origin/main --report .artifacts/verify.ndjson
-```
-
-One record per finding, the same in a terminal, a hook and CI (where it
-becomes an annotation):
-
-```json
-{
-  "gate": "lint",
-  "rule": "maia-effect/no-promise",
-  "file": "services/node/src/x.ts",
-  "line": 42,
-  "severity": "error",
-  "message": "…",
-  "fix": "…"
-}
-```
-
-- **Selection.** Turborepo's affected packages plus the existing change
-  scope; a root change still runs everything, and a `scripts/` change runs
-  the tooling and the packages that reach the script.
-- **Time.** Each check has a hang timeout that fails. M0 records
-  `dx.verify.s`, the hook times and CI wall time as trends that warn; a
-  blocking timing budget needs a reference machine
-  ([benchmarks](./benchmarks.mdx)).
-- **Tests.** No automatic retries. A flaky test goes into the quarantine
-  file by name with its owner, the work item that fixes it and an expiry; it still
-  runs and reports, its failure does not fail the run, and an expired entry
-  fails the gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
-  carries a test that fails without it.
-- **Security in CI.** The pre-commit secret guard and file-size cap already
-  rerun in CI over what a pull request, merge group or push adds (see
-  [CI](#ci)); `pnpm audit` fails on high and critical advisories
-  without a recorded exception; the lint policy keeps workflows at no
-  default token permissions and SHA-pinned actions, and a tooling test keeps
-  `pull_request_target` on the [identifier scan of a fork](#genericity-check)
-  alone, which runs no file of the pull request. The
-  [secret scan](#secret-scan) is a job of `ci.yml`, so `CI result` waits on
-  it.
-- **Evidence.** The pull request template asks for the unit ID, the
-  commands run and their results, metric deltas and AI disclosure; a check
-  reads the body.
-- **Merging.** Every change lands through a pull request with one aggregate
-  required check, `CI result` (D-125, D-289), then through the
-  [merge queue](#merge-queue). A red main branch is reverted first, bisected,
-  then re-landed with a regression test. `.github/CODEOWNERS` names the owner
-  for the workflows, the release scripts, the Git hooks, the quality guards,
-  `.gitleaks.toml`, `pnpm-workspace.yaml`, `SECURITY.md` and the protocol
-  registry; a ruleset that requires a code owner's review enforces it.
-
-Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
-Rust crates, pinned and CI-only, and GitHub Secret Protection's push
-protection. Code scanning and dependency review are not used.
-
-Prior art: Kubernetes' `make verify` and zero-flake policy, Rust's revert
-and performance triage rules, Node.js's benchmark comparison, Turborepo's
-`--affected` and `--dry=json`, and GitHub's merge queue and Actions
-hardening guide.
+helper unit ended it.
 
 ## Troubleshooting
 
