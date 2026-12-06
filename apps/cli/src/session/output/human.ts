@@ -297,6 +297,15 @@ const formatRemoteChild = ({
       : []),
   ])}\n`;
 
+/** What a Session runs on: its harness, and the model and effort it names. */
+const executorFields = (
+  executor: SessionShowResult["session"]["executor"],
+): [string, string | undefined][] => [
+  ["harness", executor?.kind],
+  ["model", executor?.model],
+  ["effort", executor?.effort],
+];
+
 export const formatSessionShow = ({
   remoteChildren = [],
   session,
@@ -314,7 +323,9 @@ export const formatSessionShow = ({
       ? []
       : [["latest-turn", session.latestTurnState] as [string, string]]),
     ["revision", session.revision],
+    ["project", session.projectId],
     ["workspace", session.workspaceId],
+    ...executorFields(session.executor),
     ["containment", session.containment],
     ["access", accessLabel(session)],
     ["permission", session.permission],

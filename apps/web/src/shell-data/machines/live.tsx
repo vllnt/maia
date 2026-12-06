@@ -1,10 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import type { Fault } from "../../connection";
 import { HostProvider, type Loaded, useFlow, useLiveSource } from "../../host";
 import { AddMachine, type MachineWait } from "../../preview-shell/onboarding";
+import {
+  type CardNode,
+  SessionCardNodeProvider,
+} from "../../preview-shell/session-card";
 import {
   Block,
   entryOf,
@@ -226,3 +236,45 @@ export const useThisMachineLoad = () => pickerLoadOf(useHost()?.status);
 /** Re-exported for screens that hold the reading themselves. */
 
 export { type HostReading } from "./reads";
+
+/** Reads the Node's host name every 5 seconds while it renders, and hands it on. */
+const HostNameReader = ({
+  onName,
+}: {
+  readonly onName: (name: string | undefined) => void;
+}) => {
+  const name = useHost()?.status.hostName;
+  useEffect(() => {
+    onName(name);
+  }, [name, onName]);
+  return null;
+};
+
+/** Gives each Session card the Node's host name (`node.status`), read while a card watches it. */
+export const LiveSessionCardNode = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => {
+  const [watchers, setWatchers] = useState(0);
+  const [hostName, setHostName] = useState<string>();
+  const watch = useCallback(() => {
+    setWatchers((count) => count + 1);
+    return () => {
+      setWatchers((count) => count - 1);
+    };
+  }, []);
+  const value = useMemo(
+    (): CardNode => ({
+      ...(hostName === undefined ? {} : { hostName }),
+      watch,
+    }),
+    [hostName, watch],
+  );
+  return (
+    <SessionCardNodeProvider value={value}>
+      {watchers > 0 ? <HostNameReader onName={setHostName} /> : null}
+      {children}
+    </SessionCardNodeProvider>
+  );
+};

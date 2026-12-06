@@ -1,4 +1,10 @@
-import type { Approval, ApprovalRespondResult, Session } from "@maiaos/sdk";
+import type {
+  Approval,
+  ApprovalRespondResult,
+  InboxItem,
+  InboxSettleResult,
+  Session,
+} from "@maiaos/sdk";
 import type { Page } from "@playwright/test";
 
 import type { AreaSeed } from "./areas.js";
@@ -312,5 +318,114 @@ export const fakeInbox = (initial: readonly Approval[], session: Session) => {
         status: "denied",
       });
     },
+  };
+};
+
+/** The must-read text of the specs (MUSTREAD-1): what a Session posted for its person. */
+export const MUST_READ = {
+  itemId: `inbox_${"a".repeat(32)}`,
+  markdown: "# Release notes\n\n- The panel lists must-read texts.",
+  title: "Draft: release notes",
+} as const;
+
+/** The must-read item, open, posted between the file change and the question. */
+const mustReadItem = (): InboxItem => ({
+  createdAt: "2026-11-23T08:02:30.000Z",
+  itemId: MUST_READ.itemId,
+  kind: "must_read",
+  principalId: PERSON,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: SESSION_ID,
+  state: "open",
+  title: MUST_READ.title,
+  updatedAt: "2026-11-23T08:02:30.000Z",
+});
+
+const settledResult = (
+  item: InboxItem,
+  commandId: string,
+  delivery: InboxSettleResult["delivery"],
+): InboxSettleResult => ({
+  commandId,
+  delivery,
+  item,
+  method: "inbox.settle",
+  receipt: {
+    actorId: PERSON,
+    aggregateRevision: item.revision,
+    commandId,
+    createdAt: DECIDED,
+    eventCursor: "10",
+    method: "inbox.settle",
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: item.itemId, type: "inbox_item" },
+    updatedAt: DECIDED,
+  },
+});
+
+/** What the faked must-read item holds, and what the page sent it. */
+type MustReadKept = {
+  readonly commands: Set<string>;
+  item: InboxItem;
+  /** The parameters of each `inbox.settle` the page sent, in order. */
+  readonly settles: unknown[];
+};
+
+/** Answers `inbox.settle` as the Node's inbox does. */
+const settleMustRead = (kept: MustReadKept, parameters: unknown): Override => {
+  kept.settles.push(parameters);
+  const commandId = String(field(parameters, "commandId"));
+  if (kept.commands.has(commandId))
+    return { result: settledResult(kept.item, commandId, "duplicate") };
+  if (kept.item.state === "settled") return { refusal: "approval_closed" };
+  if (field(parameters, "expectedRevision") !== kept.item.revision)
+    return { refusal: "storage_conflict" };
+  kept.item = {
+    ...kept.item,
+    revision: "2",
+    state: "settled",
+    updatedAt: DECIDED,
+  };
+  kept.commands.add(commandId);
+  return { result: settledResult(kept.item, commandId, "new") };
+};
+
+const serveMustRead = async (page: Page, kept: MustReadKept) => {
+  await overrideMethod(page, "inbox.list", () => ({
+    result: {
+      items: kept.item.state === "open" ? [kept.item] : [],
+      method: "inbox.list",
+    },
+  }));
+  await overrideMethod(page, "inbox.show", () => ({
+    result: {
+      item: kept.item,
+      markdown: MUST_READ.markdown,
+      method: "inbox.show",
+    },
+  }));
+  await overrideMethod(page, "inbox.settle", (parameters) =>
+    settleMustRead(kept, parameters),
+  );
+};
+
+/**
+ * One must-read item at the relay, answered as the Node's inbox does:
+ * `inbox.list` lists it while open, `inbox.show` gives its text, and
+ * `inbox.settle` marks it read once at the revision the person read; the same
+ * command ID again replays it, and a settled item gives `approval_closed`.
+ */
+export const fakeMustRead = () => {
+  const kept: MustReadKept = {
+    commands: new Set(),
+    item: mustReadItem(),
+    settles: [],
+  };
+  return {
+    serve: (page: Page) => serveMustRead(page, kept),
+    settles: kept.settles,
   };
 };

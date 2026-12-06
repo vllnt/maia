@@ -1,4 +1,5 @@
 export {
+  LiveSessionCardNode,
   MachineLive,
   MachinesLive,
   MachinesWidgetLive,

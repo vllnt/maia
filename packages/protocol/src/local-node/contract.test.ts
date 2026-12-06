@@ -116,6 +116,26 @@ const retentionAccepted = (value: Record<string, unknown>) =>
     storage: { ...status.storage, events: value },
   }).success;
 
+const named = (hostName: string) =>
+  localNodeStatusResultSchema.safeParse({ ...status, hostName }).success;
+
+describe("the Node's host name in its status", () => {
+  it("carries the host's name, and a status without one still reads", () => {
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostName: "build-box" })
+        .hostName,
+    ).toBe("build-box");
+    expect(localNodeStatusResultSchema.parse(status).hostName).toBeUndefined();
+  });
+
+  it("refuses an empty name, a control character and one longer than a DNS name", () => {
+    expect(named("")).toBe(false);
+    expect(named("box\nother")).toBe(false);
+    expect(named("a".repeat(254))).toBe(false);
+    expect(named("a".repeat(253))).toBe(true);
+  });
+});
+
 describe("local-node event retention status", () => {
   const events = { checkpointBlocked: true, excessBytes: 12, oldestAgeMs: 3 };
   const withEvents = { ...status, storage: { ...status.storage, events } };

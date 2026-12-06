@@ -22,7 +22,7 @@ const RETIRED: readonly (readonly [string, string])[] = [
   ["node add host", "maia node install"],
   ["project add .", "maia project register"],
   ["provider list", "maia provider pool list"],
-  ["connection signin c", "maia connection login start"],
+  ["connection signin c", "maia connection login"],
   ["connection limit c", "maia connection capacity set"],
   ["integration codex plan", "maia integration plan codex"],
   [

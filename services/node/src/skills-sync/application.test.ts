@@ -1,4 +1,7 @@
+import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { skillsSyncShowResultSchema } from "@maiaos/protocol";
 import { Effect, FileSystem, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -33,6 +36,7 @@ const withServices = (
   use: (
     services: Required<SkillsSyncRequestServices>,
   ) => Effect.Effect<unknown, unknown>,
+  withHarnessFolders = false,
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -53,6 +57,14 @@ const withServices = (
             yield* Semaphore.make(1),
           ),
           fileSystem,
+          ...(withHarnessFolders
+            ? {
+                maiaSkillFolders: {
+                  "claude-code": [join(root, "home/.claude/skills")],
+                  "codex-cli": [join(root, "home/.codex/skills")],
+                },
+              }
+            : {}),
           root,
         });
         yield* use({ profile: PROFILE, skillsSync });
@@ -110,6 +122,28 @@ describe("skills sync requests", () => {
           state: "in_sync",
         });
       }),
+    );
+  });
+
+  it("shows each Maia skill per harness when the Node knows the harness folders", async () => {
+    await withServices(
+      (services) =>
+        Effect.gen(function* () {
+          const shown = yield* executeSkillsSyncRequest(services, SHOW);
+          expect(skillsSyncShowResultSchema.parse(shown)).toEqual(shown);
+          expect(
+            shown.method === "skills.sync.show" ? shown.maiaSkills : undefined,
+          ).toMatchObject([
+            {
+              harnesses: [
+                { id: "claude-code", state: "missing" },
+                { id: "codex-cli", state: "missing" },
+              ],
+              name: "maia-orchestration",
+            },
+          ]);
+        }),
+      true,
     );
   });
 

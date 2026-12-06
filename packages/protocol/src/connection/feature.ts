@@ -707,7 +707,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
         access: "human-only",
         reason: "Only a person signs a connection in.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
