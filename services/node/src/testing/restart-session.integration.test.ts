@@ -1018,7 +1018,13 @@ const packedRig = (planText: string) =>
       })),
       soakMinutes: 0,
     };
-    const live = yield* liveOperations(config, join(plan.home, "updater.json"));
+    const live = yield* liveOperations(
+      config,
+      join(plan.home, "updater.json"),
+      {
+        pauseFiles: [join(plan.home, "update-paused")],
+      },
+    );
     const hosts = yield* Effect.forEach(config.nodes, (node) =>
       Effect.gen(function* () {
         const { name, profile, root } = node;

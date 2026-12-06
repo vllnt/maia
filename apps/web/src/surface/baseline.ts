@@ -82,7 +82,6 @@ export const SURFACE_BASELINE: Partial<
   ["hold.release.confirm"]: "SP-R18",
   ["hold.release.preview"]: "SP-R18",
   ["inbox.respond"]: "SP-R10",
-  ["inbox.show"]: "SP-W6",
   ["integration.apply.antigravity"]: "SP-R28",
   ["integration.apply.claude-code"]: "SP-R28",
   ["integration.apply.codex"]: "SP-R28",

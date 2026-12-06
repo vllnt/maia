@@ -19,13 +19,14 @@ import { describe, expect, it } from "vitest";
 import { makeNodeUpdateDatabaseOperations } from "../node-update/index.js";
 import {
   assertNotPaused,
+  pauseFilesOf,
   RemoteInstallError,
 } from "../remote/install/index.js";
 import {
-  defaultUpdaterFiles,
   lockPathOf,
   runUpdate,
   type UpdateOperations,
+  updaterFilesOf,
   withUpdateLock,
 } from "../remote/update/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
@@ -85,7 +86,7 @@ type Node = {
   /** Makes every later install defer the way a drain does when the Node has a busy Session. */
   readonly busy: () => void;
   readonly database: DatabaseSync;
-  readonly files: Effect.Success<typeof defaultUpdaterFiles>;
+  readonly files: Effect.Success<ReturnType<typeof updaterFilesOf>>;
   /** The Nodes the updater installed and rolled back, in order. */
   readonly moved: string[];
   /** Makes the channel name `version`, which the next updater run resolves. */
@@ -118,7 +119,7 @@ const withNode = async (
               database.close();
             }),
           );
-          const files = yield* defaultUpdaterFiles;
+          const files = yield* updaterFilesOf(PROFILE);
           const stored = {
             ...makeNodeUpdateDatabaseOperations(
               database,
@@ -340,6 +341,28 @@ describe("update requests", () => {
         expect(node.moved).toEqual(["install a"]);
         expect(receiptsOf(node.database, "node.update.pause")).toBe(1);
         expect(receiptsOf(node.database, "node.update.resume")).toBe(1);
+      }),
+    );
+  });
+
+  it("keeps a pause and the update state in this profile's folder, so another profile on the machine is neither paused nor shares a state", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateHome = dirname(dirname(dirname(node.files.state)));
+        yield* node.tick;
+        yield* node.request(PAUSE);
+        const written = yield* fileSystem.readDirectory(stateHome, {
+          recursive: true,
+        });
+        expect([...written].sort()).toEqual([
+          "profiles",
+          `profiles/${PROFILE}`,
+          `profiles/${PROFILE}/update-paused`,
+          `profiles/${PROFILE}/update-state.json`,
+        ]);
+        yield* Effect.flatMap(pauseFilesOf("default"), assertNotPaused);
+        expect(node.moved).toEqual(["install a"]);
       }),
     );
   });

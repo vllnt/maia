@@ -108,13 +108,15 @@ type ClassName = (typeof PLAN_CLASSES)[number];
 /**
  * What an apply did with one item. `applied`: the Node confirmed it, with
  * its receipt. `exists`: the Node held it already. `skipped`: the plan left
- * it out, with the reason. `refused`: the Node refused it. `unknown`: the
- * Node may have made it; an apply again settles it with the same command ID.
- * `not-attempted`: an earlier item stopped the apply. `pending`: a
- * `--dry-run` would ask the Node to create it.
+ * it out, with the reason. `refused`: the Node refused it, with its `code`.
+ * `unknown`: the Node may have made it; an apply again settles it with the
+ * same command ID. `not-attempted`: an item it refers to was not applied in
+ * this run (`code` is `dependency_not_applied`). `pending`: a `--dry-run`
+ * would ask the Node to create it.
  */
 export type AppliedItem = {
   readonly class: ClassName;
+  readonly code?: string;
   readonly commandId?: string;
   readonly delivery?: "duplicate" | "new";
   readonly drift?: true;
@@ -150,13 +152,20 @@ const AMBIGUOUS_CODES: ReadonlySet<string> = new Set([
   "transport_failed",
 ]);
 
-const failed = ({ code, message }: ProtocolError): Outcome =>
-  AMBIGUOUS_CODES.has(code)
+/** The code of an item whose reference names an item this run did not apply: the apply never sent it. */
+const DEPENDENCY_NOT_APPLIED = "dependency_not_applied";
+
+const failed = ({ code, message }: ProtocolError): Outcome => {
+  if (code === DEPENDENCY_NOT_APPLIED)
+    return { code, outcome: "not-attempted", reason: message };
+  return AMBIGUOUS_CODES.has(code)
     ? {
+        code,
         outcome: "unknown",
         reason: `${code}: ${message} Apply again: the same command ID settles it.`,
       }
-    : { outcome: "refused", reason: `${code}: ${message}` };
+    : { code, outcome: "refused", reason: `${code}: ${message}` };
+};
 
 const refused = (reason: string): Read<never> =>
   Effect.fail({ code: "invalid_argument", message: reason, retryable: false });
@@ -191,7 +200,7 @@ type Run = {
 const keyOf = (kind: ClassName, sourceId: string | undefined) =>
   `${kind}/${sourceId ?? ""}`;
 
-/** The id of the item a reference names, or the reason the apply cannot go on. */
+/** The id of the item a reference names; an item this run did not apply leaves the referring item unsent. */
 const idFor = (
   { ids }: Run,
   kind: ClassName,
@@ -199,7 +208,11 @@ const idFor = (
 ): Read<string> => {
   const id = ids.get(keyOf(kind, sourceId));
   return id === undefined
-    ? refused(`The ${kind} item this item refers to has no record on the Node.`)
+    ? Effect.fail({
+        code: DEPENDENCY_NOT_APPLIED,
+        message: `The ${kind} item ${sourceId ?? ""} it refers to was not applied; fix that item and apply again.`,
+        retryable: false,
+      })
     : Effect.succeed(id);
 };
 
@@ -473,7 +486,6 @@ export const pendingOf = (plan: MigrationPlan): MigrationApply =>
 type Progress = {
   readonly ids: ReadonlyMap<string, string>;
   readonly items: readonly AppliedItem[];
-  readonly stopped: boolean;
 };
 
 /** Progress after one more item: its outcome, and the record it names for later items. */
@@ -487,10 +499,6 @@ const advance = (
       ? progress.ids
       : new Map([...progress.ids, [keyOf(kind, sourceId), outcome.id]]),
   items: [...progress.items, { class: kind, sourceId, ...outcome }],
-  stopped:
-    progress.stopped ||
-    outcome.outcome === "refused" ||
-    outcome.outcome === "unknown",
 });
 
 /** One item of the plan: carried as the plan settles it, or created through its class's operations. */
@@ -502,7 +510,7 @@ const stepOf =
     if (item.action !== "create" || item.commandId === undefined)
       return Effect.succeed(advance(progress, planned, carried(item)));
     const { commandId, sourceId } = item;
-    if (progress.stopped || apply === undefined)
+    if (apply === undefined)
       return Effect.succeed(
         advance(progress, planned, { commandId, outcome: "not-attempted" }),
       );
@@ -518,8 +526,10 @@ const stepOf =
  * Applies a plan: each item to create, in the plan's class order, through
  * its class's own preview and confirmation, with the item's command ID, so
  * the Node keeps one receipt per item and a second apply finds that receipt.
- * The first item that fails stops the apply; every later item to create is
- * `not-attempted`, and an apply again resumes from it.
+ * An item the Node refuses stops no other item: the apply goes on with every
+ * item that does not refer to it, and an item that does is `not-attempted`.
+ * An apply again finds what the first one made and asks again for the
+ * items it has still to create.
  */
 export const applyPlan = (
   plan: MigrationPlan,
@@ -534,11 +544,7 @@ export const applyPlan = (
     ),
   );
   return Effect.map(
-    Effect.reduce(
-      steps,
-      (): Progress => ({ ids, items: [], stopped: false }),
-      stepOf(base),
-    ),
+    Effect.reduce(steps, (): Progress => ({ ids, items: [] }), stepOf(base)),
     ({ items }) => resultOf(plan, items),
   );
 };

@@ -11,6 +11,9 @@ import {
   type InboxItem,
   type InboxListParameters,
   type InboxListResult,
+  type InboxPostParameters,
+  type InboxPostResult,
+  inboxPostResultSchema,
   type InboxRespondParameters,
   type InboxRespondResult,
   inboxRespondResultSchema,
@@ -50,7 +53,14 @@ import {
   readConfirmation,
   requireDecidable,
 } from "./confirmation.js";
-import { changeInboxItem, listInboxItems, requireInboxItem } from "./store.js";
+import { commitInboxPost } from "./post.js";
+import {
+  changeInboxItem,
+  listInboxItems,
+  readInboxItem,
+  readInboxMarkdown,
+  requireInboxItem,
+} from "./store.js";
 
 /** Runs a confirmed proposal as the person who confirmed it; the Node's own operator path. */
 export type InboxProposalRunner = (
@@ -82,6 +92,11 @@ export type InboxService = {
     actorId: string,
     parameters: InboxListParameters,
   ) => Effect.Effect<InboxListResult, NodeRuntimeError>;
+  /** Posts a must-read text from a Session for the Node's person (MUSTREAD-1); `actorId` names the Session. */
+  readonly post: (
+    asker: { readonly actorId: string; readonly sessionId: string },
+    parameters: InboxPostParameters,
+  ) => Effect.Effect<InboxPostResult, NodeRuntimeError>;
   /** Stores a bot's proposal as a confirmation item for its person; nothing runs (B4). */
   readonly propose: (
     proposal: Omit<BotProposal, "now">,
@@ -339,6 +354,12 @@ const propose =
       ),
     );
 
+/** The text a must-read item holds; no other kind holds one. */
+const markdownOf = (input: InboxServiceInput, item: InboxItem) =>
+  item.kind === "must_read"
+    ? wrapStoreRead(() => readInboxMarkdown(input.database, item.itemId))
+    : Effect.void;
+
 const show =
   (input: InboxServiceInput): InboxService["show"] =>
   (actorId, itemId) =>
@@ -355,6 +376,7 @@ const show =
               readConfirmation(input.database, itemId, at),
             )
           : undefined;
+      const markdown = yield* markdownOf(input, item);
       return yield* Effect.try({
         catch: invalidResult,
         try: () =>
@@ -362,6 +384,7 @@ const show =
             ...(shown === undefined ? {} : { approval: shown.approval }),
             ...(confirmation === undefined ? {} : { confirmation }),
             item,
+            ...(markdown === undefined ? {} : { markdown }),
             method: "inbox.show",
           }),
       });
@@ -399,6 +422,48 @@ const changed =
       ),
     );
 
+const postResultOf = (
+  commandId: string,
+  item: InboxItem | undefined,
+  persisted: PersistedCommandResult,
+): InboxPostResult =>
+  inboxPostResultSchema.parse({
+    commandId,
+    delivery: persisted.duplicate ? "duplicate" : "new",
+    item,
+    method: "inbox.post",
+    receipt: commandReceiptFromPersisted(commandId, persisted),
+  });
+
+/**
+ * A Session's must-read post, committed once, then the item as it reads now:
+ * a retry returns the same item, read or not.
+ */
+const post =
+  (input: InboxServiceInput): InboxService["post"] =>
+  ({ actorId, sessionId }, parameters) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (at) =>
+      commitInboxPost(input.database, {
+        actorId,
+        now: at,
+        parameters,
+        sessionId,
+      }),
+    ).pipe(
+      Effect.flatMap(({ itemId, persisted }) =>
+        Effect.flatMap(now, (at) =>
+          wrapStoreRead(() => readInboxItem(input.database, itemId, at)),
+        ).pipe(
+          Effect.flatMap((item) =>
+            Effect.try({
+              catch: invalidResult,
+              try: () => postResultOf(parameters.commandId, item, persisted),
+            }),
+          ),
+        ),
+      ),
+    );
+
 /**
  * A principal's inbox over the Node database. Reads and changes are the
  * asking principal's own: an item of another principal is `resource_not_found`,
@@ -417,6 +482,7 @@ export const makeInboxService = (input: InboxServiceInput): InboxService => ({
         method: "inbox.list" as const,
       })),
     ),
+  post: post(input),
   propose: propose(input),
   respond: respond(input),
   settle: changed<InboxSettleResult>(input, "inbox.settle", (value) =>

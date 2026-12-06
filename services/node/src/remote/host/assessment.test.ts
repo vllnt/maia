@@ -30,6 +30,9 @@ describe("host assessment", () => {
     );
     expect(blockers.map((blocker) => blocker.code)).toEqual(["unsupported_os"]);
     expect(blockers[0]?.message).toContain("this host runs Darwin");
+    expect(blockers[0]?.remedy).toContain(
+      "maia-node service install --updater",
+    );
   });
 
   it.each<[string, Partial<HostFacts>, string]>([
