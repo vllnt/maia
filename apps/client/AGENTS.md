@@ -21,7 +21,8 @@ changing its scope.
 
 - The shell answers the commands `@maiaos/sdk/shell` names and nothing
   else: the lifecycle reads, `shell_capabilities`, `shell_ready`,
-  `shell_pair`, `node_request` and `node_cancel`. `scripts/bridge.test.mjs`
+  `shell_pair`, `shell_unpair`, `node_request` and `node_cancel`.
+  `scripts/bridge.test.mjs`
   checks the Swift bridge against the SDK's names.
 - It sends each envelope the SDK built to the paired Node and returns the
   answer. It never builds, inspects or rewrites an operation, except that
