@@ -1200,7 +1200,8 @@ its Sessions. The worktree's block keeps any number of worktrees apart: each run
 
 The Node reports the worktree's branch and full commit at start in `node.status` as `checkout`,
 which `pnpm dev:node` and `dev:self` pass as `MAIA_DEV_CHECKOUT_BRANCH` and
-`MAIA_DEV_CHECKOUT_COMMIT`; a build that embeds a release commit ignores them. In a browser, the
+`MAIA_DEV_CHECKOUT_COMMIT`; a build that embeds a release commit ignores them. `pnpm maia status`
+prints it as `checkout: <branch> at <commit>`, and `--json` as `checkout`. In a browser, the
 web app shows the Dev badge for a Node whose profile is `dev` or a worktree's `dev-<name>-<hex>`,
 and beside it `branch@0123456`. That is the commit the Node started from: a later commit shows
 after `dev:self stop` and `start`. Next's dev server shows a change to `apps/web` without a
@@ -1248,9 +1249,9 @@ runtime folder and port block.
 - **A busy machine refuses new Sessions** with `saturated` while the load per CPU is above
   `max_load_per_cpu` (1). For a dev profile, raise it under `[node]` in the worktree's
   `config.toml` and restart its Node.
-- **Desktop:** `pnpm dev:desktop` builds with the Stable app's identity, so use the web app that
-  `dev:self` starts. The Nightly app and a Dev app built with the channel build keep apart
-  (`apps/desktop/README.md`).
+- **Desktop:** `pnpm dev:desktop` in a dev worktree serves that worktree's profile; its app identity
+  and lock are in `apps/desktop/README.md`. The Nightly app and a Dev app built with the channel build
+  keep apart.
 
 ## Clean up
 
