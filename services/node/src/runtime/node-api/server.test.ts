@@ -28,6 +28,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  Logger,
   Metric,
   Queue,
   Ref,
@@ -1010,6 +1011,94 @@ describe("Node API failed executor socket ownership", () => {
           Effect.provide(TestClock.layer()),
           Effect.provideService(Metric.MetricRegistry, new Map()),
         ),
+      ),
+    10_000,
+  );
+});
+
+/** The words a handler fault carries; the warning must never repeat them. */
+const FAULT_WORDS = "fault fixture words that stay out of the log";
+
+/** The executor's answer to `project.list` in each fault case. */
+const faultOf = {
+  defect: () => Effect.die(new Error(FAULT_WORDS)),
+  envelope: (messageId: string) =>
+    Effect.succeed({
+      response: localNodeErrorResponse(
+        makeNodeRuntimeError("internal_error", FAULT_WORDS),
+        messageId,
+      ),
+      stop: false,
+    }),
+  failure: () =>
+    Effect.fail(makeNodeRuntimeError("transport_failed", FAULT_WORDS)),
+  refusal: () =>
+    Effect.fail(makeNodeRuntimeError("resource_not_found", FAULT_WORDS)),
+} as const;
+
+describe("Node API server-fault warning (#218)", () => {
+  it.each([
+    { code: "transport_failed", fault: "failure", status: 500 },
+    { code: "internal_error", fault: "envelope", status: 500 },
+    { code: "defect", fault: "defect", status: "no answer" },
+    { code: undefined, fault: "refusal", status: 404 },
+  ] as const)(
+    "a handler $fault: answer $status, one warning with code $code, no payload",
+    ({ code, fault, status }) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const lines: unknown[][] = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            if (logLevel === "Warn") lines.push([message].flat());
+          });
+          const answered = yield* withServer(
+            (origin) =>
+              Effect.tryPromise({
+                catch: (cause) => cause,
+                try: () => post(origin),
+              }).pipe(
+                Effect.map((reply): "no answer" | number => reply.status),
+                // A handler that dies closes the socket without an answer.
+                Effect.orElseSucceed(() => "no answer" as const),
+              ),
+            {
+              ...input(),
+              executeRequest: (request) => faultOf[fault](request.messageId),
+            },
+          ).pipe(Effect.provide(Logger.layer([logger])));
+          expect(answered).toBe(status);
+          const warnings = lines.filter(
+            ([name]) => name === "maia.node.operation_internal_error",
+          );
+          if (code === undefined) {
+            expect(warnings).toEqual([]);
+            return;
+          }
+          expect(warnings).toHaveLength(1);
+          const fields = warnings[0]?.[1];
+          expect(fields).toBeInstanceOf(Map);
+          const entries = Object.fromEntries(fields as Map<string, unknown>);
+          expect(Object.keys(entries).toSorted()).toEqual([
+            "code",
+            "correlationId",
+            "durationMs",
+            "operation",
+          ]);
+          expect(entries).toMatchObject({
+            code,
+            correlationId: "request_http_01",
+            operation: "project.list",
+          });
+          expect(typeof entries.durationMs).toBe("number");
+          const logged = JSON.stringify(
+            lines,
+            (_key: string, value: unknown): unknown =>
+              value instanceof Map ? Object.fromEntries(value) : value,
+          );
+          expect(logged).not.toContain(FAULT_WORDS);
+          expect(logged).not.toContain(token);
+          expect(logged).not.toContain("afterCursor");
+        }),
       ),
     10_000,
   );

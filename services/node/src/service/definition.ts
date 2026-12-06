@@ -245,3 +245,125 @@ export const renderDefinition = (service: UserService): string => {
     "",
   ].join("\n");
 };
+
+/** The service manager's name for the updater of a profile, beside its Node's. */
+export const updaterLabelFor = (profile: string): string =>
+  `dev.maia.update.${profile}`;
+
+/** How often the updater ticks without a request, as the Linux timer does. */
+export const UPDATER_INTERVAL_SECONDS = 900;
+
+/**
+ * The agent that runs the updater of one profile (`maia-node remote update`)
+ * every 15 minutes and whenever a request rings its doorbell, the macOS form
+ * of `maia-update.timer` and `maia-update.path`. It reads the updater config
+ * from the Maia home and runs with the environment of the profile's Node.
+ */
+export type UpdaterAgent = {
+  readonly configPath: string;
+  readonly doorbellPath: string;
+  readonly execStart: readonly string[];
+  readonly label: string;
+  readonly logPath: string;
+  readonly profile: string;
+  readonly service: UserService;
+  readonly unitPath: string;
+};
+
+/** The name the updater config gives this machine's own Node: `maia node update apply local`. */
+export const LOCAL_NODE_NAME = "local";
+
+/**
+ * The updater config an install with `--updater` writes when the Maia home
+ * has none: this machine's Node of the profile, in the home the agent runs,
+ * on the canary channel with every other value at its default.
+ */
+export const renderUpdaterConfig = (agent: UpdaterAgent): string =>
+  `${JSON.stringify(
+    {
+      nodes: [
+        {
+          local: true,
+          name: LOCAL_NODE_NAME,
+          profile: agent.profile,
+          root: agent.service.workingDirectory,
+        },
+      ],
+    },
+    undefined,
+    2,
+  )}\n`;
+
+/** The updater agent of the profile whose Node `service` runs. */
+export const updaterAgent = (
+  service: UserService,
+  input: {
+    readonly doorbellPath: string;
+    readonly profile: string;
+    readonly userHome: string;
+  },
+): UpdaterAgent => {
+  const { doorbellPath, profile, userHome } = input;
+  const label = updaterLabelFor(profile);
+  const configPath = join(service.workingDirectory, "updater.json");
+  const update = ["update", "--config", configPath, "--profile", profile];
+  return {
+    configPath,
+    doorbellPath,
+    execStart: [service.entryPath, "remote", ...update],
+    label,
+    logPath: join(userHome, "Library/Logs/Maia", `update-${profile}.log`),
+    profile,
+    service,
+    unitPath: join(userHome, "Library/LaunchAgents", `${label}.plist`),
+  };
+};
+
+/** The paths an updater agent holds besides its Node's must be plain too. */
+const isAgentRenderable = (agent: UpdaterAgent): boolean =>
+  isRenderable(agent.service) &&
+  [agent.configPath, agent.doorbellPath, agent.logPath, agent.unitPath].every(
+    (path) => isPlainAbsolutePath(path),
+  );
+
+/** One tick at a time, at low priority, never kept alive: launchd starts no second run while one runs. */
+const UPDATER_POLICY = [
+  ...entry(
+    "StartInterval",
+    `<integer>${String(UPDATER_INTERVAL_SECONDS)}</integer>`,
+  ),
+  ...entry("Nice", "<integer>10</integer>"),
+  ...entry("ProcessType", text("Background")),
+  ...entry("Umask", "<integer>63</integer>"),
+] as const;
+
+/** The per-user agent definition of a profile's updater. */
+export const renderUpdaterDefinition = (agent: UpdaterAgent): string => {
+  if (!isAgentRenderable(agent)) {
+    throw new TypeError("The updater definition holds an unsafe value.");
+  }
+  return [
+    ...HEADER,
+    ...entry("Label", text(agent.label)),
+    ...programOf({ ...agent.service, execStart: agent.execStart }),
+    ...entry(
+      "EnvironmentVariables",
+      dictionary(
+        agent.service.environment.flatMap(([name, value]) =>
+          entry(name, text(value), "    "),
+        ),
+      ),
+    ),
+    ...entry("WorkingDirectory", text(agent.service.workingDirectory)),
+    ...entry(
+      "WatchPaths",
+      ["<array>", `    ${text(agent.doorbellPath)}`, "  </array>"].join("\n"),
+    ),
+    ...UPDATER_POLICY,
+    ...entry("StandardOutPath", text(agent.logPath)),
+    ...entry("StandardErrorPath", text(agent.logPath)),
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+};

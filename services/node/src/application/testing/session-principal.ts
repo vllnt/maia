@@ -447,7 +447,11 @@ const optionalGithub = (services: ControlServices) => {
 /** The Node API's fork and switch proposals, over these services. */
 const successorProposals = (
   input: ExecutorInput,
-): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "postToInbox" | "previewSuccessor" | "propose"
+> => ({
+  postToInbox: input.database.inbox.post,
   previewSuccessor: (request) =>
     executeLocalControlRequest(input.services, request, {
       commandId: request.parameters.commandId,

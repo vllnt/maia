@@ -18,7 +18,6 @@ const scenarios = "services/node/src/harness/replay/testing/scenarios.ts";
 const testExecutor = "services/node/src/testing/echo-executor.ts";
 const adapter = "services/node/src/harness/alpha/executor.ts";
 const fixtures = "services/node/src/harness/replay/fixtures";
-const roadmap = "ROADMAP.md";
 const acpRegistry = "services/node/src/harness/registry/acp.ts";
 const acpAdapter = "services/node/src/harness/acp/executor-runtime.ts";
 
@@ -62,7 +61,6 @@ const validTree = [
     ),
   ),
   ["docs/executors/alpha-cli.mdx", "A page.\n"],
-  [roadmap, "| ID | Slice |\n|---|---|\n| H3 | Replay |\n| H5 | Pi |\n"],
   [GAPS, gapsFile(betaGap)],
 ];
 
@@ -196,7 +194,7 @@ void test("a missing docs page names the page to add", () => {
 });
 
 void test("a source the check cannot parse fails instead of passing on nothing", () => {
-  [policy, scenarios, testExecutor, roadmap, acpRegistry].forEach((path) => {
+  [policy, scenarios, testExecutor, acpRegistry].forEach((path) => {
     const unreadable = check([
       [path, "nothing to read here\n"],
     ]).findings.filter((finding) => finding.includes("[unreadable]"));
@@ -407,11 +405,6 @@ const badGaps = [
     "a repeated entry",
     gapsFile(betaGap, betaGap),
     `${GAPS}: [gaps] beta-agent docs: it repeats an earlier entry`,
-  ],
-  [
-    "a row that has no place in the roadmap",
-    gapsFile({ ...betaGap, closedBy: "H99" }),
-    `${GAPS}: [gaps] beta-agent docs: row H99 has no place in the roadmap`,
   ],
   [
     "an entry with no reason",

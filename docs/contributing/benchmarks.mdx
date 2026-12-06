@@ -5,8 +5,7 @@ description: The metrics catalog, snapshot format, comparison and regression pol
 
 Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pull
-requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) owns their order.
+requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead
@@ -298,6 +297,53 @@ collection across identical cycles; the first cycle warms caches and is the
 baseline. Every sample records the host's one-minute load: a run above load
 12 is marked `noisy`, which matters for CPU time and not for heap after a
 collection. Run them with `nice -n 10`, one browser at a time.
+
+### Hidden-app sync (SYNC-HIDDEN)
+
+Source candidate. `apps/web/e2e/sync/latency.ts` measures how long a change
+the CLI makes takes to show in the web app, and in the Desktop app while
+that app is hidden or minimized. The budget is a p95 of at most 5 seconds in
+every client. The script uses the same seeded test Node, stand-in Codex,
+front and production web build as the memory runs. It also starts a Desktop
+dev build with a timing probe, which only the `dev-sync-probe` Cargo feature
+compiles in.
+
+- The app launches without taking focus. Its window starts invisible, and
+  the app then hides (`--state hidden`) or minimizes (`--state minimized`).
+  To minimize, it shows the window and minimizes it at once, so the window
+  is on screen for a moment, without focus. The run fails if the Desktop
+  app is in front at launch or after any run; it does not check between.
+- Each run makes one change from the CLI. Phase one creates a Session or
+  renames one while both pages show the Workspace Home. Phase two sends a
+  message while both pages show that Session.
+- A MutationObserver in each page stamps the moment the page's text first
+  holds the change. A run's latency is that stamp minus the `createdAt` of
+  the Node's receipt.
+- Reading the app is a script its main thread runs, which wakes the app. So
+  the harness reads it only `--window` seconds (15) after each change,
+  never sooner. The stamp is the page's own, so a late read never makes a
+  run look slower. It arms the next watch `--gap` seconds (10) before each
+  change, so the app idles that long before the change.
+- `--idle 120` first samples the CPU seconds and idle wakeups of the app's
+  process and the WebKit processes that started with it, over two minutes
+  with no change.
+
+```sh
+node apps/web/e2e/sync/latency.ts --build
+pnpm --filter "@maiaos/web..." --filter "@maiaos/node..." build
+node apps/web/e2e/sync/latency.ts --state hidden --runs 7 --idle 120 \
+  --budget 5000 --out hidden.json
+```
+
+`--build` builds the probe binary and exits. It builds the static export
+the app loads, which replaces Next's standalone output, so build the web
+app after it. `--runs` counts per change, so `--runs 7` makes 21 runs. The
+run prints each sample and the p50, p95 and missed count per client and per
+change. With `--budget`, it fails when a client's p95 over all its runs passes the
+budget; the p95 per change is reported, not gated. To compare
+two builds, copy a probe build aside and name it with `--binary`; `--runs 0
+--idle 180` measures idle use alone. macOS only. `pnpm metrics` does not
+collect it.
 
 ### Suite `agent`
 
@@ -602,7 +648,7 @@ for a 1-minute load below 4.
 
 ## Experience benchmark stories
 
-Status: source candidate for AX-1a to AX-1c ([roadmap](https://github.com/vllnt/maia/blob/main/roadmap/200-ax-1/README.md)).
+Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
 exist; nothing runs a story yet, because the fault injector (AX-1d) and the
 drivers (AX-1e) come later, and CI does not run the lint yet.
@@ -629,8 +675,8 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 | `tags`     | Kebab-case words for grouping.                                                                                                         |
 
 `bench:lint` fails naming the file and field on a missing or absent verifier,
-a missing budget, a duplicate id and an unknown key. Budgets other than the
-roadmap's first targets are first guesses until AX-1c measures a baseline.
+a missing budget, a duplicate id and an unknown key. Budgets are first
+guesses until AX-1c measures a baseline.
 
 The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that turns the CPU headroom check off or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
 

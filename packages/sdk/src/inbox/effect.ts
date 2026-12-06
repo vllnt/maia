@@ -1,6 +1,8 @@
 import {
   type InboxListParameters,
   inboxListResultSchema,
+  type InboxPostParameters,
+  inboxPostResultSchema,
   type InboxRespondParameters,
   type InboxRespondResult,
   inboxRespondResultSchema,
@@ -92,6 +94,15 @@ const parseSnooze = (value: unknown, input: InboxSnoozeParameters) => {
   return result;
 };
 
+/** The must-read item this post made, or the one a retry with its command ID made. */
+const parsePost = (value: unknown, input: InboxPostParameters) => {
+  const result = inboxPostResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId && result.item.title === input.title,
+  );
+  return result;
+};
+
 /** What a person reads of their inbox on one Node. */
 const makeInboxReads = <TError>(
   request: LocalNodeEffectRequester<TError>,
@@ -158,11 +169,30 @@ const makeInboxChanges = <TError>(
     ),
 });
 
+/** A Session's text for its person to read (MUSTREAD-1), with a receipt. */
+const makeInboxPost = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<InboxClient, "postInboxItem">,
+  MaiaClientError | TError
+> => ({
+  postInboxItem: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "inbox.post", parameters },
+        { parse: (value) => parsePost(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+});
+
 /** A person's inbox on one Node: what waits for them, answered, settled or snoozed with a receipt. */
 export const makeInboxOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<InboxClient, MaiaClientError | TError> => ({
   ...makeInboxReads(request),
+  ...makeInboxPost(request),
   ...makeInboxAnswer(request),
   ...makeInboxChanges(request),
 });

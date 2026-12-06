@@ -143,8 +143,8 @@ The gate and the root scripts keep memory low on a shared host:
 
 A `tsconfig` file does not turn off a type check the shared TypeScript preset
 turns on. The projects that predate a check are listed in
-`scripts/quality/lint-policy-baseline.json`, and that list only shrinks
-(roadmap DX-STRICT); `pnpm lint:policy` fails on a new one.
+`scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
+`pnpm lint:policy` fails on a new one.
 
 ### Lean-development check
 
@@ -195,25 +195,6 @@ page is produced on demand, at a path you name:
 the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
-
-### Roadmap
-
-The roadmap is split so that two pull requests that touch different rows
-touch different files and never conflict. `ROADMAP.md` holds the introduction
-and a contents list. Each `## ` section is a folder,
-`roadmap/<NNN>-<slug>/README.md`, whose tables keep only their header and
-separator lines. Each table row is a file of one line,
-`roadmap/<NNN>-<slug>/table-<k>/<PPPP>-<id>.md`, for the k-th table of the
-section. Rows join in file order: a new row takes the next free number, ten
-after the last row or one between two neighbours, and its file name ends in
-the row's ID in lower-case words (`D-228 (D-FLEET)` is `d-228-d-fleet`).
-Change a slice's status in its row file. `pnpm roadmap` prints the whole
-roadmap as one document, the text every roadmap check reads; after you add,
-rename or move a section, `pnpm roadmap --write` rewrites the contents list.
-The documentation contract fails a part that breaks this layout, naming the
-file and the fix, and `scripts/quality/roadmap-policy.mjs` names the row file
-of an incomplete slice. Relative links in the parts resolve from the
-repository root, where the whole roadmap sits.
 
 ### CLI grammar
 
@@ -370,13 +351,13 @@ empty `## [Unreleased]`. The canary release job renders the next
 `## [x.y.z-canary.n] - YYYY-MM-DD` heading, with one `- title (#PR)` entry per
 pull request merged since the previous canary tag, into one commit that
 changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
-tag ([D-250](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). Read the headings in the copy at a tag. A finding
+tag ([D-250](https://maia-os.vllnt.com/en/docs/decisions#d-250)). Read the headings in the copy at a tag. A finding
 names the file, the line and the rule.
 
 ### Release assets
 
 Each canary release carries five files and their index
-([D-259](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The build job
+([D-259](https://maia-os.vllnt.com/en/docs/decisions#d-259)). The build job
 writes `cli-help.json`, `config-schema.json` and `sdk-api.json` (schema
 `maia.reference/v1`, canonical JSON). After the changelog tag, the release job
 runs `scripts/release/documentation-bundle.mjs write`, which adds
@@ -542,7 +523,7 @@ directory that predates the hand-over (for example a bare clone's leftover
 - **Known host failures:** `scripts/quality/known-test-failures.json` lists
   the tests that fail on one kind of host and pass in CI. Each entry names
   the test (`<file> > <name>`), the host (a `process.platform` value such as
-  `darwin`), the reason and the roadmap row that fixes it. A listed test
+  `darwin`), the reason and the work item that fixes it. A listed test
   that fails on its host prints as known and does not stop the push; any
   other failure does, and so does a failure no test names (an error outside
   any test or in a hook, a crash, or a runner over its 10-minute limit),
@@ -1256,7 +1237,7 @@ pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
 past 7 days or 500 MB (`turbo.json`). `pnpm store prune` drops packages that no
 project on the machine uses.
 
-Agents building the roadmap in parallel follow the unit-of-work, lane and
+Agents working in parallel follow the unit-of-work, lane and
 shared-file rules in [Maia builds Maia](https://maia-os.vllnt.com/en/docs/self-hosting#working-in-parallel).
 
 ## Dogfood lab
@@ -2278,8 +2259,7 @@ manager keeps the lost helper's launch slot fenced until the Node restarts.
 Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
-does (ZU1a-3b-2b in the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The start-up
+does (ZU1a-3b-2b). The start-up
 option `keepTerminals` forces a lease for every Terminal; the restart test turns
 it on and a Node you install leaves it off. An installed Node keeps a Terminal
 exactly when its helper can live in the helper unit (ZU1a-3c, below).
@@ -2420,7 +2400,7 @@ becomes an annotation):
   blocking timing budget needs a reference machine
   ([benchmarks](./benchmarks.mdx)).
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
-  file by name with its owner, its ROADMAP fix row and an expiry; it still
+  file by name with its owner, the work item that fixes it and an expiry; it still
   runs and reports, its failure does not fail the run, and an expired entry
   fails the gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
   carries a test that fails without it.

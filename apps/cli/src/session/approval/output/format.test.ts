@@ -156,6 +156,51 @@ void test("inbox text names the secret a request asks for and the command that s
   );
 });
 
+void test("inbox text names a must-read item's title, prints its text and how to mark it read (MUSTREAD-1)", () => {
+  const mustRead = {
+    createdAt: at,
+    itemId: `inbox_${"c".repeat(32)}`,
+    kind: "must_read",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    sessionId: "session_01",
+    state: "open",
+    title: "Draft: release notes",
+    updatedAt: at,
+  } as const;
+  const row = `${mustRead.itemId}\tmust_read Draft: release notes\topen\tsession_01\t1\t${at}`;
+  assert.equal(
+    formatInboxResult({
+      command: "inbox.show",
+      result: {
+        item: mustRead,
+        markdown: "# Release notes\n\n- one",
+        method: "inbox.show",
+      },
+    }),
+    `${row}\n\n# Release notes\n\n- one\n\nMark it read with 'maia inbox settle ${mustRead.itemId}'.\n`,
+  );
+  assert.match(
+    formatInboxResult({
+      command: "inbox.list",
+      result: { items: [mustRead], method: "inbox.list" },
+    }),
+    /must_read Draft: release notes/u,
+  );
+  assert.doesNotMatch(
+    formatInboxResult({
+      command: "inbox.show",
+      result: {
+        item: { ...mustRead, revision: "2", state: "settled" },
+        markdown: "# Release notes",
+        method: "inbox.show",
+      },
+    }),
+    /Mark it read/u,
+  );
+});
+
 void test("inbox text says when nothing waits and names when a snooze ends", () => {
   assert.equal(
     formatInboxResult({

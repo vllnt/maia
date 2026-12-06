@@ -628,17 +628,18 @@ describe("updater listing", () => {
     });
   });
 
-  it("reads this machine's default files under HOME", async () => {
+  it("reads the shared pause a release before per-profile state left under HOME, and moves no file", async () => {
     const state = join(directory, ".local", "state", "maia");
     await mkdir(state, { mode: 0o700, recursive: true });
+    const shared = join(state, "update-state.json");
     await writeFile(
-      join(state, "update-state.json"),
+      shared,
       JSON.stringify({ nodes: { [KEY_A]: { version: VERSION } } }),
       { mode: 0o600 },
     );
     await writeFile(join(state, "update-paused"), "release freeze");
     const listing = await run(
-      readHostListing.pipe(
+      readHostListing("default").pipe(
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({ env: { ["HOME"]: directory } }),
@@ -646,16 +647,14 @@ describe("updater listing", () => {
         ),
       ),
     );
-    expect(listing).toMatchObject({
-      nodes: [{ view: { name: "a", version: VERSION } }],
-      paused: true,
-      reason: "release freeze",
-    });
+    expect(listing).toMatchObject({ paused: true, reason: "release freeze" });
+    expect(await readFile(shared, "utf8")).toContain(VERSION);
+    await expect(stat(join(state, "profiles"))).rejects.toThrow("ENOENT");
   });
 
   it("fails with a reason, and does not stop, on a machine without HOME", async () => {
     const failure = await refusal(
-      readHostListing.pipe(
+      readHostListing("default").pipe(
         Effect.provide(
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
         ),
