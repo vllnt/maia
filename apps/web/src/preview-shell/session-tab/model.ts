@@ -11,9 +11,14 @@ import { cardPullRequestOf } from "../session-card";
 
 /** What the live shell read for the tab; a part the Node refused or the shell did not ask stays out. */
 export type SessionTabReading = {
-  /** The direct children, oldest first; `more` when the Node holds more than the pages read. */
+  /** The direct children that run and the earlier ones, oldest first; `more` when the Node holds earlier ones past the pages read. */
   readonly children?:
-    undefined | { readonly items: readonly Session[]; readonly more: boolean };
+    | undefined
+    | {
+        readonly earlier: readonly Session[];
+        readonly more: boolean;
+        readonly running: readonly Session[];
+      };
   readonly diff?:
     | Pick<SessionDiffResult, "deletions" | "insertions" | "totalFiles">
     | undefined;
@@ -24,11 +29,6 @@ export type SessionTabReading = {
 };
 
 export type TabLine = readonly [label: string, value: string];
-
-/** The states in which a child no longer runs. */
-const SETTLED = new Set(["failed", "idle", "interrupted", "stopped"]);
-
-const runs = ({ state }: Session) => !SETTLED.has(state);
 
 export const EARLIER_PAGE = 10;
 
@@ -61,15 +61,17 @@ export const lineageOf = (
   children: SessionTabReading["children"],
   now: number,
 ) => {
-  const newest = (children?.items ?? []).toReversed();
-  const rowOf = (child: Session): TabLine => [
-    agoOf(child.createdAt, now),
-    child.title ?? child.id,
-  ];
+  const rowsOf = (list: readonly Session[] = []) =>
+    list
+      .toReversed()
+      .map((child): TabLine => [
+        agoOf(child.createdAt, now),
+        child.title ?? child.id,
+      ]);
   return {
-    earlier: newest.filter((child) => !runs(child)).map(rowOf),
+    earlier: rowsOf(children?.earlier),
     more: children?.more ?? false,
-    running: newest.filter(runs).map(rowOf),
+    running: rowsOf(children?.running),
   };
 };
 

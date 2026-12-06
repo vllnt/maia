@@ -61,19 +61,21 @@ const PR: PrBadge = {
 
 const FULL: SessionTabReading = {
   children: {
-    items: [
+    earlier: [
       session("child_old", {
         createdAt: "2026-12-04T12:00:00.000Z",
         state: "stopped",
         title: "Old run",
       }),
+    ],
+    more: false,
+    running: [
       session("child_live", {
         createdAt: "2026-12-06T11:57:00.000Z",
         state: "running",
         title: "Live run",
       }),
     ],
-    more: false,
   },
   diff: { deletions: 4, insertions: 16, totalFiles: 3 },
   git: GIT,
@@ -85,7 +87,7 @@ const FULL: SessionTabReading = {
 
 describe("sessionTabOf", () => {
   it("builds every section from what the Node gave", () => {
-    expect(sessionTabOf(FULL, "Mac mini", [PR])).toEqual({
+    expect(sessionTabOf(FULL, "build-box", [PR])).toEqual({
       branch: [
         ["Branch", "maia/session-tab"],
         ["Head", "0123456"],
@@ -102,7 +104,7 @@ describe("sessionTabOf", () => {
         running: [["3 min ago", "Live run"]],
       },
       node: [
-        ["Name", "Mac mini"],
+        ["Name", "build-box"],
         ["Sessions", "2 of 8 active"],
       ],
       pullRequests: [
@@ -151,18 +153,22 @@ describe("sessionTabOf", () => {
   });
 });
 
+/** The child `index` minutes before the 23rd, in `state`. */
+const childOf = (index: number, state: Session["state"]) =>
+  session(`child_${String(index).padStart(2, "0")}`, {
+    createdAt: new Date(NOW - (23 - index) * 60_000).toISOString(),
+    state,
+  });
+
 describe("lineageOf and earlierPageOf", () => {
+  // The Node lists each state filter oldest first, as `session.list` does.
   const many = {
-    items: Array.from({ length: 23 }, (_, index) =>
-      session(`child_${String(index).padStart(2, "0")}`, {
-        createdAt: new Date(NOW - (23 - index) * 60_000).toISOString(),
-        state: index === 22 ? "waiting-approval" : "failed",
-      }),
-    ),
+    earlier: Array.from({ length: 22 }, (_, index) => childOf(index, "failed")),
     more: true,
+    running: [childOf(22, "waiting-approval")],
   };
 
-  it("splits children into the running and the earlier ones, newest first", () => {
+  it("lists the running and the earlier children the Node gave, newest first", () => {
     const lineage = lineageOf(many, NOW);
     expect(lineage.running.map(([, title]) => title)).toEqual(["child_22"]);
     expect(lineage.earlier.map(([, title]) => title).slice(0, 2)).toEqual([

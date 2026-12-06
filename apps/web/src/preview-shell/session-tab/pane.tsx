@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 
@@ -38,14 +38,19 @@ const Button = ({
   label,
   onClick,
   pages = 1,
+  shows,
   to = 0,
 }: {
   readonly label: string;
   readonly onClick: () => void;
   readonly pages?: number;
+  /** The id of the list the button opens and closes, and whether that list shows. */
+  readonly shows?: readonly [id: string, open: boolean];
   readonly to?: number;
 }) => (
   <button
+    aria-controls={shows?.[0]}
+    aria-expanded={shows?.[1]}
     className={cn(
       META_TEXT,
       FOCUS_RING,
@@ -66,6 +71,7 @@ const Lineage = ({
   readonly lineage: SessionTab["lineage"];
 }) => {
   const [asked, setAsked] = useState<number>();
+  const id = useId();
   const { page, pages, rows } = earlierPageOf(earlier, asked ?? 0);
   const label = `${String(earlier.length)}${more ? "+" : ""} earlier`;
   return running.length + earlier.length === 0 ? null : (
@@ -77,37 +83,40 @@ const Lineage = ({
             onClick={() => {
               setAsked(asked === undefined ? 0 : undefined);
             }}
+            shows={[id, asked !== undefined]}
           />
         )
       }
       title="Sub-sessions"
     >
       <Lines lines={running} />
-      {asked === undefined ? null : <Lines lines={rows} />}
-      {asked === undefined || pages === 1 ? null : (
-        <nav
-          aria-label="Earlier sub-sessions"
-          className={cn(LIST, "flex items-center gap-x-3")}
-        >
-          {`Page ${String(page + 1)} of ${String(pages)}`}
-          {(
-            [
-              ["Newer", page - 1],
-              ["Older", page + 1],
-            ] as const
-          ).map(([turn, to]) => (
-            <Button
-              key={turn}
-              label={turn}
-              onClick={() => {
-                setAsked(to);
-              }}
-              pages={pages}
-              to={to}
-            />
-          ))}
-        </nav>
-      )}
+      <div hidden={asked === undefined} id={id}>
+        <Lines lines={rows} />
+        {pages === 1 ? null : (
+          <nav
+            aria-label="Earlier sub-sessions"
+            className={cn(LIST, "flex items-center gap-x-3")}
+          >
+            {`Page ${String(page + 1)} of ${String(pages)}`}
+            {(
+              [
+                ["Newer", page - 1],
+                ["Older", page + 1],
+              ] as const
+            ).map(([turn, to]) => (
+              <Button
+                key={turn}
+                label={turn}
+                onClick={() => {
+                  setAsked(to);
+                }}
+                pages={pages}
+                to={to}
+              />
+            ))}
+          </nav>
+        )}
+      </div>
     </Section>
   );
 };
@@ -119,32 +128,34 @@ const TabView = ({
   readonly tab: SessionTab;
 }) => {
   const dock = useDock();
-  const sections = [
-    ["Node", node],
-    ["Branch", branch],
-    ["Changes", changes, "changes"],
-  ] as const;
   return (
     <div className="h-full overflow-y-auto pb-4">
-      {sections.map(([title, lines, pane]) =>
+      {(
+        [
+          ["Node", node],
+          ["Branch", branch],
+        ] as const
+      ).map(([title, lines]) =>
         lines.length === 0 ? null : (
-          <Section
-            action={
-              pane ? (
-                <Button
-                  label="Open Changes"
-                  onClick={() => {
-                    dock.open(pane);
-                  }}
-                />
-              ) : null
-            }
-            key={title}
-            title={title}
-          >
+          <Section key={title} title={title}>
             <Lines lines={lines} />
           </Section>
         ),
+      )}
+      {changes.length === 0 ? null : (
+        <Section
+          action={
+            <Button
+              label="Open Changes"
+              onClick={() => {
+                dock.open("changes");
+              }}
+            />
+          }
+          title="Changes"
+        >
+          <Lines lines={changes} />
+        </Section>
       )}
       {pullRequests.length === 0 ? null : (
         <Section

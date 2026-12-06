@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
@@ -35,8 +33,6 @@ type Json = Record<string, unknown>;
 const AT = "2026-12-01T10:00:00.000Z";
 const HOST_NAME = "build-box";
 const REPOSITORY = "example/app";
-/** Where the run's screenshots land for review, outside the repository. */
-const SHOTS = "/tmp/maia-session-tab";
 /** Control on Linux and in this run: the Mod key of the shortcuts. */
 const CHORD = "Control+Shift+S";
 
@@ -69,6 +65,13 @@ const parentOf = (parameters: unknown): unknown =>
     ? Reflect.get(parameters, "parentSessionId")
     : undefined;
 
+const statesOf = (parameters: unknown): readonly unknown[] =>
+  [
+    typeof parameters === "object" && parameters !== null
+      ? Reflect.get(parameters, "states")
+      : undefined,
+  ].flat();
+
 /** A child of `parent` as `session.list` lists it, `minutes` old. */
 const childOf = (
   parent: Json,
@@ -96,36 +99,43 @@ const layChildren = (page: Page, parent: Json) =>
       await route.fallback();
       return;
     }
+    // The tab asks for the running children and the earlier ones apart, by state.
+    const running = statesOf(operation.parameters).includes("running");
     await answer(route, operation.messageId, {
-      items: [
-        ...Array.from({ length: 11 }, (_, index) =>
-          childOf(parent, 12 - index, {
-            state: "stopped",
-            title: `Earlier child ${String(index + 1)}`,
-          }),
-        ),
-        childOf(parent, 1, { state: "running", title: "Running child" }),
-      ],
+      items: running
+        ? [childOf(parent, 1, { state: "running", title: "Running child" })]
+        : Array.from({ length: 11 }, (_, index) =>
+            childOf(parent, 12 - index, {
+              state: "stopped",
+              title: `Earlier child ${String(index + 1)}`,
+            }),
+          ),
       method: "session.list",
     });
   });
 
-/** A worktree Session on the Node, with its pull request, children and host name laid over the page. */
-const tabSession = async (page: Page) => {
+/** A new worktree Session in Docs on the seeded Node, named `title`. */
+const worktreeSession = async (key: string, title: string) => {
   const stack = await stackOf();
   const client = await nodeClientOf(stack.node.root);
-  const key = `${test.info().project.name}_${String(Date.now())}`;
   const { session } = await client.createSession(
     {
       commandId: `command_web_tab_${key}`,
       executor: EXECUTOR_IDS.codex,
       expectedRevision: "0",
-      title: `Session tab of ${key}`,
+      title,
       workspaceId: stack.seeded.workspaces.docs,
       worktree: { baseRef: "main" },
     },
     { messageId: `request_web_tab_create_${key}` },
   );
+  return session;
+};
+
+/** A worktree Session on the Node, with its pull request, children and host name laid over the page. */
+const tabSession = async (page: Page) => {
+  const key = `${test.info().project.name}_${String(Date.now())}`;
+  const session = await worktreeSession(key, `Session tab of ${key}`);
   await fakePullRequests(page, ({ parameters }: CodeHostCall) => ({
     sessionId: parameters.sessionId,
     statuses:
@@ -142,17 +152,21 @@ const sessionTab = (page: Page) =>
 const tabPanel = (page: Page) =>
   page.getByRole("tabpanel", { name: /^Session$/u });
 
-const launch = async (page: Page) => {
+/** Runs the launcher row that `query` finds first, by its name. */
+const launch = async (
+  page: Page,
+  query = "Toggle Session",
+  row = /^Toggle Session tab/u,
+) => {
   await page.keyboard.press("Control+k");
   const launcher = page.getByRole("dialog", { name: "Launcher" });
-  await launcher.getByRole("combobox").fill("Toggle Session");
-  await launcher.getByRole("option", { name: /^Toggle Session tab/u }).click();
+  await launcher.getByRole("combobox").fill(query);
+  await launcher.getByRole("option", { name: row }).first().click();
   await expect(launcher).toBeHidden();
 };
 
 const shoot = async (page: Page, name: string) => {
-  mkdirSync(SHOTS, { recursive: true });
-  const path = `${SHOTS}/${name}.png`;
+  const path = test.info().outputPath(`${name}.png`);
   await page.screenshot({ path });
   await test.info().attach(name, { contentType: "image/png", path });
 };
@@ -180,7 +194,9 @@ const expectSections = async (panel: Locator, branch: string) => {
   const lineage = section("Sub-sessions");
   await expect(lineage.getByText("Running child")).toBeVisible();
   await expect(lineage.getByText("1 min ago")).toBeVisible();
-  await expect(lineage.getByText("Earlier child 1")).toHaveCount(0);
+  await expect(
+    lineage.getByText("Earlier child 1", { exact: true }),
+  ).toBeHidden();
   return lineage;
 };
 
@@ -208,7 +224,13 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
       tabPanel(page),
       session.worktree?.branch ?? "",
     );
-    await lineage.getByRole("button", { name: "11 earlier" }).click();
+    const toggle = lineage.getByRole("button", { name: "11 earlier" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.locator(`#${String(await toggle.getAttribute("aria-controls"))}`),
+    ).toBeVisible();
     await expect(lineage.getByText("Page 1 of 2")).toBeVisible();
     await expect(lineage.getByText("Earlier child 11")).toBeVisible();
     await lineage.getByRole("button", { name: "Older" }).click();
@@ -246,10 +268,21 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
     await expect(
       tabPanel(page).getByRole("region", { name: "Branch" }),
     ).toBeVisible();
+
+    // The tab follows focus: a jump to another Session shows that Session's branch, never the last one's.
+    const key = `focus_${String(Date.now())}`;
+    const other = await worktreeSession(key, `Other tab Session ${key}`);
+    await launch(page, `Other tab Session ${key}`, /Other tab Session/u);
+    await expect(page).toHaveURL(new RegExp(`/s/${other.id}$`, "u"));
+    const branchLine = tabPanel(page).locator('dt:text-is("Branch") + dd');
+    await expect(branchLine).toHaveText(other.worktree?.branch ?? "");
+    await expect(tabPanel(page)).not.toContainText(
+      session.worktree?.branch ?? "",
+    );
     expectQuiet(guards);
   });
 
-  test("on a phone the launcher and the chord open it as the panel's sheet", async ({
+  test("on a phone the Session header, launcher and chord open the panel's sheet", async ({
     page,
   }) => {
     test.skip(
@@ -259,6 +292,12 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
     const guards = watchPage(page);
     const session = await tabSession(page);
     await openIn(page, await projectUrl("docs", `/s/${session.id}`));
+    await expect(rightPanel(page)).toBeHidden();
+
+    await page.getByRole("button", { name: "Show Session details" }).click();
+    await expect(page.getByRole("dialog", { name: "Panel" })).toBeVisible();
+    await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
     await expect(rightPanel(page)).toBeHidden();
 
     await launch(page);

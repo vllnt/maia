@@ -5,7 +5,6 @@ import { Connection, makeConnection } from "../../connection";
 import {
   failedWith,
   fakePage,
-  listed,
   type Sent,
   sessionRecord,
   succeeded,
@@ -28,7 +27,7 @@ const payloadOf = (sent: Sent) => {
   const payload: unknown = Reflect.get(JSON.parse(sent.body), "payload");
   return {
     method: String(Reflect.get(new Object(payload), "method")),
-    parameters: Reflect.get(new Object(payload), "parameters"),
+    parameters: new Object(Reflect.get(new Object(payload), "parameters")),
   };
 };
 
@@ -46,17 +45,37 @@ const GIT = {
   sessionId: "session_one",
 };
 
-/** A Node that shows one Session and answers each tab read; `refuse` names the reads it refuses. */
+/** The Node's answer to a read it does not serve: refused, not offered, gone quiet or busy. */
+const REFUSALS = {
+  busy: [{ code: "saturated", message: "Busy." }, 429],
+  denied: [{ code: "role_denied", message: "Not this role." }, 403],
+  offline: [{ code: "configuration_invalid", message: "Broken." }, 500],
+  unavailable: [{ code: "unsupported_method", message: "Not here." }, 404],
+} as const;
+
+type Refusal = keyof typeof REFUSALS;
+
+/** Which state filter a `session.list` read asked for: the running children or the earlier ones. */
+const filterOf = (parameters: object) =>
+  [Reflect.get(parameters, "states")].flat().includes("running")
+    ? "running"
+    : "earlier";
+
+/**
+ * A Node that shows one Session and answers each tab read. `refuse` names
+ * the reads it refuses and how; `"session.list page 2"` refuses the second
+ * page of the earlier children, after a first page that names a cursor.
+ */
 const nodeOf =
-  (fields: object, refuse: readonly string[] = []) =>
+  (fields: object, refuse: Readonly<Record<string, Refusal>> = {}) =>
   (sent: Sent): Response => {
-    const { method } = payloadOf(sent);
-    if (refuse.includes(method))
-      return failedWith(
-        sent,
-        { code: "configuration_invalid", message: "Refused." },
-        500,
-      );
+    const { method, parameters } = payloadOf(sent);
+    const later = Reflect.get(parameters, "afterCursor") !== undefined;
+    const refusal = refuse[later ? `${method} page 2` : method];
+    if (refusal !== undefined) {
+      const [error, status] = REFUSALS[refusal];
+      return failedWith(sent, error, status);
+    }
     switch (method) {
       case "session.diff":
         return succeeded(sent, {
@@ -71,10 +90,21 @@ const nodeOf =
         });
       case "session.git.status":
         return succeeded(sent, GIT);
-      case "session.list":
-        return listed(sent, method, [
-          sessionRecord("child_one", { parentSessionId: "session_one" }),
-        ]);
+      case "session.list": {
+        const running = filterOf(parameters) === "running";
+        const id = running ? "child_live" : `child_old_${String(later)}`;
+        const paged = !running && !later && "session.list page 2" in refuse;
+        return succeeded(sent, {
+          items: [
+            sessionRecord(id, {
+              parentSessionId: "session_one",
+              state: running ? "running" : "stopped",
+            }),
+          ],
+          method,
+          ...(paged ? { nextCursor: "1" } : {}),
+        });
+      }
       case "session.placement.show":
         return succeeded(sent, {
           capacity: { activeSessions: 2, maximumActiveSessions: 8 },
@@ -91,22 +121,37 @@ const nodeOf =
     }
   };
 
-const readOnce = async (fields: object, refuse?: readonly string[]) => {
+const runRead = (
+  fields: object,
+  refuse?: Readonly<Record<string, Refusal>>,
+) => {
   const page = fakePage(nodeOf(fields, refuse));
-  const reading = await Effect.runPromise(
-    readSessionTab("session_one").pipe(
-      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
-    ),
+  const read = readSessionTab("session_one").pipe(
+    Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
   );
+  return { page, read };
+};
+
+const readOnce = async (
+  fields: object,
+  refuse?: Readonly<Record<string, Refusal>>,
+) => {
+  const { page, read } = runRead(fields, refuse);
+  const reading = await Effect.runPromise(read);
   return { reading, sent: page.sent.map(payloadOf) };
 };
 
+/** The fault a read fails with. */
+const faultOf = (fields: object, refuse: Readonly<Record<string, Refusal>>) =>
+  Effect.runPromise(Effect.flip(runRead(fields, refuse).read));
+
 describe("readSessionTab", () => {
-  it("reads a coding Session's Git status, line totals, placement and children", async () => {
+  it("reads a coding Session's Git status, line totals, placement, and running and earlier children", async () => {
     const { reading, sent } = await readOnce(CODING);
     expect(sent.map(({ method }) => method).toSorted()).toEqual([
       "session.diff",
       "session.git.status",
+      "session.list",
       "session.list",
       "session.placement.show",
       "session.show",
@@ -115,11 +160,37 @@ describe("readSessionTab", () => {
       method: "session.diff",
       parameters: { sessionId: "session_one", stat: true },
     });
+    // The running children come on a page of their own, so the earlier ones never push them past the paging cap.
     expect(
-      sent.find(({ method }) => method === "session.list")?.parameters,
-    ).toMatchObject({ parentSessionId: "session_one" });
+      sent
+        .filter(({ method }) => method === "session.list")
+        .map(({ parameters }) => parameters),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          limit: 100,
+          parentSessionId: "session_one",
+          states: [
+            "recovering",
+            "running",
+            "starting",
+            "stopping",
+            "waiting-approval",
+          ],
+        },
+        {
+          limit: 100,
+          parentSessionId: "session_one",
+          states: ["failed", "idle", "interrupted", "stopped"],
+        },
+      ]),
+    );
     expect(reading).toMatchObject({
-      children: { items: [{ id: "child_one" }], more: false },
+      children: {
+        earlier: [{ id: "child_old_false" }],
+        more: false,
+        running: [{ id: "child_live" }],
+      },
       diff: { deletions: 4, insertions: 16, totalFiles: 3 },
       git: { branch: "maia/one" },
       placement: { capacity: { activeSessions: 2 } },
@@ -130,6 +201,7 @@ describe("readSessionTab", () => {
     const { reading, sent } = await readOnce({});
     expect(sent.map(({ method }) => method).toSorted()).toEqual([
       "session.list",
+      "session.list",
       "session.show",
     ]);
     expect(reading.git).toBeUndefined();
@@ -137,25 +209,41 @@ describe("readSessionTab", () => {
     expect(reading.placement).toBeUndefined();
   });
 
-  it("leaves out a part the Node refused and keeps the rest", async () => {
-    const { reading } = await readOnce(CODING, [
-      "session.git.status",
-      "session.placement.show",
-    ]);
+  it("leaves out a part the Node refused or does not offer, and keeps the rest", async () => {
+    const { reading } = await readOnce(CODING, {
+      "session.git.status": "denied",
+      "session.placement.show": "unavailable",
+    });
     expect(reading.git).toBeUndefined();
     expect(reading.placement).toBeUndefined();
     expect(reading.diff?.totalFiles).toBe(3);
+    expect(reading.children?.running).toHaveLength(1);
   });
 
-  it("fails when the Node refuses the Session itself", async () => {
-    const page = fakePage(nodeOf({}, ["session.show"]));
-    const exit = await Effect.runPromiseExit(
-      readSessionTab("session_one").pipe(
-        Effect.provide(
-          Layer.succeed(Connection, makeConnection(page.platform)),
-        ),
-      ),
+  it("fails the read when a part finds the Node busy or silent, so the tab keeps its last reading", async () => {
+    await expect(
+      faultOf(CODING, { "session.git.status": "offline" }),
+    ).resolves.toBe("offline");
+    await expect(faultOf(CODING, { "session.diff": "busy" })).resolves.toBe(
+      "busy",
     );
-    expect(exit._tag).toBe("Failure");
+  });
+
+  it("fails on a silent second page of earlier children, and leaves them out on a refused one", async () => {
+    await expect(
+      faultOf(CODING, { "session.list page 2": "offline" }),
+    ).resolves.toBe("offline");
+    const { reading } = await readOnce(CODING, {
+      "session.list page 2": "denied",
+    });
+    // A refused page leaves the whole children part out, never half a list.
+    expect(reading.children).toBeUndefined();
+    expect(reading.git?.branch).toBe("maia/one");
+  });
+
+  it("fails with the Node's fault when it refuses the Session itself", async () => {
+    await expect(faultOf({}, { "session.show": "denied" })).resolves.toBe(
+      "denied",
+    );
   });
 });
