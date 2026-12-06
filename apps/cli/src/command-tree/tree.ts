@@ -8,7 +8,6 @@ import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { PR_TREE } from "../github/tree/index.js";
 import { GOAL_TREE } from "../goal/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
-import { MCP_TREE } from "../mcp/tree/index.js";
 import { MIGRATE_TREE } from "../migrate/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PANEL_TREE } from "../panel/tree/index.js";
@@ -82,7 +81,6 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   SECRET_TREE,
   AGENTS_TREE,
   WEBHOOKS_TREE,
-  MCP_TREE,
   PR_TREE,
   GOAL_TREE,
   PANEL_TREE,
