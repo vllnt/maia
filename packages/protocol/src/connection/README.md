@@ -130,6 +130,8 @@ operator without an Invocation attachment may call these operations.
   Connection can name no other variable. The Node stores only the name
   (`gateway.keyEnv`, in the record and the request digest), reads the variable
   at each launch and keeps no copy; `keyCustody` is `referenced`.
+- A paired operator may create a gateway by its key's variable at a loopback
+  base URL alone; see [Use an AI gateway account](https://maia-os.vllnt.com/en/docs/providers/gateway-account#add-the-account-from-the-web-app).
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches
