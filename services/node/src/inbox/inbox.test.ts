@@ -580,3 +580,125 @@ describe("person inbox: the answer to an approval", () => {
       }),
   );
 });
+
+const rows = (database: DatabaseSync, sql: string) =>
+  JSON.stringify(database.prepare(sql).all());
+
+describe("person inbox: a must-read text (MUSTREAD-1)", () => {
+  const SESSION_ACTOR = "session_actor_01";
+  const asker = { actorId: SESSION_ACTOR, sessionId: "session_01" };
+  const MARKDOWN = "# Release notes\n\n- CANARY-TEXT\n\t- nested";
+  const postOf = (commandId: string, title = "Draft: release notes") => ({
+    commandId,
+    markdown: MARKDOWN,
+    title,
+  });
+
+  it.effect(
+    "posts one unread item that names its Session and title, shows its text and leaves the list when read",
+    () =>
+      Effect.gen(function* () {
+        const { database, inbox } = yield* setup;
+        const posted = yield* inbox.post(asker, postOf("command_post"));
+        expect(posted).toMatchObject({
+          delivery: "new",
+          item: {
+            kind: "must_read",
+            sessionId: "session_01",
+            state: "open",
+            title: "Draft: release notes",
+          },
+          method: "inbox.post",
+          receipt: {
+            actorId: SESSION_ACTOR,
+            method: "inbox.post",
+            target: { id: posted.item.itemId, type: "inbox_item" },
+          },
+        });
+        const listed = only((yield* inbox.list(PERSON, { limit: 10 })).items);
+        expect(listed).toEqual(posted.item);
+        expect(JSON.stringify(listed)).not.toContain("CANARY-TEXT");
+        expect(yield* inbox.show(PERSON, listed.itemId)).toEqual({
+          item: listed,
+          markdown: MARKDOWN,
+          method: "inbox.show",
+        });
+        // The journal names the item and the Session, never the title or the text.
+        const journal = rows(database, "SELECT * FROM domain_events");
+        expect(journal).toContain("inbox.must-read.posted");
+        expect(journal).not.toContain("CANARY-TEXT");
+        expect(journal).not.toContain("release notes");
+        expect(rows(database, "SELECT * FROM command_receipts")).not.toContain(
+          "CANARY-TEXT",
+        );
+        yield* inbox.settle(PERSON, {
+          commandId: "command_read",
+          expectedRevision: listed.revision,
+          itemId: listed.itemId,
+        });
+        expect((yield* inbox.list(PERSON, { limit: 10 })).items).toEqual([]);
+        expect(
+          only(
+            (yield* inbox.list(PERSON, { limit: 10, state: "settled" })).items,
+          ).title,
+        ).toBe("Draft: release notes");
+      }),
+  );
+
+  it.effect(
+    "replays a retry with its command ID and refuses that ID for another text",
+    () =>
+      Effect.gen(function* () {
+        const { inbox } = yield* setup;
+        const first = yield* inbox.post(asker, postOf("command_post"));
+        const again = yield* inbox.post(asker, postOf("command_post"));
+        expect(again.delivery).toBe("duplicate");
+        expect(again.item.itemId).toBe(first.item.itemId);
+        expect(again.receipt.receiptId).toBe(first.receipt.receiptId);
+        expect(
+          yield* failureCode(
+            inbox.post(asker, postOf("command_post", "Another text")),
+          ),
+        ).toBe("storage_conflict");
+        expect((yield* inbox.list(PERSON, { limit: 10 })).items).toHaveLength(
+          1,
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses a Session's seventeenth unread text and takes one again once the person reads one",
+    () =>
+      Effect.gen(function* () {
+        const { inbox } = yield* setup;
+        const posted = yield* Effect.forEach(
+          Array.from({ length: 16 }, (_, index) => `command_${String(index)}`),
+          (commandId) => inbox.post(asker, postOf(commandId)),
+        );
+        expect(
+          yield* failureCode(inbox.post(asker, postOf("command_16"))),
+        ).toBe("inbox_post_limit");
+        const [read] = posted;
+        if (read === undefined) throw new Error("No posted item.");
+        yield* inbox.settle(PERSON, {
+          commandId: "command_read",
+          expectedRevision: read.item.revision,
+          itemId: read.item.itemId,
+        });
+        expect((yield* inbox.post(asker, postOf("command_16"))).delivery).toBe(
+          "new",
+        );
+      }),
+  );
+
+  it.effect("keeps another person's must-read item from this person", () =>
+    Effect.gen(function* () {
+      const { inbox } = yield* setup;
+      const posted = yield* inbox.post(asker, postOf("command_post"));
+      expect(yield* failureCode(inbox.show(OTHER, posted.item.itemId))).toBe(
+        "resource_not_found",
+      );
+      expect((yield* inbox.list(OTHER, { limit: 10 })).items).toEqual([]);
+    }),
+  );
+});

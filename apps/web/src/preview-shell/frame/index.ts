@@ -80,6 +80,7 @@ export type {
   AttachmentUpload,
   ControlPort,
   InboxTarget,
+  MustReadText,
   PausePreview,
   QueuedChange,
   QueuePort,

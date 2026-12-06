@@ -88,6 +88,7 @@ export type MaiaFeatureSessionToolGroup =
   | "core"
   | "fork"
   | "goals"
+  | "inbox"
   | "mailbox"
   | "project"
   | "pulls"

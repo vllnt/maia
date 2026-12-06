@@ -9,9 +9,10 @@ screen of its own.
 > **Status:** source candidate, not release-qualified. The first slice
 > builds for the iOS simulator, loads the export and boots to the shared
 > pairing form on iPhone and iPad. On an iOS 26.5 iPhone simulator, pairing
-> by code reached Workspace Home, and signing out returned to the pairing
-> form, also after a cold relaunch; reading a Session is written but not
-> yet run there. Live change streams and a device build are not in it yet.
+> by code and listing Sessions ran, a revoked pairing returned to the
+> pairing form, and signing out returned to the pairing form, also after a
+> cold relaunch; reading a Session is written but not yet run on a
+> simulator. Live change streams and a device build are not in it yet.
 
 ## How it works
 
@@ -38,7 +39,18 @@ Maia Node (loopback or its private-network listener)
   `maia node pair` prints. The SDK builds the `node.pairing.redeem` request
   (`pairShellNode`); the shell sends it with the code, keeps the credential
   in the iOS Keychain (this device only, after first unlock) and answers the
-  page without it.
+  page without it. When the Node refuses that credential itself (a pairing
+  revoked with `maia node pair revoke`, expired or unknown: HTTP 401,
+  `authentication_failed`), the shell deletes it, so its next lifecycle read
+  is `not_paired` and the page draws the pairing form again. A refusal of
+  one operation for the pairing's role (`role_denied`) keeps the pairing.
+  Anything that answers at the paired address with such a refusal makes
+  the shell forget its pairing; pairing again recovers.
+- **Recovery.** When the web view's content process dies, the shell reloads
+  the page, at most 3 times a minute. Past that bound the view stays blank
+  until the oldest of those reloads is a minute old, then the shell reloads
+  once more, so a crash loop slows to 3 reloads a minute instead of
+  spinning, and a page that stopped crashing comes back without a relaunch.
 - **Requests.** The shell sends each envelope the SDK built to the paired
   Node and passes the answer back. It decides nothing about operations; the
   Node authorizes each one by the pairing's role. Four requests run at

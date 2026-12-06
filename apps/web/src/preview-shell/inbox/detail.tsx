@@ -10,6 +10,7 @@ import { RequestPeekCard } from "../requests";
 import { SecretAnswer } from "../secrets";
 
 import type { InboxItem } from "./model";
+import { MustRead } from "./must-read";
 import { snoozeUntilOf } from "./triage";
 import { crumbsOf, targetOf } from "./where";
 
@@ -116,7 +117,7 @@ const ArchiveSession = ({ item }: { readonly item: InboxItem }) => {
   );
 };
 
-/** Done (D) and Snooze until tomorrow 9:00 (H) for an item the Node holds; none for a Session that waits on an answer. */
+/** Done (D) and Snooze until tomorrow 9:00 (H) for an item the Node holds; none for a Session that waits on an answer. A person marks a text to read as read. */
 const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
   const change = useChange();
   if (item.node === undefined) return null;
@@ -128,10 +129,10 @@ const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
         onClick={() => {
           change(item, "done");
         }}
-        title="Mark done (D)"
+        title={item.kind === "read" ? "Mark read (D)" : "Mark done (D)"}
         type="button"
       >
-        Done
+        {item.kind === "read" ? "Mark read" : "Done"}
       </button>
       <button
         aria-keyshortcuts="H"
@@ -212,6 +213,9 @@ export const InboxDetail = ({
         {item.detail}
       </blockquote>
     )}
+    {item.kind === "read" && item.node !== undefined ? (
+      <MustRead itemId={item.node.id} />
+    ) : null}
     {item.nodeWords === undefined ? null : (
       <details className={META}>
         <summary className="cursor-pointer select-none">
