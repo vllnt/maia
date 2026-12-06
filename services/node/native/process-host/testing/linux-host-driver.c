@@ -2677,7 +2677,7 @@ static int scenario_exec_failed(driver *state, const char *work) {
   (void)snprintf(script, sizeof(script), "%s/broken-script", work);
   FILE *file = fopen(script, "w");
   if (file == NULL || fputs("#!/nonexistent/maia-interpreter\n", file) < 0 ||
-      fclose(file) != 0 || chmod(script, 0700) != 0) {
+      fchmod(fileno(file), 0700) != 0 || fclose(file) != 0) {
     return fail("write broken script");
   }
   if (spawn_helper(state, getenv("DRIVER_HELPER"), script) != 0) {
@@ -2744,9 +2744,19 @@ static int scenario_group_writable(driver *state, const char *target,
       return fail("copy target");
     }
   }
-  if (chown(copy, (uid_t)-1, getgid()) != 0 ||
-      chmod(copy, world ? 0757 : 0775) != 0) {
+  /* Change the file this scenario wrote, through its descriptor, never a
+   * path another process could swap in between. */
+  const int copied = open(copy, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (copied < 0) {
+    return fail("open target copy");
+  }
+  if (fchown(copied, (uid_t)-1, getgid()) != 0 ||
+      fchmod(copied, world ? 0757 : 0775) != 0) {
+    (void)close(copied);
     return fail("chmod target");
+  }
+  if (close(copied) != 0) {
+    return fail("close target copy");
   }
   if (spawn_helper(state, getenv("DRIVER_HELPER"), copy) != 0) {
     return fail("spawn helper");

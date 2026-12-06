@@ -43,6 +43,7 @@ import {
 } from "../host";
 import {
   type AttachmentPort,
+  type MenuBinder,
   pathOf,
   type QueuePort,
   type Route,
@@ -861,20 +862,31 @@ const LiveBoot = ({
   return null;
 };
 
-/** Hands the shell the release channel the bar badges, a dev Node's checkout and what About names. */
+/** The build the page runs, and the native menu bar of a shell hosting it. */
+type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
+
+/** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
   onChannel,
 }: {
-  readonly onChannel: (build: PageBuild) => void;
+  readonly onChannel: (build: ShellBuild) => void;
 }) => {
   const { about, channel, checkout } = useChannel();
+  const { runtime, shell } = useHost();
   useEffect(() => {
     onChannel({
       about,
       channel,
       ...(checkout === undefined ? {} : { checkout }),
+      ...(shell === undefined
+        ? {}
+        : {
+            bindMenu: (menus, run) => {
+              runtime.runFork(shell.bindMenu(menus, run));
+            },
+          }),
     });
-  }, [about, channel, checkout, onChannel]);
+  }, [about, channel, checkout, onChannel, runtime, shell]);
   return null;
 };
 
@@ -1025,7 +1037,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [build, setBuild] = useState<PageBuild>(NO_BUILD);
+  const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>

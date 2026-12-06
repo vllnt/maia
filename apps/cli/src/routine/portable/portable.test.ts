@@ -164,7 +164,7 @@ const INVALID: readonly (readonly [string, string])[] = [
   ["an unknown key", routineText({ extra: ',"extra":"/path/to/key"' })],
   [
     "an unknown engine key",
-    routineText({ engine: ROUTINE_ENGINE.replace("}", ',"extra":1}') }),
+    routineText({ engine: `${ROUTINE_ENGINE.slice(0, -1)},"extra":1}` }),
   ],
   [
     "an unknown engine",

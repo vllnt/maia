@@ -38,7 +38,7 @@ import {
 import { useLiveAgentChange } from "../agents";
 import { useLiveCliChange } from "../cli-change";
 import { useLiveCliSignIn } from "../cli-sign-in";
-import { useLiveGatewayAdd } from "../gateway-add";
+import { liveGatewayAddOf } from "../gateway-add";
 import {
   useLiveGithubSearch,
   useLiveProjectAdd,
@@ -171,9 +171,7 @@ export const ChangesOn = ({
                           <CliSignInContext
                             value={live ? useLiveCliSignIn : undefined}
                           >
-                            <GatewayAddContext
-                              value={live ? useLiveGatewayAdd : undefined}
-                            >
+                            <GatewayAddContext value={liveGatewayAddOf(page)}>
                               <ShellReaders
                                 live={live}
                                 secretEntry={page?.secretEntry === true}

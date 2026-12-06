@@ -1,2 +1,2 @@
 export { createGateway } from "./commands";
-export { useLiveGatewayAdd } from "./live";
+export { liveGatewayAddOf } from "./live";
