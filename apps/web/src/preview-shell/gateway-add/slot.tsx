@@ -20,11 +20,7 @@ export type GatewayAddState =
   | { readonly status: "idle" }
   | { readonly status: "running" };
 
-/**
- * Adding a gateway account through the Node (`connection.gateway.create`)
- * by naming the Node's environment variable that holds its key: the page
- * never takes the key itself (D-356).
- */
+/** Adding a gateway through `connection.gateway.create` by its key's variable, never the key (D-356). */
 export type GatewayAdd = {
   readonly add: (ask: GatewayAsk) => void;
   readonly reset: () => void;

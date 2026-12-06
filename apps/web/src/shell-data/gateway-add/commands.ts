@@ -39,11 +39,9 @@ const send = (ask: GatewayAsk, commandId: string) =>
   );
 
 /**
- * Adds a gateway account that names the Node's environment variable holding
- * its key, so the key never crosses the page; the Node checks every field
- * again. Reuses the command of an unanswered add of the same values, hands
- * `remember` this add when it goes unanswered too and nothing otherwise,
- * and gives the receipt's words.
+ * Adds a gateway by its key's variable and gives the receipt's words. An
+ * unanswered add of the same values keeps its command; `remember` gets the
+ * add when it goes unanswered again, and nothing otherwise.
  */
 export const createGateway = (
   ask: GatewayAsk,

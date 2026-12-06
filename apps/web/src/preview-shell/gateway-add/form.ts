@@ -17,11 +17,7 @@ const nameError = (name: string, taken: ReadonlySet<string>) => {
   return taken.has(name) ? "An account already has this name." : undefined;
 };
 
-/**
- * Why the Node would refuse this base URL, in the words of `maia login
- * gateway` and of the Node: a paired page adds a gateway on the Node's
- * loopback alone, since the Node sends the key to it (D-356).
- */
+/** Why the Node would refuse this base URL, in its words: a paired page names a loopback gateway alone (D-356). */
 const baseUrlError = (baseUrl: string) => {
   if (baseUrl === "") return "Enter the gateway's base URL.";
   if (/\/v1\/?$/u.test(baseUrl))
@@ -38,22 +34,19 @@ const keyVariableError = (variable: string) =>
     ? undefined
     : "Name MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable, the suffix in upper-case letters and digits.";
 
-export type GatewayErrors = Partial<Record<keyof GatewayAsk, string>>;
+export type GatewayErrors = Readonly<
+  Record<keyof GatewayAsk, string | undefined>
+>;
 
-/** Each field's problem; an empty record when the form may go to the Node, which checks it again. */
+/** Each field's problem, none when the form may go to the Node, which checks it again. */
 export const gatewayErrors = (
   ask: GatewayAsk,
   taken: ReadonlySet<string>,
-): GatewayErrors => {
-  const name = nameError(ask.name, taken);
-  const baseUrl = baseUrlError(ask.baseUrl);
-  const keyVariable = keyVariableError(ask.apiKeyEnv);
-  return {
-    ...(name === undefined ? {} : { name }),
-    ...(baseUrl === undefined ? {} : { baseUrl }),
-    ...(keyVariable === undefined ? {} : { apiKeyEnv: keyVariable }),
-  };
-};
+): GatewayErrors => ({
+  apiKeyEnv: keyVariableError(ask.apiKeyEnv),
+  baseUrl: baseUrlError(ask.baseUrl),
+  name: nameError(ask.name, taken),
+});
 
 const PLAIN_WORD = /^[A-Za-z0-9._:/@%+=,-]+$/u;
 

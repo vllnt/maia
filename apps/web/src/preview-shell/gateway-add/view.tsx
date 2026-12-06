@@ -103,11 +103,7 @@ const KeyNote = ({ values }: { readonly values: GatewayAsk }) => (
   </div>
 );
 
-/**
- * The dialog's form: the name, the base URL and the Node variable that
- * holds the key, never the key itself (D-356); the command that takes the
- * key on the Node's machine instead; the Node's refusal; Cancel and Add.
- */
+/** The dialog's form: the name, the base URL and the key's variable, never the key (D-356). */
 export const GatewayForm = ({
   flow,
   onCancel,
@@ -143,7 +139,8 @@ export const GatewayForm = ({
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (Object.keys(errors).length === 0 && !running) flow.add(values);
+    if (!running && Object.values(errors).every((error) => !error))
+      flow.add(values);
   };
   return (
     <form noValidate onSubmit={submit}>
@@ -229,10 +226,7 @@ const LiveAdd = ({
   );
 };
 
-/**
- * Adding a gateway account: the dialog where the page talks to a Node, or
- * the terminal command alone where it cannot add one.
- */
+/** Adding a gateway account: the dialog on a live page, the terminal command elsewhere. */
 export const GatewayItem = ({
   taken,
 }: {
