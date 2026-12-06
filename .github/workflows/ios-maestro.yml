@@ -70,19 +70,30 @@ jobs:
         run: |
           maestro --version
           pnpm --filter @maiaos/client ios:sim iphone ipad
+      # One booted simulator at a time on the small runner: with both booted,
+      # Maestro's iOS driver missed its start-up deadline.
+      - name: Keep only the iPhone simulator booted
+        run: |
+          xcrun simctl shutdown maia-ios-ipad || true
+          xcrun simctl bootstatus maia-ios-iphone -b
       # A step timeout fails a hung Maestro run instead of cancelling the job,
       # so the screenshots below still upload.
       - name: Run the boot flow 3 times on iPhone
         timeout-minutes: 15
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro iphone 3
-      # One booted simulator at a time on the small runner.
-      - name: Shut down the iPhone simulator
+      - name: Swap to the iPad simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: xcrun simctl shutdown all
+        run: |
+          xcrun simctl shutdown maia-ios-iphone || true
+          xcrun simctl bootstatus maia-ios-ipad -b
       # A failed iPhone run does not hide the iPad's result.
       - name: Run the boot flow 3 times on iPad
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro ipad 3
       # TODO(pair journey in CI): the pair-and-list, open-session and
       # send-message flows need a Dev Node on this runner. Missing: a script
