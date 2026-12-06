@@ -36,7 +36,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * JSON lines the Node exchanges with it to start a Session, run a turn and
  * read the thread back. It keeps each thread's items, the turn that made
  * each one and the token total in a file beside itself, because the Node
- * reads a transcript through a new process; `thread/read` groups the items
+ * reads a transcript through a new process. That read can come while a turn
+ * still writes, so each save writes a whole file and renames it in place: a
+ * read that met a half-written file ended the reader with exit 1, which the
+ * Node answers as a 500 (CI run 47577864294). `thread/read` groups the items
  * under their turns, as Codex does. A method it does not know gets a JSON-RPC "method not found"
  * error, never silence, so no Node request waits on it.
  *
@@ -88,7 +91,7 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * provider for model <id>").
  */
 export const CODEX_DRIVER_SOURCE = `
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const fileOf = (threadId) => join(__dirname, "thread-" + threadId.replaceAll(/[^a-z0-9_]/gu, "") + ".json");
@@ -103,7 +106,12 @@ const turnsOf = ({ items, turnOf }) => items.reduce((turns, value, index) => {
   else turns.push({ id, items: [value] });
   return turns;
 }, []);
-const save = (threadId, state) => writeFileSync(fileOf(threadId), JSON.stringify(state));
+/** Writes the whole thread, then renames it in place, so a read in another process never sees half a file. */
+const save = (threadId, state) => {
+  const part = fileOf(threadId) + "." + String(process.pid) + ".tmp";
+  writeFileSync(part, JSON.stringify(state));
+  renameSync(part, fileOf(threadId));
+};
 const counterFile = join(__dirname, "codex-counter");
 const nextId = (prefix) => {
   const next = (existsSync(counterFile) ? Number(readFileSync(counterFile, "utf8")) : 0) + 1;

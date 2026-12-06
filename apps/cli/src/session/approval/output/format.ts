@@ -114,9 +114,14 @@ const INBOX_HEADERS = [
   "CREATED",
 ];
 
-/** A secret request names its secret beside its kind, so a person sees what to set. */
-const kindCell = (item: InboxItem): string =>
-  item.secretName === undefined ? item.kind : `${item.kind} ${item.secretName}`;
+/**
+ * A secret request names its secret beside its kind, so a person sees what to
+ * set; a must-read item names its title, so a person sees what to read.
+ */
+const kindCell = (item: InboxItem): string => {
+  const label = item.secretName ?? item.title;
+  return label === undefined ? item.kind : `${item.kind} ${label}`;
+};
 
 const itemRow = (item: InboxItem): string =>
   [
@@ -152,6 +157,12 @@ const secretHint = (item: InboxItem): readonly string[] =>
     ? []
     : [`Set it with 'maia secret set ${item.secretName}'.`];
 
+/** How a person marks a must-read item read: settle it. */
+const readHint = (item: InboxItem): readonly string[] =>
+  item.kind === "must_read" && item.state !== "settled"
+    ? [`Mark it read with 'maia inbox settle ${item.itemId}'.`]
+    : [];
+
 type Proposal = NonNullable<InboxShowResult["confirmation"]>;
 
 /** A bot wrote the input: escape what JSON leaves raw and a terminal could act on or hide. */
@@ -178,15 +189,20 @@ export const describeProposal = (proposal: Proposal): string =>
         ]),
   ].join("\n");
 
-/** The item a person reads, then the request or the proposal it holds. */
+/**
+ * The item a person reads, then the request, the proposal or the text it
+ * holds. The protocol refuses a text with a terminal escape, so it prints as
+ * the Session wrote it.
+ */
 const describeItem = (
   item: InboxItem,
   held: {
     readonly approval?: InboxShowResult["approval"];
     readonly confirmation?: Proposal;
+    readonly markdown?: string;
   } = {},
 ) =>
-  `${[itemRow(item), ...(held.approval === undefined ? [] : [describeApproval(held.approval)]), ...(held.confirmation === undefined ? [] : [describeProposal(held.confirmation)]), ...secretHint(item)].join("\n")}\n`;
+  `${[itemRow(item), ...(held.approval === undefined ? [] : [describeApproval(held.approval)]), ...(held.confirmation === undefined ? [] : [describeProposal(held.confirmation)]), ...(held.markdown === undefined ? [] : ["", held.markdown, ""]), ...secretHint(item), ...readHint(item)].join("\n")}\n`;
 
 export const formatInboxResult = ({ result }: CliInboxResult): string => {
   switch (result.method) {

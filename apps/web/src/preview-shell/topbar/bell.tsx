@@ -11,6 +11,7 @@ import {
   CircleCheck,
   CircleHelp,
   Eye,
+  FileText,
   KeyRound,
   Lightbulb,
   ShieldCheck,
@@ -59,6 +60,7 @@ const KIND_ICON: Readonly<
   mention: { Icon: AtSign, tone: TEXT_SECONDARY },
   proposal: { Icon: Lightbulb, tone: WAITING },
   question: { Icon: CircleHelp, tone: WAITING },
+  read: { Icon: FileText, tone: WAITING },
   review: { Icon: Eye, tone: WAITING },
   secret: { Icon: KeyRound, tone: WAITING },
 };

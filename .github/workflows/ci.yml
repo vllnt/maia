@@ -536,9 +536,9 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The suite runs two Vitest workers and splits the files by measured time
-    # (docs/contributing/testing.mdx#test-shards). It holds about 30 minutes
-    # of Vitest time on a hosted runner, so six shards take about 5 minutes
-    # each, and about 6.5 minutes with the setup and the build.
+    # (docs/contributing/testing.mdx#test-shards). It holds 33 to 38 minutes
+    # of Vitest time on a hosted runner, so seven shards take about 4.7 to 5.4
+    # minutes each, and about 7 minutes with the setup and the build.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -548,18 +548,20 @@ jobs:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
-          - shard: node 1/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/6
-          - shard: node 2/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/6
-          - shard: node 3/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/6
-          - shard: node 4/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/6
-          - shard: node 5/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/6
-          - shard: node 6/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/6
+          - shard: node 1/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/7
+          - shard: node 2/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/7
+          - shard: node 3/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/7
+          - shard: node 4/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/7
+          - shard: node 5/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/7
+          - shard: node 6/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/7
+          - shard: node 7/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/7
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

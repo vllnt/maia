@@ -15,9 +15,12 @@ import {
   withoutTerminalControls,
 } from "./host/index.js";
 import {
-  defaultPauseFile,
   installRemoteNode,
   type InstallReport,
+  machinePauseFile,
+  migrateUpdaterFiles,
+  pauseFileOf,
+  pauseFilesOf,
   pauseUpdates,
   probeHost,
   readReleaseArtifacts,
@@ -34,16 +37,17 @@ import { factsSummary, planSummary } from "./registry/index.js";
 import {
   clearRepair,
   contractAnswer,
-  defaultStateFile,
   installForUpdate,
   liveOperations,
   type LivePlatform,
   lockPathOf,
   readUpdaterConfig,
   runUpdate,
+  stateFileOf,
   type UpdateDrain,
   type UpdaterConfig,
   type UpdateReport,
+  updaterProfileOf,
   withUpdateLock,
 } from "./update/index.js";
 
@@ -271,24 +275,47 @@ export const installReply = (
     })),
   );
 
-/** `remote pause` and `remote resume`: set or clear the machine's update kill switch. */
+/**
+ * `remote pause` and `remote resume`: set or clear one profile's kill switch,
+ * or without `--profile` the machine-wide one, which stops every profile's
+ * updater and every install job on this machine.
+ */
 export const switchReply = (
   command:
-    | { readonly command: "pause"; readonly reason: string }
-    | { readonly command: "resume" },
+    | {
+        readonly command: "pause";
+        readonly profile?: string;
+        readonly reason: string;
+      }
+    | { readonly command: "resume"; readonly profile?: string },
 ): Effect.Effect<Reply, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const file = yield* defaultPauseFile;
+    const file = yield* switchFileOf(command.profile);
     const paused = command.command === "pause";
     yield* paused ? pauseUpdates(file, command.reason) : resumeUpdates(file);
     return {
       code: EXIT_OK,
-      human: paused
-        ? `Updates are paused on this machine (${file}).\n`
-        : "Updates are running again on this machine.\n",
-      result: { command: `remote.${command.command}`, file, paused },
+      human: switchLine(paused, file, command.profile),
+      result: {
+        command: `remote.${command.command}`,
+        file,
+        paused,
+        ...(command.profile === undefined ? {} : { profile: command.profile }),
+      },
     };
   });
+
+/** The flag a switch sets or clears: the profile's, else the machine-wide one. */
+const switchFileOf = (profile?: string) =>
+  profile === undefined ? machinePauseFile : pauseFileOf(profile);
+
+const switchLine = (paused: boolean, file: string, profile?: string) => {
+  const whose =
+    profile === undefined ? "Updates" : `Updates of profile ${profile}`;
+  return paused
+    ? `${whose} are paused on this machine (${file}).\n`
+    : `${whose} are running again on this machine.\n`;
+};
 
 const updateLines = (report: UpdateReport): string => {
   if (report.paused)
@@ -351,13 +378,20 @@ const repairedReply = (
     };
   });
 
+/** `remote update`: its config, the profile whose updater files it uses, and the repair it closes. */
+type UpdateCommand = {
+  readonly config: string;
+  readonly profile?: string;
+  readonly repaired?: string;
+};
+
 /**
  * `remote update`: one tick of the updater. It exits 70 when a Node failed and
  * 75 when a Node was busy; waiting, paused and already-current Nodes exit 0.
  * The timer tries again on its next tick.
  */
 export const updateReply = (
-  command: { readonly config: string; readonly repaired?: string },
+  command: UpdateCommand,
   operationsFor: typeof liveOperations = liveOperations,
 ): Effect.Effect<
   Reply,
@@ -366,11 +400,15 @@ export const updateReply = (
 > =>
   Effect.gen(function* () {
     const config = yield* readUpdaterConfig(command.config);
-    const stateFile = yield* defaultStateFile;
+    const profile = yield* updaterProfileOf(config, command.profile);
+    yield* migrateUpdaterFiles(profile);
+    const stateFile = yield* stateFileOf(profile);
     if (command.repaired !== undefined) {
       return yield* repairedReply(config, stateFile, command.repaired);
     }
-    const operations = yield* operationsFor(config, command.config);
+    const operations = yield* operationsFor(config, command.config, {
+      pauseFiles: yield* pauseFilesOf(profile),
+    });
     const report = yield* withUpdateLock(
       lockPathOf(stateFile),
       runUpdate({ config, operations, stateFile }),

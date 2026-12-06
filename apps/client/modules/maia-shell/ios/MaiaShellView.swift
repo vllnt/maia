@@ -10,8 +10,16 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
   private static let mark =
     "Object.defineProperty(window, '__MAIA_SHELL__', { value: Object.freeze({ version: 1 }) });"
 
+  /// A web content process that dies reloads the page, at most this many
+  /// times in `reloadWindow` seconds, so a crash loop cannot spin.
+  private static let reloadsPerMinute = 3
+  private static let reloadWindow: TimeInterval = 60
+
   private let bridge = ShellBridge()
   private let webView: WKWebView
+  /// When each reload in the window ran, on the monotonic uptime clock.
+  private var reloads: [TimeInterval] = []
+  private var reloadPending = false
 
   required init(appContext: AppContext? = nil) {
     let configuration = WKWebViewConfiguration()
@@ -50,5 +58,27 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     }
     if url.scheme == "https" || url.scheme == "http" { UIApplication.shared.open(url) }
     decisionHandler(.cancel)
+  }
+
+  /// WebKit reloads a dead page once on its own, and leaves it blank when it
+  /// dies again soon after; the shell reloads it instead. Past the bound it
+  /// reloads once more when the oldest reload leaves the window.
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    let now = ProcessInfo.processInfo.systemUptime
+    reloads = reloads.filter { now - $0 < Self.reloadWindow }
+    if reloads.count < Self.reloadsPerMinute {
+      reloads.append(now)
+      webView.load(URLRequest(url: webView.url ?? ExportSchemeHandler.start))
+      return
+    }
+    guard !reloadPending, let oldest = reloads.first else { return }
+    reloadPending = true
+    let wait = max(oldest + Self.reloadWindow - now, 0) + 0.1
+    Task { @MainActor [weak self, weak webView] in
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+      guard let self, let webView else { return }
+      self.reloadPending = false
+      self.webViewWebContentProcessDidTerminate(webView)
+    }
   }
 }

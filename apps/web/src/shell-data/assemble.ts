@@ -319,6 +319,25 @@ const projectRowsOf = (
   }));
 };
 
+/** One Node item as the page lists it: its IDs, title and revision, never its text. */
+const entryOf = ({
+  itemId,
+  kind,
+  revision,
+  secretName,
+  sessionId,
+  title,
+  updatedAt,
+}: InboxItem): NonNullable<PreviewData["inbox"]>[number] => ({
+  at: updatedAt,
+  id: itemId,
+  kind,
+  revision,
+  ...(secretName === undefined ? {} : { secretName }),
+  ...(sessionId === undefined ? {} : { sessionId }),
+  ...(title === undefined ? {} : { title }),
+});
+
 /**
  * The person's open Inbox items of the Projects `ids`: those whose Session
  * runs there, and those that name no Session (a bot's proposal), which every
@@ -338,14 +357,7 @@ const inboxIn = (
     .filter(
       ({ sessionId }) => sessionId === undefined || sessions.has(sessionId),
     )
-    .map(({ itemId, kind, revision, secretName, sessionId, updatedAt }) => ({
-      at: updatedAt,
-      id: itemId,
-      kind,
-      revision,
-      ...(secretName === undefined ? {} : { secretName }),
-      ...(sessionId === undefined ? {} : { sessionId }),
-    }));
+    .map(entryOf);
 };
 
 /** The Node's Routines whose Sessions run in the Projects `ids`. */

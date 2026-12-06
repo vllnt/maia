@@ -228,7 +228,11 @@ const sessionListServices = (resources: NodeApiResources) => ({
 /** A Session's fork and switch proposals: previewed as the person, stored for them. */
 const successorProposals = (
   resources: NodeApiResources,
-): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+): Pick<
+  SessionPrincipalServices,
+  "postToInbox" | "previewSuccessor" | "propose"
+> => ({
+  postToInbox: resources.database.inbox.post,
   previewSuccessor: (request) =>
     executeControlRequest(resources, request, {
       commandId: request.parameters.commandId,
