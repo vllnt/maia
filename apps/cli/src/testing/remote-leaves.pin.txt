@@ -149,6 +149,7 @@ presentation workspace-directory show
 principal add bot
 principal list
 principal revoke
+project archive
 project context list
 project context record
 project context show
@@ -167,6 +168,7 @@ project page list
 project page show
 project register
 project rename
+project restore
 project show
 provider pool list
 receipt list

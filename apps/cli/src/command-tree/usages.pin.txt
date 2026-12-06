@@ -168,6 +168,7 @@ presentation workspace-directory show --input-stdin
 principal add bot (<name> --role <operator|reader> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 principal list
 principal revoke (<principal-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project archive (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project context list --project <project-id> [--limit <1..100>] [--after <cursor>]
 project context record --project <project-id> --body-stdin [--command-id <id>]
 project context show <note-id>
@@ -186,6 +187,7 @@ project page list --project <project-id> [--state <active|all>]
 project page show --project <project-id> [--page <page-id> | --slug <slug>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+project restore (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project show <project-id>
 provider pool list
 receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]

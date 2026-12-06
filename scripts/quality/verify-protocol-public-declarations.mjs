@@ -31,9 +31,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * `migration.plan.check`, whose parameters name the create input of four
  * classes and whose result names what a refused item needs, measures
  * 2,257,944 B together with the must-read text (MUSTREAD-1).
+ * Project archive and restore (PROJECT-LIFECYCLE) take it to 2,271,422 B:
+ * four preview and confirm schemas with their descriptors, and the optional
+ * archive time every Project result now expands.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_257_944 + 8 * 1024;
+const maximumGraphBytes = 2_271_422 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

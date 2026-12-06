@@ -182,6 +182,8 @@ presentation.catalog.show
 presentation.project-list.show
 presentation.session-list.show
 presentation.workspace-directory.show
+project.archive.confirm
+project.archive.preview
 project.context.list
 project.context.record
 project.context.show
@@ -213,6 +215,8 @@ project.page.show
 project.register
 project.rename.confirm
 project.rename.preview
+project.restore.confirm
+project.restore.preview
 project.show
 provider.pool.list
 receipt.get

@@ -20,6 +20,10 @@ import {
   projectDiscoverResultEffectSchema,
 } from "./discover-effect-schema.js";
 import {
+  projectArchiveConfirmParametersEffectSchema,
+  projectArchiveConfirmResultEffectSchema,
+  projectArchivePreviewParametersEffectSchema,
+  projectArchivePreviewResultEffectSchema,
   projectContextListParametersEffectSchema,
   projectContextListResultEffectSchema,
   projectContextNoteEffectSchema,
@@ -48,6 +52,10 @@ import {
   projectRenameConfirmResultEffectSchema,
   projectRenamePreviewParametersEffectSchema,
   projectRenamePreviewResultEffectSchema,
+  projectRestoreConfirmParametersEffectSchema,
+  projectRestoreConfirmResultEffectSchema,
+  projectRestorePreviewParametersEffectSchema,
+  projectRestorePreviewResultEffectSchema,
   projectShowParametersEffectSchema,
   projectShowResultEffectSchema,
   repositoryEffectSchema,
@@ -145,6 +153,77 @@ export const projectRenameConfirmResultSchema = makeEffectRuntimeSchema(
 export type ProjectRenameConfirmResult = InferRuntimeSchema<
   typeof projectRenameConfirmResultSchema
 >;
+
+export const projectArchivePreviewParametersSchema = makeEffectRuntimeSchema(
+  projectArchivePreviewParametersEffectSchema,
+);
+export type ProjectArchivePreviewParameters = InferRuntimeSchema<
+  typeof projectArchivePreviewParametersSchema
+>;
+export const projectArchivePreviewResultSchema = makeEffectRuntimeSchema(
+  projectArchivePreviewResultEffectSchema,
+);
+export type ProjectArchivePreviewResult = InferRuntimeSchema<
+  typeof projectArchivePreviewResultSchema
+>;
+export const projectArchiveConfirmParametersSchema = makeEffectRuntimeSchema(
+  projectArchiveConfirmParametersEffectSchema,
+);
+export type ProjectArchiveConfirmParameters = InferRuntimeSchema<
+  typeof projectArchiveConfirmParametersSchema
+>;
+export const projectArchiveConfirmResultSchema = makeEffectRuntimeSchema(
+  projectArchiveConfirmResultEffectSchema,
+);
+export type ProjectArchiveConfirmResult = InferRuntimeSchema<
+  typeof projectArchiveConfirmResultSchema
+>;
+export const projectRestorePreviewParametersSchema = makeEffectRuntimeSchema(
+  projectRestorePreviewParametersEffectSchema,
+);
+export type ProjectRestorePreviewParameters = InferRuntimeSchema<
+  typeof projectRestorePreviewParametersSchema
+>;
+export const projectRestorePreviewResultSchema = makeEffectRuntimeSchema(
+  projectRestorePreviewResultEffectSchema,
+);
+export type ProjectRestorePreviewResult = InferRuntimeSchema<
+  typeof projectRestorePreviewResultSchema
+>;
+export const projectRestoreConfirmParametersSchema = makeEffectRuntimeSchema(
+  projectRestoreConfirmParametersEffectSchema,
+);
+export type ProjectRestoreConfirmParameters = InferRuntimeSchema<
+  typeof projectRestoreConfirmParametersSchema
+>;
+export const projectRestoreConfirmResultSchema = makeEffectRuntimeSchema(
+  projectRestoreConfirmResultEffectSchema,
+);
+export type ProjectRestoreConfirmResult = InferRuntimeSchema<
+  typeof projectRestoreConfirmResultSchema
+>;
+
+/**
+ * The archive and restore requests a Local Node accepts. The Local Node
+ * request union names this one type, which keeps that file inside its size cap.
+ */
+export type ProjectLifecycleRequest =
+  | {
+      readonly method: "project.archive.confirm";
+      readonly parameters: ProjectArchiveConfirmParameters;
+    }
+  | {
+      readonly method: "project.archive.preview";
+      readonly parameters: ProjectArchivePreviewParameters;
+    }
+  | {
+      readonly method: "project.restore.confirm";
+      readonly parameters: ProjectRestoreConfirmParameters;
+    }
+  | {
+      readonly method: "project.restore.preview";
+      readonly parameters: ProjectRestorePreviewParameters;
+    };
 
 export const projectSchema = makeEffectRuntimeSchema(projectEffectSchema);
 export type Project = InferRuntimeSchema<typeof projectSchema>;
@@ -632,6 +711,8 @@ export type WorkspaceContextOperationResult =
   | WorkspaceSelectResult;
 
 export type ProjectWorkspaceResult =
+  | ProjectArchiveConfirmResult
+  | ProjectArchivePreviewResult
   | ProjectContextListResult
   | ProjectContextRecordResult
   | ProjectContextShowResult
@@ -653,6 +734,8 @@ export type ProjectWorkspaceResult =
   | ProjectRegisterResult
   | ProjectRenameConfirmResult
   | ProjectRenamePreviewResult
+  | ProjectRestoreConfirmResult
+  | ProjectRestorePreviewResult
   | ProjectShowResult
   | WorkspaceBranchesListResult
   | WorkspaceCodeHostAccessShowResult

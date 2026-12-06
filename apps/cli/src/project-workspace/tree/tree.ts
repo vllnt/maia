@@ -84,6 +84,20 @@ export const PROJECT_TREE: TreeFragment = {
       { kind: "two-phase", run: [project, "runProjectRename"] },
     ],
     [
+      "project archive (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
+      1,
+      ["project.archive.preview", "project.archive.confirm"],
+      "Archive a Project after a preview; its history stays.",
+      { kind: "two-phase", run: [project, "runProjectArchive"] },
+    ],
+    [
+      "project restore (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
+      1,
+      ["project.restore.preview", "project.restore.confirm"],
+      "Restore an archived Project under its ID after a preview.",
+      { kind: "two-phase", run: [project, "runProjectRestore"] },
+    ],
+    [
       "project guard show <project-id>",
       1,
       "project.guard.show",

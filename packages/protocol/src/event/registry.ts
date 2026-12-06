@@ -172,6 +172,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "created",
       "registered",
       "renamed",
+      "archived",
+      "restored",
       "guard.changed",
       "context.recorded",
       "instructions.changed",

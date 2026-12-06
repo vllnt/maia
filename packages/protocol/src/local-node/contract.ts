@@ -412,6 +412,7 @@ import type {
   ProjectKnowledgeRemoveConfirmParameters,
   ProjectKnowledgeRemovePreviewParameters,
   ProjectKnowledgeSearchParameters,
+  ProjectLifecycleRequest,
   ProjectListParameters,
   ProjectRegisterParameters,
   ProjectRenameConfirmParameters,
@@ -1434,7 +1435,8 @@ export type LocalNodeRequestPayload =
       WorkspaceRepositoryAttachParameters
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
-  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
+  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
+  | ProjectLifecycleRequest;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,

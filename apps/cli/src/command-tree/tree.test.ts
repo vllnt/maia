@@ -140,6 +140,7 @@ const LEAF_VERBS = new Set([
   "resize",
   "resolve",
   "respond",
+  "restore",
   "resume",
   "revise",
   "revoke",

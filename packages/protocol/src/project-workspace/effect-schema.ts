@@ -72,6 +72,8 @@ const gitBranchEffectSchema = Schema.String.check(
 );
 
 export const projectEffectSchema = Schema.Struct({
+  /** When a person archived the Project: it leaves the list and takes no new Session, and its history stays. */
+  archivedAt: Schema.optional(recordedAtEffectSchema),
   createdAt: recordedAtEffectSchema,
   id: protocolIdentifierEffectSchema,
   name: displayNameEffectSchema,
@@ -329,6 +331,71 @@ export const projectRenameConfirmResultEffectSchema = Schema.Struct({
       BigInt(value.project.revision) === BigInt(value.expectedRevision) + 1n,
   ),
 );
+
+/**
+ * Archive and restore (PROJECT-LIFECYCLE) name the Project and the revision a
+ * person saw; the preview echoes its name so the person confirms the right one.
+ */
+const projectMetadataLifecycle = {
+  commandId: projectMetadataCreate.commandId,
+  expectedRevision: persistedRevisionEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+};
+export const projectArchivePreviewParametersEffectSchema = Schema.Struct(
+  projectMetadataLifecycle,
+);
+export const projectArchiveConfirmParametersEffectSchema = Schema.Struct({
+  ...projectMetadataLifecycle,
+  ...projectMetadataConfirmation,
+});
+export const projectRestorePreviewParametersEffectSchema =
+  projectArchivePreviewParametersEffectSchema;
+export const projectRestoreConfirmParametersEffectSchema =
+  projectArchiveConfirmParametersEffectSchema;
+const lifecyclePreviewFields = {
+  ...projectMetadataLifecycle,
+  ...projectMetadataIssued,
+  name: displayNameEffectSchema,
+};
+export const projectArchivePreviewResultEffectSchema = Schema.Struct({
+  ...lifecyclePreviewFields,
+  method: Schema.Literal("project.archive.preview"),
+}).check(Schema.makeFilter(projectPreviewForward));
+export const projectRestorePreviewResultEffectSchema = Schema.Struct({
+  ...lifecyclePreviewFields,
+  method: Schema.Literal("project.restore.preview"),
+}).check(Schema.makeFilter(projectPreviewForward));
+const projectLifecycleConfirmed = {
+  actorId: projectMetadataConfirmed.actorId,
+  commandId: projectMetadataConfirmed.commandId,
+  delivery: projectMetadataConfirmed.delivery,
+  inputDigest: projectMetadataConfirmed.inputDigest,
+  project: projectMetadataConfirmed.project,
+  receipt: projectMetadataConfirmed.receipt,
+};
+const lifecycleConfirmMatches = (value: {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly expectedRevision: string;
+  readonly method: string;
+  readonly project: typeof projectEffectSchema.Type;
+  readonly receipt: typeof commandReceiptEffectSchema.Type;
+}) =>
+  projectMetadataReceiptMatches(value) &&
+  BigInt(value.project.revision) === BigInt(value.expectedRevision) + 1n &&
+  (value.method === "project.archive.confirm"
+    ? value.project.archivedAt === value.project.updatedAt
+    : value.project.archivedAt === undefined);
+export const projectArchiveConfirmResultEffectSchema = Schema.Struct({
+  ...projectLifecycleConfirmed,
+  expectedRevision: persistedRevisionEffectSchema,
+  method: Schema.Literal("project.archive.confirm"),
+}).check(Schema.makeFilter(lifecycleConfirmMatches));
+export const projectRestoreConfirmResultEffectSchema = Schema.Struct({
+  ...projectLifecycleConfirmed,
+  expectedRevision: persistedRevisionEffectSchema,
+  method: Schema.Literal("project.restore.confirm"),
+}).check(Schema.makeFilter(lifecycleConfirmMatches));
 
 const sha256Digest = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
@@ -728,6 +795,22 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("project.rename.confirm"),
     parameters: projectRenameConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("project.archive.preview"),
+    parameters: projectArchivePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.archive.confirm"),
+    parameters: projectArchiveConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.restore.preview"),
+    parameters: projectRestorePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.restore.confirm"),
+    parameters: projectRestoreConfirmParametersEffectSchema,
+  }),
   ...projectKnowledgeRequestPayloadEffectSchemas,
   Schema.Struct({
     method: Schema.Literal("project.instructions.change.preview"),
@@ -799,6 +882,10 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   projectCreateConfirmResultEffectSchema,
   projectRenamePreviewResultEffectSchema,
   projectRenameConfirmResultEffectSchema,
+  projectArchivePreviewResultEffectSchema,
+  projectArchiveConfirmResultEffectSchema,
+  projectRestorePreviewResultEffectSchema,
+  projectRestoreConfirmResultEffectSchema,
   projectInstructionsChangePreviewResultEffectSchema,
   projectInstructionsChangeConfirmResultEffectSchema,
   projectInstructionsShowResultEffectSchema,

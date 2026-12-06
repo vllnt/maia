@@ -39,7 +39,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 const GATED_LEAVES = {
   confirmation: 21,
   file: 2,
-  input: 15,
+  input: 17,
   person: 6,
   stdin: 12,
 };
