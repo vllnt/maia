@@ -86,7 +86,6 @@ export {
 export {
   processResourceLayer,
   type ProcessResourceLayerOptions,
-  testRuntimeRoot,
 } from "./node-start-layer.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
