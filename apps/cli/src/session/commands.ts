@@ -360,9 +360,24 @@ const readSessionSelection = (
   return { ...selection, ...readWorktreeOptions(options) };
 };
 
+/** The tool groups `--tools` names, checked against `session.create`'s own schema before any request. */
+const readToolGroups = (value: string): CreateSessionInput["tools"] => {
+  const checked = sessionCreateParametersSchema.safeParse({
+    commandId: "command_cli",
+    expectedRevision: "0",
+    tools: value.split(","),
+    workspaceId: "workspace_cli",
+  });
+  if (!checked.success || checked.data.tools === undefined)
+    throw new CliArgumentError(
+      "Option '--tools' takes distinct tool group IDs, comma-separated, such as 'board,mailbox'.",
+    );
+  return checked.data.tools;
+};
+
 /**
  * The groups and servers a Session starts with, each comma-separated, such
- * as `--tools board,mailbox --mcp docs`; the Node checks each name.
+ * as `--tools board,mailbox --mcp docs`; the Node checks each server name.
  */
 const readToolSelection = (
   options: ParsedOptions["options"],
@@ -371,7 +386,7 @@ const readToolSelection = (
   const servers = options.get("--mcp");
   return {
     ...(servers === undefined ? {} : { mcpServers: servers.split(",") }),
-    ...(tools === undefined ? {} : { tools: tools.split(",") }),
+    ...(tools === undefined ? {} : { tools: readToolGroups(tools) }),
   };
 };
 

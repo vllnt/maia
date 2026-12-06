@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
+  codexAdmittedMcpServers,
   codexHostLaunch,
   codexInstructions,
   codexSessionLaunch,
@@ -265,5 +266,17 @@ describe("Codex selected MCP servers", () => {
     ]);
     const { mcpServers: _none, ...executor } = activation.executor;
     expect(servers({ ...activation, executor })).toEqual([]);
+  });
+
+  it("admits Maia's worker server and each selected server, and nothing else", () => {
+    expect([...codexAdmittedMcpServers(activation, true)]).toEqual([
+      "maia_worker",
+      "maia_mcp_echo",
+      "maia_mcp_docs",
+    ]);
+    const { mcpServers: _none, ...executor } = activation.executor;
+    expect([
+      ...codexAdmittedMcpServers({ ...activation, executor }, false),
+    ]).toEqual([]);
   });
 });

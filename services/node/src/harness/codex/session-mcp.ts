@@ -51,13 +51,13 @@ const startupSchema = Schema.Struct({
 });
 const inactiveStatuses = new Set(["cancelled", "disabled", "failed"]);
 
-/** True when a Codex notification reports an MCP server coming up. */
+/** True when a Codex notification reports an MCP server coming up that `admitted` does not name. */
 export const isCodexMcpStartup = (
   notification: {
     readonly method: string;
     readonly params: unknown;
   },
-  admitted?: string,
+  admitted: ReadonlySet<string> = new Set(),
 ): boolean => {
   if (notification.method !== "mcpServer/startupStatus/updated") return false;
   const decoded = Schema.decodeUnknownOption(startupSchema)(
@@ -65,7 +65,7 @@ export const isCodexMcpStartup = (
   );
   return (
     decoded._tag === "None" ||
-    (decoded.value.name !== admitted &&
+    (!admitted.has(decoded.value.name) &&
       !inactiveStatuses.has(decoded.value.status))
   );
 };

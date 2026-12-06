@@ -525,6 +525,22 @@ const selectedMcpArguments = (
     },enabled=true,default_tools_approval_mode="approve"}`,
   ]);
 
+/**
+ * The MCP servers a worker Session may start: Maia's worker server when it
+ * runs, and each server the Session selected. Any other server coming up
+ * ends the Session.
+ */
+export const codexAdmittedMcpServers = (
+  activation: Pick<ExecutorSessionActivationInput, "executor">,
+  worker: boolean,
+): ReadonlySet<string> =>
+  new Set([
+    ...(worker ? [WORKER_MCP_SERVER] : []),
+    ...(activation.executor.mcpServers ?? []).map(({ name }) =>
+      mcpServerKey(name),
+    ),
+  ]);
+
 /** Where the thread starts: the Session's start directory, else its root. */
 export const codexLaunchDirectory = (
   activation: Pick<

@@ -99,7 +99,7 @@ export type CreateSessionInput = {
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
   /** The tool groups the Session starts with, beside `core`; the Agent's otherwise. The protocol schema checks each. */
-  readonly tools?: readonly string[];
+  readonly tools?: SessionCreateParameters["tools"];
   /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
   readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
   readonly workspaceId: string;
