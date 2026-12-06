@@ -5,8 +5,15 @@ export const CLAUDE_CODE_INTEGRATION = EXECUTOR_IDS.claudeCode;
 
 export const CODEX_OWNER_KINDS = ["codex-probe", "codex-session"] as const;
 
-/** Claude Code has no probe: its Sessions are the one launch Maia makes. */
-export const CLAUDE_CODE_OWNER_KINDS = ["claude-code-session"] as const;
+/**
+ * Claude Code runs for Sessions and for a new account's `claude auth login`.
+ * An approval from before the sign-in owner keeps Sessions alone until the
+ * owner applies the integration again.
+ */
+export const CLAUDE_CODE_OWNER_KINDS = [
+  "claude-code-login",
+  "claude-code-session",
+] as const;
 
 /** maia-agent runs official Pi RPC for Sessions alone (D-447). */
 export const MAIA_AGENT_OWNER_KINDS = ["maia-agent-session"] as const;
