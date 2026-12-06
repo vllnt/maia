@@ -1,0 +1,107 @@
+import type { Session } from "@maiaos/protocol";
+import { readEveryPage } from "@maiaos/sdk/browser/effect";
+import { Clock, Effect } from "effect";
+
+import { type Connection, type Fault, readNode } from "../../connection";
+import type { SessionTabReading } from "../../preview-shell/session-tab";
+import { readPlacement } from "../machines";
+
+/**
+ * A part the Node refused or does not offer stays absent, never a made-up
+ * value. Any other fault (busy, offline, full) fails the read, so the tab
+ * keeps its last reading while it reads again.
+ */
+const unlessRefused = <TValue>(
+  read: Effect.Effect<TValue, Fault, Connection>,
+) =>
+  read.pipe(
+    Effect.catchIf(
+      (fault) => fault === "denied" || fault === "unavailable",
+      () => Effect.undefined,
+    ),
+  );
+
+const RUNNING = [
+  "recovering",
+  "running",
+  "starting",
+  "stopping",
+  "waiting-approval",
+] as const;
+const SETTLED = ["failed", "idle", "interrupted", "stopped"] as const;
+
+/** One page of the direct Maia children in `states` (`session.list` with `parentSessionId`), oldest first. */
+const childPage = (
+  parentSessionId: string,
+  states: readonly Session["state"][],
+  afterCursor?: string,
+) =>
+  readNode((client, options) =>
+    client.listSessions(
+      {
+        ...(afterCursor && { afterCursor }),
+        limit: 100,
+        parentSessionId,
+        states,
+      },
+      options,
+    ),
+  );
+
+/**
+ * The running children on one page of their own, so a long history never
+ * pushes them past the paging cap, and the earlier ones up to the SDK's bound.
+ */
+const readChildren = (sessionId: string) =>
+  Effect.all({
+    earlier: readEveryPage((cursor) => childPage(sessionId, SETTLED, cursor)),
+    running: childPage(sessionId, RUNNING),
+  }).pipe(
+    Effect.map(({ earlier, running }) => ({
+      earlier: earlier.items,
+      more: earlier.more,
+      running: running.items,
+    })),
+  );
+
+/** The parts side by side; the Node reads Git and the diff of a Session with a worktree alone. */
+const readParts = ({ executor, id: sessionId, worktree }: Session) =>
+  Effect.all(
+    {
+      children: unlessRefused(readChildren(sessionId)),
+      diff:
+        worktree === undefined
+          ? Effect.undefined
+          : unlessRefused(
+              readNode((client, o) =>
+                client.diffSession({ sessionId, stat: true }, o),
+              ),
+            ),
+      git:
+        worktree === undefined
+          ? Effect.undefined
+          : unlessRefused(
+              readNode((client, o) =>
+                client.call("session.git.status", { sessionId }, o),
+              ),
+            ),
+      placement:
+        executor === undefined
+          ? Effect.undefined
+          : unlessRefused(readPlacement(executor.kind)),
+    },
+    { concurrency: "unbounded" },
+  );
+
+/** One read of the Session tab: the record, then its parts; a refused part leaves the rest, a refused record fails the read. */
+export const readSessionTab = (
+  sessionId: string,
+): Effect.Effect<SessionTabReading, Fault, Connection> =>
+  Effect.gen(function* () {
+    const shown = yield* readNode((client, options) =>
+      client.showSession({ sessionId }, options),
+    );
+    const parts = yield* readParts(shown.session);
+    const now = yield* Clock.currentTimeMillis;
+    return { ...parts, now };
+  });

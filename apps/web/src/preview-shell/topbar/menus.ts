@@ -86,6 +86,10 @@ const ENTRIES = [
   ["toggle-bottom", { keys: ["Mod", "J"], label: "Toggle bottom panel" }],
   ["toggle-panel", { keys: ["]"], label: "Toggle right panel" }],
   ["toggle-rail", { keys: ["["], label: "Toggle sidebar" }],
+  [
+    "toggle-session",
+    { keys: ["Mod", "Shift", "S"], label: "Toggle Session tab" },
+  ],
 ] as const;
 
 export type CommandId = (typeof ENTRIES)[number][0];
