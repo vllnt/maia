@@ -68,6 +68,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "harness.update.confirm",
   "hold.place.confirm",
   "hold.release.confirm",
+  "inbox.post",
   "inbox.respond",
   "inbox.settle",
   "inbox.snooze",

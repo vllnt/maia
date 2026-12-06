@@ -107,6 +107,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "hold.release.confirm",
   "hold.release.preview",
   "inbox.list",
+  "inbox.post",
   "inbox.respond",
   "inbox.settle",
   "inbox.show",

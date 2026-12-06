@@ -579,6 +579,7 @@ const loadProjectInstructions = () =>
   import("../project-instructions/index.js");
 const loadSecret = () => import("../secret/index.js");
 const loadProjectKnowledge = () => import("../project-knowledge/index.js");
+const loadProjectPage = () => import("../project-page/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadGithub = () => import("../github/index.js");
@@ -1061,6 +1062,14 @@ const makeDefaultCliDependencies = (
         "previewProjectInstructionsChange",
         "showProjectInstructions",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadProjectPage,
+    (module, node) => module.makeProjectPageClient(node),
+    {
+      ...binding,
+      names: ["listProjectPageHistory", "listProjectPages", "showProjectPage"],
     },
   ),
   ...lazyDependencies(

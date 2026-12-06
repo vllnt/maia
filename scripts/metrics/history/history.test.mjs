@@ -337,7 +337,7 @@ void test("a baseline describes the base tip while no path a metric reads change
   const root = fixtureRoot(context, "maia-metrics-inputs-");
   const baseline = commitPath(root, "apps/cli/a.ts");
   commitPath(root, "docs/b.md");
-  commitPath(root, "ROADMAP.md");
+  commitPath(root, "CONTRIBUTING.md");
   // HEAD stands for the merge commit; its first parent is the base tip.
   commitPath(root, "apps/client/c.ts");
   assert.equal(measuredInputsUnchanged(root)(baseline), true);

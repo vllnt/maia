@@ -307,7 +307,7 @@ const openThread = (
   confirmLaunchDirectory(activation).pipe(
     Effect.andThen(() =>
       channel.request(
-        activation.request.kind === "start"
+        activation.request.kind === "start" || activation.request.empty === true
           ? {
               method: "thread/start",
               params: {
@@ -1190,14 +1190,18 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker or an orchestrator, its synced Skills, then its Project's, then its Agent's. */
+/**
+ * The injected worker Skill's instructions for a coding worker or an
+ * orchestrator, under a line naming the Skill since Codex's own Skills list
+ * stays off (D-234), its synced Skills, then its Project's, then its Agent's.
+ */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
     injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
-      ? MAIA_WORKER_SKILL.instructions
+      ? `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`
       : undefined,
     codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,

@@ -19,6 +19,7 @@ export const KIND_LABEL: Readonly<Record<NotificationKind, string>> = {
   mention: "Mention",
   proposal: "Proposal",
   question: "Question",
+  read: "To read",
   review: "Review",
   secret: "Secret",
 };

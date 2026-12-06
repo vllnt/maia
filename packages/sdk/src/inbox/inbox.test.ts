@@ -314,3 +314,73 @@ void test("inbox SDK refuses a list or item outside the request", async () => {
     isInvalidResponse,
   );
 });
+
+/** MUSTREAD-1: a Session's text for its person, posted with its own credential. */
+const mustRead = {
+  ...openItem,
+  kind: "must_read",
+  title: "Draft: release notes",
+} as const;
+const postInput = {
+  commandId: "command_04",
+  markdown: "# Release notes\n\n- one",
+  title: "Draft: release notes",
+} as const;
+const posted = {
+  commandId: "command_04",
+  delivery: "new",
+  item: mustRead,
+  method: "inbox.post",
+  receipt: {
+    ...receiptOf("inbox.post", "command_04", {
+      id: itemId,
+      type: "inbox_item",
+    }),
+    aggregateRevision: "1",
+  },
+} as const;
+
+void test("inbox SDK posts a must-read text and shows it back", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(posted, seen).postInboxItem(postInput, options),
+    posted,
+  );
+  const shown = {
+    item: mustRead,
+    markdown: postInput.markdown,
+    method: "inbox.show",
+  };
+  assert.deepEqual(
+    await clientFor(shown, seen).showInboxItem({ itemId }, options),
+    shown,
+  );
+  assert.deepEqual(seen, [
+    { method: "inbox.post", parameters: postInput },
+    { method: "inbox.show", parameters: { itemId } },
+  ]);
+});
+
+void test("inbox SDK refuses a post answered with another command or title", async () => {
+  await assert.rejects(
+    clientFor(posted).postInboxItem(
+      { ...postInput, commandId: "command_05" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(posted).postInboxItem(
+      { ...postInput, title: "Another text" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor({ ...posted, item: { ...confirmationItem } }).postInboxItem(
+      postInput,
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+});

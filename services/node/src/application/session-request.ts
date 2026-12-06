@@ -64,6 +64,7 @@ import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   listSessionsWithAttention,
+  type NotifyMessageRecipient,
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
@@ -146,7 +147,11 @@ export type SessionPrincipalServices = {
   /** The goals of the principal's own children, changed as the parent (X2b). */
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
+  /** Wakes a message's recipient; absent where the Node queues no wake. */
+  readonly notifyMessageRecipient?: NotifyMessageRecipient;
   readonly portLeases?: PortLeaseService;
+  /** Posts a Session's must-read text for its person (MUSTREAD-1). */
+  readonly postToInbox: InboxService["post"];
   /** A fork or switch preview, run as the person to check it before a proposal stores it. */
   readonly previewSuccessor: (
     request: SuccessorProposal,
@@ -574,7 +579,12 @@ const executeOwnMailbox = (
   request: Parameters<typeof executeSessionMailboxRequest>[2],
 ) =>
   executeSessionMailboxRequest(
-    services.mailbox,
+    {
+      mailbox: services.mailbox,
+      ...(services.notifyMessageRecipient === undefined
+        ? {}
+        : { notify: services.notifyMessageRecipient }),
+    },
     {
       actorId: sessionActorId(principal),
       sessionId: principal.sessionId,
@@ -976,6 +986,11 @@ export const executeSessionPrincipalRequest = (
     return showOwnTools(services, principal, request.parameters);
   const own = executeOwnResource(services, principal, request);
   if (own !== undefined) return own;
+  if (request.method === "inbox.post")
+    return services.postToInbox(
+      { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+      request.parameters,
+    );
   if (isSecretRequest(request))
     return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);

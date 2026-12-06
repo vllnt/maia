@@ -143,8 +143,10 @@ const validateRecoveryIdentity = (
   activation: SessionRuntimeActivation,
   input: ActivationCompletion,
 ): void => {
+  // A runtime that held no conversation opened a new one, under a new identity.
   if (
     activation.status === "recovering" &&
+    activation.empty !== true &&
     (activation.runtimeThreadId !== input.runtimeThreadId ||
       activation.runtimeSessionId !== input.runtimeSessionId)
   ) {

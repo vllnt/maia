@@ -74,7 +74,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 161 operations whose protocol feature
+  `node_request` admits only the 169 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -90,7 +90,7 @@ text works and microphone startup fails closed.
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
-  `session.adopt.confirm`, `session.command.confirm`,
+  `secret.set.confirm`, `session.adopt.confirm`, `session.command.confirm`,
   `session.fork.confirm`, `session.switch.confirm`,
   `terminal.create`, `terminal.session.close`, `terminal.session.signal`,
   `turn.steer.confirm`, `voice.managed-turn.confirm`, `voice.pi.relay`,
@@ -104,7 +104,10 @@ text works and microphone startup fails closed.
   origin, Connection, liveness and whether you attested it ended), the
   command ID, a top-level text `name` in quotes (so padding shows; at most 160
   characters, then a count), a digest of the exact parameters and the
-  parameters themselves.
+  parameters themselves. For `secret.set.confirm` it shows where the value
+  goes (the origin and header, or nowhere), which Sessions may use it and
+  the preview's expiry, and shows `secretValue` as `(hidden)`: the value is
+  in neither the parameters nor the digest the sheet shows.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click
@@ -165,6 +168,12 @@ text works and microphone startup fails closed.
   again on its own, once, except a page that showed this warning: in the one
   case observed, it held no observation until it loaded again. This is an
   observation, not a guarantee.
+- **Secrets stay on this machine.** `secret.set.preview` and
+  `secret.set.confirm` go to the local Node alone: Rust refuses them for a
+  `remote:<name>` target with `request_denied` before any sheet or bridge,
+  so a value never crosses SSH (D-356). The page offers the value field only
+  where the shell's capability record says `secretEntry` and the page is the
+  local Node's.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,
@@ -360,9 +369,11 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled, secretEntry }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
-exists, and an older shell that sends no such field reads false.
+exists, `secretEntry` is true (the page may take a secret's value for the
+local Node, which the bridge and the sheet above guard), and an older shell
+that sends neither field reads false.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as

@@ -89,6 +89,13 @@ export type ConnectionService = {
   readonly status: SignInStatus;
   /** True when the Node did not confirm it ended the session of this tab's last sign-out: the bar says so. */
   readonly unconfirmedSignOut: Watched<boolean>;
+  /**
+   * How long a write waits for the Node's answer before the page calls it
+   * unanswered, in milliseconds; absent, 30 s. A shell may hold a write
+   * behind its native confirmation sheet, so its page waits as long as the
+   * sheet may stay open.
+   */
+  readonly writeDeadlineMillis?: number;
 };
 
 export class Connection extends Context.Service<

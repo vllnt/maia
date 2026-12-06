@@ -478,6 +478,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-page",
+    operations: ["project.page.history", "project.page.show"],
+    routeKinds: ["project"],
+    title:
+      "A Project's Page tab: its Home, who changed it last and its history, updated without a reload",
+    userFlow: "F5",
+  }),
+  shell({
     id: "lists-paging",
     operations: [
       "agents.list",
@@ -496,6 +504,7 @@ export const FLOWS: readonly Flow[] = [
       "approval.show",
       "inbox.list",
       "inbox.settle",
+      "inbox.show",
       "inbox.snooze",
       "session.list",
     ],
@@ -503,6 +512,16 @@ export const FLOWS: readonly Flow[] = [
     title:
       "The Inbox lists what waits for a person, the bell counts it, and Done and Snooze change an item",
     userFlow: "F6",
+  }),
+  shell({
+    hosts: ["browser", "desktop"],
+    id: "secret-answer",
+    operations: ["inbox.list", "secret.set.confirm", "secret.set.preview"],
+    routeKinds: ["inbox", "session"],
+    title:
+      "A Session's request for a secret: the Desktop app sets it in a masked field and shows the receipt, a browser names the CLI command",
+    userFlow: "F6",
+    viewports: ["desktop", "mobile"],
   }),
   shell({
     id: "session-row-actions",

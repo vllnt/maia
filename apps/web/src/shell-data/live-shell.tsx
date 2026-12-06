@@ -107,7 +107,13 @@ import {
 } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
-import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
+import {
+  readMustRead,
+  settleInbox,
+  snoozeInbox,
+  startGoal,
+  stopTurn,
+} from "./commands";
 import { controlPortOf, type Fork } from "./control";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
@@ -710,6 +716,9 @@ const sourceOf = ({
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
     inbox: {
+      read: (itemId, onText) => {
+        fork(readMustRead(itemId), onText);
+      },
       settle: (item, onFailed) => {
         run(settleInbox(item), onFailed);
       },

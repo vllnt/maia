@@ -18,7 +18,10 @@ import { signIn, whenHydrated } from "./shell.ts";
  * chooser (`folder_pick`), which answers that folder as the person's pick.
  * With `update`, the shell holds that native update ready and answers an
  * apply with its outcome, or refuses it when the outcome is `refused`;
- * every update command lands in `__shellUpdates`.
+ * every update command lands in `__shellUpdates`. With `secretEntry`, the
+ * shell says it takes a secret's value and answers `secret.set.*` for the
+ * local Node itself (`secretStoreFor`), where the Desktop's bridge
+ * sends them to its own machine's Node with the operator's credential.
  */
 export const REGISTRY = {
   method: "node.remote.list",
@@ -37,9 +40,18 @@ type Front = {
   readonly sessionKey: string;
 };
 
-/** Runs in the page first: `__shellForward` sends one envelope to the run's Node with the tab's sign-in. */
+/**
+ * Runs in the page first: `__shellForward` sends one envelope to the run's
+ * Node with the tab's sign-in, and hands a secret's set to `__shellOperator`
+ * when the shell takes a secret's value.
+ */
 const installForward = ({ header, path, sessionKey }: Front) => {
   Reflect.set(globalThis, "__shellForward", async (envelope: unknown) => {
+    const payload: unknown = Reflect.get(envelope as object, "payload");
+    const method = String(Reflect.get(payload as object, "method"));
+    const operator: unknown = Reflect.get(globalThis, "__shellOperator");
+    if (method.startsWith("secret.set.") && typeof operator === "function")
+      return Reflect.apply(operator, undefined, [envelope]) as unknown;
     const session = sessionStorage.getItem(sessionKey);
     const response = await fetch(path, {
       body: JSON.stringify(envelope),
@@ -159,11 +171,27 @@ const updateAnswersOf = (update?: ReadyUpdate) =>
         },
       };
 
+/** The shell's capabilities record, when it offers a folder chooser or takes a secret's value. */
+const capabilitiesOf = (folder?: string, secretEntry?: boolean) =>
+  folder === undefined && secretEntry !== true
+    ? {}
+    : {
+        ["shell_capabilities"]: {
+          folderPicker: folder !== undefined,
+          nodeService: false,
+          nodeServiceInstalled: false,
+          schemaVersion: "maia.shell/capabilities/v1",
+          secretEntry: secretEntry === true,
+        },
+      };
+
 /** What the shell answers to each command but a Node request; with `folder`, its folder chooser picks that folder. */
 const answersOf = (
   folder?: string,
   update?: ReadyUpdate,
+  secretEntry?: boolean,
 ): Readonly<Record<string, unknown>> => ({
+  ...capabilitiesOf(folder, secretEntry),
   ...updateAnswersOf(update),
   ["node_cancel"]: false,
   ["node_lifecycle_status"]: {
@@ -175,18 +203,95 @@ const answersOf = (
   },
   // The shell answers the ready report with JSON `null`.
   ["shell_ready"]: JSON.parse("null") as unknown,
-  ...(folder === undefined
-    ? {}
-    : {
-        ["folder_pick"]: { path: folder },
-        ["shell_capabilities"]: {
-          folderPicker: true,
-          nodeService: false,
-          nodeServiceInstalled: false,
-          schemaVersion: "maia.shell/capabilities/v1",
-        },
-      }),
+  ...(folder === undefined ? {} : { ["folder_pick"]: { path: folder } }),
 });
+
+type SecretEnvelope = {
+  readonly messageId: string;
+  readonly payload: {
+    readonly method: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  };
+  readonly protocolVersion: string;
+};
+
+const STAND_IN_DIGEST = `sha256:${"c".repeat(64)}`;
+
+/** The receipt a Node with a secret store gives a set. */
+const secretReceiptOf = (name: unknown, commandId: unknown, at: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId,
+  createdAt: at,
+  eventCursor: "1",
+  method: "secret.set.confirm",
+  receiptId: "receipt_shell_e2e",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: name, type: "secret" },
+  updatedAt: at,
+});
+
+/** The result a Node with a secret store gives one `secret.set.*` request. */
+const secretResultOf = (
+  method: string,
+  { commandId, header, name, origin }: Readonly<Record<string, unknown>>,
+) => {
+  const at = new Date().toISOString();
+  const binding = { header: header ?? "authorization", name, origin };
+  return method === "secret.set.preview"
+    ? {
+        ...binding,
+        actorId: "actor_local_user",
+        expectedRevision: "0",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        inputDigest: STAND_IN_DIGEST,
+        issuedAt: at,
+        method,
+      }
+    : {
+        ...binding,
+        commandId,
+        delivery: "new",
+        inputDigest: STAND_IN_DIGEST,
+        method,
+        receipt: secretReceiptOf(name, commandId, at),
+      };
+};
+
+/** What each page's `secret.set.*` requests carried, the value's length in its place. */
+const secretRequests = new WeakMap<Page, Record<string, unknown>[]>();
+
+/**
+ * The shell's `__shellOperator` when it takes a secret's value: it answers
+ * `secret.set.*` for the local Node as a Node with a working secret store
+ * does (a test host's Node has none: no Keychain, no `systemd-creds`), and
+ * keeps what each request carried but the value itself.
+ */
+const secretStoreFor =
+  (page: Page) =>
+  ({ messageId, payload, protocolVersion }: SecretEnvelope) => {
+    const { secretValue, ...shown } = payload.parameters;
+    const seen = secretRequests.get(page) ?? [];
+    secretRequests.set(page, [
+      ...seen,
+      {
+        method: payload.method,
+        ...shown,
+        valueLength: typeof secretValue === "string" ? secretValue.length : 0,
+      },
+    ]);
+    return {
+      correlationId: messageId,
+      kind: "response",
+      messageId: `response_${messageId}`,
+      payload: { ok: true, result: secretResultOf(payload.method, shown) },
+      protocolVersion,
+    };
+  };
+
+/** What each `secret.set.*` request carried to the shell, the value's length in its place. */
+export const secretRequestsOf = (page: Page) => secretRequests.get(page) ?? [];
 
 /** Signs the tab in, then loads `url` as a shell's window over that sign-in. */
 export const openAsShell = async (
@@ -194,10 +299,17 @@ export const openAsShell = async (
   url: string,
   {
     folder,
+    secretEntry,
     update,
-  }: { readonly folder?: string; readonly update?: ReadyUpdate } = {},
+  }: {
+    readonly folder?: string;
+    readonly secretEntry?: boolean;
+    readonly update?: ReadyUpdate;
+  } = {},
 ) => {
   await signIn(page);
+  if (secretEntry === true)
+    await page.exposeFunction("__shellOperator", secretStoreFor(page));
   await page.addInitScript(installForward, {
     header: NODE_API_PANEL_SESSION_HEADER,
     path: NODE_API_PANEL_OPERATION_PATH,
@@ -205,7 +317,10 @@ export const openAsShell = async (
   });
   await page.addInitScript(installRegistry, REGISTRY);
   await page.addInitScript(installNodeRequest);
-  await page.addInitScript(installBridge, answersOf(folder, update));
+  await page.addInitScript(
+    installBridge,
+    answersOf(folder, update, secretEntry),
+  );
   await page.goto(url);
   await whenHydrated(page);
 };

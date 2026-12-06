@@ -4,6 +4,8 @@
  * questions, approvals, plans and failures, so it counts what the rail and
  * the Sessions panel count; then the Node's own open items (`inbox.list`)
  * no waiting Session stands for, which the person marks Done or snoozes.
+ * A `read` item is a text a Session posted for the person (MUSTREAD-1): the
+ * detail pane shows it, and Mark read settles it.
  * Mentions, assignments and review requests have no item source yet (R-MP5).
  */
 
@@ -19,6 +21,7 @@ export type InboxKind =
   | "mention"
   | "proposal"
   | "question"
+  | "read"
   | "review"
   | "secret";
 
@@ -62,6 +65,8 @@ export type InboxItem = {
   readonly place: InboxPlace;
   /** Why an Agent proposes it: one line. */
   readonly reason?: string;
+  /** For a secret: the name the Session asked for, which the person sets (`secret.set.*`). */
+  readonly secretName?: string;
   /** ISO time a snoozed item comes back. */
   readonly snoozedUntil?: string;
   readonly state: InboxState;

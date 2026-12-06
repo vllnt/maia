@@ -1,0 +1,20 @@
+# Opens one Session from Workspace Home and shows its composer. Needs
+# MAIA_NODE_URL, MAIA_PAIR_CODE and MAIA_SESSION_TITLE, the title of a
+# Session on that Node (matched as a regular expression). Sends nothing.
+appId: dev.maia.mobile
+name: Open a Session
+tags:
+  - node
+---
+- runFlow: subflows/home.yaml
+# A row's link shows the Session's title
+# (apps/web/src/preview-shell/workspace-home/row.tsx).
+- tapOn: ${MAIA_SESSION_TITLE}
+# The composer's field (apps/web/src/preview-shell/conversation/composer/field.tsx).
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+# The send button: its label while the Session is idle, or while a turn runs
+# (apps/web/src/preview-shell/conversation/composer/parts.tsx).
+- assertVisible: "Send message|Steer the running turn"
+- takeScreenshot: open-session

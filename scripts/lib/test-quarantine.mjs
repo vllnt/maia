@@ -72,14 +72,14 @@ const escapeWorkflowData = (text) =>
 /**
  * The line that reports an excused failure: a GitHub Actions warning, which
  * a terminal shows as plain text. It names the test, the failure, the owner,
- * the ROADMAP row that fixes it and the expiry.
+ * the work item that fixes it and the expiry.
  * @param {unknown} entry @param {string} failure
  */
 export const excusedFailureLine = (entry, failure) => {
   /** @param {string} name */
   const field = (name) => entryField(entry, name);
   return `::warning title=Quarantined test failed::${escapeWorkflowData(
-    `${field("file")} > ${field("test")}: ${failure} (quarantined until ${field("expires")}, owner ${field("owner")}, fix ROADMAP row ${field("fix")})`,
+    `${field("file")} > ${field("test")}: ${failure} (quarantined until ${field("expires")}, owner ${field("owner")}, fix ${field("fix")})`,
   )}`;
 };
 

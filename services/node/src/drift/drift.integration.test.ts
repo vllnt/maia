@@ -14,6 +14,7 @@ import {
   Clock,
   Config,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -301,6 +302,8 @@ type Recording = {
     FileSystem.FileSystem
   >;
   readonly stepped: Clock.Clock;
+  /** The cut turns the last start left waiting on an open request: its expiry resumes each. */
+  waiting: readonly { readonly sessionId: string; readonly turnId: string }[];
   readonly wall: { now: number };
   readonly workspaceId: string;
 };
@@ -630,14 +633,55 @@ const down = (recording: Recording) =>
     );
   });
 
-/** Starts the Node again and waits for the turn it sends to each Session its stop cut, so those land in this minute. */
+/** A request on the cut turn still open at this minute: the start leaves that Session for the person's answer. */
+const OPEN_REQUEST =
+  "SELECT 1 AS found FROM session_approvals WHERE turn_id = ? AND status = 'pending' AND expires_at > ?";
+
+/** The start kept the cut turn's request open and sent that Session nothing. */
+const untilLeftWaiting = (
+  recording: Recording,
+  {
+    sessionId,
+    turnId,
+  }: { readonly sessionId: string; readonly turnId: string },
+  at: string,
+) =>
+  until(`the start to leave ${sessionId} waiting on its request`, () =>
+    turnState(recording, turnId) === "outcome-unknown" &&
+    one(recording, OPEN_REQUEST, turnId, at) !== undefined &&
+    one(
+      recording,
+      "SELECT 1 AS found FROM session_turns WHERE session_id = ? AND turn_id != ? AND state != 'queued' AND sequence > (SELECT sequence FROM session_turns WHERE turn_id = ?)",
+      sessionId,
+      turnId,
+      turnId,
+    ) === undefined
+      ? true
+      : undefined,
+  );
+
+/**
+ * Starts the Node again and waits, for each Session its stop cut, for the turn
+ * the start sends it, so those land in this minute; a cut turn with an open
+ * request instead stays waiting for the person's answer.
+ */
 const restart = (recording: Recording) =>
   Effect.gen(function* () {
+    const at = new Date(recording.wall.now).toISOString();
+    const waiting = new Set(
+      recording.cut.filter(
+        ({ turnId }) => one(recording, OPEN_REQUEST, turnId, at) !== undefined,
+      ),
+    );
     recording.nodes.push(yield* recording.start);
     recording.client = yield* connect(recording.root);
+    recording.waiting = [...waiting];
     yield* Effect.forEach(
       recording.cut,
-      ({ sessionId, turnId }) => untilTurnRuns(recording, sessionId, turnId),
+      (cut) =>
+        waiting.has(cut)
+          ? Effect.asVoid(untilLeftWaiting(recording, cut, at))
+          : Effect.asVoid(untilTurnRuns(recording, cut.sessionId, cut.turnId)),
       { discard: true },
     );
   });
@@ -728,6 +772,22 @@ const settled = (recording: Recording, minute: number) =>
       : undefined;
   });
 
+/** A waiting cut turn whose request expired at this minute resumes: wait for it, so the resume lands in this minute. */
+const expiries = (recording: Recording) =>
+  Effect.suspend(() => {
+    const at = new Date(recording.wall.now).toISOString();
+    const due = recording.waiting.filter(
+      ({ turnId }) => one(recording, OPEN_REQUEST, turnId, at) === undefined,
+    );
+    recording.waiting = recording.waiting.filter((cut) => !due.includes(cut));
+    return Effect.forEach(
+      due,
+      ({ sessionId, turnId }) =>
+        Effect.asVoid(untilTurnRuns(recording, sessionId, turnId)),
+      { discard: true },
+    );
+  });
+
 /** Steps the Node's clock through the scripts, one minute at a time. */
 const drive = (recording: Recording, batch: readonly Script[]) =>
   Effect.gen(function* () {
@@ -737,6 +797,7 @@ const drive = (recording: Recording, batch: readonly Script[]) =>
       (minute) =>
         Effect.gen(function* () {
           recording.wall.now = START + minute * MINUTE;
+          yield* expiries(recording);
           yield* Effect.forEach(
             batch.flatMap((script) =>
               script.steps
@@ -824,7 +885,18 @@ const startRecording = Effect.gen(function* () {
     currentTimeNanosUnsafe: nanos,
     monotonicTimeNanos: live.monotonicTimeNanos,
     monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
-    sleep: (duration) => live.sleep(duration),
+    // A timer ends when either clock reaches it: a short wait runs in real
+    // time, and a long one, such as a request's expiry, at the script's minute.
+    sleep: (duration) =>
+      Effect.suspend(() => {
+        const until = wall.now + Duration.toMillis(duration);
+        const stepped: Effect.Effect<void> = Effect.suspend(() =>
+          wall.now >= until
+            ? Effect.void
+            : Effect.andThen(live.sleep(Duration.millis(20)), stepped),
+        );
+        return Effect.raceFirst(live.sleep(duration), stepped);
+      }),
   };
   const start = Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -864,6 +936,7 @@ const startRecording = Effect.gen(function* () {
     stage,
     start,
     stepped,
+    waiting: [],
     wall,
     workspaceId,
   };

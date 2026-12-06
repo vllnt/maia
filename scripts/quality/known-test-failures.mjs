@@ -4,7 +4,6 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { renderRoadmap } from "../lib/roadmap.mjs";
 import { entryField } from "../lib/test-quarantine.mjs";
 
 import { runGit } from "./change-scope.mjs";
@@ -16,7 +15,7 @@ import { defaultBase } from "./check-changed.mjs";
  * tests print a listed test that fails on its listed host and do not block on
  * it. The check: every entry names its test as `<file> > <name>` with the
  * file tracked, a host (a `process.platform` value), a reason and the
- * roadmap row that fixes it; and the list never grows, so an entry the
+ * work item that fixes it; and the list never grows, so an entry the
  * base's list lacks fails. A base without the file accepts every entry.
  */
 
@@ -56,7 +55,7 @@ const keyOf = ({ host, test }) => `${host} ${test}`;
 /**
  * The inputs of the check. `baseEntries` is the base's list, when the base
  * has the file.
- * @typedef {Readonly<{ baseEntries?: ReadonlyArray<KnownFailure>; entries: ReadonlyArray<KnownFailure>; exists: (path: string) => boolean; rows: ReadonlySet<string> }>} KnownFailuresInput
+ * @typedef {Readonly<{ baseEntries?: ReadonlyArray<KnownFailure>; entries: ReadonlyArray<KnownFailure>; exists: (path: string) => boolean }>} KnownFailuresInput
  */
 
 /**
@@ -64,7 +63,7 @@ const keyOf = ({ host, test }) => `${host} ${test}`;
  * @param {KnownFailure} entry @param {KnownFailuresInput} input @param {ReadonlySet<string> | undefined} before
  * @returns {ReadonlyArray<readonly [boolean, string]>}
  */
-const rulesFor = (entry, { exists, rows }, before) => [
+const rulesFor = (entry, { exists }, before) => [
   [
     !entry.test.includes(" > ") || !exists(entry.test.split(" > ")[0] ?? ""),
     `test must be "<tracked file> > <test name>", not "${entry.test}"`,
@@ -74,10 +73,7 @@ const rulesFor = (entry, { exists, rows }, before) => [
     `host must be a process.platform value, not "${entry.host}"`,
   ],
   [entry.reason === "", "reason is missing"],
-  [
-    !rows.has(entry.row),
-    `row "${entry.row}" is not a row of the roadmap; name the row that fixes the test`,
-  ],
+  [entry.row === "", "row is missing; name the work item that fixes the test"],
   [
     before !== undefined && !before.has(keyOf(entry)),
     "the base does not list it, and the list only shrinks: fix the test instead",
@@ -103,14 +99,6 @@ export const checkKnownFailures = (input) => {
       ),
   );
 };
-
-/** The IDs of the roadmap's table rows. @param {string} text the whole roadmap */
-export const roadmapRows = (text) =>
-  new Set(
-    [...text.matchAll(/^\| ([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*) \|/gmu)]
-      .map(([, id = ""]) => id)
-      .filter((id) => id !== "ID"),
-  );
 
 /** The listed known failures. @param {string} root */
 export const readKnownFailures = (root) =>
@@ -155,7 +143,6 @@ const checkAgainst = (base, readable) => {
     ...(baseEntries === undefined ? {} : { baseEntries }),
     entries,
     exists: (path) => existsSync(join(repositoryRoot, path)),
-    rows: roadmapRows(renderRoadmap(repositoryRoot).text),
   });
   findings.forEach((finding) => {
     console.error(finding);

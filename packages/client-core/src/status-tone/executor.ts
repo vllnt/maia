@@ -1,4 +1,4 @@
-import type { DetectedExecutor } from "@maiaos/sdk";
+import type { ConnectionListResult, DetectedExecutor } from "@maiaos/sdk";
 
 import type { StatusWords } from "./tone.js";
 
@@ -59,21 +59,67 @@ export const executorReadinessOf = (
   return "ready";
 };
 
+/** An account as much as a CLI's status reads of it (`connection.list`). */
+export type ExecutorAccount = Pick<
+  ConnectionListResult["items"][number],
+  | "configRoot"
+  | "connectionId"
+  | "executor"
+  | "limitedUntil"
+  | "state"
+  | "usage"
+>;
+
+/**
+ * The account a new Session of the CLI runs on, as the Node picks it: its
+ * system default, else its first enabled account, else its first.
+ */
+export const executorAccountOf = <TAccount extends ExecutorAccount>(
+  found: {
+    readonly connection?: { readonly connectionId: string };
+    readonly executor: string;
+  },
+  accounts: readonly TAccount[],
+): TAccount | undefined => {
+  const own = accounts.filter(({ executor }) => executor === found.executor);
+  return (
+    own.find(
+      ({ connectionId }) => connectionId === found.connection?.connectionId,
+    ) ??
+    own.find(({ state }) => state === "enabled") ??
+    own[0]
+  );
+};
+
 /**
  * One CLI's readiness from `connection.detect` (asked with `upkeep` for its
- * update) and the account its Sessions run on, the one mapping web and CLI
- * share. `signedOut` on the account says the vendor refused its last usage
- * read for lack of a login.
+ * update) and the account `executorAccountOf` picks: the one mapping web and
+ * CLI share. The CLI's own sign-in, which detection reads, belongs to a
+ * system-default account; an account `maia login` set up keeps its own. A
+ * refused usage read for lack of a login marks either one signed out.
  */
 export const detectedReadinessOf = (
   found: DetectedExecutor,
-  account?: { readonly signedOut?: boolean; readonly usable: boolean },
+  account: ExecutorAccount | undefined,
+  now: number,
 ): ExecutorReadiness =>
   executorReadinessOf({
-    ...(account === undefined ? {} : { account: { usable: account.usable } }),
+    ...(account === undefined
+      ? {}
+      : {
+          account: {
+            usable:
+              account.state === "enabled" &&
+              !(Date.parse(account.limitedUntil ?? "") > now),
+          },
+        }),
     approved: found.executableApproved,
     customEndpoint: found.auth === "custom-endpoint",
     installed: found.binary.found,
-    signedOut: found.auth === "none" || account?.signedOut === true,
+    signedOut:
+      account?.usage?.unavailable?.reason === "signed_out" ||
+      (found.auth === "none" &&
+        (account === undefined ||
+          account.configRoot.kind === "system-default")),
     updateAvailable: found.upkeep?.proposal?.kind === "update-available",
   });

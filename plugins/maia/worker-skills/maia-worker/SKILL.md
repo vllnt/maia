@@ -15,11 +15,11 @@ Tools below load by group.
 - `session_tools_show`: names the groups; `load: [group]` adds one.
 - `context_show`: your ids and actions.
 - `session_list`: your Project's Sessions.
-- `session_search`: find them by text.
+- `session_search`
 - `node_status`: Node readiness.
 - `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
   leased ports.
-- `port_lease_list`: your leases.
+- `port_lease_list`
 - `port_lease_renew`: `leaseId`, `expectedRevision`.
 - `port_lease_release`: when finished.
 - `session_message_send`: `recipientSessionId`, `subject`, `body`.
@@ -37,15 +37,16 @@ Tools below load by group.
 - `board_message_post`: start a thread: `workspaceId`, `path`, `text`.
 - `board_message_reply`: answer in `threadId`.
 - `board_path_read`: threads under `path`.
-- `board_thread_show`: one thread's messages.
+- `board_thread_show`: one thread.
 - `project_knowledge_search`: your Project's files.
 - `routine_list`: your Project's routines.
 - `routine_show`: one, with its fires.
-- `routine_runs`: one routine's runs.
+- `routine_runs`
 - `secret_request`: ask your user for a secret: `name`, `commandId`.
 - `secret_reference`: one-use handle on a secret, by `name`.
 - `secret_http`: one HTTPS call with it: `reference`, `method`, `url`,
   `commandId`. Never write a secret value anywhere.
+- `inbox_post`: show your user a text: `title`, `markdown`.
 - `pr_link`: link your pull request by `url`.
 - `pr_status`: your pull requests' state.
 - `pr_unlink`: `linkId` and `expectedRevision` from `pr_status`.

@@ -78,13 +78,24 @@ export const mentionQueryOf = (
   return { end: caret, query, start: caret - query.length - 1, trigger };
 };
 
-/** The text after choosing a target: the typed mention becomes the chip's text and a space. */
+/**
+ * The words a chosen target leaves in the message: its trigger and label,
+ * then, for a Maia record (`#` and `~`), its exact id in brackets. The agent
+ * that reads the message gets the id, and a label two Sessions share still
+ * names one of them.
+ */
+export const mentionTextOf = ({ id, kind, label }: MentionTarget): string => {
+  const trigger = triggerOf(kind);
+  return trigger === "@" ? `@${label}` : `${trigger}${label} (${id})`;
+};
+
+/** The text after choosing a target: the typed mention becomes the mention's words and a space. */
 export const applyMention = (
   text: string,
   { end, start }: MentionQuery,
   target: MentionTarget,
 ) => {
-  const inserted = `${triggerOf(target.kind)}${target.label} `;
+  const inserted = `${mentionTextOf(target)} `;
   return {
     caret: start + inserted.length,
     text: `${text.slice(0, start)}${inserted}${text.slice(end)}`,

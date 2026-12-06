@@ -352,7 +352,7 @@ describe("Codex app-server Session conversation", () => {
       "-c",
       "agents.enabled=false",
     ];
-    const instructions = `developer_instructions=${JSON.stringify(MAIA_WORKER_SKILL.instructions)}`;
+    const instructions = `developer_instructions=${JSON.stringify(`# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`)}`;
     expect(
       [reading, coding, optedOut, stale].map((argv) => {
         const start = argv.indexOf("skills.include_instructions=false") - 1;
@@ -842,6 +842,25 @@ describe("Codex app-server Session conversation", () => {
       method: "thread/resume",
       params: { threadId: "thread_saved" },
     });
+  });
+
+  it("starts a new thread for a resume no turn reached, since Codex recorded none", async () => {
+    const { harness, value } = await withConversation(
+      "happy",
+      (conversation) => Effect.succeed(conversation.binding),
+      {
+        request: {
+          empty: true,
+          kind: "resume",
+          runtimeSessionId: "thread_never_used",
+          runtimeThreadId: "thread_never_used",
+        },
+      },
+    );
+    expect(value.runtimeThreadId).not.toBe("thread_never_used");
+    const methods = await received(harness.log);
+    expect(methods.map(({ method }) => method)).not.toContain("thread/resume");
+    expect(methods.at(-1)).toMatchObject({ method: "thread/start" });
   });
 
   it("resumes a thread whose history outgrows one exchange's bound", async () => {

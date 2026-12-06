@@ -165,9 +165,11 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyEightSql,
   migrationOneHundredThirtyFiveSql,
   migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySevenSql,
   migrationOneHundredThirtySixSql,
   migrationOneHundredThirtySql,
   migrationOneHundredThirtyThreeSql,
@@ -1643,6 +1645,18 @@ const migrations: readonly Migration[] = [
     name: "session-executor-settings",
     sql: migrationOneHundredThirtySixSql,
     version: 136,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySevenSql),
+    name: "session-messages-across-workspaces",
+    sql: migrationOneHundredThirtySevenSql,
+    version: 137,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyEightSql),
+    name: "inbox-must-read",
+    sql: migrationOneHundredThirtyEightSql,
+    version: 138,
   },
 ];
 
