@@ -655,6 +655,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F11",
   }),
   shell({
+    id: "source-control",
+    operations: ["source-control.status", "workspace.code-host.access.show"],
+    routeKinds: ["settings", "project"],
+    title:
+      "Source control: each provider's CLI and sign-in in Settings, and a Project's own binding with a link to fix it",
+    userFlow: "F11",
+  }),
+  shell({
     id: "webhooks-change",
     operations: [
       "webhooks.change.confirm",
