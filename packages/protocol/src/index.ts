@@ -192,6 +192,7 @@ export {
 export {
   BROWSER_ACTIONS,
   BROWSER_AGGREGATE_TYPE,
+  BROWSER_DRIVERS,
   BROWSER_ERROR_CODES,
   BROWSER_FEATURE,
   BROWSER_NETWORK_SCOPES,
@@ -207,6 +208,7 @@ export {
   browserCloseResultSchema,
   type BrowserContext,
   browserContextSchema,
+  type BrowserDriver,
   type BrowserErrorCode,
   type BrowserImage,
   browserImageSchema,

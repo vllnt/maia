@@ -69,6 +69,21 @@ const imageEntries = (image: {
   ["SHA-256", image.sha256],
 ];
 
+type BrowserDriver = Extract<
+  BrowserResult,
+  { readonly method: "browser.open" }
+>["browser"]["driver"];
+
+/** Which driver reads and acts on the page; the built-in one says how to get the external one. */
+const DRIVER_TEXT: Readonly<Record<NonNullable<BrowserDriver>, string>> = {
+  ["built_in"]:
+    "built-in (fallback: the Node found no agent-browser 0.45.0 on its PATH)",
+  external: "external automation CLI",
+};
+
+const driverText = (driver: BrowserDriver): string | undefined =>
+  driver === undefined ? undefined : DRIVER_TEXT[driver];
+
 const detailEntries = (
   result: Exclude<BrowserResult, { readonly method: "browser.snapshot" }>,
 ): Entries => {
@@ -77,6 +92,7 @@ const detailEntries = (
       return [
         ["Session", result.sessionId],
         ["Network", result.browser.network],
+        ["Driver", driverText(result.browser.driver)],
         ["Opened", result.browser.openedAt],
       ];
     case "browser.navigate":
