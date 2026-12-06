@@ -1,5 +1,5 @@
 import type { Connection } from "@maiaos/protocol";
-import { Effect, type Scope } from "effect";
+import { Effect, Redacted, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -23,6 +23,15 @@ const claude: Connection = {
 
 const service = (scope: Scope.Scope) =>
   makeConnectionUsageService({
+    claude: {
+      crypto: {} as never,
+      environment: {},
+      resolveExecutable: () =>
+        Effect.fail(
+          makeNodeRuntimeError("command_not_implemented", "No claude."),
+        ),
+      spawner: {} as never,
+    },
     codex: {
       environment: {},
       maiaVersion: "0.0.0",
@@ -79,18 +88,35 @@ describe("connection usage service", () => {
     expect(usage.unavailable?.reason).toBe("probe_failed");
   });
 
-  it("sends Claude sign-ins to the vendor CLI", async () => {
-    const failure = await Effect.runPromise(
+  it("refuses a flow that does not fit the account before it starts anything", async () => {
+    const failures = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          return yield* Effect.flip(
-            service(yield* Effect.scope).startLogin(claude, "browser"),
-          );
+          const usage = service(yield* Effect.scope);
+          return yield* Effect.all([
+            Effect.flip(usage.startLogin(claude, "browser")),
+            Effect.flip(
+              usage.startLogin(
+                { ...claude, executor: "codex-cli" },
+                "pasted-code",
+              ),
+            ),
+            Effect.flip(
+              usage.completeLogin(
+                { ...claude, executor: "codex-cli" },
+                "login_01",
+                Redacted.make("code"),
+              ),
+            ),
+          ]);
         }),
       ),
     );
-    expect(failure.message).toContain(
-      `maia login claude --name ${claude.name}`,
-    );
+    failures.forEach((failure) => {
+      expect(failure).toMatchObject({
+        code: "configuration_invalid",
+        message: "This sign-in flow does not fit this account.",
+      });
+    });
   });
 });

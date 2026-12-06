@@ -76,6 +76,10 @@ type LoginRequest = Extract<
   ConnectionRequest,
   { readonly method: "connection.login.start" }
 >;
+type LoginCompleteRequest = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.login.complete" }
+>;
 type UsageRequest = Extract<
   ConnectionRequest,
   { readonly method: "connection.usage.show" }
@@ -107,19 +111,39 @@ export const ensureConnectionConfigRoot = Effect.fn(
 const refuse = (message: string) =>
   Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
 
-/** Checked before the vendor starts anything, so a refused request leaves no login running. */
-const requireLoginTarget = (
+const requireRevision = (
   connection: Connection,
-  request: LoginRequest,
+  expectedRevision: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  connection.revision === expectedRevision
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The connection changed since the expected revision.",
+          true,
+        ),
+      );
+
+/** Codex signs in through a browser or a device code; Claude Code with the code its page shows. */
+const requireLoginFlow = (
+  connection: Connection,
+  flow: LoginRequest["parameters"]["flow"],
 ): Effect.Effect<void, NodeRuntimeError> => {
-  if (connection.revision !== request.parameters.expectedRevision)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "storage_conflict",
-        "The connection changed since the expected revision.",
-        true,
-      ),
+  if (connection.executor === EXECUTOR_IDS.claudeCode && flow !== "pasted-code")
+    return refuse(
+      "A Claude Code account signs in with the pasted-code flow: its sign-in page shows a code to paste back.",
     );
+  if (connection.executor === EXECUTOR_IDS.codex && flow === "pasted-code")
+    return refuse(
+      "A Codex account signs in with the browser or device-code flow, not pasted-code.",
+    );
+  return Effect.void;
+};
+
+const requireSignableAccount = (
+  connection: Connection,
+): Effect.Effect<void, NodeRuntimeError> => {
   if (connection.executor === "gateway")
     return refuse(
       "A gateway connection signs in with its API key: run 'maia login gateway' for a new one.",
@@ -132,6 +156,16 @@ const requireLoginTarget = (
     );
   return Effect.void;
 };
+
+/** Checked before the vendor starts anything, so a refused request leaves no login running. */
+const requireLoginTarget = (
+  connection: Connection,
+  request: LoginRequest,
+): Effect.Effect<void, NodeRuntimeError> =>
+  requireRevision(connection, request.parameters.expectedRevision).pipe(
+    Effect.andThen(requireSignableAccount(connection)),
+    Effect.andThen(requireLoginFlow(connection, request.parameters.flow)),
+  );
 
 const startLogin = Effect.fn("Connection.startLogin")(function* (
   services: Services,
@@ -161,6 +195,39 @@ const startLogin = Effect.fn("Connection.startLogin")(function* (
     request,
     login,
   );
+});
+
+/**
+ * Hands the code to the sign-in `connection.login.start` left waiting and
+ * records it once the CLI reports the account signed in. The code goes no
+ * further than the CLI's standard input: not the journal, its digest, a
+ * result or an error.
+ */
+const completeLogin = Effect.fn("Connection.completeLogin")(function* (
+  services: Services,
+  actorId: string,
+  request: LoginCompleteRequest,
+) {
+  const replay = yield* services.database.replayConnectionLogin(
+    actorId,
+    request,
+  );
+  if (replay !== undefined) return replay;
+  const { code, connectionId, expectedRevision, loginId } = request.parameters;
+  const connection = yield* services.database.readConnection(connectionId);
+  yield* requireRevision(connection, expectedRevision);
+  if (connection.executor !== EXECUTOR_IDS.claudeCode)
+    return yield* refuse("Only a Claude Code sign-in finishes with a code.");
+  const usage = services.connectionUsage;
+  if (usage === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node cannot finish vendor sign-ins.",
+      ),
+    );
+  yield* usage.completeLogin(connection, loginId, Redacted.make(code));
+  return yield* services.database.recordConnectionLogin(actorId, request);
 });
 
 /** Reads the vendor now and stores what it answered, or why it could not. */
@@ -557,6 +624,8 @@ const dispatch = (
     return listModels(services, request);
   if (request.method === "connection.login.start")
     return startLogin(services, actorId, request);
+  if (request.method === "connection.login.complete")
+    return completeLogin(services, actorId, request);
   if (request.method === "connection.usage.show")
     return showUsage(services, actorId, request);
   return services.database.executeConnectionRequest(actorId, request);

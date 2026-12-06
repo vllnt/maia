@@ -9,7 +9,9 @@ import {
   connectionUsageSchema,
   EXECUTOR_IDS,
 } from "@maiaos/protocol";
-import { DateTime, Effect, Exit, Scope } from "effect";
+import { DateTime, Effect, Exit, type Redacted, Scope } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import {
   CODEX_MODEL_LIST_REQUEST,
@@ -23,12 +25,25 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { vendorCliEnvironment } from "../system/index.js";
 
+import {
+  type ClaudeLoginService,
+  makeClaudeLoginService,
+} from "./claude-login.js";
 import { superviseCodexLogin } from "./codex-login.js";
 
 export type ConnectionLogin = ConnectionLoginStartResult["login"];
 
+export type ConnectionLoginFlow = "browser" | "device-code" | "pasted-code";
+
 export type ConnectionUsageService = {
+  /** Hands a waiting Claude Code sign-in its pasted code; fails unless the CLI then reports the account signed in. */
+  readonly completeLogin: (
+    connection: Connection,
+    loginId: string,
+    code: Redacted.Redacted,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Asks a Codex account's CLI which models it can pick now (`model/list`). */
   readonly listModels: (
     connection: Connection,
@@ -38,11 +53,21 @@ export type ConnectionUsageService = {
   /** Starts the vendor sign-in and keeps it alive in the background until it ends. */
   readonly startLogin: (
     connection: Connection,
-    flow: "browser" | "device-code",
+    flow: ConnectionLoginFlow,
   ) => Effect.Effect<ConnectionLogin, NodeRuntimeError>;
 };
 
 export type ConnectionUsageDependencies = {
+  /** Claude Code's own sign-in runs the approved `claude` with the Node's minimal environment. */
+  readonly claude: {
+    readonly crypto: SecureRandom.SecureRandom["Service"];
+    readonly environment: Readonly<Record<string, string | undefined>>;
+    readonly resolveExecutable: () => Effect.Effect<
+      { readonly executable: string },
+      NodeRuntimeError
+    >;
+    readonly spawner: ChildProcessSpawner["Service"];
+  };
   readonly codex: {
     readonly environment: Readonly<NodeJS.ProcessEnv>;
     readonly maiaVersion: string;
@@ -251,26 +276,59 @@ const startCodexLogin = Effect.fn("ConnectionUsage.startLogin")(function* (
   );
 });
 
+const refusedFlow = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "configuration_invalid",
+      "This sign-in flow does not fit this account.",
+    ),
+  );
+
+/** Codex signs in through a browser or a device code, Claude Code with a pasted code. */
+const startLoginWith =
+  (dependencies: ConnectionUsageDependencies, claude: ClaudeLoginService) =>
+  (
+    connection: Connection,
+    flow: ConnectionLoginFlow,
+  ): Effect.Effect<ConnectionLogin, NodeRuntimeError> => {
+    if (connection.executor === EXECUTOR_IDS.codex && flow !== "pasted-code")
+      return startCodexLogin(dependencies, connection, flow);
+    if (
+      connection.executor === EXECUTOR_IDS.claudeCode &&
+      flow === "pasted-code"
+    )
+      return prepareDirectories(dependencies, connection).pipe(
+        Effect.flatMap((directory) => claude.start(connection, directory)),
+      );
+    return refusedFlow();
+  };
+
 export const makeConnectionUsageService = (
   dependencies: ConnectionUsageDependencies,
-): ConnectionUsageService => ({
-  listModels: (connection) =>
-    connection.executor === EXECUTOR_IDS.codex
-      ? listCodexModels(dependencies, connection)
-      : Effect.fail(
-          makeNodeRuntimeError(
-            "configuration_invalid",
-            "Only a Codex account lists its models through its CLI.",
+): ConnectionUsageService => {
+  const claude = makeClaudeLoginService({
+    crypto: dependencies.claude.crypto,
+    environment: vendorCliEnvironment(dependencies.claude.environment),
+    minutes: LOGIN_DEADLINE_MINUTES,
+    resolveExecutable: dependencies.claude.resolveExecutable,
+    scope: dependencies.scope,
+    spawner: dependencies.claude.spawner,
+  });
+  return {
+    completeLogin: (connection, loginId, code) =>
+      connection.executor === EXECUTOR_IDS.claudeCode
+        ? claude.complete(connection, loginId, code)
+        : refusedFlow(),
+    listModels: (connection) =>
+      connection.executor === EXECUTOR_IDS.codex
+        ? listCodexModels(dependencies, connection)
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "configuration_invalid",
+              "Only a Codex account lists its models through its CLI.",
+            ),
           ),
-        ),
-  refresh: (connection) => refresh(dependencies, connection),
-  startLogin: (connection, flow) =>
-    connection.executor === EXECUTOR_IDS.codex
-      ? startCodexLogin(dependencies, connection, flow)
-      : Effect.fail(
-          makeNodeRuntimeError(
-            "configuration_invalid",
-            `A Claude Code account signs in with 'claude auth login' for its own root: run 'maia login claude --name ${connection.name}' at a terminal.`,
-          ),
-        ),
-});
+    refresh: (connection) => refresh(dependencies, connection),
+    startLogin: startLoginWith(dependencies, claude),
+  };
+};

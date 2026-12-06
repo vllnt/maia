@@ -48,9 +48,11 @@ import {
 } from "./system/index.js";
 import { writeConnectionUsage } from "./usage-store.js";
 
-type LoginStartRequest = Extract<
+type LoginRequest = Extract<
   ConnectionRequest,
-  { readonly method: "connection.login.start" }
+  {
+    readonly method: "connection.login.complete" | "connection.login.start";
+  }
 >;
 
 export type ConnectionDatabaseOperations = {
@@ -75,11 +77,14 @@ export type ConnectionDatabaseOperations = {
   readonly recordConnectionLimit: (
     input: ConnectionLimitInput,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  /** Journals a sign-in the vendor already started, with what the operator must open. */
+  /**
+   * Journals a sign-in the vendor already started, with what the operator
+   * must open, or one the vendor finished, without the code that finished it.
+   */
   readonly recordConnectionLogin: (
     actorId: string,
-    request: LoginStartRequest,
-    login: ConnectionLoginStartResult["login"],
+    request: LoginRequest,
+    login?: ConnectionLoginStartResult["login"],
   ) => Effect.Effect<ConnectionResult, NodeRuntimeError>;
   readonly recordConnectionUsage: (
     connectionId: string,
@@ -87,7 +92,7 @@ export type ConnectionDatabaseOperations = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly replayConnectionLogin: (
     actorId: string,
-    request: LoginStartRequest,
+    request: LoginRequest,
   ) => Effect.Effect<ConnectionResult | undefined, NodeRuntimeError>;
   /** `maia setup`: system-default records and the proofs that bind a confirmation. */
   readonly systemSetup: SystemSetupOperations;
