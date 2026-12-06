@@ -62,7 +62,8 @@ Maia Node (loopback or its private-network listener)
   the shell reports `pairing`, so Desktop keeps its sign-out. A paired
   client cannot revoke its own pairing at the Node (`node.pairing.confirm`
   is not `paired`), so the Node still lists the pairing as active until a
-  person runs `maia node pair revoke`; no one holds its credential.
+  person runs `maia node pair revoke`; the app no longer keeps its credential
+  (a request already in flight finishes with the copy it took).
 - **Transport security.** The only App Transport Security exception is
   `NSAllowsLocalNetworking`, never arbitrary loads. iOS does not count a
   tailnet address (100.64.0.0/10) as local, so cleartext to a Node's

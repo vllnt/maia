@@ -58,6 +58,6 @@ enum PairingStore {
   /// older credential never removes a pairing made since.
   static func forget(_ pairing: Pairing) {
     guard load() == pairing else { return }
-    SecItemDelete(query as CFDictionary)
+    _ = forget()
   }
 }
