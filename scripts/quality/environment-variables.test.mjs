@@ -17,9 +17,11 @@ import {
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  ALL_VARIABLES,
   checkEnvironmentVariables,
   ENVIRONMENT_VARIABLE_FAMILIES,
   ENVIRONMENT_VARIABLES,
+  PLATFORM_VARIABLES,
   readShippedVariables,
   USER_FACING_LIMIT,
 } from "./environment-variables.mjs";
@@ -72,20 +74,59 @@ const TREE = [
     'const g = "MAIA_FROM_LAUNCHER";\n',
   ],
   ["services/node/scripts/other.mjs", '"MAIA_FROM_SCRIPT"\n'],
+  [
+    "services/node/src/reads.ts",
+    [
+      "const p = process.env.MAIA_PROPERTY_READ;",
+      'const q = process.env["PLATFORM_BRACKET"];',
+      'const r = Config.option(Config.String("PLATFORM_CONFIG"));',
+      "process.env.MAIA_ASSIGNED = p;",
+      "const s = process.env.MAIA_COMPARED == q;",
+      "",
+    ].join("\n"),
+  ],
+  [
+    "apps/desktop/src-tauri/src/var.rs",
+    'let h = std::env::var_os("PLATFORM_RUST");\n',
+  ],
+  [
+    "services/node/native/process-host/host.c",
+    'const char *v = getenv("PLATFORM_C");\n',
+  ],
+  [
+    "services/node/native/process-host/testing/driver.c",
+    'getenv("SKIPPED_DRIVER");\n',
+  ],
 ];
 
-void test("the shipped source reads only listed variables, and at most five are user-facing", () => {
+void test("the shipped source reads only listed variables, and at most four are user-facing", () => {
   const reads = readShippedVariables(repositoryRoot);
   assert.ok(reads.length > 50, `${String(reads.length)} reads found`);
   assert.deepEqual(
     checkEnvironmentVariables({
       families: ENVIRONMENT_VARIABLE_FAMILIES,
       reads,
-      registry: ENVIRONMENT_VARIABLES,
+      registry: ALL_VARIABLES,
     }),
     [],
   );
+  assert.equal(USER_FACING_LIMIT, 4);
   assert.ok(ENVIRONMENT_VARIABLES.user.length <= USER_FACING_LIMIT);
+});
+
+void test("every platform variable carries its reason, and the names stay sorted", () => {
+  const names = Object.keys(PLATFORM_VARIABLES);
+  assert.deepEqual(names, names.toSorted());
+  names.forEach((name) => {
+    assert.ok(
+      !name.startsWith("MAIA_"),
+      `${name} is Maia's, not the platform's`,
+    );
+    assert.ok(
+      (PLATFORM_VARIABLES[name] ?? "").length > 20,
+      `${name} has no reason`,
+    );
+  });
 });
 
 /** The findings for a tree holding one line of shipped source. @param {string} line @param {ReadonlyArray<string>} families */
@@ -129,7 +170,7 @@ void test("a name under a listed family passes, and fails without the family", (
   const line = 'const example = "MAIA_WEBHOOK_SECRET_EXAMPLE";';
   assert.deepEqual(findingsOfLine(line, ENVIRONMENT_VARIABLE_FAMILIES), []);
   assert.deepEqual(findingsOfLine(line, []), [
-    `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_SECRET_EXAMPLE is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook`,
+    `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_SECRET_EXAMPLE is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
   ]);
 });
 
@@ -140,7 +181,7 @@ void test("a name under no family still fails, and the finding names the family 
       ENVIRONMENT_VARIABLE_FAMILIES,
     ),
     [
-      `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_KEY is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook; a name a person picks for one of their own things starts with a listed family prefix (MAIA_WEBHOOK_SECRET_)`,
+      `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_KEY is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test; a name a person picks for one of their own things starts with a listed family prefix (MAIA_WEBHOOK_SECRET_).`,
     ],
   );
 });
@@ -170,8 +211,8 @@ void test("the list keeps each kind sorted", () => {
   });
 });
 
-void test("a sixth user-facing variable fails naming all six", () => {
-  const planted = ["MAIA_FIFTH_SETTING", "MAIA_SIXTH_SETTING"];
+void test("a fifth user-facing variable fails naming all five", () => {
+  const planted = ["MAIA_FIFTH_SETTING"];
   const user = [...ENVIRONMENT_VARIABLES.user, ...planted];
   assert.equal(user.length, USER_FACING_LIMIT + 1);
   const findings = checkEnvironmentVariables({
@@ -183,15 +224,15 @@ void test("a sixth user-facing variable fails naming all six", () => {
         where: `packages/agent/src/${read.where}`,
       })),
     ],
-    registry: { ...ENVIRONMENT_VARIABLES, user },
+    registry: { ...ALL_VARIABLES, user },
   });
   assert.deepEqual(findings, [
-    `${SELF}: [user-facing-limit] 6 user-facing variables (MAIA_HOME, MAIA_NODE, MAIA_NO_INPUT, MAIA_PROFILE, MAIA_FIFTH_SETTING, MAIA_SIXTH_SETTING), over the limit of 5; move one into a config.toml key, a command option or an existing variable`,
+    `${SELF}: [user-facing-limit] 5 user-facing variables (MAIA_HOME, MAIA_NODE, MAIA_NO_INPUT, MAIA_PROFILE, MAIA_FIFTH_SETTING), over the limit of 4; move one into a config.toml key, a command option or an existing variable`,
   ]);
 });
 
-void test("a fifth user-facing variable passes", () => {
-  const user = [...ENVIRONMENT_VARIABLES.user, "MAIA_FIFTH_SETTING"];
+void test("the four user-facing variables pass", () => {
+  const user = [...ENVIRONMENT_VARIABLES.user];
   assert.equal(user.length, USER_FACING_LIMIT);
   assert.deepEqual(
     checkEnvironmentVariables({
@@ -212,7 +253,7 @@ void test("a variable that no list holds fails naming the file, the line and the
       registry: { user: ["MAIA_HOME"] },
     }),
     [
-      `packages/agent/src/read.ts:12: [unclassified] MAIA_NEW_SETTING is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook`,
+      `packages/agent/src/read.ts:12: [unclassified] MAIA_NEW_SETTING is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
     ],
   );
 });
@@ -253,8 +294,14 @@ void test("the reader finds quoted names with their line in shipped source and t
       [
         "apps/cli/src/dir/read.ts:2 MAIA_FROM_TS",
         "apps/desktop/src-tauri/src/read.rs:1 MAIA_FROM_RS",
+        "apps/desktop/src-tauri/src/var.rs:1 PLATFORM_RUST",
         "packages/sdk/src/read.ts:2 MAIA_SINGLE",
+        "services/node/native/process-host/host.c:1 PLATFORM_C",
         "services/node/scripts/maia-node-launcher.mjs:1 MAIA_FROM_LAUNCHER",
+        "services/node/src/reads.ts:1 MAIA_PROPERTY_READ",
+        "services/node/src/reads.ts:2 PLATFORM_BRACKET",
+        "services/node/src/reads.ts:3 PLATFORM_CONFIG",
+        "services/node/src/reads.ts:5 MAIA_COMPARED",
       ],
     );
   });
@@ -270,8 +317,54 @@ void test("a planted variable in a source tree fails the check end to end", () =
           registry: {},
         }),
         [
-          `packages/agent/src/read.ts:1: [unclassified] MAIA_PLANTED is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook`,
+          `packages/agent/src/read.ts:1: [unclassified] MAIA_PLANTED is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
         ],
+      );
+    },
+  );
+});
+
+void test("a planted process.env read of a new name fails, and the finding names the config key to add", () => {
+  withTree(
+    [
+      [
+        "services/node/src/runtime/planted.ts",
+        "export const planted = process.env.MAIA_FOO;\n",
+      ],
+    ],
+    (root) => {
+      assert.deepEqual(
+        checkEnvironmentVariables({
+          reads: readShippedVariables(root),
+          registry: {},
+        }),
+        [
+          `services/node/src/runtime/planted.ts:1: [unclassified] MAIA_FOO is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
+        ],
+      );
+    },
+  );
+});
+
+void test("a planted read of a name without the MAIA_ prefix fails until the platform list holds it", () => {
+  withTree(
+    [
+      [
+        "services/node/native/process-host/planted.c",
+        'const char *v = getenv("NEW_KNOB");\n',
+      ],
+    ],
+    (root) => {
+      const reads = readShippedVariables(root);
+      assert.deepEqual(checkEnvironmentVariables({ reads, registry: {} }), [
+        `services/node/native/process-host/planted.c:1: [unclassified] NEW_KNOB is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it.`,
+      ]);
+      assert.deepEqual(
+        checkEnvironmentVariables({
+          reads,
+          registry: { platform: ["NEW_KNOB"] },
+        }),
+        [],
       );
     },
   );
