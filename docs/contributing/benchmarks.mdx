@@ -310,7 +310,9 @@ compiles in.
 
 - The app launches without taking focus. Its window starts invisible, and
   the app then hides (`--state hidden`) or minimizes (`--state minimized`).
-  The run stops and fails if the app in front ever changes.
+  To minimize, it shows the window and minimizes it at once, so the window
+  is on screen for a moment, without focus. The run fails if the Desktop
+  app is in front at launch or after any run; it does not check between.
 - Each run makes one change from the CLI. Phase one creates a Session or
   renames one while both pages show the Workspace Home. Phase two sends a
   message while both pages show that Session.
@@ -320,9 +322,11 @@ compiles in.
 - Reading the app is a script its main thread runs, which wakes the app. So
   the harness reads it only `--window` seconds (15) after each change,
   never sooner. The stamp is the page's own, so a late read never makes a
-  run look slower.
+  run look slower. It arms the next watch `--gap` seconds (10) before each
+  change, so the app idles that long before the change.
 - `--idle 120` first samples the CPU seconds and idle wakeups of the app's
-  process and its WebKit helpers over two minutes with no change.
+  process and the WebKit processes that started with it, over two minutes
+  with no change.
 
 ```sh
 node apps/web/e2e/sync/latency.ts --build
@@ -335,7 +339,8 @@ node apps/web/e2e/sync/latency.ts --state hidden --runs 7 --idle 120 \
 the app loads, which replaces Next's standalone output, so build the web
 app after it. `--runs` counts per change, so `--runs 7` makes 21 runs. The
 run prints each sample and the p50, p95 and missed count per client and per
-change. With `--budget`, it fails when a p95 passes the budget. To compare
+change. With `--budget`, it fails when a client's p95 over all its runs passes the
+budget; the p95 per change is reported, not gated. To compare
 two builds, copy a probe build aside and name it with `--binary`; `--runs 0
 --idle 180` measures idle use alone. macOS only. `pnpm metrics` does not
 collect it.

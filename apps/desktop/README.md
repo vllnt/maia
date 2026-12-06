@@ -430,7 +430,7 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   build with the `dev-sync-probe` Cargo feature. Only the SYNC-HIDDEN timing
   harness (`apps/web/e2e/sync`) enables it; no release or `pnpm dev:desktop`
   build does. Such a build launches on macOS without taking focus. It then
-  hides or minimizes its window, and answers the harness on the Unix socket
+  hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
   that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
 
 ## Release channels

@@ -19,11 +19,20 @@ export const stampsOf = (value: unknown): Record<string, number> =>
     ),
   );
 
-/** One command to the probe and its one answer line. */
+/** How long a command waits for its answer: past the probe's own 15 s read deadline. */
+const ANSWER_DEADLINE_MS = 20_000;
+
+/** One command to the probe and its one answer line; a probe that goes silent or closes fails it. */
 const answerLine = (socket: string, line: string) =>
   new Promise<string>((resolve, reject) => {
     const connection = createConnection(socket);
     const chunks: Buffer[] = [];
+    connection.setTimeout(ANSWER_DEADLINE_MS, () => {
+      connection.destroy(new Error("Desktop probe: no answer in time"));
+    });
+    connection.on("close", () => {
+      reject(new Error("Desktop probe: closed before it answered"));
+    });
     connection.on("data", (chunk) => {
       chunks.push(chunk);
       const text = Buffer.concat(chunks).toString();

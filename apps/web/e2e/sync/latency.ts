@@ -50,7 +50,7 @@ import {
   type LaunchState,
   PROBE_BINARY,
 } from "./desktop.ts";
-import { stampsOf } from "./probe.ts";
+import { recordOf, stampsOf } from "./probe.ts";
 import { type Sample, summaryOf } from "./summary.ts";
 
 const argument = (name: string, fallback: string) => {
@@ -104,14 +104,23 @@ const sessionIdOf = (stdout: string) => {
   return id;
 };
 
+/** The `createdAt` of the first `receipt` in a CLI answer, at any depth. */
+const receiptAtOf = (value: unknown): unknown => {
+  const record = recordOf(value);
+  const at = recordOf(record.receipt).createdAt;
+  return at ?? Object.values(record).map(receiptAtOf).find(Boolean);
+};
+
 /**
  * When the Node committed the change: its receipt's `createdAt`, on this
  * machine's clock. A page can show the change before the CLI exits, so the
- * run starts here, not at the exit.
+ * run starts here, not at the exit; an answer without one fails the run.
  */
 const committedAt = (stdout: string) => {
-  const at = Date.parse(/"createdAt":"([^"]+)"/u.exec(stdout)?.[1] ?? "");
-  return Number.isNaN(at) ? Date.now() : at;
+  const at = receiptAtOf(JSON.parse(stdout));
+  if (typeof at !== "string" || Number.isNaN(Date.parse(at)))
+    throw new Error("The CLI answer holds no receipt time.");
+  return Date.parse(at);
 };
 
 /** A Session's revision, as `session show` prints it. */
@@ -338,36 +347,51 @@ const signedInPage = async (browser: Browser, stack: Stack) => {
   return page;
 };
 
-/** Launches the app; a launch that fails stops the rest of the stack first. */
-const launched = async (stack: Stack, stop: () => Promise<void>) =>
-  launchDesktop(stack.node, OPTIONS.state, OPTIONS.binary).catch(
-    async (error: unknown) => {
-      await stop();
-      throw error;
-    },
+/** What the run started, each stopped on its own when the run ends. */
+type Opened = {
+  browser?: Browser;
+  desktop?: DesktopApp;
+  stack?: Stack;
+};
+
+const measured = async (opened: Opened, nextPort: number) => {
+  const stack = await startStack(nextPort);
+  opened.stack = stack;
+  const browser = await chromium.launch();
+  opened.browser = browser;
+  const desktop = await launchDesktop(
+    stack.node,
+    OPTIONS.state,
+    OPTIONS.binary,
   );
+  opened.desktop = desktop;
+  const page = await signedInPage(browser, stack);
+  const source = await desktop.source();
+  const texts = { count: 0, next: "" };
+  const run: Run = {
+    cli: cliOf(stack),
+    desktop,
+    page,
+    samples: [],
+    source,
+    texts,
+  };
+  await report(run, await phases(run, stack));
+};
 
 const main = async () => {
   const nextPort = webPorts().e2e.next;
   const next = await startNext(nextPort);
-  const stack = await startStack(nextPort);
-  const browser = await chromium.launch();
-  const stop = async () => {
-    await browser.close();
-    await stopStack(stack);
-    next.kill("SIGTERM");
-  };
-  const desktop = await launched(stack, stop);
+  const opened: Opened = {};
   try {
-    const page = await signedInPage(browser, stack);
-    const source = await desktop.source();
-    const texts = { count: 0, next: "" };
-    const cli = cliOf(stack);
-    const run: Run = { cli, desktop, page, samples: [], source, texts };
-    await report(run, await phases(run, stack));
+    await measured(opened, nextPort);
   } finally {
-    await desktop.stop();
-    await stop();
+    await Promise.allSettled([opened.desktop?.stop(), opened.browser?.close()]);
+    try {
+      await stopStack(opened.stack);
+    } finally {
+      next.kill("SIGTERM");
+    }
   }
 };
 

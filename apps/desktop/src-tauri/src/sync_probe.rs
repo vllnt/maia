@@ -25,6 +25,9 @@ use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent};
 
 const READ_DEADLINE: Duration = Duration::from_secs(15);
 const MAX_LINE_BYTES: usize = 4096;
+/// How long a connection may stay silent before the probe drops it, so one
+/// idle client cannot hold the single answering thread.
+const IDLE_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Installs the page's stamp table once and adds one text to watch: a
 /// MutationObserver callback, a microtask after the DOM changes and no timer,
@@ -112,7 +115,10 @@ impl Probe {
         };
         let handle = app.clone();
         std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+            // A failed accept ends the probe rather than spin on it.
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let _ = stream.set_read_timeout(Some(IDLE_DEADLINE));
                 answer(&handle, stream);
             }
         });
