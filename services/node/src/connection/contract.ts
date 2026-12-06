@@ -24,6 +24,7 @@ export type ConnectionMutationRequest = Extract<
       | "connection.capacity.set"
       | "connection.create"
       | "connection.gateway.create"
+      | "connection.login.complete"
       | "connection.login.start"
       | "connection.state.set";
   }

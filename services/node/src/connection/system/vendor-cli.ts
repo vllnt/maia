@@ -494,7 +494,7 @@ const sessionCliWith = (context: Context, nodeVersion: string) =>
     );
   });
 
-const inheritedEnvironment = (
+export const inheritedEnvironment = (
   environment: VendorCliInput["environment"],
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(

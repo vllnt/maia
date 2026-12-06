@@ -42,6 +42,10 @@ const canonicalInput = (
   switch (request.method) {
     case "connection.capacity.set":
       return [...common, request.parameters.maxConcurrentSessions];
+    // The pasted code is a one-time credential: no digest carries it, so a
+    // retried command id replays the first result.
+    case "connection.login.complete":
+      return [...common, request.parameters.loginId];
     case "connection.login.start":
       return [...common, request.parameters.flow];
     case "connection.state.set":

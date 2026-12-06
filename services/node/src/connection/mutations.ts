@@ -9,6 +9,8 @@ import {
   connectionCreateResultSchema,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateResultSchema,
+  type ConnectionLoginCompleteParameters,
+  connectionLoginCompleteResultSchema,
   type ConnectionLoginStartParameters,
   type ConnectionLoginStartResult,
   connectionLoginStartResultSchema,
@@ -330,6 +332,21 @@ const prepareLoginStart = (
     login,
   };
 };
+/** The vendor CLI reported the account signed in; the journal keeps the record alone, never the code. */
+const prepareLoginComplete = (
+  context: ConnectionStoreContext,
+  input: ConnectionLoginCompleteParameters,
+): Prepared => {
+  const next = revisedRecord(context, input, {});
+  return {
+    apply: () => {
+      bumpRevision(context, next);
+    },
+    connection: next,
+    eventType: "connection.login.completed",
+    expectedRevision: BigInt(input.expectedRevision),
+  };
+};
 const prepare = (
   context: ConnectionStoreContext,
   request: ConnectionMutationRequest,
@@ -342,6 +359,8 @@ const prepare = (
       return prepareCreation(context, request.parameters);
     case "connection.gateway.create":
       return prepareGatewayCreation(context, request.parameters);
+    case "connection.login.complete":
+      return prepareLoginComplete(context, request.parameters);
     case "connection.login.start":
       return prepareLoginStart(context, request.parameters, login);
     case "connection.state.set":
@@ -412,6 +431,8 @@ const revisionedResult = (
   switch (request.method) {
     case "connection.capacity.set":
       return connectionCapacitySetResultSchema.parse(value);
+    case "connection.login.complete":
+      return connectionLoginCompleteResultSchema.parse(value);
     case "connection.login.start":
       return connectionLoginStartResultSchema.parse(value);
     case "connection.state.set":
