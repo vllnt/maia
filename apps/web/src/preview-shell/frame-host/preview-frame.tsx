@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useMemo } from "react";
 
+import { useFitHeight } from "../../viewport";
 import { useAgentList, withAgentList } from "../agents";
 import {
   AttentionHost,
@@ -430,6 +431,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
     store,
     toggles,
   } = frame;
+  const height = useFitHeight();
   const centre = (
     <CentreColumn bottomSheet={sheets.bottom} column={column} store={store}>
       <CentreGate store={store}>{children}</CentreGate>
@@ -437,7 +439,10 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
   );
   return (
     <PreviewStoreProvider store={store}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]">
+      <div
+        className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]"
+        style={height === undefined ? undefined : { height }}
+      >
         <TopRow
           onShortcut={actions.handleShortcut}
           shown={{

@@ -13,6 +13,7 @@ import { useSelection, useSessionsScope } from "../sessions";
 import { AppSidebar } from "../sidebar";
 import { currentVersion, useUpdatesScope } from "../updater";
 import { useUsage } from "../usage";
+import { useFitHeight } from "../viewport";
 
 import { ShellNewSession } from "./new-session";
 
@@ -41,9 +42,13 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
     setOpening(undefined);
   }, []);
   const listed = projects.status === "ready" ? projects.value : NO_PROJECTS;
+  const height = useFitHeight();
   return (
     <SidebarProvider>
-      <div className="flex h-dvh overflow-hidden">
+      <div
+        className="flex h-dvh overflow-hidden"
+        style={height === undefined ? undefined : { height }}
+      >
         <AppSidebar
           {...(active === undefined ? {} : { activeId: active.id })}
           {...(focused === undefined ? {} : { focusedId: focused.session.id })}
