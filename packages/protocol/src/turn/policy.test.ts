@@ -145,4 +145,10 @@ describe("turn attachment content", () => {
     expect(base64ByteLength("AAAA")).toBe(3);
     expect(base64Length(MAX_TURN_ATTACHMENT_BYTES)).toBe(699_052);
   });
+
+  it("sizes a long run of padding inside the text in linear time", () => {
+    const started = performance.now();
+    expect(base64ByteLength(`${"=".repeat(100_000)}AAAA`)).toBe(75_003);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
