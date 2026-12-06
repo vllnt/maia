@@ -46,7 +46,10 @@ const FoundRow = ({
         <span className={cn("block truncate", ROW_TEXT, PRIMARY)}>
           {repository.name}
         </span>
-        <span className={cn("block truncate font-mono", META_TEXT, MUTED)}>
+        <span
+          className={cn("block truncate font-mono", META_TEXT, MUTED)}
+          title={placeOf(repository)}
+        >
           {placeOf(repository)}
         </span>
       </span>
