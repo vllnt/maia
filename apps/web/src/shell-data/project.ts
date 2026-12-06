@@ -103,10 +103,12 @@ export const projectOf = (
   entries: readonly SessionEntry[],
   reading: Reading,
 ): Project => {
-  const others = otherSessionsOf(entries, managerOf(entries)?.session.id);
+  const managerId = managerOf(entries)?.session.id;
+  const others = otherSessionsOf(entries, managerId);
   return {
     avatar: avatarOf(summary),
     id: summary.id,
+    ...(managerId === undefined ? {} : { managerSessionId: managerId }),
     name: summary.name,
     sessions: others.map((entry) =>
       sessionRowOf(entry, reading.now, resultOf(entry, reading)),

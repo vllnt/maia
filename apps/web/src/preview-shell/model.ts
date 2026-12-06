@@ -84,6 +84,8 @@ export type Project = {
   readonly id: string;
   /** The machine the Project's manager Session runs on; absent when the data names none. */
   readonly machine?: Machine;
+  /** The Project's manager Session, whose conversation is the Project chat; absent until its first message starts one. */
+  readonly managerSessionId?: string;
   /** The Project's manager Session has news the person has not read: a blue dot on the Project row. */
   readonly managerUnread?: boolean;
   readonly name: string;

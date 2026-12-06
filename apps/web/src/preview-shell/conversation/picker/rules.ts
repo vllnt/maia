@@ -311,6 +311,18 @@ const newOnlyOf = (
 };
 
 /** What the trigger shows; `phase: "new"` adds the run-in and sandbox choices a new Session alone has. */
+/** What a Session names when it runs its CLI's own model, so the chip always names a model. */
+const DEFAULT_MODEL_SUMMARY = "Default model";
+
+/** The summary's model: the one the choice names, else the CLI's own when the executor takes any model. */
+const modelSummaryOf = (
+  model: string | undefined,
+  executor: PickerExecutorOffer | undefined,
+) => {
+  if (model !== undefined) return { model };
+  return executor?.anyModel === true ? { model: DEFAULT_MODEL_SUMMARY } : {};
+};
+
 export const summaryOf = (
   choice: PickerChoice,
   options?: PickerOffer,
@@ -336,7 +348,7 @@ export const summaryOf = (
         }
       : {}),
     ...(machine === undefined ? {} : { machine }),
-    ...(choice.model === undefined ? {} : { model: choice.model }),
+    ...modelSummaryOf(choice.model, executor),
   };
 };
 
