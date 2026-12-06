@@ -16,7 +16,19 @@ import {
 } from "./shell-tokens.js";
 
 const COMMAND_CANDIDATE = /\b(?:bash|find|rm|sh)\b/u;
-const DELETION_CANDIDATE = /(?:--r\S*|-\S*[rR]\S*|-delete)\b/u;
+const DELETION_FLAG = /[rR]|-delete(?!\w)/u;
+
+/**
+ * Whether a word of the command holds a dash followed by an `r` or `R`
+ * (`-rf`, `--recursive`, `-Rf`) or holds `-delete`. It reads word by word,
+ * in linear time, since a pattern over the whole command backtracks
+ * quadratically on a long run of dashes.
+ */
+const isDeletionCandidate = (command: string): boolean =>
+  command.split(/\s/u).some((word) => {
+    const dash = word.indexOf("-");
+    return dash !== -1 && DELETION_FLAG.test(word.slice(dash));
+  });
 const WHOLE_CONTENT_SUFFIX = /\/(?:\*|\.\*|\{\*,\.\*\})\/?$/u;
 const SHELLS = new Set(["bash", "sh"]);
 const MAXIMUM_SHELL_DEPTH = 4;
@@ -258,7 +270,6 @@ const inspectSegments = (
 export const inspectDestructiveCommand = (
   input: DestructiveCommandInput,
 ): GuardDecision =>
-  COMMAND_CANDIDATE.test(input.command) &&
-  DELETION_CANDIDATE.test(input.command)
+  COMMAND_CANDIDATE.test(input.command) && isDeletionCandidate(input.command)
     ? inspectSegments(input, 0)
     : allow();

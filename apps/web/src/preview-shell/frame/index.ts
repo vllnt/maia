@@ -31,6 +31,7 @@ export {
   frameModeOf,
   frontSheetOf,
   layoutKeyOf,
+  RAIL_WIDTH_KEY,
   rowPanesOf,
 } from "./layout";
 export type { PaneGroup } from "./resize";
@@ -81,7 +82,10 @@ export type {
   BuildFacts,
   ControlPort,
   InboxTarget,
+  MenuBinder,
   MustReadText,
+  NativeMenuRow,
+  NativeMenus,
   PausePreview,
   QueuedChange,
   QueuePort,
@@ -108,6 +112,7 @@ export {
   useShellChannel,
   useShellCheckout,
   useShellFailure,
+  useShellMenuBinder,
   useShellNow,
   useShellSource,
   useShellStatus,

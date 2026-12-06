@@ -145,6 +145,22 @@ describe("choiceOf and summaryOf", () => {
     expect(metaOf(summary)).toBe("unlisted");
   });
 
+  it("names the CLI's own model when the Session names none and the executor takes any", () => {
+    const anyModel: PickerOptions = {
+      ...OPTIONS,
+      executors: OPTIONS.executors.map((executor) =>
+        executor.id === "exec-one" ? { ...executor, anyModel: true } : executor,
+      ),
+    };
+    expect(summaryOf({ executor: "exec-one" }, anyModel).model).toBe(
+      "Default model",
+    );
+    expect(
+      summaryOf({ executor: "exec-one", model: "Model L" }, anyModel).model,
+    ).toBe("Model L");
+    expect(summaryOf({ executor: "exec-two" }, anyModel).model).toBeUndefined();
+  });
+
   it("works without options", () => {
     expect(summaryOf({ executor: "exec-one", model: "Model L" })).toEqual({
       executor: "exec-one",

@@ -17,6 +17,7 @@ export {
 export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
 export {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
   type WaitingSession,

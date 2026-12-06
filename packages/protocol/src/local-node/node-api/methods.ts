@@ -50,6 +50,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "connection.grant.set.confirm",
   "connection.grant.set.preview",
   "connection.list",
+  "connection.login.complete",
   "connection.login.start",
   "connection.models.list",
   "connection.pool.list",

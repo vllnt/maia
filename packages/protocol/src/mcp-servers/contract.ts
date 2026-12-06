@@ -15,8 +15,6 @@ import {
   mcpServersListParametersEffectSchema,
   mcpServersListResultEffectSchema,
   mcpServerSpecEffectSchema,
-  type mcpServersRequestEffectSchema,
-  type mcpServersResultEffectSchema,
   mcpServerTransportEffectSchema,
 } from "./effect-schema.js";
 
@@ -92,6 +90,20 @@ export const MCP_SERVER_SCHEMA_VERSION: "maia.mcp-server/v1" = schemaVersion;
 
 /** The MCP server requests, as the Node API takes them. */
 export type McpServersRequestPayload =
-  typeof mcpServersRequestEffectSchema.Type;
+  | {
+      readonly method: "mcp.servers.change.confirm";
+      readonly parameters: McpServersChangeConfirmParameters;
+    }
+  | {
+      readonly method: "mcp.servers.change.preview";
+      readonly parameters: McpServersChangePreviewParameters;
+    }
+  | {
+      readonly method: "mcp.servers.list";
+      readonly parameters: McpServersListParameters;
+    };
 /** The MCP server results, as the Node API answers them. */
-export type McpServersResultPayload = typeof mcpServersResultEffectSchema.Type;
+export type McpServersResultPayload =
+  | McpServersChangeConfirmResult
+  | McpServersChangePreviewResult
+  | McpServersListResult;

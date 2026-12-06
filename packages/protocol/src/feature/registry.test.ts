@@ -192,6 +192,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "connection.upkeep.confirm",
       "connection.grant.set.confirm",
       "connection.pool.set.confirm",
+      "connection.gateway.create",
       "interaction.respond",
       "approval.respond",
       "terminal.create",
@@ -396,6 +397,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["project.knowledge.remove.confirm", "destructive"],
       ["connection.system.confirm", "consequential"],
       ["connection.upkeep.confirm", "consequential"],
+      ["connection.gateway.create", "consequential"],
       ["interaction.respond", "consequential"],
       ["approval.respond", "consequential"],
       ["terminal.create", "consequential"],
@@ -612,6 +614,9 @@ const SECRET_FIELD =
   /(?:api[-_]?key|authorization|bearer|client[-_]?secret|cookie|credential|password|private[-_]?key|secret|token)/iu;
 /** Secret-looking fields that carry no stored secret, each with its reason. */
 const NOT_A_SECRET_VALUE: Readonly<Record<string, string>> = {
+  // A vendor page's one-time sign-in code: useless without the verifier inside the Node's own CLI
+  // process, and stored nowhere. A paired operator must send it; its name keeps it out of telemetry.
+  authorizationCode: "one-time sign-in code",
   // A board claim's lease token: the claim result hands it to the same caller over the same transport.
   claimToken: "lease token",
 };
@@ -809,6 +814,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "connection.grant.set.confirm",
       "connection.grant.set.preview",
       "connection.list",
+      "connection.login.complete",
       "connection.login.start",
       "connection.models.list",
       "connection.pool.list",

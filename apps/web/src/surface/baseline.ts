@@ -40,6 +40,7 @@ export const SURFACE_BASELINE: Partial<
   ["connection.grant.list"]: "SP-W22",
   ["connection.grant.set.confirm"]: "SP-W22",
   ["connection.grant.set.preview"]: "SP-W22",
+  ["connection.login.complete"]: "SP-W22",
   ["connection.pool.list"]: "SP-W22",
   ["connection.pool.set.confirm"]: "SP-W22",
   ["connection.pool.set.preview"]: "SP-W22",

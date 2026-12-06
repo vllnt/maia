@@ -64,21 +64,21 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Twenty Tauri commands (`node_request`,
+- **Narrow native bridge.** 21 Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands,
   [`folder_pick`](#folder-chooser), the three [update](#updates) commands
-  `shell_update_status`, `page_busy_set` and `shell_update_apply`, and
-  `shell_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins. The web renderer calls fourteen
+  `shell_update_status`, `page_busy_set` and `shell_update_apply`,
+  [`shell_menu_bind`](#menu-bar-macos), and `shell_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins. The web renderer calls fifteen
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 170 operations whose protocol feature
+  `node_request` admits only the 171 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -88,8 +88,9 @@ text works and microphone startup fails closed.
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
-  `connection.upkeep.confirm`, `container.create.confirm`,
+  (`agents.change.confirm`, `approval.respond`, `connection.gateway.create`,
+  `connection.system.confirm`, `connection.upkeep.confirm`,
+  `container.create.confirm`,
   `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
@@ -111,7 +112,16 @@ text works and microphone startup fails closed.
   parameters themselves. For `secret.set.confirm` it shows where the value
   goes (the origin and header, or nowhere), which Sessions may use it and
   the preview's expiry, and shows `secretValue` as `(hidden)`: the value is
-  in neither the parameters nor the digest the sheet shows.
+  in neither the parameters nor the digest the sheet shows. For
+  `connection.gateway.create` it shows the account's name, the base URL the
+  Node sends the key and model requests to, that URL's host on a line of
+  its own (whole, or cut from the start so the end of the domain shows),
+  and where the key comes from: a variable it names, or `apiKey`, shown as
+  `(hidden)` in the same way; a request with neither or both says the Node
+  will refuse it. Rust refuses a gateway whose base URL's host, as a URL
+  parser reads it, is not `localhost`, `127.0.0.0/8` or `[::1]` with
+  `request_denied` before any sheet: the Desktop holds the operator's
+  credential, which the Node's paired loopback rule does not hold to.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click
@@ -172,10 +182,11 @@ text works and microphone startup fails closed.
   again on its own, once, except a page that showed this warning: in the one
   case observed, it held no observation until it loaded again. This is an
   observation, not a guarantee.
-- **Secrets stay on this machine.** `secret.set.preview` and
-  `secret.set.confirm` go to the local Node alone: Rust refuses them for a
-  `remote:<name>` target with `request_denied` before any sheet or bridge,
-  so a value never crosses SSH (D-356). The page offers the value field only
+- **Secrets stay on this machine.** `secret.set.preview`,
+  `secret.set.confirm` and `connection.gateway.create` go to the local Node
+  alone: Rust refuses them for a `remote:<name>` target with
+  `request_denied` before any sheet or bridge, so a value or gateway key
+  never crosses SSH (D-356). The page offers the value or key field only
   where the shell's capability record says `secretEntry` and the page is the
   local Node's.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
@@ -260,6 +271,31 @@ absolute path, or `{ path: null }` when the person cancels.
   the Node on this machine: a remote Node's page types the path on that
   machine. Linux has no reviewed chooser yet, answers
   `platform_unsupported`, and the page offers the path field alone.
+
+## Menu bar (macOS)
+
+Desktop replaces the default macOS menu bar with its own, built from the
+page's command table (`COMMANDS` in `apps/web`), the table the launcher
+and the shortcuts sheet read. Desktop holds no list of commands.
+
+- **Before the page binds.** The bar holds the predefined items alone:
+  the app menu (About, the system's own panel; Services; Hide; Quit),
+  Edit (Undo, Redo, Cut, Copy, Paste, Select All, so text fields keep
+  their keys), Window and Help with the documentation link.
+- **When the page binds.** `shell_menu_bind` sends the commands each menu
+  lists (Settings in the app menu; File's New items; View's toggles and
+  the launcher; every Go page; Help's shortcuts) and opens a channel.
+  Desktop rebuilds the bar and sends a clicked item's command id on that
+  channel; the page runs it as its own menu would. A reload binds again.
+- **Bounded.** At most 32 commands, ids of the page's form, labels of at
+  most 64 characters without control characters, and no repeated id; any
+  other input is refused as `bounds_exceeded`. Only a Cmd chord becomes a
+  native shortcut, never on a key a predefined item holds (A, C, H, M, Q,
+  V, W, X, Z).
+- **The docs link** opens one fixed address through a native helper that
+  takes no input.
+- Linux keeps no menu bar; the page's launcher (Cmd/Ctrl+K) offers every
+  command.
 
 ## Updates
 

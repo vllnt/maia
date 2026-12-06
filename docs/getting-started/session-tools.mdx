@@ -64,7 +64,7 @@ maia mcp server list
 maia mcp server remove echo --expected-revision 1 --yes
 ```
 
-Adding and removing follow preview, confirmation and receipt: `--dry-run` shows the preview, `--yes` confirms it at once, and `--confirm-stdin` confirms a preview you pipe in. Both run on the Node's own machine only (loopback), from a trusted client; listing is a read a paired device may make too. A removed server keeps its record as evidence, and adding its name again revives it at the next revision. A Session already running keeps the servers it started with.
+Adding and removing follow preview, confirmation and receipt: `--dry-run` shows the preview, `--yes` confirms it at once, and `--confirm-stdin` confirms a preview you pipe in. Both run on the Node's own machine only (loopback), from a trusted client; listing is a read a paired device may make too. A removed server keeps its record as evidence, and adding its name again revives it at the next revision. A Session already running keeps the servers it started with; when it launches again, such as after the Node restarts, it leaves out any server removed since.
 
 ## Who a message reaches
 

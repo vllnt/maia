@@ -20,12 +20,15 @@ export type McpServersDatabaseOperations = {
   ) => Effect.Effect<McpServersResult, NodeRuntimeError>;
 };
 
-/** MCP server requests share the Node's single writer, so a read sees each committed change. */
+/**
+ * MCP server requests share the Node's single writer, so a read sees each
+ * committed change. Each Node holds one wrapper: a second would mint its own
+ * proof key and retire this one's proofs.
+ */
 export const makeMcpServersDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): McpServersDatabaseOperations => {
-  // Each Node holds one wrapper: a second would mint its own key and retire this one's proofs.
   const proofKey = randomBytes(32);
   return {
     executeMcpServersRequest: (actorId, request) =>

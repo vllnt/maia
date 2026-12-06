@@ -46,12 +46,6 @@ const requireServersAllowed = (
     );
 };
 
-/**
- * The selection a create stores: each field the request names, else the
- * Agent's. MCP servers need a Claude Code or Codex executor, no host
- * authority, and every name active in the Node's registry; anything else
- * fails the create.
- */
 type SelectionInput = {
   readonly agent?: AgentRecord;
   readonly parameters: SessionCreateParameters;
@@ -61,6 +55,12 @@ type SelectionInput = {
   };
 };
 
+/**
+ * The selection a create stores: each field the request names, else the
+ * Agent's. MCP servers need a Claude Code or Codex executor, no host
+ * authority, and every name active in the Node's registry; anything else
+ * fails the create.
+ */
 const resolveSelection = (
   database: DatabaseSync,
   input: SelectionInput,

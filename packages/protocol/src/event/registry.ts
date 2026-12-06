@@ -91,6 +91,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "capacity.changed",
       "limit.recorded",
       "login.started",
+      "login.completed",
       "grant.changed",
       "pool.changed",
       "github.created",

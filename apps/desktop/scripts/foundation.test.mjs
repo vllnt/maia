@@ -75,6 +75,7 @@ const MAIN_PERMISSIONS = [
   "allow-shell-update-status",
   "allow-page-busy-set",
   "allow-shell-update-apply",
+  "allow-shell-menu-bind",
   "allow-shell-ready",
 ];
 
@@ -82,7 +83,7 @@ const MAIN_PERMISSIONS = [
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -110,6 +111,7 @@ const DESKTOP_COMMANDS = [
   "shell_update_status",
   "page_busy_set",
   "shell_update_apply",
+  "shell_menu_bind",
   "shell_ready",
 ];
 
@@ -130,6 +132,7 @@ const desktopRustSources = () =>
     "src/dictation_bridge.rs",
     "src/folder_picker.rs",
     "src/shell_update.rs",
+    "src/shell_menu.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -685,6 +688,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_menu_bind",
     "shell_pair",
     "shell_ready",
     "shell_unpair",
@@ -696,6 +700,18 @@ void test("Desktop registers every shell command the SDK declares for the page",
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
     ["shell_pair", "shell_unpair"],
+  );
+});
+
+void test("the Help menu opens one fixed docs address through a native helper", () => {
+  const helper = readTauriSource("native/macos_docs.m");
+  assert.deepEqual(
+    [...helper.matchAll(/@"([^"]*)"/gu)].map((match) => match[1]),
+    ["https://maia-os.vllnt.com/en/docs"],
+  );
+  assert.match(
+    readTauriSource("native/macos_docs.h"),
+    /void maia_macos_open_docs\(void\);/u,
   );
 });
 
