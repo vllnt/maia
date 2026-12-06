@@ -71,7 +71,7 @@ const listKeyOf = (event: KeyboardEvent<HTMLElement>) => {
 };
 
 /** Moves the keys and the focus to the row at an index. */
-const focuserOf =
+export const focuserOf =
   (
     ordered: readonly HomeRow[],
     links: ReadonlyMap<string, HTMLAnchorElement>,
@@ -86,9 +86,12 @@ const focuserOf =
       link.focus();
       return;
     }
-    // A row far from the viewport renders once the keys stand on it (`keep`).
+    // A row far from the viewport renders once the keys stand on it
+    // (`keep`). A later key may have moved the keys on by then: the row
+    // they stand on is the one Tab reaches.
     requestAnimationFrame(() => {
-      links.get(id)?.focus();
+      const late = links.get(id);
+      if (late?.tabIndex === 0) late.focus();
     });
   };
 
