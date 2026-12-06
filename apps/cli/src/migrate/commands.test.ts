@@ -477,7 +477,9 @@ void test("skips an agent of the same name and another instruction, and a routin
       ),
       item(
         "routine-nobody",
-        skipped("A routine names who runs it: give 'agent' or 'executor'."),
+        skipped(
+          "A routine names who runs it: give 'agent', 'executor' or 'session'.",
+        ),
       ),
     ]),
   );

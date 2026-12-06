@@ -516,6 +516,51 @@ void test("refuses an agent's goal with no home Session, naming the fix, and a h
   );
 });
 
+/** The routine of the synthetic file, sent into its project's session with no agent. */
+const { agent: _agent, ...UNRUN } = DIGEST;
+const TARGETED = { ...UNRUN, session: { sourceId: "session-41" } } as const;
+
+void test("takes a routine's target Session, by a session of the file or a Session id, with or without its agent", async () => {
+  const byId = { ...TARGETED, session: { id: "session_01" } };
+  const withAgent = { ...DIGEST, session: { sourceId: "session-41" } };
+  const read = await parse({
+    ...MIGRATION,
+    routines: [
+      TARGETED,
+      { ...byId, sourceId: "routine-by-id" },
+      { ...withAgent, sourceId: "routine-agent" },
+    ],
+  });
+  assert.deepEqual(read.routines, [
+    TARGETED,
+    { ...byId, sourceId: "routine-by-id" },
+    { ...withAgent, sourceId: "routine-agent" },
+  ]);
+});
+
+void test("refuses a routine's target Session that points nowhere, works in another project or comes with an executor", async () => {
+  await refuses([
+    [
+      "routines 0 session names no item of this file",
+      {
+        ...MIGRATION,
+        routines: [{ ...TARGETED, session: { sourceId: "session-gone" } }],
+      },
+    ],
+    [
+      "routines 0 session works in another project",
+      {
+        ...MIGRATION,
+        routines: [{ ...TARGETED, session: { sourceId: "session-42" } }],
+      },
+    ],
+    [
+      "routines 0 gives session and executor: give one",
+      { ...MIGRATION, routines: [{ ...TARGETED, executor: "codex-cli" }] },
+    ],
+  ]);
+});
+
 void test("refuses items that repeat a source id, point nowhere or say too little", async () => {
   await refuses([
     [

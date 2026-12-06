@@ -6,7 +6,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { inputOf } from "./classes.js";
+import { inputOf, placeOf } from "./classes.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
@@ -81,17 +81,9 @@ const routineCheck = (
 ): unknown => {
   const item = fileItem(file.routines, sourceId);
   if (item === undefined || commandId === undefined) return undefined;
-  const projectId = idOf(named(plans.projects, item.project));
-  const agentId = idOf(named(plans.agents, item.agent));
-  const placed =
-    projectId !== undefined &&
-    (item.agent === undefined || agentId !== undefined);
-  const input = placed
-    ? inputOf(item, commandId, {
-        projectId,
-        ...(agentId === undefined ? {} : { agentId }),
-      })
-    : undefined;
+  const place = placeOf(item, plans);
+  const input =
+    place === undefined ? undefined : inputOf(item, commandId, place);
   return input?.success === true
     ? {
         class: "routines",
@@ -259,25 +251,33 @@ type References = {
   readonly session?: string | undefined;
 };
 
+/** A file's item that may name a Project, an Agent and a Session. */
+type Referring = {
+  readonly agent?: string | undefined;
+  readonly project?: string | undefined;
+  readonly session?:
+    undefined | { readonly id: string } | { readonly sourceId: string };
+};
+
+/** What an item refers to; a Session it names by id is no item of the file. */
+const referencesOf = (item: Referring | undefined): References => ({
+  agent: item?.agent,
+  project: item?.project,
+  session:
+    item?.session !== undefined && "sourceId" in item.session
+      ? item.session.sourceId
+      : undefined,
+});
+
 const REFERENCES: Readonly<
   Record<
     Checked,
     (file: MigrationFile, sourceId: string) => References | undefined
   >
 > = {
-  agents: (file, sourceId) => {
-    const item = fileItem(file.agents, sourceId);
-    const session = item?.session;
-    return {
-      project: item?.project,
-      session:
-        session !== undefined && "sourceId" in session
-          ? session.sourceId
-          : undefined,
-    };
-  },
+  agents: (file, sourceId) => referencesOf(fileItem(file.agents, sourceId)),
   projects: () => ({}),
-  routines: (file, sourceId) => fileItem(file.routines, sourceId),
+  routines: (file, sourceId) => referencesOf(fileItem(file.routines, sourceId)),
   sessions: (file, sourceId) => fileItem(file.sessions, sourceId),
 };
 
