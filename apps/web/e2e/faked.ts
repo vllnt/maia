@@ -42,7 +42,7 @@ export const operationOf = (route: Route) =>
   requestedOperation(route.request());
 
 /** The Node's answer envelope to a request, with `result` as its result. */
-const answer = (route: Route, messageId: unknown, result: Json) =>
+export const answer = (route: Route, messageId: unknown, result: Json) =>
   route.fulfill({
     json: {
       correlationId: messageId,

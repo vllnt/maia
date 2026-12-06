@@ -109,6 +109,19 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F1",
   }),
   shell({
+    id: "cli-setup",
+    operations: [
+      "harness.install.confirm",
+      "harness.install.preview",
+      "harness.update.confirm",
+      "harness.update.preview",
+    ],
+    routeKinds: ["settings"],
+    title:
+      "Install or update a coding CLI from Settings: the Node's preview, one confirm and its receipt",
+    userFlow: "F1",
+  }),
+  shell({
     id: "machine-update",
     operations: [
       "node.remote.list",
