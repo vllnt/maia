@@ -10,10 +10,10 @@ screen of its own.
 > builds for the iOS simulator, loads the export and boots to the shared
 > pairing form on iPhone and iPad, on iOS 26.5 and on an iOS 27 iPhone
 > simulator. On an iOS 26.5 iPhone simulator, pairing
-> by code and listing Sessions ran, and a revoked pairing returned to the
-> pairing form; reading a Session is written but not yet run on a
-> simulator. Live change streams, sign-out and a device build are not in it
-> yet.
+> by code and listing Sessions ran, a revoked pairing returned to the
+> pairing form, and signing out returned to the pairing form, also after a
+> cold relaunch; reading a Session is written but not yet run on a
+> simulator. Live change streams and a device build are not in it yet.
 
 ## How it works
 
@@ -56,6 +56,15 @@ Maia Node (loopback or its private-network listener)
   Node and passes the answer back. It decides nothing about operations; the
   Node authorizes each one by the pairing's role. Four requests run at
   once; the next is refused as `saturated`.
+- **Sign-out.** Settings > Account > Sign out asks the shell to forget its
+  pairing (`unpairShellNode`, `shell_unpair`): the shell deletes the
+  Keychain item, its next lifecycle read is `not_paired`, and the page
+  draws the pairing form at once. The page signs out this way only where
+  the shell reports `pairing`, so Desktop keeps its sign-out. A paired
+  client cannot revoke its own pairing at the Node (`node.pairing.confirm`
+  is not `paired`), so the Node still lists the pairing as active until a
+  person runs `maia node pair revoke`; the app no longer keeps its credential
+  (a request already in flight finishes with the copy it took).
 - **Transport security.** The only App Transport Security exception is
   `NSAllowsLocalNetworking`, never arbitrary loads. iOS does not count a
   tailnet address (100.64.0.0/10) as local, so cleartext to a Node's

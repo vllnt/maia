@@ -40,6 +40,7 @@ export {
   readDefinitionSnapshot,
   readSession,
   readSessionActivation,
+  requireWorkAdmission,
   type SessionActivationFailureReason,
   sessionCreateRequestDigest,
   sessionInboxAckRequestDigest,

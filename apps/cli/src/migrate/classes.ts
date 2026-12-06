@@ -247,16 +247,20 @@ const homeOf = (
     : CREATE;
 };
 
-/** The routine as the Node's create input, the shape `routine import` maps a file onto. */
+/**
+ * The routine as the Node's create input, the shape `routine import` maps a
+ * file onto. An import creates every routine paused, so none fires before a
+ * person resumes it.
+ */
 export const inputOf = (
-  { enabled, executor, name, prompt, schedule }: Item<"routines">,
+  { executor, name, prompt, schedule }: Item<"routines">,
   commandId: string,
   { agentId, projectId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
     name,
-    ...(enabled === false ? { paused: true } : {}),
+    paused: true,
     schedule,
     template: {
       ...(agentId === undefined ? { executor } : { agentId }),
@@ -297,6 +301,19 @@ const routineDecision =
         );
   };
 
+/** A routine the Node holds paused, marked so: an import creates each routine paused. */
+const pausedIn = (lives: ReadonlyMap<string, readonly Routine[]>) => {
+  const paused = new Set(
+    [...lives.values()]
+      .flat()
+      .flatMap(({ id, state }) => (state === "paused" ? [id] : [])),
+  );
+  return (item: PlanItem): PlanItem =>
+    item.action === "exists" && paused.has(item.id)
+      ? { ...item, paused: true }
+      : item;
+};
+
 /**
  * Routines, by the classification `routine import` uses: a live routine of
  * the same name and definition is the same routine. A receipt counts while
@@ -325,7 +342,7 @@ export const planRoutines = (
           ],
           routineDecision(context, plans, lives),
         ),
-        (items) => items.map(listedIn(idsOf(lives))),
+        (items) => items.map(listedIn(idsOf(lives))).map(pausedIn(lives)),
       ),
   );
 

@@ -148,7 +148,7 @@ const Session = ({
         onChange={onRemember}
       />
       <ActionRow
-        detail="Ends this browser's session at the Node. Other devices stay signed in."
+        detail="Signs this device out of the Node. Other devices stay signed in."
         title="Sign out"
       >
         <ActionButton onClick={onSignOut}>

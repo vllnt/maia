@@ -33,7 +33,8 @@ export const agentHarnessEffectSchema = Schema.Literals([
   EXECUTOR_IDS.pi,
 ]);
 
-const instruction = Schema.String.check(
+/** An Agent's instruction: one non-blank text of at most 16 KiB, with no NUL. */
+export const agentInstructionEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_AGENT_INSTRUCTION_BYTES),
   Schema.isPattern(/^[^\0]*$/u),
   Schema.makeFilter(
@@ -70,7 +71,7 @@ export const agentSpecEffectSchema = Schema.Struct({
   effort: Schema.optional(sessionEffortEffectSchema),
   harness: agentHarnessEffectSchema,
   homeSessionId: Schema.optional(id),
-  instruction,
+  instruction: agentInstructionEffectSchema,
   managerAgentId: Schema.optional(agentId),
   model: Schema.optional(connectionModelIdEffectSchema),
   name: displayNameEffectSchema,

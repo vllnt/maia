@@ -1,4 +1,5 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { execFile as execFileCallback, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -12,12 +13,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import type { Connection } from "@maiaos/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexLaunchDirectory,
+  codexSessionLaunch,
+  codexSessionTemporaryDirectory,
   codexWorkerArguments,
 } from "./session-launch.js";
+import type { CodexSessionLaunch } from "./transport/index.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -307,6 +315,152 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
         ].join(""),
       );
       expect(output.trim().split("\n")).toEqual(["INSIDE_READ"]);
+    },
+    PROBE_TIMEOUT,
+  );
+});
+
+/**
+ * Starts a real app-server with a Session's launch, opens its thread, and
+ * ends it once Codex answers; the app-server stops at end of input before it
+ * opens a thread, so input stays open until the answer.
+ */
+const openThread = (launch: CodexSessionLaunch, cwd: string) =>
+  new Promise<string>((resolve, reject) => {
+    const child = spawn(launch.executable, launch.arguments_, {
+      cwd: launch.workingDirectory,
+      env: launch.environment,
+      stdio: ["pipe", "pipe", "ignore"],
+      timeout: 20_000,
+    });
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+      if (output.split("\n").some((line) => line.includes('"id":2')))
+        child.stdin.end();
+    });
+    child.on("error", reject);
+    child.on("close", () => {
+      resolve(output);
+    });
+    child.stdin.write(
+      [
+        {
+          id: 1,
+          method: "initialize",
+          params: { clientInfo: { name: "maia", version: "0" } },
+        },
+        { method: "initialized" },
+        { id: 2, method: "thread/start", params: { cwd } },
+      ]
+        .map((message) => JSON.stringify({ jsonrpc: "2.0", ...message }))
+        .join("\n") + "\n",
+    );
+  });
+
+const digest = async (path: string): Promise<string> =>
+  createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+
+/**
+ * A system-default Connection's Session runs with the person's own Codex
+ * home. Codex records trust there for a Git folder it opens with a writable
+ * sandbox unless the launch already trusts it; this runs the real app-server
+ * against a fake home, on any platform, when MAIA_NODE_QUALIFY_CODEX names
+ * the approved `codex` binary.
+ */
+describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
+  let trustRoot = "";
+
+  beforeAll(async () => {
+    trustRoot = await realpath(
+      await mkdtemp(join(tmpdir(), "maia-codex-trust-")),
+    );
+  });
+
+  afterAll(async () => {
+    if (trustRoot !== "") await rm(trustRoot, { force: true, recursive: true });
+  });
+
+  it(
+    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was",
+    async () => {
+      const home = join(trustRoot, "home");
+      const config = join(home, ".codex", "config.toml");
+      const repository = join(trustRoot, "app");
+      const worktree = join(trustRoot, ".maia-worktrees", "app-coder");
+      await mkdir(join(home, ".codex"), { recursive: true });
+      await writeFile(
+        config,
+        'model = "gpt-test"\n\n[projects."/elsewhere"]\ntrust_level = "untrusted"\n',
+      );
+      await mkdir(repository);
+      await git(repository, "init", "--quiet", "--initial-branch=main");
+      await git(
+        repository,
+        "-c",
+        "user.name=Maia",
+        "-c",
+        "user.email=maia@localhost",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "init",
+      );
+      await git(
+        repository,
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        "maia/coder",
+        worktree,
+      );
+      const activation = {
+        commandId: "command_codex_trust",
+        executor: { connectionId: "connection_codex", kind: "codex-cli" },
+        nodePrivateRoot: join(trustRoot, "state"),
+        request: { kind: "start" },
+        sessionId: "session_codex_trust",
+        workingDirectory: worktree,
+        workspaceId: "workspace_codex",
+      } as ExecutorSessionActivationInput;
+      await mkdir(codexSessionTemporaryDirectory(activation), {
+        recursive: true,
+      });
+      /** The profile denies the person's home, where Codex may keep its program. */
+      const program = await realpath(codex ?? "");
+      const before = await digest(config);
+
+      const output = await openThread(
+        codexSessionLaunch({
+          activation,
+          base: {
+            ["HOME"]: home,
+            ["PATH"]: process.env.PATH ?? "/usr/bin:/bin",
+          },
+          connection: { configRoot: { kind: "system-default" } } as Connection,
+          disabledMcpServers: [],
+          executable: program,
+          prefixArguments: [],
+          profile: {
+            access: "write",
+            asks: true,
+            grants: {
+              cacheDirectory: join(trustRoot, "state", "cache"),
+              gitConfigFile: join(trustRoot, "state", "gitconfig"),
+              platform: process.platform,
+            },
+            sandbox: { denials: [], reads: [program] },
+          },
+        }),
+        codexLaunchDirectory(activation),
+      );
+
+      expect(output).toContain('"id":2,"result"');
+      expect(await digest(config)).toBe(before);
     },
     PROBE_TIMEOUT,
   );

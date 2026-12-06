@@ -28,9 +28,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * `session.settings.set` (EFFORT-SWITCH) takes it to 2,245,412 B: its result
  * expands the Session as every Session result does, and its event joins the
  * Session event union.
+ * `migration.plan.check`, whose parameters name the create input of four
+ * classes and whose result names what a refused item needs, measures
+ * 2,257,944 B together with the must-read text (MUSTREAD-1).
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_245_412 + 8 * 1024;
+const maximumGraphBytes = 2_257_944 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -143,18 +146,20 @@ const maximumGraphBytes = 2_245_412 + 8 * 1024;
  * at its size limit for the turn attachment read, one more file on the
  * package entry, measured (244 and 210). The browser scope (entry,
  * contract, policy and descriptor) adds four more to both, measured
- * (248 and 214).
+ * (248 and 214). The migration scope (entry, contract, policy and
+ * descriptor of `migration.plan.check`) adds four more to both, measured
+ * (252 and 218).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 248,
+      ["."]: 252,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 214,
+      ["./feature-registry"]: 218,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,
