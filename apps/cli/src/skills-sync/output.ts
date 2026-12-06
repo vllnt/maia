@@ -77,6 +77,42 @@ const showRow = (entry: SkillsSyncNodeShown<ProtocolError>): string => {
   ]);
 };
 
+const MAIA_SKILLS_TABLE = {
+  empty: "",
+  headers: ["NODE", "MAIA SKILL", "VERSION", "HARNESSES"],
+} as const;
+
+type Shown = Extract<SkillsSyncNodeShown<ProtocolError>, { outcome: "shown" }>;
+type MaiaSkill = NonNullable<Shown["shown"]["maiaSkills"]>[number];
+
+/** `claude-code installed`, `codex-cli outdated v1` or `codex-cli edited`. */
+const copyText = (copy: MaiaSkill["harnesses"][number]): string =>
+  "version" in copy && copy.state === "outdated"
+    ? `${copy.id} outdated v${String(copy.version)}`
+    : `${copy.id} ${copy.state}`;
+
+const maiaSkillRows = (entry: SkillsSyncNodeShown<ProtocolError>) =>
+  entry.outcome === "failed"
+    ? []
+    : (entry.shown.maiaSkills ?? []).map((skill) =>
+        tab([
+          cell(entry.node),
+          skill.name,
+          `v${String(skill.version)}`,
+          skill.harnesses.map(copyText).join(", "),
+        ]),
+      );
+
+/** Maia's own skills in each harness, for the Nodes that report them. */
+const maiaSkillsText = (
+  nodes: readonly SkillsSyncNodeShown<ProtocolError>[],
+): string => {
+  const rows = nodes.flatMap(maiaSkillRows);
+  return rows.length === 0
+    ? ""
+    : `\n${formatRows(rows, (row) => row, MAIA_SKILLS_TABLE)}`;
+};
+
 const PREVIEW_TABLE = {
   empty: "No Node was asked.",
   headers: ["NODE", "OUTCOME", "STANDING", "DETAIL"],
@@ -248,7 +284,7 @@ export const formatSkillsSyncResult = (
   setFile?: string,
 ): string => {
   if (result.method === "skills.sync.show")
-    return formatRows(result.nodes, showRow, SHOW_TABLE);
+    return `${formatRows(result.nodes, showRow, SHOW_TABLE)}${maiaSkillsText(result.nodes)}`;
   const next: Next = {
     commandId: result.commandId,
     kind: result.kind,
