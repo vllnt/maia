@@ -79,9 +79,7 @@ const makeWorkspace = async (): Promise<Workspace> => {
     ),
     ...Object.fromEntries([
       ["MAIA_TEST_MODE", "1"],
-      ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-      ...Object.entries(builtNodeHomeEnvironment(home)),
-      ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
+      ...Object.entries(builtNodeHomeEnvironment(home, root)),
       ["PATH", `${shim}:${process.env.PATH ?? ""}`],
     ]),
   };

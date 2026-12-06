@@ -54,6 +54,7 @@ const Header = ({
   <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 border-b border-[oklch(var(--shell-divider))] px-3 md:px-[var(--shell-thread-pad-x)]">
     <Link
       aria-label={`Back to the chat with ${agent.name}`}
+      back
       className={cn(BUTTON, "w-7 justify-center border-transparent px-0")}
       href={agentChatHrefOf(workspaceId, agent.id)}
     >

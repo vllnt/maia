@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EXECUTOR_IDS } from "../executor/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import { SESSION_LIST_GOAL_PREVIEW_LENGTH } from "../goal/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
@@ -12,6 +13,7 @@ import {
   sessionEventSchema,
   sessionForkConfirmParametersSchema,
   sessionForkPreviewParametersSchema,
+  sessionListResultSchema,
   sessionSchema,
   sessionSettingsSetParametersSchema,
   sessionSettingsSetResultSchema,
@@ -482,5 +484,48 @@ describe("Session settings set in place", () => {
         sessionId: "session_01",
       }).success,
     ).toBe(true);
+  });
+});
+
+const listedSession = (id: string) => ({
+  createdAt: "2026-10-02T10:00:00.000Z",
+  id,
+  projectId: "project_alpha",
+  revision: "3",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: "2026-10-02T10:01:00.000Z",
+  workspaceId: "workspace_alpha",
+  workspaceRevision: "1",
+});
+
+describe("session.list goals", () => {
+  const page = {
+    items: [listedSession("session_a"), listedSession("session_b")],
+    method: "session.list",
+  };
+  const goal = { sessionId: "session_a", state: "active", text: "Ship it." };
+
+  it("carries the open goal of listed Sessions, once each", () => {
+    expect(
+      sessionListResultSchema.safeParse({
+        ...page,
+        goals: [goal, { ...goal, sessionId: "session_b", state: "paused" }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a goal of an unlisted Session, a repeat, an ended goal and a text past the preview", () => {
+    [
+      [{ ...goal, sessionId: "session_other" }],
+      [goal, goal],
+      [{ ...goal, state: "done" }],
+      [{ ...goal, text: "" }],
+      [{ ...goal, text: "x".repeat(SESSION_LIST_GOAL_PREVIEW_LENGTH + 1) }],
+    ].forEach((goals) => {
+      expect(
+        sessionListResultSchema.safeParse({ ...page, goals }).success,
+      ).toBe(false);
+    });
   });
 });

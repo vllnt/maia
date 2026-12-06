@@ -1,4 +1,8 @@
-import { type NodeSettings, parseMaiaConfig } from "@maiaos/agent/config";
+import {
+  type MaiaConfig,
+  type NodeSettings,
+  parseMaiaConfig,
+} from "@maiaos/agent/config";
 import { Context } from "effect";
 
 /** Every `[node]` key at its default, from the one schema. */
@@ -15,4 +19,17 @@ export const defaultNodeSettings: NodeSettings = parseMaiaConfig({
 export class CurrentNodeSettings extends Context.Reference<NodeSettings>(
   "@maiaos/node/settings/NodeSettings",
   { defaultValue: () => defaultNodeSettings },
+) {}
+
+/** The `[runtime]` table of `config.toml`. */
+export type RuntimeSettings = MaiaConfig["runtime"];
+
+/**
+ * The `[runtime]` settings of this process, provided by `withProcessSettings`
+ * like `CurrentNodeSettings`. `root` moves every file of the profile under
+ * `<root>/<hash>/`; unset, the Node uses the platform folders.
+ */
+export class CurrentRuntimeSettings extends Context.Reference<RuntimeSettings>(
+  "@maiaos/node/settings/RuntimeSettings",
+  { defaultValue: () => ({}) },
 ) {}

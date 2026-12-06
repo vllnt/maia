@@ -8,9 +8,12 @@ import type { ReactNode } from "react";
 export const CHIP =
   "inline-flex h-11 max-w-[min(24rem,75vw)] items-center gap-x-1.5 rounded-full border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] min-[1100px]:h-8";
 
+/** A chip that names a state keeps its whole label. */
+export const STATE_CHIP = `${CHIP} shrink-0`;
+
 /**
- * The goal chip gives way first: it truncates further so the chips beside
- * it stay in view on a phone.
+ * The goal chip gives way first: it truncates further so the state chips
+ * beside it stay in view on a phone.
  */
 export const GOAL_CHIP = `${CHIP} min-w-24`;
 

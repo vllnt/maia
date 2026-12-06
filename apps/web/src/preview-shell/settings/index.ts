@@ -51,6 +51,7 @@ export type {
   ConnectionUsage,
   DetectedCli,
   ExecutorKind,
+  ExistingCli,
   InvocationContext,
   NamedEntry,
   NodeLifecycle,
