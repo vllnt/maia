@@ -20,9 +20,20 @@ const setup = Effect.gen(function* () {
   const steers: { readonly commandId: string; readonly sessionId: string }[] =
     [];
   const steering = { fails: false };
+  const mirrors: {
+    readonly commandId: string;
+    readonly sessionId: string;
+    readonly text?: string;
+  }[] = [];
   const services = {
     database: operations,
     interruptTurn: () => Effect.void,
+    mirrorGoal: (input: (typeof mirrors)[number]) =>
+      steering.fails
+        ? Effect.fail(makeNodeRuntimeError("outcome_unknown", "Lost."))
+        : Effect.sync(() => {
+            mirrors.push(input);
+          }),
     profile: "fixture",
     steerGoal: (input: (typeof steers)[number]) =>
       steering.fails
@@ -33,6 +44,7 @@ const setup = Effect.gen(function* () {
   };
   return {
     goals: () => database.prepare("SELECT * FROM session_goals").all(),
+    mirrors,
     run: (request: GoalRequest) => executeGoalRequest(services, request),
     services,
     steering,
@@ -100,7 +112,7 @@ describe("a goal change reaching the Session's running turn", () => {
       }),
   );
 
-  it.effect("keeps the change when the steer fails", () =>
+  it.effect("keeps the change when the steer and the mirror fail", () =>
     Effect.gen(function* () {
       const { run, steering } = yield* setup;
       steering.fails = true;
@@ -112,5 +124,43 @@ describe("a goal change reaching the Session's running turn", () => {
         goal: { revision: "1" },
       });
     }),
+  );
+});
+
+describe("a person's goal change reaching the harness's own goal", () => {
+  it.effect(
+    "mirrors each new set, text update and clear once, never a change of the lines alone, a read or a retry",
+    () =>
+      Effect.gen(function* () {
+        const { mirrors, run } = yield* setup;
+        yield* run(setGoal({}));
+        yield* run(setGoal({}));
+        yield* run(showGoal());
+        yield* run(updateGoal({}));
+        yield* run(updateGoal({}));
+        yield* run({
+          method: "goal.update",
+          parameters: {
+            commandId: "command_lines",
+            dod: [{ text: "Tests pass." }],
+            expectedRevision: "2",
+            sessionId: "session_01",
+          },
+        });
+        yield* run(clearGoal({ expectedRevision: "3" }));
+        expect(mirrors).toEqual([
+          {
+            commandId: "command_set",
+            sessionId: "session_01",
+            text: "Ship the slice.",
+          },
+          {
+            commandId: "command_update",
+            sessionId: "session_01",
+            text: "Ship the slice and its docs.",
+          },
+          { commandId: "command_clear", sessionId: "session_01" },
+        ]);
+      }),
   );
 });

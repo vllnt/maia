@@ -32,6 +32,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   findPersistedTurnSend,
   queueCommandTurn,
+  queueGoalMirrorTurn,
   queueTurnRequest,
   type TurnRequestServices,
 } from "../turn/application/index.js";
@@ -528,6 +529,67 @@ export const confirmationOfSentCommand = (
         },
       }
     : undefined;
+
+/** A person's change of a Session's goal, under its command ID: the new text, or none for a clear. */
+type GoalChange = {
+  readonly commandId: string;
+  readonly sessionId: string;
+  readonly text?: string;
+};
+
+/** The native command lines that replace the harness's goal: clear it, then set the text when there is one. */
+const mirrorLines = (text?: string): readonly string[] =>
+  text === undefined ? ["clear"] : ["clear", text];
+
+/** Queues `/goal <text>` as the `at`-th line of the mirror, at the Session's revision now. */
+const queueGoalLine = Effect.fn("SessionCommand.queueGoalLine")(function* (
+  services: SessionCommandServices,
+  change: GoalChange,
+  line: { readonly at: number; readonly text: string },
+) {
+  const { revision } = (yield* services.database.showSession(change.sessionId))
+    .session;
+  const sent = yield* queueGoalMirrorTurn(
+    services,
+    {
+      method: "turn.send",
+      parameters: {
+        commandId: `goal_mirror_${String(line.at)}_${hash(change.commandId)}`,
+        expectedRevision: revision,
+        input: {
+          text: confirmedCommandText("goal", line.text),
+          type: "text",
+        },
+        sessionId: change.sessionId,
+      },
+    },
+    LOCAL_USER_ACTOR_ID,
+  );
+  return sent.turn;
+});
+
+/**
+ * Replaces the harness's own goal after a person changed Maia's: `/goal
+ * clear`, then `/goal <text>`, as two command turns queued in that order
+ * behind any running turn, as the person. The person's save is the
+ * confirmation, and neither turn spends the goal's budget. Each line has its
+ * own command ID derived from the change's (its digest, which fits an ID's
+ * bound), so a retry replays it and never queues it twice. A Session whose
+ * executor declares no runnable `/goal` at its harness version gets nothing.
+ * Maia's stored goal stays the authority (D-235).
+ */
+export const mirrorGoalCommands = Effect.fn("SessionCommand.mirrorGoal")(
+  function* (services: SessionCommandServices, change: GoalChange) {
+    const { session } = yield* services.database.showSession(change.sessionId);
+    if (session.executor === undefined) return [];
+    const { listed } = yield* declaredFor(services, change.sessionId);
+    const goal = listed.commands.find(({ name }) => name === "goal");
+    if (goal === undefined || goal.class === "refused") return [];
+    return yield* Effect.forEach(mirrorLines(change.text), (arguments_, at) =>
+      queueGoalLine(services, change, { at, text: arguments_ }),
+    );
+  },
+);
 
 export const executeSessionCommandRequest = (
   services: SessionCommandServices,

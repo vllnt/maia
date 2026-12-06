@@ -19,6 +19,13 @@ export type GoalSteer = (input: {
   readonly sessionId: string;
 }) => Effect.Effect<unknown, NodeRuntimeError>;
 
+/** A person's goal change for the harness's own `/goal`: the new text, or none for a clear. */
+export type GoalMirror = (input: {
+  readonly commandId: string;
+  readonly sessionId: string;
+  readonly text?: string;
+}) => Effect.Effect<unknown, NodeRuntimeError>;
+
 export type GoalRequestServices = {
   readonly database: Pick<
     GoalDatabaseOperations,
@@ -29,6 +36,8 @@ export type GoalRequestServices = {
     readonly commandId: string;
     readonly turnId: string;
   }) => Effect.Effect<unknown, NodeRuntimeError>;
+  /** Replaces the harness's own goal after a person's change; absent, the Node sends none. */
+  readonly mirrorGoal?: GoalMirror;
   readonly profile: string;
   readonly steerGoal: GoalSteer;
 };
@@ -64,6 +73,56 @@ export const steerChangedGoal = (
     Effect.catch((error) =>
       Effect.logWarning(
         "maia.node.goal_steer_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", sessionId],
+        ]),
+      ),
+    ),
+    Effect.as(result),
+  );
+};
+
+/** The text a person's new change gives the harness's goal: none for a clear; a change of the lines alone, or any other method, gives nothing. */
+const mirrorOf = (
+  request: GoalRequest,
+  result: GoalResult,
+): undefined | { readonly commandId: string; readonly text?: string } => {
+  if (!("delivery" in result) || result.delivery !== "new") return undefined;
+  if (result.method === "goal.clear") return { commandId: result.commandId };
+  if (
+    result.method === "goal.set" ||
+    (result.method === "goal.update" &&
+      request.method === "goal.update" &&
+      request.parameters.text !== undefined)
+  )
+    return { commandId: result.commandId, text: result.goal.text };
+  return undefined;
+};
+
+/**
+ * After a person's new set, text update or clear of a Session's goal,
+ * replaces the harness's own goal (`/goal clear`, then `/goal <text>`). Like
+ * the steer, the change stands whatever the mirror does: the Node logs a
+ * failure. A retried change mirrors nothing again.
+ */
+export const mirrorChangedGoal = (
+  mirror: GoalMirror | undefined,
+  request: GoalRequest,
+  result: GoalResult,
+): Effect.Effect<GoalResult> => {
+  const change = mirrorOf(request, result);
+  if (
+    mirror === undefined ||
+    change === undefined ||
+    !("sessionId" in request.parameters)
+  )
+    return Effect.succeed(result);
+  const { sessionId } = request.parameters;
+  return mirror({ ...change, sessionId }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.goal_mirror_failed",
         new Map<string, unknown>([
           ["code", error.code],
           ["sessionId", sessionId],
@@ -121,5 +180,6 @@ export const executeGoalRequest = Effect.fn("Goal.executeRequest")(function* (
     request,
   );
   const settled = yield* interruptPaused(services, result);
-  return yield* steerChangedGoal(services.steerGoal, request, settled);
+  const steered = yield* steerChangedGoal(services.steerGoal, request, settled);
+  return yield* mirrorChangedGoal(services.mirrorGoal, request, steered);
 });

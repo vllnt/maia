@@ -20,6 +20,7 @@ import { sendTurnRequest } from "../turn/application/index.js";
 
 import {
   executeSessionCommandRequest,
+  mirrorGoalCommands,
   type SessionCommandServices,
 } from "./requests.js";
 
@@ -693,4 +694,53 @@ describe("a Claude Code Session's repository commands", () => {
       });
       expect(node.sent).toEqual([]);
     }));
+});
+
+/** Mirrors a person's goal change under one command ID into `node`'s Session. */
+const mirror = (node: ReturnType<typeof makeNode>, text?: string) =>
+  run(
+    mirrorGoalCommands(node.services, {
+      commandId: "command_goal_update",
+      sessionId: SESSION_ID,
+      ...(text === undefined ? {} : { text }),
+    }),
+  );
+
+describe("the harness's own goal after a person's goal change", () => {
+  it("queues /goal clear, then /goal with the new text, once, without spending the goal's budget", async () => {
+    const node = makeNode({ kind: "codex-cli", version: CODEX_COMMANDS.from });
+    const spent: string[] = [];
+    const services: SessionCommandServices = {
+      ...node.services,
+      database: {
+        ...node.services.database,
+        spendGoalBudget: (sessionId) =>
+          Effect.sync(() => {
+            spent.push(sessionId);
+            return "spent" as const;
+          }),
+      },
+    };
+    const once = { ...node, services };
+    await mirror(once, "Ship the chip row.");
+    await mirror(once, "Ship the chip row.");
+    expect(node.sent).toEqual(["/goal clear", "/goal Ship the chip row."]);
+    expect(spent).toEqual([]);
+  });
+
+  it("queues /goal clear alone for a cleared goal", async () => {
+    const node = makeNode({ kind: "codex-cli", version: CODEX_COMMANDS.from });
+    await mirror(node);
+    expect(node.sent).toEqual(["/goal clear"]);
+  });
+
+  it("sends nothing to a harness that declares no /goal, or not at its version", async () => {
+    const plain = makeNode({ kind: "test-commands" });
+    const older = makeNode({ kind: "codex-cli", version: "0.1.0" });
+    const unreported = makeNode({ kind: "codex-cli", version: undefined });
+    await Promise.all(
+      [plain, older, unreported].map((node) => mirror(node, "Ship it.")),
+    );
+    expect([plain.sent, older.sent, unreported.sent]).toEqual([[], [], []]);
+  });
 });
