@@ -104,6 +104,7 @@ export {
   ShellSourceProvider,
   useShellBoot,
   useShellChannel,
+  useShellCheckout,
   useShellFailure,
   useShellNow,
   useShellSource,

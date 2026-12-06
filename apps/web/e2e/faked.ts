@@ -532,6 +532,28 @@ export const laySession = (page: Page, sessionId: string, fields: Json) =>
   });
 
 /**
+ * Lays `fields` over each `node.status` answer, for a Node the test Node is
+ * not, such as a dev worktree's. Every other request reaches the Node
+ * unchanged.
+ */
+export const layNodeStatus = (page: Page, fields: Json) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "node.status") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const result = fieldOf(fieldOf(body, "payload"), "result");
+    if (!isRecord(result)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await answer(route, operation.messageId, { ...result, ...fields });
+  });
+
+/**
  * Fails one Session with `failure`, for a failure the test Node does not
  * reach on its own, such as `saturated`. The record takes the `failed` state
  * too: the Node gives a failure to a failed Session alone.
