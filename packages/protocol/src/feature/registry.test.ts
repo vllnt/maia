@@ -805,6 +805,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "connection.grant.set.confirm",
       "connection.grant.set.preview",
       "connection.list",
+      "connection.login.complete",
       "connection.login.start",
       "connection.models.list",
       "connection.pool.list",

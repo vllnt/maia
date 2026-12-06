@@ -14,6 +14,8 @@ import {
   connectionCreateResultSchema as createResult,
   connectionListParametersSchema as list,
   connectionListResultSchema as listResult,
+  connectionLoginCompleteParametersSchema as loginComplete,
+  connectionLoginCompleteResultSchema as loginCompleteResult,
   connectionLoginStartParametersSchema as loginStart,
   connectionLoginStartResultSchema as loginStartResult,
   connectionSchema,
@@ -231,6 +233,43 @@ describe("connection requests", () => {
       flow: "device-code",
     } as const;
     expect(loginStart.parse(login)).toEqual(login);
+    const pasted = { ...login, flow: "pasted-code" } as const;
+    expect(loginStart.parse(pasted)).toEqual(pasted);
+    const completion = {
+      code: "one-time-code#state_value",
+      commandId: "command_05",
+      connectionId: "connection_01",
+      expectedRevision: "3",
+      loginId: "login_01",
+    } as const;
+    expect(loginComplete.parse(completion)).toEqual(completion);
+  });
+
+  it("takes one bounded code without whitespace to finish a sign-in", () => {
+    const completion = {
+      code: "one-time-code",
+      commandId: "command_05",
+      connectionId: "connection_01",
+      expectedRevision: "3",
+      loginId: "login_01",
+    } as const;
+    const refused = [
+      { ...completion, code: "" },
+      { ...completion, code: "two words" },
+      { ...completion, code: "line\n" },
+      { ...completion, code: "x".repeat(4097) },
+      { ...completion, loginId: "" },
+      { ...completion, loginId: "l".repeat(129) },
+      { ...completion, expectedRevision: "0" },
+      { ...completion, flow: "pasted-code" },
+    ];
+    refused.forEach((value) => {
+      expect(loginComplete.safeParse(value).success).toBe(false);
+    });
+    expect(
+      loginComplete.safeParse({ ...completion, code: "x".repeat(4096) })
+        .success,
+    ).toBe(true);
   });
 
   it("rejects unknown login flows and non-boolean refresh flags", () => {
@@ -330,6 +369,10 @@ describe("connection requests", () => {
     expect(agentExposureOf("connection.login.start").access).toBe("human-only");
     expect(agentExposureOf("connection.usage.show").access).toBe("unsupported");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.login.start");
+    expect(agentExposureOf("connection.login.complete").access).toBe(
+      "human-only",
+    );
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.login.complete");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.usage.show");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.create");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.state.set");
@@ -439,6 +482,35 @@ describe("connection results", () => {
         method: "connection.usage.show",
       }).success,
     ).toBe(false);
+  });
+
+  it("binds a finished sign-in to the record and never echoes the code", () => {
+    const finished = {
+      commandId: "command_05",
+      connection: { ...managed, executor: "claude-code", revision: "3" },
+      delivery: "new",
+      expectedRevision: "2",
+      method: "connection.login.complete",
+      receipt: {
+        ...receipt,
+        aggregateRevision: "3",
+        commandId: "command_05",
+        method: "connection.login.complete",
+      },
+    } as const;
+    expect(loginCompleteResult.parse(finished)).toEqual(finished);
+    const refused = [
+      { ...finished, expectedRevision: "3" },
+      {
+        ...finished,
+        receipt: { ...finished.receipt, method: "connection.login.start" },
+      },
+      { ...finished, code: "one-time-code" },
+      { ...finished, login: { expiresAt: receipt.createdAt, loginId: "l" } },
+    ];
+    refused.forEach((value) => {
+      expect(loginCompleteResult.safeParse(value).success).toBe(false);
+    });
   });
 
   it("rejects duplicate page items and cursors without items", () => {

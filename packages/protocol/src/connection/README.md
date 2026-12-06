@@ -14,6 +14,7 @@ decision record is [External brain and vendor executors](https://maia-os.vllnt.c
 | `connection.capacity.set`   | mutation | human-only  | yes     |
 | `connection.usage.show`     | read     | unsupported | no      |
 | `connection.login.start`    | mutation | human-only  | yes     |
+| `connection.login.complete` | mutation | human-only  | yes     |
 | `connection.gateway.create` | mutation | human-only  | yes     |
 | `connection.models.list`    | read     | unsupported | no      |
 | `connection.detect`         | read     | unsupported | no      |
@@ -59,13 +60,25 @@ operator without an Invocation attachment may call these operations.
   root and returns what the operator must open or type (`authUrl`, or
   `userCode` plus `verificationUrl`) with a `loginId` and `expiresAt`. The
   vendor completes the login inside its root; Maia never sees the credential.
-  Today only `codex-cli` supports it. A Claude Code account signs in with
-  `claude auth login` run for its own config root, which keeps one Keychain
-  login per root; Maia never stores or reads a vendor credential.
+  The `flow` follows the executor: a `codex-cli` account takes `browser` or
+  `device-code`, a `claude-code` account `pasted-code` alone.
+- A `pasted-code` sign-in runs `claude auth login` for the account's own
+  config root and returns its `authUrl`. The vendor page shows a one-time
+  code after sign-in; `connection.login.complete` takes that `code` with the
+  `loginId` and the revision the start returned, hands it to the waiting CLI
+  once, and records the sign-in (revision plus one, event
+  `connection.login.completed`) only when the CLI then reports the account
+  signed in. The code is 1 to 4096 characters without whitespace, single
+  use, and useless without the verifier inside that CLI process; no record,
+  result, event, receipt, log or request digest carries it. A sign-in
+  accepts one code: a second, one for another connection or one after the
+  sign-in expired fails, and the person starts again. At a terminal,
+  `maia login claude` runs the same vendor sign-in directly.
 - A paired client with the operator role, such as the web app, may call
-  `connection.create` and `connection.login.start`: neither carries a
-  secret, and the device-code sign-in returns only the code and the address
-  the person opens.
+  `connection.create`, `connection.login.start` and
+  `connection.login.complete`. None of them returns a secret: the device-code
+  sign-in returns only the code and the address the person opens, and the
+  pasted code goes in once and never comes back.
 
 ## Installed CLIs and setup
 

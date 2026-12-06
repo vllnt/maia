@@ -683,6 +683,34 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "setConnectionState" },
   },
+  {
+    method: "connection.login.complete",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person signs a connection in.",
+      },
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "completeConnectionLogin" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const CONNECTION_FEATURE: MaiaOperationsFeature<

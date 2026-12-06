@@ -64,11 +64,18 @@ const loginStart = Schema.Struct({
   login: connectionLoginEffectSchema,
   method: Schema.Literal("connection.login.start"),
 });
+/** A finished sign-in: the account's record, never the code that finished it. */
+const loginCompletion = Schema.Struct({
+  ...mutation,
+  expectedRevision: connectionRevisionEffectSchema,
+  method: Schema.Literal("connection.login.complete"),
+});
 const receiptMatches = (
   value:
     | typeof capacityChange.Type
     | typeof creation.Type
     | typeof gatewayCreation.Type
+    | typeof loginCompletion.Type
     | typeof loginStart.Type
     | typeof stateChange.Type,
 ): boolean =>
@@ -142,6 +149,9 @@ export const connectionLoginStartResultEffectSchema = loginStart.check(
           value.login.verificationUrl !== undefined)),
   ),
 );
+export const connectionLoginCompleteResultEffectSchema = loginCompletion.check(
+  Schema.makeFilter((value) => receiptMatches(value) && advancedByOne(value)),
+);
 export const connectionUsageShowResultEffectSchema = Schema.Struct({
   connection: connectionEffectSchema,
   method: Schema.Literal("connection.usage.show"),
@@ -169,6 +179,7 @@ export const connectionResultEffectSchema = Schema.Union([
   connectionCreateResultEffectSchema,
   connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginCompleteResultEffectSchema,
   connectionLoginStartResultEffectSchema,
   connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,

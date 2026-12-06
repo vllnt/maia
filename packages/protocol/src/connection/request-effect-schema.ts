@@ -227,15 +227,37 @@ export const connectionUsageShowParametersEffectSchema = Schema.Struct({
   connectionId: id,
   refresh: Schema.optional(Schema.Boolean),
 });
+/**
+ * How a vendor sign-in finishes: Codex in a `browser` or with a `device-code`;
+ * Claude Code with a `pasted-code`, the one-time code the vendor page shows
+ * after sign-in, which `connection.login.complete` hands to the waiting CLI.
+ */
 const connectionLoginFlowEffectSchema = Schema.Literals([
   "browser",
   "device-code",
+  "pasted-code",
 ]);
 export const connectionLoginStartParametersEffectSchema = Schema.Struct({
   commandId: id,
   connectionId: id,
   expectedRevision: connectionRevisionEffectSchema,
   flow: connectionLoginFlowEffectSchema,
+});
+/**
+ * The one-time code a vendor page shows after sign-in: a credential-like
+ * value Maia writes to the waiting CLI alone and never records, logs or
+ * echoes back.
+ */
+const connectionLoginCodeEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(/^\S+$/u),
+);
+export const connectionLoginCompleteParametersEffectSchema = Schema.Struct({
+  code: connectionLoginCodeEffectSchema,
+  commandId: id,
+  connectionId: id,
+  expectedRevision: connectionRevisionEffectSchema,
+  loginId: boundedText(128),
 });
 /**
  * Stores a gateway's base URL and the reference to its key: the key itself
@@ -295,5 +317,9 @@ export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.models.list"),
     parameters: connectionModelsListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.login.complete"),
+    parameters: connectionLoginCompleteParametersEffectSchema,
   }),
 ]);
