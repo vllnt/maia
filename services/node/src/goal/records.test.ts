@@ -3,18 +3,22 @@ import {
   goalShowResultSchema,
   goalUpdateResultSchema,
   MAX_GOAL_HISTORY,
+  SESSION_LIST_GOAL_PREVIEW_LENGTH,
 } from "@maiaos/protocol";
 import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { goalPreviewOf } from "./records.js";
 import {
   absent,
   clearGoal,
+  insertSession,
   makeGoalTestStore,
   markGoal,
   OPERATOR,
   setGoal,
+  transitionGoal,
   updateGoal,
 } from "./testing/store-fixture.js";
 
@@ -210,4 +214,69 @@ describe("a goal's versions", () => {
         expect(shown.history?.map(({ version }) => version)).toEqual([2, 1]);
       }),
   );
+});
+
+describe("the open goals a Session list carries", () => {
+  it.effect(
+    "lists each open goal in the asked order, with its state and the start of its text",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations, run } = yield* stored;
+        ["session_02", "session_03", "session_04", "session_05"].forEach(
+          (sessionId) => {
+            insertSession(database, sessionId);
+          },
+        );
+        yield* run(setGoal({ text: "Ship\n  the   slice." }));
+        yield* run(
+          setGoal({ commandId: "command_set_2", sessionId: "session_02" }),
+        );
+        yield* run(
+          transitionGoal({
+            expectedRevision: "1",
+            sessionId: "session_02",
+            state: "paused",
+          }),
+        );
+        yield* run(
+          setGoal({ commandId: "command_set_3", sessionId: "session_03" }),
+        );
+        yield* run(
+          transitionGoal({
+            expectedRevision: "1",
+            sessionId: "session_03",
+            state: "done",
+          }),
+        );
+        yield* run(
+          setGoal({ commandId: "command_set_5", sessionId: "session_05" }),
+        );
+        yield* run(clearGoal({ sessionId: "session_05" }));
+
+        expect(
+          yield* operations.readOpenGoals([
+            "session_05",
+            "session_04",
+            "session_03",
+            "session_02",
+            "session_01",
+          ]),
+        ).toEqual([
+          { sessionId: "session_02", state: "paused", text: "Ship the slice." },
+          { sessionId: "session_01", state: "active", text: "Ship the slice." },
+        ]);
+        expect(yield* operations.readOpenGoals([])).toEqual([]);
+      }),
+  );
+
+  it("cuts a long text at the preview length, ending in an ellipsis", () => {
+    const long = goalPreviewOf("word ".repeat(100));
+    expect(long.length).toBeLessThanOrEqual(SESSION_LIST_GOAL_PREVIEW_LENGTH);
+    expect(long.length).toBeGreaterThan(SESSION_LIST_GOAL_PREVIEW_LENGTH - 6);
+    expect(long.endsWith("…")).toBe(true);
+    expect(goalPreviewOf("  Ship it.  ")).toBe("Ship it.");
+    const emoji = goalPreviewOf("🚀".repeat(150));
+    expect(emoji.length).toBeLessThanOrEqual(SESSION_LIST_GOAL_PREVIEW_LENGTH);
+    expect(emoji).toBe(`${"🚀".repeat(99)}…`);
+  });
 });

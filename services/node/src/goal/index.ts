@@ -24,4 +24,4 @@ export {
   requirePersonWhilePaused,
   SESSION_TREE_SQL,
 } from "./paused.js";
-export type { GoalRecord } from "./records.js";
+export { goalPreviewOf, type GoalRecord, type ListedGoal } from "./records.js";
