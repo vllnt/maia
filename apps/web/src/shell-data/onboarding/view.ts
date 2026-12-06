@@ -53,9 +53,9 @@ export const BLOCKED = {
       "The Node does not let a browser session register a running machine yet.",
   },
   signIn: {
-    command: "maia connection login start <account>",
+    command: "maia login claude",
     reason:
-      "The Node does not let a browser session start a sign-in yet. Sign the CLI in on the Node's machine, then read again.",
+      "Sign a new Codex account in from Settings, CLIs and accounts. Claude Code signs in at a terminal on the Node's machine; read again after.",
   },
   worktrees: {
     reason:
