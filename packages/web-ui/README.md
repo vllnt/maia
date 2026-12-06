@@ -251,16 +251,23 @@ archived or missing target follow row F's contract in one widened type
 ## Inbox screen
 
 `src/features/inbox/` adds the `inbox` screen: the requests that workers hold
-open for a person, newest first, and the answer to each.
+open for a person and the texts Sessions posted for them to read
+(MUSTREAD-1), newest first, and the answer or Mark read of each.
 
-| Screen | What a person does                                                                                                                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inbox  | Reads each waiting request (its kind, the exact text it asks, who asked, where it runs, when it was asked and expires), then approves it, approves it for the Session, denies it with an optional reason, or answers a question |
+| Screen | What a person does                                                                                                                                                                                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox  | Reads each waiting request (its kind, the exact text it asks, who asked, where it runs, when it was asked and expires), then approves it, approves it for the Session, denies it with an optional reason, or answers a question; reads each must-read text and marks it read |
 
 - The list reads `approval.list` (waiting requests, up to 50, newest first)
   every 10 seconds and at once after an answer. The Session that asked shows
   by its title (`session.show`), or by its identifier when the Node does not
   show it. A full page says the Node may hold more.
+- Beside it, the list reads `inbox.list` (open items, up to 50) and keeps the
+  `must_read` ones: a row shows the title, the Session that posted it and when.
+  Opening one reads its Markdown with `inbox.show` and shows it as text, never
+  as HTML. **Mark read** is `inbox.settle` through `useCommand`, at the
+  revision read: the Node refuses it when the item changed or was already
+  read, and the screen says so and reads the list again.
 - `AppShell` mounts `InboxWatch` around every screen. It reads `approval.list`
   once for the whole panel, so the Inbox and the notifications below share one
   read, and a new request notifies while any screen is open.
