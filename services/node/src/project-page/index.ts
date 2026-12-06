@@ -1,12 +1,12 @@
 export {
   executeProjectPageRequest,
-  operatorPageCaller,
   type ProjectPageRequestServices,
-  sessionPageCaller,
 } from "./application.js";
+export { operatorPageCaller, sessionPageCaller } from "./caller.js";
 export {
   makeProjectPageDatabaseOperations,
   type ProjectPageDatabaseOperations,
+  type ProjectPageSessionPrincipal,
 } from "./database-operations.js";
 export { DEFAULT_HOME, insertHomePage } from "./home.js";
 export type {
@@ -14,3 +14,4 @@ export type {
   ProjectPageRequest,
   ProjectPageResult,
 } from "./stored/index.js";
+export { isProjectPageRequest } from "./stored/index.js";

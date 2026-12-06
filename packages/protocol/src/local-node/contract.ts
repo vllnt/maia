@@ -382,19 +382,14 @@ import type {
 } from "../principal/index.js";
 import type {
   ProjectPageArchiveParameters,
-  ProjectPageArchiveResult,
   ProjectPageCreateParameters,
-  ProjectPageCreateResult,
   ProjectPageHistoryParameters,
-  ProjectPageHistoryResult,
   ProjectPageListParameters,
-  ProjectPageListResult,
+  ProjectPageMoveParameters,
+  ProjectPageOperationResult,
   ProjectPagePatchParameters,
-  ProjectPagePatchResult,
   ProjectPageRestoreParameters,
-  ProjectPageRestoreResult,
   ProjectPageShowParameters,
-  ProjectPageShowResult,
 } from "../project-page/index.js";
 import type {
   ProjectContextListParameters,
@@ -1176,6 +1171,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.create", ProjectPageCreateParameters>
   | LocalNodeRequest<"project.page.history", ProjectPageHistoryParameters>
   | LocalNodeRequest<"project.page.list", ProjectPageListParameters>
+  | LocalNodeRequest<"project.page.move", ProjectPageMoveParameters>
   | LocalNodeRequest<"project.page.patch", ProjectPagePatchParameters>
   | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
@@ -1660,13 +1656,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
-  | ProjectPageArchiveResult
-  | ProjectPageCreateResult
-  | ProjectPageHistoryResult
-  | ProjectPageListResult
-  | ProjectPagePatchResult
-  | ProjectPageRestoreResult
-  | ProjectPageShowResult
+  | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
