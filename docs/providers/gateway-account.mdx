@@ -67,6 +67,14 @@ A panel session or a paired operator credential may add a gateway this way, a pa
 
 The private-network listener refuses `connection.gateway.create` from anyone. A reader credential never reaches it. A page that is not connected to a Node shows the CLI command alone, for any base URL.
 
+### Add the account from the web app
+
+**Settings > CLIs and accounts > Add a gateway** asks for a name, the base URL and the key's variable, `MAIA_GATEWAY_API_KEY` by default. The page never takes the key itself (D-356): it sends the variable's name, as `--api-key-env` does, and shows the `--api-key-stdin` command for the name and URL you typed, to run on the Node's machine if you would rather give the key there. The Node answers with a receipt, which the page shows.
+
+- The Node refuses a request from a paired client or a panel session that carries the key itself, before any handler runs.
+- The operation is served on the Node's loopback alone. A browser that reaches the Node over the private-network listener is refused; use the panel on the Node's own loopback, or the CLI.
+- A page that is not connected to a Node shows the CLI command alone.
+
 Run `maia connection list` to see the account. A key by reference shows as `key=env:MAIA_GATEWAY_API_KEY`; the key itself is never shown.
 
 ## Keep the key in an environment variable

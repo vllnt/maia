@@ -1,6 +1,6 @@
 import { type ConnectionExecutor, EXECUTOR_IDS } from "@maiaos/sdk";
 
-import type { DetectedCli } from "../../preview-shell/settings";
+import { type DetectedCli, nextFreeName } from "../../preview-shell/settings";
 
 /**
  * How a person signs a new account in for each CLI Maia runs: a device
@@ -28,15 +28,6 @@ const SIGN_IN: Readonly<
     kind: "device-code",
     prefix: "codex",
   },
-};
-
-/** The first `<prefix>-<n>` no account holds, as `maia login` names one. */
-const nextFreeName = (prefix: string, taken: ReadonlySet<string>): string => {
-  const candidate = (index: number): string => {
-    const name = `${prefix}-${String(index)}`;
-    return taken.has(name) ? candidate(index + 1) : name;
-  };
-  return candidate(1);
 };
 
 /** How the row of an installed CLI signs a new account in; none for a CLI that is missing or one Maia does not sign in. */
