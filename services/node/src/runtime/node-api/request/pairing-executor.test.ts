@@ -243,7 +243,60 @@ const fixture = (principal: "refuse" | PairingSecretPrincipal) => {
   return { calls, refused, run };
 };
 
+/**
+ * What `maia session move` sends the Node at each end: the reads both
+ * Nodes answer, then the target's create, start and first turn and the
+ * source's archive. `--no-start` instead records the seed as a Project
+ * context note, which no pairing role may do, so the CLI refuses it toward a
+ * paired Node; the CLI's move test fakes paired Nodes with these same lists.
+ */
+const MOVE_READS = [
+  "receipt.get",
+  "session.defaults.show",
+  "session.show",
+  "turn.show",
+  "turn.wait",
+  "workspace.list",
+  "workspace.show",
+] as const;
+const MOVE_WRITES = [
+  "session.archive",
+  "session.create",
+  "session.start",
+  "turn.send",
+] as const;
+const methodOnly = (method: string) =>
+  envelope({ method, parameters: {} } as LocalNodeRequestPayload);
+
 describe("pairing credential request executor", () => {
+  it("lets an operator run every step of a Session move, a reader its reads alone, and neither record the seed note", async () => {
+    const operatorRun = fixture(operator);
+    await Promise.all(
+      [...MOVE_READS, ...MOVE_WRITES].map((method) =>
+        operatorRun.run(methodOnly(method)),
+      ),
+    );
+    expect(operatorRun.calls.delegate).toEqual([...MOVE_READS, ...MOVE_WRITES]);
+    const readerRun = fixture(reader);
+    await Promise.all(
+      MOVE_READS.map((method) => readerRun.run(methodOnly(method))),
+    );
+    const writes = await Promise.all(
+      MOVE_WRITES.map((method) => readerRun.refused(methodOnly(method))),
+    );
+    writes.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([...MOVE_READS]);
+    const notes = [operator, reader].map(async (principal) => {
+      const { calls, refused } = fixture(principal);
+      const denied = await refused(methodOnly("project.context.record"));
+      expect(denied.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      expect(calls.delegate).toEqual([]);
+    });
+    await Promise.all(notes);
+  });
+
   it("redeems the pairing a code names and runs nothing else", async () => {
     const { calls, run } = fixture(code);
     const outcome = await run(redeem);
