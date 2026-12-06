@@ -7,7 +7,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,12 +34,25 @@ const pause = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
+/** The bundle identifier and name a probe build runs as. */
+export type Identity = {
+  readonly identifier: string;
+  readonly productName: string;
+};
+
 /**
- * The probe build's window: the dev channel's identifier (never the Nightly
- * or stable app's) and a window that starts invisible, so nothing shows on
- * screen at launch.
+ * The probe build's own identity: no channel's, so it never shares an
+ * installed app's lock, data folder or macOS identity. channels.json does
+ * not list it, so it runs on the MAIA_PROFILE and MAIA_HOME of its launch
+ * and refuses to start without them.
  */
-const CONFIG = {
+export const PROBE_IDENTITY: Identity = {
+  identifier: "dev.maia.desktop.e2e",
+  productName: "Maia E2E",
+};
+
+/** The probe build's config: `identity`, and a window that starts invisible, so nothing shows on screen at launch. */
+const configOf = (identity: Identity) => ({
   app: {
     windows: [
       {
@@ -49,25 +62,28 @@ const CONFIG = {
         minHeight: 640,
         minWidth: 960,
         resizable: true,
-        title: "Maia",
+        title: identity.productName,
         visible: false,
         width: 1440,
       },
     ],
   },
-  identifier: "dev.maia.desktop.dev",
-  productName: "Maia Dev",
-};
+  ...identity,
+});
 
 /**
- * Builds the probe binary (`target/debug/maia-desktop`) with its window
- * config. The Tauri CLI first builds the web export the app loads.
+ * Builds the probe binary (`target/debug/maia-desktop`) as `identity` and
+ * copies it to `binary` when that names another path. The Tauri CLI first
+ * builds the web export the app loads.
  */
-export const buildDesktop = async () => {
+export const buildDesktop = async (
+  identity: Identity = PROBE_IDENTITY,
+  binary: string = PROBE_BINARY,
+) => {
   const folder = await mkdtemp("/tmp/maia-sync-build-");
   try {
     const config = join(folder, "tauri.json");
-    await writeFile(config, JSON.stringify(CONFIG));
+    await writeFile(config, JSON.stringify(configOf(identity)));
     execFileSync(
       "pnpm",
       [
@@ -85,6 +101,7 @@ export const buildDesktop = async () => {
       ],
       { stdio: "inherit" },
     );
+    if (binary !== PROBE_BINARY) await copyFile(PROBE_BINARY, binary);
   } finally {
     await rm(folder, { force: true, recursive: true });
   }
@@ -111,6 +128,8 @@ export type DesktopApp = {
   readonly expectBehind: () => void;
   /** Opens `path` in the app's page. */
   readonly go: (path: string) => Promise<void>;
+  /** The app's process. */
+  readonly pid: number;
   /** The epoch milliseconds the page's text first held each watched text. */
   readonly seen: () => Promise<Record<string, number>>;
   /** The script that stamps a watched text, which the web page runs too. */
@@ -157,7 +176,7 @@ const appOf = (
   child: ChildProcess,
   socket: string,
   helpers: readonly number[],
-): Omit<DesktopApp, "stop"> => {
+): Omit<DesktopApp, "pid" | "stop"> => {
   const command = async (line: string) => askProbe(socket, line);
   return {
     expectBehind: () => {
@@ -234,5 +253,5 @@ export const launchDesktop = async (
       await stop();
       throw error;
     });
-  return { ...app, stop };
+  return { ...app, pid: child.pid ?? 0, stop };
 };

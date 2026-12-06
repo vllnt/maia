@@ -27,6 +27,7 @@ import {
   withoutRequest,
   withoutRollback,
   withoutWatch,
+  withRolledBack,
   writeState,
 } from "./state.js";
 import type { WebReport, WebRequest, WebResult } from "./web.js";
@@ -217,7 +218,9 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The step after a failed install. A rollback that finished holds the target;
+ * The step after a failed install. A check before any change that the Node
+ * cannot take the target (`held`) holds it with that reason and reports
+ * `held`; a rollback that finished holds the target;
  * a failure before the Node changed drops the attempt; any other failure
  * keeps the attempt record, so the next run reconciles it and never installs
  * the same target on a Node whose state it cannot vouch for. A failure with a
@@ -226,6 +229,17 @@ const BEFORE_CHANGES: ReadonlySet<string> = new Set([
 /** The failure with the step that closes its repair. */
 const repairNote = (name: string, problem: string): string =>
   `${problem} Once the Node is repaired, run 'maia-node remote update --config <updater.json> --repaired ${name}' to let updates go on.`;
+
+/** A target a check held before any change: the Node keeps its state, and the record names the target and the reason. */
+const heldStep = (position: Position, target: string, reason: string): Step => {
+  const key = stateKey(position.node);
+  const held = { reason, version: target };
+  const state = withNode(withoutBusy(position.state, key), key, {
+    failed: target,
+    held,
+  });
+  return stopped({ ...position, state }, "held", reason);
+};
 
 const afterInstallError = (
   attempt: Attempt,
@@ -244,9 +258,10 @@ const afterInstallError = (
       error.code,
     );
   }
+  if (error.held === true) return heldStep(position, target, error.message);
   if (error.code === "rolled_back") {
     return failed(
-      withNode(withoutBusy(withoutAttempt(state, key), key), key, {
+      withRolledBack(withoutBusy(withoutAttempt(state, key), key), key, {
         failed: target,
       }),
     );
@@ -492,9 +507,34 @@ export const movesBackOrUnclear = (
 };
 
 /**
+ * The position with the version the probe found on the Node recorded, from
+ * now, unless the record already names it. A person's `node update apply`
+ * previews from that record, so every Node a run reads gets one, including a
+ * Node whose install the policy, the soak, a busy Node or a held release
+ * keeps back.
+ */
+const seen = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => {
+  const key = stateKey(position.node);
+  return installed === undefined ||
+    position.state.nodes[key]?.version === installed
+    ? position
+    : {
+        ...position,
+        state: withNode(position.state, key, {
+          reachedAt: now,
+          version: installed,
+        }),
+      };
+};
+
+/**
  * The step of a Node that needs the release while the update policy leaves
- * the install to a person. It changes nothing and does not end the run, so the
- * Nodes after it still get their crash watch.
+ * the install to a person. It installs nothing and does not end the run, so
+ * the Nodes after it still get their crash watch.
  */
 const withheld = (
   { node, state }: Position,
@@ -569,7 +609,7 @@ const reconcile = (
             version: attempt,
             watch: attempt,
           })
-        : withNode(cleared, stateKey(node), { failed: attempt }),
+        : withRolledBack(cleared, stateKey(node), { failed: attempt }),
   };
 };
 
@@ -646,7 +686,7 @@ const endWatch = (
   record: NodeState,
 ): Step => {
   const key = stateKey(position.node);
-  const state = withNode(
+  const state = withRolledBack(
     withoutBusy(withoutWatch(position.state, key), key),
     key,
     record,
@@ -813,6 +853,26 @@ const afterRequest = (
   };
 };
 
+/** The position once the run has read the Node: an unfinished attempt settled, then the version it runs recorded. */
+const readOn = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => seen(reconcile(position, installed, now), installed, now);
+
+/** The step for a target the Node rolled back or the updater held earlier, with the reason of the hold when it has one. */
+const heldEarlier = (position: Position, target: string): Step | undefined => {
+  const record = position.state.nodes[stateKey(position.node)];
+  if (record?.failed !== target) return undefined;
+  return stopped(
+    position,
+    "held",
+    record.held?.version === target
+      ? record.held.reason
+      : "rolled back earlier; waits for a newer release",
+  );
+};
+
 const stepNode = <TContext>(
   position: Position,
   environment: Environment<TContext>,
@@ -825,14 +885,9 @@ const stepNode = <TContext>(
     if ("error" in probed)
       return stopped(position, "failed", describeError(probed.error));
     const now = yield* Clock.currentTimeMillis;
-    const settled = reconcile(position, probed.version, now);
-    if (settled.state.nodes[stateKey(node)]?.failed === target) {
-      return stopped(
-        settled,
-        "held",
-        "rolled back earlier; waits for a newer release",
-      );
-    }
+    const settled = readOn(position, probed.version, now);
+    const earlier = heldEarlier(settled, target);
+    if (earlier !== undefined) return earlier;
     const watched = yield* watchCrashes(settled, probed.version, environment);
     if ("report" in watched) return watched;
     const timing = { now, policy, requested, soakMs, target };
@@ -1074,7 +1129,7 @@ const carryOutRollback = <TContext>(
     if (probed.version !== from) return endRequest(position, from);
     const marked = {
       ...position,
-      state: withNode(state, stateKey(node), { failed: from }),
+      state: withRolledBack(state, stateKey(node), { failed: from }),
     };
     yield* writeState(stateFile, marked.state);
     return yield* rollBackMarked(marked, from, operations);

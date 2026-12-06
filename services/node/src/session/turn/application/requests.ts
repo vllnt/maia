@@ -263,6 +263,8 @@ type Sender = {
   readonly interruptRunning: boolean;
   /** The text is a declared command line, which runs alone. */
   readonly runsCommand?: boolean;
+  /** `false` for a turn that does no work toward the goal: the Node's mirror of a person's goal change. */
+  readonly spendsGoalBudget?: false;
 };
 
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
@@ -438,7 +440,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   sender: Sender,
 ) {
   const { attachments, sessionId } = request.parameters;
-  const { actorId } = sender;
+  const { actorId, spendsGoalBudget } = sender;
   yield* requirePrompterForHostSession(services.database, sessionId, actorId);
   const replayed = yield* findPersistedTurnSend(
     services.database,
@@ -451,7 +453,8 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
   yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
-  yield* admitGoalBudget(services, sessionId, actorId);
+  if (spendsGoalBudget !== false)
+    yield* admitGoalBudget(services, sessionId, actorId);
   const result = yield* persistOrReplayTurn(services.database, request, sender);
   yield* wakeQueuedTurn(runtime, sessionId);
   return result;
@@ -478,6 +481,19 @@ export const queueCommandTurn = (
     actorId,
     interruptRunning: false,
     runsCommand: true,
+  });
+
+/** Queues a command line that mirrors a person's goal change into the harness: as `queueCommandTurn`, spending none of the goal's budget. */
+export const queueGoalMirrorTurn = (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+): ReturnType<typeof queueCheckedTurn> =>
+  queueCheckedTurn(services, request, {
+    actorId,
+    interruptRunning: false,
+    runsCommand: true,
+    spendsGoalBudget: false,
   });
 
 const publicTurnInterruptResult = (

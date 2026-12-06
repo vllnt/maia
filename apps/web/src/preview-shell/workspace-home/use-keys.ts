@@ -81,7 +81,15 @@ const focuserOf =
     const id = ordered[index]?.session.id;
     if (id === undefined) return;
     setActiveId(id);
-    links.get(id)?.focus();
+    const link = links.get(id);
+    if (link !== undefined) {
+      link.focus();
+      return;
+    }
+    // A row far from the viewport renders once the keys stand on it (`keep`).
+    requestAnimationFrame(() => {
+      links.get(id)?.focus();
+    });
   };
 
 /** The list element, focused on arrival unless the person already focused something else. */

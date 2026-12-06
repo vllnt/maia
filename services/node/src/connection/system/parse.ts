@@ -72,8 +72,9 @@ export const parseClaudeStatus = (
 };
 
 /**
- * `codex login status` prints `Logged in using ChatGPT`, `Logged in using an
- * API key - …` (Maia keeps no part of the masked key) or `Not logged in`.
+ * `codex login status` prints `Logged in using ChatGPT`, an API key line
+ * (`API key configured - …` from 0.170, `Logged in using an API key - …`
+ * before; Maia keeps no part of the masked key) or `Not logged in`.
  */
 export const parseCodexStatus = (
   exitCode: number,
@@ -81,7 +82,10 @@ export const parseCodexStatus = (
 ): VendorAuth => {
   if (exitCode === 0 && /^Logged in using ChatGPT\b/mu.test(output))
     return { accountKind: "chatgpt", auth: "vendor-login" };
-  if (exitCode === 0 && /^Logged in using an API key\b/mu.test(output))
+  if (
+    exitCode === 0 &&
+    /^(?:API key configured|Logged in using an API key)\b/mu.test(output)
+  )
     return { accountKind: "api-key", auth: "vendor-login" };
   return exitCode !== 0 && /^Not logged in\b/mu.test(output)
     ? { auth: "none" }

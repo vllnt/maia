@@ -19,6 +19,7 @@ import {
   type NodeIdentity,
   type PlanContext,
   type PlanItem,
+  type PlanScope,
   type Read,
   unsupported,
 } from "./item.js";
@@ -26,11 +27,11 @@ import {
 /** The classes of a plan, in the order an apply takes them: an item follows what it refers to. */
 export const PLAN_CLASSES = [
   "projects",
+  "sessions",
   "agents",
   "memory",
   "routines",
   "skills",
-  "sessions",
   "hosts",
 ] as const;
 
@@ -135,6 +136,23 @@ const nodeOf = (context: PlanContext): Read<PlannedNode> => {
       );
 };
 
+/** The items of each class the Node checks, from reads of the addressed Node: an item follows what it refers to. */
+const readPlans = (scope: PlanScope, file: MigrationFile) =>
+  Effect.gen(function* () {
+    const { agents = [], projects: folders = [], routines = [] } = file;
+    const projects = yield* planProjects(scope, folders);
+    const sessions = yield* planSessions(scope, file.sessions ?? [], projects);
+    const planned = {
+      agents: yield* planAgents(scope, agents, { projects, sessions }),
+      projects,
+    };
+    return {
+      ...planned,
+      routines: yield* planRoutines(scope, routines, planned),
+      sessions,
+    };
+  });
+
 /** The forecast of every class, from reads of the addressed Node and its create checks. */
 const classesOf = (
   file: MigrationFile,
@@ -142,24 +160,13 @@ const classesOf = (
   accountable: string | undefined,
 ): Read<MigrationPlan["classes"]> =>
   Effect.gen(function* () {
-    const { hosts = [], origin, routines = [], sessions = [] } = file;
-    const { agents: personas = [], projects: folders = [] } = file;
-    const scope = { ...context, origin };
-    const projects = yield* planProjects(scope, folders);
-    const agents = yield* planAgents(scope, personas, projects);
-    const plans = { agents, projects };
-    const checked = yield* checkCreates(context, accountable, {
-      file,
-      plans: {
-        ...plans,
-        routines: yield* planRoutines(scope, routines, plans),
-        sessions: yield* planSessions(scope, sessions, projects),
-      },
-    });
+    const scope = { ...context, origin: file.origin };
+    const plans = yield* readPlans(scope, file);
+    const checked = yield* checkCreates(context, accountable, { file, plans });
     return {
       ...unsupportedOf(file),
       agents: classOf(checked.agents),
-      hosts: classOf(yield* planHosts(scope, hosts)),
+      hosts: classOf(yield* planHosts(scope, file.hosts ?? [])),
       projects: classOf(checked.projects),
       routines: classOf(checked.routines),
       sessions: classOf(checked.sessions),

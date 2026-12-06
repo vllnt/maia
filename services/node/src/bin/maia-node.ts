@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
 
+import { readDevelopmentCheckout } from "../application/index.js";
 import { readHeadlessApprovals } from "../approval/index.js";
 import {
   runDesktopNode,
@@ -15,7 +16,10 @@ import { guardManagedStart } from "../release/index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
-import { withProcessSettings } from "../settings/index.js";
+import {
+  CurrentRuntimeSettings,
+  withProcessSettings,
+} from "../settings/index.js";
 
 import { runCommand } from "./exit.js";
 
@@ -39,6 +43,14 @@ const readEmbeddedRuntime = () => {
 
 const runtime = readEmbeddedRuntime();
 
+/** The checkout a dev launcher names, read by a build with no release commit. */
+const developmentCheckout =
+  runtime.commit === undefined
+    ? Effect.map(readDevelopmentCheckout, (checkout) =>
+        checkout === undefined ? {} : { checkout },
+      )
+    : Effect.succeed({});
+
 const io = {
   stderr(text: string) {
     process.stderr.write(text);
@@ -47,11 +59,6 @@ const io = {
     process.stdout.write(text);
   },
 };
-
-const runtimeRootOverride =
-  process.env.MAIA_TEST_MODE === "1"
-    ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
-    : undefined;
 
 const modulePath = fileURLToPath(import.meta.url);
 
@@ -94,15 +101,23 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
   );
 
 if (process.versions.node === runtime.nodeVersion) {
-  const main = runNodeCli(process.argv.slice(2), {
-    dependencies: {
-      startDesktop: (options) =>
-        startDesktopWithProcessHost(options).pipe(withConfiguredDesktopParent),
-    },
-    ...(runtime.commit === undefined ? {} : { commit: runtime.commit }),
-    io,
-    ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
-    version: runtime.version,
+  const main = Effect.gen(function* () {
+    const { root } = yield* CurrentRuntimeSettings;
+    return yield* runNodeCli(process.argv.slice(2), {
+      dependencies: {
+        startDesktop: (options) =>
+          developmentCheckout.pipe(
+            Effect.flatMap((build) =>
+              startDesktopWithProcessHost({ ...options, ...build }),
+            ),
+            withConfiguredDesktopParent,
+          ),
+      },
+      ...(runtime.commit === undefined ? {} : { commit: runtime.commit }),
+      io,
+      ...(root === undefined ? {} : { runtimeRootOverride: root }),
+      version: runtime.version,
+    });
   });
 
   runCommand(

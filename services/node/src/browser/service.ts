@@ -40,6 +40,7 @@ import {
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { storeBrowserArtifact } from "./artifacts.js";
+import { detectBrowserAutomation, nodeSearchPath } from "./automation.js";
 import {
   type BrowserHostOptions,
   type BrowserHostService,
@@ -492,11 +493,23 @@ export const makeBrowserService = (
     };
   });
 
-/** A Node's own browser input: the host's memory sampler, and screenshots kept under the Node's state directory. */
+/**
+ * A Node's own browser input: the host's memory sampler, the external
+ * automation CLI when the Node's PATH holds its pinned release, and
+ * screenshots kept under the Node's state directory.
+ */
 export const nodeBrowserInput = (
   stateDirectory: string,
 ): Effect.Effect<Omit<BrowserServiceInput, "database" | "semaphore">> =>
-  Effect.map(systemBrowserMemory, (memory) => ({
-    artifactDirectory: join(stateDirectory, "browser-artifacts"),
-    host: { memory },
-  }));
+  Effect.all([
+    systemBrowserMemory,
+    Effect.flatMap(nodeSearchPath, detectBrowserAutomation),
+  ]).pipe(
+    Effect.map(([memory, automation]) => ({
+      artifactDirectory: join(stateDirectory, "browser-artifacts"),
+      host: Option.match(automation, {
+        onNone: () => ({ memory }),
+        onSome: (found) => ({ automation: found, memory }),
+      }),
+    })),
+  );

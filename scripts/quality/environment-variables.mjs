@@ -7,12 +7,16 @@ import { WEBHOOK_SECRET_ENV_PREFIX } from "../../packages/protocol/src/webhooks/
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 /**
- * Environment variable lint (CFG-1b): a person runs Maia with no environment
- * variables, and at most `USER_FACING_LIMIT` Maia variables are ever theirs to
- * set. The list below holds every `MAIA_` name that shipped source holds as a
- * quoted string, under one kind, so a new variable cannot arrive unseen. A
- * finding reads `file:line: [rule] message`, names the fix, and any finding
- * exits 1. The rules:
+ * Environment variable lint (CFG-1b, CFG-1i): a person runs Maia with no
+ * environment variables, and at most `USER_FACING_LIMIT` Maia variables are
+ * ever theirs to set. The list below holds every `MAIA_` name that shipped
+ * source holds as a quoted string, and every name of any form that it reads
+ * from the environment (`process.env.X`, `process.env["X"]`, Effect
+ * `Config.*("X")`, Rust `env::var*("X")`, C `getenv("X")`), under one kind,
+ * so a new variable cannot arrive unseen. A name without the `MAIA_` prefix
+ * is the platform's: `PLATFORM_VARIABLES` holds each with the reason Maia
+ * reads it. A finding reads `file:line: [rule] message`, names the fix, and
+ * any finding exits 1. The rules:
  *
  * - `unclassified`: a shipped source reads a name that the list does not hold
  *   and no family covers.
@@ -21,13 +25,32 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * - `stale`: the list holds a name, or a family, that no shipped source reads.
  *
  * Shipped source is the `src` of every app, package and service, the Desktop
- * `src-tauri/src` and the Node launcher; test files and `testing` and
- * `fixtures` folders are not shipped source. The standard network variables (`HTTPS_PROXY`,
- * `NO_PROXY`, `NODE_EXTRA_CA_CERTS`) and the platform's own (`HOME`, `PATH`,
- * `XDG_STATE_HOME`) belong to the platform, not to Maia, and are not counted.
+ * `src-tauri/src`, the Node's native process host and the Node launcher; test
+ * files and `testing` and `fixtures` folders are not shipped source. The
+ * platform's variables do not count toward `USER_FACING_LIMIT`.
  */
 
-export const USER_FACING_LIMIT = 5;
+export const USER_FACING_LIMIT = 4;
+
+/**
+ * Variables without the `MAIA_` prefix that shipped source reads, each with
+ * why. They belong to the operating system, the user's shell or a standard
+ * every tool honors, never to a Maia setting. Keep the keys sorted.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const PLATFORM_VARIABLES = {
+  ["GH_TOKEN"]:
+    "the GitHub CLI's token, an optional way for maia-node release to read GitHub's API; never a config key",
+  ["HOME"]: "the user's home folder, where every default folder starts",
+  ["LOCALAPPDATA"]: "the Windows folder of per-user application data",
+  ["PATH"]: "where the shell finds programs such as git and maia-node",
+  ["XDG_DATA_HOME"]:
+    "the XDG base folder of user data on Linux, for Desktop's single-instance lock",
+  ["XDG_RUNTIME_DIR"]:
+    "the XDG base folder of runtime files on Linux, where a profile's socket, lock and token go when runtime.root is unset",
+  ["XDG_STATE_HOME"]:
+    "the XDG base folder of state on Linux, where a profile's database and logs go when runtime.root is unset",
+};
 
 /**
  * Every other `MAIA_` name, by kind. Keep each list sorted.
@@ -37,7 +60,9 @@ export const USER_FACING_LIMIT = 5;
  * - `build`: a name baked in at build time, read from no environment at run time.
  * - `test`: a test or development hook; CFG-1d compiles these out of release builds.
  * - `removed`: a variable that no longer selects anything and warns.
- * @type {Required<Registry>}
+ * - `constant`: a quoted `MAIA_` string that is no variable, such as a heredoc
+ *   delimiter; nothing reads it from an environment.
+ * @type {Required<Omit<Registry, "platform">>}
  */
 export const ENVIRONMENT_VARIABLES = {
   build: [
@@ -49,22 +74,23 @@ export const ENVIRONMENT_VARIABLES = {
     "MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_VERSION",
     "MAIA_NODE_PROCESS_HOSTS",
   ],
+  constant: ["MAIA_REMOTE_EOF"],
   internal: [
     "MAIA_DESKTOP_PARENT_PIPE",
     "MAIA_DESKTOP_READY_FILE",
+    "MAIA_DEV_CHECKOUT_BRANCH",
+    "MAIA_DEV_CHECKOUT_COMMIT",
     "MAIA_GATEWAY_API_KEY",
     "MAIA_NODE_ORIGIN",
     "MAIA_PORTS",
     "MAIA_PROCESS_HOST_DENY_READ",
     "MAIA_PROCESS_HOST_FILESYSTEM",
-    "MAIA_REMOTE_EOF",
     "MAIA_SESSION_CREDENTIAL",
     "MAIA_TERMINAL_PANE",
   ],
   removed: ["MAIA_DESKTOP_PROFILE"],
   test: [
     "MAIA_CLI_TEST_NODE_ORIGIN",
-    "MAIA_CLI_TEST_RUNTIME_ROOT",
     "MAIA_DESKTOP_LIFECYCLE_EXECUTABLE",
     "MAIA_DESKTOP_NODE_DESCRIPTOR_PATH",
     "MAIA_DESKTOP_NODE_EXECUTABLE",
@@ -77,8 +103,23 @@ export const ENVIRONMENT_VARIABLES = {
     "MAIA_LIFECYCLE_PIPE_FIXTURE",
     "MAIA_LIVE_DICTATION",
     "MAIA_LIVE_VOICE",
+    "MAIA_NODE_TEST_CODEX_DRIVER",
+    "MAIA_NODE_TEST_CODEX_EXECUTABLE",
+    "MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256",
+    "MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION",
+    "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+    "MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER",
+    "MAIA_NODE_TEST_EXECUTION_COMMAND",
+    "MAIA_NODE_TEST_EXECUTION_DRIVER",
+    "MAIA_NODE_TEST_GIT_DRIVER",
+    "MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION",
     "MAIA_NODE_TEST_PANEL_DIRECTORY",
-    "MAIA_NODE_TEST_RUNTIME_ROOT",
+    "MAIA_NODE_TEST_PREPARED_CLAIM_BARRIER",
+    "MAIA_NODE_TEST_RECONCILE_BARRIER",
+    "MAIA_NODE_TEST_RECONCILE_FAILURE",
+    "MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER",
+    "MAIA_NODE_TEST_STARTUP_BARRIER",
+    "MAIA_NODE_TEST_TELEMETRY_WRITE_BARRIER",
     "MAIA_PORTFOLIO_CONTAINER_ID",
     "MAIA_PORTFOLIO_PROJECT_ID",
     "MAIA_PORTFOLIO_SESSION_ID",
@@ -98,11 +139,11 @@ export const ENVIRONMENT_VARIABLES = {
 export const ENVIRONMENT_VARIABLE_FAMILIES = [WEBHOOK_SECRET_ENV_PREFIX];
 
 /** @typedef {Readonly<{ name: string; where: string }>} Read */
-/** @typedef {Readonly<{ build?: ReadonlyArray<string>; internal?: ReadonlyArray<string>; removed?: ReadonlyArray<string>; test?: ReadonlyArray<string>; user?: ReadonlyArray<string> }>} Registry */
+/** @typedef {Readonly<{ build?: ReadonlyArray<string>; constant?: ReadonlyArray<string>; internal?: ReadonlyArray<string>; platform?: ReadonlyArray<string>; removed?: ReadonlyArray<string>; test?: ReadonlyArray<string>; user?: ReadonlyArray<string> }>} Registry */
 
 const SELF = "scripts/quality/environment-variables.mjs";
 const LAUNCHER = "services/node/scripts/maia-node-launcher.mjs";
-const SOURCE_FOLDERS = ["src", "src-tauri/src"];
+const SOURCE_FOLDERS = ["native", "src", "src-tauri/src"];
 const SKIPPED_FOLDERS = new Set([
   ".test-dist",
   "__fixtures__",
@@ -113,9 +154,19 @@ const SKIPPED_FOLDERS = new Set([
   "target",
   "testing",
 ]);
-const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|rs)$/u;
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|rs|[ch])$/u;
 const TEST_FILE = /\.(?:bench|e2e|integration|spec|test)\.[cm]?[jt]sx?$/u;
 const VARIABLE_LITERAL = /(["'])(MAIA_[A-Z0-9_]+)\1/gu;
+const NAME = "[A-Za-z_][A-Za-z0-9_]*";
+/** The forms that read one named variable from the environment; group `name` holds it. */
+const ENVIRONMENT_READS = [
+  // `process.env.X`, not an assignment to it.
+  new RegExp(`\\bprocess\\.env\\.(?<name>${NAME})\\b(?!\\s*=(?!=))`, "gu"),
+  new RegExp(`\\bprocess\\.env\\[\\s*(["'\`])(?<name>${NAME})\\1\\s*\\]`, "gu"),
+  new RegExp(`\\bConfig\\.[A-Za-z]+\\(\\s*(["'])(?<name>${NAME})\\1`, "gu"),
+  new RegExp(`\\benv::var(?:_os)?\\(\\s*"(?<name>${NAME})"`, "gu"),
+  new RegExp(`\\bgetenv\\(\\s*"(?<name>${NAME})"`, "gu"),
+];
 
 /** @param {string} root @param {string} relative @returns {ReadonlyArray<string>} */
 const sourceFiles = (root, relative) => {
@@ -149,8 +200,23 @@ const shippedSourcePaths = (root) => [
 ];
 
 /**
- * Every `MAIA_` name that shipped source holds as a string literal, with the
- * line of each use.
+ * The names one line holds: every quoted `MAIA_` string and every name it
+ * reads from the environment, each once.
+ * @param {string} line
+ * @returns {ReadonlyArray<string>}
+ */
+const namesOfLine = (line) => [
+  ...new Set([
+    ...[...line.matchAll(VARIABLE_LITERAL)].map((match) => match[2] ?? ""),
+    ...ENVIRONMENT_READS.flatMap((form) =>
+      [...line.matchAll(form)].map((match) => match.groups?.name ?? ""),
+    ),
+  ]),
+];
+
+/**
+ * Every `MAIA_` name that shipped source holds as a string literal, and every
+ * name it reads from the environment, with the line of each use.
  * @param {string} root
  * @returns {ReadonlyArray<Read>}
  */
@@ -159,8 +225,8 @@ export const readShippedVariables = (root) =>
     readFileSync(join(root, path), "utf8")
       .split("\n")
       .flatMap((line, index) =>
-        [...line.matchAll(VARIABLE_LITERAL)].map((match) => ({
-          name: match[2] ?? "",
+        namesOfLine(line).map((name) => ({
+          name,
           where: `${path}:${String(index + 1)}`,
         })),
       ),
@@ -221,7 +287,7 @@ const unlistedFindings = ({ families, kinds, reads }) => {
       .filter(({ name }) => !kinds.has(name) && !inFamily(name))
       .map(
         ({ name, where }) =>
-          `${where}: [unclassified] ${name} is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook${familyFix}`,
+          `${where}: [unclassified] ${name} is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}${name.startsWith("MAIA_") ? ", and a test hook under test" : ", and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it"}${familyFix}.`,
       ),
     ...families
       .filter((prefix) => !reads.some(({ name }) => name.startsWith(prefix)))
@@ -265,6 +331,12 @@ export const checkEnvironmentVariables = ({
   ];
 };
 
+/** The registry with the platform's variables as one more kind. */
+export const ALL_VARIABLES = {
+  ...ENVIRONMENT_VARIABLES,
+  platform: Object.keys(PLATFORM_VARIABLES),
+};
+
 if (isDirectRun(import.meta.url)) {
   const reads = readShippedVariables(repositoryRoot);
   const findings =
@@ -275,7 +347,7 @@ if (isDirectRun(import.meta.url)) {
       : checkEnvironmentVariables({
           families: ENVIRONMENT_VARIABLE_FAMILIES,
           reads,
-          registry: ENVIRONMENT_VARIABLES,
+          registry: ALL_VARIABLES,
         });
   findings.forEach((message) => {
     console.error(message);

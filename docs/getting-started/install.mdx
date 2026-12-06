@@ -193,3 +193,7 @@ maia node list       # the Node, in the VERSION column
 ```
 
 Today a Node serves one protocol version, so the client and the Node must be on the same release line. When a release adds a protocol version, the Node keeps serving the older one until a later release drops it, and a client on a served version keeps working.
+
+### `maia` says the CLI and the Node run different builds
+
+A `maia` command exits with `This CLI and the Node run different builds of Maia, and the Node refused a request it does not know. Update one of them so both run the same release.` Both sides speak the same protocol version, but the CLI sent an operation, or an input field, that the Node's build does not have, as a CLI from a newer release or a dev checkout does with an older Node. The Node refused the request before it ran it, so nothing was changed. The requests both builds know keep working; update the older side to use the rest.

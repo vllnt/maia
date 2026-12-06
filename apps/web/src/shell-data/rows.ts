@@ -158,7 +158,7 @@ export const sessionRowOf = (
   now: number,
   result = "",
 ): SessionRow => {
-  const { session } = entry;
+  const { goal, session } = entry;
   const status = viewStatusOf(entry);
   const question = status === "needs-you" ? session.prompt?.summary : undefined;
   const waitsFor = waitOf(entry);
@@ -170,6 +170,7 @@ export const sessionRowOf = (
       : { branch: session.worktree.branch }),
     ...detailOf(entry),
     ...executorOf(session),
+    ...(goal === undefined ? {} : { goal }),
     id: session.id,
     ...(question === undefined ? {} : { question }),
     result: showsLatestAnswer(status) ? result : "",
@@ -180,4 +181,24 @@ export const sessionRowOf = (
     ...(waitsFor === undefined ? {} : { waitsFor }),
     when: whenText(session.updatedAt, now),
   };
+};
+
+/** The count of each parent's child Sessions that work now, by the parent's id. */
+export const runningChildrenOf = (
+  entries: readonly SessionEntry[],
+): ReadonlyMap<string, number> =>
+  entries.reduce((counts, entry) => {
+    const parent = entry.session.parentSessionId;
+    return parent === undefined || viewStatusOf(entry) !== "running"
+      ? counts
+      : new Map(counts).set(parent, (counts.get(parent) ?? 0) + 1);
+  }, new Map<string, number>());
+
+/** The row with the count of its children that work now, when any does. */
+export const withRunningChildren = (
+  row: SessionRow,
+  counts: ReadonlyMap<string, number>,
+): SessionRow => {
+  const runningChildren = counts.get(row.id);
+  return runningChildren === undefined ? row : { ...row, runningChildren };
 };

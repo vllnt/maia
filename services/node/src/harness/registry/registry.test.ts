@@ -27,6 +27,7 @@ import {
   commandsAt,
   declareCapabilities,
   declaredCommands,
+  isDeclaredCommandLine,
   makeExecutorRegistry,
 } from "./index.js";
 
@@ -390,6 +391,32 @@ it.effect("a native fork declaration no adapter runs still fails closed", () =>
         "The test-native-fork executor declares fork natively, which no adapter runs on this node.",
     });
   }),
+);
+
+it.effect(
+  "a declared command line is one the executor names, in any class; any other slash word is text",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeExecutorRegistry(
+        yield* testNodeRegistrations,
+      );
+      expect(
+        [
+          "/goal clear",
+          "/goal Ship it",
+          "/login",
+          "/plan the release",
+          "goal clear",
+        ].map((text) => isDeclaredCommandLine(registry, "codex-cli", text)),
+      ).toEqual([true, true, false, false, false]);
+      expect(isDeclaredCommandLine(registry, "claude-code", "/login")).toBe(
+        true,
+      );
+      expect(isDeclaredCommandLine(undefined, "codex-cli", "/goal")).toBe(
+        false,
+      );
+      expect(isDeclaredCommandLine(registry, undefined, "/goal")).toBe(false);
+    }),
 );
 
 it.effect(

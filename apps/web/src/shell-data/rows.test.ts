@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { groupOf } from "../preview-shell";
 import { bucketOf, type SessionAttention } from "../session-state";
+import { entriesOf } from "../sessions";
 import { entryOf, FIXTURE_AT } from "../testing/session-fixtures";
 
 import {
@@ -10,10 +11,12 @@ import {
   PAUSED_REASON,
   RECOVERING,
   resultLineOf,
+  runningChildrenOf,
   sessionRowOf,
   statusLineOf,
   viewStatusOf,
   whenText,
+  withRunningChildren,
 } from "./rows";
 
 const NOW = Date.parse(FIXTURE_AT);
@@ -204,5 +207,41 @@ describe("sessionRowOf", () => {
     expect(
       sessionRowOf(entryOf({ status: "idle" }), NOW, "Heard: ship it").result,
     ).toBe("Heard: ship it");
+  });
+});
+
+describe("a listed Session's goal and sub-agents", () => {
+  it("carries the open goal the Node listed with the Session", () => {
+    const [withGoal, without] = entriesOf({
+      goals: [{ sessionId: "session_a", state: "paused", text: "Ship it." }],
+      items: [
+        entryOf({ id: "session_a", status: "idle" }).session,
+        entryOf({ id: "session_b", status: "idle" }).session,
+      ],
+    });
+    expect(withGoal?.goal).toEqual({ state: "paused", text: "Ship it." });
+    expect(
+      withGoal === undefined ? {} : sessionRowOf(withGoal, NOW).goal,
+    ).toEqual({ state: "paused", text: "Ship it." });
+    expect(
+      without === undefined ? {} : sessionRowOf(without, NOW),
+    ).not.toHaveProperty("goal");
+  });
+
+  it("counts each parent's children that work now, and no other", () => {
+    const entries = [
+      entryOf({ id: "parent", status: "idle" }),
+      entryOf({ id: "a", parentSessionId: "parent", status: "working" }),
+      entryOf({ id: "b", parentSessionId: "parent", status: "working" }),
+      entryOf({ id: "c", parentSessionId: "parent", status: "done" }),
+      entryOf({ id: "d", parentSessionId: "other", status: "idle" }),
+    ];
+    const counts = runningChildrenOf(entries);
+    expect([...counts]).toEqual([["parent", 2]]);
+    const [parent, child] = entries.map((entry) =>
+      withRunningChildren(sessionRowOf(entry, NOW), counts),
+    );
+    expect(parent?.runningChildren).toBe(2);
+    expect(child).not.toHaveProperty("runningChildren");
   });
 });

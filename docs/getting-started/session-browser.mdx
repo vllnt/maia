@@ -3,7 +3,9 @@ title: Give a Session a browser
 description: The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
 ---
 
-A Session can drive a real browser that the **Node** owns. The Node runs one headless Chromium and gives each Session its own browser context, with its own cookies and storage. An agent sees `browser_*` tools; a person drives the same browser with `maia session browser`. The Session browser is a source candidate: built and tested, but not release-qualified.
+A Session can drive a real browser that the **Node** owns. The Node runs one headless Chromium for each Session, with its own cookies and storage, so nothing a Session does reaches another Session's pages. An agent sees `browser_*` tools; a person drives the same browser with `maia session browser`. The Session browser is a source candidate: built and tested, but not release-qualified.
+
+The Node reads and acts on pages through an external browser automation CLI when its pinned release is on the Node's PATH, and through its own built-in driver when it is not ([The external automation CLI](#the-external-automation-cli)). The tools, results and receipts are the same either way.
 
 ## What the agent does
 
@@ -11,7 +13,7 @@ A Claude or Codex Session reaches six tools through Maia's worker MCP server. Th
 
 - `browser_open`: open this Session's browser. A second open returns the one already open.
 - `browser_navigate`: load an `http` or `https` URL.
-- `browser_snapshot`: read the page as an accessibility tree. Each element it can act on carries a ref, such as `button "Go" [ref=e12]`. The tree is cut at a line to `maxBytes` (32 KiB by default, 64 KiB at most) and says when it was cut.
+- `browser_snapshot`: read the page as an accessibility tree. Each element it can act on carries a ref, such as `button "Go" [ref=e12]` or `combobox "Color" [expanded=false, ref=e3]`. With the external CLI the tree holds the page's interactive elements and headings alone, a few KiB on a typical documentation page; the built-in driver returns the whole tree. The tree is cut at a line to `maxBytes` (32 KiB by default, 64 KiB at most) and says when it was cut.
 - `browser_act`: `click`, `type` (with `text`, and `submit` to press Enter), `press` a `key`, or `select` `values`, on one ref from the last snapshot.
 - `browser_screenshot`: a PNG of the viewport, or of the full page with `fullPage`. The agent sees the image, and the Node keeps it as the Session's artifact.
 - `browser_close`: close this Session's browser.
@@ -34,11 +36,11 @@ maia session browser screenshot session_0123 --out page.png
 maia session browser close session_0123
 ```
 
-`--out` writes the PNG readable by you alone. Add `--json` for the full answer with its receipt.
+`--out` writes the PNG readable by you alone. Add `--json` for the full answer with its receipt. `open` prints the driver: `external automation CLI`, or `built-in` with the release to install.
 
 ## The network the browser reaches
 
-Every request the browser makes goes through the Node's network gate, including redirects, images, scripts and WebSockets. The gate resolves each host itself, checks every address it resolves to, and connects to the address it checked, so a name cannot switch to another address in between.
+Every request the browser makes goes through the Node's network gate, including redirects, images, scripts, WebSockets and the requests an action such as a click starts. The gate is the only network authority, whichever driver acts on the page. The gate resolves each host itself, checks every address it resolves to, and connects to the address it checked, so a name cannot switch to another address in between.
 
 By default a Session's browser reaches **public** addresses only. Loopback, private, link-local, carrier-grade NAT and other special ranges are refused, as is a redirect to one: the request fails with `browser_navigation_blocked`. `file:`, `data:`, `javascript:` and every scheme but `http` and `https` are refused before the browser sees them, and so is a URL with a user name or password.
 
@@ -54,19 +56,31 @@ A Session's browser takes the setting when it opens; the next `browser_open` aft
 
 ## Limits
 
-- At most 4 browsers are open on a Node at once; the next open is refused with `browser_limit_reached` until one closes.
+- At most 3 browsers are open on a Node at once; the next open is refused with `browser_limit_reached` until one closes. Each Session's Chromium uses a few hundred MB.
 - A browser unused for 10 minutes closes.
-- When all the browser's processes together use more than 2 GiB of memory, or the Node cannot measure them, the Node closes every Session's browser and refuses new ones (`browser_unavailable`) until memory falls.
+- When all the browsers' processes together use more than 2 GiB of memory, or the Node cannot measure them, the Node closes every Session's browser and refuses new ones (`browser_unavailable`) until memory falls.
 - An action waits at most 10 seconds, and a page load at most 30 seconds.
 - A screenshot holds at most 2 MiB; a full page over that is refused, so capture the viewport instead.
 - A Session keeps its newest 32 screenshots.
-- A Session's browser closes when the Session ends.
+- A Session's browser closes when the Session ends. A close of any kind ends that Session's Chromium and its automation process, and stops a request still running on that page: a page that never answers cannot hold the close.
 
 The Node closes a browser for one of these reasons itself and records a `browser.closed` event with the reason: `idle`, `memory` or `session_ended`.
 
 ## Receipts and events
 
 Each change has a receipt on the Session's browser, which `maia receipt show <command-id>` reads, and an event: `browser.opened`, `browser.navigated`, `browser.acted`, `browser.screenshot.taken` and `browser.closed`. Events carry the action and ref, never page text. A snapshot is a read and has no receipt.
+
+## The external automation CLI
+
+The Node uses the CLI only at its pinned release, 0.45.0, found on the Node's PATH when the Node starts. Install it as the Node's user and restart the Node:
+
+```sh
+pnpm add --global agent-browser@0.45.0
+```
+
+Only the Node runs the CLI, with fixed commands against one Session's browser; an agent never reaches it. It runs with a private home and socket folder inside that Session's browser folder, no user configuration and no version check, and the Node turns off its live-view stream as it starts, and again whenever the CLI restarts its background process. Text, keys and option values travel as JSON on its standard input, never as command-line flags.
+
+The CLI attaches to the Session's Chromium over Chromium's debugging port, which listens on loopback alone while that Session's browser is open. The gate refuses every such port to every Session's browser, a `private` one included, so no page reaches another Session's browser through it. The port takes no credential, so another process on the same machine could attach to it in that time; on a machine other people use, leave the CLI off the Node's PATH and the Node keeps its built-in driver, which opens no port.
 
 ## When the Node has no browser
 
@@ -80,4 +94,4 @@ The browser lives in the Node's user cache, outside the Maia home.
 
 ## Not yet
 
-A live view of the browser in the app, taking it over by hand, a visible (headed) browser and remote or sandbox browsers are not part of this release.
+A live view of the browser in the app, taking it over by hand, a visible (headed) browser, video recording and remote or sandbox browsers are not part of this release.

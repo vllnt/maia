@@ -57,9 +57,7 @@ const environment = (
     ["USERPROFILE", root],
     ["TMPDIR", root],
     ["MAIA_TEST_MODE", "1"],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-    ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
-    ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
+    ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`, root)),
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
     ...extra,
   ]);

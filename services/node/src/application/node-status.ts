@@ -54,11 +54,55 @@ const readHost = (stateDirectory: string | undefined) =>
         Effect.catch(() => Effect.undefined),
       );
 
+/** The source checkout a development Node runs from. */
+export type NodeCheckout = NonNullable<LocalNodeStatusResult["checkout"]>;
+
 /** Which build runs: its release version and the source commit it embeds. */
 export type NodeBuild = {
+  readonly checkout?: NodeCheckout;
   readonly commit?: string;
   readonly version?: string;
 };
+
+const FULL_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+const BRANCH_NAME = /^[\w./+-]{1,255}$/u;
+
+/**
+ * The checkout a launcher names: a full commit, and the branch when its name
+ * fits the protocol's pattern (a detached HEAD names none). Anything else is
+ * no checkout.
+ * @param commit - the full commit, or empty
+ * @param branch - the branch name, or empty
+ * @returns the checkout, or none
+ */
+export const checkoutOf = (
+  commit: string,
+  branch: string,
+): NodeCheckout | undefined =>
+  FULL_COMMIT.test(commit)
+    ? { ...(BRANCH_NAME.test(branch) ? { branch } : {}), commit }
+    : undefined;
+
+const variable = (name: string) =>
+  Config.String(name).pipe(
+    Config.withDefault(""),
+    Effect.orElseSucceed(() => ""),
+  );
+
+/**
+ * The checkout `pnpm dev:node` and `pnpm dev:self` name in
+ * `MAIA_DEV_CHECKOUT_COMMIT` and `MAIA_DEV_CHECKOUT_BRANCH`. A build that
+ * embeds a release commit never reads it. The badge it feeds is a label, not
+ * a proof of what runs.
+ */
+export const readDevelopmentCheckout: Effect.Effect<NodeCheckout | undefined> =
+  Effect.map(
+    Effect.all([
+      variable("MAIA_DEV_CHECKOUT_COMMIT"),
+      variable("MAIA_DEV_CHECKOUT_BRANCH"),
+    ]),
+    ([commit, branch]) => checkoutOf(commit, branch),
+  );
 
 export type StatusInput = {
   readonly admissionCaps?: AdmissionCaps;
@@ -78,6 +122,13 @@ export type StatusInput = {
   readonly startedAt: string;
 };
 
+/** What `node.status` says of the build: each of its facts the build has. */
+const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
+  ...(checkout === undefined ? {} : { checkout }),
+  ...(commit === undefined ? {} : { commit }),
+  ...(version === undefined ? {} : { version }),
+});
+
 /** Builds `node.status`; each run reads storage health and the host again. */
 export const createStatus = (
   input: StatusInput,
@@ -89,11 +140,9 @@ export const createStatus = (
     const executorHost = yield* nodeExecutorHost;
     const { profile, stateDirectory } = input.paths;
     const host = yield* readHost(stateDirectory);
-    const version = input.options?.version;
-    const commit = input.options?.commit;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
-      ...(commit === undefined ? {} : { commit }),
+      ...buildFacts(input.options),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
       ...(host === undefined ? {} : { host }),
@@ -106,7 +155,6 @@ export const createStatus = (
       profile,
       startedAt: input.startedAt,
       storage: readHealth(yield* Clock.currentTimeMillis),
-      ...(version === undefined ? {} : { version }),
     } satisfies LocalNodeStatusResult;
   });
 

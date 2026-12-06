@@ -52,6 +52,21 @@ describe("the channel badge beside Maia", () => {
     );
   });
 
+  it("names a dev Node's branch and short commit after the Dev badge", () => {
+    const bar = barWith({
+      ...DATA,
+      channel: "dev",
+      checkout: "wt/fix-login@0123456",
+    });
+    expect(bar).toMatch(
+      /data-testid="channel-badge"[^>]*>Dev<\/span><span[^>]*data-testid="dev-checkout"[^>]*title="wt\/fix-login@0123456"[^>]*><span class="[^"]*truncate[^"]*">wt\/fix-login<\/span><span class="shrink-0">@0123456<\/span>/u,
+    );
+    expect(barWith({ ...DATA, channel: "dev", checkout: "0123456" })).toMatch(
+      /data-testid="dev-checkout"[^>]*><span class="shrink-0">0123456</u,
+    );
+    expect(barWith({ ...DATA, channel: "dev" })).not.toContain("dev-checkout");
+  });
+
   it("shows nothing on Stable, named or not", () => {
     expect(barWith(DATA)).not.toContain("channel-badge");
     expect(barWith({ ...DATA, channel: "stable" })).not.toContain(

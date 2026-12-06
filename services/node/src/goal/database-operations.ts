@@ -12,7 +12,12 @@ import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
 import { pendingPauseInterrupts } from "./pause.js";
-import { type GoalRecord, readGoalRecord } from "./records.js";
+import {
+  type GoalRecord,
+  type ListedGoal,
+  readGoalRecord,
+  readOpenGoals,
+} from "./records.js";
 import { executeGoalStoreRequest } from "./store.js";
 
 export type GoalDatabaseOperations = {
@@ -29,6 +34,10 @@ export type GoalDatabaseOperations = {
     ReturnType<typeof pendingPauseInterrupts>,
     NodeRuntimeError
   >;
+  /** The open goals of listed Sessions; `session.list` carries them. */
+  readonly readOpenGoals: (
+    sessionIds: readonly string[],
+  ) => Effect.Effect<readonly ListedGoal[], NodeRuntimeError>;
   /** A Session's goal record, or none when no goal was ever set; the executor delivery reads it. */
   readonly readSessionGoal: (
     sessionId: string,
@@ -46,6 +55,18 @@ export type GoalDatabaseInput = {
   readonly semaphore: Semaphore.Semaphore;
 };
 
+/** A Session's goal record from the Node's one connection. */
+const readSessionGoalOf = (database: DatabaseSync) => (sessionId: string) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Session goal could not be read.",
+      ),
+    try: () => readGoalRecord(database, sessionId),
+  });
+
 /** Goal storage over the Node's one connection. */
 export const makeGoalDatabaseOperations = ({
   database,
@@ -61,16 +82,9 @@ export const makeGoalDatabaseOperations = ({
     ),
   pendingPauseInterrupts: (input) =>
     wrapStoreRead(() => pendingPauseInterrupts(database, input)),
-  readSessionGoal: (sessionId) =>
-    Effect.try({
-      catch: (error) =>
-        asNodeRuntimeError(
-          error,
-          "storage_failed",
-          "The Session goal could not be read.",
-        ),
-      try: () => readGoalRecord(database, sessionId),
-    }),
+  readOpenGoals: (sessionIds) =>
+    wrapStoreRead(() => readOpenGoals(database, sessionIds)),
+  readSessionGoal: readSessionGoalOf(database),
   spendGoalBudget: (sessionId) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       spendGoalBudget(database, sessionId, now),

@@ -199,8 +199,12 @@ const world = ({
     node: NodeName;
     parameters: { readonly parent?: unknown };
   }[] = [];
-  /** `refusesStop`: the child its Node will not stop. */
-  const reach: { refusesStop?: string; unreachable: boolean } = { unreachable };
+  /** `refusesStop`: the child its Node will not stop; `unread`: the parent's Node cannot read the child's Node. */
+  const reach: {
+    refusesStop?: string;
+    unreachable: boolean;
+    unread?: boolean;
+  } = { unreachable };
   /** Runs when the destination answers a spawn preview: what changes on the Nodes before the confirmation. */
   const hooks: { afterPreview?: () => void } = {};
   const held = new Map<
@@ -243,7 +247,13 @@ const world = ({
     const sessionId = String(field(parameters, "childSessionId"));
     const node = String(field(parameters, "node"));
     links.set(sessionId, { holder: name, node });
-    const child = { linkedAt: at, node, sessionId, state: "linked" };
+    const child = {
+      linkedAt: at,
+      node,
+      sessionId,
+      state: "linked",
+      ...(reach.unread === true ? { unreachable: true } : {}),
+    };
     return {
       ok: true,
       result: {
@@ -690,6 +700,25 @@ void test("a Claude Code parent spawns a Codex child on the second Node and its 
     [["worker", parentId]],
   );
   assert.deepEqual(fleet.children(), [`worker ${String(result.sessionId)}`]);
+});
+
+void test("says when the parent's Node cannot read the child's Node, so the parent is never woken, and how to fix it", async () => {
+  const blind = world();
+  blind.reach.unread = true;
+  const text = await run(blind, [...SPAWN, "--yes"]);
+  assert.equal(text.code, 0, text.stderr);
+  assert.match(
+    text.stdout,
+    /^Parent wake: +none, Node local cannot read Node worker; register it there: maia node register <host> --name worker$/mu,
+  );
+  const json = await run(world(), ["--json", ...SPAWN, "--yes"]);
+  assert.equal(envelope(json.stdout).result.result.unreachable, undefined);
+  const blindJson = world();
+  blindJson.reach.unread = true;
+  const marked = await run(blindJson, ["--json", ...SPAWN, "--yes"]);
+  assert.equal(envelope(marked.stdout).result.result.unreachable, true);
+  const read = await run(world(), [...SPAWN, "--yes"]);
+  assert.doesNotMatch(read.stdout, /Parent wake/u);
 });
 
 void test("a retry with the same command ID returns the recorded child and creates no second", async () => {
