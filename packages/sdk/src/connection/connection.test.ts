@@ -111,6 +111,38 @@ const loginStarted = {
   method: "connection.login.start",
   receipt: receipt(loginInput.commandId, "connection.login.start", "2"),
 };
+const claude = { ...connection, executor: "claude-code" } as const;
+const pastedInput = {
+  ...loginInput,
+  commandId: "command_05",
+  flow: "pasted-code",
+} as const;
+const pastedStarted = {
+  ...loginStarted,
+  commandId: pastedInput.commandId,
+  connection: { ...claude, revision: "2" },
+  login: {
+    authUrl: "https://claude.com/cai/oauth/authorize?code=true",
+    expiresAt: at,
+    loginId: "login_02",
+  },
+  receipt: receipt(pastedInput.commandId, "connection.login.start", "2"),
+};
+const completeInput = {
+  code: "one-time-code",
+  commandId: "command_06",
+  connectionId: connection.connectionId,
+  expectedRevision: "2",
+  loginId: "login_02",
+} as const;
+const loginCompleted = {
+  commandId: completeInput.commandId,
+  connection: { ...claude, revision: "3" },
+  delivery: "new",
+  expectedRevision: "2",
+  method: "connection.login.complete",
+  receipt: receipt(completeInput.commandId, "connection.login.complete", "3"),
+};
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -170,6 +202,45 @@ void test("connection SDK maps usage and sign-in operations", async () => {
     }).showConnectionUsage({ connectionId: connection.connectionId }, options),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
+
+void test("connection SDK starts a pasted-code sign-in and finishes it with the code", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(pastedStarted, seen).startConnectionLogin(
+      pastedInput,
+      options,
+    ),
+    pastedStarted,
+  );
+  assert.deepEqual(
+    await clientFor(loginCompleted, seen).completeConnectionLogin(
+      completeInput,
+      options,
+    ),
+    loginCompleted,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.login.start", parameters: pastedInput },
+    { method: "connection.login.complete", parameters: completeInput },
+  ]);
+  const { login: _login, ...withoutLink } = pastedStarted;
+  await assert.rejects(
+    clientFor({
+      ...withoutLink,
+      login: { ...loginStarted.login, loginId: "login_02" },
+    }).startConnectionLogin(pastedInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...loginCompleted,
+      expectedRevision: "1",
+    }).completeConnectionLogin(completeInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
   );
 });
 
