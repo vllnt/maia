@@ -19,13 +19,16 @@ import {
   type VirtualizerOptions,
 } from "@tanstack/react-virtual";
 
+import { followScroller, holdAnchor, keepNote, noteSoon } from "./anchor";
+
 /**
  * The one way the web app renders a long list (owner, 4 Dec): the DOM holds
  * the rows near the viewport, each measured once it renders, so a list
  * of thousands costs what a screen of it costs, and a row that arrives
- * renders the rows in view, not the list. Rows that arrive or grow above
- * the viewport leave the rows in view in place, in WebKit too, which has
- * no scroll anchoring (`holdAnchor`). It wraps `@tanstack/react-virtual`,
+ * renders the rows in view, not the list. Rows that arrive, leave or grow
+ * above the viewport leave the rows in view in place, in WebKit too, which
+ * has no scroll anchoring (`holdAnchor`, and the virtualizer's own size
+ * corrections). It wraps `@tanstack/react-virtual`,
  * which no other file imports (its test checks).
  */
 export type WindowedListProps<TItem> = {
@@ -88,78 +91,35 @@ const observeOffset = (
   });
 
 /**
- * Scrolls to an offset from the top, for a scroller in either direction,
- * no further than its end. A list that opens at its end asks for
+ * The `scrollTop` an offset from the top comes to, for a scroller in either
+ * direction, no further than its end. A list that opens at its end asks for
  * `Number.MAX_SAFE_INTEGER`: Chromium stops at the end, but WebKit
  * overflows on so large a value and lands a reversed scroller at its top.
  */
+export const scrollTopAt = (offset: number, element: HTMLElement | null) =>
+  (element === null
+    ? offset
+    : Math.min(offset, element.scrollHeight - element.clientHeight)) -
+  shiftOf(element);
+
 const scrollFrom = (
   offset: number,
   options: { adjustments?: number; behavior?: ScrollBehavior },
   instance: ListVirtualizer,
 ) => {
   const element = instance.scrollElement;
-  const end =
-    element === null ? offset : element.scrollHeight - element.clientHeight;
-  elementScroll(Math.min(offset, end) - shiftOf(element), options, instance);
-};
-
-/** The first row in view of a scroller, where it sits from the scroller's top, and the scroller's offset then. */
-type Anchor = {
-  readonly row: Element;
-  readonly scrollTop: number;
-  readonly top: number;
-};
-
-/** Each scroller's anchor: one for every list the scroller holds. */
-const anchors = new WeakMap<HTMLElement, Anchor>();
-
-const ROW = "[data-index]";
-
-/**
- * Notes the first row wholly below the top of `scroller`, else the one the
- * top cuts, which `holdAnchor` keeps in place.
- */
-const noteAnchor = (scroller: HTMLElement) => {
-  const top = scroller.getBoundingClientRect().top;
-  const rows = [...scroller.querySelectorAll(ROW)];
-  const row =
-    rows.find((candidate) => candidate.getBoundingClientRect().top >= top) ??
-    rows.find((candidate) => candidate.getBoundingClientRect().bottom > top);
-  if (row === undefined) anchors.delete(scroller);
-  else
-    anchors.set(scroller, {
-      row,
-      scrollTop: scroller.scrollTop,
-      top: row.getBoundingClientRect().top - top,
-    });
+  const from = element?.scrollTop ?? 0;
+  elementScroll(scrollTopAt(offset, element), options, instance);
+  // A size correction keeps the rows in view still, by as far as it moved.
+  if (options.adjustments !== undefined && element !== null)
+    keepNote(element, element.scrollTop - from);
 };
 
 /**
- * Keeps the rows in view where they were when rows arrive, leave or change
- * size above them, as a browser's scroll anchoring would; WebKit has none.
- * The scroller moves by as much as the noted row moved. A scroller at its
- * top shows what arrives there; a scroll since the note, the person's,
- * stays as it went.
+ * The virtualizer's own correction when a row above the viewport changes
+ * size: it holds it while a finger owns the scroller on iOS. A reversed
+ * scroller holds its end itself, so its lists make none.
  */
-const holdAnchor = (scroller: HTMLElement) => {
-  const anchor = anchors.get(scroller);
-  if (
-    anchor !== undefined &&
-    anchor.row.isConnected &&
-    anchor.scrollTop > 0 &&
-    anchor.scrollTop === scroller.scrollTop
-  ) {
-    const moved =
-      anchor.row.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top -
-      anchor.top;
-    if (moved !== 0) scroller.scrollTop += moved;
-  }
-  noteAnchor(scroller);
-};
-
-/** The list leaves every scroll correction to `holdAnchor`, so no row moves twice. */
 const noCorrection = () => false;
 
 /** The rows near the viewport, and the kept row wherever it sits. */
@@ -191,25 +151,29 @@ const marginOf = (box: Element | null, scroller: HTMLElement | null) =>
       );
 
 /**
- * The list's scroller and how far below its top the list starts, read again
- * whenever what the scroller holds changes size: a list under a toolbar or
- * another group sits lower, and moves when that group folds. The rows in
- * view hold still (`holdAnchor`), except in a reversed scroller, which
- * holds its end itself.
+ * The list's scroller, where the list starts below its top and the
+ * scroller's width, read again whenever what the scroller holds changes size: a list
+ * under a toolbar or another group sits lower, and moves when that group
+ * folds. When rows arrive or leave (`order` changes), the rows in view hold
+ * still (`holdAnchor`), except in a reversed scroller, which holds its end
+ * itself.
  */
-const usePlacement = (scroller?: RefObject<HTMLElement | null>) => {
+const usePlacement = (
+  scroller: RefObject<HTMLElement | null> | undefined,
+  order: string,
+) => {
   const box = useRef<HTMLElement>(null);
   const holds = useRef(false);
   const [margin, setMargin] = useState(0);
+  const [width, setWidth] = useState(0);
   const scrollerOf = () => scroller?.current ?? scrollParentOf(box.current);
   useLayoutEffect(() => {
     const element = scroller?.current ?? scrollParentOf(box.current);
     if (element === null) return;
     holds.current = !reversed(element);
     const observer = new ResizeObserver(() => {
-      // What the scroller holds changed size: another list or group above may have grown.
-      if (holds.current) holdAnchor(element);
       setMargin(marginOf(box.current, element));
+      setWidth(element.clientWidth);
       // A reversed scroller's offset from its top grows with what it holds
       // and fires no scroll event; this makes the list read it again.
       element.dispatchEvent(new Event("scroll"));
@@ -217,27 +181,24 @@ const usePlacement = (scroller?: RefObject<HTMLElement | null>) => {
     [...element.children].forEach((child) => {
       observer.observe(child);
     });
-    // Every list in the scroller listens; the first to hear a scroll notes it.
-    const note = () => {
-      if (anchors.get(element)?.scrollTop !== element.scrollTop)
-        noteAnchor(element);
-    };
-    if (holds.current)
-      element.addEventListener("scroll", note, { passive: true });
+    const stop = holds.current ? followScroller(element) : undefined;
     return () => {
       observer.disconnect();
-      element.removeEventListener("scroll", note);
+      stop?.();
     };
   }, [scroller]);
-  // Rows this render added, removed or measured above the viewport.
   useLayoutEffect(() => {
     const element = scroller?.current ?? scrollParentOf(box.current);
     if (holds.current && element !== null) holdAnchor(element);
+  }, [order, scroller]);
+  useLayoutEffect(() => {
+    const element = scroller?.current ?? scrollParentOf(box.current);
+    if (holds.current && element !== null) noteSoon(element);
   });
   const place = (element: HTMLElement | null) => {
     box.current = element;
   };
-  return { margin, place, scrollerOf };
+  return { margin, place, scrollerOf, width };
 };
 
 /**
@@ -253,14 +214,27 @@ type Held = { readonly virtualizer: ListVirtualizer };
 
 const renderAgain = (held: Held): Held => ({ ...held });
 
+/** Until the list knows its scroller runs forward, it makes no correction (`noCorrection`). */
 const holderOf = (options: ListOptions): Held => {
   const virtualizer = new Virtualizer(options);
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = noCorrection;
   return { virtualizer };
 };
 
-const useListVirtualizer = (options: ListOptions) => {
+/** Hands size corrections back to the virtualizer once its scroller runs forward. */
+const correctForward = (virtualizer: ListVirtualizer) => {
+  const element = virtualizer.scrollElement;
+  if (element !== null && !reversed(element))
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
+};
+
+/**
+ * The list's virtualizer. It measures every row again when the scroller's
+ * width changes, as a phone that turns wraps each row anew.
+ */
+const useListVirtualizer = (options: ListOptions, width: number) => {
   "use no memo";
+  const measuredAt = useRef(0);
   const [{ virtualizer }, rerender] = useReducer(
     renderAgain,
     options,
@@ -276,8 +250,31 @@ const useListVirtualizer = (options: ListOptions) => {
   useLayoutEffect(() => {
     virtualizer._willUpdate();
   });
+  useLayoutEffect(() => {
+    correctForward(virtualizer);
+  }, [virtualizer]);
+  useLayoutEffect(() => {
+    if (measuredAt.current !== 0 && measuredAt.current !== width)
+      virtualizer.measure();
+    measuredAt.current = width;
+  }, [virtualizer, width]);
   return virtualizer;
 };
+
+/** A row's place in the list: absolute, so the DOM can hold the rows near the viewport and no more. */
+const placedAt = (top: number) =>
+  ({
+    display: "flow-root",
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+    transform: `translateY(${String(top)}px)`,
+  }) as const;
+
+/** A list item's place in the whole list, which assistive technology reads out, not the rows in the DOM. */
+const positionOf = (list: "div" | "ul", index: number, count: number) =>
+  list === "ul" ? { "aria-posinset": index + 1, "aria-setsize": count } : {};
 
 /** A long list whose DOM holds the rows near the viewport. */
 export const WindowedList = <TItem,>({
@@ -294,26 +291,32 @@ export const WindowedList = <TItem,>({
   scroller,
 }: WindowedListProps<TItem>) => {
   "use no memo";
-  const { margin, place, scrollerOf } = usePlacement(scroller);
+  const { margin, place, scrollerOf, width } = usePlacement(
+    scroller,
+    items.map(keyOf).join("\n"),
+  );
   const kept =
     keep === undefined ? -1 : items.findIndex((item) => keyOf(item) === keep);
-  const virtualizer = useListVirtualizer({
-    count: items.length,
-    estimateSize: () => estimate,
-    getItemKey: (index) => {
-      const item = items[index];
-      return item === undefined ? index : keyOf(item);
+  const virtualizer = useListVirtualizer(
+    {
+      count: items.length,
+      estimateSize: () => estimate,
+      getItemKey: (index) => {
+        const item = items[index];
+        return item === undefined ? index : keyOf(item);
+      },
+      getScrollElement: scrollerOf,
+      initialOffset: fromEnd ? Number.MAX_SAFE_INTEGER : 0,
+      initialRect: FIRST_VIEWPORT,
+      observeElementOffset: observeOffset,
+      observeElementRect,
+      overscan: items.length <= WHOLE_UP_TO ? items.length : overscan,
+      rangeExtractor: rangeWith(kept),
+      scrollMargin: margin,
+      scrollToFn: scrollFrom,
     },
-    getScrollElement: scrollerOf,
-    initialOffset: fromEnd ? Number.MAX_SAFE_INTEGER : 0,
-    initialRect: FIRST_VIEWPORT,
-    observeElementOffset: observeOffset,
-    observeElementRect,
-    overscan: items.length <= WHOLE_UP_TO ? items.length : overscan,
-    rangeExtractor: rangeWith(kept),
-    scrollMargin: margin,
-    scrollToFn: scrollFrom,
-  });
+    width,
+  );
   const Row = List === "ul" ? "li" : "div";
   return (
     <List
@@ -329,17 +332,11 @@ export const WindowedList = <TItem,>({
         const item = items[index];
         return item === undefined ? null : (
           <Row
+            {...positionOf(List, index, items.length)}
             data-index={index}
             key={key}
             ref={virtualizer.measureElement}
-            style={{
-              display: "flow-root",
-              left: 0,
-              position: "absolute",
-              right: 0,
-              top: 0,
-              transform: `translateY(${String(start - margin)}px)`,
-            }}
+            style={placedAt(start - margin)}
           >
             {renderItem(item, index)}
           </Row>

@@ -134,6 +134,24 @@ const holdMiddle = async (element: Element) => {
   };
 };
 
+/** In the page: a finger lands on `element` and drags it 40 px toward the top, then the row wholly in view and the offset. */
+const dragDown = async (element: Element) => {
+  element.dispatchEvent(new Event("touchstart", { bubbles: true }));
+  element.scrollTop -= 40;
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  const top = element.getBoundingClientRect().top;
+  const row = [
+    ...element.querySelectorAll<HTMLElement>("[data-home-row]"),
+  ].find((candidate) => candidate.getBoundingClientRect().top >= top);
+  return {
+    id: row?.dataset.homeRow ?? "",
+    scrollTop: element.scrollTop,
+    top: row?.getBoundingClientRect().top ?? 0,
+  };
+};
+
 /** Creates three Sessions in the Load Workspace, as another client would: the newest, so the top of the list. */
 const addSessions = async (stamp: string) => {
   const stack = await stackOf();
@@ -195,6 +213,44 @@ test.describe(
         expect(Math.abs(top - held.top)).toBeLessThanOrEqual(1);
         expectQuiet(watched);
       });
+    });
+
+    test("a correction waits while a finger drags the list, then lands once the scroll settles", async ({
+      page,
+    }, { project }) => {
+      // iOS ignores a scroll written under a dragging finger and stops the
+      // momentum after one: the iPhone project runs as iOS.
+      test.skip(project.name !== "mobile-webkit", "iOS defers corrections.");
+      await openIn(page, await inProject("load"));
+      await expect(homeRow(page).first()).toBeVisible();
+      await page.addStyleTag({
+        content: "* { overflow-anchor: none !important; }",
+      });
+      const scroller = homeScroller(page);
+      await scroller.evaluate(holdMiddle);
+      const held = await scroller.evaluate(dragDown);
+      expect(held.id).not.toBe("");
+      const row = page.locator(`[data-home-row="${held.id}"]`);
+      const rank = await row.evaluate(rankOf);
+      await addSessions(`drag_${String(Date.now())}`);
+      await expect.poll(() => row.evaluate(rankOf)).toBeGreaterThan(rank);
+      await twoFrames(scroller);
+      // The finger is still down: nothing wrote the scroller's offset.
+      expect(await scroller.evaluate((element) => element.scrollTop)).toBe(
+        held.scrollTop,
+      );
+      await scroller.evaluate((element) => {
+        element.dispatchEvent(new Event("touchend", { bubbles: true }));
+      });
+      await expect
+        .poll(async () =>
+          Math.abs(
+            (await row.evaluate(
+              (element) => element.getBoundingClientRect().top,
+            )) - held.top,
+          ),
+        )
+        .toBeLessThanOrEqual(1);
     });
   },
 );

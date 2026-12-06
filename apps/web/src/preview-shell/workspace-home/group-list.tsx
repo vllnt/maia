@@ -4,6 +4,7 @@ import { cn } from "@vllnt/ui";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { WindowedList } from "../../windowed-list";
+import { useCompact } from "../people";
 
 import { type HomeGroup, type HomeRow, showsProjectChips } from "./list";
 import { HomeRowItem } from "./row";
@@ -103,13 +104,21 @@ export type GroupListProps = {
 };
 
 type GroupProps = Omit<GroupListProps, "groups" | "listRef" | "onKeyDown"> & {
+  /** A row's height before it renders, in px. */
+  readonly estimate: number;
   readonly group: HomeGroup;
   readonly showChips: boolean;
   readonly tabStopId?: string;
 };
 
-/** A row's height before it renders: one 28 px line, two on a phone; the list measures each one. */
+/**
+ * A row's height before it renders: one 28 px line; on a phone, 50 px for
+ * a row whose status line wraps under its title, 30 px for one without.
+ * The list measures each one; a close guess keeps the rows above the
+ * viewport from moving as they measure.
+ */
 const ROW_ESTIMATE = 30;
+const PHONE_ROW_ESTIMATE = 50;
 
 const keyOfRow = ({ session }: HomeRow) => session.id;
 
@@ -119,6 +128,7 @@ const keyOfRow = ({ session }: HomeRow) => session.id;
  * rendered wherever the page scrolls.
  */
 const Group = ({
+  estimate,
   group,
   hrefs,
   links,
@@ -136,7 +146,7 @@ const Group = ({
     </h2>
     <WindowedList
       as="ul"
-      estimate={ROW_ESTIMATE}
+      estimate={estimate}
       items={group.rows.filter(({ session }) => hrefs.has(session.id))}
       {...(tabStopId === undefined ? {} : { keep: tabStopId })}
       keyOf={keyOfRow}
@@ -188,6 +198,7 @@ export const GroupList = ({
 }: GroupListProps) => {
   const tabStopId = activeId ?? groups[0]?.rows[0]?.session.id;
   const showChips = showsProjectChips(groups.flatMap(({ rows }) => rows));
+  const estimate = useCompact() ? PHONE_ROW_ESTIMATE : ROW_ESTIMATE;
   return (
     <section aria-label="Sessions">
       {/* The wrapper takes the list's keys: every row's key bubbles up to its one handler. */}
@@ -201,6 +212,7 @@ export const GroupList = ({
       >
         {groups.map((group) => (
           <Group
+            estimate={estimate}
             group={group}
             key={group.id}
             showChips={showChips}
