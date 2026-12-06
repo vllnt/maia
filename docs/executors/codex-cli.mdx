@@ -33,7 +33,7 @@ Maia tools: Codex runs Maia's own worker MCP server with its tools approved (`de
 
 Picked MCP servers and tools: a Session created with `--mcp` gets each server from the Node's registry as `-c mcp_servers.maia_mcp_<name>={...}` on Codex's command line, beside Maia's own server; your user-level Codex configuration stays as it is. A Session created with `--tools` lists exactly the chosen groups and `core`, because Codex lists tools once and cannot load a group later. See [Pick the set a Session starts with](../getting-started/session-tools.mdx#pick-the-set-a-session-starts-with).
 
-The account's own MCP servers: a reading or coding Session disables each one by name. Maia reads the names with Codex's `config/read`, which starts no server and returns no tool catalog, so an account whose server has a large tool catalog still starts its Sessions.
+The account's own MCP servers: a reading or coding Session disables each one by name. Maia reads the names with Codex's `config/read`, which starts no server and returns no tool catalog, so an account whose server has a large tool catalog still starts its Sessions. Any other server that comes up ends the Session; only Maia's own server and the servers picked for the Session may start.
 
 Native commands: `/compact` compacts the thread with Codex's own compaction (`thread/compact/start`), as Codex does when the context fills, and takes no instructions; `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
