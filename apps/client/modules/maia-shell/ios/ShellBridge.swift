@@ -5,6 +5,8 @@ import WebKit
 struct Refusal: Error {
   let reason: String
   let message: String
+  /// True when the Node refused the pairing credential itself, not one operation.
+  var pairingRefused = false
 }
 
 /// The shell side of the page's bridge: the commands `@maiaos/sdk/shell`
@@ -25,6 +27,17 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   private static let maximumRequestBytes = 512 * 1024
   private static let maximumResponseBytes = 4 * 1024 * 1024
   private static let secret = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{43}$")
+  /// How the Node refuses a pairing credential it looked up: HTTP 401, this
+  /// code, and one of these messages (`services/node/src/pairing/store.ts`).
+  /// An operation can fail with the same code (a gateway that refused its
+  /// key), and a role without a scope is `role_denied` on 403, so neither
+  /// clears the pairing. `scripts/bridge.test.mjs` checks them against the Node.
+  private static let pairingRefusalCode = "authentication_failed"
+  private static let pairingRefusals: Set<String> = [
+    "The pairing secret is not valid.",
+    "The pairing credential was revoked.",
+    "The pairing credential has expired. Pair this client again.",
+  ]
 
   private let session: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
@@ -71,6 +84,12 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       ])
     case "shell_ready": return .success(NSNull())
     case "shell_pair": return await pair(parameters)
+    // Sign-out: the credential leaves the Keychain, so the next lifecycle
+    // read is `not_paired` and the page draws the pairing form.
+    case "shell_unpair":
+      return PairingStore.forget()
+        ? .success(NSNull())
+        : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request": return await request(parameters)
     case "node_cancel": return .success(cancel(parameters))
     default:
@@ -136,6 +155,10 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     requests[requestId] = task
     let outcome = await task.value
     requests.removeValue(forKey: requestId)
+    // A Node that refused the credential itself (revoked, expired or unknown)
+    // will refuse every request: the shell forgets it, so its next lifecycle
+    // read is `not_paired` and the page draws the pairing form.
+    if case .failure(let refusal) = outcome, refusal.pairingRefused { PairingStore.forget(pairing) }
     return outcome
   }
 
@@ -146,9 +169,10 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   /// POSTs one envelope to the Node's operation path with a `Maia-Pairing`
-  /// credential. A Node that refuses the credential is `credential_invalid`;
-  /// one that cannot be reached is `node_unreachable`, since nothing arrived;
-  /// any other failure leaves the outcome unknown.
+  /// credential. A 401 is `credential_invalid`, marked `pairingRefused` when
+  /// the Node refused the pairing itself; a Node that cannot be reached is
+  /// `node_unreachable`, since nothing arrived; any other failure leaves the
+  /// outcome unknown.
   private func send(_ envelope: Any, to origin: URL, credential: String, deadline: Any?) async
     -> Result<Any, Refusal>
   {
@@ -172,9 +196,6 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       guard let http = response as? HTTPURLResponse else {
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
       }
-      if http.statusCode == 401 {
-        return .failure(Refusal(reason: "credential_invalid", message: "The Node refused this device's credential."))
-      }
       let unreadable = Refusal(reason: "outcome_unknown", message: "The Node's answer was unreadable.")
       // The limit holds before and while reading: a declared length over it
       // reads nothing, and a longer body stops at the first byte past it.
@@ -190,8 +211,13 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         data.append(byte)
       }
-      guard let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-      else { return .failure(unreadable) }
+      let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+      if http.statusCode == 401 {
+        return .failure(Refusal(
+          reason: "credential_invalid", message: "The Node refused this device's credential.",
+          pairingRefused: Self.refusesPairing(value)))
+      }
+      guard let value else { return .failure(unreadable) }
       return .success(value)
     } catch let error as URLError {
       switch error.code {
@@ -204,6 +230,15 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     } catch {
       return .failure(Refusal(reason: "outcome_unknown", message: "The request to the Node failed."))
     }
+  }
+
+  /// Whether a 401 answer is the Node refusing the pairing credential itself.
+  private static func refusesPairing(_ answer: Any?) -> Bool {
+    guard let root = answer as? [String: Any], let payload = root["payload"] as? [String: Any],
+      payload["ok"] as? Bool == false, let error = payload["error"] as? [String: Any],
+      error["code"] as? String == pairingRefusalCode, let message = error["message"] as? String
+    else { return false }
+    return pairingRefusals.contains(message)
   }
 
   private static func isSecret(_ text: String) -> Bool {

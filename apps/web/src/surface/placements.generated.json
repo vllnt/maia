@@ -53,6 +53,7 @@
     ],
     "inbox.list": ["shell-data/read.ts"],
     "inbox.settle": ["shell-data/commands.ts"],
+    "inbox.show": ["shell-data/commands.ts"],
     "inbox.snooze": ["shell-data/commands.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],

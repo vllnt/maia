@@ -172,6 +172,27 @@ void test("a script that a package task reaches selects that package and the too
   assert.equal(mixed.kind === "packages" && mixed.tooling, true);
 });
 
+void test("a change to the Node's pairing store or the SDK's shell runs the iOS shell's bridge test", () => {
+  const withNode = [
+    ...packages,
+    { name: "@maiaos/node", path: "services/node" },
+    { name: "@maiaos/sdk", path: "packages/sdk" },
+  ];
+  [
+    { owner: "@maiaos/node", path: "services/node/src/pairing/store.ts" },
+    { owner: "@maiaos/sdk", path: "packages/sdk/src/shell/transport.ts" },
+  ].forEach(({ owner, path }) => {
+    const scope = classifyChanges({
+      changedPaths: [path],
+      packages: withNode,
+      rootInputs,
+    });
+    const names = scope.kind === "packages" ? scope.names : [];
+    assert.ok(names.includes("@maiaos/client"), path);
+    assert.ok(names.includes(owner), path);
+  });
+});
+
 void test("a script whose readers are unknown, and any other outside path, stays global", () => {
   assert.equal(
     classify(["scripts/quality/documentation-policy.mjs"]).kind,

@@ -1,5 +1,9 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
-import { type ConfigPlugin, withXcodeProject } from "expo/config-plugins";
+import {
+  type ConfigPlugin,
+  withAppDelegate,
+  withXcodeProject,
+} from "expo/config-plugins";
 
 /**
  * Copies apps/web's static export into the app bundle on every build, where
@@ -64,22 +68,76 @@ const withWebExport: ConfigPlugin = (config) =>
     return modified;
   });
 
-export default ({ config }: ConfigContext): ExpoConfig =>
-  withWebExport({
-    ...config,
-    ios: {
-      bundleIdentifier: "dev.maia.mobile",
-      infoPlist: {
-        /** The one exception (owner, 3 Dec): no arbitrary loads, ever. */
-        ["NSAppTransportSecurity"]: { ["NSAllowsLocalNetworking"]: true },
-        ["NSLocalNetworkUsageDescription"]:
-          "Maia reaches the Maia Node you paired with on your network.",
+/**
+ * iOS 27 refuses to launch an app that has not adopted the UIScene life
+ * cycle. Expo 57 ships the scene delegate (`EXExpoAppSceneDelegate`), but
+ * its app delegate template still opens the window itself. The manifest names
+ * that scene delegate; the plugin below leaves the app delegate to create the
+ * React Native factory and provide it, and the scene delegate opens the one
+ * window and starts React Native in it.
+ */
+const SCENE_MANIFEST = {
+  ["UIApplicationSupportsMultipleScenes"]: false,
+  ["UISceneConfigurations"]: {
+    ["UIWindowSceneSessionRoleApplication"]: [
+      {
+        ["UISceneConfigurationName"]: "Default Configuration",
+        ["UISceneDelegateClassName"]: "EXExpoAppSceneDelegate",
       },
-      supportsTablet: true,
-    },
-    name: "Maia",
-    orientation: "default",
-    slug: "maia-client",
-    userInterfaceStyle: "automatic",
-    version: "0.0.0",
+    ],
+  },
+};
+
+const APP_DELEGATE = "class AppDelegate: ExpoAppDelegate {";
+const SCENE_APP_DELEGATE =
+  "class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {";
+const APP_DELEGATE_WINDOW =
+  /\n#if os\(iOS\) \|\| os\(tvOS\)\n\s*window = UIWindow\(frame: UIScreen\.main\.bounds\)\n\s*factory\.startReactNative\([^)]*\)\n#endif\n/u;
+
+const withSceneLifeCycle: ConfigPlugin = (config) =>
+  withAppDelegate(config, (modified) => {
+    const { contents, language } = modified.modResults;
+    if (contents.includes(SCENE_APP_DELEGATE)) return modified;
+    if (
+      language !== "swift" ||
+      !contents.includes(APP_DELEGATE) ||
+      !APP_DELEGATE_WINDOW.test(contents)
+    )
+      throw new Error(
+        "The generated AppDelegate no longer matches the Expo template the scene life cycle plugin edits.",
+      );
+    return {
+      ...modified,
+      modResults: {
+        ...modified.modResults,
+        contents: contents
+          .replace(APP_DELEGATE, SCENE_APP_DELEGATE)
+          .replace(APP_DELEGATE_WINDOW, "\n"),
+      },
+    };
   });
+
+export default ({ config }: ConfigContext): ExpoConfig =>
+  withSceneLifeCycle(
+    withWebExport({
+      ...config,
+      /** The white Maia mark on a black square; iOS applies its own mask. */
+      icon: "./assets/icon.png",
+      ios: {
+        bundleIdentifier: "dev.maia.mobile",
+        infoPlist: {
+          /** The one exception (owner, 3 Dec): no arbitrary loads, ever. */
+          ["NSAppTransportSecurity"]: { ["NSAllowsLocalNetworking"]: true },
+          ["NSLocalNetworkUsageDescription"]:
+            "Maia reaches the Maia Node you paired with on your network.",
+          ["UIApplicationSceneManifest"]: SCENE_MANIFEST,
+        },
+        supportsTablet: true,
+      },
+      name: "Maia",
+      orientation: "default",
+      slug: "maia-client",
+      userInterfaceStyle: "automatic",
+      version: "0.0.0",
+    }),
+  );

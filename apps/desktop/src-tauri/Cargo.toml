@@ -17,6 +17,9 @@ custom-protocol = ["tauri/custom-protocol"]
 # Only `pnpm dev:desktop` enables this: Desktop may then start the maia-node
 # that MAIA_DESKTOP_NODE_EXECUTABLE names. Release builds read no such override.
 dev-node-executable = []
+# Only the SYNC-HIDDEN harness (apps/web/e2e/sync) enables this: Desktop may
+# then launch without focus and answer its timing probe (src/sync_probe.rs).
+dev-sync-probe = []
 
 [build-dependencies]
 tauri-build = { version = "=2.6.3", features = [] }

@@ -2,6 +2,8 @@ import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-regist
 
 const COORDINATOR =
   "A coordinator or worker calls it while running work, not a person.";
+const MIGRATE =
+  "A step of the CLI's 'migrate plan', which reads a migration file on the person's machine; no screen imports one.";
 const OWN_INBOX =
   "A Session's or run's own inbox, read with its worker credential.";
 const PI_RPC =
@@ -12,6 +14,8 @@ const RELEASE_DISABLED =
   "Release-disabled, protocol-only or lifecycle-only in the CLI inventory.";
 const SESSION_CREDENTIAL =
   "A Session's own credential leases its ports; a person never does.";
+const SESSION_POST =
+  "A Session posts a must-read text with its own credential; a person reads it in the Inbox and marks it read.";
 const TERMINAL_REFUSED =
   "The Node refuses this terminal step from every client; the paired terminal operations cover the pane.";
 const UPLOAD_STEP =
@@ -34,10 +38,12 @@ export const SURFACE_EXEMPT: Partial<
   ["execution.relocation.reconcile"]: PLUMBING,
   ["execution.worktree.create"]: PLUMBING,
   ["execution.worktree.reconcile"]: PLUMBING,
+  ["inbox.post"]: SESSION_POST,
   ["integration.apply.pi-rpc"]: PI_RPC,
   ["integration.plan.pi-rpc"]: PI_RPC,
   ["integration.remove.pi-rpc"]: PI_RPC,
   ["integration.status.pi-rpc"]: PI_RPC,
+  ["migration.plan.check"]: MIGRATE,
   ["monitor.bootstrap.create"]: PLUMBING,
   ["node.shutdown"]: RELEASE_DISABLED,
   ["port.lease.acquire"]: SESSION_CREDENTIAL,

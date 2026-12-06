@@ -69,6 +69,7 @@ export const MAIA_SURFACE_GAPS = [
   ["hold.place.preview", "pending-ask", "SP-R18"],
   ["hold.release.confirm", "pending-ask", "SP-R18"],
   ["hold.release.preview", "pending-ask", "SP-R18"],
+  ["inbox.post", "node-internal"],
   ["inbox.respond", "pending-ask", "SP-R10"],
   ["integration.apply.antigravity", "pending-ask", "SP-R28"],
   ["integration.apply.claude-code", "pending-ask", "SP-R28"],

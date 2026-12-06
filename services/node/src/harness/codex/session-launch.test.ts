@@ -1,3 +1,4 @@
+import type { Connection } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
@@ -5,6 +6,7 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexHostLaunch,
   codexInstructions,
+  codexSessionLaunch,
   codexSyncedSkillsInstructions,
   codexWorkerArguments,
 } from "./session-launch.js";
@@ -15,6 +17,8 @@ const grants = {
   gitConfigFile: "/state/gitconfig",
   platform: "darwin",
 } as const;
+const trust = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("projects="));
 const developerInstructions = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
 
@@ -165,5 +169,56 @@ describe("Codex worker instructions", () => {
       `developer_instructions=${JSON.stringify(project)}`,
     ]);
     expect(host(base)).toEqual([]);
+  });
+});
+
+describe("Codex project trust", () => {
+  const activation = {
+    commandId: "command_codex_trust",
+    executor: { connectionId: "connection_codex", kind: "codex-cli" },
+    nodePrivateRoot: "/state",
+    request: { kind: "start" },
+    sessionId: "session_codex_trust",
+    workingDirectory: "/work/app",
+    workspaceId: "workspace_codex",
+  } as ExecutorSessionActivationInput;
+  const sessionLaunch = (input: ExecutorSessionActivationInput) =>
+    codexSessionLaunch({
+      activation: input,
+      base: { ["HOME"]: "/home/user" },
+      connection: { configRoot: { kind: "system-default" } } as Connection,
+      disabledMcpServers: [],
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+      profile: { access: "write", asks: false, grants, sandbox },
+    });
+
+  it("trusts a system-default Session's folder at launch, so Codex never records it in the person's config", () => {
+    const launch = sessionLaunch(activation);
+    expect(launch.environment.CODEX_HOME).toBeUndefined();
+    expect(trust(launch.arguments_)).toEqual([
+      'projects={"/work/app"={trust_level="trusted"}}',
+    ]);
+  });
+
+  it("trusts the start directory a thread opens in, and a host-authority Session's folder", () => {
+    expect(
+      trust(
+        sessionLaunch({
+          ...activation,
+          startDirectory: { path: "/work/app/packages" },
+        } as ExecutorSessionActivationInput).arguments_,
+      ),
+    ).toEqual(['projects={"/work/app/packages"={trust_level="trusted"}}']);
+    expect(
+      trust(
+        codexHostLaunch({
+          activation: { ...activation, hostAuthority: {} },
+          base: {},
+          executable: "/usr/bin/codex",
+          prefixArguments: [],
+        }).arguments_,
+      ),
+    ).toEqual(['projects={"/work/app"={trust_level="trusted"}}']);
   });
 });

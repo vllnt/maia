@@ -49,7 +49,8 @@ const persistedRevisionEffectSchema = revisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 
-const localPathEffectSchema = Schema.String.check(
+/** A folder on the Node's machine, as `project.register` takes its root. */
+export const localPathEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_PATH_CHARACTERS),
 );
 

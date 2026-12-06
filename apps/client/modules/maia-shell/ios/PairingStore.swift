@@ -34,6 +34,12 @@ enum PairingStore {
     return try? JSONDecoder().decode(Pairing.self, from: data)
   }
 
+  /// Deletes the pairing kept, whichever it is; true when none is kept now.
+  static func forget() -> Bool {
+    let deleted = SecItemDelete(query as CFDictionary)
+    return deleted == errSecSuccess || deleted == errSecItemNotFound
+  }
+
   /// Replaces the pairing in place, or adds it when none is kept; false when
   /// the Keychain refused it. A refused update leaves the old pairing whole.
   static func save(_ pairing: Pairing) -> Bool {
@@ -46,5 +52,12 @@ enum PairingStore {
     guard updated == errSecItemNotFound else { return updated == errSecSuccess }
     let item = query.merging(attributes) { _, new in new }
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+  }
+
+  /// Forgets `pairing` when it is still the one kept, so a refusal of an
+  /// older credential never removes a pairing made since.
+  static func forget(_ pairing: Pairing) {
+    guard load() == pairing else { return }
+    _ = forget()
   }
 }

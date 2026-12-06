@@ -71,6 +71,7 @@ const standings = (
   core: "shown",
   fork: "offered",
   goals: childAidStanding(facts),
+  inbox: "offered",
   mailbox: "offered",
   project: projectStanding(facts),
   pulls: "offered",

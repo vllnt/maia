@@ -21,6 +21,7 @@ import type {
   AGENT_REQUEST_OPERATION_IDS,
   LocalNodeRequestMethod,
 } from "../local-node/node-api/index.js";
+import { MIGRATION_FEATURE } from "../migration/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
@@ -99,6 +100,7 @@ type RegisteredFeatures = readonly [
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
+  typeof MIGRATION_FEATURE,
   typeof EVENT_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
@@ -148,6 +150,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
+  MIGRATION_FEATURE,
   EVENT_FEATURE,
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,

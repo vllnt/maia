@@ -2,13 +2,14 @@ import { Effect } from "effect";
 
 import {
   type Connection,
+  FAULT_MESSAGES,
   readNode,
   type WriteFailure,
   writeNode,
 } from "../connection";
 import { type Attempt, type RunEnd, startSession } from "../new-session";
 import type { SessionCreateFields } from "../preview-shell/conversation/picker";
-import type { InboxTarget } from "../preview-shell/frame";
+import type { InboxTarget, MustReadText } from "../preview-shell/frame";
 
 import { GOAL_LABEL, type GoalStart } from "./goals";
 import { OWNER_LABEL, WEB_OWNER } from "./project";
@@ -206,6 +207,27 @@ export const startGoal = (goal: GoalStart) =>
     yield* releaseGoal(goal.taskId, claimed);
     return yield* Effect.fail<WriteFailure>({ text: started.failed });
   });
+
+/**
+ * The text a must-read Inbox item holds (`inbox.show`). It never fails: a
+ * read the Node refused is a text that says why.
+ */
+export const readMustRead = (
+  itemId: string,
+): Effect.Effect<MustReadText, never, Connection> =>
+  readNode((client, options) => client.showInboxItem({ itemId }, options)).pipe(
+    Effect.map(({ markdown }): MustReadText =>
+      markdown === undefined
+        ? { status: "failed", text: "This item holds no text to read." }
+        : { markdown, status: "ready" },
+    ),
+    Effect.catch((error) =>
+      Effect.succeed<MustReadText>({
+        status: "failed",
+        text: FAULT_MESSAGES[error],
+      }),
+    ),
+  );
 
 /** Marks an Inbox item done (`inbox.settle`). */
 export const settleInbox = ({ id, revision }: InboxTarget) =>

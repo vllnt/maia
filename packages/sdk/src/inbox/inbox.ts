@@ -1,6 +1,8 @@
 import type {
   InboxListParameters,
   InboxListResult,
+  InboxPostParameters,
+  InboxPostResult,
   InboxRespondParameters,
   InboxRespondResult,
   InboxSettleParameters,
@@ -18,6 +20,11 @@ export type InboxClient = {
     parameters: InboxListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<InboxListResult>;
+  /** A Session's own credential posts a text its person must read. */
+  readonly postInboxItem: (
+    parameters: InboxPostParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<InboxPostResult>;
   readonly respondToInboxItem: (
     parameters: InboxRespondParameters,
     options: LocalNodeRequestOptions,
@@ -45,6 +52,10 @@ export {
   inboxListParametersSchema,
   type InboxListResult,
   inboxListResultSchema,
+  type InboxPostParameters,
+  inboxPostParametersSchema,
+  type InboxPostResult,
+  inboxPostResultSchema,
   type InboxRespondParameters,
   inboxRespondParametersSchema,
   type InboxRespondResult,
@@ -61,5 +72,7 @@ export {
   inboxSnoozeParametersSchema,
   type InboxSnoozeResult,
   inboxSnoozeResultSchema,
+  MAX_INBOX_MARKDOWN_BYTES,
   MAX_INBOX_PAGE_SIZE,
+  MAX_INBOX_TITLE_LENGTH,
 } from "@maiaos/protocol";

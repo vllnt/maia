@@ -3,7 +3,11 @@ import { dirname, join } from "node:path";
 import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
 import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
-import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
+import {
+  RemoteInstallError,
+  UPDATER_FILES,
+  updaterDirectoryOf,
+} from "../install/index.js";
 
 import { nodeProfile, type UpdaterNode } from "./config.js";
 import { requireTrustedPath } from "./lock.js";
@@ -104,11 +108,13 @@ export type WebState = typeof webStateSchema.Type;
 /** The web record of a machine whose updater has not run a web step yet. */
 export const noWeb: WebState = {};
 
-/** Beside the pause flag, in the state home. */
-export const defaultStateFile: Effect.Effect<string> = Effect.map(
-  defaultPauseFile,
-  (flag) => join(dirname(flag), "update-state.json"),
-);
+/** One profile's update state, beside its pause flag in the profile's updater folder. */
+export const stateFileOf = (
+  profile: string,
+): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.map(updaterDirectoryOf(profile), (folder) =>
+    join(folder, UPDATER_FILES.state),
+  );
 
 export const EMPTY_STATE: UpdaterState = { nodes: {} };
 

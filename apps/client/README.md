@@ -8,9 +8,12 @@ screen of its own.
 
 > **Status:** source candidate, not release-qualified. The first slice
 > builds for the iOS simulator, loads the export and boots to the shared
-> pairing form on iPhone and iPad; pairing by code, listing Sessions and
-> reading one are written but not yet run on a simulator. Live change
-> streams, sign-out and a device build are not in it yet.
+> pairing form on iPhone and iPad, on iOS 26.5 and on an iOS 27 iPhone
+> simulator. On an iOS 26.5 iPhone simulator, pairing
+> by code and listing Sessions ran, a revoked pairing returned to the
+> pairing form, and signing out returned to the pairing form, also after a
+> cold relaunch; reading a Session is written but not yet run on a
+> simulator. Live change streams and a device build are not in it yet.
 
 ## How it works
 
@@ -37,11 +40,31 @@ Maia Node (loopback or its private-network listener)
   `maia node pair` prints. The SDK builds the `node.pairing.redeem` request
   (`pairShellNode`); the shell sends it with the code, keeps the credential
   in the iOS Keychain (this device only, after first unlock) and answers the
-  page without it.
+  page without it. When the Node refuses that credential itself (a pairing
+  revoked with `maia node pair revoke`, expired or unknown: HTTP 401,
+  `authentication_failed`), the shell deletes it, so its next lifecycle read
+  is `not_paired` and the page draws the pairing form again. A refusal of
+  one operation for the pairing's role (`role_denied`) keeps the pairing.
+  Anything that answers at the paired address with such a refusal makes
+  the shell forget its pairing; pairing again recovers.
+- **Recovery.** When the web view's content process dies, the shell reloads
+  the page, at most 3 times a minute. Past that bound the view stays blank
+  until the oldest of those reloads is a minute old, then the shell reloads
+  once more, so a crash loop slows to 3 reloads a minute instead of
+  spinning, and a page that stopped crashing comes back without a relaunch.
 - **Requests.** The shell sends each envelope the SDK built to the paired
   Node and passes the answer back. It decides nothing about operations; the
   Node authorizes each one by the pairing's role. Four requests run at
   once; the next is refused as `saturated`.
+- **Sign-out.** Settings > Account > Sign out asks the shell to forget its
+  pairing (`unpairShellNode`, `shell_unpair`): the shell deletes the
+  Keychain item, its next lifecycle read is `not_paired`, and the page
+  draws the pairing form at once. The page signs out this way only where
+  the shell reports `pairing`, so Desktop keeps its sign-out. A paired
+  client cannot revoke its own pairing at the Node (`node.pairing.confirm`
+  is not `paired`), so the Node still lists the pairing as active until a
+  person runs `maia node pair revoke`; the app no longer keeps its credential
+  (a request already in flight finishes with the copy it took).
 - **Transport security.** The only App Transport Security exception is
   `NSAllowsLocalNetworking`, never arbitrary loads. iOS does not count a
   tailnet address (100.64.0.0/10) as local, so cleartext to a Node's
@@ -71,6 +94,12 @@ needed.
 module in [`modules/maia-shell`](./modules/maia-shell). A build without the
 export fails and names the command that makes it.
 
+The app uses the UIScene life cycle, which iOS 27 requires at launch:
+`app.config.ts` names Expo's scene delegate in the Info.plist and edits the
+generated app delegate so the scene, not the app delegate, opens the window.
+If an Expo upgrade changes that app delegate, `expo prebuild` fails and says
+so.
+
 ### Maestro flows
 
 The flows in [`maestro/`](./maestro) drive the shell on the simulator
@@ -93,8 +122,10 @@ pnpm --filter @maiaos/client test:maestro iphone      # each flow 3 times; or: i
 `test:maestro` clears the Keychain first, so it needs a fresh code, which its
 first pairing run redeems and its later runs reuse. The Node needs one Project, or
 the page opens onboarding instead of Workspace Home. Screenshots and logs
-land in `.artifacts/maestro/<class>/` at the repository root. No CI job
-runs the flows yet.
+land in `.artifacts/maestro/<class>/` at the repository root. The
+[iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs
+`boot-not-paired` 3 times on iPhone and iPad for a pull request that touches
+the shell, the web UI or the SDK's shell bridge.
 
 ## Development
 

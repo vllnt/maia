@@ -59,3 +59,14 @@ describe("the channel badge beside Maia", () => {
     );
   });
 });
+
+describe("the Maia menu", () => {
+  it("opens on the 16-pixel Maia mark, hidden beside the name", () => {
+    const trigger = /aria-label="Maia menu"[^>]*>(<svg[^>]*>)/u.exec(
+      barWith(DATA),
+    )?.[1];
+    expect(trigger).toContain('viewBox="0 0 16 16"');
+    expect(trigger).toContain('aria-hidden="true"');
+    expect(trigger).not.toContain("lucide");
+  });
+});
