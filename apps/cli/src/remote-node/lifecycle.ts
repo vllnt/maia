@@ -3,6 +3,8 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
 import { discoveryError, discoveryReason } from "../local-node/index.js";
@@ -151,6 +153,32 @@ const exitedEarly = (profile: string | undefined, code: number) =>
   );
 
 /**
+ * One look and, while nothing is there, one launch: the Node it ends with, or
+ * nothing once the backoff after a launch that lost the profile lock passed.
+ */
+const startOnce = (
+  lifecycle: LocalLifecycle,
+  launches: Ref.Ref<number>,
+): Effect.Effect<
+  Option.Option<Started>,
+  LifecycleError,
+  SecureRandom.SecureRandom
+> =>
+  Effect.gen(function* () {
+    const presence = yield* settled(lifecycle);
+    if (presence.tag === "ready")
+      return Option.some({ launched: false, status: presence.status });
+    const outcome = yield* launchOnce(lifecycle);
+    if (outcome.tag === "ready")
+      return Option.some({ launched: true, status: outcome.status });
+    if (outcome.code !== EXIT_TEMPORARY_FAILURE)
+      return yield* exitedEarly(lifecycle.profile, outcome.code);
+    const launched = yield* Ref.updateAndGet(launches, (count) => count + 1);
+    yield* Effect.sleep(relaunchDelay(launched));
+    return Option.none();
+  });
+
+/**
  * Waits while a Node starts or stops, and starts one while nothing is there.
  * A launch that exits with a temporary failure lost the profile lock to a
  * Node that starts or stops, so the loop looks again after a backoff; a Node
@@ -160,20 +188,16 @@ const exitedEarly = (profile: string | undefined, code: number) =>
  */
 const startUntilReady = (
   lifecycle: LocalLifecycle,
-  launches = 0,
 ): Effect.Effect<Started, LifecycleError, SecureRandom.SecureRandom> =>
-  Effect.gen(function* () {
-    const presence = yield* settled(lifecycle);
-    if (presence.tag === "ready")
-      return { launched: false, status: presence.status };
-    const outcome = yield* launchOnce(lifecycle);
-    if (outcome.tag === "ready")
-      return { launched: true, status: outcome.status };
-    if (outcome.code !== EXIT_TEMPORARY_FAILURE)
-      return yield* exitedEarly(lifecycle.profile, outcome.code);
-    yield* Effect.sleep(relaunchDelay(launches + 1));
-    return yield* startUntilReady(lifecycle, launches + 1);
-  });
+  Ref.make(0).pipe(
+    Effect.flatMap((launches) =>
+      Effect.repeat(startOnce(lifecycle, launches), {
+        until: (started): started is Option.Some<Started> =>
+          Option.isSome(started),
+      }),
+    ),
+    Effect.map((started) => started.value),
+  );
 
 /** The running Node unchanged, or one this command starts and waits for. */
 export const ensureRunning = (lifecycle: LocalLifecycle) =>
