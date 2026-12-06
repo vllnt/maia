@@ -702,7 +702,7 @@ describe("routine store", () => {
     it("refuses a step below the minimum interval", () => {
       expect(() =>
         preview(database, "command_interval_fast", {
-          schedule: { everyMinutes: 14, startsAt: everyHalfHour.startsAt },
+          schedule: { everyMinutes: 4, startsAt: everyHalfHour.startsAt },
         }),
       ).toThrow(
         expect.objectContaining({ code: "routine_interval_too_short" }),

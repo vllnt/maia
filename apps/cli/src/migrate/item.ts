@@ -7,6 +7,7 @@ import type {
   DiscoverySessionsListResult,
   GoalShowParameters,
   GoalShowResult,
+  MigrationPlanForecast,
   ProjectListResult,
   ProtocolError,
   ReceiptGetResult,
@@ -19,7 +20,7 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import type { OutputContext } from "../command-line/emit/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
+import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import { commandIdOf } from "../routine/portable/index.js";
 
 import { MIGRATION_SCHEMA } from "./format.js";
@@ -31,6 +32,7 @@ import { MIGRATION_SCHEMA } from "./format.js";
  */
 export type PlanContext = OutputContext & {
   readonly dependencies: {
+    readonly call?: CliNodeCall;
     readonly getReceipt?: (
       commandId: string,
     ) => CliNodeEffect<ReceiptGetResult>;
@@ -72,20 +74,25 @@ export type NodeIdentity = {
 export type PlanScope = PlanContext & { readonly origin: string };
 
 /**
- * What the plan forecasts for one item. `create`: the reads found no match,
- * so an apply would ask the Node to create it, and the Node may still refuse.
- * `exists`: the Node lists the record; `drift` marks a record an earlier
- * apply made that no longer holds what the file says. `skip`: the plan leaves
- * the item out and says why; `unmatched` marks a skip that comes from what the
- * Node holds rather than from the file.
+ * What the plan forecasts for one item. `create`: the reads found no match
+ * and the Node's create checks pass, so an apply would create it. `refuse`:
+ * the Node's create checks refuse it now, with the code an apply would get,
+ * one way to fix it and what it still needs; an apply reports it refused and
+ * sends nothing. `exists`: the Node lists the record; `drift` marks a record
+ * an earlier apply made that no longer holds what the file says, and
+ * `paused` a routine the Node holds paused. `skip`: the
+ * plan leaves the item out and says why; `unmatched` marks a skip that comes
+ * from what the Node holds rather than from the file.
  */
 export type Decision =
+  | Refusal
   | { readonly action: "create" }
   | {
       readonly action: "exists";
       readonly drift?: true;
       readonly id: string;
       readonly matchedBy: "name" | "native-id" | "source-id";
+      readonly paused?: true;
     }
   | {
       readonly action: "skip";
@@ -99,6 +106,12 @@ export type PlanItem = Decision & {
   readonly contentHash: string;
   readonly sourceId: string;
 };
+
+/** A create the Node's checks refuse now: its code, its reason, one way to fix it and what it still needs. */
+export type Refusal = Omit<
+  Extract<MigrationPlanForecast, { forecast: "refuse" }>,
+  "forecast"
+> & { readonly action: "refuse" };
 
 /** A read of the Node; a refusal ends the plan. */
 export type Read<TValue> = Effect.Effect<

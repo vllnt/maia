@@ -947,6 +947,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.detach.preview",
     "session.detach.confirm",
     "reference.resolve",
+    "migration.plan.check",
     "events.read",
     "session.pause.preview",
     "session.pause.confirm",

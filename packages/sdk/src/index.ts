@@ -1351,6 +1351,12 @@ export type {
   WorkspaceSystemPromptMember,
 } from "@maiaos/protocol";
 export type {
+  MigrationPlanCheckItem,
+  MigrationPlanCheckParameters,
+  MigrationPlanCheckResult,
+  MigrationPlanForecast,
+} from "@maiaos/protocol";
+export type {
   CoordinatorToolDefinition,
   CoordinatorToolOperation,
   SessionToolFacts,
@@ -1519,6 +1525,7 @@ export {
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
   MAX_TURN_WAIT_MILLISECONDS,
+  migrationPlanCheckParametersSchema,
   MIN_BROWSER_SNAPSHOT_BYTES,
   MIN_SESSION_STALL_AFTER_SECONDS,
   MIN_TERMINAL_COLUMNS,

@@ -96,6 +96,10 @@ import {
   invocationContextSuccessResultEffectSchema,
 } from "../invocation-context/effect-schema.js";
 import {
+  migrationRequestEffectSchema,
+  migrationResultEffectSchema,
+} from "../migration/effect-schema.js";
+import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
 } from "../node-update/effect-schema.js";
@@ -307,6 +311,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   nodeUpdateRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
+  migrationRequestEffectSchema,
   remoteNodeRequestEffectSchema,
   routineRequestEffectSchema,
   runLedgerRequestEffectSchema,
@@ -677,6 +682,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof nodeUpdateResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
+  typeof migrationResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
   typeof routineResultEffectSchema,
   typeof runLedgerResultEffectSchema,
@@ -742,6 +748,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     nodeUpdateResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
+    migrationResultEffectSchema,
     remoteNodeResultEffectSchema,
     routineResultEffectSchema,
     runLedgerResultEffectSchema,

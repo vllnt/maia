@@ -137,7 +137,8 @@
         "$TURBO_ROOT$/apps/web/src/html-preview/policy.ts",
         "$TURBO_ROOT$/packages/sdk/src/shell/**",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs",
-        "$TURBO_ROOT$/services/node/src/pairing/store.ts"
+        "$TURBO_ROOT$/services/node/src/pairing/store.ts",
+        "$TURBO_ROOT$/services/node/src/runtime/node-api/request/answer-status.ts"
       ]
     },
     "@maiaos/protocol#build": {

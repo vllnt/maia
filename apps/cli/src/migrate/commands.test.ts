@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -11,17 +10,23 @@ import { MIGRATION } from "../testing/migration-file.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 
 import {
+  ACCOUNTABLE,
   adoption,
   agent,
   AGENT_ID,
+  APPLY_OUTCOMES,
   BUILD,
+  type Changing,
+  changing,
   classOf,
   commandOf,
   counted,
   CREATE,
   DEPENDENCY,
   DIGEST,
+  EMPTY,
   field,
+  fileOf,
   FULL,
   GONE,
   HASH,
@@ -34,8 +39,12 @@ import {
   liveRoutine,
   MANAGED,
   MEMORY_REASON,
+  migrate,
   native,
+  NEW_AGENT,
+  NEW_ROUTINE,
   ORCHARD_COMMAND,
+  outcomes,
   plan,
   planOf,
   printed,
@@ -43,7 +52,9 @@ import {
   PROJECT_ID,
   READS,
   remoteNode,
+  reported,
   REVIEWER,
+  root,
   routine,
   ROUTINE_ID,
   type Run,
@@ -53,16 +64,16 @@ import {
   SESSION_ID,
   SKILLS_REASON,
   skipped,
+  text,
+  undone,
   UNLISTED,
   unmatchedSkip,
-  useMigrationFiles,
+  writesOf,
   written,
-} from "./testing/migration-node.js";
-
-useMigrationFiles();
+} from "./testing/node.js";
 
 void test("plans the synthetic set-up on a Node that holds nothing: counts, hashes, the Node and one digest", async () => {
-  const run = await plan(MIGRATION);
+  const run = await plan(MIGRATION, { flags: ACCOUNTABLE });
   assert.equal(run.code, 0);
   assert.equal(run.stderr, "");
   assert.equal(run.stdout.trimEnd().split("\n").length, 1);
@@ -239,6 +250,7 @@ const APPLIED: Held = {
 };
 
 const CLASSES = ["agents", "routines", "sessions", "hosts"];
+
 const SOURCE_IDS = [
   "agent-reviewer",
   "routine-digest",
@@ -293,7 +305,10 @@ void test("a receipt counts while the Node lists its record: a disabled Agent, a
 });
 
 void test("skips a routine of an agent still to create when a live routine has its name", async () => {
-  const run = await plan(MIGRATION, { held: { ...FULL, agents: [] } });
+  const run = await plan(MIGRATION, {
+    flags: ACCOUNTABLE,
+    held: { ...FULL, agents: [] },
+  });
   assert.deepEqual(
     classOf(run, "agents"),
     counted([item("agent-reviewer", CREATE)]),
@@ -545,9 +560,10 @@ void test("plans an interval, a one-time and an event routine, run by an executo
   assert.deepEqual(
     classOf(same, "routines"),
     counted(
-      sourceIds.map((sourceId, index) =>
-        item(sourceId, held(`routine_${String(index).repeat(32)}`, "name")),
-      ),
+      sourceIds.map((sourceId, index) => {
+        const found = held(`routine_${String(index).repeat(32)}`, "name");
+        return item(sourceId, index === 2 ? { ...found, paused: true } : found);
+      }),
     ),
   );
   assert.deepEqual(
@@ -600,6 +616,7 @@ void test("sends the Node reads and nothing else, whatever it holds", async () =
     [
       [
         "discovery.sessions.list",
+        "migration.plan.check",
         "node.remote.list",
         "project.list",
         "receipt.get",
@@ -749,13 +766,13 @@ void test("prints a plan for a person: a line per class and item, then the diges
       .filter((line) => !line.startsWith("\t"))
       .map((line) => line.split("\t")),
     [
-      ["projects", "2", "create 0, exists 1, skip 1"],
-      ["sessions", "2", "create 0, exists 1, skip 1"],
-      ["agents", "1", "create 0, exists 1, skip 0"],
+      ["projects", "2", "create 0, refuse 0, exists 1, skip 1"],
+      ["sessions", "2", "create 0, refuse 0, exists 1, skip 1"],
+      ["agents", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["memory", "1", `not importable yet: ${MEMORY_REASON}`],
-      ["routines", "1", "create 0, exists 1, skip 0"],
+      ["routines", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["skills", "1", `not importable yet: ${SKILLS_REASON}`],
-      ["hosts", "1", "create 0, exists 1, skip 0"],
+      ["hosts", "1", "create 0, refuse 0, exists 1, skip 0"],
       [
         "digest",
         String(digestOf(await plan(MIGRATION, { held: FULL }))),
@@ -823,13 +840,9 @@ void test("refuses a file of another version with code 64, naming the version th
 void test("refuses a missing option, a missing file, text that is not JSON and a file over 1 MiB with code 64", async () => {
   const runs = await Promise.all([
     runPlan([]),
-    runPlan(["--from", join(tmpdir(), "maia-migrate-absent", "absent.json")]),
+    runPlan(["--from", join(root, "absent.json")]),
     plan(`{"token": "${KEY}"`),
-    runPlan([
-      "--from",
-      join(tmpdir(), "maia-migrate-absent", "absent.json"),
-      "extra",
-    ]),
+    runPlan(["--from", join(root, "absent.json"), "extra"]),
     plan(`${JSON.stringify(MIGRATION)}${" ".repeat(1024 * 1024)}`),
   ]);
   assert.deepEqual(
@@ -894,6 +907,398 @@ void test("a file with nothing to read still ends with the Node's own answer to 
     [
       [77, "", "authentication_failed"],
       [69, "", "node_unavailable"],
+    ],
+  );
+});
+
+void test("applies each item through its class's own preview and confirmation, with its receipt", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  assert.deepEqual(outcomes(run), APPLY_OUTCOMES);
+  assert.deepEqual(writesOf(run), [
+    "project.register",
+    "session.adopt.preview",
+    "session.adopt.confirm",
+    "agents.change.preview",
+    "agents.change.confirm",
+    "routine.create.preview",
+    "routine.create.confirm",
+    "node.remote.register.preview",
+    "node.remote.register.confirm",
+  ]);
+  const items = field(written(run), "items");
+  assert.ok(Array.isArray(items));
+  const applied = items.filter(
+    (item: unknown) => field(item, "outcome") === "applied",
+  );
+  assert.deepEqual(
+    applied.map((item: unknown) => [
+      field(item, "commandId"),
+      field(item, "receiptId"),
+    ]),
+    [
+      [ORCHARD_COMMAND, "receipt_project_02"],
+      [commandOf("sessions", "session-41"), `receipt_${SESSION_ID}`],
+      [commandOf("agents", "agent-reviewer"), `receipt_${NEW_AGENT}`],
+      [commandOf("routines", "routine-digest"), `receipt_${NEW_ROUTINE}`],
+      [commandOf("hosts", "host-build"), "receipt_build-1"],
+    ],
+  );
+  assert.equal(field(written(run), "applied"), 5);
+});
+
+void test("a second apply creates nothing and reports each item as there", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const again = await migrate(["apply", path], box, [["--yes"]]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(writesOf(again), []);
+  assert.deepEqual(
+    outcomes(again),
+    APPLY_OUTCOMES.map((line) => line.replace(/applied$/u, "exists")),
+  );
+  assert.equal(field(written(again), "applied"), 0);
+});
+
+void test("applies by the digest of a reviewed plan, and refuses a stale one before any write", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const reviewed = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  const digest = text(written(reviewed), "digest");
+  const changed = await fileOf({
+    ...MIGRATION,
+    routines: [{ ...DIGEST, prompt: "Summarise last week instead." }],
+  });
+  const stale = await migrate(["apply", changed], box, [
+    ["--digest", digest, ...ACCOUNTABLE],
+  ]);
+  assert.equal(stale.code, 70);
+  assert.match(stale.stderr, /revision_conflict/u);
+  assert.equal(stale.stdout, "");
+  assert.deepEqual(writesOf(stale), []);
+  const moved = await migrate(
+    ["apply", path],
+    {
+      held: { ...EMPTY, projects: [project("project_09", "Orchard")] },
+    },
+    [["--digest", digest, ...ACCOUNTABLE]],
+  );
+  assert.equal(moved.code, 70);
+  assert.deepEqual(writesOf(moved), []);
+  const applied = await migrate(["apply", path], box, [
+    ["--digest", digest, ...ACCOUNTABLE],
+  ]);
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.equal(field(written(applied), "digest"), digest);
+  assert.equal(field(written(applied), "applied"), 5);
+});
+
+void test("a refused item stops no other item, and an apply again reports the same refusal", async () => {
+  const box: Changing = { held: EMPTY, refuses: "routine.create.preview" };
+  const path = await fileOf(MIGRATION);
+  const first = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(first.code, 1);
+  assert.deepEqual(
+    outcomes(first).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard applied",
+      "sessions session-41 applied",
+      "agents agent-reviewer applied",
+      "routines routine-digest refused",
+      "hosts host-build applied",
+    ],
+  );
+  const line: unknown = JSON.parse(first.stdout);
+  assert.equal(field(line, "ok"), false);
+  assert.match(
+    text(field(line, "error"), "message"),
+    /^refused 1; first routines routine-digest: node_unavailable/u,
+  );
+  assert.deepEqual(undone(first), ["routines routine-digest node_unavailable"]);
+  assert.equal(field(reported(first), "applied"), 4);
+  const again = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 1);
+  assert.deepEqual(undone(again), ["routines routine-digest node_unavailable"]);
+  assert.deepEqual(writesOf(again), ["routine.create.preview"]);
+  assert.equal(field(reported(again), "applied"), 0);
+  delete box.refuses;
+  const fixed = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(fixed.code, 0, fixed.stderr);
+  assert.deepEqual(writesOf(fixed), [
+    "routine.create.preview",
+    "routine.create.confirm",
+  ]);
+});
+
+void test("an item that refers to a refused item is not attempted, and every other item applies", async () => {
+  const box: Changing = { held: EMPTY, refuses: "project.register" };
+  const run = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(run.code, 1);
+  assert.deepEqual(undone(run), [
+    "projects project-orchard node_unavailable",
+    "sessions session-41 dependency_not_applied",
+    "agents agent-reviewer dependency_not_applied",
+    "routines routine-digest dependency_not_applied",
+  ]);
+  assert.deepEqual(writesOf(run), [
+    "project.register",
+    "node.remote.register.preview",
+    "node.remote.register.confirm",
+  ]);
+  assert.match(
+    text(field(JSON.parse(run.stdout), "error"), "message"),
+    /^refused 1, not-attempted 3; first projects project-orchard/u,
+  );
+});
+
+void test("a dry run reports each item to create as pending and writes nothing", async () => {
+  const box: Changing = { held: EMPTY };
+  const run = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--dry-run", ...ACCOUNTABLE],
+  ]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(writesOf(run), []);
+  assert.deepEqual(
+    outcomes(run),
+    APPLY_OUTCOMES.map((line) => line.replace(/applied$/u, "pending")),
+  );
+});
+
+void test("refuses before any write an apply that no one confirms", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const unconfirmed = await migrate(["apply", path], box, [ACCOUNTABLE]);
+  assert.equal(unconfirmed.code, 64);
+  const piped = await migrate(["apply", path], box, [["--confirm-stdin"]]);
+  assert.equal(piped.code, 64);
+  assert.deepEqual([unconfirmed, piped].flatMap(writesOf), []);
+});
+
+const statuses = (run: Run): readonly string[] => {
+  const items = field(reported(run), "items");
+  return Array.isArray(items)
+    ? items.map(
+        (item: unknown) =>
+          `${text(item, "class")} ${text(item, "sourceId")} ${text(item, "status")}`,
+      )
+    : [];
+};
+
+void test("verify passes a complete migration, then names the class and source id of each gap", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const before = await migrate(["verify", path], box);
+  assert.equal(before.code, 1);
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const complete = await migrate(["verify", path], box);
+  assert.equal(complete.code, 0, complete.stderr);
+  assert.deepEqual(
+    statuses(complete).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard matches",
+      "sessions session-41 matches",
+      "agents agent-reviewer matches",
+      "routines routine-digest matches",
+      "hosts host-build matches",
+    ],
+  );
+  assert.equal(field(written(complete), "gaps"), 0);
+  box.held = {
+    ...box.held,
+    agents: (box.held.agents ?? []).map((record) => ({
+      ...record,
+      spec: { ...record.spec, instruction: "Approve everything." },
+    })),
+    routines: [],
+  };
+  const drifted = await migrate(["verify", path], box);
+  assert.equal(drifted.code, 1);
+  const line: unknown = JSON.parse(drifted.stdout);
+  assert.equal(field(line, "ok"), false);
+  assert.equal(text(field(line, "error"), "code"), "migration_gap");
+  assert.deepEqual(
+    statuses(drifted).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard matches",
+      "sessions session-41 matches",
+      "agents agent-reviewer drift",
+      "routines routine-digest missing",
+      "hosts host-build matches",
+    ],
+  );
+  assert.deepEqual(
+    drifted.methods.filter((method) => !READS.includes(method)),
+    [],
+  );
+});
+
+/** What the Node holds once a person resumed each routine. */
+const resumedAll = (held: Held): Held => ({
+  ...held,
+  routines: (held.routines ?? []).map((record) => ({
+    ...record,
+    nextFireAt: "2026-10-02T05:30:00.000Z",
+    state: "active",
+  })),
+});
+
+void test("creates each routine paused, says how to resume one the file enables, and verify reports it paused", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(
+    run.requests
+      .filter(
+        (payload) => field(payload, "method") === "routine.create.confirm",
+      )
+      .map((payload) => field(field(payload, "parameters"), "paused")),
+    [true, true],
+  );
+  const items = field(written(run), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [true, `maia routine resume ${NEW_ROUTINE}`],
+      [true, undefined],
+    ],
+  );
+  const person = await runPlan(["--from", path, "--yes", ...ACCOUNTABLE], {
+    answer: changing({ held: EMPTY }),
+    command: "apply",
+    text: true,
+  });
+  assert.match(
+    person.stdout,
+    /\nroutines\tapplied\troutine-digest\troutine_f{32}\tpaused; resume: maia routine resume routine_f{32}\n/u,
+  );
+  const verified = await migrate(["verify", path], box);
+  assert.equal(verified.code, 0, verified.stderr);
+  const routines = field(reported(verified), "items");
+  assert.ok(Array.isArray(routines));
+  assert.deepEqual(
+    routines
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "status"),
+        field(entry, "paused"),
+      ]),
+    [
+      ["matches", true],
+      ["matches", true],
+    ],
+  );
+  box.held = resumedAll(box.held);
+  const resumed = await migrate(["verify", path], box);
+  assert.equal(resumed.code, 0, resumed.stderr);
+  assert.equal(field(written(resumed), "gaps"), 0);
+  assert.doesNotMatch(resumed.stdout, /paused/u);
+});
+
+void test("an apply again still says how to resume a paused routine on its Node, and a resume leaves the plan's digest as it was", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const again = await migrate(["apply", path], box, [
+    ["--node", BUILD.name, "--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(writesOf(again), []);
+  const items = field(written(again), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "outcome"),
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [
+        "exists",
+        true,
+        `maia --node ${BUILD.name} routine resume ${NEW_ROUTINE}`,
+      ],
+      ["exists", true, undefined],
+    ],
+  );
+  const paused = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  box.held = resumedAll(box.held);
+  const active = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  assert.equal(active.code, 0, active.stderr);
+  assert.notEqual(active.stdout, paused.stdout);
+  assert.equal(
+    text(written(active), "digest"),
+    text(written(paused), "digest"),
+  );
+});
+
+void test("confirms the preview piped back to --confirm-stdin by its digest", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const preview = await migrate(["apply", path], box, [
+    ["--dry-run", ...ACCOUNTABLE],
+  ]);
+  const applied = await migrate(["apply", path], box, [
+    ["--confirm-stdin", ...ACCOUNTABLE],
+    preview.stdout,
+  ]);
+  assert.equal(applied.code, 0, applied.stdout);
+  assert.equal(
+    field(written(applied), "digest"),
+    field(written(preview), "digest"),
+  );
+  assert.equal(field(written(applied), "applied"), 5);
+  const other = await migrate(["apply", path], box, [
+    ["--confirm-stdin", "--digest", `sha256:${"0".repeat(64)}`],
+    preview.stdout,
+  ]);
+  assert.equal(other.code, 64);
+  const garbled = await migrate(["apply", path], box, [
+    ["--confirm-stdin"],
+    "{}",
+  ]);
+  assert.equal(garbled.code, 64);
+  assert.deepEqual([...writesOf(other), ...writesOf(garbled)], []);
+});
+
+void test("verify counts as a gap an item the Node holds a record it cannot tell apart from", async () => {
+  const box: Changing = {
+    held: { ...EMPTY, projects: [project("project_09", "Orchard")] },
+  };
+  const run = await migrate(["verify", await fileOf(MIGRATION)], box);
+  assert.equal(run.code, 1);
+  assert.deepEqual(
+    statuses(run).filter((entry) => !entry.includes("skill")),
+    [
+      "projects project-orchard unmatched",
+      "projects project-lantern skipped",
+      "sessions session-41 skipped",
+      "sessions session-42 skipped",
+      "agents agent-reviewer skipped",
+      "memory agent-reviewer/note-1 skipped",
+      "routines routine-digest skipped",
+      "hosts host-build missing",
     ],
   );
 });

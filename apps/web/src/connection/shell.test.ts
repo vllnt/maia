@@ -314,6 +314,21 @@ describe("the connection of a page a shell hosts", () => {
     expect(shell.calls).toEqual([]);
   });
 
+  it("runs the shell's own sign-out once where it has one, and still says the Node confirmed nothing", async () => {
+    const shell = fakeShell();
+    let forgotten = 0;
+    const connection = makeShellConnection(
+      shell.bridge,
+      "local",
+      Effect.sync(() => {
+        forgotten += 1;
+      }),
+    );
+    expect(await Effect.runPromise(connection.signOut)).toBe("unconfirmed");
+    expect(forgotten).toBe(1);
+    expect(shell.calls).toEqual([]);
+  });
+
   it("holds no sign-in until the boot screen opens the page", () => {
     expect(makeShellConnection(fakeShell().bridge).status.current()).toBe(
       "starting",

@@ -7,8 +7,13 @@ import { TestClock } from "effect/testing";
 
 import { MaiaClientError } from "../request/index.js";
 
-import { pairShellNode, type ShellPairInvoke } from "./index.js";
-import { pairShellNodeEffect } from "./pairing.js";
+import {
+  pairShellNode,
+  type ShellPairInvoke,
+  type ShellUnpairInvoke,
+  unpairShellNode,
+} from "./index.js";
+import { pairShellNodeEffect, unpairShellNodeEffect } from "./pairing.js";
 
 const CODE = "c".repeat(43);
 const PAIRING = {
@@ -134,6 +139,52 @@ void test("a shell that never answers leaves the outcome unknown", async () => {
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
         Effect.flip(pairShellNodeEffect(silent, PAIRING)),
+      );
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("7 seconds");
+      const error = yield* Fiber.join(fiber);
+      return error.code;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.equal(code, "outcome_unknown");
+});
+
+void test("an unpairing asks the shell once over shell_unpair and resolves on its null answer", async () => {
+  const calls: string[] = [];
+  const invoke: ShellUnpairInvoke = (command) => {
+    calls.push(command);
+    return Promise.resolve(JSON.parse("null"));
+  };
+  await unpairShellNode(invoke);
+  assert.deepEqual(calls, ["shell_unpair"]);
+});
+
+void test("an unpairing rejects any answer but null and a refusal, and leaves a silent shell's outcome unknown", async () => {
+  const answering =
+    (answer: unknown): ShellUnpairInvoke =>
+    () =>
+      Promise.resolve(answer);
+  assert.deepEqual(
+    await Promise.all(
+      [true, {}, "forgot"].map((answer) =>
+        codeOf(unpairShellNode(answering(answer))),
+      ),
+    ),
+    ["invalid_response", "invalid_response", "invalid_response"],
+  );
+  const denied: ShellUnpairInvoke = () =>
+    Effect.runPromise(
+      Effect.fail({ message: "denied", reason: "request_denied" }),
+    );
+  assert.equal(await codeOf(unpairShellNode(denied)), "invalid_request");
+  const quiet: ShellUnpairInvoke = () =>
+    new Promise<never>(() => {
+      // The shell never answers.
+    });
+  const code = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(unpairShellNodeEffect(quiet)),
       );
       yield* Effect.yieldNow;
       yield* TestClock.adjust("7 seconds");
