@@ -1008,6 +1008,7 @@ pnpm maia status                              # in another terminal: reaches tha
 pnpm dev:worktree list                        # every dev worktree and its Node state
 pnpm dev:worktree remove fix-login            # from outside the worktree
 pnpm dev:worktree adopt                       # in a worktree another tool made
+eval "$(pnpm -s -w dev:worktree env)"         # plain maia in this shell reaches this worktree's Node
 ```
 
 Each dev worktree has:
@@ -1034,6 +1035,15 @@ Each dev worktree has:
   default-profile Node. Run
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
+
+A plain `maia`, the CLI you installed, reads none of this: in a dev worktree
+it still reaches your `default` profile. To make it reach the worktree's
+Node, run `eval "$(pnpm -s -w dev:worktree env)"` in that shell, from any
+folder of the worktree. It prints the exports of `MAIA_PROFILE`, `MAIA_HOME`
+and the runtime folder (`TMPDIR`, or `XDG_RUNTIME_DIR` on Linux) that
+`pnpm maia` applies, and refuses in the main checkout. They last for that
+shell only. `pnpm maia` still runs the worktree's own CLI build, which a
+change to the CLI needs.
 
 The profile gives the Node its own runtime directory and database. The
 worktree's `MAIA_HOME` is a disposable development home, like the temporary
