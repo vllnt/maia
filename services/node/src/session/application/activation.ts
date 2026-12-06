@@ -52,6 +52,7 @@ import {
 } from "../host-authority/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
+import { isDeclaredCommandLine } from "../turn/storage/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
 
@@ -662,7 +663,8 @@ const receivedAtLaunch = (
 /**
  * What an executor launch carries of the Project instructions and what its
  * turns lead with, both from one read of them: the text the launch carries
- * counts as received, so the first turn does not repeat it.
+ * counts as received, so the first turn does not repeat it. A turn that is a
+ * command line its executor declares leads with nothing.
  */
 const executorInstructionsInput = Effect.fn(
   "Session.executorInstructionsInput",
@@ -680,6 +682,12 @@ const executorInstructionsInput = Effect.fn(
     ...(launch?.block === undefined
       ? {}
       : { projectInstructions: launch.block }),
+    isCommandLine: (text: string) =>
+      isDeclaredCommandLine(
+        services.executors,
+        activation.executor?.kind,
+        text,
+      ),
     turnContext: makeExecutorTurnContext(
       services,
       activation.sessionId,

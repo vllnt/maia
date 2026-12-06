@@ -21,7 +21,9 @@ const setup = Effect.gen(function* () {
     [];
   const steering = { fails: false };
   const mirrors: {
+    readonly actorId: string;
     readonly commandId: string;
+    readonly revision: string;
     readonly sessionId: string;
     readonly text?: string;
   }[] = [];
@@ -150,16 +152,25 @@ describe("a person's goal change reaching the harness's own goal", () => {
         yield* run(clearGoal({ expectedRevision: "3" }));
         expect(mirrors).toEqual([
           {
+            actorId: expect.any(String),
             commandId: "command_set",
+            revision: "1",
             sessionId: "session_01",
             text: "Ship the slice.",
           },
           {
+            actorId: expect.any(String),
             commandId: "command_update",
+            revision: "2",
             sessionId: "session_01",
             text: "Ship the slice and its docs.",
           },
-          { commandId: "command_clear", sessionId: "session_01" },
+          {
+            actorId: expect.any(String),
+            commandId: "command_clear",
+            revision: "4",
+            sessionId: "session_01",
+          },
         ]);
       }),
   );

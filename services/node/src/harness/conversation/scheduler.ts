@@ -1,10 +1,9 @@
-import {
-  parseSessionCommandLine,
-  type Session,
-  type SessionTurnStatus,
-  type Turn,
-  type TurnAttachmentMediaType,
-  type TurnTokenUsage,
+import type {
+  Session,
+  SessionTurnStatus,
+  Turn,
+  TurnAttachmentMediaType,
+  TurnTokenUsage,
 } from "@maiaos/protocol";
 import {
   Cause,
@@ -104,6 +103,8 @@ export type ConversationActivation = Omit<
   PiManagedSessionActivationInput,
   "provider"
 > & {
+  /** Whether a turn's text is a command line its executor declares, which goes alone; absent, none is. */
+  readonly isCommandLine?: (text: string) => boolean;
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
   /** Queues the wakes the runtime reports as turns on this Session; none takes no wake. */
   readonly queueWake?: QueueConversationWake;
@@ -617,10 +618,11 @@ const sendTurnOf = (context: TurnContext, turn: Turn) => (message: string) =>
  * Sends the turn to the runtime with the files it carries, led by the block of
  * each turn-context source that has one due. The stored turn stays unchanged.
  * One send carries both, so the files reach the runtime as on every turn, and
- * a revision counts as received after the runtime takes the prompt. A command
- * line goes alone, since the executor reads a command at the start of its
- * text: the blocks stay due for the next turn. The Node refuses a declared
- * command typed as plain text, so such a line came through its confirmation.
+ * a revision counts as received after the runtime takes the prompt. A
+ * command line the executor declares goes alone, since the executor reads a
+ * command at the start of its text: the blocks stay due for the next turn.
+ * The Node refuses such a line typed as plain text, so it came through a
+ * confirmation; other text that starts with `/` stays text and gets them.
  */
 const promptWithContext = Effect.fn("Conversation.promptWithContext")(
   function* (context: TurnContext, turn: Turn) {
@@ -636,7 +638,7 @@ const promptWithContext = Effect.fn("Conversation.promptWithContext")(
       });
     }
     const send = sendTurnOf(context, turn);
-    if (parseSessionCommandLine(turn.input.text) !== undefined)
+    if (context.activation.isCommandLine?.(turn.input.text) === true)
       return yield* send(turn.input.text);
     return yield* sendWithTurnContext({
       delivered: context.delivered,

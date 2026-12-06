@@ -64,6 +64,13 @@ export const checkTurnText = (
   );
 };
 
+/** Whether `text` names a command the executor declares: a turn holds one through its confirmation alone. */
+export const isDeclaredCommandLine = (
+  executors: CommandTables | undefined,
+  executorKind: string | undefined,
+  text: string,
+): boolean => typeof checkTurnText(executors, executorKind, text) !== "string";
+
 /** The line a command a person confirmed through `session.command.*` sends as its turn. */
 export const confirmedCommandText = (
   name: string,
