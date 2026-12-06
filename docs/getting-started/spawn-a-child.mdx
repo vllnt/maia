@@ -11,18 +11,19 @@ A parent Session can hand work to a child Session on any executor and any Node y
 maia session spawn <parent-session-id> --harness codex-cli --workspace <workspace-id> --to-node worker
 ```
 
-The command previews first and asks you to confirm. It prints the parent, the parent's grant, the child's executor, Node, Workspace and grant, and the command id. Then it creates the child on the Node you named. Without `--to-node`, the child runs on the Node that holds the parent.
+The command previews first and asks you to confirm. It prints the parent, the parent's grant, the child's executor, account when named, Node, Workspace and grant, and the command id. Then it creates the child on the Node you named. Without `--to-node`, the child runs on the Node that holds the parent.
 
-| Flag                      | Meaning                                                                          |
-| ------------------------- | -------------------------------------------------------------------------------- |
-| `--harness <executor-id>` | The executor of the child, for example `codex-cli` or `claude-code`.             |
-| `--workspace <id>`        | The Workspace on the destination Node that holds the child.                      |
-| `--to-node <name>`        | The Node that runs the child. `local` names this machine.                        |
-| `--host-authority`        | Give the child host authority. It needs a parent that holds it.                  |
-| `--permission <mode>`     | The permission mode of a host-authority child, from its executor's modes.        |
-| `--command-id <id>`       | Names the spawn. A retry with the same id returns the first child, not a second. |
-| `--dry-run`, `--yes`      | Preview only, or confirm without a prompt.                                       |
-| `--confirm-stdin`         | Confirm a preview piped in as JSON; add `--to-node` to name the Node.            |
+| Flag                      | Meaning                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--harness <executor-id>` | The executor of the child, for example `codex-cli` or `claude-code`.                                                                          |
+| `--workspace <id>`        | The Workspace on the destination Node that holds the child.                                                                                   |
+| `--connection <id>`       | The account on the destination Node that runs the child, a gateway among them. Without it, that Node picks a vendor account for the executor. |
+| `--to-node <name>`        | The Node that runs the child. `local` names this machine.                                                                                     |
+| `--host-authority`        | Give the child host authority. It needs a parent that holds it.                                                                               |
+| `--permission <mode>`     | The permission mode of a host-authority child, from its executor's modes.                                                                     |
+| `--command-id <id>`       | Names the spawn. A retry with the same id returns the first child, not a second.                                                              |
+| `--dry-run`, `--yes`      | Preview only, or confirm without a prompt.                                                                                                    |
+| `--confirm-stdin`         | Confirm a preview piped in as JSON; add `--to-node` to name the Node.                                                                         |
 
 The confirmation is tied to the preview: the exact parent, child and grant, the actor, an expiry of 30 seconds and a proof the destination Node sealed. A changed request, a forged proof or an expired preview is refused. The result is a `session.create` receipt for the child.
 
