@@ -17,6 +17,7 @@ import {
   APPLY_OUTCOMES,
   BUILD,
   type Changing,
+  changing,
   classOf,
   commandOf,
   counted,
@@ -558,9 +559,10 @@ void test("plans an interval, a one-time and an event routine, run by an executo
   assert.deepEqual(
     classOf(same, "routines"),
     counted(
-      sourceIds.map((sourceId, index) =>
-        item(sourceId, held(`routine_${String(index).repeat(32)}`, "name")),
-      ),
+      sourceIds.map((sourceId, index) => {
+        const found = held(`routine_${String(index).repeat(32)}`, "name");
+        return item(sourceId, index === 2 ? { ...found, paused: true } : found);
+      }),
     ),
   );
   assert.deepEqual(
@@ -1138,6 +1140,70 @@ void test("verify passes a complete migration, then names the class and source i
     drifted.methods.filter((method) => !READS.includes(method)),
     [],
   );
+});
+
+void test("creates each routine paused, says how to resume one the file enables, and verify reports it paused", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(
+    run.requests
+      .filter(
+        (payload) => field(payload, "method") === "routine.create.confirm",
+      )
+      .map((payload) => field(field(payload, "parameters"), "paused")),
+    [true, true],
+  );
+  const items = field(written(run), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [true, `maia routine resume ${NEW_ROUTINE}`],
+      [true, undefined],
+    ],
+  );
+  const person = await runPlan(["--from", path, "--yes", ...ACCOUNTABLE], {
+    answer: changing({ held: EMPTY }),
+    command: "apply",
+    text: true,
+  });
+  assert.match(
+    person.stdout,
+    /\nroutines\tapplied\troutine-digest\troutine_f{32}\tpaused; resume: maia routine resume routine_f{32}\n/u,
+  );
+  const verified = await migrate(["verify", path], box);
+  assert.equal(verified.code, 0, verified.stderr);
+  const routines = field(reported(verified), "items");
+  assert.ok(Array.isArray(routines));
+  assert.deepEqual(
+    routines
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "status"),
+        field(entry, "paused"),
+      ]),
+    [
+      ["matches", true],
+      ["matches", true],
+    ],
+  );
+  box.held = {
+    ...box.held,
+    routines: (box.held.routines ?? []).map((record) => ({
+      ...record,
+      state: "active",
+    })),
+  };
+  const resumed = await migrate(["verify", path], box);
+  assert.doesNotMatch(resumed.stdout, /paused/u);
 });
 
 void test("confirms the preview piped back to --confirm-stdin by its digest", async () => {

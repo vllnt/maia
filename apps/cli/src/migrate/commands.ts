@@ -206,20 +206,32 @@ const appliedNote = (item: AppliedItem): string =>
     (value) => value !== undefined,
   ) ?? "";
 
+/** A paused routine, and the command that resumes it when there is one. */
+const pausedNote = ({ paused, resume }: AppliedItem): readonly string[] => {
+  if (paused !== true) return [];
+  return [resume === undefined ? "paused" : `paused; resume: ${resume}`];
+};
+
 /** One line per item, tab separated, then the count and the digest. */
 const formatApply = ({
   result: { applied, digest, items, node },
 }: CliMigrationApply): string =>
   [
     ...items.map((item) =>
-      line(item.class, item.outcome, item.sourceId, appliedNote(item)),
+      line(
+        item.class,
+        item.outcome,
+        item.sourceId,
+        appliedNote(item),
+        ...pausedNote(item),
+      ),
     ),
     line("applied", String(applied)),
     line("digest", digest, `Node ${node.name}`, node.instanceId),
     "",
   ].join("\n");
 
-/** A class's counts, then each of its items that is not a match. */
+/** A class's counts, then each of its items that does not match, and each paused routine. */
 const verifyLines = (
   kind: (typeof PLAN_CLASSES)[number],
   { classes, items }: MigrationVerify,
@@ -233,9 +245,19 @@ const verifyLines = (
       named.map(([status, count]) => `${status} ${String(count)}`).join(", "),
     ),
     ...items
-      .filter((item) => item.class === kind && item.status !== "matches")
+      .filter(
+        (item) =>
+          item.class === kind &&
+          (item.status !== "matches" || item.paused === true),
+      )
       .map((item) =>
-        line("", item.status, item.sourceId, item.reason ?? item.id ?? ""),
+        line(
+          "",
+          item.status,
+          item.sourceId,
+          item.reason ?? item.id ?? "",
+          ...(item.paused === true ? ["paused"] : []),
+        ),
       ),
   ];
 };

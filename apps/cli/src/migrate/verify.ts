@@ -11,12 +11,15 @@ type ClassName = (typeof PLAN_CLASSES)[number];
  * `unmatched`: the Node holds a record the plan cannot tell apart from the
  * item, or did not list everything; the reason says which.
  * `skipped`: the plan leaves the item out, with the reason; no apply imports
- * it, so verify counts no gap.
+ * it, so verify counts no gap. `paused` marks a routine the Node holds
+ * paused: an import creates each routine paused, and a paused routine counts
+ * no gap.
  */
 export type VerifiedItem = {
   readonly class: ClassName;
   readonly contentHash: string;
   readonly id?: string;
+  readonly paused?: true;
   readonly reason?: string;
   readonly sourceId: string;
   readonly status: "drift" | "matches" | "missing" | "skipped" | "unmatched";
@@ -46,6 +49,7 @@ const verifiedOf = (kind: ClassName, item: PlanItem): VerifiedItem => ({
   class: kind,
   contentHash: item.contentHash,
   ...(item.action === "exists" ? { id: item.id } : {}),
+  ...(item.action === "exists" && item.paused === true ? { paused: true } : {}),
   ...(item.action === "skip" ? { reason: item.reason } : {}),
   ...(item.action === "refuse"
     ? { reason: `${item.code}: ${item.reason}` }

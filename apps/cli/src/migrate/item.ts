@@ -74,7 +74,8 @@ export type PlanScope = PlanContext & { readonly origin: string };
  * the Node's create checks refuse it now, with the code an apply would get,
  * one way to fix it and what it still needs; an apply reports it refused and
  * sends nothing. `exists`: the Node lists the record; `drift` marks a record
- * an earlier apply made that no longer holds what the file says. `skip`: the
+ * an earlier apply made that no longer holds what the file says, and
+ * `paused` a routine the Node holds paused. `skip`: the
  * plan leaves the item out and says why; `unmatched` marks a skip that comes
  * from what the Node holds rather than from the file.
  */
@@ -86,6 +87,7 @@ export type Decision =
       readonly drift?: true;
       readonly id: string;
       readonly matchedBy: "name" | "native-id" | "source-id";
+      readonly paused?: true;
     }
   | {
       readonly action: "skip";
