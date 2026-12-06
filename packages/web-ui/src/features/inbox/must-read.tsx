@@ -30,53 +30,6 @@ import { nameOf, type SessionLabels } from "./session-labels.js";
 /** What the Inbox calls a text a Session posted for its person (MUSTREAD-1). */
 export const MUST_READ_LABEL = "Must read";
 
-/** The Session a must-read item names: the Node requires one for the kind. */
-const askerOf = ({ sessionId }: InboxItem): string => sessionId ?? "";
-
-/** One unread text in the Inbox list: its title, the Session that posted it and when. */
-export const MustReadRow = ({
-  focus,
-  item,
-  labels,
-  onSelect,
-  selected,
-}: {
-  readonly focus: boolean;
-  readonly item: InboxItem;
-  readonly labels: SessionLabels;
-  readonly onSelect: (item: InboxItem) => void;
-  readonly selected: boolean;
-}) => {
-  const row = useFocusWhen<HTMLButtonElement>(focus);
-  return (
-    <li>
-      <button
-        aria-current={selected ? "true" : undefined}
-        className="inbox-row"
-        onClick={() => {
-          onSelect(item);
-        }}
-        ref={row}
-        type="button"
-      >
-        <span className="inbox-row-head">
-          <span className="inbox-row-kind">{MUST_READ_LABEL}</span>
-          <span className="inbox-state" data-state="pending">
-            Unread
-          </span>
-        </span>
-        <span className="inbox-row-summary">{item.title}</span>
-        <span className="inbox-row-fact">
-          From {nameOf(labels, askerOf(item))}
-        </span>
-        <span className="inbox-row-fact">
-          Posted <Moment iso={item.createdAt} />
-        </span>
-      </button>
-    </li>
-  );
-};
-
 /**
  * The SDK call that marks a text read (`inbox.settle`) at the revision the
  * person read, under the command's ID: a retry sends the same ID, so the Node
@@ -235,7 +188,7 @@ export const MustReadDetail = ({
       </header>
       <Meta
         items={[
-          ["From", nameOf(labels, askerOf(read))],
+          ["From", nameOf(labels, read.sessionId ?? "")],
           ["Posted", <Moment iso={read.createdAt} key="posted" />],
         ]}
       />

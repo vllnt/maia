@@ -8,7 +8,7 @@ import { Heading, Moment } from "../../screens/index.js";
 
 import { ApprovalDetail } from "./detail.js";
 import { useFocusWhen } from "./focus.js";
-import { MustReadDetail, MustReadRow } from "./must-read.js";
+import { MUST_READ_LABEL, MustReadDetail } from "./must-read.js";
 import { NotificationPrompt } from "./notifications/index.js";
 import {
   askersOf,
@@ -51,43 +51,62 @@ const rowsOf = (
     ...mustRead.map((item) => ({ item })),
   ].toSorted((left, right) => atOf(right).localeCompare(atOf(left)));
 
-const ApprovalRow = ({
-  approval,
+/** What a row shows of a request or a text: its kind, state, words, who and when. */
+const wordsOf = (opened: Opened, labels: SessionLabels) =>
+  "approval" in opened
+    ? {
+        at: "Asked",
+        from: `${nameOf(labels, opened.approval.sessionId)} (${opened.approval.executor})`,
+        kind: kindLabel(opened.approval.kind),
+        state: opened.approval.status,
+        status: STATUS_LABEL[opened.approval.status],
+        summary: opened.approval.summary,
+      }
+    : {
+        at: "Posted",
+        from: nameOf(labels, opened.item.sessionId ?? ""),
+        kind: MUST_READ_LABEL,
+        state: "pending",
+        status: "Unread",
+        summary: opened.item.title,
+      };
+
+const Row = ({
   focus,
   labels,
   onSelect,
+  opened,
   selected,
 }: {
-  readonly approval: Approval;
   readonly focus: boolean;
   readonly labels: SessionLabels;
   readonly onSelect: (opened: Opened) => void;
+  readonly opened: Opened;
   readonly selected: boolean;
 }) => {
   const row = useFocusWhen<HTMLButtonElement>(focus);
+  const words = wordsOf(opened, labels);
   return (
     <li>
       <button
         aria-current={selected ? "true" : undefined}
         className="inbox-row"
         onClick={() => {
-          onSelect({ approval });
+          onSelect(opened);
         }}
         ref={row}
         type="button"
       >
         <span className="inbox-row-head">
-          <span className="inbox-row-kind">{kindLabel(approval.kind)}</span>
-          <span className="inbox-state" data-state={approval.status}>
-            {STATUS_LABEL[approval.status]}
+          <span className="inbox-row-kind">{words.kind}</span>
+          <span className="inbox-state" data-state={words.state}>
+            {words.status}
           </span>
         </span>
-        <span className="inbox-row-summary">{approval.summary}</span>
+        <span className="inbox-row-summary">{words.summary}</span>
+        <span className="inbox-row-fact">From {words.from}</span>
         <span className="inbox-row-fact">
-          From {nameOf(labels, approval.sessionId)} ({approval.executor})
-        </span>
-        <span className="inbox-row-fact">
-          Asked <Moment iso={approval.createdAt} />
+          {words.at} <Moment iso={atOf(opened)} />
         </span>
       </button>
     </li>
@@ -154,29 +173,16 @@ export const ApprovalListView = ({
         <p className="empty">Nothing waiting.</p>
       ) : (
         <ul aria-label="Requests waiting" className="inbox-list">
-          {rows.map((row) =>
-            "approval" in row ? (
-              <ApprovalRow
-                approval={row.approval}
-                focus={idOf(row) === focusId}
-                key={idOf(row)}
-                labels={labels}
-                onSelect={onSelect}
-                selected={idOf(row) === selectedId}
-              />
-            ) : (
-              <MustReadRow
-                focus={idOf(row) === focusId}
-                item={row.item}
-                key={idOf(row)}
-                labels={labels}
-                onSelect={(item) => {
-                  onSelect({ item });
-                }}
-                selected={idOf(row) === selectedId}
-              />
-            ),
-          )}
+          {rows.map((row) => (
+            <Row
+              focus={idOf(row) === focusId}
+              key={idOf(row)}
+              labels={labels}
+              onSelect={onSelect}
+              opened={row}
+              selected={idOf(row) === selectedId}
+            />
+          ))}
         </ul>
       )}
     </>
