@@ -26,6 +26,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
+import { maiaSkillOf } from "../maia-skills/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -201,6 +202,76 @@ skipWindows(
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
+      );
+    }
+  },
+);
+
+skipWindows(
+  "shows the Maia skills in the user folders of the home the Node runs with",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-ms-"));
+    const home = await mkdtemp("/tmp/m-ms-home-");
+    roots.add(root);
+    roots.add(home);
+    const skill = maiaSkillOf("maia-orchestration");
+    const folder = join(home, ".claude/skills", skill.name);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), skill.markdown);
+    const previous = {
+      fixture: process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE,
+      home: process.env.HOME,
+      mode: process.env.MAIA_TEST_MODE,
+    };
+    process.env.MAIA_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    process.env.HOME = home;
+    const readyWritten = Deferred.makeUnsafe<true>();
+    const fiber = Effect.runFork(
+      runDesktopNode({
+        io: {
+          stderr: noOperation,
+          stdout: () => {
+            Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
+          },
+        },
+        profile: "default",
+        runtimeRootOverride: root,
+        version: "0.0.0-test",
+      }),
+    );
+    try {
+      await waitForReadiness(readyWritten, fiber);
+      const connection = await connectNodeApi({ runtimeRootOverride: root });
+      const shown = await connection.client.showSkillsSync(
+        { workspace: "team" },
+        { messageId: "maia_skills_show" },
+      );
+      expect(shown.maiaSkills).toEqual([
+        {
+          digest: `sha256:${skill.digest}`,
+          harnesses: [
+            {
+              digest: `sha256:${skill.digest}`,
+              id: "claude-code",
+              state: "installed",
+              version: skill.version,
+            },
+            { id: "codex-cli", state: "missing" },
+          ],
+          name: skill.name,
+          version: skill.version,
+        },
+      ]);
+      await connection.client.shutdown({ messageId: "maia_skills_shutdown" });
+      await withDeadline(Effect.runPromise(Fiber.join(fiber)), "Node shutdown");
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("HOME", previous.home);
+      restoreEnvironment("MAIA_TEST_MODE", previous.mode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previous.fixture,
       );
     }
   },

@@ -19,16 +19,21 @@ maia skills sync show alpha beta --workspace team
 
 ## Maia's own skills
 
-`show` also lists Maia's own skills, `maia-orchestration` and `maia-worker`, that the Node carries, with each one's version, and how each harness's copy on that Node's machine stands, under a second table, `MAIA SKILL`:
+`show` also lists the Maia skills you install in a harness yourself, today `maia-orchestration`, with the version this Node carries, and how each harness's copy on that Node's machine stands, under a second table, `MAIA SKILL`:
 
 - `installed`: the copy is this Node's version.
 - `outdated`: the copy is an earlier released version, printed as `outdated v1`.
 - `edited`: the copy differs from every released version: a local edit, which Maia never overwrites.
-- `missing`: the harness has no copy.
+- `missing`: no copy in the folders the Node reads. A copy installed through a harness's plugin store is not read yet.
+- `unreadable`: a copy is there but the Node could not read it: no permission, not a regular file, over 256 KiB, changing while read, slower than 2 seconds, or a link to a file outside those folders.
 
-Claude Code's copy is `skills/<name>/SKILL.md` in `CLAUDE_CONFIG_DIR`, or `~/.claude` when that is unset. Codex reads two folders, `skills` in `CODEX_HOME` (`~/.codex` when unset) and `~/.agents/skills`; when both hold a copy, `show` reports the one that most needs you, an edit before an earlier version. The Node only reads these files and never writes there; a `SKILL.md` over 256 KiB, or one that is not a regular file, counts as no copy. Under `--json`, each Node's answer carries the list as `maiaSkills`, with each copy's digest, and never a path. A Node older than this field leaves it out.
+`maia-worker` is not listed: the Node gives it to each coding Session itself, never through your folders.
 
-A skill's version is the place of its `SKILL.md` digest in the `releases.json` beside it in `plugins/maia`, which lists every digest it has shipped.
+Claude Code's copy is `skills/<name>/SKILL.md` in `CLAUDE_CONFIG_DIR`, or `~/.claude` when that is unset or not an absolute path. Codex reads two folders, `skills` in `CODEX_HOME` (`~/.codex` when unset or not absolute) and `~/.agents/skills`. Nothing in Maia says which of the two Codex prefers, so when both hold a copy `show` reports the one that most needs you: an edit, then an unreadable copy, then an earlier version. A linked copy counts when its target lies inside one of these folders, as when `~/.claude/skills/<name>` links to `~/.agents/skills/<name>`. The Node only reads these files and never writes there.
+
+Digests cover exact bytes, so a copy converted to CRLF line ends or given a byte order mark reads as `edited`. A skill's version is the place of its `SKILL.md` digest in the `releases.json` beside it in `plugins/maia`, which lists every digest it has shipped, oldest first; a return to an earlier text adds that digest again as a new version.
+
+Under `--json`, each Node's answer carries the list as `maiaSkills`, with each copy's digest, and never a path. A Node older than this field leaves it out, and a client older than it refuses an answer that carries it, so run a Node and its clients from the same release.
 
 ## The set file
 

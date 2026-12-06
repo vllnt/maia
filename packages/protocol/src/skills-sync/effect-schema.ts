@@ -142,11 +142,15 @@ const harness = Schema.Literals(VENDOR_EXECUTOR_IDS);
 /**
  * A harness's own copy of a Maia skill, in its user skills folders on this
  * Node: `installed` is this Node's digest, `outdated` an earlier release,
- * `edited` any other content, which Maia never overwrites, and `missing` no
- * copy. Paths stay on the Node.
+ * `edited` any other content, which Maia never overwrites, `missing` no copy
+ * in those folders, and `unreadable` a copy the Node could not read. Paths
+ * stay on the Node.
  */
 const maiaSkillCopy = Schema.Union([
-  Schema.Struct({ id: harness, state: Schema.Literal("missing") }),
+  Schema.Struct({
+    id: harness,
+    state: Schema.Literals(["missing", "unreadable"]),
+  }),
   Schema.Struct({ digest, id: harness, state: Schema.Literal("edited") }),
   Schema.Struct({
     digest,

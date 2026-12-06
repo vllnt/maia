@@ -362,7 +362,7 @@ const MAIA_SKILLS = [
     digest: digestOf("c"),
     harnesses: [
       { digest: digestOf("d"), id: "claude-code", state: "edited" },
-      { id: "codex-cli", state: "missing" },
+      { id: "codex-cli", state: "unreadable" },
     ],
     name: "maia-orchestration",
     version: 13,
@@ -389,7 +389,7 @@ void test("show lists Maia's own skills in each harness of the Nodes that report
   );
   assert.match(
     shown.stdout,
-    /alpha +maia-orchestration +v13 +claude-code edited, codex-cli missing\n/u,
+    /alpha +maia-orchestration +v13 +claude-code edited, codex-cli unreadable\n/u,
   );
   assert.doesNotMatch(shown.stdout, /beta +maia-/u);
   const json = await nodes.run(["--json", ...command]);

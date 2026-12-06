@@ -231,7 +231,6 @@ import {
 import { CurrentNodeSettings } from "../settings/index.js";
 import {
   acquireSkillsSync,
-  maiaSkillFoldersOf,
   type SkillsSyncService,
 } from "../skills-sync/index.js";
 import {
@@ -1515,20 +1514,6 @@ const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
     Effect.provide(NodeCrypto.layer),
   );
 
-/** Skills sync, and the user skills folders each harness reads on this machine. */
-const acquireLocalSkillsSync = (
-  input: RuntimeInput,
-  base: LocalPrerequisites,
-) =>
-  acquireSkillsSync(
-    base.storage.database,
-    input.paths.stateDirectory,
-    maiaSkillFoldersOf(
-      input.executorEnvironment,
-      claudeConfigRoot(input.executorEnvironment),
-    ),
-  ).pipe(Effect.provide(remotePlatformLayer));
-
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
     availability: makeUpdateAvailability().pipe(
@@ -1552,7 +1537,11 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     ),
     secretUse: makeHostSecretUse(base),
     skillsList: acquireSkillsList(input, base),
-    skillsSync: acquireLocalSkillsSync(input, base),
+    skillsSync: acquireSkillsSync(
+      base.storage.database,
+      input.paths.stateDirectory,
+      input.executorEnvironment,
+    ).pipe(Effect.provide(remotePlatformLayer)),
     vendorCli: acquireVendorCli(hostToolsOf(input)),
   });
 

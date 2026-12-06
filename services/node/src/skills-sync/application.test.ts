@@ -141,7 +141,6 @@ describe("skills sync requests", () => {
               ],
               name: "maia-orchestration",
             },
-            { name: "maia-worker" },
           ]);
         }),
       true,

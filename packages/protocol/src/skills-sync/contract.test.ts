@@ -293,10 +293,14 @@ describe("skills sync contract", () => {
         ]),
       ]),
     ).toBe(true);
+    expect(accepted([worker([{ id: "codex-cli", state: "unreadable" }])])).toBe(
+      true,
+    );
     [
       { id: "claude-code", state: "stale" },
       { id: "pi", state: "missing" },
       { digest: digest("a"), id: "claude-code", state: "missing" },
+      { digest: digest("a"), id: "claude-code", state: "unreadable" },
       { id: "claude-code", state: "edited" },
       { digest: digest("a"), id: "claude-code", state: "edited", version: 1 },
       { digest: digest("a"), id: "claude-code", state: "installed" },

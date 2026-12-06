@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -8,23 +9,18 @@ import { describe, expect, it } from "vitest";
 
 import { maiaSkillOf } from "../maia-skills/index.js";
 
-import {
-  type MaiaSkillFolders,
-  maiaSkillFoldersOf,
-  readMaiaSkills,
-} from "./maia-skills.js";
+import { maiaSkillFoldersOf, readMaiaSkills } from "./maia-skills.js";
 
-const WORKER = maiaSkillOf("maia-worker");
-const ORCHESTRATION = maiaSkillOf("maia-orchestration");
-const current = (skill: typeof WORKER) => `sha256:${skill.digest}`;
+const SKILL = maiaSkillOf("maia-orchestration");
+const CURRENT = `sha256:${SKILL.digest}`;
 const digestOf = (text: string) =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
-
-const EDIT = `${WORKER.markdown}\nA local note.\n`;
-/** The first released `maia-worker`, byte for byte, from git history. */
+const EDIT = `${SKILL.markdown}\nA local note.\n`;
+/** The first released `maia-orchestration`, byte for byte, from git history. */
 const RELEASE_1 = fileURLToPath(
-  new URL("fixtures/maia-worker-release-1.txt", import.meta.url),
+  new URL("fixtures/maia-orchestration-release-1.txt", import.meta.url),
 );
+const ROOT_USER = process.getuid?.() === 0;
 
 type Use = (
   home: string,
@@ -46,11 +42,16 @@ const withHome = (use: Use) =>
     ).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
-const foldersIn = (home: string): MaiaSkillFolders => {
-  const folders = maiaSkillFoldersOf({ ["HOME"]: home }, join(home, ".claude"));
-  if (folders === undefined) throw new Error("A home was given.");
-  return folders;
-};
+const showIn = (fileSystem: FileSystem.FileSystem, home: string) =>
+  readMaiaSkills(fileSystem, maiaSkillFoldersOf({ ["HOME"]: home }));
+
+/** The copy each harness shows, by harness. */
+const copiesIn = (fileSystem: FileSystem.FileSystem, home: string) =>
+  Effect.map(showIn(fileSystem, home), (shown) =>
+    Object.fromEntries(
+      (shown[0]?.harnesses ?? []).map((copy) => [copy.id, copy]),
+    ),
+  );
 
 /** Writes `<folder>/SKILL.md`. */
 const writeCopy = (
@@ -66,11 +67,15 @@ const writeCopy = (
       ),
     );
 
+const claudeCopy = (home: string) =>
+  join(home, ".claude/skills/maia-orchestration");
+const codexCopy = (home: string) =>
+  join(home, ".codex/skills/maia-orchestration");
+const agentsCopy = (home: string) =>
+  join(home, ".agents/skills/maia-orchestration");
+
 /** Every path under the home with its kind, size, mode and modification time. */
-const treeOf = (
-  fileSystem: FileSystem.FileSystem,
-  home: string,
-): Effect.Effect<readonly string[], unknown> =>
+const treeOf = (fileSystem: FileSystem.FileSystem, home: string) =>
   Effect.gen(function* () {
     const paths = yield* fileSystem.readDirectory(home, { recursive: true });
     return yield* Effect.forEach(paths.toSorted(), (path) =>
@@ -87,39 +92,53 @@ const treeOf = (
   });
 
 describe("Maia skills in each harness's user folders", () => {
-  it("reads Claude Code's config folder and Codex's home and agents folders, honouring CODEX_HOME", () => {
-    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" }, "/h/.claude")).toEqual({
+  it("reads Claude Code's config folder and Codex's home and agents folders, each on its own", () => {
+    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" })).toEqual({
       "claude-code": ["/h/.claude/skills"],
       "codex-cli": ["/h/.codex/skills", "/h/.agents/skills"],
     });
     expect(
-      maiaSkillFoldersOf({ ["CODEX_HOME"]: "/x", ["HOME"]: "/h" }, "/c"),
+      maiaSkillFoldersOf({
+        ["CLAUDE_CONFIG_DIR"]: "/c",
+        ["CODEX_HOME"]: "/x",
+        ["HOME"]: "/h",
+      }),
     ).toEqual({
       "claude-code": ["/c/skills"],
       "codex-cli": ["/x/skills", "/h/.agents/skills"],
     });
     expect(
-      maiaSkillFoldersOf({ ["CODEX_HOME"]: "", ["HOME"]: "/h" }, "/h/.claude"),
-    ).toEqual(maiaSkillFoldersOf({ ["HOME"]: "/h" }, "/h/.claude"));
-    expect(maiaSkillFoldersOf({}, "/c")).toBeUndefined();
-    expect(maiaSkillFoldersOf({ ["HOME"]: "" }, "/c")).toBeUndefined();
-    expect(maiaSkillFoldersOf({ ["HOME"]: "/h" })).toBeUndefined();
+      maiaSkillFoldersOf({
+        ["CLAUDE_CONFIG_DIR"]: "relative",
+        ["CODEX_HOME"]: "",
+        ["HOME"]: "/h",
+      }),
+      "a variable that is not an absolute path falls back to the default",
+    ).toEqual(maiaSkillFoldersOf({ ["HOME"]: "/h" }));
+    expect(
+      maiaSkillFoldersOf({ ["CODEX_HOME"]: "/x", ["HOME"]: "home" }),
+      "Codex needs no Claude folder",
+    ).toEqual({ "claude-code": [], "codex-cli": ["/x/skills"] });
+    expect(maiaSkillFoldersOf({})).toEqual({
+      "claude-code": [],
+      "codex-cli": [],
+    });
   });
 
-  it("names every Maia skill missing from an empty home", async () => {
+  it("lists only the skills a person installs, each missing from an empty home", async () => {
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
-        expect(yield* readMaiaSkills(fileSystem, foldersIn(home))).toEqual(
-          [ORCHESTRATION, WORKER].map((skill) => ({
-            digest: current(skill),
+        expect(yield* showIn(fileSystem, home)).toEqual([
+          {
+            digest: CURRENT,
             harnesses: [
               { id: "claude-code", state: "missing" },
               { id: "codex-cli", state: "missing" },
             ],
-            name: skill.name,
-            version: skill.version,
-          })),
-        );
+            name: "maia-orchestration",
+            version: SKILL.version,
+          },
+        ]);
       }),
     );
   });
@@ -127,61 +146,31 @@ describe("Maia skills in each harness's user folders", () => {
   it("tells an installed copy from an earlier release and a local edit, and writes nothing", async () => {
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
-        const folders = foldersIn(home);
-        const claude = join(home, ".claude/skills");
-        const codex = join(home, ".codex/skills");
-        const agents = join(home, ".agents/skills");
         const first = yield* fileSystem.readFileString(RELEASE_1);
-        yield* writeCopy(
-          fileSystem,
-          join(claude, "maia-worker"),
-          WORKER.markdown,
-        );
-        yield* writeCopy(fileSystem, join(claude, "maia-orchestration"), EDIT);
-        yield* writeCopy(fileSystem, join(codex, "maia-worker"), first);
-        yield* writeCopy(
-          fileSystem,
-          join(agents, "maia-orchestration"),
-          ORCHESTRATION.markdown,
-        );
+        yield* writeCopy(fileSystem, claudeCopy(home), SKILL.markdown);
+        yield* writeCopy(fileSystem, codexCopy(home), first);
         const before = yield* treeOf(fileSystem, home);
-        const shown = yield* readMaiaSkills(fileSystem, folders);
+        expect(yield* copiesIn(fileSystem, home)).toEqual({
+          "claude-code": {
+            digest: CURRENT,
+            id: "claude-code",
+            state: "installed",
+            version: SKILL.version,
+          },
+          "codex-cli": {
+            digest: SKILL.releases[0],
+            id: "codex-cli",
+            state: "outdated",
+            version: 1,
+          },
+        });
         expect(yield* treeOf(fileSystem, home)).toEqual(before);
-        expect(shown).toEqual([
-          {
-            digest: current(ORCHESTRATION),
-            harnesses: [
-              { digest: digestOf(EDIT), id: "claude-code", state: "edited" },
-              {
-                digest: current(ORCHESTRATION),
-                id: "codex-cli",
-                state: "installed",
-                version: ORCHESTRATION.version,
-              },
-            ],
-            name: "maia-orchestration",
-            version: ORCHESTRATION.version,
-          },
-          {
-            digest: current(WORKER),
-            harnesses: [
-              {
-                digest: current(WORKER),
-                id: "claude-code",
-                state: "installed",
-                version: WORKER.version,
-              },
-              {
-                digest: WORKER.releases[0],
-                id: "codex-cli",
-                state: "outdated",
-                version: 1,
-              },
-            ],
-            name: "maia-worker",
-            version: WORKER.version,
-          },
-        ]);
+        yield* writeCopy(fileSystem, claudeCopy(home), EDIT);
+        expect((yield* copiesIn(fileSystem, home))["claude-code"]).toEqual({
+          digest: digestOf(EDIT),
+          id: "claude-code",
+          state: "edited",
+        });
       }),
     );
   });
@@ -190,47 +179,120 @@ describe("Maia skills in each harness's user folders", () => {
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
         const first = yield* fileSystem.readFileString(RELEASE_1);
-        const codex = join(home, ".codex/skills");
-        const agents = join(home, ".agents/skills");
-        const codexOf = (
-          shown: Effect.Success<ReturnType<typeof readMaiaSkills>>,
-        ) => shown.find(({ name }) => name === "maia-worker")?.harnesses[1];
-        yield* writeCopy(
-          fileSystem,
-          join(codex, "maia-worker"),
-          WORKER.markdown,
-        );
-        yield* writeCopy(fileSystem, join(agents, "maia-worker"), first);
-        expect(
-          codexOf(yield* readMaiaSkills(fileSystem, foldersIn(home))),
-        ).toMatchObject({ state: "outdated", version: 1 });
-        yield* writeCopy(fileSystem, join(codex, "maia-worker"), EDIT);
-        expect(
-          codexOf(yield* readMaiaSkills(fileSystem, foldersIn(home))),
-        ).toEqual({ digest: digestOf(EDIT), id: "codex-cli", state: "edited" });
+        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
+        yield* writeCopy(fileSystem, agentsCopy(home), first);
+        expect((yield* copiesIn(fileSystem, home))["codex-cli"]).toMatchObject({
+          state: "outdated",
+          version: 1,
+        });
+        yield* writeCopy(fileSystem, codexCopy(home), EDIT);
+        expect((yield* copiesIn(fileSystem, home))["codex-cli"]).toEqual({
+          digest: digestOf(EDIT),
+          id: "codex-cli",
+          state: "edited",
+        });
       }),
     );
   });
 
-  it("reads no folder, oversized or special SKILL.md as a copy", async () => {
+  it("follows a link inside the harness folders and gives no digest for one that leaves them", async () => {
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
-        const claude = join(home, ".claude/skills");
-        yield* fileSystem.makeDirectory(
-          join(claude, "maia-worker", "SKILL.md"),
-          { recursive: true },
+        yield* writeCopy(fileSystem, agentsCopy(home), SKILL.markdown);
+        yield* fileSystem.makeDirectory(dirname(claudeCopy(home)), {
+          recursive: true,
+        });
+        yield* fileSystem.symlink(agentsCopy(home), claudeCopy(home));
+        expect(
+          (yield* copiesIn(fileSystem, home))["claude-code"],
+        ).toMatchObject({ state: "installed" });
+        const outside = join(home, "outside");
+        yield* writeCopy(fileSystem, outside, SKILL.markdown);
+        yield* fileSystem.makeDirectory(codexCopy(home), { recursive: true });
+        yield* fileSystem.symlink(
+          join(outside, "SKILL.md"),
+          join(codexCopy(home), "SKILL.md"),
         );
+        yield* fileSystem.remove(agentsCopy(home), { recursive: true });
+        expect((yield* copiesIn(fileSystem, home))["codex-cli"]).toEqual({
+          id: "codex-cli",
+          state: "unreadable",
+        });
+      }),
+    );
+  });
+
+  it("reads a FIFO, a folder, an oversized file or a file it may not open as unreadable, without a digest", async () => {
+    await withHome((home, fileSystem) =>
+      Effect.gen(function* () {
+        yield* fileSystem.makeDirectory(claudeCopy(home), { recursive: true });
+        execFileSync("mkfifo", [join(claudeCopy(home), "SKILL.md")]);
+        yield* fileSystem.makeDirectory(join(codexCopy(home), "SKILL.md"), {
+          recursive: true,
+        });
+        expect(yield* copiesIn(fileSystem, home)).toEqual({
+          "claude-code": { id: "claude-code", state: "unreadable" },
+          "codex-cli": { id: "codex-cli", state: "unreadable" },
+        });
+        yield* fileSystem.remove(claudeCopy(home), { recursive: true });
         yield* writeCopy(
           fileSystem,
-          join(claude, "maia-orchestration"),
+          claudeCopy(home),
           "x".repeat(256 * 1024 + 1),
         );
-        const shown = yield* readMaiaSkills(fileSystem, foldersIn(home));
-        expect(shown.map(({ harnesses }) => harnesses[0])).toEqual([
-          { id: "claude-code", state: "missing" },
-          { id: "claude-code", state: "missing" },
+        yield* fileSystem.remove(codexCopy(home), { recursive: true });
+        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
+        yield* fileSystem.chmod(join(codexCopy(home), "SKILL.md"), 0o000);
+        expect(yield* copiesIn(fileSystem, home)).toEqual({
+          "claude-code": { id: "claude-code", state: "unreadable" },
+          "codex-cli": ROOT_USER
+            ? expect.objectContaining({ state: "installed" })
+            : { id: "codex-cli", state: "unreadable" },
+        });
+      }),
+    );
+  });
+
+  it("gives up on an open that never returns, and refuses a file that grew past its stat, reading at most the bound and one byte", async () => {
+    const sizes: number[] = [];
+    await withHome((home, fileSystem) =>
+      Effect.gen(function* () {
+        yield* writeCopy(fileSystem, claudeCopy(home), SKILL.markdown);
+        yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
+        const opening = (path: string) =>
+          path.includes("/.claude/")
+            ? Effect.uninterruptible(Effect.never)
+            : Effect.map(
+                fileSystem.open(path),
+                (file) =>
+                  new Proxy(file, {
+                    get: (target, key) =>
+                      key === "readAlloc"
+                        ? (size: number, options?: { position?: bigint }) => {
+                            sizes.push(size);
+                            return Effect.map(
+                              target.readAlloc(size, options),
+                              Option.map(
+                                (read) => new Uint8Array([...read, 10]),
+                              ),
+                            );
+                          }
+                        : (Reflect.get(target, key) as unknown),
+                  }),
+              );
+        const racing: FileSystem.FileSystem = { ...fileSystem, open: opening };
+        const started = Date.now();
+        const shown = yield* readMaiaSkills(
+          racing,
+          maiaSkillFoldersOf({ ["HOME"]: home }),
+        );
+        expect(Date.now() - started).toBeLessThan(5000);
+        expect(shown[0]?.harnesses).toEqual([
+          { id: "claude-code", state: "unreadable" },
+          { id: "codex-cli", state: "unreadable" },
         ]);
       }),
     );
+    expect(sizes).toEqual([256 * 1024 + 1]);
   });
 });
