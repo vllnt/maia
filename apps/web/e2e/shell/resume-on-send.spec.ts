@@ -14,7 +14,7 @@ import {
 
 /**
  * A message to a stopped Session (AUTO-RESUME). The Node resumes the
- * Session in the same `turn.send`, on the stand-in Codex's own thread
+ * Session in the same `turn.send`, on the stand-in harness's own thread
  * (`thread/resume`, `codex-driver.ts`), and runs the message: the page
  * shows "Resuming…" under it, never "Not sent", and the composer stays
  * clear until the reply ("Heard: <words>") comes.

@@ -18,6 +18,8 @@ export type SendOutcome =
   | {
       readonly delivery: "queued" | "resuming" | "started" | "steered";
       readonly status: "accepted";
+      /** The accepted queued turn, used to reconcile a resuming bubble. */
+      readonly turnId?: string;
     }
   | {
       readonly retry: () => void;

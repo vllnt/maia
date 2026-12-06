@@ -287,7 +287,10 @@ describe("deliver", () => {
       node,
       deliver({ ...SESSION, state: "stopped" }, { mode: "queue", text: "Go" }),
     );
-    expect(result).toMatchObject({ _tag: "Success", success: "resuming" });
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { delivery: "resuming", turnId: "turn_one" },
+    });
     expect(node.sent("turn.send")).toHaveLength(1);
     expect(node.methods()).not.toContain("session.resume");
   });

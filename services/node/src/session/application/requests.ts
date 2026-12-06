@@ -1598,53 +1598,71 @@ type ResumeCommand = {
   readonly requestDigest: string;
 };
 
-/**
- * A resume that no receipt answers yet waits for the host's headroom. Answers
- * whether the request is new; a replay changes nothing, so it ends no runtime.
- */
-const admitFreshResume = Effect.fn("Session.admitResume")(function* (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) {
-  const existing = yield* services.database.findCommand({
-    actorId,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest,
-  });
-  if (existing === undefined) yield* services.headroom ?? Effect.void;
-  return existing === undefined;
-});
-
-/** A new resume drains the stale runtime of its target; a replay changes nothing. */
-const drainForResume = Effect.fn("Session.drainForResume")(function* (
+const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
   command: ResumeCommand,
 ) {
-  if (yield* admitFreshResume(services, request, command))
+  const prior = yield* services.database.findCommand({
+    ...command,
+    commandId: request.parameters.commandId,
+    method: request.method,
+  });
+  const fresh = prior === undefined;
+  if (fresh) {
+    yield* services.headroom ?? Effect.void;
     yield* drainStaleRuntime(
       services,
       request.parameters.sessionId,
       request.parameters.expectedRevision,
     );
+  }
+  return fresh;
 });
 
-const commitResume = (
+const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
+  function* (services: SessionRequestServices, sessionId: string) {
+    if (
+      (yield* services.database.readSessionWorkingDirectory(sessionId)) !==
+      undefined
+    )
+      return;
+    if (
+      (yield* requireStartableRuntime(services.database, sessionId)) !==
+      undefined
+    )
+      return;
+    return yield* selectPiProvider(services.providerPools);
+  },
+);
+
+const commitResume = Effect.fn("Session.commitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) =>
-  services.database
+  {
+    actorId,
+    fresh,
+    requestDigest,
+  }: ResumeCommand & { readonly fresh: boolean },
+) {
+  const provider = fresh
+    ? yield* initialResumeProvider(services, request.parameters.sessionId)
+    : undefined;
+  return yield* services.database
     .resumeSession({
       actorId,
+      ...(provider === undefined ? {} : { provider }),
       parameters: request.parameters,
       requestDigest,
+      resumableExecutors:
+        services.executors?.registrations
+          .filter(({ capabilities }) => capabilities.resume)
+          .map(({ id }) => id) ?? [],
     })
     .pipe(
       journalCapacityRefusal(services.database, request.parameters.sessionId),
     );
+});
 
 export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
@@ -1661,8 +1679,8 @@ export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
     request.parameters,
   );
   const command = { actorId, requestDigest };
-  yield* drainForResume(services, request, command);
-  const result = yield* commitResume(services, request, command);
+  const fresh = yield* drainFreshResume(services, request, command);
+  const result = yield* commitResume(services, request, { ...command, fresh });
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),

@@ -65,6 +65,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   INTERACTION_EXPIRED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   "mailbox_saturated",
+  "native_resume_unavailable",
   "node_running",
   "outcome_unknown",
   "path_invalid",

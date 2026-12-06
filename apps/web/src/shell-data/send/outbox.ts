@@ -79,7 +79,11 @@ export type SendMode = "queue" | "steer";
  * What the Node did with a message: started or queued a turn, steered the
  * running one, or queued it while it resumes a Session that did not run.
  */
-export type Delivery = "queued" | "resuming" | "started" | "steered";
+export type Delivery =
+  | "queued"
+  | "started"
+  | "steered"
+  | { readonly delivery: "resuming"; readonly turnId: string };
 
 /** The Session's revision now: a retry may follow a change the snapshot has not read yet. */
 const revisionNow = (sessionId: string) =>
@@ -136,7 +140,7 @@ const sendTurn = ({ commandId, resumes, ...message }: Message) =>
   queueMessage(message, commandId).pipe(
     Effect.map(({ turn }): Delivery => {
       if (turn.state !== "queued") return "started";
-      return resumes ? "resuming" : "queued";
+      return resumes ? { delivery: "resuming", turnId: turn.id } : "queued";
     }),
   );
 

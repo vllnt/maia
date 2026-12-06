@@ -16,6 +16,7 @@ import {
   markActivationFailed,
   markActivationReady,
   markActivationRecovering,
+  markActivationRestartQueued,
   markRecoveryReason,
 } from "./activation-mutations.js";
 import {
@@ -105,6 +106,52 @@ const appendActivationEvent = (input: ActivationEvent): void => {
     recordedAt: input.recordedAt,
   });
 };
+
+const appendRestartEvent = (
+  input: Pick<
+    ActivationEvent,
+    "activation" | "database" | "recordedAt" | "session"
+  >,
+): void => {
+  const { database, recordedAt, session } = input;
+  appendActivationEvent({
+    ...input,
+    eventPayload: sessionRuntimeProfile(session),
+    eventType: "session.start.requested",
+    mutate: () => {
+      markActivationRestartQueued({
+        database,
+        recordedAt,
+        revision: advanceSignedSqliteInteger(session.revision),
+        sessionId: session.id,
+      });
+    },
+  });
+};
+
+/** The same live recovery cycle may replace a definitively unavailable resume. */
+export const queueSessionRestart = (
+  database: DatabaseSync,
+  expected: Pick<
+    SessionRuntimeActivation,
+    "sessionId" | "stopRevision" | "updatedAt"
+  >,
+  recordedAt: string,
+): boolean =>
+  inTransaction(database, () => {
+    const activation = readSessionActivation(database, expected.sessionId);
+    const session = readSession(database, expected.sessionId);
+    if (
+      activation?.status !== "recovering" ||
+      session.state !== "recovering" ||
+      activation.updatedAt !== expected.updatedAt ||
+      activation.stopRevision !== expected.stopRevision ||
+      session.archivedAt !== undefined
+    )
+      return false;
+    appendRestartEvent({ activation, database, recordedAt, session });
+    return true;
+  });
 
 const requireActiveActivation = (
   database: DatabaseSync,

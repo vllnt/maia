@@ -30,17 +30,19 @@ A script that retries passes `--command-id` and `--expected-revision`. The same 
 
 A message never bounces off a Session that stopped. The Node takes it in the same `turn.send`, whatever the harness:
 
-- A stopped or failed Session, or a recovering one that stopped retrying, resumes first (`session.resume`): on its harness's own thread where it can resume one (Claude Code, Codex), otherwise from a fresh launch with its history.
+- A stopped or failed Session, or a recovering one that stopped retrying, resumes first (`session.resume`): on its harness's own thread where it can resume one, otherwise from a fresh launch with its history.
 - An idle Session, one that never ran, starts first (`session.start`).
 - A Session that is starting or recovering takes the message as it is.
 
 The message then waits in the queue and runs once the Session runs. The answer comes at once, with the turn `queued`; the client needs no separate resume call.
 
+A fresh runtime receives the newest 100 completed turns within the input size limit, with a notice when older history is trimmed. The Node keeps that history pending until the runtime accepts an ordinary message, including across another runtime recovery. A native command alone does not consume it.
+
 The resume or start goes under a command ID derived from the send's (`<command-id>.resume` or `<command-id>.start`), so a retry of the send replays that receipt instead of resuming twice, and the send's own receipt keeps the turn to one.
 
-**The revision rule.** Send at the revision you read before the resume. A resume moves the Session's revision, so the Node takes a send whose revision is stale only when that same send (the same command ID and input) resumed the Session; the turn then lands at the revision the Session holds now. Any other stale revision is still refused with `storage_conflict`.
+**The revision rule.** Send at the revision you read before the resume. A resume moves the Session's revision, so the Node takes a send whose revision is stale only when that same send (the same command ID and input) resumed the Session and no later stop has occurred; the turn then lands at the revision the Session holds now. Any other stale revision is still refused with `storage_conflict`.
 
-The send is refused only when no resume can happen, and nothing changes:
+The Node keeps its authority, hold, capacity and input checks. A resume that cannot happen names the reason and the next action:
 
 | Code                          | Why                                              | The fix                                           |
 | ----------------------------- | ------------------------------------------------ | ------------------------------------------------- |

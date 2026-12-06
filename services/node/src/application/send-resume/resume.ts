@@ -6,7 +6,7 @@ import {
   SESSION_RESUME_REFUSED_ERROR_CODES,
   type TurnSendParameters,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -34,7 +34,10 @@ export type SessionWake = (
   actorId: string,
 ) => Effect.Effect<void, NodeRuntimeError>;
 
-type WakeDatabase = Pick<NodeDatabaseResource, "findCommand" | "showSession">;
+type WakeDatabase = Pick<
+  NodeDatabaseResource,
+  "findCommand" | "readSessionStopRevision" | "showSession"
+>;
 
 const MAX_COMMAND_ID_LENGTH = 128;
 
@@ -76,22 +79,48 @@ const wakeOf = (session: Session): SessionWakeRequest["method"] | undefined => {
   return ended ? "session.resume" : undefined;
 };
 
-/** Whether this send resumed or started the Session before: its derived command holds a receipt. */
+const decodeWake = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ revision: Schema.BigIntFromString })),
+);
+
+/** A wake receipt relaxes the send's revision until the next stop. */
+const wakeProof = (resultJson: string, stopRevision: string) =>
+  decodeWake(resultJson).pipe(
+    Effect.map(({ revision }) => revision >= BigInt(stopRevision)),
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The persisted Session wake result is invalid.",
+      ),
+    ),
+  );
+
 const wokeBefore = (
   database: WakeDatabase,
   parameters: TurnSendParameters,
-  actorId: string,
+  {
+    actorId,
+    stopRevision,
+  }: { readonly actorId: string; readonly stopRevision: string },
 ) =>
   Effect.forEach(["session.resume", "session.start"] as const, (method) => {
     const request = derivedWake(method, parameters);
-    return database.findCommand({
-      actorId,
-      commandId: request.parameters.commandId,
-      method,
-      requestDigest: digestOf(request),
-    });
+    return database
+      .findCommand({
+        actorId,
+        commandId: request.parameters.commandId,
+        method,
+        requestDigest: digestOf(request),
+      })
+      .pipe(
+        Effect.flatMap((receipt) =>
+          receipt === undefined
+            ? Effect.succeed(false)
+            : wakeProof(receipt.resultJson, stopRevision),
+        ),
+      );
   }).pipe(
-    Effect.map((found) => found.some((receipt) => receipt !== undefined)),
+    Effect.map((found) => (found.some(Boolean) ? stopRevision : undefined)),
   );
 
 const archivedRefusal = () =>
@@ -125,13 +154,18 @@ export const sendResume =
   (parameters, { actorId, requireHarness }) =>
     Effect.gen(function* () {
       const { session } = yield* database.showSession(parameters.sessionId);
+      const stopRevision =
+        (yield* database.readSessionStopRevision(parameters.sessionId)) ?? "0";
       if (session.revision !== parameters.expectedRevision)
-        return yield* wokeBefore(database, parameters, actorId);
+        return yield* wokeBefore(database, parameters, {
+          actorId,
+          stopRevision,
+        });
       const method = wakeOf(session);
-      if (method === undefined) return false;
+      if (method === undefined) return;
       if (session.archivedAt !== undefined)
         return yield* Effect.fail(archivedRefusal());
       yield* requireHarness.pipe(Effect.mapError(harnessRefusal));
       yield* wake(derivedWake(method, parameters), actorId);
-      return true;
+      return stopRevision;
     }).pipe(Effect.withSpan("Turn.resumeForSend"));

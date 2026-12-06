@@ -1116,6 +1116,7 @@ export const makePiManagedRuntimeService = Effect.fn(
   return {
     activateSession: (activation) => schedule(state, activation),
     interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+    restoresHistory: true,
     stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
     wakeSession: (sessionId) => wake(state.wakeups, sessionId),
   };

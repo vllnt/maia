@@ -137,8 +137,8 @@ export type TurnRequestServices = {
 
 /**
  * Resumes or starts a Session that does not run before a send queues its
- * turn, once `requireHarness` holds. Answers whether this send did, now or
- * on an earlier try.
+ * turn, once `requireHarness` holds. Returns its stop revision, now or on an
+ * earlier try, so a later stop fences the send's wake proof.
  */
 export type ResumeForSend = (
   parameters: TurnSendParameters,
@@ -146,7 +146,7 @@ export type ResumeForSend = (
     readonly actorId: string;
     readonly requireHarness: Effect.Effect<unknown, NodeRuntimeError>;
   },
-) => Effect.Effect<boolean, NodeRuntimeError>;
+) => Effect.Effect<string | undefined, NodeRuntimeError>;
 
 type SelectedTurnRuntime = {
   readonly interruptRunningTurn: TurnInterruptRuntime["interruptRunningTurn"];
@@ -277,8 +277,8 @@ export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
 type Sender = {
   readonly actorId: string;
   readonly interruptRunning: boolean;
-  /** The send resumed or started its Session (`ResumeForSend`). */
-  readonly resumed?: boolean;
+  /** The stop revision at which this send woke its Session (`ResumeForSend`). */
+  readonly resumeStopRevision?: string;
   /** The text is a declared command line, which runs alone. */
   readonly runsCommand?: boolean;
   /** `false` for a turn that does no work toward the goal: the Node's mirror of a person's goal change. */
@@ -455,15 +455,20 @@ const admitSend = Effect.fn("Turn.admitSend")(function* (
   actorId: string,
 ) {
   const { sessionId } = request.parameters;
-  const resumed = yield* services.resumeForSend?.(request.parameters, {
-    actorId,
-    requireHarness: selectTurnRuntime(services, sessionId),
-  }) ?? Effect.succeed(false);
+  const resumeStopRevision =
+    services.resumeForSend === undefined
+      ? undefined
+      : yield* services.resumeForSend(request.parameters, {
+          actorId,
+          requireHarness: selectTurnRuntime(services, sessionId),
+        });
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
-  yield* services.database.checkTurnSend?.(request.parameters, resumed) ??
-    Effect.void;
-  return { resumed, runtime };
+  yield* services.database.checkTurnSend?.(
+    request.parameters,
+    resumeStopRevision,
+  ) ?? Effect.void;
+  return { resumeStopRevision, runtime };
 });
 
 /**
@@ -489,12 +494,16 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   if (replayed !== undefined) return replayed;
   if (attachments !== undefined)
     yield* requireAttachmentSupport(services, sessionId);
-  const { resumed, runtime } = yield* admitSend(services, request, actorId);
+  const { resumeStopRevision, runtime } = yield* admitSend(
+    services,
+    request,
+    actorId,
+  );
   if (spendsGoalBudget !== false)
     yield* admitGoalBudget(services, sessionId, actorId);
   const result = yield* persistOrReplayTurn(services.database, request, {
     ...sender,
-    resumed,
+    resumeStopRevision,
   });
   yield* wakeQueuedTurn(runtime, sessionId);
   return result;

@@ -20,6 +20,7 @@ export type Outgoing = {
   /** `resuming`: the Node took it and resumes the Session, which runs it next. */
   readonly status: "accepted" | "failed" | "resuming" | "sending";
   readonly text: string;
+  readonly turnId?: string;
   readonly unanswered?: true;
   readonly why?: string;
 };
@@ -70,6 +71,7 @@ export const settledOf = (
   return {
     ...rest,
     status: outcome.delivery === "resuming" ? "resuming" : "accepted",
+    ...(outcome.turnId === undefined ? {} : { turnId: outcome.turnId }),
   };
 };
 
@@ -82,18 +84,16 @@ const arrived = (
   countOf(messages, outgoing.text) > outgoing.seen;
 
 /**
- * The queue without the messages a bubble already shows as resuming: the
- * queue lists the start of each text, and the bubble holds the whole of it.
+ * The queue without the exact turns a pending bubble already shows as resuming.
  */
-export const unshadowed = <TQueued extends { readonly text: string }>(
+export const unshadowed = <TQueued extends { readonly id: string }>(
   queue: readonly TQueued[],
   outbox: readonly Outgoing[],
 ): readonly TQueued[] =>
   queue.filter(
-    ({ text }) =>
+    ({ id }) =>
       !outbox.some(
-        (outgoing) =>
-          outgoing.status === "resuming" && outgoing.text.startsWith(text),
+        (outgoing) => outgoing.status === "resuming" && outgoing.turnId === id,
       ),
   );
 

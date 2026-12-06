@@ -63,9 +63,9 @@ type SendTurnInput = {
   /**
    * This send resumed or started the Session itself (`session.resume` or
    * `session.start` under its derived command ID): it holds at the revision
-   * the Session reached since, not the one the client saw before.
+   * the Session reached since, within this stop generation.
    */
-  readonly resumed?: boolean;
+  readonly resumeStopRevision?: string;
   /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
   readonly runsCommand?: boolean;
 };
@@ -105,11 +105,24 @@ const notRunningStep = (state: StoredSession["state"]): string => {
 };
 
 /** What a send's checks read: its parameters, and whether the send resumed the Session. */
-type SendCheck = Pick<SendTurnInput, "parameters" | "resumed">;
+type SendCheck = Pick<SendTurnInput, "parameters" | "resumeStopRevision">;
+
+const sameStopRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+  stopRevision: string | undefined,
+): boolean =>
+  stopRevision !== undefined &&
+  database
+    .prepare(
+      `SELECT 1 FROM sessions WHERE session_id = ?
+   AND CAST(COALESCE(stop_revision, 0) AS TEXT) = ?`,
+    )
+    .get(sessionId, stopRevision) !== undefined;
 
 const requireSendableSession = (
   database: DatabaseSync,
-  { parameters, resumed = false }: SendCheck,
+  { parameters, resumeStopRevision }: SendCheck,
 ): StoredSession => {
   const session = readSession(database, parameters.sessionId);
   if (!SENDABLE_STATES.has(session.state)) {
@@ -119,7 +132,11 @@ const requireSendableSession = (
       true,
     );
   }
-  if (!resumed && session.revision !== parameters.expectedRevision) {
+  const resumed = sameStopRevision(database, session.id, resumeStopRevision);
+  if (
+    (resumeStopRevision !== undefined && !resumed) ||
+    (!resumed && session.revision !== parameters.expectedRevision)
+  ) {
     throw makeNodeRuntimeError(
       "storage_conflict",
       `The session revision changed before the turn was accepted: it is now ${session.revision}; retry at that revision with the same command id.`,
@@ -524,12 +541,12 @@ const atSessionRevision = (
   input: SendTurnInput,
   session: StoredSession,
 ): SendTurnInput =>
-  input.resumed === true
-    ? {
+  input.resumeStopRevision === undefined
+    ? input
+    : {
         ...input,
         parameters: { ...input.parameters, expectedRevision: session.revision },
-      }
-    : input;
+      };
 
 const sendTurnStored = (
   database: DatabaseSync,

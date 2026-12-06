@@ -4,6 +4,7 @@ import {
   draftAfter,
   isSending,
   outgoingOf,
+  pendingOf,
   restoresDraft,
   type SendOutcome,
   settledOf,
@@ -87,14 +88,21 @@ describe("reconciling with the transcript", () => {
   });
 
   it("keeps a message to a resuming Session as Resuming… in place of its queue row, and clears the composer", () => {
-    const outcome: SendOutcome = { delivery: "resuming", status: "accepted" };
+    const outcome: SendOutcome = {
+      delivery: "resuming",
+      status: "accepted",
+      turnId: "turn_resumed",
+    };
     const resuming = settledOf(outgoingOf("out:1", "Go on", []), outcome);
     const outbox = resuming === undefined ? [] : [resuming];
     expect(withOutbox([], outbox)).toMatchObject([
       { delivery: { status: "resuming" }, text: "Go on" },
     ]);
-    const rows = [{ text: "Go on" }, { text: "Other" }];
-    expect(unshadowed(rows, outbox)).toEqual([{ text: "Other" }]);
+    const rows = [
+      { id: "turn_resumed", text: "Go on" },
+      { id: "turn_other", text: "Other" },
+    ];
+    expect(unshadowed(rows, outbox)).toEqual([rows[1]]);
     expect(draftAfter("Go on", "Go on", outcome)).toBe("");
     expect(restoresDraft("Go on", "Go on", outcome)).toBe(false);
     expect(withOutbox([person("msg-1", "Go on")], outbox)).toHaveLength(1);
@@ -107,6 +115,26 @@ describe("reconciling with the transcript", () => {
         status: "accepted",
       }),
     ).toBeUndefined();
+  });
+
+  it("keeps later queue messages with the same text or prefix visible after a resume", () => {
+    const resuming = {
+      ...outgoingOf("out:1", "Continue.", []),
+      status: "resuming" as const,
+      turnId: "turn_resumed",
+    };
+    const rows = [
+      { id: "turn_resumed", text: "Continue." },
+      { id: "turn_later", text: "Continue." },
+      { id: "turn_prefix", text: "Continue" },
+    ];
+    expect(unshadowed(rows, [resuming])).toEqual(rows.slice(1));
+    expect(
+      unshadowed(
+        rows.slice(1),
+        pendingOf([resuming], [person("msg-1", "Continue.")]),
+      ),
+    ).toEqual(rows.slice(1));
   });
 });
 

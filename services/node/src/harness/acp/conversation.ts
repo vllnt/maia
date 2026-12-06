@@ -533,7 +533,7 @@ const openSession = (
   if (!entry.resume || !loadSession)
     return Effect.fail(
       makeNodeRuntimeError(
-        "configuration_invalid",
+        entry.resume ? "native_resume_unavailable" : "configuration_invalid",
         `The ${entry.label} CLI cannot load a recorded session, so this Session cannot resume.`,
       ),
     );
@@ -751,6 +751,26 @@ const conversationOf = (
   prompt: (turn) => promptRun(channel, turn),
 });
 
+/** Scope finalizers discard cleanup outcomes; a native-resume handoff requires positive proof. */
+const cleanupResumeRefusal = Effect.fn("Acp.cleanupResumeRefusal")(function* (
+  spawned: ManagedOrdinaryProcess,
+  state: State,
+  error: NodeRuntimeError,
+) {
+  if (error.code !== "native_resume_unavailable")
+    return yield* Effect.fail(error);
+  state.closing = true;
+  const cleanup = yield* spawned.terminate;
+  return yield* Effect.fail(
+    cleanup.state === "clean"
+      ? error
+      : makeNodeRuntimeError(
+          "resource_cleanup_failed",
+          "The ACP agent could not prove cleanup after refusing native resume.",
+        ),
+  );
+});
+
 /**
  * One Session's conversation with an ACP agent: Maia launches the approved
  * executable, speaks ACP over its stdio through the official SDK, sends each
@@ -764,13 +784,14 @@ export const openAcpConversation = Effect.fn("Acp.open")(function* (
   const state: State = { closing: false, messages: 0, titles: new Map() };
   const fatal = yield* Deferred.make<never, NodeRuntimeError>();
   const runFork = yield* FiberSet.makeRuntime();
-  const peer = yield* connect(input, { fatal, state }, launched);
-  yield* supervise(
-    { entry: input.entry, fatal, state },
-    launched.spawned,
-    peer,
+  const updates = { entry: input.entry, fatal, state };
+  const peer = yield* connect(input, updates, launched);
+  yield* supervise(updates, launched.spawned, peer);
+  const open = yield* openInReadMode(peer, input, { fatal, state }).pipe(
+    Effect.catch((error) =>
+      cleanupResumeRefusal(launched.spawned, state, error),
+    ),
   );
-  const open = yield* openInReadMode(peer, input, { fatal, state });
   return conversationOf(
     {
       entry: input.entry,
