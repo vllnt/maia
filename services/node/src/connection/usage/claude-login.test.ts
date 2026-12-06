@@ -17,7 +17,10 @@ import { Deferred, Duration, Effect, Exit, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import {
   type ManagedProcess,
   type ProcessResourceLaunchRequest,
@@ -38,7 +41,7 @@ const UNREADABLE_CODE = "unreadable#state_value";
 /** Takes the code and never exits. */
 const HANGING_CODE = "hang#state_value";
 
-type Mode = "mute" | "silent" | "waits";
+type Mode = "mute" | "silent" | "slowStatus" | "waits";
 
 /**
  * A fake `claude`. `auth login` notes a login still running from before,
@@ -46,7 +49,7 @@ type Mode = "mute" | "silent" | "waits";
  * outlives nothing on its own, prints what the real CLI prints (a localhost
  * link first) and reads one line; the good code marks the root signed in.
  * `silent` exits before it prints a link and `mute` never prints one.
- * `auth status --json` reports the mark.
+ * `auth status --json` reports the mark; under `slowStatus` it never answers.
  */
 const fakeClaude = (records: string, mode: Mode) =>
   [
@@ -77,6 +80,7 @@ const fakeClaude = (records: string, mode: Mode) =>
     "fi",
     'if [ "$*" = "auth status --json" ]; then',
     `  printf '%s\\n' "$DISABLE_AUTOUPDATER" > '${records}/status.autoupdater'`,
+    ...(mode === "slowStatus" ? ["  sleep 300"] : []),
     "  if [ -f \"$CLAUDE_CONFIG_DIR/unreadable\" ]; then printf 'not json\\n'; exit 0; fi",
     '  if [ -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then',
     `    printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0`,
@@ -88,15 +92,14 @@ const fakeClaude = (records: string, mode: Mode) =>
   ].join("\n");
 
 type FixtureOptions = {
-  /** The manager's group kill; the default ends the CLI's whole tree. */
-  readonly killProcessGroup?: (pid: number, signal: NodeJS.Signals) => void;
   readonly mode?: Mode;
 };
 
-/** What the first `claude auth login` run did, as the manager saw it. */
+/** What the first `claude auth login` and `auth status` runs did, as the manager saw them. */
 type LoginEvents = {
   readonly inputClosed: Deferred.Deferred<void>;
   readonly spawned: Deferred.Deferred<void>;
+  readonly statusSpawned: Deferred.Deferred<void>;
 };
 
 const signal = (deferred: Deferred.Deferred<void>) =>
@@ -150,22 +153,21 @@ const fixture = (options: FixtureOptions = {}) =>
     Effect.promise(async () => {
       const files = await prepareFiles(options.mode ?? "waits");
       // Every launch goes through the manager, which keeps each live tree.
-      const managed = makeTestProcessResourceManager(
-        options.killProcessGroup === undefined
-          ? {}
-          : { killProcessGroup: options.killProcessGroup },
-      );
+      const managed = makeTestProcessResourceManager();
       const launches: ProcessResourceLaunchRequest[] = [];
       const events: LoginEvents = {
         inputClosed: Deferred.makeUnsafe(),
         spawned: Deferred.makeUnsafe(),
+        statusSpawned: Deferred.makeUnsafe(),
       };
       const manager = {
         ...managed.manager,
         spawn: (request: ProcessResourceLaunchRequest) => {
           launches.push(request);
           if (request.arguments_[1] !== "login")
-            return managed.manager.spawn(request);
+            return managed.manager
+              .spawn(request)
+              .pipe(Effect.tap(() => signal(events.statusSpawned)));
           return managed.manager.spawn(request).pipe(
             Effect.map((launched) => observed(launched, events)),
             Effect.tap(() => signal(events.spawned)),
@@ -189,8 +191,8 @@ const serviceFor = (
   made: Fixture,
   options: {
     readonly manager?: Fixture["manager"];
-    /** Resolves the binary after this gate opens, as a database read takes its time. */
-    readonly resolveGate?: Effect.Effect<void>;
+    /** Resolves the binary after this gate opens, as a database read takes its time, or fails as a revoked approval does. */
+    readonly resolveGate?: Effect.Effect<void, NodeRuntimeError>;
   } = {},
 ) =>
   makeClaudeLoginService({
@@ -616,6 +618,33 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
   );
 
   it.effect(
+    "keeps the waiting sign-in when a newer start cannot resolve the approved binary",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture();
+        const revoked = makeNodeRuntimeError(
+          "configuration_invalid",
+          "The Claude Code approval was revoked.",
+        );
+        const approval = { revoked: false };
+        const logins = yield* serviceFor(made, {
+          resolveGate: Effect.suspend(() =>
+            approval.revoked ? Effect.fail(revoked) : Effect.void,
+          ),
+        });
+        const first = yield* logins.start(made.target);
+        approval.revoked = true;
+        expect(yield* Effect.flip(logins.start(made.target))).toBe(revoked);
+        yield* logins.complete(
+          made.target.connectionId,
+          first.loginId,
+          Redacted.make(GOOD_CODE),
+        );
+        expect(yield* read(join(made.records, "codes"))).toBe(`${GOOD_CODE}\n`);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect(
     "runs two starts of one account one after the other under its lock, so one CLI at a time owns the root",
     () =>
       Effect.gen(function* () {
@@ -652,6 +681,52 @@ describe("a Claude Code sign-in's deadlines", () => {
       const pids = yield* numbers(join(made.records, "login.pid"));
       expect(pids.filter(running)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect(
+    "ends the CLI of a start cut short while it waits for the link",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture({ mode: "mute" });
+        const logins = yield* serviceFor(made);
+        const started = yield* Effect.forkChild(logins.start(made.target));
+        yield* withDeadline(Deferred.await(made.events.spawned));
+        const pids = [...made.managed.processes.values()].map(({ pid }) => pid);
+        expect(pids).toHaveLength(1);
+        expect(pids.filter((pid) => pid !== undefined && running(pid))).toEqual(
+          pids,
+        );
+        yield* settleFibers;
+        yield* withDeadline(Fiber.interrupt(started));
+        expect(pids.filter((pid) => pid !== undefined && running(pid))).toEqual(
+          [],
+        );
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect(
+    "fails closed when the status read outlasts its deadline after the CLI signed in",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture({ mode: "slowStatus" });
+        const logins = yield* serviceFor(made);
+        const login = yield* logins.start(made.target);
+        const finishing = yield* Effect.forkChild(
+          logins.complete(
+            made.target.connectionId,
+            login.loginId,
+            Redacted.make(GOOD_CODE),
+          ),
+        );
+        yield* withDeadline(Deferred.await(made.events.statusSpawned));
+        yield* passTime("6 seconds");
+        const failure = yield* withDeadline(Effect.flip(Fiber.join(finishing)));
+        expect(failure).toMatchObject({
+          code: "transport_failed",
+          message:
+            "Claude Code finished, but the Node could not confirm the sign-in. Check the account before you use it.",
+        });
+      }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.effect("fails a completion whose CLI takes the code and never exits", () =>

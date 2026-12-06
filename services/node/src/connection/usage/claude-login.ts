@@ -6,7 +6,9 @@ import {
   Effect,
   Exit,
   Fiber,
+  Option,
   Redacted,
+  Ref,
   type Scope,
   Semaphore,
   Stream,
@@ -170,10 +172,15 @@ const noPipes = () =>
     "The Claude Code sign-in process has no input to take the code.",
   );
 
-/** One sign-in: it takes one code, and its outcome answers every completion until it expires. */
+/**
+ * One sign-in: it takes one code, and its outcome answers every completion
+ * until it expires. The code waits in `code` until the hand-over takes it
+ * out, and the sign-in clears it when it settles, so no attempt keeps it.
+ */
 type Attempt = {
-  readonly authorizationCode: Deferred.Deferred<Redacted.Redacted>;
-  readonly connectionId: string;
+  readonly code: Ref.Ref<Option.Option<Redacted.Redacted>>;
+  /** Done once a code arrived; a later one never replaces it. */
+  readonly codeArrived: Deferred.Deferred<void>;
   readonly executable: string;
   readonly expiresAt: DateTime.Utc;
   /** A minute past the code's wait, so a retry that lost its answer near the end still gets it. */
@@ -335,10 +342,22 @@ const spawnLogin = (
     return { exit, input: launched.standardInput };
   });
 
+/** Takes the code out of the attempt, so it lives on in the CLI's input alone. */
+const takeCode = (attempt: Attempt): Effect.Effect<string, NodeRuntimeError> =>
+  Deferred.await(attempt.codeArrived).pipe(
+    Effect.andThen(Ref.getAndSet(attempt.code, Option.none())),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(notFinished()),
+        onSome: (code) => Effect.succeed(Redacted.value(code)),
+      }),
+    ),
+  );
+
 /** Writes the code and its newline once it arrives; the CLI's exit or the code's wait first fails. */
 const handOver = (context: Context, attempt: Attempt, process: LoginProcess) =>
   Effect.raceFirst(
-    Deferred.await(attempt.authorizationCode).pipe(Effect.map(Redacted.value)),
+    takeCode(attempt),
     Effect.raceFirst(
       Fiber.join(process.exit),
       Effect.sleep(Duration.minutes(context.dependencies.minutes)),
@@ -414,32 +433,51 @@ const confirm = (context: Context, attempt: Attempt) =>
     }),
   );
 
+type Failure = {
+  /** A defect's whole cause, for the log; a typed error or an interruption has none. */
+  readonly defect?: string;
+  readonly error: NodeRuntimeError;
+};
+
 /** Why a sign-in ended: its own error, or a plain one for an interruption or a defect. */
 const failureOf = (
   exit: Exit.Exit<void, NodeRuntimeError>,
-): NodeRuntimeError | undefined => {
+): Failure | undefined => {
   if (Exit.isSuccess(exit)) return undefined;
-  if (Cause.hasInterruptsOnly(exit.cause)) return ended();
+  if (Cause.hasInterruptsOnly(exit.cause)) return { error: ended() };
   const error = Cause.squash(exit.cause);
-  return error instanceof NodeRuntimeError ? error : notFinished();
+  return error instanceof NodeRuntimeError
+    ? { error }
+    : { defect: Cause.pretty(exit.cause), error: notFinished() };
 };
 
 /**
- * Settles the link and the outcome once. A sign-in that a newer start
- * replaced, or that `end` ended, already holds its reason. Logs carry the
- * error alone, never the code.
+ * Settles the link and the outcome once and drops a code that never went
+ * out. A sign-in that a newer start replaced, or that `end` ended, already
+ * holds its reason. The log carries the error and a defect's cause: neither
+ * holds the code, which travels as a `Redacted` value and in the CLI's
+ * input alone.
  */
 const settle =
   (attempt: Attempt) => (exit: Exit.Exit<void, NodeRuntimeError>) => {
     const failure = failureOf(exit);
-    if (failure === undefined) return Deferred.done(attempt.outcome, Exit.void);
-    return Deferred.fail(attempt.link, failure).pipe(
-      Effect.andThen(Deferred.fail(attempt.outcome, failure)),
+    // The outcome settles before the code clears: a completion that lands
+    // between the two sees the outcome and drops its own code.
+    const cleared = Ref.set(attempt.code, Option.none());
+    if (failure === undefined)
+      return Deferred.done(attempt.outcome, Exit.void).pipe(
+        Effect.andThen(cleared),
+      );
+    const { defect, error } = failure;
+    return Deferred.fail(attempt.link, error).pipe(
+      Effect.andThen(Deferred.fail(attempt.outcome, error)),
+      Effect.andThen(cleared),
       Effect.andThen(
         Effect.logWarning("Claude Code sign-in ended without signing in.").pipe(
           Effect.annotateLogs({
-            errorCode: failure.code,
-            errorMessage: failure.message,
+            errorCode: error.code,
+            errorMessage: error.message,
+            ...(defect === undefined ? {} : { cause: defect }),
           }),
         ),
       ),
@@ -483,15 +521,18 @@ const stopRunning = (
 /** Forgets sign-ins a minute past their expiry. */
 const prune = (account: Account) =>
   DateTime.now.pipe(
-    Effect.map((now) => {
-      account.attempts.forEach((attempt, loginId) => {
-        if (DateTime.isGreaterThan(now, attempt.keptUntil))
-          account.attempts.delete(loginId);
-      });
-    }),
+    Effect.flatMap((now) =>
+      Effect.sync(() => {
+        account.attempts.forEach((attempt, loginId) => {
+          if (DateTime.isGreaterThan(now, attempt.keptUntil))
+            account.attempts.delete(loginId);
+        });
+      }),
+    ),
   );
 
 const makeOutcome: Effect.Effect<Attempt["outcome"]> = Deferred.make();
+const makeSignal: Effect.Effect<Attempt["codeArrived"]> = Deferred.make();
 
 const newAttempt = (
   context: Context,
@@ -503,8 +544,8 @@ const newAttempt = (
     const now = yield* DateTime.now;
     const { minutes } = context.dependencies;
     return {
-      authorizationCode: yield* Deferred.make<Redacted.Redacted>(),
-      connectionId: target.connectionId,
+      code: yield* Ref.make(Option.none<Redacted.Redacted>()),
+      codeArrived: yield* makeSignal,
       executable,
       expiresAt: DateTime.add(now, { minutes }),
       keptUntil: DateTime.add(now, { minutes: minutes + 1 }),
@@ -522,16 +563,21 @@ const start = Effect.fn("ClaudeLogin.start")(function* (
 ) {
   const account = accountFor(context, target.connectionId);
   yield* prune(account);
+  // A start that cannot resolve the approved binary leaves the waiting sign-in alone.
+  const attempt = yield* newAttempt(context, target);
   // The older CLI ends before the new one starts: two never share one root.
   yield* stopRunning(account, replaced());
-  const attempt = yield* newAttempt(context, target);
   account.attempts.set(attempt.loginId, attempt);
   account.running.set(
     attempt.loginId,
     yield* Effect.forkIn(signIn(context, attempt), context.scope),
   );
+  // A start cut short before its link ends its own CLI.
+  const authUrl = yield* Deferred.await(attempt.link).pipe(
+    Effect.onInterrupt(() => stopAttempt(account, attempt.loginId)),
+  );
   return {
-    authUrl: yield* Deferred.await(attempt.link),
+    authUrl,
     expiresAt: DateTime.formatIso(attempt.expiresAt),
     loginId: attempt.loginId,
   };
@@ -545,28 +591,38 @@ const complete = Effect.fn("ClaudeLogin.complete")(function* (
     readonly loginId: string;
   },
 ) {
-  const account = accountFor(context, request.connectionId);
-  yield* prune(account);
-  const attempt = account.attempts.get(request.loginId);
+  const account = context.accounts.get(request.connectionId);
+  if (account !== undefined) yield* prune(account);
+  const attempt = account?.attempts.get(request.loginId);
   if (attempt === undefined) return yield* Effect.fail(nothingWaiting());
   const settled = yield* Deferred.isDone(attempt.outcome);
-  if (!settled && !Redacted.value(request.authorizationCode).includes("#"))
-    return yield* Effect.fail(partialCode());
-  yield* Deferred.succeed(attempt.authorizationCode, request.authorizationCode);
+  const arrived = yield* Deferred.isDone(attempt.codeArrived);
+  if (!settled && !arrived) {
+    if (!Redacted.value(request.authorizationCode).includes("#"))
+      return yield* Effect.fail(partialCode());
+    yield* Ref.set(attempt.code, Option.some(request.authorizationCode));
+    yield* Deferred.done(attempt.codeArrived, Exit.void);
+    // A sign-in that settled meanwhile never takes the code: drop it here.
+    if (yield* Deferred.isDone(attempt.outcome))
+      yield* Ref.set(attempt.code, Option.none());
+  }
   return yield* Deferred.await(attempt.outcome);
 });
+
+/** Ends one sign-in and its CLI, and forgets it. */
+const stopAttempt = (account: Account, loginId: string) =>
+  stopRunning(account, ended(), loginId).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        account.attempts.delete(loginId);
+      }),
+    ),
+  );
 
 const end = (context: Context, connectionId: string, loginId: string) =>
   Effect.suspend(() => {
     const account = context.accounts.get(connectionId);
-    if (account === undefined) return Effect.void;
-    return stopRunning(account, ended(), loginId).pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          account.attempts.delete(loginId);
-        }),
-      ),
-    );
+    return account === undefined ? Effect.void : stopAttempt(account, loginId);
   });
 
 /**
@@ -595,7 +651,9 @@ export const makeClaudeLoginService = (
         complete(context, { authorizationCode, connectionId, loginId }),
       end: (connectionId, loginId) => end(context, connectionId, loginId),
       serialize: (connectionId, effect) =>
-        accountFor(context, connectionId).lock.withPermits(1)(effect),
+        Effect.suspend(() =>
+          accountFor(context, connectionId).lock.withPermits(1)(effect),
+        ),
       start: (target) => start(context, target),
     };
   });
