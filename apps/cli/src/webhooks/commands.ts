@@ -4,7 +4,7 @@ import {
   type WebhooksChangePreviewParameters,
   type WebhooksChangePreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -42,7 +42,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: WebhooksCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 const write =
   (context: CommandContext) =>
@@ -89,7 +93,7 @@ type ChangeSpec = {
   ) => Effect.Effect<
     WebhooksChangePreviewParameters,
     CliArgumentError,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   >;
 };
 

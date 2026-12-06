@@ -6,11 +6,12 @@ import {
   invocationContextShowResultSchema,
   type LocalNodeSuccessResult,
   type ProjectGuardShowResult,
-  type SecretRequestParameters,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
   type SessionListResult,
+  type SessionSearchParameters,
+  type SessionSearchResult,
   type SessionToolsShowParameters,
   type SessionToolsShowResult,
   showSessionTools,
@@ -53,12 +54,17 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import { requireNamedCustody, type SecretRecords } from "../secret/index.js";
+import {
+  requireNamedCustody,
+  type SecretRecords,
+  type SecretUseService,
+} from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   listSessionsWithAttention,
+  type NotifyMessageRecipient,
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
@@ -141,6 +147,8 @@ export type SessionPrincipalServices = {
   /** The goals of the principal's own children, changed as the parent (X2b). */
   readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
+  /** Wakes a message's recipient; absent where the Node queues no wake. */
+  readonly notifyMessageRecipient?: NotifyMessageRecipient;
   readonly portLeases?: PortLeaseService;
   /** A fork or switch preview, run as the person to check it before a proposal stores it. */
   readonly previewSuccessor: (
@@ -164,10 +172,15 @@ export type SessionPrincipalServices = {
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
+  readonly searchSessions: (
+    input: SessionSearchParameters,
+  ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
   /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
   readonly secretStore?: SecretStoreService;
+  /** One-use references and the requests that use them; absent, both fail closed. */
+  readonly secretUse?: SecretUseService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -485,6 +498,28 @@ const searchOwnProjectKnowledge = (
     : roleDenied(principal, "searches its own Project's knowledge only.");
 
 /**
+ * A Session searches the titles and messages of its own Project's Sessions
+ * and no other's (SEARCH-ALL-NODES). The Project comes from the credential; a
+ * `projectId` parameter has to agree with it, and any other is `role_denied`.
+ */
+const searchOwnProjectSessions = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "session.search" }
+  >,
+) => {
+  const projectId = principal.projectId;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  return request.parameters.projectId === undefined ||
+    request.parameters.projectId === projectId
+    ? services.searchSessions({ ...request.parameters, projectId })
+    : roleDenied(principal, "searches its own Project's Sessions only.");
+};
+
+/**
  * The goal of one of the principal's own children, read or changed as its
  * parent (D-334): the receipt and a marked line name the parent. Its own goal
  * and any other Session's are `role_denied` alike, so the Session never
@@ -542,7 +577,12 @@ const executeOwnMailbox = (
   request: Parameters<typeof executeSessionMailboxRequest>[2],
 ) =>
   executeSessionMailboxRequest(
-    services.mailbox,
+    {
+      mailbox: services.mailbox,
+      ...(services.notifyMessageRecipient === undefined
+        ? {}
+        : { notify: services.notifyMessageRecipient }),
+    },
     {
       actorId: sessionActorId(principal),
       sessionId: principal.sessionId,
@@ -551,20 +591,54 @@ const executeOwnMailbox = (
     request,
   );
 
-/** A card that asks a person for a secret by name, posted as the Session. */
-const requestOwnSecret = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  parameters: SecretRequestParameters,
-) =>
-  requireNamedCustody(services.secretStore).pipe(
-    Effect.andThen(() =>
-      services.secretRecords.request(
-        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-        parameters,
-      ),
+type SessionSecretRequest = Extract<
+  SessionControlRequest,
+  {
+    readonly method: "secret.http" | "secret.reference" | "secret.request";
+  }
+>;
+
+const isSecretRequest = (
+  request: SessionControlRequest,
+): request is SessionSecretRequest =>
+  request.method === "secret.http" ||
+  request.method === "secret.reference" ||
+  request.method === "secret.request";
+
+const noSecretUse = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node sends no request with a secret.",
     ),
   );
+
+/**
+ * A Session's own secret work, always as the Session: a card that asks a
+ * person for a secret by name, a one-use reference to one a person set, or
+ * a request that spends that reference.
+ */
+const executeOwnSecret = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionSecretRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  const asker = {
+    actorId: sessionActorId(principal),
+    sessionId: principal.sessionId,
+  };
+  if (request.method === "secret.request")
+    return requireNamedCustody(services.secretStore).pipe(
+      Effect.andThen(() =>
+        services.secretRecords.request(asker, request.parameters),
+      ),
+    );
+  const use = services.secretUse;
+  if (use === undefined) return noSecretUse();
+  return request.method === "secret.reference"
+    ? use.reference(principal.sessionId, request.parameters)
+    : use.send(asker, request.parameters);
+};
 
 /**
  * The executors that list tools again when Maia's server says its list
@@ -804,6 +878,8 @@ const readOwnProject = (
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "project.knowledge.search")
     return searchOwnProjectKnowledge(services, principal, request);
+  if (request.method === "session.search")
+    return searchOwnProjectSessions(services, principal, request);
   return isRoutineReadRequest(request)
     ? readOwnRoutines(services, principal, request)
     : undefined;
@@ -908,8 +984,8 @@ export const executeSessionPrincipalRequest = (
     return showOwnTools(services, principal, request.parameters);
   const own = executeOwnResource(services, principal, request);
   if (own !== undefined) return own;
-  if (request.method === "secret.request")
-    return requestOwnSecret(services, principal, request.parameters);
+  if (isSecretRequest(request))
+    return executeOwnSecret(services, principal, request);
   const ownProject = readOwnProject(services, principal, request);
   if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")

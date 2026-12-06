@@ -2,7 +2,7 @@ import {
   projectInstructionsChangeConfirmParametersSchema,
   type ProjectInstructionsChangePreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -45,7 +45,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: ProjectInstructionsCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 type Dependencies = CommandContext["dependencies"];
 
@@ -122,7 +126,7 @@ const previewChange = (
 ): Effect.Effect<
   CliNodeResult<ProjectInstructionsChangePreviewResult>,
   CliArgumentError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const text = yield* readTextInput(input.file, context.io, "instructions");

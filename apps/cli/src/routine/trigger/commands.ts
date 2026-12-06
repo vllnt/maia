@@ -9,7 +9,7 @@ import {
   type RoutineTriggerListParameters,
   type RoutineTriggerListResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -61,7 +61,11 @@ type CommandContext = OutputContext & {
   };
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 const write = (
   result: CliNodeResult<RoutineTriggerResult>,
@@ -80,7 +84,7 @@ const missing = () => Effect.die(new Error("Missing routine client."));
 const run = <TInput>(
   operation:
     ((input: TInput) => CliNodeEffect<RoutineTriggerResult>) | undefined,
-  input: Effect.Effect<TInput, never, Crypto.Crypto>,
+  input: Effect.Effect<TInput, never, SecureRandom.SecureRandom>,
   context: CommandContext,
 ): CommandEffect =>
   operation === undefined

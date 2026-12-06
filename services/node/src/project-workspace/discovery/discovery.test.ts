@@ -89,7 +89,7 @@ const recordingFileSystem = ({ mounted, read, stated }: Recorded) =>
       stat: (path: string) => {
         stated.push(path);
         return Effect.map(fs.stat(path), (info) =>
-          path === mounted ? { ...info, dev: info.dev + 1 } : info,
+          path === mounted ? { ...info, dev: info.dev + 1n } : info,
         );
       },
     })),

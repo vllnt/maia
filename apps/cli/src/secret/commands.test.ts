@@ -195,6 +195,55 @@ void test("set --yes --value-stdin previews, then confirms with the preview's di
   assert.equal(output.everythingPrinted().includes(FAKE_VALUE), false);
 });
 
+const ORIGIN = "https://api.example.com";
+const BINDING = {
+  header: "x-api-key",
+  origin: ORIGIN,
+  projectId: "project_one",
+  workspaceId: "workspace_one",
+} as const;
+
+/** A Node that binds the secret to the origin and header a preview names, in its preview and its receipt. */
+const boundNode = (payload: unknown): ScriptedAnswer => {
+  const answer = secretNode()(payload);
+  if (!answer.ok) return answer;
+  const { result } = answer;
+  return typeof result === "object" && result !== null
+    ? { ok: true, result: { ...result, ...BINDING } }
+    : answer;
+};
+
+void test("set --origin --header --workspace --project binds the secret in the preview, and the confirmation repeats the binding", async () => {
+  const output = fixture(boundNode, { stdinIsTerminal: false });
+  assert.equal(
+    await output.run([
+      ...SET,
+      "--origin",
+      ORIGIN,
+      "--header",
+      "x-api-key",
+      "--workspace",
+      "workspace_one",
+      "--project",
+      "project_one",
+      "--yes",
+      "--value-stdin",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests[0], {
+    method: "secret.set.preview",
+    parameters: { ...BINDING, name: NAME },
+  });
+  const confirm = confirmOf(output.requests);
+  assert.equal(field(confirm, "origin"), ORIGIN);
+  assert.equal(field(confirm, "header"), "x-api-key");
+  assert.equal(field(confirm, "workspaceId"), "workspace_one");
+  assert.equal(field(confirm, "projectId"), "project_one");
+  assert.match(output.stdout(), /set\treceipt_/u);
+  assert.equal(output.everythingPrinted().includes(FAKE_VALUE), false);
+});
+
 void test("set --yes names the command ID a retry reuses, and prints a line a person reads", async () => {
   const output = fixture(secretNode(), { stdinIsTerminal: false });
   assert.equal(
@@ -207,11 +256,22 @@ void test("set --yes names the command ID a retry reuses, and prints a line a pe
     ]),
     0,
   );
-  assert.equal(
-    textField(confirmOf(output.requests), "commandId"),
-    "command_secret1",
+  assert.deepEqual(
+    output.requests.map((payload) =>
+      textField(field(payload, "parameters"), "commandId"),
+    ),
+    ["command_secret1", "command_secret1"],
   );
   assert.equal(output.stdout(), `${NAME}\tset\treceipt_secret1\tnew\n`);
+});
+
+void test("set without --command-id previews with no command, so the preview refuses a set name", async () => {
+  const output = fixture(secretNode(), { stdinIsTerminal: false });
+  assert.equal(await output.run([...SET, "--yes", "--value-stdin"]), 0);
+  assert.equal(
+    field(field(output.requests[0], "parameters"), "commandId"),
+    undefined,
+  );
 });
 
 void test("set drops one trailing line break from a piped value and keeps the rest, so a key file's lines stay", async () => {

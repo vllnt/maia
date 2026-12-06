@@ -20,15 +20,15 @@ import {
   fixturePath,
   FIXTURES_DIRECTORY,
   KNOWN_GAPS,
+  readFixture,
   recordedScenarios,
   REPLAYED_EXECUTORS,
   replayScenario,
 } from "./fixture.js";
+import { launchesPath, shareLaunches } from "./launches.js";
 import { type Scenario, SCENARIOS } from "./scenarios.js";
 import { VENDOR_EXECUTORS } from "./vendor.js";
 import { splitTape, traceLine } from "./wire.js";
-
-const RECORD = "node services/node/scripts/record-harness-fixtures.mjs";
 
 const scenarioNames = SCENARIOS.map(({ name }) => name);
 
@@ -78,21 +78,9 @@ const scenarioNamed = (name: string) => {
     : Effect.succeed<Scenario>(found);
 };
 
-/** The committed fixture of one pair, or a failure that says how to record it. */
+/** The committed fixture of one pair with its launches whole, or a failure that says how to record it. */
 const committed = (executorId: string, scenario: string) =>
-  FileSystem.FileSystem.pipe(
-    Effect.flatMap((fileSystem) =>
-      fileSystem.readFileString(
-        fixturePath(FIXTURES_DIRECTORY, executorId, scenario),
-      ),
-    ),
-    Effect.mapError(
-      () =>
-        new Error(
-          `No fixture for ${executorId} ${scenario}: record it with ${RECORD} ${executorId}`,
-        ),
-    ),
-  );
+  readFixture(FIXTURES_DIRECTORY, executorId, scenario);
 
 /** The trace lines of a committed fixture. */
 const traceOf = (executorId: string, scenario: string) =>
@@ -203,14 +191,42 @@ describe("a steer", () => {
 });
 
 describe("replay fixtures", () => {
-  it("hold exactly the recorded scenarios of each executor, and no unredacted value", () => {
+  it("hold exactly the recorded scenarios of each executor, the launches of each vendor executor, and no unredacted value", () => {
     expect(fixtureFiles(FIXTURES_DIRECTORY)).toEqual(
-      PAIRS.map(([id, name]) =>
-        fixturePath(FIXTURES_DIRECTORY, id, name),
-      ).toSorted(),
+      [
+        ...PAIRS.map(([id, name]) => fixturePath(FIXTURES_DIRECTORY, id, name)),
+        ...VENDOR_EXECUTORS.map((id) => launchesPath(FIXTURES_DIRECTORY, id)),
+      ].toSorted(),
     );
     expect(scanFixtures(FIXTURES_DIRECTORY)).toEqual([]);
   });
+
+  it.live.each(VENDOR_EXECUTORS)(
+    "of %s name each launch once, as the launch refresh writes them",
+    (executorId) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const scenarios = recordedScenarios(executorId).map(({ name }) => name);
+        const whole = yield* Effect.forEach(scenarios, (scenario) =>
+          Effect.map(committed(executorId, scenario), (text) => ({
+            scenario,
+            text,
+          })),
+        );
+        const kept = yield* Effect.forEach(scenarios, (scenario) =>
+          fileSystem.readFileString(
+            fixturePath(FIXTURES_DIRECTORY, executorId, scenario),
+          ),
+        );
+        const shared = shareLaunches(whole);
+        expect(shared.texts.map(({ text }) => text)).toEqual(kept);
+        expect(shared.launches).toBe(
+          yield* fileSystem.readFileString(
+            launchesPath(FIXTURES_DIRECTORY, executorId),
+          ),
+        );
+      }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
 
   it("hold all nine scenarios of each replayed executor", () => {
     REPLAYED_EXECUTORS.forEach((id) => {

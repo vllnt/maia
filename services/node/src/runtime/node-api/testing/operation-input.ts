@@ -234,6 +234,7 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["reference.resolve", { kind: "project" }],
   ["routine.create.confirm", ROUTINE],
   ["routine.create.preview", ROUTINE],
+  ["secret.http", { url: "https://api.invalid/matrix" }],
   ["session.agent-permission.confirm", { operationIds: ["session.list"] }],
   ["session.agent-permission.preview", { operationIds: ["session.list"] }],
   [

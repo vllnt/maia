@@ -1,6 +1,5 @@
 import type { RemoteNodeRecord } from "@maiaos/sdk";
 import { Effect } from "effect";
-import * as Result from "effect/Result";
 
 import type { NodeEntry } from "../node-registry/index.js";
 
@@ -171,45 +170,3 @@ export const combineCockpits = (
     version: parts.reduce((total, { state }) => total + state.version, 0),
   };
 };
-
-/** One Node's page of a list read, or why it gave none. */
-export type NodePage<TItem, TError> = {
-  readonly node: string;
-  readonly page: Result.Result<
-    { readonly items: readonly TItem[]; readonly nextCursor?: string },
-    TError
-  >;
-};
-
-/** Where a Node's next page starts, or why it gave none. */
-export type PagedNode<TError> = {
-  readonly error?: TError;
-  readonly nextCursor?: string;
-  readonly node: string;
-};
-
-const pagedNode = <TError>({
-  node,
-  page,
-}: NodePage<unknown, TError>): PagedNode<TError> => {
-  if (Result.isFailure(page)) return { error: page.failure, node };
-  const { nextCursor } = page.success;
-  return nextCursor === undefined ? { node } : { nextCursor, node };
-};
-
-/**
- * One list over every Node's page: each item labeled with its Node, and each
- * Node's next page or failure, so a Node that failed shows as its own error,
- * never as missing rows. Unlike `combineCockpits`, a list keeps an ID two
- * Nodes hold once per Node, so the collision shows.
- */
-export const combinePages = <TItem extends object, TError>(
-  pages: readonly NodePage<TItem, TError>[],
-) => ({
-  items: pages.flatMap(({ node, page }) =>
-    Result.isSuccess(page)
-      ? page.success.items.map((item) => ({ ...item, node }))
-      : [],
-  ),
-  nodes: pages.map(pagedNode),
-});

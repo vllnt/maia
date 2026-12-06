@@ -1,0 +1,26 @@
+# Sends MAIA_SEND_TEXT to the Session open-session.yaml opens and checks the
+# words appear in the conversation. This starts a real turn on that Session.
+# Needs MAIA_NODE_URL, MAIA_PAIR_CODE, MAIA_SESSION_TITLE and MAIA_SEND_TEXT.
+appId: dev.maia.mobile
+name: Send a message
+tags:
+  - node
+  - send
+---
+- runFlow: open-session.yaml
+# apps/web/src/preview-shell/conversation/composer/field.tsx
+- tapOn: "Message"
+- inputText: ${MAIA_SEND_TEXT}
+- hideKeyboard
+# apps/web/src/preview-shell/conversation/composer/parts.tsx
+# While an earlier run's turn still runs, the same button steers it.
+- tapOn: "Send message|Steer the running turn"
+# The bubble reads "Sending…" until the Node takes the message, then shows it
+# plainly or says why it refused
+# (apps/web/src/preview-shell/conversation/transcript/messages.tsx).
+- extendedWaitUntil:
+    notVisible: "Sending…"
+    timeout: 30000
+- assertNotVisible: "(Not sent|No answer from the Node).*"
+- assertVisible: ${MAIA_SEND_TEXT}
+- takeScreenshot: send-message

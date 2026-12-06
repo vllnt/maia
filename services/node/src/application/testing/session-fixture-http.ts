@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import { Crypto, Effect } from "effect";
+import { Effect } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { NodeApiServer } from "../../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
@@ -11,10 +12,9 @@ import { sessionPrincipalFixture } from "./session-principal.js";
 export const operatorToken = randomBytes(32).toString("base64url");
 
 /** A crypto whose digests and random bytes repeat, so a Session client's request IDs are stable. */
-export const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+export const fixedCrypto = SecureRandom.make((size) =>
+  new Uint8Array(size).fill(171),
+);
 
 /** A Session principal fixture behind the real Node API on loopback: the operator's bearer and each Session's own credential reach it. */
 export const serveFixture = (

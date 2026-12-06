@@ -8,7 +8,7 @@ import type {
   ContainerShowResult,
 } from "@maiaos/sdk";
 
-import { cell, formatRows } from "../../command-line/index.js";
+import { cell, formatRows, withNextPage } from "../../command-line/index.js";
 
 export type ContainerResult =
   | ContainerCreateConfirmResult
@@ -47,20 +47,26 @@ const formatIndex = (result: ContainerIndexListResult): string =>
         )
         .join("");
 
+const formatList = (result: ContainerListResult): string =>
+  formatRows(
+    result.items,
+    (item) => `${item.id}\t${cell(item.name)}\t${item.revision}`,
+    { empty: "No containers.", headers: ["CONTAINER", "NAME", "REVISION"] },
+  );
+
 export const formatContainerResult = ({
   result,
 }: CliContainerResult): string => {
   switch (result.method) {
     case "container.list":
-      return formatRows(
-        result.items,
-        (item) => `${item.id}\t${cell(item.name)}\t${item.revision}`,
-        { empty: "No containers.", headers: ["CONTAINER", "NAME", "REVISION"] },
-      );
+      return withNextPage(formatList(result), result.nextCursor);
     case "container.show":
-      return `${result.container.id}\t${cell(result.container.name)}\t${result.container.revision}\n${result.projects.map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`).join("")}`;
+      return withNextPage(
+        `${result.container.id}\t${cell(result.container.name)}\t${result.container.revision}\n${result.projects.map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`).join("")}`,
+        result.nextCursor,
+      );
     case "container.index.list":
-      return formatIndex(result);
+      return withNextPage(formatIndex(result), result.nextCursor);
     case "container.create.preview":
     case "container.rename.preview":
       return `${result.containerId}\t${cell(result.name)}\t${result.expiresAt}\n`;

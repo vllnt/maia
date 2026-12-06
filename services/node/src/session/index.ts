@@ -98,6 +98,7 @@ export {
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
 export {
+  bubblewrapReady,
   type ContainedScriptRunner,
   makeBubblewrapScriptRunner,
   makeContainedScriptRunner,

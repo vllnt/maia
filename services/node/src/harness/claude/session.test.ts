@@ -38,6 +38,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
@@ -452,6 +453,80 @@ describe("Claude Code Session conversation", () => {
     expect(seen).toHaveLength(before);
   });
 
+  it("takes the Session's new model and effort before a turn, and only what changed", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const calls: string[] = [];
+    const query = context.dependencies.query;
+    const turn = (
+      conversation: Conversation,
+      index: number,
+      settings: { effort?: "high" | "low" | "ultra"; model?: string },
+    ) =>
+      conversation
+        .prompt({
+          message: `turn ${String(index)}`,
+          requestId: `claude.turn.${String(index)}`,
+          settings,
+          turnId: `turn_${String(index)}`,
+        })
+        .pipe(Effect.flatMap((prompted) => prompted.settled));
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: {
+            ...activation(context.root),
+            executor: {
+              connectionId: "connection_claude",
+              effort: "high",
+              kind: "claude-code",
+              model: "model-a",
+            },
+          },
+          dependencies: {
+            ...context.dependencies,
+            query: (request) =>
+              Object.assign(query(request), {
+                applyFlagSettings: (settings: { effortLevel?: unknown }) => {
+                  calls.push(`effort ${String(settings.effortLevel)}`);
+                  return Promise.resolve();
+                },
+                setModel: (model?: string) => {
+                  calls.push(`model ${String(model)}`);
+                  return Promise.resolve();
+                },
+              }),
+          },
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            Effect.gen(function* () {
+              yield* turn(conversation, 1, {
+                effort: "high",
+                model: "model-a",
+              });
+              yield* turn(conversation, 2, { effort: "low", model: "model-b" });
+              yield* turn(conversation, 3, { effort: "low", model: "model-b" });
+              // A level Claude Code does not define is never mapped to another.
+              yield* turn(conversation, 4, {
+                effort: "ultra",
+                model: "model-b",
+              });
+              yield* turn(conversation, 5, {
+                effort: "high",
+                model: "model-a",
+              });
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(calls).toEqual([
+      "model model-b",
+      "effort low",
+      "model model-a",
+      "effort high",
+    ]);
+  });
+
   it("gives a worker the repository's AGENTS.md and CLAUDE.md as instructions, and loads none of its settings", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
@@ -574,7 +649,7 @@ describe("Claude Code Session conversation", () => {
         ),
       ).then(() => seen.at(-1));
     const reading = await options("read");
-    expect(reading?.tools).toEqual(["Glob", "Grep", "Read"]);
+    expect(reading?.tools).toEqual(["Glob", "Grep", "Read", "ToolSearch"]);
     expect(reading?.sandbox).toBeUndefined();
     const coding = await options("write");
     expect(coding?.tools).toEqual([
@@ -585,6 +660,7 @@ describe("Claude Code Session conversation", () => {
       "Edit",
       "NotebookEdit",
       "Write",
+      "ToolSearch",
     ]);
     expect(coding?.allowedTools).toEqual([
       ...(coding?.tools as string[]),
@@ -844,7 +920,13 @@ describe("Claude Code Session conversation", () => {
     const mcpTool = `mcp__${WORKER_MCP_SERVER}__context_show`;
 
     const orchestrator = await open("orchestrator", injected);
-    expect(orchestrator?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(orchestrator?.tools).toEqual([
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+    ]);
     expect(orchestrator?.allowedTools).toEqual([
       ...(orchestrator?.tools as string[]),
       ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
@@ -857,10 +939,13 @@ describe("Claude Code Session conversation", () => {
     expect(await decide(orchestrator, mcpTool)).toBe(
       JSON.stringify({ continue: true }),
     );
+    expect(await decide(orchestrator, "ToolSearch")).toBe(
+      JSON.stringify({ continue: true }),
+    );
     expect(await decide(orchestrator, "Write")).toContain('"deny"');
 
     const worker = await open("worker", injected);
-    expect(worker?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(worker?.tools).toEqual(orchestrator?.tools);
     expect(worker?.allowedTools).toEqual(orchestrator?.allowedTools);
     expect(Object.keys(worker?.mcpServers ?? {})).toEqual([WORKER_MCP_SERVER]);
     expect(worker?.skills).toEqual(["maia:maia-worker"]);
@@ -892,6 +977,27 @@ describe("Claude Code Session conversation", () => {
       use: (conversation) => Effect.succeed(conversation.binding),
     });
     expect(value.runtimeThreadId).toBe(recorded);
+  });
+
+  it("opens a new conversation under the recorded id when no turn reached the last one", async () => {
+    const recorded = "8a1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const { log, value } = await run({
+      request: {
+        empty: true,
+        kind: "resume",
+        runtimeSessionId: recorded,
+        runtimeThreadId: recorded,
+      },
+      script: { subscriptionType: "Claude Pro" },
+      use: (conversation) =>
+        settle(conversation, "hi").pipe(Effect.as(conversation.binding)),
+    });
+    expect(value.runtimeThreadId).toBe(recorded);
+    const launch = JSON.parse(await readFile(log, "utf8")) as {
+      readonly argv: readonly string[];
+    };
+    expect(launch.argv).toContain(`--session-id=${recorded}`);
+    expect(launch.argv.join(" ")).not.toContain("--resume");
   });
 
   it("fails closed without a subscription login or with a flag outside the profile", async () => {
@@ -1276,7 +1382,7 @@ describe("Claude Code Session on a gateway Connection", () => {
         readonly argv: readonly string[];
         readonly env: Record<string, string>;
       };
-      expect(Object.keys(launch.env).toSorted()).toEqual(
+      expect(passedVariables(Object.keys(launch.env))).toEqual(
         [
           "ANTHROPIC_AUTH_TOKEN",
           "ANTHROPIC_BASE_URL",

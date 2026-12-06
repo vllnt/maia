@@ -8,7 +8,7 @@ import {
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   ALREADY_ADOPTED_ERROR_CODE,
   type ApprovalRespondParameters,
@@ -54,6 +54,7 @@ import {
   SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
   SESSION_GUARD_ERROR_CODES,
+  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_PAUSED_ERROR_CODE,
   SESSION_READ_ONLY_ERROR_CODE,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -350,9 +351,14 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["saturated", 429],
   ["secret_already_set", 409],
   ["secret_answer_refused", 422],
+  ["secret_not_set", 404],
+  ["secret_origin_refused", 422],
   ["secret_preview_changed", 409],
   ["secret_preview_expired", 409],
+  ["secret_reference_invalid", 409],
   ["secret_request_limit", 429],
+  ["secret_session_refused", 403],
+  ["secret_unbound", 409],
   ["storage_conflict", 409],
   ["turn_attachment_refused", 422],
   ["turn_not_queued", 409],
@@ -369,6 +375,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
   [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
   [SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute, 429],
+  [SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE, 403],
   [SESSION_PAUSED_ERROR_CODE, 409],
   [SESSION_READ_ONLY_ERROR_CODE, 409],
   [SESSION_ROLE_DENIED_ERROR_CODE, 403],

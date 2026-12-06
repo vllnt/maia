@@ -1,3 +1,4 @@
+import { CONFIRMATION_DEADLINE_MILLISECONDS } from "@maiaos/client-core/cockpit";
 import {
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
@@ -248,6 +249,36 @@ describe("the Node's instance read over a shell", () => {
       cancels: 1,
       requests: 1 + SHELL_REQUESTS_AT_ONCE,
     });
+  });
+});
+
+describe("a write the shell holds behind its native confirmation (B7)", () => {
+  it("waits past the browser's 30 s for as long as the sheet may stay open, then reads as unanswered", async () => {
+    const shell = silentShell();
+    const connection = makeShellConnection(shell.bridge);
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          writeNode((client, { commandId, options }) =>
+            client.stopSession(
+              { commandId, expectedRevision: "1", sessionId: "session_one" },
+              options,
+            ),
+          ).pipe(
+            Effect.flip,
+            Effect.provide(Layer.succeed(Connection, connection)),
+          ),
+        );
+        yield* callsReach(shell.calls, 1);
+        yield* pass("31 seconds");
+        const pastBrowser = fiber.pollUnsafe();
+        yield* pass(CONFIRMATION_DEADLINE_MILLISECONDS);
+        return { failure: yield* Fiber.join(fiber), pastBrowser };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(outcome.pastBrowser).toBeUndefined();
+    expect(outcome.failure.unanswered).toBe(true);
+    expect(connection.writeDeadlineMillis).toBeGreaterThan(120_000);
   });
 });
 

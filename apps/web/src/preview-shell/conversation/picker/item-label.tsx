@@ -1,5 +1,6 @@
 import { asciiBar } from "../../ascii";
 import { ExecutorIcon, executorNameOf } from "../../executor-icon";
+import { TONE_TEXT } from "../../settings";
 import { MachineDot } from "../marks";
 
 import type { PickerItem, PickerMachineOffer } from "./rules";
@@ -41,7 +42,15 @@ export const ItemLabel = ({ item }: { readonly item: PickerItem }) => (
     <span className="flex min-w-0 flex-col">
       <span className="min-w-0 truncate">{item.label}</span>
       {item.reason === undefined ? null : (
-        <span className={MUTED}>{item.reason}</span>
+        <span className={MUTED} data-tone={item.tone}>
+          {item.tone === undefined ? null : (
+            <span
+              aria-hidden="true"
+              className={`mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle ${TONE_TEXT[item.tone]}`}
+            />
+          )}
+          {item.reason}
+        </span>
       )}
       {item.machine === undefined ? null : (
         <MachineFacts machine={item.machine} />

@@ -20,6 +20,7 @@ export default [
       "playwright-report/**",
       "test-results/**",
       "vitest.config.mjs",
+      "vitest.runner.mjs",
     ],
   },
   ...nextjs,

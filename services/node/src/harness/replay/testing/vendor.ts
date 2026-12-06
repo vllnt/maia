@@ -692,6 +692,7 @@ type Replay = Omit<Adapter, "manager" | "rig"> & {
   readonly label: string;
   readonly player: Deferred.Deferred<WirePlayer>;
   readonly recorded: ReturnType<typeof splitTape>;
+  readonly relaunch: boolean;
 };
 
 /** Waits for the trace to hold `lines` lines, and fails naming `what` when it never does. */
@@ -722,6 +723,7 @@ const replayRegistry = (replay: Replay, rig: Rig) =>
       codec: replay.codec,
       label: replay.label,
       launcher: launcherOf(replay.stage),
+      relaunch: replay.relaunch,
       trace: rig.trace,
       wire: replay.recorded.wire,
     });
@@ -783,6 +785,8 @@ type ReplayInput = {
   readonly executorId: string;
   readonly fixture: string;
   readonly redact: (text: string) => string;
+  /** Accepts each launch the adapter makes, and answers the wire with it. */
+  readonly relaunch?: boolean;
   readonly scenario: Scenario;
 };
 
@@ -795,7 +799,7 @@ type ReplayInput = {
  */
 export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
   function* (input: ReplayInput) {
-    const { executorId, fixture, redact, scenario } = input;
+    const { executorId, fixture, redact, relaunch = false, scenario } = input;
     const recorded = splitTape(fixture);
     const folders = yield* makeStage({
       environment: REPLAY_ENVIRONMENT,
@@ -808,6 +812,7 @@ export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
       label: `${executorId} ${scenario.name}`,
       player: yield* Deferred.make<WirePlayer>(),
       recorded,
+      relaunch,
       stage,
     };
     const world = worldOf({ executorId, scenario, stage }, replayParts(replay));
@@ -820,7 +825,8 @@ export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
       runScenario(executorId, scenario, world),
       left,
     );
-    yield* Effect.flatMap(Deferred.await(replay.player), ({ kept }) => kept);
-    return { events: tracedBy(replay.codec, events), wire: recorded.wire };
+    const player = yield* Deferred.await(replay.player);
+    yield* player.kept;
+    return { events: tracedBy(replay.codec, events), wire: player.wire() };
   },
 );

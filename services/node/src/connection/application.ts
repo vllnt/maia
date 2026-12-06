@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 
 import {
   type Connection,
+  type ConnectionModelsListResult,
   connectionModelsListResultSchema,
   EXECUTOR_IDS,
 } from "@maiaos/protocol";
@@ -316,19 +317,11 @@ const listVendorModels = (services: Services, connection: Connection) => {
     : services.connectionUsage.listModels(connection);
 };
 
-/**
- * The models an enabled account offers: a gateway's, read with its stored
- * key; Codex's, asked of its CLI; or Maia's short list for Claude Code.
- */
-const listModels = Effect.fn("Connection.listModels")(function* (
+/** What the account's source lists: its vendor CLI, Maia's short list or its gateway. */
+const listSourceModels = Effect.fn("Connection.listSourceModels")(function* (
   services: Services,
-  request: ModelsRequest,
+  connection: Connection,
 ) {
-  const connection = yield* services.database.readConnection(
-    request.parameters.connectionId,
-  );
-  if (connection.state !== "enabled")
-    return yield* refuse("Enable the account before listing its models.");
   if (connection.executor !== "gateway")
     return yield* listVendorModels(services, connection);
   const models = services.gatewayModels;
@@ -345,6 +338,38 @@ const listModels = Effect.fn("Connection.listModels")(function* (
     ...access.value,
     connectionId: connection.connectionId,
   });
+});
+
+/** The source's list without the models this account's provider refused. */
+const withoutRefused = (
+  listed: ConnectionModelsListResult,
+  refused: readonly string[],
+): ConnectionModelsListResult => ({
+  ...listed,
+  models: listed.models.filter(({ id }) => !refused.includes(id)),
+});
+
+/**
+ * The models an enabled account offers: a gateway's, read with its stored
+ * key; Codex's, asked of its CLI; or Maia's short list for Claude Code.
+ * A model a Session on the account last saw refused (`model_rejected`)
+ * stays out: a source can list a model the account's provider does not
+ * serve.
+ */
+const listModels = Effect.fn("Connection.listModels")(function* (
+  services: Services,
+  request: ModelsRequest,
+) {
+  const connection = yield* services.database.readConnection(
+    request.parameters.connectionId,
+  );
+  if (connection.state !== "enabled")
+    return yield* refuse("Enable the account before listing its models.");
+  const listed = yield* listSourceModels(services, connection);
+  return withoutRefused(
+    listed,
+    yield* services.database.readRefusedModels(connection.connectionId),
+  );
 });
 
 type SystemRequest = Extract<

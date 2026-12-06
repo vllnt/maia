@@ -22,7 +22,7 @@ import {
   type SshFailure,
   type SshStderrReader,
 } from "@maiaos/sdk/node/effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -85,6 +85,27 @@ export const readRemoteNode = (
     if (node === undefined) return yield* Effect.fail(unknownNode(name));
     return node;
   });
+
+/**
+ * Whether a Node registered over SSH holds `name`. A registry this machine
+ * cannot read counts as none, so a paired Node stays reachable while the
+ * local Node is down.
+ */
+export const isRegisteredNode = (input: {
+  readonly local?: CliNodeConnector;
+  readonly name: string;
+  readonly options: NodeApiEffectDiscoveryOptions;
+}) => {
+  const { principal: _mark, ...operator } = input.options;
+  return readRemoteNode(
+    input.local ?? connectLocalNode,
+    operator,
+    input.name,
+  ).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+};
 
 export type RemoteBridge = {
   readonly attachSession: NodeBridge["attachSession"];
@@ -276,7 +297,9 @@ export const makeRemoteNodeConnector = (input: {
       const node = yield* readRemoteNode(local, operator, input.name);
       return yield* openIntoCache(node, input, cache);
     }).pipe(Semaphore.withPermit(opening));
-  return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
+  return (
+    options,
+  ): Effect.Effect<CliNodeConnection, unknown, SecureRandom.SecureRandom> =>
     open(options).pipe(
       Effect.map((bridge) => connectionOf(bridge, options.principal)),
     );

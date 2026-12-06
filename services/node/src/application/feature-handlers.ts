@@ -100,13 +100,19 @@ import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
 } from "../session/command/index.js";
-import { startKeptAnswers } from "../session/kept-answer/index.js";
+import {
+  startKeptAnswers,
+  startKeptSettledWakes,
+} from "../session/kept-answer/index.js";
 import { startParentWakes } from "../session/parent-wake/application/index.js";
 import {
   makeBridgeChildReader,
   startRemoteChildWakes,
 } from "../session/parent-wake/remote/index.js";
-import { queueSelfWake } from "../session/self-wake/index.js";
+import {
+  queueMessageNotice,
+  queueSelfWake,
+} from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -273,18 +279,28 @@ export const startParentWake = (services: ControlServices) =>
       startRemoteChildWakes(
         { database: services.database, reader },
         Queue.offer(nudges, true).pipe(Effect.asVoid),
+        services.database.observationCommits,
       ),
     );
   });
 
-/** Hands a person's answer to a kept question its worker did not ask again to the Session, for the life of the Node's scope. */
-export const startKeptAnswerDelivery = (services: ControlServices) =>
-  Effect.forkScoped(
-    startKeptAnswers(
-      { ...turnRequestServices(services), database: services.database },
-      services.database.observationCommits,
-    ),
-  ).pipe(Effect.asVoid);
+/**
+ * Hands a person's answer to a kept question its worker did not ask again to
+ * the Session, and wakes a Session whose kept request settled, for the life of
+ * the Node's scope.
+ */
+export const startKeptAnswerDelivery = (services: ControlServices) => {
+  const kept = {
+    ...turnRequestServices(services),
+    database: services.database,
+  };
+  return Effect.forkScoped(
+    startKeptAnswers(kept, services.database.observationCommits),
+  ).pipe(
+    Effect.andThen(Effect.forkScoped(startKeptSettledWakes(kept))),
+    Effect.asVoid,
+  );
+};
 
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (
@@ -416,7 +432,9 @@ export const executeRemoteNodeControlRequest = (
         : { jobs: services.remoteNodes }),
       profile: services.profile,
       store: services.database.remoteNodes,
-      updates: readHostListing.pipe(Effect.provide(NodeFileSystem.layer)),
+      updates: readHostListing(services.profile).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
     },
     request,
     context.invocationCredential,
@@ -572,7 +590,11 @@ const executeAttachedSessionMailboxRequest = Effect.fn(
   if (!attachment.allowedActions.includes(request.method))
     return yield* attachmentUnavailable();
   return yield* executeSessionMailboxRequest(
-    services.database,
+    {
+      mailbox: services.database,
+      notify: (recipientSessionId, messageId) =>
+        queueMessageNotice(services, recipientSessionId, messageId),
+    },
     {
       actorId: "actor_local_user",
       sessionId: attachment.sessionId,

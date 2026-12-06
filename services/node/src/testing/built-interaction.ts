@@ -120,12 +120,21 @@ type CliCall = {
   readonly input?: unknown;
 };
 /** Flags that read their own stdin, so the harness adds no `--input-stdin`. */
-const NAMED_STDIN = ["--api-key-stdin", "--confirm-stdin", "--prompt-stdin"];
+const NAMED_STDIN = [
+  "--api-key-stdin",
+  "--code-stdin",
+  "--confirm-stdin",
+  "--prompt-stdin",
+];
+/** Flags whose stdin is plain text. */
+const TEXT_STDIN = ["--code-stdin", "--prompt-stdin"];
 
-/** A prompt goes in as text; every other input goes in as JSON. */
+/** A prompt or a pairing code goes in as text; every other input goes in as JSON. */
 const stdinBytes = (argv: readonly string[], input: unknown) =>
   Buffer.from(
-    argv.includes("--prompt-stdin") ? String(input) : JSON.stringify(input),
+    TEXT_STDIN.some((flag) => argv.includes(flag))
+      ? String(input)
+      : JSON.stringify(input),
   );
 
 const cliProcess = (root: string, call: CliCall) => {

@@ -10,8 +10,13 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
   private static let mark =
     "Object.defineProperty(window, '__MAIA_SHELL__', { value: Object.freeze({ version: 1 }) });"
 
+  /// A web content process that dies reloads the page, at most this many
+  /// times a minute, so a crash loop stops on the last state instead of spinning.
+  private static let reloadsPerMinute = 3
+
   private let bridge = ShellBridge()
   private let webView: WKWebView
+  private var reloads: [Date] = []
 
   required init(appContext: AppContext? = nil) {
     let configuration = WKWebViewConfiguration()
@@ -50,5 +55,15 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     }
     if url.scheme == "https" || url.scheme == "http" { UIApplication.shared.open(url) }
     decisionHandler(.cancel)
+  }
+
+  /// WebKit reloads a dead page once on its own, and leaves it blank when it
+  /// dies again soon after; the shell reloads it instead, within its bound.
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    let now = Date()
+    reloads = reloads.filter { now.timeIntervalSince($0) < 60 }
+    guard reloads.count < Self.reloadsPerMinute else { return }
+    reloads.append(now)
+    webView.load(URLRequest(url: webView.url ?? ExportSchemeHandler.start))
   }
 }

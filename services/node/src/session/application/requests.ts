@@ -25,6 +25,11 @@ import {
 import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
+  carriedBy,
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+} from "../handoff/index.js";
+import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
   hostAuthorityWiderForChildren,
@@ -49,12 +54,11 @@ import {
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
-  FORK_HANDOFF_TURN_LIMIT,
-  forkHandoff,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionPinRequestDigest,
   sessionRenameRequestDigest,
+  sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
   sessionUnarchiveRequestDigest,
 } from "../storage/record/index.js";
@@ -108,6 +112,7 @@ type SessionRequest = Extract<
       | "session.rename"
       | "session.resume"
       | "session.search"
+      | "session.settings.set"
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
@@ -581,16 +586,18 @@ const forkSource = (
   source: Session,
   switching: boolean,
 ) => {
-  const { containment, executor, worktree } = source;
+  const { containment, executor, id, worktree } = source;
   if (executor === undefined || executors === undefined)
     return forkRefused("This node forks a Session that has an executor.");
   if (containment !== undefined)
     return forkRefused(
       "A host-authority Session cannot be forked or switched.",
     );
+  // A switch starts a new Session, and the worktree stays with this one; its
+  // model and effort still change in place, from its next turn (MODEL-3).
   if (switching && worktree !== undefined)
     return forkRefused(
-      "A coding Session cannot be switched: fork it to continue its work in a new worktree.",
+      `A coding Session cannot be switched: change its model or effort from its next turn with 'maia session set ${id} --model <id> --effort <level> --expected-revision <revision>', or fork it to continue its work in a new worktree.`,
     );
   return Effect.succeed({ executor, executors });
 };
@@ -726,8 +733,9 @@ const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
 
 /**
  * The Session a create made. A fork that reruns a turn also returns
- * `handoff`, the text of its first turn: the source's completed turns before
- * that turn, then its prompt. Any other fork or switch starts idle: the Node
+ * `handoff`, the text of its first turn: the turns the rerun turn carried
+ * from its own source, the source's completed turns before that turn, then
+ * its prompt. Any other fork or switch starts idle: the Node
  * puts the source's turns before the first message it receives.
  */
 const successorOf = Effect.fn("Session.successor")(function* (
@@ -736,7 +744,7 @@ const successorOf = Effect.fn("Session.successor")(function* (
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
-    readonly rerun?: { readonly beforeTurnId: string; readonly text: string };
+    readonly rerun?: Effect.Success<ReturnType<typeof rerunOf>>["rerun"];
   },
 ) {
   const { binding, created, rerun } = input;
@@ -752,7 +760,10 @@ const successorOf = Effect.fn("Session.successor")(function* (
     limit: FORK_HANDOFF_TURN_LIMIT + 1,
     sessionId: source.id,
   });
-  return { ...successor, handoff: forkHandoff(source.id, turns, rerun.text) };
+  return {
+    ...successor,
+    handoff: forkHandoff(source.id, [...rerun.carried, ...turns], rerun.text),
+  };
 });
 
 /** The completed turn a fork stops at: the one named, else the newest. */
@@ -806,7 +817,11 @@ const rerunTurn = Effect.fn("Session.rerunTurn")(function* (
   return turn;
 });
 
-/** The turn a fork reruns and its prompt, again or edited; none for a fork that starts idle. */
+/**
+ * The turn a fork reruns and its prompt, again or edited; none for a fork
+ * that starts idle. A turn that took the source's own handoff reruns its
+ * message, and the successor keeps the turns that handoff carried.
+ */
 const rerunOf = Effect.fn("Session.rerunOf")(function* (
   services: SessionRequestServices,
   source: Session,
@@ -814,8 +829,13 @@ const rerunOf = Effect.fn("Session.rerunOf")(function* (
 ) {
   if (rerun === undefined) return {};
   const turn = yield* rerunTurn(services, source, turnId);
+  const carried = carriedBy(turn);
   return {
-    rerun: { beforeTurnId: turnId, text: rerun.text ?? turn.inputText },
+    rerun: {
+      beforeTurnId: turnId,
+      carried: carried === undefined ? [] : [carried],
+      text: rerun.text ?? carried?.message ?? turn.inputText,
+    },
   };
 });
 
@@ -1811,6 +1831,37 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
+const setSessionSettingsRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.settings.set" }>,
+) =>
+  services.database.setSessionSettings({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+  });
+
+/** An edit of the Session's own row: its pin, its title, its model and effort. */
+const editSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    {
+      readonly method:
+        "session.pin" | "session.rename" | "session.settings.set";
+    }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "session.pin":
+      return pinSessionRequest(services, request);
+    case "session.rename":
+      return renameSessionRequest(services, request);
+    case "session.settings.set":
+      return setSessionSettingsRequest(services, request);
+  }
+};
+
 export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   function* (
     services: SessionRequestServices,
@@ -1828,9 +1879,9 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       case "session.create":
         return yield* createSessionRequest(services, request);
       case "session.pin":
-        return yield* pinSessionRequest(services, request);
       case "session.rename":
-        return yield* renameSessionRequest(services, request);
+      case "session.settings.set":
+        return yield* editSessionRequest(services, request);
       case "session.unarchive":
         return yield* unarchiveSessionRequest(services, request);
       case "session.resume":

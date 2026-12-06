@@ -143,6 +143,16 @@ describe("subjectOf a new Session", () => {
   });
 });
 
+/** An open request for a secret from one Session. */
+const secretAsked = (id: string, sessionId: string, secretName: string) => ({
+  at: "2026-12-05T12:00:00.000Z",
+  id,
+  kind: "secret_request" as const,
+  revision: "1",
+  secretName,
+  sessionId,
+});
+
 describe("subjectOf a Session", () => {
   it("names the Session as the message target and carries its turn", () => {
     const subject = subjectOf(PREVIEW_DATA, {
@@ -158,6 +168,20 @@ describe("subjectOf a Session", () => {
     });
     expect(subject?.turn.kind).toBe("question");
     expect(subject?.messages.length).toBeGreaterThan(0);
+  });
+
+  it("names the secrets it asked for that wait on the person, and none of another Session's", () => {
+    const data: PreviewData = {
+      ...PREVIEW_DATA,
+      inbox: [
+        secretAsked("inbox_a", "pantry-sync", "API_TOKEN"),
+        secretAsked("inbox_b", "harbor-token", "DEPLOY_KEY"),
+      ],
+    };
+    const of = (sessionId: string) =>
+      subjectOf(data, { kind: "session", sessionId })?.secretNames;
+    expect(of("pantry-sync")).toStrictEqual(["API_TOKEN"]);
+    expect(of("pantry-store-text")).toBeUndefined();
   });
 
   it("gives the waiting question two options and a recommended one", () => {

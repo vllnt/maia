@@ -192,3 +192,28 @@ export const nodeProfile = (node: UpdaterNode): string =>
   node.profile ?? DEFAULT_INSTALL_PROFILE;
 export const nodeRootText = (node: UpdaterNode): string =>
   node.root ?? DEFAULT_INSTALL_ROOT;
+
+/**
+ * The profile whose updater files a tick uses: the profile of the config's
+ * `local` Node, else the one asked for, else `default`. So the updater of a
+ * machine writes where that machine's own Node reads (`node.update.*`). It
+ * refuses a `--profile` that names another profile than the local Node's.
+ */
+export const updaterProfileOf = (
+  config: UpdaterConfig,
+  given: string | undefined,
+): Effect.Effect<string, RemoteInstallError> => {
+  const local = config.nodes.find((node) => "local" in node);
+  if (local === undefined) {
+    return Effect.succeed(given ?? DEFAULT_INSTALL_PROFILE);
+  }
+  const own = nodeProfile(local);
+  return given === undefined || given === own
+    ? Effect.succeed(own)
+    : Effect.fail(
+        new RemoteInstallError({
+          code: "blocked",
+          message: `--profile ${given} differs from profile ${own} of the config's local Node ${local.name}; the updater of a profile updates that profile's own Node.`,
+        }),
+      );
+};

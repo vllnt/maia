@@ -2,7 +2,13 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
-import { fakePage, listed, projectRecord, refused } from "../testing/fake-page";
+import {
+  fakePage,
+  listed,
+  projectRecord,
+  refused,
+  succeeded,
+} from "../testing/fake-page";
 
 import {
   activeProject,
@@ -14,8 +20,12 @@ import {
 const ONE = { id: "project_one", name: "One" };
 const TWO = { id: "project_two", name: "Two" };
 
+/** The Project record numbered `index`. */
+const numbered = (index: number) =>
+  projectRecord(`project_${String(index)}`, `Project ${String(index)}`);
+
 describe("the Projects of the Node", () => {
-  it("lists the first page of project.list as id and name", async () => {
+  it("lists project.list as id and name", async () => {
     const page = fakePage((sent) =>
       listed(sent, "project.list", [
         projectRecord(ONE.id, ONE.name),
@@ -28,6 +38,32 @@ describe("the Projects of the Node", () => {
     );
     expect(projects).toStrictEqual([ONE, TWO]);
     expect(page.sent[0]?.body).toContain('"method":"project.list"');
+  });
+
+  it("reads every page, so a Node with more Projects than a page lists them all", async () => {
+    const page = fakePage((sent) =>
+      sent.body.includes('"afterCursor":"100"')
+        ? listed(
+            sent,
+            "project.list",
+            Array.from({ length: 50 }, (_, index) => numbered(100 + index)),
+          )
+        : succeeded(sent, {
+            items: Array.from({ length: 100 }, (_, index) => numbered(index)),
+            method: "project.list",
+            nextCursor: "100",
+          }),
+    );
+    const layer = Layer.succeed(Connection, makeConnection(page.platform));
+    const projects = await Effect.runPromise(
+      listProjects.pipe(Effect.provide(layer)),
+    );
+    expect(projects).toHaveLength(150);
+    expect(projects.at(-1)).toStrictEqual({
+      id: "project_149",
+      name: "Project 149",
+    });
+    expect(page.sent).toHaveLength(2);
   });
 
   it("fails as denied when the Node refuses the read", async () => {

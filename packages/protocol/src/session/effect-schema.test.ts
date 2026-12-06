@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { EXECUTOR_IDS } from "../executor/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
@@ -8,9 +9,12 @@ import {
 
 import {
   sessionCreateParametersSchema,
+  sessionEventSchema,
   sessionForkConfirmParametersSchema,
   sessionForkPreviewParametersSchema,
   sessionSchema,
+  sessionSettingsSetParametersSchema,
+  sessionSettingsSetResultSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
   sessionSpawnCapsRecordSchema,
@@ -345,6 +349,101 @@ describe("session.fork rerun contract", () => {
       sessionForkConfirmParametersSchema.safeParse({
         ...confirmation,
         rerun: { text: "Ask it shorter" },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+const settingsSession = {
+  createdAt: "2026-08-10T08:00:00.000Z",
+  id: "session_01",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: "2026-08-10T08:00:00.000Z",
+  workspaceId: "workspace_01",
+  workspaceRevision: "2",
+} as const;
+
+describe("Session settings set in place", () => {
+  const at = "2026-12-05T12:00:00.000Z";
+  const set = {
+    commandId: "command_settings",
+    expectedRevision: "1",
+    sessionId: "session_01",
+  } as const;
+  const executor = {
+    connectionId: "connection_01",
+    effort: "high",
+    kind: EXECUTOR_IDS.claudeCode,
+    model: "sonnet",
+  } as const;
+  const changed = {
+    delivery: "new",
+    method: "session.settings.set",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "2",
+      commandId: "command_settings",
+      createdAt: at,
+      eventCursor: "7",
+      method: "session.settings.set",
+      receiptId: "receipt_settings",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "session_01", type: "session" },
+      updatedAt: at,
+    },
+    session: { ...settingsSession, executor, revision: "2" },
+  } as const;
+
+  it("takes a model, an effort or both at the Session's revision", () => {
+    expect(
+      [
+        { ...set, model: "sonnet" },
+        { ...set, effort: "low" },
+        { ...set, effort: "ultra", model: "gpt-5.5" },
+      ].map(
+        (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true, true]);
+  });
+
+  it("refuses an empty change, an unknown effort and extra fields", () => {
+    expect(
+      [
+        set,
+        { ...set, effort: "huge" },
+        { ...set, model: "" },
+        { ...set, model: "sonnet", title: "x" },
+        { commandId: "c", model: "sonnet", sessionId: "session_01" },
+      ].map(
+        (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false, false, false]);
+  });
+
+  it("returns the executor Session its receipt names, and records the change as an event", () => {
+    expect(sessionSettingsSetResultSchema.safeParse(changed).success).toBe(
+      true,
+    );
+    expect(
+      sessionSettingsSetResultSchema.safeParse({
+        ...changed,
+        session: { ...settingsSession, revision: "2" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionEventSchema.safeParse({
+        commandId: "command_settings",
+        eventType: "session.settings.changed",
+        globalCursor: "7",
+        payload: { effort: "high", model: "sonnet" },
+        recordedAt: at,
+        schemaVersion: 4,
+        sessionCursor: "2",
+        sessionId: "session_01",
       }).success,
     ).toBe(true);
   });

@@ -36,7 +36,7 @@ const locate = (need: Need) =>
         ),
       ),
     );
-    return { ...need, device: dev, existing } satisfies Located;
+    return { ...need, device: Number(dev), existing } satisfies Located;
   });
 
 const mib = (bytes: number): number => Math.ceil(bytes / (1024 * 1024));

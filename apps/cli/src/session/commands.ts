@@ -1,25 +1,25 @@
-import type {
-  LocalNodeCallResult,
-  Session,
-  SessionCreateResult,
-  SessionInboxAckResult,
-  SessionInboxCheckResult,
-  SessionListResult,
-  SessionMessageSendResult,
-  SessionResumeResult,
-  SessionStartResult,
-  SessionStopResult,
+import {
+  type LocalNodeCallResult,
+  mergeNodePages,
+  type NodeAnswer,
+  type Session,
+  type SessionCreateResult,
+  type SessionInboxAckResult,
+  type SessionInboxCheckResult,
+  type SessionListResult,
+  type SessionMessageSendResult,
+  type SessionResumeResult,
+  type SessionStartResult,
+  type SessionStopResult,
 } from "@maiaos/sdk";
 import {
   connectionModelIdSchema,
-  EXECUTOR_IDS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
-  SESSION_EFFORT_LEVELS,
   sessionAcceptsModel,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
@@ -64,7 +64,7 @@ import {
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
-import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
+import { freshnessOf } from "../fleet/index.js";
 import { takeDodLines } from "../goal/index.js";
 import {
   changeAtRevision,
@@ -84,12 +84,21 @@ import {
   type SessionTasksRequest,
 } from "./create-tasks.js";
 import { readFirstGoal } from "./creation/index.js";
+import { readEffort } from "./marks/index.js";
 import {
   formatMergedSessions,
   formatSessionResult,
   formatSessionShow,
   writeSessionResult,
 } from "./output/index.js";
+import {
+  hitCells,
+  NO_MATCH,
+  readSessionSearch,
+  searchOn,
+  type SessionSearchPage,
+  writeSearch,
+} from "./search/index.js";
 import {
   cancelChildren,
   type ChildStop,
@@ -193,9 +202,10 @@ const readSessionCreateOptions = (
 
 /**
  * A gateway connection takes `--harness`; otherwise one selection. With
- * `defaulted`, the Node's default may supply the account a lone `--model` or
- * `--effort` applies to (UXF-8-r1) when the create names no harness,
- * account, Agent or definition; with one named, the SDK applies no default.
+ * `defaulted`, the Node's default may supply the account a lone `--model`,
+ * `--effort` or `--base` applies to (UXF-8-r1) when the create names no
+ * harness, account, Agent or definition; with one named, the SDK applies no
+ * default.
  */
 const requireOneSelection = (
   input: CreateSessionInput,
@@ -216,6 +226,23 @@ const requireOneSelection = (
     input.executor === undefined;
   requireModelSelection(input, fromDefault);
   requireSupportedEffort(input, fromDefault);
+  requireBaseSelection(input, fromDefault);
+};
+
+/** A worktree is for a Codex or Claude Code worker: a named one, an Agent's or the default's. */
+const requireBaseSelection = (
+  { agentId, baseRef, connectionId, executor }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
+  if (baseRef === undefined || defaulted) return;
+  if (
+    agentId === undefined &&
+    connectionId === undefined &&
+    executor === undefined
+  )
+    throw new CliArgumentError(
+      "Option '--base' needs '--agent', '--connection' or '--harness'.",
+    );
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
@@ -255,20 +282,6 @@ const requireSupportedEffort = (
         ? `The ${executor} executor declares no effort levels.`
         : `Executor ${executor} supports effort ${levels.join(", ")}.`,
     );
-};
-
-/** `--effort` passes a level through unchanged; the executor decides which it supports. */
-const readEffort = (
-  value: string | undefined,
-): CreateSessionInput["effort"] => {
-  if (value === undefined) return;
-  const level = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find(
-    (candidate) => candidate === value,
-  );
-  if (level !== undefined) return level;
-  throw new CliArgumentError(
-    `Option '--effort' must be ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].slice(0, -1).join(", ")} or ${SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].at(-1) ?? "ultra"}.`,
-  );
 };
 
 /** What an Agent definition already fixes: its harness, Connection, model and effort. */
@@ -341,7 +354,7 @@ const readSessionSelection = (
     ...readWakeOnChildSettle(flags),
     workspaceId,
   };
-  return { ...selection, ...readWorktreeOptions(options, selection) };
+  return { ...selection, ...readWorktreeOptions(options) };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */
@@ -402,9 +415,8 @@ const readHostAuthority = ({
 /** `--base` and `--branch`: the worktree of a coding Session. */
 const readWorktreeOptions = (
   options: ReadonlyMap<string, string>,
-  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
 ): Pick<CreateSessionInput, "baseRef" | "branch"> => {
-  const baseRef = readBaseRef(options.get("--base"), selection);
+  const baseRef = readBaseRef(options.get("--base"));
   const branch = readBranch(options.get("--branch"), baseRef);
   return {
     ...(baseRef === undefined ? {} : { baseRef }),
@@ -416,19 +428,8 @@ const readWorktreeOptions = (
  * `--base` makes a coding Session: its own worktree from that branch, tag or
  * commit; a Codex or Claude Code worker gets one, a Maia agent does not.
  */
-const readBaseRef = (
-  value: string | undefined,
-  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
-): string | undefined => {
+const readBaseRef = (value: string | undefined): string | undefined => {
   if (value === undefined) return;
-  if (
-    selection.agentId === undefined &&
-    selection.connectionId === undefined &&
-    selection.executor === undefined
-  )
-    throw new CliArgumentError(
-      "Option '--base' needs '--agent', '--connection' or '--harness'.",
-    );
   if (sessionBaseRefSchema.safeParse(value).success) return value;
   throw new CliArgumentError(
     "Option '--base' must name a branch, tag or commit without ranges, revision suffixes or a leading dash.",
@@ -752,7 +753,7 @@ const writeMergedSessions = (
   context: CommandContext,
   answers: readonly NodeAnswer<SessionListResult>[],
 ): number => {
-  const { items, nodes } = mergeLists(answers);
+  const { items, nodes } = mergeNodePages(answers);
   const attention = answers.flatMap(({ node, result }) =>
     result.ok
       ? (result.value.attention ?? []).map((item) => ({ ...item, node }))
@@ -770,6 +771,50 @@ const writeMergedSessions = (
     formatMergedSessions,
   );
 };
+
+/**
+ * `maia session search`: one Node's page as before, or, without `--node`,
+ * `--project` or `--after` and with remote Nodes, every Node's hits, each
+ * labeled with its Node and in that Node's order, then every Node searched
+ * and each one that did not answer. A Project's hits are on the Node its
+ * route chose; a cursor pages one Node.
+ */
+export const runSessionSearch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const input = readSessionSearch(tokens);
+  if (context.dependencies.call === undefined)
+    throw new CliArgumentError("Session search is unavailable.");
+  const read = searchOn(input);
+  const sole = writeSearch(context, input);
+  if (input.projectId !== undefined)
+    return Effect.map(read(context.dependencies), sole);
+  return listEach<SessionSearchPage>(context, {
+    merged: (answers) => writeMergedSearch(context, answers),
+    paged: input.afterCursor !== undefined,
+    read,
+    sole,
+  });
+};
+
+/** Every Node's hits under a NODE column, each Node's next page or failure, then the Nodes searched. */
+const writeMergedSearch = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<SessionSearchPage>[],
+): number =>
+  writeMerged(
+    context,
+    {
+      command: "session.search" as const,
+      result: { ...mergeNodePages(answers), method: "session.search" as const },
+    },
+    ({ result }) =>
+      `${formatMerged(result, hitCells, {
+        empty: NO_MATCH,
+        headers: ["SESSION", "MATCH", "SNIPPET"],
+      })}searched: ${result.nodes.map(({ node }) => node).join(", ")}\n`,
+  );
 
 /** One Node's placement and whether its host reading is still live (N1's reading states; a Node that gave none is `unknown`, never listed here). */
 type Placed = LocalNodeCallResult<"session.placement.show"> & {
@@ -866,7 +911,7 @@ const writeMergedPlacements = (
   context: CommandContext,
   answers: readonly NodeAnswer<Placed>[],
 ): number => {
-  const { items, nodes } = mergeLists(
+  const { items, nodes } = mergeNodePages(
     answers.map(({ node, result }) => ({
       node,
       result: result.ok

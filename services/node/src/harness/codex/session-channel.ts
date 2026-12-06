@@ -62,6 +62,11 @@ export const codexTurnBudget: CodexRouteBudget = {
  * thread's history outgrows one exchange's bound, so it gets a turn's.
  */
 export const codexThreadHistoryBudget: CodexRouteBudget = codexTurnBudget;
+/**
+ * A `config/read` answer: the account's effective configuration, which grows
+ * with each project it lists and can outgrow one exchange's bound.
+ */
+export const codexConfigBudget: CodexRouteBudget = codexTurnBudget;
 /** Notifications between turns; renewed for every idle period. */
 const codexIdleBudget: CodexRouteBudget = {
   maximumBytes: 1024 * 1024,
@@ -226,8 +231,13 @@ export class CodexSessionChannel {
       },
       outputFailureReason: "output_limit_exceeded",
     });
+    // An interrupted turn ends twice; by the second time the next turn may hold
+    // the channel, so the first release alone hands it back to the idle route.
+    let released = false;
     return {
       release: () => {
+        if (released) return;
+        released = true;
         registration.release();
         this.startIdle();
       },

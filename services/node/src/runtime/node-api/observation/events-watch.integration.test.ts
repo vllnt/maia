@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import type * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   EVENT_KIND_REGISTRY,
   type EventsWatchFrame,

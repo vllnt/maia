@@ -115,7 +115,7 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan
-          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
+          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
@@ -174,7 +174,12 @@ jobs:
           else
             echo "::notice::The base commit $MAIA_CHANGE_BASE is not in the fetched history; the growth job read the pushed commit."
           fi
+      # The known test failures list only shrinks against this base: the pull
+      # request's base (its merge commit's first parent), the merge group's,
+      # or the commit before the push.
       - name: Run the static checks
+        env:
+          KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: pnpm check:static
 
   # The Node's lint is the longest single task (about 3 minutes on a hosted
@@ -338,9 +343,13 @@ jobs:
           node-version-file: .node-version
       # The merge queue can land several pull requests in one push to main,
       # each a squash commit that passed the budget alone: a push measures
-      # each of its commits on its own, never their sum.
+      # each of its commits on its own, never their sum. A pull request also
+      # counts the Growth-Accepted lines in the last paragraph of its
+      # description, read with the token, so accepting growth is an edit and
+      # a rerun.
       - name: Check the growth budget
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GROWTH_BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
           GROWTH_EACH_COMMIT: ${{ github.event_name == 'push' && '--each-commit' || '' }}
         run: |
@@ -527,9 +536,9 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The suite runs two Vitest workers and splits the files by measured time
-    # (docs/contributing/testing.mdx#test-shards). It holds about 30 minutes
-    # of Vitest time on a hosted runner, so six shards take about 5 minutes
-    # each, and about 6.5 minutes with the setup and the build.
+    # (docs/contributing/testing.mdx#test-shards). It holds 33 to 38 minutes
+    # of Vitest time on a hosted runner, so seven shards take about 4.7 to 5.4
+    # minutes each, and about 7 minutes with the setup and the build.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -539,18 +548,20 @@ jobs:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
-          - shard: node 1/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/6
-          - shard: node 2/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/6
-          - shard: node 3/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/6
-          - shard: node 4/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/6
-          - shard: node 5/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/6
-          - shard: node 6/6
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/6
+          - shard: node 1/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/7
+          - shard: node 2/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/7
+          - shard: node 3/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/7
+          - shard: node 4/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/7
+          - shard: node 5/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/7
+          - shard: node 6/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/7
+          - shard: node 7/7
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/7
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -762,7 +773,19 @@ jobs:
       # and busy turn kept; its ship case updates 2 Nodes through the updater run
       # and fails when a live Session is dropped.
       # On a kernel below Linux 6.12 the listing checks the helper's refusal instead.
-      - name: Run the Skills listing, the lease re-attach, the Terminal restart and the upgrade suite through the real process host
+      # The setup suite runs a confirmed Project setup script in /usr/bin/bwrap
+      # under the helper; it fails when bubblewrap cannot run here.
+      - name: Install bubblewrap for the Project setup suite
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          # Ubuntu's AppArmor can refuse an unprivileged user namespace; this
+          # runner is ephemeral, so the suite lifts that for its run alone.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Run the Skills listing, the lease re-attach, the Terminal restart, the Project setup and the upgrade suite through the real process host
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           umask 022
@@ -777,7 +800,7 @@ jobs:
           "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
             "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
             "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
-            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts src/runtime/process/resource/native-host/lease/lease.integration.test.ts src/terminal/live/adoption.integration.test.ts src/testing/restart-session.integration.test.ts
+            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts src/runtime/process/resource/native-host/lease/lease.integration.test.ts src/session/worktree/setup.integration.test.ts src/terminal/live/adoption.integration.test.ts src/testing/restart-session.integration.test.ts
 
   native-host-macos:
     name: macOS process host
@@ -879,11 +902,13 @@ jobs:
     # metric past its fail threshold fails the job unless a Metrics-Accepted
     # trailer accepts it, so a pull request fails here, not main after the
     # merge. Wall time only trends across runners. A pull request is compared
-    # with the base branch's tip, counting the trailers of its own commits: with
-    # the snapshot of the newest passing push to main when nothing a metric
-    # reads changed since (scripts/metrics/history), otherwise with a base tip
-    # it builds and measures itself. A merge group and a push are compared with
-    # their parent commit, counting the trailers of their own commit. Only a
+    # with the base branch's tip, counting the trailers of its own commits and
+    # of the last paragraph of its description, which the merge queue's squash
+    # message keeps (pull-requests: read reads it): with the snapshot of the
+    # newest passing push to main when nothing a metric reads changed since
+    # (scripts/metrics/history), otherwise with a base tip it builds and
+    # measures itself. A merge group and a push are compared with their parent
+    # commit, counting the trailers of their own commit. Only a
     # push keeps its snapshot as the next baseline. About 3 billed minutes; a
     # run that measures the base builds twice.
     needs: scope
@@ -893,6 +918,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -942,6 +968,7 @@ jobs:
       - name: Measure and compare
         env:
           BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           # The commit before the change: the base tip, the first parent of a
           # pull request's merge commit, or the parent of what a push or a

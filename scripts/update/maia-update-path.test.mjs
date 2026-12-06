@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { sectionDirectives } from "./unit-directives.mjs";
 
-const DOORBELL = "%h/.local/state/maia/update-requested";
+const DOORBELL = "%h/.local/state/maia/profiles/default/update-requested";
 
 /**
  * @param {string} name
@@ -39,6 +39,11 @@ void test("the service removes the doorbell as it starts, so one request starts 
   assert.deepEqual(service.get("ExecStartPre"), [
     `-/usr/bin/rm -f ${DOORBELL}`,
   ]);
+});
+
+void test("the service updates the profile whose doorbell the path unit watches", () => {
+  const [command] = service.get("ExecStart") ?? [];
+  assert.ok(command?.endsWith(" --profile default"), command);
 });
 
 void test("is wanted by the paths target", () => {

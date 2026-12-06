@@ -22,6 +22,7 @@ import {
 
 import { runCommand } from "./exit.js";
 
+declare const MAIA_NODE_COMMIT: string | undefined;
 declare const MAIA_NODE_NODE_VERSION: string;
 declare const MAIA_NODE_VERSION: string;
 
@@ -33,6 +34,7 @@ const readEmbeddedRuntime = () => {
     throw new TypeError("The @maiaos/node Node version is invalid.");
   }
   return {
+    commit: typeof MAIA_NODE_COMMIT === "string" ? MAIA_NODE_COMMIT : undefined,
     nodeVersion: MAIA_NODE_NODE_VERSION,
     version: MAIA_NODE_VERSION,
   };
@@ -99,6 +101,7 @@ if (process.versions.node === runtime.nodeVersion) {
             withConfiguredDesktopParent,
           ),
       },
+      ...(runtime.commit === undefined ? {} : { commit: runtime.commit }),
       io,
       ...(root === undefined ? {} : { runtimeRootOverride: root }),
       version: runtime.version,

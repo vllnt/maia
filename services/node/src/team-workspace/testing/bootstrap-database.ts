@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { Crypto, Effect, Semaphore } from "effect";
+import { Effect, Semaphore } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   applyMigrations,
@@ -78,12 +79,9 @@ export const makeBootstrapStore = (
 
 export const sequentialCrypto = () => {
   const counter = { value: 0 };
-  return Crypto.make({
-    digest: (_algorithm, data) => Effect.succeed(data),
-    randomBytes: (size) => {
-      counter.value += 1;
-      return new Uint8Array(size).fill(counter.value);
-    },
+  return SecureRandom.make((size) => {
+    counter.value += 1;
+    return new Uint8Array(size).fill(counter.value);
   });
 };
 

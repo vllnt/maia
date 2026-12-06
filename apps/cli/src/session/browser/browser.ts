@@ -8,7 +8,7 @@ import {
   MAX_BROWSER_SNAPSHOT_BYTES,
   MIN_BROWSER_SNAPSHOT_BYTES,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
@@ -138,7 +138,7 @@ const withCommandId = <TInput extends object>(
 export const runSessionBrowserOpen = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const parsed = parseOptionsWith(tokens, spec(["--command-id"]));
     const parameters = yield* withCommandId(parsed, {
@@ -151,7 +151,7 @@ export const runSessionBrowserOpen = (
 export const runSessionBrowserNavigate = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const parsed = parseOptionsWith(tokens, spec(["--command-id"]));
     const sessionId = sessionOf(parsed, 2);
@@ -179,7 +179,7 @@ const readMaxBytes = (value: string | undefined) => {
 export const runSessionBrowserSnapshot = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.suspend(() => {
     const parsed = parseOptionsWith(tokens, spec(["--max-bytes"]));
     return send(context, "browser.snapshot", {
@@ -209,7 +209,7 @@ const actionInput = (parsed: ParsedOptions, action: BrowserAction) => {
 export const runSessionBrowserAct = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const parsed = parseOptionsWith(
       tokens,
@@ -256,7 +256,7 @@ const writePng = (path: string, base64: string | undefined) =>
 export const runSessionBrowserScreenshot = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const parsed = parseOptionsWith(
       tokens,
@@ -283,7 +283,7 @@ export const runSessionBrowserScreenshot = (
 export const runSessionBrowserClose = (
   tokens: readonly string[],
   context: BrowserContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> =>
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
     const parsed = parseOptionsWith(tokens, spec(["--command-id"]));
     const parameters = yield* withCommandId(parsed, {

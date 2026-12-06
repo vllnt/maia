@@ -80,7 +80,6 @@ const fixtureWith = async (
   const fixture = await makeCodingFixture({
     committed: [["README.md", "fixture\n"]],
     root,
-    setup: false,
     ...(admitRequest === undefined ? {} : { admitRequest }),
   });
   releases.push(fixture.release);

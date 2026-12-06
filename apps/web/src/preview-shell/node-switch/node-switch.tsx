@@ -9,8 +9,9 @@ export type NodeOption = {
   readonly reachable: boolean;
 };
 
-/** Where the page opens after a pick: the new Node's first Workspace, or its New Session step. */
-export type NodeLanding = "new-session" | "workspace";
+/** Where the page opens after a pick: the new Node's first Workspace, its New Session step, or one of its Sessions. */
+export type NodeLanding =
+  "new-session" | "workspace" | { readonly sessionId: string };
 
 /**
  * What a host that reaches more than one Node lends the frame: the Node the

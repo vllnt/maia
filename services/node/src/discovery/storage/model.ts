@@ -68,12 +68,15 @@ export type SessionAccount =
 /** The native session behind an executor Session, and the account it runs on. */
 export type SessionNativeIdentity = {
   readonly account: SessionAccount;
-  readonly executor: VendorExecutorId;
+  /** The Session's harness: a vendor CLI, or another harness a gateway account serves. */
+  readonly executor: string;
   readonly nativeId?: string;
 };
 
 /** One turn of a Session, with the executor's own ID of it when the executor named one. */
 export type SessionTurnKey = {
+  /** The source of the handoff the turn may carry: the Session's `fork-of` on its first message. */
+  readonly handoffFrom?: string;
   readonly nativeTurnId?: string;
   readonly turnId: string;
 };

@@ -1,7 +1,7 @@
 import { createConnection } from "node:net";
 import type { Writable } from "node:stream";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   localNodeResponseEnvelopeSchema,
   MAIA_PROTOCOL_VERSION,

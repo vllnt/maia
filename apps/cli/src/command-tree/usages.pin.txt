@@ -1,0 +1,334 @@
+agent --json-events [--no-session] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [extension flags] [--] <prompt>
+agent --print [--no-session] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [extension flags] [--] <prompt>
+agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [extension flags] [--] [prompt]
+agent extension digest <path>
+agent skill digest <path>
+agents create (--project <project-id> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+agents detect
+agents disable (<agent-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+agents list --project <project-id> [--state <active|disabled>] [--limit <1..100>] [--after <agent-id>]
+agents revise (<agent-id> --expected-revision <revision> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+agents show <agent-id> [--revision <revision>]
+board post <path> <text> --workspace <workspace-id> [--label <key=value>...] [--as <agent>] [--command-id <id>]
+board read <path> --workspace <workspace-id> [--as <agent>] [--limit <1..100>] [--after <cursor>]
+board reply <thread-id> <text> [--label <key=value>...] [--as <agent>] [--command-id <id>]
+board show <thread-id> [--as <agent>] [--limit <1..100>] [--after <cursor>]
+board tasks assign <task-id> (--for <agent-id> | --pool) --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks cancel <task-id> --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks claim (<task-id> --expected-revision <revision> | --workspace <workspace-id> --path <path> [--label <key=value>...]) [--lease <duration>] [--as <agent>] [--command-id <id>]
+board tasks complete <task-id> [--result <text>] --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--needs <task-id>...] [--as <agent>] [--command-id <id>]
+board tasks create <thread-id> --workspace <workspace-id> [--needs <task-id>...] [--as <agent>] [--command-id <id>]
+board tasks fail <task-id> --reason <text> --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]
+board tasks needs <task-id> (<task-id>... | --none) --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks plan <file.json> --workspace <workspace-id> [--as <agent>] [--command-id <id>]
+board tasks release <task-id> --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks renew <task-id> [--lease <duration>] --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks reopen <task-id> --expected-revision <revision> [--as <agent>] [--command-id <id>]
+board tasks show <task-id> [--limit <1..100>] [--after <cursor>] [--as <agent>]
+completion <bash|zsh|fish>
+connection capacity set <connection> --max-sessions <1..64> --expected-revision <revision> [--command-id <id>]
+connection create --name <name> --harness <executor-id> --root <maia-managed|system-default> [--max-sessions <1..64>] [--command-id <id>]
+connection detect [--refresh]
+connection disable <connection> --expected-revision <revision> [--command-id <id>]
+connection enable <connection> --expected-revision <revision> [--command-id <id>]
+connection github create --name <name> --app-id <1..9007199254740991> --installation-id <1..9007199254740991> --private-key-stdin [--command-id <id>]
+connection github revoke <github-id> --expected-revision <revision> [--command-id <id>]
+connection github show [<github-id>]
+connection grant list [--connection <connection>] [--project <project-id> | --container <container-id>] [--state <active|revoked>] [--limit <1..100>] [--after <cursor>]
+connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run | --yes]
+connection install <claude-code|codex-cli> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+connection list [--limit <1..100>] [--after <cursor>]
+connection login start <connection> [--device-code] [--command-id <id>]
+connection models list --connection <connection>
+connection pool list [--project <project-id> | --container <container-id>] [--limit <1..100>] [--after <cursor>]
+connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run | --yes]
+connection show <connection>
+connection update <claude-code|codex-cli> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+connection update-policy set <claude-code|codex-cli> <auto|notify|off> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+connection usage show <connection> [--refresh]
+container create (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+container index list [--limit <1..500>] [--after <cursor>]
+container list [--limit <1..100>] [--after <cursor>]
+container rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+container show <container-id> [--limit <1..100>] [--after <cursor>]
+context show [--attached]
+dashboard [--plain]
+doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]
+events read [--kind <kind>]... [--since <cursor>] [--subject <type>:<id>] [--limit <1..100>]
+execution catalog show
+execution checkpoint create --instance <instance-id> --expected-instance-revision <revision> [--command-id <id>]
+execution checkpoint show <checkpoint-id>
+execution command run <instance-id> --expected-revision <revision> [--command-id <id>] -- <absolute-executable> [arguments...]
+execution file read <instance-id> <relative-path> --expected-revision <revision> [--command-id <id>]
+execution placement create (--session <session-id> --expected-session-revision <revision> | --attempt <attempt-id> --run <run-id> --task <task-id> --expected-attempt-revision <revision>) --instance <instance-id> --expected-workspace-revision <revision> --expected-instance-revision <revision> [--command-id <id>]
+execution placement show (--session <session-id> | --attempt <attempt-id>)
+execution relocation apply <session-id> --plan <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
+execution relocation plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>
+execution relocation reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]
+execution relocation show <relocation-id>
+execution worktree create --project <project-id> --repository <repository-id> --base <base-revision> --expected-project-revision <revision> [--command-id <id>]
+execution worktree import <root-path> --project <project-id> --repository <repository-id> --expected-project-revision <revision> [--command-id <id>]
+execution worktree reconcile <operation-id> --expected-operation-revision <revision> [--command-id <id>]
+execution worktree remove apply <workspace-id> --plan <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]
+execution worktree remove plan <workspace-id>
+execution worktree status <workspace-id>
+executors detect
+executors list [--refresh]
+executors show <executor-id> [--refresh]
+goal clear <session-id> [--expected-revision <revision>] [--command-id <id>]
+goal mark <session-id> <line> --evidence <reference> [--expected-revision <revision>] [--command-id <id>]
+goal set <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--budget-turns <n>] [--command-id <id>]
+goal show <session-id> [--history <n>]
+goal transition <session-id> <state> [--expected-revision <revision>] [--command-id <id>]
+goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]
+help [<command>...]
+hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]
+hold place (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+hold release (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]
+inbox answer <inbox-id> (--text <answer> | --option <option-id> | --answers <json>) [--command-id <id>]
+inbox approve <inbox-id> [--for-session] [--command-id <id>]
+inbox deny <inbox-id> [--reason <text>] [--command-id <id>]
+inbox list [--state <open|snoozed|settled>] [--limit <1..50>]
+inbox settle <inbox-id> [--expected-revision <revision>] [--command-id <id>]
+inbox show <inbox-id>
+inbox snooze <inbox-id> --until <timestamp> [--expected-revision <revision>] [--command-id <id>]
+integration apply antigravity --plan <plan-id> [--command-id <id>]
+integration apply claude-code --plan <plan-id> [--command-id <id>]
+integration apply codex --plan <plan-id> [--command-id <id>]
+integration apply grok-cli --plan <plan-id> [--command-id <id>]
+integration apply maia-agent --plan <plan-id> [--command-id <id>]
+integration apply pi --plan <plan-id> [--command-id <id>]
+integration plan antigravity
+integration plan claude-code
+integration plan codex
+integration plan grok-cli
+integration plan maia-agent
+integration plan pi
+integration remove antigravity [--command-id <id>]
+integration remove claude-code [--command-id <id>]
+integration remove codex [--command-id <id>]
+integration remove grok-cli [--command-id <id>]
+integration remove maia-agent [--command-id <id>]
+integration remove pi [--command-id <id>]
+integration status antigravity
+integration status claude-code
+integration status codex
+integration status grok-cli
+integration status maia-agent
+integration status pi
+login
+login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..64>]
+login <model-provider> [--api-key-stdin]
+login gateway --name <name> --base-url <url> (--api-key-stdin | --api-key-env <name>) [--max-sessions <1..64>] [--command-id <id>]
+mcp [--worker [--credential-file <path> --origin <url>]]
+migrate apply --from <file> [--digest <digest>] [--accountable <actor-id>] [--dry-run | --confirm-stdin | --yes]
+migrate plan --from <file>
+migrate verify --from <file>
+node bootstrap --owner-name <display-name> --workspace-name <name> [--command-id <id>]
+node install <host> [--release <maia-node.release.json>] [--node-runtime <node>] [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+node list [--all]
+node monitor
+node pair (--role <operator|reader> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node pair list
+node pair redeem <origin> --client <id> (--credential-file <path> | --name <name>) --code-stdin [--command-id <id>]
+node pair remove <name>
+node pair revoke (<pairing-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node reach disable ([--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node reach enable (<address:port> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node reach show
+node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+node start
+node status
+node update apply (<node> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node update check
+node update pause [--reason <text>] [--command-id <id>]
+node update policy set <automatic|notify|manual> [--expected-revision <revision>] [--command-id <id>]
+node update policy show
+node update resume [--command-id <id>]
+node update rollback (<node> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+node update show
+node update status
+panel open ([--command-id <id>] [--origin <url>] [--dry-run | --yes] | --confirm-stdin)
+port lease acquire --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]
+port lease list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
+port lease release <lease-id> [--command-id <id>]
+port lease renew <lease-id> --expected-revision <revision> [--command-id <id>]
+pr link <session-id> [<url>] [--repository <owner/name> --number <1..1000000000>] [--connection <github-id>] [--command-id <id>]
+pr status <session-id>
+pr unlink <link-id> --expected-revision <revision> [--command-id <id>]
+pr watch <link-id> --expected-revision <revision> [--author <login>...] [--off] [--command-id <id>]
+presentation catalog show
+presentation project-list show --input-stdin
+presentation session-list show --input-stdin
+presentation workspace-directory show --input-stdin
+principal add bot (<name> --role <operator|reader> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+principal list
+principal revoke (<principal-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project context list --project <project-id> [--limit <1..100>] [--after <cursor>]
+project context record --project <project-id> --body-stdin [--command-id <id>]
+project context show <note-id>
+project create (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+project discover [<folder>...]
+project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--browser-network <public|private>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project guard show <project-id>
+project instructions set (--project <project-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project instructions show --project <project-id>
+project knowledge add <project-id> <path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
+project knowledge list --project <project-id>
+project knowledge rm <project-id> <knowledge-path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
+project list [--limit <1..100>] [--after <cursor>]
+project page history read --project <project-id> [--page <page-id>] [--before <revision>] [--limit <1..50>]
+project page list --project <project-id> [--state <active|all>]
+project page show --project <project-id> [--page <page-id> | --slug <slug>]
+project register <path> [--name <name>] [--command-id <id>]
+project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+project show <project-id>
+provider pool list
+receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
+receipt show <command-id>
+reference resolve <connection|container|project|session|workspace> [<reference>] [--project <project-id>]
+routine create (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+routine disable <routine-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+routine import <path>... --project <project-id> [--prompts <dir>] [--connection <connection-id>] [--dry-run | --confirm-stdin | --yes]
+routine list [--project <project-id>] [--state <active|paused|disabled>] [--limit <1..100>] [--after <cursor>]
+routine move (<routine-id> --project <project-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+routine pause <routine-id> [--expected-revision <revision>] [--command-id <id>]
+routine resume <routine-id> [--expected-revision <revision>] [--command-id <id>]
+routine run <routine-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+routine runs [<routine-id>] [--limit <1..100>] [--after <cursor>]
+routine show <routine-id>
+routine trigger add (<routine-id> [--filter <path=value>...] [--rate-per-minute <1..60>] [--command-id <id>] (--dry-run | --yes --secret-stdin) | --confirm-stdin)
+routine trigger disable <trigger-id> --expected-revision <revision> [--command-id <id>]
+routine trigger list --routine <routine-id>
+routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin [--command-id <id>]
+run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+run dispatch show --run <run-id>
+run inbox ack <delivery-id> --run <run-id> --owner <run|dispatch> --owner-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+run inbox check --run <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1 [--limit <1..16>]
+run ledger create --workspace <workspace-id> --graph-stdin [--command-id <id>]
+run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
+run ledger task dispatch <task-id> --run <run-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
+run ledger task list --run <run-id> [--ready]
+run ledger task settle <task-id> --run <run-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
+run ledger task show <task-id> --run <run-id>
+run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
+run question cancel <question-id> --run <run-id> --dispatch <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+run question open --run <run-id> --dispatch <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+run question reply <question-id> --run <run-id> --dispatch <dispatch-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+run show <run-id>
+run task list --run <run-id> [--limit <1..32>] [--after <cursor>]
+run task show <task-id> --run <run-id>
+secret set (<name> [--origin <https origin> [--header <name>] [--workspace <id> --project <id>]] [--value-stdin] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session agent-permission set (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+session answer <session-id> <answer> --prompt <approval-id> [--as-coordinator] [--command-id <id>]
+session approval answer <approval-id> (--text <answer> | --option <option-id> | --answers <json>) [--as-coordinator] [--command-id <id>]
+session approval approve <approval-id> [--for-session] [--as-coordinator] [--command-id <id>]
+session approval deny <approval-id> [--reason <text>] [--as-coordinator] [--command-id <id>]
+session approval list [--session <session-id>] [--all] [--limit <1..50>]
+session approval show <approval-id>
+session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]
+session attach (<session-id> [--after <epoch>:<sequence>] [--no-follow] | --runtime <executor-id> --external-id <id> [--cwd <dir>] [--workspace <workspace-id>] [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session browser act <session-id> <click|type|press|select> <ref> [--text <text> [--submit]] [--key <key>] [--value <value>...] [--command-id <id>]
+session browser close <session-id> [--command-id <id>]
+session browser navigate <session-id> <url> [--command-id <id>]
+session browser open <session-id> [--command-id <id>]
+session browser screenshot <session-id> [--full-page] [--out <path>] [--command-id <id>]
+session browser snapshot <session-id> [--max-bytes <1024..65536>]
+session command list --session <session-id>
+session command send (<session-id> <command> [--expected-revision <revision>] [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]
+session defaults show (--workspace <workspace-id> | --project <project-id>)
+session detach (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session diff <session-id> [--stat]
+session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
+session fork (<session-id> [--turn <turn-id> [--rerun [--text <text>]]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session git status <session-id>
+session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
+session import (--from <file> [--dry-run | --yes] | --confirm-stdin)
+session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision> [--command-id <id>]
+session inbox check --attached [--limit <1..16>]
+session interaction cancel --input-stdin
+session interaction create --input-stdin
+session interaction list --session <session-id> --project <project-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]
+session interaction respond --input-stdin
+session interaction show <interaction-id>
+session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]
+session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
+session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+session observe [<session-id>...] [--stall-after <duration>]
+session pause (<session-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session pin <session-id> --expected-revision <revision> [--off] [--command-id <id>]
+session placement show --harness <executor-id>
+session reconcile <session-id>
+session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]
+session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]
+session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]
+session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]
+session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session show <session-id>
+session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])
+session spawn-caps set (--max-depth <1..8> --max-fan-out <1..64> --max-concurrency <1..64> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session spawn-caps show
+session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]
+session stop <session-id> --expected-revision <revision> [--command-id <id>] [--children]
+session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session turn cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]
+session turn check <session-id>
+session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]
+session turn queue <session-id>
+session turn queue cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]
+session turn queue edit <turn-id> --expected-turn-revision <revision> --prompt-stdin [--command-id <id>]
+session turn queue list --session <session-id>
+session turn queue promote <turn-id> --expected-turn-revision <revision> [--command-id <id>]
+session turn read <session-id> --attachment <sha256>
+session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]
+session turn show (<turn-id> | --session <session-id> --latest) [--include-content]
+session turn steer (<turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session turn wait <turn-id>... [--any] [--timeout <duration>]
+session unarchive <session-id> --expected-revision <revision> [--command-id <id>]
+session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]
+setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+skills sync apply --set <set.json> (<node>... --workspace <workspace-key> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+skills sync rollback (<node>... --workspace <workspace-key> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+skills sync show <node>... --workspace <workspace-key>
+status
+terminal close <terminal-id> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal controller acquire <terminal-id> --request <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal controller release <terminal-id> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal controller request create --terminal <terminal-id> --terminal-generation <1..65535> --lease-ms <1000..30000> [--command-id <id>]
+terminal controller request show <controller-request-id> --terminal <terminal-id> --terminal-generation <1..65535>
+terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>] [-- <program> [arguments...]]
+terminal events list --terminal <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]
+terminal input write <terminal-id> (--input-stdin | [--text <text>] [--keys <names>]) --input-id <id> --input-sequence <1..2147483647> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
+terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
+terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal show <terminal-id>
+terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+version
+webhooks add (--url <http-url> --secret-env <MAIA_WEBHOOK_SECRET_NAME> --event <kind>... [--label <key=value>...] [--project <project-id>] [--node-id <node-id>] [--allow-private] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+webhooks deliveries [--webhook <webhook-id>] [--failed] [--limit <1..100>] [--after <cursor>]
+webhooks list [--limit <1..100>] [--after <cursor>]
+webhooks redeliver (<delivery-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+webhooks remove (<webhook-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+webhooks test (<webhook-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+workspace branches list --workspace <workspace-id> [--kind <local|remote|all>] [--query <text>] [--limit <1..100>] [--after <cursor>]
+workspace code-host access show <workspace-id> [--refresh]
+workspace code-host issues list --workspace <workspace-id> [--state <open|closed>] [--mine] [--limit <1..50>] [--after <cursor>] [--refresh]
+workspace code-host pull-requests list --workspace <workspace-id> [--state <open|closed>] [--mine] [--draft <true|false>] [--limit <1..50>] [--after <cursor>] [--refresh]
+workspace code-host show <workspace-id>
+workspace context show
+workspace execution clear <workspace-id> --expected-revision <revision> [--command-id <id>]
+workspace execution set <workspace-id> (--execution-profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]
+workspace execution show <workspace-id>
+workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
+workspace membership attach <workspace-id> --project <project-id> --repository <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
+workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
+workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
+workspace show <workspace-id>

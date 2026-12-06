@@ -652,6 +652,10 @@ pub struct ShellCapabilities {
     node_service_installed: bool,
     /// The release channel the app was built as; the page badges all but Stable.
     channel: ChannelName,
+    /// A person may type a secret's value for this machine's Node: the
+    /// bridge sends `secret.set.*` to the local Node alone and the native
+    /// sheet hides the value (D-356).
+    secret_entry: bool,
 }
 
 impl ShellCapabilities {
@@ -662,6 +666,7 @@ impl ShellCapabilities {
             folder_picker: crate::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
+            secret_entry: true,
         }
     }
 }
@@ -1558,7 +1563,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_five_keys_and_is_never_installed_without_the_service() {
+    fn the_report_has_six_keys_and_is_never_installed_without_the_service() {
         let report = |installed| {
             serde_json::to_value(ShellCapabilities::answered(ChannelName::Stable, installed))
                 .unwrap()
@@ -1570,6 +1575,7 @@ mod tests {
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
+                "secretEntry": true,
             })
         };
         assert_eq!(report(None), expected(false, false));

@@ -18,6 +18,8 @@ import { useShellSource, useToastSlot } from "../frame";
 
 import { holdThenCommit } from "./undo";
 
+import type { SettingsChange } from "..";
+
 /** One action an Undo toast holds: what the toast says, the call it holds, and how the page takes it back. */
 export type UndoOffer = {
   /** The real call: it goes out once the window ends, never after Undo. */
@@ -467,6 +469,23 @@ export const useSessionEdits = () => {
     },
     restore: (session: Titled) => {
       restoreWith(latest, undo, session);
+    },
+    settings: (
+      session: { readonly id: string; readonly title: string },
+      change: SettingsChange,
+      onFailed?: () => void,
+    ) => {
+      sessions.settings(
+        session.id,
+        change,
+        refused(
+          `“${session.title}” kept its model and effort`,
+          () => {
+            edits.settings(session, change, onFailed);
+          },
+          onFailed,
+        ),
+      );
     },
   };
   return edits;

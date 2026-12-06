@@ -2,7 +2,7 @@ import {
   type LocalNodeCallResult,
   sessionSetupConfirmParametersSchema,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -114,7 +114,7 @@ const confirmSetup = (call: CliNodeCall, preview: object) =>
 export const runSessionSetupApply = (
   tokens: readonly string[],
   context: SetupContext,
-): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, SETUP_OPTIONS);
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin")

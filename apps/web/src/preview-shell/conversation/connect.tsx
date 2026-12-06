@@ -307,6 +307,34 @@ const useChoice = (
 };
 
 /**
+ * A picker change, and for a started Session whose data marks the model or
+ * effort changeable, the same change sent to the Node (`onSettings`). A
+ * refusal puts the picker back on what the Node holds. Picking the value the
+ * picker already shows sends nothing.
+ */
+export const chooseOf =
+  (
+    subject: ConversationSubject,
+    onSettings: ConversationViewProps["onSettings"],
+    { change, choice, setChoice }: ReturnType<typeof useChoice>,
+  ) =>
+  (next: PickerChange) => {
+    change(next);
+    const { changeable } = subject.picker;
+    if (onSettings === undefined || phaseOf(subject.kind) !== "started") return;
+    const field =
+      next.kind === "effort" && changeable?.effort === true
+        ? "effort"
+        : next.kind === "model" && changeable?.model === true
+          ? "model"
+          : undefined;
+    if (field === undefined || choice[field] === next.value) return;
+    onSettings({ [field]: next.value }, () => {
+      setChoice(undefined);
+    });
+  };
+
+/**
  * Why the send waits, in the picker's words: a new Session's executor that
  * cannot start (signed out, not installed), or a worktree the Node would
  * refuse. The picker shows the first beside its chip.
@@ -572,7 +600,7 @@ const Live = (props: LiveProps) => {
   } = props;
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
-  const { change, choice } = picked;
+  const { choice } = picked;
   const files = useAttachments(attachments);
   const sending = useSending(props, picked, files);
   const { answer, stop, turn } = useTurn(subject.turn, onStop);
@@ -604,7 +632,7 @@ const Live = (props: LiveProps) => {
               });
             },
           })}
-      onChoose={change}
+      onChoose={chooseOf(subject, rest.onSettings, picked)}
       {...(onCommand === undefined ? {} : { onCommand })}
       {...(stop === undefined ? {} : { onStop: stop })}
       pickerOptions={offer}

@@ -1,13 +1,8 @@
 import { MAX_INBOX_PAGE_SIZE, type TurnShowResult } from "@maiaos/sdk";
+import { type EveryPage, readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect, Option, Ref } from "effect";
 
-import {
-  type EveryPage,
-  type Fault,
-  readEveryPage,
-  readNode,
-  retriedFault,
-} from "../connection";
+import { type Fault, readNode, retriedFault } from "../connection";
 import { listProjects } from "../projects";
 import type { SessionEntry } from "../session-state";
 import { listProjectSessions } from "../sessions";
@@ -137,16 +132,29 @@ const listRuns = readNode((client, options) =>
 /** The largest page of Workspace → Project rows the Node serves (`container.index.list`). */
 const INDEX_PAGE_ROWS = 500;
 
-/** The Node's Workspaces (the protocol's containers) with the Projects each groups: the first page. */
-const listContainers = readNode((client, options) =>
-  client.listContainerIndex({ limit: INDEX_PAGE_ROWS }, options),
+/**
+ * The Node's Workspaces (the protocol's containers) with the Projects each
+ * groups: every page. A page ends after a row, so a Workspace's Projects can
+ * go on in the next page's first entry; the entries of one Workspace join.
+ */
+export const listContainers = readEveryPage((afterCursor) =>
+  readNode((client, options) =>
+    client.listContainerIndex(
+      { ...after(afterCursor), limit: INDEX_PAGE_ROWS },
+      options,
+    ),
+  ).pipe(Effect.map(pageOf)),
 ).pipe(
   Effect.map(({ items }): readonly LiveContainer[] =>
-    items.map(({ container, projects }) => ({
-      id: container.id,
-      name: container.name,
-      projectIds: projects.map(({ id }) => id),
-    })),
+    [...Map.groupBy(items, ({ container }) => container.id)].map(
+      ([id, entries]) => ({
+        id,
+        name: entries[0]?.container.name ?? id,
+        projectIds: entries.flatMap(({ projects }) =>
+          projects.map((project) => project.id),
+        ),
+      }),
+    ),
   ),
 );
 

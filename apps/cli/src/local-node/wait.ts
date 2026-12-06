@@ -22,22 +22,28 @@ const monotonicMilliseconds = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
  * monotonic reading fixes the deadline (a wall-clock jump cannot stretch or
  * cut the budget), so time between and inside requests
  * counts against the budget and each request asks for the time remaining.
+ * `Effect.repeat` asks again in place: a wait that calls itself again keeps
+ * each pass (about 0.85 KB), and `session wait` asks every 4 seconds for up
+ * to its whole timeout.
  */
 export const repeatBoundedWait = <TValue>(
   input: BoundedWait<TValue>,
 ): CliNodeEffect<TValue> =>
   Effect.gen(function* () {
     const deadline = (yield* monotonicMilliseconds) + input.timeoutMilliseconds;
-    const next = (): CliNodeEffect<TValue> =>
-      Effect.gen(function* () {
-        const remaining = deadline - (yield* monotonicMilliseconds);
-        const result = yield* input.once(
-          Math.max(0, Math.min(input.maxRequestMilliseconds, remaining)),
-        );
-        if (!result.ok || input.satisfied(result.value)) return result;
-        return (yield* monotonicMilliseconds) >= deadline
-          ? result
-          : yield* next();
-      });
-    return yield* next();
+    const ask = Effect.gen(function* () {
+      const remaining = deadline - (yield* monotonicMilliseconds);
+      const result = yield* input.once(
+        Math.max(0, Math.min(input.maxRequestMilliseconds, remaining)),
+      );
+      const ended =
+        !result.ok ||
+        input.satisfied(result.value) ||
+        (yield* monotonicMilliseconds) >= deadline;
+      return { ended, result };
+    });
+    const { result } = yield* Effect.repeat(ask, {
+      until: ({ ended }) => ended,
+    });
+    return result;
   });

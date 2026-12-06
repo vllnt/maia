@@ -21,6 +21,9 @@ const carried = (
   ...(files === undefined ? {} : { files }),
 });
 
+/** The title of a Session the page read, by id; none for one it did not. */
+type TitleOf = (sessionId: string) => string | undefined;
+
 /**
  * One history message as the conversation shows it: the person's, a reply,
  * a tool the agent ran with its output, or the line where the executor
@@ -57,6 +60,28 @@ const messageOf = ({
   }
 };
 
+/**
+ * A message as the conversation shows it, led by one line naming the
+ * Session whose context it carried when the Node says it carried a
+ * handoff: the turns stay in that Session, never in the person's bubble.
+ */
+const messagesOf =
+  (sourceTitle: TitleOf | undefined) =>
+  (message: SessionHistoryMessage): readonly ConversationMessage[] => {
+    const shown = messageOf(message);
+    const { handoffFrom, index } = message;
+    if (handoffFrom === undefined) return [shown];
+    const title = sourceTitle?.(handoffFrom);
+    return [
+      {
+        id: `handoff-${String(index)}`,
+        kind: "receipt",
+        text: `Context handed off from ${title === undefined ? `Session ${handoffFrom}` : `“${title}”`}`,
+      },
+      shown,
+    ];
+  };
+
 /** A child Session's row in its parent's conversation. */
 const childOf = ({ session, ...rest }: SessionEntry): ConversationMessage => ({
   id: `child-${session.id}`,
@@ -81,13 +106,14 @@ const oldestFirst = (left: SessionEntry, right: SessionEntry) =>
  * then the Session's children,
  * oldest first. History messages carry no time or turn, so a child cannot
  * sit beside the message that started it (runtime ask 5.1): the children
- * follow the transcript.
+ * follow the transcript. A handoff's line names its source by `sourceTitle`.
  */
 export const conversationOf = (
   messages: readonly SessionHistoryMessage[],
   children: readonly SessionEntry[] = [],
+  sourceTitle?: TitleOf,
 ): readonly ConversationMessage[] => [
-  ...messages.map(messageOf),
+  ...messages.flatMap(messagesOf(sourceTitle)),
   ...children.toSorted(oldestFirst).map(childOf),
 ];
 
