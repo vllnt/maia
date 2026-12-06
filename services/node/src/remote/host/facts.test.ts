@@ -281,7 +281,7 @@ describe("free-text probe facts", () => {
   });
 
   it("refuses a manifest line that holds any other control", () => {
-    const text = JSON.stringify(MANIFEST).replace("{", "{\u001B[2J ");
+    const text = `{\u001B[2J ${JSON.stringify(MANIFEST).slice(1)}`;
     expect(parseProbeOutput(installedWith(text)).ok).toBe(false);
   });
 
