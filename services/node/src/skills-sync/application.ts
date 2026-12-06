@@ -19,6 +19,7 @@ import {
   readLocalSkills,
   type SkillsFolders,
 } from "./files.js";
+import { type MaiaSkillFolders, readMaiaSkills } from "./maia-skills.js";
 import {
   type ApplySet,
   digestsOf,
@@ -41,6 +42,8 @@ type Change = SkillsSyncPreviewParameters["change"];
 export type SkillsSyncInput = {
   readonly database: SkillsSyncDatabaseOperations;
   readonly fileSystem: FileSystem.FileSystem;
+  /** Where each harness reads its user skills; without it, `show` names no Maia skill. */
+  readonly maiaSkillFolders?: MaiaSkillFolders;
   /** Holds one folder per Workspace: `<root>/<workspace>/skills/<name>/...`. */
   readonly root: string;
 };
@@ -232,7 +235,7 @@ const pinShown = (state: SkillsSyncState) =>
         },
       };
 
-/** The pin, and how each skill stands against it. */
+/** The pin, how each skill stands against it, and each harness's copy of Maia's own skills. */
 const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
   Effect.gen(function* () {
     const { local, pinned, state, tampered } = yield* readState(
@@ -241,6 +244,14 @@ const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
     );
     const skills = showSkills(pinned, local);
     return {
+      ...(input.maiaSkillFolders === undefined
+        ? {}
+        : {
+            maiaSkills: yield* readMaiaSkills(
+              input.fileSystem,
+              input.maiaSkillFolders,
+            ),
+          }),
       ...pinShown(state),
       revision: state.revision,
       skills,

@@ -57,6 +57,8 @@ type Behavior = {
   readonly conflict?: boolean;
   /** The Node refuses this request. */
   readonly failing?: "confirm" | "preview";
+  /** Maia's own skills and each harness's copy, as a newer Node shows them. */
+  readonly maiaSkills?: readonly unknown[];
   /** The recorded pin no longer matches its own digests. */
   readonly tampered?: boolean;
   /** The Node cannot tell whether its confirmation landed. */
@@ -88,6 +90,9 @@ const syncNode = (seed: string, behavior: Behavior = {}) => {
     ok: true,
     result: {
       method: "skills.sync.show",
+      ...(behavior.maiaSkills === undefined
+        ? {}
+        : { maiaSkills: behavior.maiaSkills }),
       ...(pins.length === 0
         ? {}
         : {
@@ -336,6 +341,81 @@ void test("show asks each named Node once and reads a tampered pin as drift", as
   assert.deepEqual(nodes.beta.methods(), ["skills.sync.show"]);
   assert.match(shown.stdout, /alpha +unpinned/u);
   assert.match(shown.stdout, /beta +drift \(pin tampered\)/u);
+});
+
+const MAIA_SKILLS = [
+  {
+    digest: digestOf("a"),
+    harnesses: [
+      {
+        digest: digestOf("a"),
+        id: "claude-code",
+        state: "installed",
+        version: 3,
+      },
+      { digest: digestOf("b"), id: "codex-cli", state: "outdated", version: 1 },
+    ],
+    name: "maia-worker",
+    version: 3,
+  },
+  {
+    digest: digestOf("c"),
+    harnesses: [
+      { digest: digestOf("d"), id: "claude-code", state: "edited" },
+      { id: "codex-cli", state: "missing" },
+    ],
+    name: "maia-orchestration",
+    version: 13,
+  },
+];
+
+void test("show lists Maia's own skills in each harness of the Nodes that report them", async () => {
+  const nodes = fleet({ alpha: { maiaSkills: MAIA_SKILLS } });
+  const command = [
+    "skills",
+    "sync",
+    "show",
+    "alpha",
+    "beta",
+    "--workspace",
+    WORKSPACE,
+  ];
+  const shown = await nodes.run(command);
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.match(shown.stdout, /NODE +MAIA SKILL +VERSION +HARNESSES/u);
+  assert.match(
+    shown.stdout,
+    /alpha +maia-worker +v3 +claude-code installed, codex-cli outdated v1\n/u,
+  );
+  assert.match(
+    shown.stdout,
+    /alpha +maia-orchestration +v13 +claude-code edited, codex-cli missing\n/u,
+  );
+  assert.doesNotMatch(shown.stdout, /beta +maia-/u);
+  const json = await nodes.run(["--json", ...command]);
+  assert.equal(json.code, 0, json.stderr);
+  const nodesOf = field(
+    field(field(JSON.parse(json.stdout), "result"), "result"),
+    "nodes",
+  );
+  assert.ok(Array.isArray(nodesOf));
+  assert.deepEqual(
+    nodesOf.map((entry) => field(field(entry, "shown"), "maiaSkills")),
+    [MAIA_SKILLS, undefined],
+  );
+});
+
+void test("show prints no Maia skills table when no Node reports one", async () => {
+  const shown = await fleet().run([
+    "skills",
+    "sync",
+    "show",
+    "alpha",
+    "--workspace",
+    WORKSPACE,
+  ]);
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.doesNotMatch(shown.stdout, /MAIA SKILL/u);
 });
 
 void test("apply --dry-run previews on every Node with the same command and writes nothing", async () => {

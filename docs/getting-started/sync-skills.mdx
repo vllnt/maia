@@ -17,6 +17,19 @@ maia skills sync show alpha beta --workspace team
 
 `show` asks each Node once and prints its state: `unpinned` before the first apply, `in_sync` when its skills match its pin, and `drift` when a skill was edited, added or removed since, or when the recorded pin no longer matches its own digests (the Node then builds nothing on that pin). A Node that does not answer is named on its own row, and the other Nodes are still listed.
 
+## Maia's own skills
+
+`show` also lists Maia's own skills, `maia-orchestration` and `maia-worker`, that the Node carries, with each one's version, and how each harness's copy on that Node's machine stands, under a second table, `MAIA SKILL`:
+
+- `installed`: the copy is this Node's version.
+- `outdated`: the copy is an earlier released version, printed as `outdated v1`.
+- `edited`: the copy differs from every released version: a local edit, which Maia never overwrites.
+- `missing`: the harness has no copy.
+
+Claude Code's copy is `skills/<name>/SKILL.md` in `CLAUDE_CONFIG_DIR`, or `~/.claude` when that is unset. Codex reads two folders, `skills` in `CODEX_HOME` (`~/.codex` when unset) and `~/.agents/skills`; when both hold a copy, `show` reports the one that most needs you, an edit before an earlier version. The Node only reads these files and never writes there; a `SKILL.md` over 256 KiB, or one that is not a regular file, counts as no copy. Under `--json`, each Node's answer carries the list as `maiaSkills`, with each copy's digest, and never a path. A Node older than this field leaves it out.
+
+A skill's version is the place of its `SKILL.md` digest in the `releases.json` beside it in `plugins/maia`, which lists every digest it has shipped.
+
 ## The set file
 
 The set comes from a file, since the CLI holds no Git. The file is one JSON document:
