@@ -52,6 +52,8 @@ const PAGES: Readonly<Record<string, string>> = {
 </body></html>`,
   "/link": `<!doctype html><html><head><title>Link</title></head><body>
 <a href="/redirect/loopback">Away</a></body></html>`,
+  "/spin": `<!doctype html><html><head><title>Spin</title></head><body>
+<button onclick="for(;;){}">Spin</button></body></html>`,
 };
 
 /**

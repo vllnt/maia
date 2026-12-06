@@ -10,6 +10,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Ref,
   Schema,
   type Scope,
   Stream,
@@ -138,6 +139,7 @@ const commandOf = (executable: string, invocation: Invocation) =>
     cwd: invocation.cwd,
     env: invocation.environment,
     extendEnv: false,
+    forceKillAfter: Duration.seconds(2),
     stderr: "ignore",
     stdin:
       invocation.stdin === undefined
@@ -373,11 +375,67 @@ const driverOver = (
   };
 };
 
+const NOT_STREAMING = "Streaming is not enabled";
+
+/** `stream disable`'s answer: a stream already off counts as turned off. */
+const streamDisabled = (run: Run): Effect.Effect<void, NodeRuntimeError> =>
+  decodeAnswer(run.stdout).pipe(
+    Effect.mapError(unreadable),
+    Effect.flatMap((answer) =>
+      answer.success || (answer.error ?? "").startsWith(NOT_STREAMING)
+        ? Effect.void
+        : Effect.fail(failedAnswer(answer)),
+    ),
+  );
+
+/** The process ID in the daemon's own PID file; empty while none runs. */
+const daemonId = (directory: string): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const text = yield* fileSystem.readFileString(
+      join(directory, `${DAEMON_SESSION}.pid`),
+    );
+    return text.trim();
+  }).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.orElseSucceed(() => ""),
+  );
+
 /**
- * The page driver over the automation CLI for one Session's browser. Its
- * first command starts the Session's daemon and turns off the daemon's
- * live-view stream, a loopback listener the Node never uses; the scope's
- * end closes the daemon, even when opening failed after it started.
+ * A runner that keeps the daemon's live-view stream, a loopback listener
+ * the Node never uses, turned off. Its first command starts the daemon and
+ * turns the stream off. When a daemon dies the CLI starts a new one with
+ * the stream on, so after each command a new daemon ID turns it off again.
+ */
+const streamOff = (
+  run: Runner,
+  directory: string,
+): Effect.Effect<Runner, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    const disable = Effect.flatMap(run(["stream", "disable"]), streamDisabled);
+    yield* disable;
+    const first = yield* daemonId(directory);
+    if (first === "")
+      return yield* Effect.fail(
+        actionFailed("The browser automation named no daemon."),
+      );
+    const daemon = yield* Ref.make(first);
+    const keepOff = Effect.gen(function* () {
+      if ((yield* daemonId(directory)) === (yield* Ref.get(daemon))) return;
+      yield* disable;
+      yield* Ref.set(daemon, yield* daemonId(directory));
+    });
+    return (arguments_, input) =>
+      run(arguments_, input).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => Effect.andThen(keepOff, exit)),
+      );
+  });
+
+/**
+ * The page driver over the automation CLI for one Session's browser, with
+ * the daemon's stream kept off. The scope's end closes the daemon, even
+ * when opening failed after it started.
  */
 export const openAutomationDriver = (
   automation: BrowserAutomation,
@@ -390,7 +448,7 @@ export const openAutomationDriver = (
       ...(input === undefined ? {} : { input }),
     });
   return Effect.addFinalizer(() => Effect.ignore(run(["close"]))).pipe(
-    Effect.andThen(Effect.flatMap(run(["stream", "disable"]), dataOf)),
-    Effect.as(driverOver(run, target)),
+    Effect.andThen(streamOff(run, target.directory)),
+    Effect.map((guarded) => driverOver(guarded, target)),
   );
 };

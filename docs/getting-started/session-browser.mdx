@@ -62,7 +62,7 @@ A Session's browser takes the setting when it opens; the next `browser_open` aft
 - An action waits at most 10 seconds, and a page load at most 30 seconds.
 - A screenshot holds at most 2 MiB; a full page over that is refused, so capture the viewport instead.
 - A Session keeps its newest 32 screenshots.
-- A Session's browser closes when the Session ends. A close of any kind ends that Session's Chromium and its automation process.
+- A Session's browser closes when the Session ends. A close of any kind ends that Session's Chromium and its automation process, and stops a request still running on that page: a page that never answers cannot hold the close.
 
 The Node closes a browser for one of these reasons itself and records a `browser.closed` event with the reason: `idle`, `memory` or `session_ended`.
 
@@ -78,7 +78,7 @@ The Node uses the CLI only at its pinned release, 0.45.0, found on the Node's PA
 pnpm add --global agent-browser@0.45.0
 ```
 
-Only the Node runs the CLI, with fixed commands against one Session's browser; an agent never reaches it. It runs with a private home and socket folder inside that Session's browser folder, no user configuration and no version check, and the Node turns off its live-view stream as it starts. Text, keys and option values travel as JSON on its standard input, never as command-line flags.
+Only the Node runs the CLI, with fixed commands against one Session's browser; an agent never reaches it. It runs with a private home and socket folder inside that Session's browser folder, no user configuration and no version check, and the Node turns off its live-view stream as it starts, and again whenever the CLI restarts its background process. Text, keys and option values travel as JSON on its standard input, never as command-line flags.
 
 The CLI attaches to the Session's Chromium over Chromium's debugging port, which listens on loopback alone while that Session's browser is open. The gate refuses every such port to every Session's browser, a `private` one included, so no page reaches another Session's browser through it. The port takes no credential, so another process on the same machine could attach to it in that time; on a machine other people use, leave the CLI off the Node's PATH and the Node keeps its built-in driver, which opens no port.
 

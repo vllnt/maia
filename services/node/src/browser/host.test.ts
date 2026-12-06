@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Duration, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -15,7 +15,10 @@ import {
   testBrowserNetwork,
 } from "../testing/browser.js";
 
-import type { BrowserAutomation } from "./automation.js";
+import type {
+  BrowserAutomation,
+  BrowserAutomationTarget,
+} from "./automation.js";
 import {
   type BrowserHostOptions,
   launchFailure,
@@ -290,6 +293,40 @@ describe.skipIf(!installed).each(drivers)(
     );
 
     it.live(
+      "closes a browser whose page never answers without waiting for it",
+      () =>
+        Effect.gen(function* () {
+          const { port } = yield* serveBrowserFixture;
+          const browser = yield* host({
+            limits: { actionTimeoutMilliseconds: 30_000 },
+          });
+          yield* browser.open("session_a", "public");
+          yield* browser.navigate(
+            "session_a",
+            `http://${PUBLIC_TEST_HOST}:${String(port)}/spin`,
+          );
+          const tree = yield* browser.snapshot("session_a", 32_768);
+          const spinning = yield* Effect.forkChild(
+            failureCode(
+              browser.act("session_a", {
+                action: "click",
+                ref: refOf(tree.snapshot, /button "Spin"/u),
+              }),
+            ),
+          );
+          yield* Effect.sleep(Duration.millis(500));
+          const started = yield* Clock.currentTimeMillis;
+          expect(yield* browser.close("session_a")).toBe(true);
+          const elapsed = (yield* Clock.currentTimeMillis) - started;
+          expect(elapsed).toBeLessThan(10_000);
+          expect(yield* Fiber.join(spinning)).toBe("browser_not_open");
+          yield* browser.open("session_b", "public");
+          expect(yield* browser.openSessions).toEqual(["session_b"]);
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.live(
       "refuses a browser past the Node's limit until one closes",
       () =>
         Effect.gen(function* () {
@@ -386,6 +423,53 @@ describe.skipIf(!installed || automation === undefined)(
           const tree = yield* browser.snapshot("session_a", 32_768);
           expect(tree.snapshot).toContain('button "Go"');
           expect(tree.snapshot).not.toContain("Static paragraph text");
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+  },
+);
+
+describe.skipIf(!installed || automation === undefined)(
+  "the external driver's daemon",
+  () => {
+    it.live(
+      "keeps its live-view stream off after the CLI starts a new daemon",
+      () =>
+        Effect.gen(function* () {
+          const targets: BrowserAutomationTarget[] = [];
+          const browser = yield* makeBrowserHost({
+            ...(automation === undefined
+              ? {}
+              : {
+                  automation: {
+                    run: (target, limits, command) =>
+                      Effect.sync(() => targets.push(target)).pipe(
+                        Effect.andThen(automation.run(target, limits, command)),
+                      ),
+                  },
+                }),
+            memory: smallBrowserMemory,
+            network: testBrowserNetwork,
+          });
+          yield* browser.open("session_a", "public");
+          const [target] = targets;
+          if (target === undefined || automation === undefined)
+            return yield* Effect.die("The driver never ran.");
+          const daemon = () =>
+            Number(
+              readFileSync(join(target.directory, "maia.pid"), "utf8").trim(),
+            );
+          const first = daemon();
+          process.kill(first, "SIGKILL");
+          expect(yield* remaining([first])).toEqual([]);
+          yield* browser.snapshot("session_a", 2048);
+          expect(daemon()).not.toBe(first);
+          const status = yield* automation.run(
+            target,
+            { actionTimeoutMilliseconds: 10_000, idleMilliseconds: 60_000 },
+            { arguments_: ["stream", "status"] },
+          );
+          expect(status.stdout).toContain('"enabled":false');
         }).pipe(Effect.scoped),
       60_000,
     );

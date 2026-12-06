@@ -16,6 +16,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Option,
   Schedule,
@@ -225,15 +226,29 @@ const closeQuietly = (target: {
 }): Effect.Effect<void> =>
   Effect.tryPromise(() => target.close()).pipe(Effect.ignore);
 
+/** A Playwright step that takes no timeout of its own, held to the action limit so a busy page cannot stall it. */
+const boundedStep = <TValue>(
+  label: string,
+  limits: BrowserLimits,
+  run: () => Promise<TValue>,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  step(label, run).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(limits.actionTimeoutMilliseconds),
+      orElse: () => Effect.fail(actionFailed(`${label} timed out.`)),
+    }),
+  );
+
+/** The page's title and URL. */
 const pageState = (
   page: Page,
+  limits: BrowserLimits,
 ): Effect.Effect<BrowserPageState, NodeRuntimeError> =>
-  Effect.map(
-    step("Reading the page", () => page.title()),
-    (title) => ({
+  boundedStep("Reading the page", limits, () => page.title()).pipe(
+    Effect.map((title) => ({
       title: title.slice(0, MAX_BROWSER_TITLE_LENGTH),
       url: (page.url() || "about:blank").slice(0, MAX_BROWSER_URL_LENGTH),
-    }),
+    })),
   );
 
 /** Cuts `text` to `maxBytes` of UTF-8 at the last whole line that fits. */
@@ -279,21 +294,26 @@ const startGate = (
     });
   });
 
+/**
+ * Closes a Session's browser to the end, whatever interrupts the caller.
+ * The scope's close interrupts a request still running on the page rather
+ * than waiting for a page that may never answer.
+ */
 const dropEntry = (
   state: HostState,
   sessionId: string,
 ): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const entry = state.entries.get(sessionId);
-    if (entry === undefined) return false;
-    state.entries.delete(sessionId);
-    state.running?.proxy.revoke(entry.credential.password);
-    yield* entry.lock.withPermits(1)(
-      Effect.ignoreCause(Scope.close(entry.scope, Exit.void)),
-    );
-    yield* shutDownGate(state);
-    return true;
-  });
+  Effect.uninterruptible(
+    Effect.gen(function* () {
+      const entry = state.entries.get(sessionId);
+      if (entry === undefined) return false;
+      state.entries.delete(sessionId);
+      state.running?.proxy.revoke(entry.credential.password);
+      yield* Effect.ignoreCause(Scope.close(entry.scope, Exit.void));
+      yield* shutDownGate(state);
+      return true;
+    }),
+  );
 
 const closeEntry =
   (state: HostState): BrowserHostService["close"] =>
@@ -462,26 +482,34 @@ const preparedPage = (context: BrowserContext, limits: BrowserLimits) =>
     context.setDefaultNavigationTimeout(limits.navigationTimeoutMilliseconds);
     const page =
       context.pages()[0] ??
-      (yield* step("Opening a page", () => context.newPage()));
+      (yield* boundedStep("Opening a page", limits, () => context.newPage()));
     return { browser, page };
   });
 
-/** Has the gate refuse a browser's debugging port to every Session while that browser lives. */
-const reservePort = (proxy: BrowserProxy, port: number) =>
+/**
+ * The debugging ports the gate refuses to every Session. Their finalizer
+ * comes before the launch, so the scope frees them after Chromium closes.
+ */
+const reservedPorts = (proxy: BrowserProxy) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      proxy.reserve(port);
-    }),
-    () =>
+    Effect.sync(() => new Set<number>()),
+    (ports) =>
       Effect.sync(() => {
-        proxy.release(port);
+        ports.forEach((port) => {
+          proxy.release(port);
+        });
       }),
   );
 
+type DriverGround = {
+  readonly directory: string;
+  readonly ports: Set<number>;
+  readonly proxy: BrowserProxy;
+};
+
 const driverFor = (
   state: HostState,
-  proxy: BrowserProxy,
-  directory: string,
+  { directory, ports, proxy }: DriverGround,
 ) => {
   const { automation } = state.options;
   if (automation === undefined)
@@ -492,7 +520,8 @@ const driverFor = (
     const { endpoint, port } = yield* debuggingEndpoint(
       join(directory, "profile"),
     );
-    yield* reservePort(proxy, port);
+    proxy.reserve(port);
+    ports.add(port);
     return yield* openAutomationDriver(
       automation,
       { directory, endpoint },
@@ -504,7 +533,8 @@ const driverFor = (
 /**
  * One Session's browser in `scope`: its private directory, its Chromium
  * behind the gate with this credential, and its driver. The scope closes
- * them in reverse: the driver's daemon, then Chromium, then the directory.
+ * them: Chromium first, so a command the driver's daemon still runs ends
+ * at once, then the daemon, the reserved debugging port and the directory.
  */
 type Grant = {
   readonly credential: BrowserProxyCredential;
@@ -518,6 +548,7 @@ const launchEntry = (
 ) =>
   Effect.gen(function* () {
     const directory = yield* privateDirectory;
+    const ports = yield* reservedPorts(proxy);
     const context = yield* Effect.acquireRelease(
       launchChromium({
         credential,
@@ -528,7 +559,8 @@ const launchEntry = (
       closeQuietly,
     );
     const { browser, page } = yield* preparedPage(context, state.limits);
-    const driver = yield* driverFor(state, proxy, directory);
+    const driver = yield* driverFor(state, { directory, ports, proxy });
+    yield* Effect.addFinalizer(() => closeQuietly(context));
     return { browser, context, driver, page };
   }).pipe(Scope.provide(scope));
 
@@ -565,16 +597,16 @@ const launchScoped = (state: HostState, grant: Grant) =>
 
 /**
  * Opens a Session's browser. An interruption can stop the launch itself;
- * once the launch succeeds the host records the browser before anything
- * else runs, so an interruption never leaves one the host cannot close.
+ * the host records or closes the gate it starts and the browser it
+ * launched before anything else runs, so an interruption leaves neither.
  */
 const openContext = (state: HostState, { network, sessionId }: OpenRequest) =>
   Effect.gen(function* () {
     yield* requireRoom(state);
-    const { proxy } = yield* startGate(state);
     const lock = yield* Semaphore.make(1);
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        const { proxy } = yield* startGate(state);
         const credential = proxy.grant(network);
         const opened = yield* restore(
           launchScoped(state, { credential, proxy }),
@@ -617,6 +649,36 @@ type PageUse<TValue> = (
   proxy: BrowserProxy,
 ) => Effect.Effect<TValue, NodeRuntimeError>;
 
+const closedMidway = (): NodeRuntimeError =>
+  failure(
+    "browser_not_open",
+    "The Session's browser closed before this request finished.",
+  );
+
+/**
+ * Runs `work` as a fiber the Session's scope owns: a close interrupts it
+ * instead of waiting for a page that may never answer. An interruption
+ * reaches the caller while it waits and no sooner, and the caller stops
+ * the fiber before it gives up the Session's lock.
+ */
+const ownedBy = <TValue>(
+  entry: Entry,
+  work: Effect.Effect<TValue, NodeRuntimeError>,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.forkIn(work, entry.scope).pipe(
+      Effect.flatMap((fiber) =>
+        Effect.onInterrupt(restore(Fiber.await(fiber)), () =>
+          Fiber.interrupt(fiber),
+        ),
+      ),
+    ),
+  ).pipe(
+    Effect.flatMap((exit) =>
+      Exit.hasInterrupts(exit) ? Effect.fail(closedMidway()) : exit,
+    ),
+  );
+
 /** One request on a Session's page, serialized with its others, that marks the context used. */
 const withPage = <TValue>(
   state: HostState,
@@ -628,17 +690,20 @@ const withPage = <TValue>(
     const proxy = state.running?.proxy;
     if (entry === undefined || proxy === undefined)
       return Effect.fail(notOpen());
+    const work = Effect.gen(function* () {
+      entry.lastUsed = yield* Clock.currentTimeMillis;
+      if (entry.page.isClosed())
+        entry.page = yield* boundedStep("Opening a page", state.limits, () =>
+          entry.context.newPage(),
+        );
+      return yield* use(entry, proxy);
+    });
     return entry.lock.withPermits(1)(
-      Effect.gen(function* () {
-        if (state.entries.get(sessionId) !== entry)
-          return yield* Effect.fail(notOpen());
-        entry.lastUsed = yield* Clock.currentTimeMillis;
-        if (entry.page.isClosed())
-          entry.page = yield* step("Opening a page", () =>
-            entry.context.newPage(),
-          );
-        return yield* use(entry, proxy);
-      }),
+      Effect.suspend(() =>
+        state.entries.get(sessionId) === entry
+          ? ownedBy(entry, work)
+          : Effect.fail(notOpen()),
+      ),
     );
   });
 
@@ -678,7 +743,7 @@ const navigatePage =
           .admit(host, entry.network)
           .pipe(Effect.mapError((reason) => blockedNavigation(host, reason)));
         const response = yield* loadChecked(entry, proxy, url);
-        const page = yield* pageState(entry.page);
+        const page = yield* pageState(entry.page, state.limits);
         const status = response?.status();
         return status === undefined || status < 100 || status > 599
           ? { page }
@@ -694,7 +759,7 @@ const snapshotPage =
         const tree = yield* entry.driver.snapshot(entry.page);
         const cut = truncateUtf8(tree, maxBytes);
         return {
-          page: yield* pageState(entry.page),
+          page: yield* pageState(entry.page, state.limits),
           snapshot: cut.text,
           truncated: cut.truncated,
         };
@@ -706,7 +771,7 @@ const actOnPage =
   (sessionId, input) =>
     withPage(state, sessionId, (entry) =>
       entry.driver.act(input, entry.page).pipe(
-        Effect.andThen(pageState(entry.page)),
+        Effect.andThen(pageState(entry.page, state.limits)),
         Effect.map((page) => ({ page })),
       ),
     );
@@ -723,7 +788,7 @@ const screenshotPage =
               `The screenshot is ${String(png.byteLength)} bytes, over the 2 MiB limit: capture the viewport instead of the full page.`,
             ),
           );
-        return { page: yield* pageState(entry.page), png };
+        return { page: yield* pageState(entry.page, state.limits), png };
       }),
     );
 
