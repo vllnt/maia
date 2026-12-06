@@ -22,7 +22,7 @@ import {
   type SidebarContext,
   writeStored,
 } from "../frame";
-import { useNavigate } from "../navigation";
+import { useReturnTo } from "../navigation";
 import { SettingsSidebar } from "../settings";
 
 import { RailRegion } from "./regions";
@@ -67,15 +67,16 @@ const OPEN_LAYER =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /**
- * Esc goes to `href` (Settings back to the app) when nothing else wants the
+ * Esc goes to `href` as the way-back link does (Settings back to the app)
+ * when nothing else wants the
  * key: no text field has focus and no dialog, menu or list box is open.
  * The first listener checks for one before any of them sees the key, since
  * they close on that same press.
  */
 export const useEscapeTo = (href: string | undefined) => {
-  const navigate = useNavigate();
+  const returnTo = useReturnTo();
   const go = useEffectEvent((to: string) => {
-    navigate(to);
+    returnTo(to);
   });
   useEffect(() => {
     if (href === undefined) return;
