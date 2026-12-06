@@ -48,10 +48,15 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
+  sectionHref,
   TextLink,
 } from "..";
 /** Where rollbacks and the updater's history live. */
 const UPDATES_HREF = "/updates";
+
+/** What sets a CLI up on another machine until the Node forwards it there. */
+const SETUP_THERE =
+  "maia connection install <claude-code|codex-cli> && maia login";
 
 export type MachineDetailProps = {
   readonly machine: Machine;
@@ -260,6 +265,24 @@ const ExecutorsBlock = ({ machine }: { readonly machine: Machine }) => (
           </Item>
         ))
       )}
+      <Item className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        {machine.isThis ? (
+          <>
+            <p className={cn(META_TEXT, SECONDARY)}>
+              Install a CLI, update it or sign an account in.
+            </p>
+            <LinkButton href={sectionHref("clis")}>
+              CLIs and accounts
+            </LinkButton>
+          </>
+        ) : (
+          <p className={cn(META_TEXT, SECONDARY)}>
+            {"This page sets CLIs up on the Node's own machine. On "}
+            {machine.name}, run <code className="font-mono">{SETUP_THERE}</code>{" "}
+            there.
+          </p>
+        )}
+      </Item>
     </ItemList>
   </Block>
 );
