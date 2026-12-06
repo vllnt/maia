@@ -112,6 +112,7 @@ export const FLOWS: readonly Flow[] = [
     id: "cli-setup",
     operations: [
       "connection.create",
+      "connection.gateway.create",
       "connection.login.start",
       "harness.install.confirm",
       "harness.install.preview",
@@ -120,7 +121,7 @@ export const FLOWS: readonly Flow[] = [
     ],
     routeKinds: ["settings"],
     title:
-      "Install or update a coding CLI from Settings and sign a new Codex account in with a device code",
+      "Install or update a coding CLI from Settings, sign a new Codex account in with a device code, and add a gateway account by its key's variable",
     userFlow: "F1",
   }),
   shell({

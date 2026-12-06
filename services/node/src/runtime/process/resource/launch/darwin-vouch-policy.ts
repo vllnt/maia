@@ -76,7 +76,7 @@ const authorizationOwnerKinds = (
     case EXECUTOR_IDS.antigravity:
       return ["antigravity-session"];
     case EXECUTOR_IDS.claudeCode:
-      return ["claude-code-session"];
+      return ["claude-code-login", "claude-code-session"];
     case EXECUTOR_IDS.grokCli:
       return ["grok-cli-session"];
     case EXECUTOR_IDS.maiaAgent:

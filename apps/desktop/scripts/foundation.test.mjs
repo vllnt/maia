@@ -179,6 +179,30 @@ const sheetGatedMethods = () => {
     .toSorted();
 };
 
+void test("every channel's icon is black and white alone", () => {
+  const { channels } = readJsonObject(resolve(tauriRoot, "channels.json"));
+  assert.ok(Array.isArray(channels));
+  const sources = channels.map((channel) =>
+    readTauriSource(`${String(objectValue(channel).icons)}/foundation.svg`),
+  );
+  assert.equal(sources.length, 3);
+  sources.forEach((source) => {
+    const colours = [
+      ...source.matchAll(
+        /(?:fill|stroke|stop-color|color)\s*[=:]\s*"?([^";\s/>]+)|(#[0-9a-f]+)/giu,
+      ),
+    ].map((match) => (match[1] ?? match[2] ?? "").toLowerCase());
+    assert.ok(colours.length > 0);
+    assert.deepEqual(
+      colours.filter(
+        (colour) =>
+          !["#000", "#000000", "#fff", "#ffffff", "none"].includes(colour),
+      ),
+      [],
+    );
+  });
+});
+
 void test("the README names every request the native sheet gates", () => {
   const readme = readFileSync(resolve(desktopRoot, "README.md"), "utf8");
   const bullet = readme.slice(

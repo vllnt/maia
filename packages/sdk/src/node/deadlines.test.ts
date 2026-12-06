@@ -6,6 +6,7 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import {
   bridgeDeadlineMs,
   HARNESS_CHANGE_DEADLINE_MS,
+  LOGIN_COMPLETE_DEADLINE_MS,
   requestDeadlineMs,
   USAGE_DEADLINE_MS,
 } from "./deadlines.js";
@@ -85,4 +86,11 @@ void test("a CLI install or update outlasts the Node's 5 min npm run, and the br
     assert.equal(requestDeadlineMs(change), HARNESS_CHANGE_DEADLINE_MS);
     assert.ok(bridgeDeadlineMs(change) > requestDeadlineMs(change), method);
   });
+});
+
+void test("finishing a Claude Code sign-in outlasts the Node's 20 s bound, and the bridge outlasts it", () => {
+  const complete = envelope("connection.login.complete");
+  assert.ok(requestDeadlineMs(complete) > 20_000);
+  assert.equal(requestDeadlineMs(complete), LOGIN_COMPLETE_DEADLINE_MS);
+  assert.ok(bridgeDeadlineMs(complete) > requestDeadlineMs(complete));
 });

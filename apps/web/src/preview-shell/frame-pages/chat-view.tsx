@@ -12,6 +12,7 @@ import {
 import {
   Conversation,
   type ConversationProps,
+  conversationSessionOf,
   subjectOf,
   useSessionChips,
 } from "../conversation";
@@ -197,11 +198,31 @@ const projectSwitchOf = (
       };
 
 /**
+ * The picker's in-place model and effort (`session.settings.set`) for the
+ * Session a chat shows: a Session's page, an Agent's chat or the Project
+ * chat its manager Session holds. A refusal shows the Node's words.
+ */
+const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
+  const edits = useSessionEdits();
+  const { data } = usePreviewStore();
+  if (chat === undefined || edits === undefined || route.kind === "settings")
+    return {};
+  const conversation = conversationDataOf(data);
+  const sessionId = conversationSessionOf(conversation, chat.show);
+  if (sessionId === undefined) return {};
+  const title = subjectOf(conversation, chat.show)?.title ?? "";
+  return {
+    onSettings: (change: SettingsChange, onFailed: () => void) => {
+      edits.settings({ id: sessionId, title }, change, onFailed);
+    },
+  };
+};
+
+/**
  * Archive and Rename in a Session's header: Archive (`session.archive`,
  * with Undo) goes back where the Session came from; Rename
- * (`session.rename`) keeps the page. The picker's in-place model and effort
- * (`session.settings.set`) go the same way. A refusal shows the Node's
- * words. Nothing for any other conversation.
+ * (`session.rename`) keeps the page. A refusal shows the Node's words.
+ * Nothing for any other conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const returnTo = useReturnTo();
@@ -229,9 +250,6 @@ const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
       : {
           onRename: (next: string, onFailed: () => void) => {
             edits.rename({ id: sessionId, title }, next, onFailed);
-          },
-          onSettings: (change: SettingsChange, onFailed: () => void) => {
-            edits.settings({ id: sessionId, title }, change, onFailed);
           },
         }),
   };
@@ -328,8 +346,12 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
   const sessionHeader = useSessionHeader(chat, route);
+  const settings = useSettingsOf(chat, route);
+  // Every chat a Session holds shows its chips: a Session's page, an Agent's chat and the Project chat.
   const chips = useSessionChips(
-    chat?.show.kind === "session" ? chat.show.sessionId : undefined,
+    chat === undefined
+      ? undefined
+      : conversationSessionOf(conversationDataOf(data), chat.show),
   );
   const commands = useChatCommands(route, (href) => {
     navigate(href);
@@ -354,6 +376,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
       <Conversation
         {...sessionTools}
         {...sessionHeader}
+        {...settings}
         {...commands}
         chips={chips}
         data={conversationDataOf(data)}

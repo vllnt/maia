@@ -17,13 +17,18 @@ import {
 } from "@vllnt/ui";
 import { PanelLeft } from "lucide-react";
 
-import type { ReleaseChannel } from "../frame";
+import type { BuildFacts, ReleaseChannel } from "../frame";
 import { inboxPath } from "../inbox";
 
 import { NotificationsBell } from "./bell";
 import { Brand } from "./brand";
 import type { CommandId, PanesShown } from "./menus";
-import { CHANNEL_LABEL, type TopBarData } from "./model";
+import {
+  type AboutLine,
+  aboutLines,
+  CHANNEL_LABEL,
+  type TopBarData,
+} from "./model";
 import { NodeStatusDot, UsageRing } from "./status";
 import { FONT, ICON, ICON_BUTTON } from "./styles";
 import { UserMenu } from "./user-menu";
@@ -88,6 +93,7 @@ const COPY: Readonly<
  * without it, the dialog's library places focus when it closes.
  */
 const BarDialog = ({
+  about = [],
   channel,
   id,
   onClose,
@@ -95,6 +101,8 @@ const BarDialog = ({
   open,
   returnFocus,
 }: {
+  /** What About lists of the running build. */
+  readonly about?: readonly AboutLine[];
   /** The badge of a channel other than Stable, which About names. */
   readonly channel?: string;
   readonly id: BarDialogId;
@@ -104,12 +112,11 @@ const BarDialog = ({
   readonly returnFocus?: () => void;
 }) => {
   const copy = COPY[id];
-  const { action } = copy;
-  const named = id === "about" && channel !== undefined;
-  const title = named ? `About Maia ${channel}` : copy.title;
-  const description = named
-    ? `${copy.description} Channel: ${channel}.`
-    : copy.description;
+  const { action, description } = copy;
+  const title =
+    id === "about" && channel !== undefined
+      ? `About Maia ${channel}`
+      : copy.title;
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -129,6 +136,9 @@ const BarDialog = ({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {id === "about" && about.length > 0 ? (
+          <BuildList lines={about} />
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>
             {action === undefined ? "Close" : "Cancel"}
@@ -142,26 +152,46 @@ const BarDialog = ({
   );
 };
 
+/** About's rows of the running build, label beside value. */
+const BuildList = ({ lines }: { readonly lines: readonly AboutLine[] }) => (
+  <dl
+    className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+    data-testid="about-build"
+  >
+    {lines.map(({ label, value }) => (
+      <div className="contents" key={label}>
+        <dt className="text-[oklch(var(--shell-text-secondary))]">{label}</dt>
+        <dd className="m-0 break-words font-mono text-xs leading-5">{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
 const workspaceNameOf = ({ currentId, workspaces }: WorkspaceSwitcherProps) =>
   (workspaces.find(({ id }) => id === currentId) ?? workspaces[0])?.name ?? "";
 
 /**
- * About Maia, as the frame opens it from the launcher: what Maia is, and a
- * channel other than Stable.
+ * About Maia, as the frame opens it from the launcher: what Maia is, a
+ * channel other than Stable in its title, and the running build
+ * (`aboutLines`).
  */
 export const AboutDialog = ({
+  build,
   channel,
   onClose,
   open,
 }: {
-  /** The running app's release channel; absent reads Stable. */
-  readonly channel?: ReleaseChannel;
+  /** What the shell and the Node reported of their builds. */
+  readonly build: BuildFacts;
+  /** The running app's release channel. */
+  readonly channel: ReleaseChannel;
   readonly onClose: () => void;
   readonly open: boolean;
 }) => {
-  const badge = channel === undefined ? undefined : CHANNEL_LABEL[channel];
+  const badge = CHANNEL_LABEL[channel];
   return (
     <BarDialog
+      about={aboutLines(channel, build)}
       {...(badge === undefined ? {} : { channel: badge })}
       id="about"
       onClose={onClose}
@@ -294,8 +324,7 @@ export const TopBar = ({
   const header = useRef<HTMLElement>(null);
   const signOut = useSignOutDialog(header);
   const switcher = { ...workspace, user: data.user };
-  const badge =
-    data.channel === undefined ? undefined : CHANNEL_LABEL[data.channel];
+  const badge = CHANNEL_LABEL[data.channel ?? "stable"];
   const run = (id: CommandId) => {
     if (id === "sign-out") signOut.show();
     else onCommand(id);

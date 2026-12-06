@@ -312,6 +312,27 @@ describe("pairing credential request executor", () => {
     await Promise.all(notes);
   });
 
+  it("lets an operator add a vendor account and sign it in with a pasted code, and refuses each to a reader", async () => {
+    const SIGN_IN = [
+      "connection.create",
+      "connection.login.start",
+      "connection.login.complete",
+    ] as const;
+    const operatorRun = fixture(operator);
+    await Promise.all(
+      SIGN_IN.map((method) => operatorRun.run(methodOnly(method))),
+    );
+    expect(operatorRun.calls.delegate).toEqual([...SIGN_IN]);
+    const readerRun = fixture(reader);
+    const errors = await Promise.all(
+      SIGN_IN.map((method) => readerRun.refused(methodOnly(method))),
+    );
+    errors.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
+  });
+
   it("redeems the pairing a code names and runs nothing else", async () => {
     const { calls, run } = fixture(code);
     const outcome = await run(redeem);

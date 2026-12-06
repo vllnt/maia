@@ -865,16 +865,17 @@ const LiveBoot = ({
 /** The build the page runs, and the native menu bar of a shell hosting it. */
 type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
 
-/** Hands the shell the release channel the bar badges, a dev Node's checkout and a shell's menu bar. */
+/** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
   onChannel,
 }: {
   readonly onChannel: (build: ShellBuild) => void;
 }) => {
-  const { channel, checkout } = useChannel();
+  const { about, channel, checkout } = useChannel();
   const { runtime, shell } = useHost();
   useEffect(() => {
     onChannel({
+      about,
       channel,
       ...(checkout === undefined ? {} : { checkout }),
       ...(shell === undefined
@@ -885,9 +886,12 @@ const LiveChannel = ({
             },
           }),
     });
-  }, [channel, checkout, onChannel, runtime, shell]);
+  }, [about, channel, checkout, onChannel, runtime, shell]);
   return null;
 };
+
+/** The build before the host answers: Stable, with nothing for About. */
+const NO_BUILD: PageBuild = { about: {}, channel: "stable" };
 
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
@@ -1033,7 +1037,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [build, setBuild] = useState<ShellBuild>({ channel: "stable" });
+  const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>

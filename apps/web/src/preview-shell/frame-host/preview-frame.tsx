@@ -25,6 +25,7 @@ import {
   PaneHandle,
   type PreviewStore,
   PreviewStoreProvider,
+  RAIL_WIDTH_KEY,
   routeOfSegments,
   rowPanesOf,
   type SidebarContext,
@@ -33,6 +34,7 @@ import {
   useDockSync,
   usePaneGroup,
   useShellBoot,
+  useShellBuild,
   useShellChannel,
   useShellFailure,
   useShellStatus,
@@ -172,30 +174,38 @@ type RowProps = {
   readonly store: PreviewStore;
 };
 
+/** The row's first layout on a page without the panel: its pane starts shut, so no frame paints it open. */
+const SHUT_PANEL = { panel: 0 } as const;
+
 /**
  * The resizable row: rail, centre and (on desktop) the right dock. The dock
  * decides whether its pane shows; a maximized right dock fills the centre.
- * A phone keeps the same row with the centre alone (its rails are drawers),
- * so the page keeps its place when the server's desktop render gives way to
- * the phone layout after hydration.
+ * On desktop the right dock's pane stays in the row on every page, shut where
+ * the page has no panel: a pane that left the row would make the library
+ * rescale the others, and the sidebar would change width. A phone keeps the
+ * same row with the centre alone (its rails are drawers), so the page keeps
+ * its place when the server's desktop render gives way to the phone layout
+ * after hydration.
  */
 const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
   const dock = useDock();
   const phone = mode === "mobile";
   const maximized = allowPanel && dock.layout.maximized === "right";
-  const withPanel = allowPanel && mode === "desktop" && !maximized;
+  const panelPane = mode === "desktop";
+  const withPanel = allowPanel && panelPane && !maximized;
   useDockSync({
-    dockOpen: dock.isOpen("right"),
-    enabled: withPanel,
+    dockOpen: withPanel && dock.isOpen("right"),
+    enabled: panelPane,
     group: row,
     id: "panel",
     setDockOpen: (open) => {
-      dock.setCollapsed("right", !open);
+      if (withPanel) dock.setCollapsed("right", !open);
     },
   });
   return (
     <PaneGroupView
       className="min-h-0 flex-1"
+      defaultLayout={withPanel ? undefined : SHUT_PANEL}
       group={row}
       orientation="horizontal"
     >
@@ -221,11 +231,13 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
       {withPanel ? (
         <PaneHandle label="Resize the panel" orientation="vertical" />
       ) : null}
-      {withPanel ? (
+      {panelPane ? (
         <Pane group={row} id="panel">
-          <PanelCard>
-            <FramePanel dock="right" store={store} />
-          </PanelCard>
+          {withPanel ? (
+            <PanelCard>
+              <FramePanel dock="right" store={store} />
+            </PanelCard>
+          ) : null}
         </Pane>
       ) : null}
     </PaneGroupView>
@@ -256,6 +268,9 @@ const useSheets = (
   return { bottom: sheetOf("bottom"), panel: sheetOf("panel") };
 };
 
+/** The rail keeps the person's width on every page (`RAIL_WIDTH_KEY`). */
+const RAIL_PANE = { id: "rail", key: RAIL_WIDTH_KEY } as const;
+
 /** The frame's state: the route, the mode, the panes, the overlays and the store. */
 const useFrame = () => {
   const segments = useShellSegments();
@@ -272,7 +287,12 @@ const useFrame = () => {
   const hidden = useUndo()?.hidden;
   const drafts = useMemo(() => createDraftStore(), []);
   const column = useColumnGroup();
-  const row = usePaneGroup(layoutKeyOf(mode), rowPanesOf(mode), "width");
+  const row = usePaneGroup({
+    axis: "width",
+    ids: rowPanesOf(mode),
+    pinned: RAIL_PANE,
+    storageKey: layoutKeyOf(mode),
+  });
   const allowPanel = hasProjectPanel(route);
   const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
   useLayerHistory({ dock, mode, overlay, toggles });
@@ -385,6 +405,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
   const channel = useShellChannel();
+  const build = useShellBuild();
   const handleClose = () => {
     overlay.setOverlay(undefined);
   };
@@ -413,14 +434,15 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         open={overlay.overlay === "shortcuts"}
       />
       <AboutDialog
-        {...(channel === undefined ? {} : { channel })}
+        build={build}
+        channel={channel}
         onClose={handleClose}
         open={overlay.overlay === "about"}
       />
       <UndoToast />
       <CustomizeHost
-        onRailWidth={(px) => {
-          row.panelRef("rail").current?.resize(`${String(px)}px`);
+        onRailWidth={(px, from) => {
+          row.setPinnedWidth(px, from);
         }}
       />
     </>

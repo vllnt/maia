@@ -76,6 +76,10 @@ type LoginRequest = Extract<
   ConnectionRequest,
   { readonly method: "connection.login.start" }
 >;
+type LoginCompleteRequest = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.login.complete" }
+>;
 type UsageRequest = Extract<
   ConnectionRequest,
   { readonly method: "connection.usage.show" }
@@ -107,19 +111,39 @@ export const ensureConnectionConfigRoot = Effect.fn(
 const refuse = (message: string) =>
   Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
 
-/** Checked before the vendor starts anything, so a refused request leaves no login running. */
-const requireLoginTarget = (
+const requireRevision = (
   connection: Connection,
-  request: LoginRequest,
+  expectedRevision: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  connection.revision === expectedRevision
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The connection changed since the expected revision.",
+          true,
+        ),
+      );
+
+/** Codex signs in through a browser or a device code; Claude Code with the code its page shows. */
+const requireLoginFlow = (
+  connection: Connection,
+  flow: LoginRequest["parameters"]["flow"],
 ): Effect.Effect<void, NodeRuntimeError> => {
-  if (connection.revision !== request.parameters.expectedRevision)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "storage_conflict",
-        "The connection changed since the expected revision.",
-        true,
-      ),
+  if (connection.executor === EXECUTOR_IDS.claudeCode && flow !== "pasted-code")
+    return refuse(
+      "A Claude Code account signs in with the pasted-code flow: its sign-in page shows a code to paste back.",
     );
+  if (connection.executor === EXECUTOR_IDS.codex && flow === "pasted-code")
+    return refuse(
+      "A Codex account signs in with the browser or device-code flow, not pasted-code.",
+    );
+  return Effect.void;
+};
+
+const requireSignableAccount = (
+  connection: Connection,
+): Effect.Effect<void, NodeRuntimeError> => {
   if (connection.executor === "gateway")
     return refuse(
       "A gateway connection signs in with its API key: run 'maia login gateway' for a new one.",
@@ -133,33 +157,136 @@ const requireLoginTarget = (
   return Effect.void;
 };
 
+/** Checked before the vendor starts anything, so a refused request leaves no login running. */
+const requireLoginTarget = (
+  connection: Connection,
+  request: LoginRequest,
+): Effect.Effect<void, NodeRuntimeError> =>
+  requireRevision(connection, request.parameters.expectedRevision).pipe(
+    Effect.andThen(requireSignableAccount(connection)),
+    Effect.andThen(requireLoginFlow(connection, request.parameters.flow)),
+  );
+
+const loginUsage = (services: Services, verb: "finish" | "start") =>
+  services.connectionUsage === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `This Node cannot ${verb} vendor sign-ins.`,
+        ),
+      )
+    : Effect.succeed(services.connectionUsage);
+
+/**
+ * Holds the account's sign-in lock when this Node signs accounts in at all.
+ * The account must exist first, so an unknown ID never gets a lock of its own.
+ */
+const withLoginLock = <TValue, TError, TContext>(
+  services: Services,
+  connectionId: string,
+  effect: Effect.Effect<TValue, TError, TContext>,
+) => {
+  const usage = services.connectionUsage;
+  return usage === undefined
+    ? effect
+    : services.database
+        .readConnection(connectionId)
+        .pipe(Effect.andThen(usage.withLoginLock(connectionId, effect)));
+};
+
+const startLocked = (
+  services: Services,
+  actorId: string,
+  request: LoginRequest,
+) =>
+  Effect.gen(function* () {
+    const replay = yield* services.database.replayConnectionLogin(
+      actorId,
+      request,
+    );
+    if (replay !== undefined) return replay;
+    const connection = yield* services.database.readConnection(
+      request.parameters.connectionId,
+    );
+    yield* requireLoginTarget(connection, request);
+    const usage = yield* loginUsage(services, "start");
+    const login = yield* usage.startLogin(connection, request.parameters.flow);
+    // A start the journal refuses or a caller cuts short leaves no sign-in running.
+    return yield* services.database
+      .recordConnectionLogin(actorId, request, login)
+      .pipe(Effect.onError(() => usage.endLogin(connection, login.loginId)));
+  });
+
+/** One sign-in step per account at a time, from the replay check to the journal write. */
 const startLogin = Effect.fn("Connection.startLogin")(function* (
   services: Services,
   actorId: string,
   request: LoginRequest,
 ) {
-  const replay = yield* services.database.replayConnectionLogin(
-    actorId,
-    request,
-  );
-  if (replay !== undefined) return replay;
-  const connection = yield* services.database.readConnection(
+  return yield* withLoginLock(
+    services,
     request.parameters.connectionId,
+    startLocked(services, actorId, request),
   );
-  yield* requireLoginTarget(connection, request);
-  const usage = services.connectionUsage;
-  if (usage === undefined)
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "This Node cannot start vendor sign-ins.",
-      ),
+});
+
+/** The CLI already wrote the credential; the account's record moved on meanwhile. */
+const signedInMeanwhile = (error: NodeRuntimeError) =>
+  error.code === "storage_conflict"
+    ? makeNodeRuntimeError(
+        "storage_conflict",
+        "Claude Code signed in, but the account changed while it waited: reload the account; it needs no new sign-in.",
+      )
+    : error;
+
+/**
+ * Hands the code to the sign-in `connection.login.start` left waiting and
+ * records it once the CLI reports the account signed in. The code goes no
+ * further than the CLI's standard input: not the journal, its digest, a
+ * result or an error.
+ */
+const completeLocked = (
+  services: Services,
+  actorId: string,
+  request: LoginCompleteRequest,
+) =>
+  Effect.gen(function* () {
+    const replay = yield* services.database.replayConnectionLogin(
+      actorId,
+      request,
     );
-  const login = yield* usage.startLogin(connection, request.parameters.flow);
-  return yield* services.database.recordConnectionLogin(
-    actorId,
-    request,
-    login,
+    if (replay !== undefined) return replay;
+    const { authorizationCode, connectionId, expectedRevision, loginId } =
+      request.parameters;
+    const connection = yield* services.database.readConnection(connectionId);
+    yield* requireRevision(connection, expectedRevision);
+    if (connection.executor !== EXECUTOR_IDS.claudeCode)
+      return yield* refuse("Only a Claude Code sign-in finishes with a code.");
+    const usage = yield* loginUsage(services, "finish");
+    // From the hand-over to the journal write nothing cuts in: the CLI's
+    // deadlines bound the wait, and a retry replays the kept result.
+    return yield* Effect.uninterruptible(
+      usage
+        .completeLogin(connection, loginId, Redacted.make(authorizationCode))
+        .pipe(
+          Effect.andThen(
+            services.database
+              .recordConnectionLogin(actorId, request)
+              .pipe(Effect.mapError(signedInMeanwhile)),
+          ),
+        ),
+    );
+  });
+
+const completeLogin = Effect.fn("Connection.completeLogin")(function* (
+  services: Services,
+  actorId: string,
+  request: LoginCompleteRequest,
+) {
+  return yield* withLoginLock(
+    services,
+    request.parameters.connectionId,
+    completeLocked(services, actorId, request),
   );
 });
 
@@ -557,6 +684,8 @@ const dispatch = (
     return listModels(services, request);
   if (request.method === "connection.login.start")
     return startLogin(services, actorId, request);
+  if (request.method === "connection.login.complete")
+    return completeLogin(services, actorId, request);
   if (request.method === "connection.usage.show")
     return showUsage(services, actorId, request);
   return services.database.executeConnectionRequest(actorId, request);

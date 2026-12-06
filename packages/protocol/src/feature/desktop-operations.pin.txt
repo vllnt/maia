@@ -12,6 +12,7 @@ board.task.list
 board.task.reopen
 board.task.show
 connection.detect
+connection.gateway.create
 connection.github.show
 connection.list
 connection.models.list

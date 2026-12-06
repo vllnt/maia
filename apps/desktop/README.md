@@ -78,7 +78,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 170 operations whose protocol feature
+  `node_request` admits only the 171 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -88,8 +88,9 @@ text works and microphone startup fails closed.
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
-  `connection.upkeep.confirm`, `container.create.confirm`,
+  (`agents.change.confirm`, `approval.respond`, `connection.gateway.create`,
+  `connection.system.confirm`, `connection.upkeep.confirm`,
+  `container.create.confirm`,
   `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
@@ -111,7 +112,16 @@ text works and microphone startup fails closed.
   parameters themselves. For `secret.set.confirm` it shows where the value
   goes (the origin and header, or nowhere), which Sessions may use it and
   the preview's expiry, and shows `secretValue` as `(hidden)`: the value is
-  in neither the parameters nor the digest the sheet shows.
+  in neither the parameters nor the digest the sheet shows. For
+  `connection.gateway.create` it shows the account's name, the base URL the
+  Node sends the key and model requests to, that URL's host on a line of
+  its own (whole, or cut from the start so the end of the domain shows),
+  and where the key comes from: a variable it names, or `apiKey`, shown as
+  `(hidden)` in the same way; a request with neither or both says the Node
+  will refuse it. Rust refuses a gateway whose base URL's host, as a URL
+  parser reads it, is not `localhost`, `127.0.0.0/8` or `[::1]` with
+  `request_denied` before any sheet: the Desktop holds the operator's
+  credential, which the Node's paired loopback rule does not hold to.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click
@@ -172,10 +182,11 @@ text works and microphone startup fails closed.
   again on its own, once, except a page that showed this warning: in the one
   case observed, it held no observation until it loaded again. This is an
   observation, not a guarantee.
-- **Secrets stay on this machine.** `secret.set.preview` and
-  `secret.set.confirm` go to the local Node alone: Rust refuses them for a
-  `remote:<name>` target with `request_denied` before any sheet or bridge,
-  so a value never crosses SSH (D-356). The page offers the value field only
+- **Secrets stay on this machine.** `secret.set.preview`,
+  `secret.set.confirm` and `connection.gateway.create` go to the local Node
+  alone: Rust refuses them for a `remote:<name>` target with
+  `request_denied` before any sheet or bridge, so a value or gateway key
+  never crosses SSH (D-356). The page offers the value or key field only
   where the shell's capability record says `secretEntry` and the page is the
   local Node's.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
@@ -398,11 +409,13 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled, secretEntry }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", channel, folderPicker, nodeService, nodeServiceInstalled, secretEntry, version, buildCommit }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
 exists, `secretEntry` is true (the page may take a secret's value for the
 local Node, which the bridge and the sheet above guard), and an older shell
-that sends neither field reads false.
+that sends neither field reads false. `version` is the app's version and
+`buildCommit` the commit `MAIA_DESKTOP_BUILD_COMMIT` gave the build; a
+development build sends no `buildCommit`, and an older shell neither.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as
@@ -492,7 +505,10 @@ identifier it was built with.
   otherwise refuses at start (exit 78) with a message that names
   `channels.json` and the identifier. It shows the Dev badge.
 - Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
-  and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
+  and icon, in black and white alone: Stable a white mark on a black
+  tile; Nightly a black mark on a white tile over a black NIGHTLY band;
+  Dev a white mark inside a dashed edge over a white DEV band. No channel
+  registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
   window forward and exits. The first process holds a lock in the channel's
   data folder for its life; a later launch wakes it over a socket in the
@@ -502,6 +518,11 @@ identifier it was built with.
   top bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
+- About (the Maia menu) and Settings > Node > Versions list the channel, the
+  app's version and build commit, and the Node's, from the capability record
+  and `node.status`. The channel build gives the app the version of the Node
+  release it bundles, and records `MAIA_DESKTOP_BUILD_COMMIT`, else the
+  release's `MAIA_SOURCE_REVISION`; a build without either records none.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).

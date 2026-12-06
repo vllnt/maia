@@ -89,9 +89,12 @@ export type TurnAttachmentCandidate = {
 export const base64Length = (byteLength: number): number =>
   Math.ceil(byteLength / 3) * 4;
 
-/** The bytes a canonical base64 text decodes to. */
+/**
+ * The bytes a canonical base64 text decodes to. Canonical padding is at most
+ * two `=` at the end, so the last two characters are all it reads.
+ */
 export const base64ByteLength = (data: string): number => {
-  const padding = data.length - data.replace(/=+$/u, "").length;
+  const padding = data.endsWith("==") ? 2 : Number(data.endsWith("="));
   return (data.length / 4) * 3 - padding;
 };
 

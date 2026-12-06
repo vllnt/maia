@@ -192,7 +192,7 @@ describe("a routine file that is not valid", () => {
     ["an unknown key", fileText({ extra: ',"extra":"/path/to/key"' })],
     [
       "an unknown engine key",
-      fileText({ engine: ENGINE.replace("}", ',"extra":1}') }),
+      fileText({ engine: `${ENGINE.slice(0, -1)},"extra":1}` }),
     ],
     [
       "an unknown engine",

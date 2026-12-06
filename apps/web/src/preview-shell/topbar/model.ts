@@ -1,4 +1,4 @@
-import type { ReleaseChannel } from "../frame";
+import type { BuildFacts, ReleaseChannel } from "../frame";
 import type { InboxKind } from "../inbox";
 
 import type { UsageMeter } from "..";
@@ -67,3 +67,54 @@ export type TopBarData = {
   readonly usage: readonly UsageMeter[];
   readonly user: TopBarUser;
 };
+
+/** One row of About: what it names and its value. */
+export type AboutLine = { readonly label: string; readonly value: string };
+
+const CHANNEL_NAME: Readonly<Record<ReleaseChannel, string>> = {
+  dev: "Dev",
+  nightly: "Nightly",
+  stable: "Stable",
+};
+
+/** What a row says when its part answered without that fact. */
+export const NOT_REPORTED = "Not reported";
+
+/** A commit as About shows it: its first 7 characters. */
+const shortCommit = (commit: string) => commit.slice(0, 7);
+
+/**
+ * The rows About shows of the running build: the channel, then the app a
+ * shell runs (a browser has none) and the Node, each with its version and
+ * build commit. A part that has not answered has no rows; one that answered
+ * without a fact says it did not report it.
+ * @param channel - the release channel of the running app
+ * @param build - what the shell and the Node reported
+ * @returns the rows, in the order About lists them
+ */
+export const aboutLines = (
+  channel: ReleaseChannel,
+  { app, node }: BuildFacts,
+): readonly AboutLine[] => [
+  { label: "Channel", value: CHANNEL_NAME[channel] },
+  ...(app === undefined
+    ? []
+    : [
+        { label: "App version", value: app.version ?? NOT_REPORTED },
+        {
+          label: "App build",
+          value:
+            app.commit === undefined ? NOT_REPORTED : shortCommit(app.commit),
+        },
+      ]),
+  ...(node === undefined
+    ? []
+    : [
+        { label: "Node version", value: node.version ?? NOT_REPORTED },
+        {
+          label: "Node build",
+          value:
+            node.commit === undefined ? NOT_REPORTED : shortCommit(node.commit),
+        },
+      ]),
+];

@@ -15,6 +15,8 @@ import type {
   ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
+  ConnectionLoginCompleteParameters,
+  ConnectionLoginCompleteResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
@@ -53,6 +55,11 @@ import { makeConnectionOperations } from "./effect.js";
 import type { HarnessChangeClient } from "./harness-change.js";
 
 export type ConnectionClient = HarnessChangeClient & {
+  /** Hands a Claude Code sign-in the one-time code the vendor page showed; the code never comes back. */
+  readonly completeConnectionLogin: (
+    parameters: ConnectionLoginCompleteParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionLoginCompleteResult>;
   readonly confirmConnectionGrant: (
     parameters: ConnectionGrantSetConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -194,6 +201,10 @@ export {
   connectionListParametersSchema,
   type ConnectionListResult,
   connectionListResultSchema,
+  type ConnectionLoginCompleteParameters,
+  connectionLoginCompleteParametersSchema,
+  type ConnectionLoginCompleteResult,
+  connectionLoginCompleteResultSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartParametersSchema,
   type ConnectionLoginStartResult,

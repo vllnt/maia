@@ -117,9 +117,16 @@ const ownerKindsEffectSchema = Schema.Union([
   ]),
 ]);
 
-/** Claude Code has no probe owner; Maia launches it for Sessions alone. */
-const claudeCodeOwnerKindsEffectSchema = Schema.Tuple([
-  Schema.Literal("claude-code-session"),
+/**
+ * Claude Code runs for Sessions and, once the owner approves it again, for a
+ * new account's `claude auth login`; an earlier approval keeps Sessions alone.
+ */
+const claudeCodeOwnerKindsEffectSchema = Schema.Union([
+  Schema.Tuple([Schema.Literal("claude-code-session")]),
+  Schema.Tuple([
+    Schema.Literal("claude-code-login"),
+    Schema.Literal("claude-code-session"),
+  ]),
 ]);
 
 /** maia-agent runs for Sessions alone, as its own owner kind (D-447). */
