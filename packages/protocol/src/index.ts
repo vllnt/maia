@@ -1076,6 +1076,15 @@ export {
   machinePrincipalSchema,
 } from "./machine-principal/index.js";
 export {
+  MAX_MIGRATION_CHECK_ITEMS,
+  type MigrationPlanCheckItem,
+  type MigrationPlanCheckParameters,
+  migrationPlanCheckParametersSchema,
+  type MigrationPlanCheckResult,
+  migrationPlanCheckResultSchema,
+  type MigrationPlanForecast,
+} from "./migration/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,

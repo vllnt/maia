@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { LOCAL_NODE } from "../command-line/input/index.js";
 import { operationError } from "../local-node/index.js";
 
+import { checkCreates } from "./check.js";
 import {
   planAgents,
   planHosts,
@@ -40,6 +41,7 @@ export type PlanClass = {
   readonly exists: number;
   readonly items: readonly PlanItem[];
   readonly notImportable?: { readonly reason: string };
+  readonly refuse: number;
   readonly skip: number;
 };
 
@@ -82,6 +84,7 @@ const classOf = (
   ...(notImportable === undefined || items.length === 0
     ? {}
     : { notImportable }),
+  refuse: count(items, "refuse"),
   skip: count(items, "skip"),
 });
 
@@ -132,10 +135,11 @@ const nodeOf = (context: PlanContext): Read<PlannedNode> => {
       );
 };
 
-/** The forecast of every class, from reads of the addressed Node. */
+/** The forecast of every class, from reads of the addressed Node and its create checks. */
 const classesOf = (
   file: MigrationFile,
   context: PlanContext,
+  accountable: string | undefined,
 ): Read<MigrationPlan["classes"]> =>
   Effect.gen(function* () {
     const { hosts = [], origin, routines = [], sessions = [] } = file;
@@ -144,30 +148,63 @@ const classesOf = (
     const projects = yield* planProjects(scope, folders);
     const agents = yield* planAgents(scope, personas, projects);
     const plans = { agents, projects };
+    const checked = yield* checkCreates(context, accountable, {
+      file,
+      plans: {
+        ...plans,
+        routines: yield* planRoutines(scope, routines, plans),
+        sessions: yield* planSessions(scope, sessions, projects),
+      },
+    });
     return {
       ...unsupportedOf(file),
-      agents: classOf(agents),
+      agents: classOf(checked.agents),
       hosts: classOf(yield* planHosts(scope, hosts)),
-      projects: classOf(projects),
-      routines: classOf(yield* planRoutines(scope, routines, plans)),
-      sessions: classOf(yield* planSessions(scope, sessions, projects)),
+      projects: classOf(checked.projects),
+      routines: classOf(checked.routines),
+      sessions: classOf(checked.sessions),
     };
   });
 
 /**
+ * The forecast as the digest binds it: a refused item by its code and what
+ * it needs, not by the Node's wording, which may name the time it checked.
+ */
+const decided = (
+  classes: MigrationPlan["classes"],
+): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(classes).map(([kind, planned]) => [
+      kind,
+      {
+        ...planned,
+        items: planned.items.map((item) => {
+          if (item.action !== "refuse") return item;
+          const { fix: _fix, reason: _reason, ...bound } = item;
+          return bound;
+        }),
+      },
+    ]),
+  );
+
+/**
  * The plan of a migration file on the Node the command addresses. Every call
  * is a read operation, so the plan writes nothing on any Node. The plan is a
- * forecast: the Node decides each item when an apply asks it. The digest
- * covers a hash of the whole file, the Node's identity and the forecast, so
+ * forecast: `migration.plan.check` runs each create's own checks, with the
+ * accountable actor `--accountable` names, and the Node decides each item
+ * again when an apply asks it. The digest
+ * covers a hash of the whole file, the Node's identity and the forecast
+ * (a refused item by its code and needs), so
  * an apply by that digest runs the same file against the same running Node
  * with the forecast a person or an agent reviewed.
  */
 export const planMigration = (
   file: MigrationFile,
   context: PlanContext,
+  accountable?: string,
 ): Read<MigrationPlan> =>
   Effect.gen(function* () {
-    const classes = yield* classesOf(file, context);
+    const classes = yield* classesOf(file, context, accountable);
     const node = yield* nodeOf(context);
     const body = {
       classes,
@@ -175,5 +212,5 @@ export const planMigration = (
       node,
       schema: MIGRATION_SCHEMA,
     } as const;
-    return { ...body, digest: hashOf(body) };
+    return { ...body, digest: hashOf({ ...body, classes: decided(classes) }) };
   });

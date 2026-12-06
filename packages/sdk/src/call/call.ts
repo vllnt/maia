@@ -65,6 +65,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.detach.preview", "none"],
   ["session.detach.confirm", "command-id"],
   ["reference.resolve", "none"],
+  ["migration.plan.check", "none"],
   ["events.read", "none"],
   ["session.pause.preview", "none"],
   ["session.pause.confirm", "command-id"],

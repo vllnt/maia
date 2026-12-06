@@ -402,6 +402,7 @@ const inventoryRows = [
   [1, "session.detach.confirm", "call"],
   [1, "session.history.read", "readSessionHistory"],
   [1, "reference.resolve", "call"],
+  [1, "migration.plan.check", "call"],
   [1, "session.fork.preview", "call"],
   [1, "session.fork.confirm", "call"],
   [1, "session.setup.preview", "call"],

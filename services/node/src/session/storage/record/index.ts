@@ -10,6 +10,7 @@ export {
   HOLD_FENCED_SESSION_STATES,
   listHoldFenceSessions,
   requireSessionAdmission,
+  requireWorkAdmission,
 } from "./hold-admission.js";
 export {
   listSessions,

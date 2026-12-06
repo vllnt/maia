@@ -65,6 +65,7 @@ export {
   pendingApprovalSql,
   readDefinitionSnapshot,
   readSession,
+  requireWorkAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionCreateRequestDigest,
   type SessionListAttentionContext,

@@ -24,7 +24,6 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { CliArgumentError } from "../command-line/input/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
 import { inputOf } from "./classes.js";
@@ -237,33 +236,6 @@ const specOf = (item: Items<"agents">, accountable: string | undefined) =>
     placement: "local",
   });
 
-/**
- * Refuses, before any write, an apply whose plan creates an Agent that no
- * Node takes: one with no `--accountable`, or whose definition the protocol
- * refuses, such as an executor that is no harness.
- */
-export const checkAgents = (
-  file: MigrationFile,
-  plan: MigrationPlan,
-  accountable: string | undefined,
-): void => {
-  const creates = plan.classes.agents.items.filter(
-    ({ action }) => action === "create",
-  );
-  if (creates.length > 0 && accountable === undefined)
-    throw new CliArgumentError(
-      "The plan creates an Agent: name who is accountable for it with '--accountable <actor-id>'.",
-    );
-  const invalid = creates.find(({ sourceId }) => {
-    const item = file.agents?.find((agent) => agent.sourceId === sourceId);
-    return item === undefined || !specOf(item, accountable).success;
-  });
-  if (invalid !== undefined)
-    throw new CliArgumentError(
-      `Agent ${invalid.sourceId} is no Agent a Node takes: check its executor (claude-code, codex-cli, maia-agent or pi), its name and instructions, and '--accountable'.`,
-    );
-};
-
 const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
   Effect.gen(function* () {
     const spec = specOf(item, run.accountable);
@@ -437,10 +409,17 @@ const APPLIERS: Partial<Record<ClassName, Applier>> = {
     ),
 };
 
-/** What the plan already settles for an item: one it found, or one it skips. */
+/** What the plan already settles for an item: one it found, one it skips, or one the Node's checks refuse. */
 const carried = (item: PlanItem): Outcome => {
   const commandId =
     item.commandId === undefined ? {} : { commandId: item.commandId };
+  if (item.action === "refuse")
+    return {
+      ...commandId,
+      code: item.code,
+      outcome: "refused",
+      reason: `${item.code}: ${item.reason} Fix: ${item.fix}`,
+    };
   if (item.action === "exists")
     return {
       ...commandId,
