@@ -15,6 +15,8 @@ mod renderer_origin;
 mod session_attach;
 mod shell_update;
 mod single_instance;
+#[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
+mod sync_probe;
 mod voice_bridge;
 
 use tauri::Manager;
@@ -37,7 +39,11 @@ pub fn run() {
     let Some(instance) = claim_instance(&identifier, &instance_profile) else {
         return;
     };
-    tauri::Builder::default()
+    #[cfg_attr(
+        not(all(feature = "dev-sync-probe", target_os = "macos")),
+        allow(unused_mut)
+    )]
+    let mut app = tauri::Builder::default()
         .manage(node_bridge::DesktopNodeContext::new(&profile))
         .manage(node_lifecycle::NodeLifecycle::new(
             &profile,
@@ -113,13 +119,19 @@ pub fn run() {
             desktop_ready::shell_ready
         ])
         .build(context)
-        .expect("failed to build Maia Desktop")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                app.state::<node_remote::RemoteNodes>().shutdown();
-                app.state::<node_lifecycle::NodeLifecycle>().shutdown();
-            }
-        });
+        .expect("failed to build Maia Desktop");
+    #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
+    let probe = sync_probe::Probe::from_env().inspect(|probe| probe.before_launch(&mut app));
+    app.run(move |app, event| {
+        #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
+        if let Some(probe) = &probe {
+            probe.on_event(app, &event);
+        }
+        if let tauri::RunEvent::Exit = event {
+            app.state::<node_remote::RemoteNodes>().shutdown();
+            app.state::<node_lifecycle::NodeLifecycle>().shutdown();
+        }
+    });
 }
 
 /// Takes this channel's single-instance lock for `profile`. `None` means
