@@ -71,7 +71,7 @@ const listKeyOf = (event: KeyboardEvent<HTMLElement>) => {
 };
 
 /** Moves the keys and the focus to the row at an index. */
-const focuserOf =
+export const focuserOf =
   (
     ordered: readonly HomeRow[],
     links: ReadonlyMap<string, HTMLAnchorElement>,

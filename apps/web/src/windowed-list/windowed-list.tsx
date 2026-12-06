@@ -18,8 +18,15 @@ import {
   Virtualizer,
   type VirtualizerOptions,
 } from "@tanstack/react-virtual";
+import { flushSync } from "react-dom";
 
-import { followScroller, holdAnchor, keepNote, noteSoon } from "./anchor";
+import {
+  followScroller,
+  holdAnchor,
+  holdSoon,
+  keepNote,
+  noteSoon,
+} from "./anchor";
 
 /**
  * The one way the web app renders a long list (owner, 4 Dec): the DOM holds
@@ -108,11 +115,9 @@ const scrollFrom = (
   instance: ListVirtualizer,
 ) => {
   const element = instance.scrollElement;
-  const from = element?.scrollTop ?? 0;
   elementScroll(scrollTopAt(offset, element), options, instance);
-  // A size correction keeps the rows in view still, by as far as it moved.
-  if (options.adjustments !== undefined && element !== null)
-    keepNote(element, element.scrollTop - from);
+  // A size correction keeps the rows in view still.
+  if (options.adjustments !== undefined && element !== null) keepNote(element);
 };
 
 /**
@@ -151,21 +156,21 @@ const marginOf = (box: Element | null, scroller: HTMLElement | null) =>
       );
 
 /**
- * The list's scroller, where the list starts below its top and the
- * scroller's width, read again whenever what the scroller holds changes size: a list
- * under a toolbar or another group sits lower, and moves when that group
- * folds. When rows arrive or leave (`order` changes), the rows in view hold
- * still (`holdAnchor`), except in a reversed scroller, which holds its end
- * itself.
+ * The list's scroller and where the list starts below its top, read again
+ * whenever what the scroller holds changes size: a list under a toolbar or
+ * another group sits lower, and moves when that group folds. In a forward
+ * scroller the rows in view hold still (`holdAnchor`) when what is above
+ * them changes size and when rows arrive or leave (`order`); a reversed
+ * scroller holds its end itself.
  */
 const usePlacement = (
   scroller: RefObject<HTMLElement | null> | undefined,
-  order: string,
+  orderOf: () => string,
 ) => {
   const box = useRef<HTMLElement>(null);
   const holds = useRef(false);
+  const order = useRef("");
   const [margin, setMargin] = useState(0);
-  const [width, setWidth] = useState(0);
   const scrollerOf = () => scroller?.current ?? scrollParentOf(box.current);
   useLayoutEffect(() => {
     const element = scroller?.current ?? scrollParentOf(box.current);
@@ -173,10 +178,10 @@ const usePlacement = (
     holds.current = !reversed(element);
     const observer = new ResizeObserver(() => {
       setMargin(marginOf(box.current, element));
-      setWidth(element.clientWidth);
+      if (holds.current) holdAnchor(element);
       // A reversed scroller's offset from its top grows with what it holds
       // and fires no scroll event; this makes the list read it again.
-      element.dispatchEvent(new Event("scroll"));
+      else element.dispatchEvent(new Event("scroll"));
     });
     [...element.children].forEach((child) => {
       observer.observe(child);
@@ -187,18 +192,36 @@ const usePlacement = (
       stop?.();
     };
   }, [scroller]);
+  // Rows that arrived or left move the rows in view, with no size change
+  // when an equal count leave below.
   useLayoutEffect(() => {
     const element = scroller?.current ?? scrollParentOf(box.current);
-    if (holds.current && element !== null) holdAnchor(element);
-  }, [order, scroller]);
-  useLayoutEffect(() => {
-    const element = scroller?.current ?? scrollParentOf(box.current);
-    if (holds.current && element !== null) noteSoon(element);
+    if (!holds.current || element === null) return;
+    const now = orderOf();
+    if (now === order.current) noteSoon(element);
+    else holdSoon(element);
+    order.current = now;
   });
   const place = (element: HTMLElement | null) => {
     box.current = element;
   };
-  return { margin, place, scrollerOf, width };
+  return { margin, place, scrollerOf };
+};
+
+/** Lists that know which way their scroller runs. */
+const settled = new WeakSet<ListVirtualizer>();
+
+/**
+ * Hands the virtualizer's own size corrections back once the list knows
+ * its scroller runs forward. It holds them while a finger owns the
+ * scroller on iOS.
+ */
+const settleCorrections = (virtualizer: ListVirtualizer) => {
+  const element = virtualizer.scrollElement;
+  if (settled.has(virtualizer) || element === null) return;
+  if (!reversed(element))
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
+  settled.add(virtualizer);
 };
 
 /**
@@ -209,8 +232,15 @@ const usePlacement = (
  */
 type ListOptions = VirtualizerOptions<HTMLElement, Element>;
 
-/** The held virtualizer: a new holder renders the list again, the same virtualizer inside. */
-type Held = { readonly virtualizer: ListVirtualizer };
+/**
+ * The held virtualizer, and whether it measures a row from the row's ref,
+ * inside React's commit: a new holder renders the list again, the same
+ * virtualizer inside.
+ */
+type Held = {
+  readonly measuring: { current: boolean };
+  readonly virtualizer: ListVirtualizer;
+};
 
 const renderAgain = (held: Held): Held => ({ ...held });
 
@@ -218,46 +248,41 @@ const renderAgain = (held: Held): Held => ({ ...held });
 const holderOf = (options: ListOptions): Held => {
   const virtualizer = new Virtualizer(options);
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = noCorrection;
-  return { virtualizer };
+  const measuring = { current: false };
+  const measure = virtualizer.measureElement;
+  virtualizer.measureElement = (node) => {
+    measuring.current = true;
+    try {
+      measure(node);
+    } finally {
+      measuring.current = false;
+    }
+  };
+  return { measuring, virtualizer };
 };
 
-/** Hands size corrections back to the virtualizer once its scroller runs forward. */
-const correctForward = (virtualizer: ListVirtualizer) => {
-  const element = virtualizer.scrollElement;
-  if (element !== null && !reversed(element))
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
-};
-
-/**
- * The list's virtualizer. It measures every row again when the scroller's
- * width changes, as a phone that turns wraps each row anew.
- */
-const useListVirtualizer = (options: ListOptions, width: number) => {
+const useListVirtualizer = (options: ListOptions) => {
   "use no memo";
-  const measuredAt = useRef(0);
-  const [{ virtualizer }, rerender] = useReducer(
+  const [{ measuring, virtualizer }, rerender] = useReducer(
     renderAgain,
     options,
     holderOf,
   );
   virtualizer.setOptions({
     ...options,
-    onChange: () => {
-      rerender();
+    // As the library's own hook does: a correction's scroll and the rows it
+    // moved land in one frame, not a jump and a snap back. A ref runs in
+    // React's commit, which already renders at once.
+    onChange: (_, sync) => {
+      if (sync && !measuring.current) flushSync(rerender);
+      else rerender();
     },
   });
   useLayoutEffect(() => virtualizer._didMount(), [virtualizer]);
   useLayoutEffect(() => {
     virtualizer._willUpdate();
+    settleCorrections(virtualizer);
   });
-  useLayoutEffect(() => {
-    correctForward(virtualizer);
-  }, [virtualizer]);
-  useLayoutEffect(() => {
-    if (measuredAt.current !== 0 && measuredAt.current !== width)
-      virtualizer.measure();
-    measuredAt.current = width;
-  }, [virtualizer, width]);
   return virtualizer;
 };
 
@@ -291,32 +316,28 @@ export const WindowedList = <TItem,>({
   scroller,
 }: WindowedListProps<TItem>) => {
   "use no memo";
-  const { margin, place, scrollerOf, width } = usePlacement(
-    scroller,
+  const { margin, place, scrollerOf } = usePlacement(scroller, () =>
     items.map(keyOf).join("\n"),
   );
   const kept =
     keep === undefined ? -1 : items.findIndex((item) => keyOf(item) === keep);
-  const virtualizer = useListVirtualizer(
-    {
-      count: items.length,
-      estimateSize: () => estimate,
-      getItemKey: (index) => {
-        const item = items[index];
-        return item === undefined ? index : keyOf(item);
-      },
-      getScrollElement: scrollerOf,
-      initialOffset: fromEnd ? Number.MAX_SAFE_INTEGER : 0,
-      initialRect: FIRST_VIEWPORT,
-      observeElementOffset: observeOffset,
-      observeElementRect,
-      overscan: items.length <= WHOLE_UP_TO ? items.length : overscan,
-      rangeExtractor: rangeWith(kept),
-      scrollMargin: margin,
-      scrollToFn: scrollFrom,
+  const virtualizer = useListVirtualizer({
+    count: items.length,
+    estimateSize: () => estimate,
+    getItemKey: (index) => {
+      const item = items[index];
+      return item === undefined ? index : keyOf(item);
     },
-    width,
-  );
+    getScrollElement: scrollerOf,
+    initialOffset: fromEnd ? Number.MAX_SAFE_INTEGER : 0,
+    initialRect: FIRST_VIEWPORT,
+    observeElementOffset: observeOffset,
+    observeElementRect,
+    overscan: items.length <= WHOLE_UP_TO ? items.length : overscan,
+    rangeExtractor: rangeWith(kept),
+    scrollMargin: margin,
+    scrollToFn: scrollFrom,
+  });
   const Row = List === "ul" ? "li" : "div";
   return (
     <List

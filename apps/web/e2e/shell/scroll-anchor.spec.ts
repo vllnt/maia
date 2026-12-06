@@ -100,6 +100,31 @@ test.describe(
   },
 );
 
+/**
+ * In the page: each pair of neighbouring rows of a windowed list that do
+ * not touch, as "index: gap px": a row drawn at a stale height leaves a
+ * gap or overlaps the next one.
+ */
+const misfitsOf = (scroller: Element) =>
+  [...scroller.querySelectorAll<HTMLElement>("[data-index]")].flatMap((row) => {
+    const next = row.nextElementSibling;
+    if (
+      !(next instanceof HTMLElement) ||
+      Number(next.dataset.index) !== Number(row.dataset.index) + 1
+    )
+      return [];
+    const gap = Math.round(
+      next.getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+    );
+    return Math.abs(gap) > 1
+      ? [`${row.dataset.index ?? ""}: ${String(gap)}`]
+      : [];
+  });
+
+/** A width on the other side of the phone breakpoint from `width`, where every row wraps anew. */
+const otherSize = (width: number) =>
+  width >= 768 ? { height: 844, width: 390 } : { height: 768, width: 1024 };
+
 const homeRow = (page: Page) => page.locator("[data-home-row]");
 
 /** The scroller around Home's list. */
@@ -176,6 +201,33 @@ const addSessions = async (stamp: string) => {
  * Playwright's WebKit do. Each engine runs both ways: without its own, as
  * the iOS shell, and with it, where the list must not move the rows twice.
  */
+test.describe(
+  "long lists keep their rows packed when the window changes width",
+  { tag: ["@flow:workspace-home", "@flow:session-transcript"] },
+  () => {
+    test("Workspace Home and a long transcript draw each row at its new height", async ({
+      page,
+      viewport,
+    }) => {
+      await openIn(page, await inProject("load"));
+      await expect(homeRow(page).first()).toBeVisible();
+      await page.setViewportSize(otherSize(viewport?.width ?? 0));
+      await expect
+        .poll(() => homeScroller(page).evaluate(misfitsOf))
+        .toEqual([]);
+      await page.setViewportSize(viewport ?? { height: 768, width: 1024 });
+      await openLongTranscript(page);
+      await expect(
+        conversation(page).getByRole("article").first(),
+      ).toBeVisible();
+      await page.setViewportSize(otherSize(viewport?.width ?? 0));
+      await expect
+        .poll(() => conversation(page).evaluate(misfitsOf))
+        .toEqual([]);
+    });
+  },
+);
+
 const ENGINE_ANCHORING = [
   { name: "without the engine's own scroll anchoring", own: false },
   { name: "with the engine's own scroll anchoring", own: true },
