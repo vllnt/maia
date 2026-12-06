@@ -75,45 +75,30 @@ const SheetActions = ({
   onRebase,
 }: Pick<GoalSheetProps, "busy" | "moved" | "onCancel" | "onRebase"> & {
   readonly onKeys: (event: KeyboardEvent<HTMLElement>) => void;
-}) => (
-  <div className="flex flex-wrap gap-2">
-    {moved === undefined ? (
-      <Button
-        className={SHEET_BUTTON}
-        disabled={busy}
-        key="save"
-        onKeyDown={onKeys}
-        size="sm"
-        type="submit"
-      >
-        Save goal
+}) => {
+  const shared = {
+    className: SHEET_BUTTON,
+    disabled: busy,
+    onKeyDown: onKeys,
+    size: "sm",
+  } as const;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {moved === undefined ? (
+        <Button {...shared} key="save" type="submit">
+          Save goal
+        </Button>
+      ) : (
+        <Button {...shared} key="rebase" onClick={onRebase} type="button">
+          Edit the current goal
+        </Button>
+      )}
+      <Button {...shared} onClick={onCancel} type="button" variant="ghost">
+        Cancel
       </Button>
-    ) : (
-      <Button
-        className={SHEET_BUTTON}
-        disabled={busy}
-        key="rebase"
-        onClick={onRebase}
-        onKeyDown={onKeys}
-        size="sm"
-        type="button"
-      >
-        Edit the current goal
-      </Button>
-    )}
-    <Button
-      className={SHEET_BUTTON}
-      disabled={busy}
-      onClick={onCancel}
-      onKeyDown={onKeys}
-      size="sm"
-      type="button"
-      variant="ghost"
-    >
-      Cancel
-    </Button>
-  </div>
-);
+    </div>
+  );
+};
 
 /**
  * The goal's full text in a field, opening upward over the chips. Escape
