@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -23,7 +24,7 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { checkChangelog, renderChangelog } from "./changelog.mjs";
+import { checkChangelog, releaseNotes, renderChangelog } from "./changelog.mjs";
 import {
   minimumNpm,
   publishBudgetMilliseconds,
@@ -1110,11 +1111,19 @@ case "$1 $2" in
     done
     [ -f "$store/$pattern" ] && cp "$store/$pattern" "$directory/$pattern"
     exit ;;
+  "release edit")
+    while [ $# -gt 0 ]; do
+      [ "$1" = --notes-file ] && cp "$2" "$FAKE_RELEASE/notes"
+      shift
+    done ;;
   "release upload" | "release create")
     shift 3
     clobber=0
+    notes=0
     for argument in "$@"; do [ "$argument" = --clobber ] && clobber=1; done
     for argument in "$@"; do
+      [ $notes = 1 ] && { cp "$argument" "$FAKE_RELEASE/notes"; notes=0; continue; }
+      [ "$argument" = --notes-file ] && { notes=1; continue; }
       [ -f "$argument" ] || continue
       name=$(basename "$argument")
       [ -f "$store/$name" ] && [ $clobber = 0 ] && { echo "asset exists" >&2; exit 1; }
@@ -1139,9 +1148,17 @@ const BUILT_REFERENCES = Object.fromEntries(
     version: RELEASE_VERSION,
   }),
 );
+// The changelog as the tag holds it, with this release's entry on top.
+const RELEASE_CHANGELOG = renderChangelog({
+  changelog: readFileSync(`${repositoryRoot}/CHANGELOG.md`, "utf8"),
+  date: "2026-11-19",
+  previous: "v0.1.0-canary.8",
+  pulls: [{ number: 42, title: "fix(node): keep the release notes short" }],
+  version: RELEASE_VERSION,
+});
 const REFERENCE_ASSETS = {
   ...BUILT_REFERENCES,
-  [CHANGELOG_NAME]: "changelog",
+  [CHANGELOG_NAME]: RELEASE_CHANGELOG,
   [DOCS_BUNDLE_NAME]: "bundle",
   [REFERENCE_INDEX_NAME]: "index",
 };
@@ -1179,7 +1196,9 @@ const prepareRelease = (work, published) => {
 /** @param {string} work */
 const readOutcome = (work) => {
   const assets = join(work, "release", "assets");
+  const notes = join(work, "release", "notes");
   return {
+    ...(existsSync(notes) ? { notes: readFileSync(notes, "utf8") } : {}),
     kept: Object.fromEntries(
       readdirSync(assets).map((name) => [
         name,
@@ -1196,9 +1215,10 @@ const releaseStepEnvironment = (work) => ({
   ["FAKE_LOG"]: join(work, "log"),
   ["FAKE_RELEASE"]: join(work, "release"),
   ["GITHUB_REPOSITORY"]: "vllnt/maia",
-  ["PATH"]: `${join(work, "bin")}:/usr/bin:/bin`,
+  ["PATH"]: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
   ["REFERENCES"]: join(work, "references"),
   ["RELEASE_SHA"]: "0".repeat(40),
+  ["RUNNER_TEMP"]: work,
   ["VERSION"]: RELEASE_VERSION,
   ["WEB"]: join(work, "web"),
 });
@@ -1216,7 +1236,9 @@ const runReleaseStep = (input) => {
     );
     assert.equal(typeof step?.run, "string");
     prepareRelease(work, input.published);
-    const result = spawnSync("sh", ["-c", String(step?.run)], {
+    // Actions runs a step's script with -e, so a failed command ends it.
+    const result = spawnSync("sh", ["-e", "-c", String(step?.run)], {
+      cwd: repositoryRoot,
       encoding: "utf8",
       env: releaseStepEnvironment(work),
     });
@@ -1389,6 +1411,23 @@ void test("refuses to replace a published asset whose bytes differ, and uploads 
     result.log.some((line) => /^release (upload|edit)/u.test(line)),
     false,
   );
+});
+
+void test("gives the release this version's changelog entry as its notes, never GitHub's generated list", () => {
+  const expected = releaseNotes(RELEASE_CHANGELOG, RELEASE_VERSION);
+  assert.match(
+    expected,
+    /^### Fixed\n\n- keep the release notes short \(#42\)/u,
+  );
+  [{}, { published: { ["SHA256SUMS"]: "sums" } }].forEach((input) => {
+    const result = runReleaseStep(input);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.notes, expected);
+    assert.equal(
+      result.log.some((line) => line.includes("--generate-notes")),
+      false,
+    );
+  });
 });
 
 void test("creates the release with every asset when none exists", () => {
