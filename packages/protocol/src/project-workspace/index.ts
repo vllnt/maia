@@ -96,7 +96,6 @@ export {
   projectListParametersSchema,
   type ProjectListResult,
   projectListResultSchema,
-  type ProjectMetadataChangeRequest,
   type ProjectRegisterParameters,
   projectRegisterParametersSchema,
   type ProjectRegisterResult,

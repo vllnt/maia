@@ -1,160 +1,92 @@
 import type {
   AgentsChangeConfirmParameters,
-  AgentsChangeConfirmResult,
   AgentsChangePreviewParameters,
-  AgentsChangePreviewResult,
   AgentsDetectParameters,
-  AgentsDetectResult,
   AgentsListParameters,
-  AgentsListResult,
   AgentsShowParameters,
-  AgentsShowResult,
 } from "../agents/index.js";
 import type {
   ApprovalListParameters,
-  ApprovalListResult,
   ApprovalRespondParameters,
-  ApprovalRespondResult,
   ApprovalShowParameters,
-  ApprovalShowResult,
 } from "../approval/index.js";
 import type {
   BoardMessagePostParameters,
-  BoardMessagePostResult,
   BoardMessageReplyParameters,
-  BoardMessageReplyResult,
   BoardPathReadParameters,
-  BoardPathReadResult,
   BoardTaskAssignParameters,
-  BoardTaskAssignResult,
   BoardTaskCancelParameters,
-  BoardTaskCancelResult,
   BoardTaskClaimParameters,
-  BoardTaskClaimResult,
   BoardTaskCompleteParameters,
-  BoardTaskCompleteResult,
   BoardTaskCreateParameters,
-  BoardTaskCreateResult,
   BoardTaskFailParameters,
-  BoardTaskFailResult,
   BoardTaskListParameters,
-  BoardTaskListResult,
   BoardTaskNeedsReplaceParameters,
-  BoardTaskNeedsReplaceResult,
   BoardTaskPlanParameters,
-  BoardTaskPlanResult,
   BoardTaskPromoteParameters,
-  BoardTaskPromoteResult,
   BoardTaskReleaseParameters,
-  BoardTaskReleaseResult,
   BoardTaskRenewParameters,
-  BoardTaskRenewResult,
   BoardTaskReopenParameters,
-  BoardTaskReopenResult,
   BoardTaskShowParameters,
-  BoardTaskShowResult,
   BoardThreadShowParameters,
-  BoardThreadShowResult,
 } from "../board/index.js";
 import type {
   BrowserActParameters,
   BrowserCloseParameters,
   BrowserNavigateParameters,
   BrowserOpenParameters,
-  BrowserResult,
   BrowserScreenshotParameters,
   BrowserSnapshotParameters,
 } from "../browser/index.js";
-import type {
-  ReceiptGetParameters,
-  ReceiptGetResult,
-  ReceiptListResult,
-} from "../command-receipt/index.js";
+import type { ReceiptGetParameters } from "../command-receipt/index.js";
 import type {
   ConnectionCapacitySetParameters,
-  ConnectionCapacitySetResult,
   ConnectionCreateParameters,
-  ConnectionCreateResult,
   ConnectionDetectParameters,
-  ConnectionDetectResult,
   ConnectionExecutorsListParameters,
-  ConnectionExecutorsListResult,
   ConnectionExecutorsShowParameters,
-  ConnectionExecutorsShowResult,
   ConnectionGatewayCreateParameters,
-  ConnectionGatewayCreateResult,
   ConnectionGrantListParameters,
-  ConnectionGrantListResult,
   ConnectionGrantSetConfirmParameters,
-  ConnectionGrantSetConfirmResult,
   ConnectionGrantSetPreviewParameters,
-  ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
-  ConnectionListResult,
   ConnectionLoginStartParameters,
-  ConnectionLoginStartResult,
   ConnectionModelsListParameters,
-  ConnectionModelsListResult,
   ConnectionPoolListParameters,
-  ConnectionPoolListResult,
   ConnectionPoolSetConfirmParameters,
-  ConnectionPoolSetConfirmResult,
   ConnectionPoolSetPreviewParameters,
-  ConnectionPoolSetPreviewResult,
   ConnectionShowParameters,
-  ConnectionShowResult,
   ConnectionStateSetParameters,
-  ConnectionStateSetResult,
   ConnectionSystemConfirmParameters,
-  ConnectionSystemConfirmResult,
   ConnectionSystemPreviewParameters,
-  ConnectionSystemPreviewResult,
   ConnectionUpkeepConfirmParameters,
-  ConnectionUpkeepConfirmResult,
   ConnectionUpkeepPreviewParameters,
-  ConnectionUpkeepPreviewResult,
   ConnectionUpkeepRefreshParameters,
-  ConnectionUpkeepRefreshResult,
   ConnectionUsageShowParameters,
-  ConnectionUsageShowResult,
 } from "../connection/index.js";
 import type {
   ContainerCreateConfirmParameters,
-  ContainerCreateConfirmResult,
   ContainerCreatePreviewParameters,
-  ContainerCreatePreviewResult,
   ContainerIndexListParameters,
-  ContainerIndexListResult,
   ContainerListParameters,
-  ContainerListResult,
   ContainerRenameConfirmParameters,
-  ContainerRenameConfirmResult,
   ContainerRenamePreviewParameters,
-  ContainerRenamePreviewResult,
   ContainerShowParameters,
-  ContainerShowResult,
 } from "../container/index.js";
 import type {
   DiscoverySessionsListParameters,
-  DiscoverySessionsListResult,
-  SessionAdoptAlreadyAdopted,
   SessionAdoptConfirmParameters,
-  SessionAdoptConfirmResult,
   SessionAdoptPreviewParameters,
-  SessionAdoptPreviewResult,
   SessionDetachConfirmParameters,
-  SessionDetachConfirmResult,
   SessionDetachPreviewParameters,
-  SessionDetachPreviewResult,
   SessionHistoryReadParameters,
-  SessionHistoryReadResult,
 } from "../discovery/index.js";
 import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
 } from "../envelope/index.js";
-import type { EventsReadParameters, EventsReadResult } from "../event/index.js";
+import type { EventsReadParameters } from "../event/index.js";
 import type {
   ExecutionCatalogGetParameters,
   ExecutionCommandRunParameters,
@@ -162,14 +94,9 @@ import type {
   ExecutionPlacementCreateParameters,
   ExecutionPlacementShowParameters,
   ExecutionRelocationApplyParameters,
-  ExecutionRelocationApplyResult,
   ExecutionRelocationPlanParameters,
-  ExecutionRelocationPlanResult,
   ExecutionRelocationReconcileParameters,
-  ExecutionRelocationReconcileResult,
   ExecutionRelocationShowParameters,
-  ExecutionRelocationShowResult,
-  ExecutionResult,
   ExecutionWorktreeCheckpointCreateParameters,
   ExecutionWorktreeCheckpointShowParameters,
   ExecutionWorktreeCreateParameters,
@@ -178,83 +105,49 @@ import type {
   ExecutionWorktreeRemoveApplyParameters,
   ExecutionWorktreeRemovePlanParameters,
   ExecutionWorktreeStatusParameters,
-  ExecutionWorktreeSuccessResult,
   WorkspaceExecutionConfigureParameters,
   WorkspaceExecutionShowParameters,
 } from "../execution/index.js";
 import type {
   ConnectionGithubCreateParameters,
-  ConnectionGithubCreateResult,
   ConnectionGithubRevokeParameters,
-  ConnectionGithubRevokeResult,
   ConnectionGithubShowParameters,
-  ConnectionGithubShowResult,
   PrLinkParameters,
-  PrLinkResult,
   PrStatusParameters,
-  PrStatusResult,
   PrUnlinkParameters,
-  PrUnlinkResult,
   PrWatchParameters,
-  PrWatchResult,
 } from "../github/index.js";
 import type {
   GoalClearParameters,
-  GoalClearResult,
   GoalMarkParameters,
-  GoalMarkResult,
   GoalSetParameters,
-  GoalSetResult,
   GoalShowParameters,
-  GoalShowResult,
   GoalTransitionParameters,
-  GoalTransitionResult,
   GoalUpdateParameters,
-  GoalUpdateResult,
   SessionPauseConfirmParameters,
-  SessionPauseConfirmResult,
   SessionPausePreviewParameters,
-  SessionPausePreviewResult,
 } from "../goal/index.js";
 import type {
   HarnessInstallConfirmParameters,
-  HarnessInstallConfirmResult,
   HarnessInstallPreviewParameters,
-  HarnessInstallPreviewResult,
   HarnessUpdateConfirmParameters,
-  HarnessUpdateConfirmResult,
   HarnessUpdatePreviewParameters,
-  HarnessUpdatePreviewResult,
 } from "../harness/install/index.js";
-import type {
-  InstalledHarnessListParameters,
-  InstalledHarnessListResult,
-} from "../harness/installed/index.js";
+import type { InstalledHarnessListParameters } from "../harness/installed/index.js";
 import type {
   HoldListParameters,
-  HoldListResult,
   HoldPlaceConfirmParameters,
-  HoldPlaceConfirmResult,
   HoldPlacePreviewParameters,
-  HoldPlacePreviewResult,
   HoldReleaseConfirmParameters,
-  HoldReleaseConfirmResult,
   HoldReleasePreviewParameters,
-  HoldReleasePreviewResult,
 } from "../hold/index.js";
 import type {
   InboxListParameters,
-  InboxListResult,
   InboxPostParameters,
-  InboxPostResult,
   InboxRespondParameters,
-  InboxRespondResult,
   InboxSettleParameters,
-  InboxSettleResult,
   InboxShowParameters,
-  InboxShowResult,
   InboxSnoozeParameters,
-  InboxSnoozeResult,
 } from "../inbox/index.js";
 import type {
   IntegrationApplyAntigravityParameters,
@@ -264,7 +157,6 @@ import type {
   IntegrationApplyMaiaAgentParameters,
   IntegrationApplyPiParameters,
   IntegrationApplyPiRpcParameters,
-  IntegrationAuthorizationResult,
   IntegrationPlanAntigravityParameters,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
@@ -289,43 +181,21 @@ import type {
 } from "../integration-authorization/index.js";
 import type {
   InteractionCancelParameters,
-  InteractionCancelResult,
   InteractionCreateParameters,
-  InteractionCreateResult,
   InteractionListParameters,
-  InteractionListResult,
   InteractionRespondParameters,
-  InteractionRespondResult,
   InteractionShowParameters,
-  InteractionShowResult,
 } from "../interaction/index.js";
-import type {
-  InvocationContextResult,
-  InvocationContextShowParameters,
-} from "../invocation-context/index.js";
-import type {
-  MigrationPlanCheckParameters,
-  MigrationPlanCheckResult,
-} from "../migration/index.js";
+import type { InvocationContextShowParameters } from "../invocation-context/index.js";
+import type { MigrationPlanCheckParameters } from "../migration/index.js";
 import type {
   NodeUpdateApplyConfirmParameters,
-  NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
-  NodeUpdateApplyPreviewResult,
-  NodeUpdateCheckResult,
   NodeUpdatePauseParameters,
-  NodeUpdatePauseResult,
-  NodeUpdatePolicyGetResult,
   NodeUpdatePolicySetParameters,
-  NodeUpdatePolicySetResult,
   NodeUpdateResumeParameters,
-  NodeUpdateResumeResult,
   NodeUpdateRollbackConfirmParameters,
-  NodeUpdateRollbackConfirmResult,
   NodeUpdateRollbackPreviewParameters,
-  NodeUpdateRollbackPreviewResult,
-  NodeUpdateShowResult,
-  NodeUpdateStatusResult,
 } from "../node-update/index.js";
 import type {
   OrchestrationDispatchSettleTerminalParameters,
@@ -335,7 +205,6 @@ import type {
   OrchestrationQuestionCancelParameters,
   OrchestrationQuestionOpenParameters,
   OrchestrationQuestionReplyParameters,
-  OrchestrationResult,
   OrchestrationRunCreateParameters,
   OrchestrationRunListParameters,
   OrchestrationRunShowParameters,
@@ -344,57 +213,37 @@ import type {
 } from "../orchestration/index.js";
 import type {
   PairingConfirmParameters,
-  PairingConfirmResult,
   PairingPreviewParameters,
-  PairingPreviewResult,
   PairingRedeemParameters,
-  PairingRedeemResult,
-  PairingShowResult,
 } from "../pairing/index.js";
 import type {
   PortLeaseAcquireParameters,
-  PortLeaseAcquireResult,
   PortLeaseListParameters,
-  PortLeaseListResult,
   PortLeaseReleaseParameters,
-  PortLeaseReleaseResult,
   PortLeaseRenewParameters,
-  PortLeaseRenewResult,
 } from "../port-lease/index.js";
 import type {
   PresentationCatalogParameters,
-  PresentationCatalogResult,
   PresentationDirectoryParameters,
-  PresentationDirectoryResult,
   PresentationProjectListParameters,
-  PresentationProjectListResult,
   PresentationSessionListParameters,
-  PresentationSessionListResult,
 } from "../presentation/index.js";
 import type {
   PrincipalConfirmParameters,
-  PrincipalConfirmResult,
   PrincipalPreviewParameters,
-  PrincipalPreviewResult,
-  PrincipalShowResult,
 } from "../principal/index.js";
 import type {
   ProjectPageArchiveParameters,
-  ProjectPageArchiveResult,
   ProjectPageCreateParameters,
-  ProjectPageCreateResult,
   ProjectPageHistoryParameters,
-  ProjectPageHistoryResult,
   ProjectPageListParameters,
-  ProjectPageListResult,
   ProjectPagePatchParameters,
-  ProjectPagePatchResult,
   ProjectPageRestoreParameters,
-  ProjectPageRestoreResult,
   ProjectPageShowParameters,
-  ProjectPageShowResult,
 } from "../project-page/index.js";
 import type {
+  ProjectArchiveConfirmParameters,
+  ProjectArchivePreviewParameters,
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
@@ -413,10 +262,12 @@ import type {
   ProjectKnowledgeRemovePreviewParameters,
   ProjectKnowledgeSearchParameters,
   ProjectListParameters,
-  ProjectMetadataChangeRequest,
   ProjectRegisterParameters,
+  ProjectRenameConfirmParameters,
+  ProjectRenamePreviewParameters,
+  ProjectRestoreConfirmParameters,
+  ProjectRestorePreviewParameters,
   ProjectShowParameters,
-  ProjectWorkspaceResult,
   WorkspaceBranchesListParameters,
   WorkspaceCodeHostAccessShowParameters,
   WorkspaceCodeHostIssuesListParameters,
@@ -429,93 +280,49 @@ import type {
   WorkspaceSelectParameters,
   WorkspaceShowParameters,
 } from "../project-workspace/index.js";
-import type {
-  ProviderPoolListParameters,
-  ProviderPoolListResult,
-} from "../provider/index.js";
+import type { ProviderPoolListParameters } from "../provider/index.js";
 import type {
   ReachConfirmParameters,
-  ReachConfirmResult,
   ReachPreviewParameters,
-  ReachPreviewResult,
-  ReachShowResult,
 } from "../reach/index.js";
-import type {
-  ReferenceResolveParameters,
-  ReferenceResolveResult,
-} from "../reference/index.js";
+import type { ReferenceResolveParameters } from "../reference/index.js";
 import type {
   RemoteNodeInstallConfirmParameters,
-  RemoteNodeInstallConfirmResult,
   RemoteNodeInstallPreviewParameters,
-  RemoteNodeInstallPreviewResult,
   RemoteNodeListParameters,
-  RemoteNodeListResult,
   RemoteNodeRegisterConfirmParameters,
-  RemoteNodeRegisterConfirmResult,
   RemoteNodeRegisterPreviewParameters,
-  RemoteNodeRegisterPreviewResult,
   RemoteNodeRemoveConfirmParameters,
-  RemoteNodeRemoveConfirmResult,
   RemoteNodeRemovePreviewParameters,
-  RemoteNodeRemovePreviewResult,
 } from "../remote-node/index.js";
 import type {
   RoutineCreateConfirmParameters,
-  RoutineCreateConfirmResult,
   RoutineCreatePreviewParameters,
-  RoutineCreatePreviewResult,
   RoutineDisableConfirmParameters,
-  RoutineDisableConfirmResult,
   RoutineDisablePreviewParameters,
-  RoutineDisablePreviewResult,
   RoutineListParameters,
-  RoutineListResult,
   RoutineMoveConfirmParameters,
-  RoutineMoveConfirmResult,
   RoutineMovePreviewParameters,
-  RoutineMovePreviewResult,
-  RoutinePauseResult,
-  RoutineResumeResult,
   RoutineRunConfirmParameters,
-  RoutineRunConfirmResult,
-  RoutineRunPreviewResult,
   RoutineRunsParameters,
-  RoutineRunsResult,
   RoutineShowParameters,
-  RoutineShowResult,
   RoutineTransitionParameters,
   RoutineTriggerCreateConfirmParameters,
-  RoutineTriggerCreateConfirmResult,
   RoutineTriggerCreatePreviewParameters,
-  RoutineTriggerCreatePreviewResult,
   RoutineTriggerDisableParameters,
-  RoutineTriggerDisableResult,
   RoutineTriggerListParameters,
-  RoutineTriggerListResult,
   RoutineUpdateConfirmParameters,
-  RoutineUpdateConfirmResult,
   RoutineUpdatePreviewParameters,
-  RoutineUpdatePreviewResult,
 } from "../routine/index.js";
 import type {
   RunLedgerCreateParameters,
-  RunLedgerCreateResult,
   RunLedgerListParameters,
-  RunLedgerListResult,
   RunLedgerTaskDispatchParameters,
-  RunLedgerTaskDispatchResult,
   RunLedgerTaskListParameters,
-  RunLedgerTaskListResult,
   RunLedgerTaskSettleParameters,
-  RunLedgerTaskSettleResult,
   RunLedgerTaskShowParameters,
-  RunLedgerTaskShowResult,
 } from "../run-ledger/index.js";
-import type {
-  RuntimeProbeParameters,
-  RuntimeProbeResult,
-} from "../runtime/index.js";
+import type { RuntimeProbeParameters } from "../runtime/index.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type {
   InferRuntimeSchema,
@@ -523,21 +330,14 @@ import type {
 } from "../runtime-schema/index.js";
 import type {
   SecretHttpParameters,
-  SecretHttpResult,
   SecretReferenceParameters,
-  SecretReferenceResult,
   SecretRequestParameters,
-  SecretRequestResult,
   SecretSetConfirmParameters,
-  SecretSetConfirmResult,
   SecretSetPreviewParameters,
-  SecretSetPreviewResult,
 } from "../secret/index.js";
 import type {
   AgentPermissionConfirmParameters,
-  AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
-  AgentPermissionPreviewResult,
   SessionArchiveParameters,
   SessionCreateParameters,
   SessionDefaultsShowParameters,
@@ -554,7 +354,6 @@ import type {
   SessionPinParameters,
   SessionPlacementShowParameters,
   SessionRenameParameters,
-  SessionResult,
   SessionResumeParameters,
   SessionSearchParameters,
   SessionSettingsSetParameters,
@@ -562,15 +361,11 @@ import type {
   SessionSetupPreviewParameters,
   SessionShowParameters,
   SessionSpawnCapsConfirmParameters,
-  SessionSpawnCapsConfirmResult,
   SessionSpawnCapsPreviewParameters,
-  SessionSpawnCapsPreviewResult,
   SessionSpawnCapsShowParameters,
-  SessionSpawnCapsShowResult,
   SessionSpawnConfirmParameters,
   SessionSpawnPreviewParameters,
   SessionSpawnRecordParameters,
-  SessionSpawnRecordResult,
   SessionStartParameters,
   SessionStopParameters,
   SessionSwitchConfirmParameters,
@@ -580,40 +375,24 @@ import type {
 } from "../session/index.js";
 import type {
   SessionCommandConfirmParameters,
-  SessionCommandConfirmResult,
   SessionCommandListParameters,
-  SessionCommandListResult,
   SessionCommandPreviewParameters,
-  SessionCommandPreviewResult,
   SessionCommandSendParameters,
-  SessionCommandSendResult,
 } from "../session-command/index.js";
 import type {
   ProjectGuardConfirmParameters,
-  ProjectGuardConfirmResult,
   ProjectGuardPreviewParameters,
-  ProjectGuardPreviewResult,
   ProjectGuardShowParameters,
-  ProjectGuardShowResult,
 } from "../session-guard/index.js";
-import type {
-  SessionToolsShowParameters,
-  SessionToolsShowResult,
-} from "../session-tool/index.js";
+import type { SessionToolsShowParameters } from "../session-tool/index.js";
 import type {
   SkillsSyncConfirmParameters,
-  SkillsSyncConfirmResult,
   SkillsSyncPreviewParameters,
-  SkillsSyncPreviewResult,
   SkillsSyncShowParameters,
-  SkillsSyncShowResult,
 } from "../skills-sync/index.js";
-import type { SourceControlStatusResult } from "../source-control/index.js";
 import type {
   TeamWorkspaceBootstrapApplyParameters,
-  TeamWorkspaceBootstrapApplyResult,
   TeamWorkspaceBootstrapPreviewParameters,
-  TeamWorkspaceBootstrapPreviewResult,
 } from "../team-workspace/index.js";
 import type {
   LiveTerminalCloseParameters,
@@ -636,7 +415,6 @@ import type {
   TerminalEventsListParameters,
   TerminalListParameters,
   TerminalReadParameters,
-  TerminalResult,
   TerminalShowParameters,
 } from "../terminal/index.js";
 import type {
@@ -647,7 +425,6 @@ import type {
   TurnQueueEditParameters,
   TurnQueueListParameters,
   TurnQueuePromoteParameters,
-  TurnResult,
   TurnSendParameters,
   TurnShowParameters,
   TurnSteerConfirmParameters,
@@ -657,27 +434,17 @@ import type {
 import type {
   VoiceManagedTurnConfirmParameters,
   VoiceManagedTurnPreviewParameters,
-  VoiceManagedTurnPreviewResult,
   VoiceOrchestratorContextShowParameters,
-  VoiceOrchestratorContextShowResult,
   VoiceOrchestratorToolCallParameters,
-  VoiceOrchestratorToolCallResult,
   VoicePiRelayParameters,
   VoicePiRelayPreviewParameters,
-  VoicePiRelayPreviewResult,
   VoicePiRelayReconcileParameters,
-  VoicePiRelayReconcileResult,
-  VoicePiRelayResult,
 } from "../voice/index.js";
 import type {
   WebhooksChangeConfirmParameters,
-  WebhooksChangeConfirmResult,
   WebhooksChangePreviewParameters,
-  WebhooksChangePreviewResult,
   WebhooksDeliveriesParameters,
-  WebhooksDeliveriesResult,
   WebhooksListParameters,
-  WebhooksListResult,
 } from "../webhooks/index.js";
 
 import {
@@ -705,6 +472,7 @@ import {
   LOCAL_NODE_REQUEST_METHODS,
   type LocalNodeRequestMethod,
 } from "./node-api/index.js";
+import type { LocalNodeScopeResult } from "./success-result.js";
 
 export const localNodeLifecycleSchema = makeEffectRuntimeSchema(
   localNodeLifecycleEffectSchema,
@@ -1114,6 +882,8 @@ export type LocalNodeRequestPayload =
       "presentation.workspace-directory.show",
       PresentationDirectoryParameters
     >
+  | LocalNodeRequest<"project.archive.confirm", ProjectArchiveConfirmParameters>
+  | LocalNodeRequest<"project.archive.preview", ProjectArchivePreviewParameters>
   | LocalNodeRequest<"project.context.list", ProjectContextListParameters>
   | LocalNodeRequest<"project.context.record", ProjectContextRecordParameters>
   | LocalNodeRequest<"project.context.show", ProjectContextShowParameters>
@@ -1173,6 +943,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
+  | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
+  | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
+  | LocalNodeRequest<"project.restore.confirm", ProjectRestoreConfirmParameters>
+  | LocalNodeRequest<"project.restore.preview", ProjectRestorePreviewParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
@@ -1433,8 +1207,7 @@ export type LocalNodeRequestPayload =
       WorkspaceRepositoryAttachParameters
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
-  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
-  | ProjectMetadataChangeRequest;
+  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1517,232 +1290,10 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 >;
 
 export type LocalNodeSuccessResult =
-  | AgentPermissionConfirmResult
-  | AgentPermissionPreviewResult
-  | AgentsChangeConfirmResult
-  | AgentsChangePreviewResult
-  | AgentsDetectResult
-  | AgentsListResult
-  | AgentsShowResult
-  | ApprovalListResult
-  | ApprovalRespondResult
-  | ApprovalShowResult
-  | BoardMessagePostResult
-  | BoardMessageReplyResult
-  | BoardPathReadResult
-  | BoardTaskAssignResult
-  | BoardTaskCancelResult
-  | BoardTaskClaimResult
-  | BoardTaskCompleteResult
-  | BoardTaskCreateResult
-  | BoardTaskFailResult
-  | BoardTaskListResult
-  | BoardTaskNeedsReplaceResult
-  | BoardTaskPlanResult
-  | BoardTaskPromoteResult
-  | BoardTaskReleaseResult
-  | BoardTaskRenewResult
-  | BoardTaskReopenResult
-  | BoardTaskShowResult
-  | BoardThreadShowResult
-  | BrowserResult
-  | ConnectionCapacitySetResult
-  | ConnectionCreateResult
-  | ConnectionDetectResult
-  | ConnectionExecutorsListResult
-  | ConnectionExecutorsShowResult
-  | ConnectionGatewayCreateResult
-  | ConnectionGithubCreateResult
-  | ConnectionGithubRevokeResult
-  | ConnectionGithubShowResult
-  | ConnectionGrantListResult
-  | ConnectionGrantSetConfirmResult
-  | ConnectionGrantSetPreviewResult
-  | ConnectionListResult
-  | ConnectionLoginStartResult
-  | ConnectionModelsListResult
-  | ConnectionPoolListResult
-  | ConnectionPoolSetConfirmResult
-  | ConnectionPoolSetPreviewResult
-  | ConnectionShowResult
-  | ConnectionStateSetResult
-  | ConnectionSystemConfirmResult
-  | ConnectionSystemPreviewResult
-  | ConnectionUpkeepConfirmResult
-  | ConnectionUpkeepPreviewResult
-  | ConnectionUpkeepRefreshResult
-  | ConnectionUsageShowResult
-  | ContainerCreateConfirmResult
-  | ContainerCreatePreviewResult
-  | ContainerIndexListResult
-  | ContainerListResult
-  | ContainerRenameConfirmResult
-  | ContainerRenamePreviewResult
-  | ContainerShowResult
-  | DiscoverySessionsListResult
-  | EventsReadResult
-  | ExecutionRelocationApplyResult
-  | ExecutionRelocationPlanResult
-  | ExecutionRelocationReconcileResult
-  | ExecutionRelocationShowResult
-  | ExecutionResult
-  | ExecutionWorktreeSuccessResult
-  | GoalClearResult
-  | GoalMarkResult
-  | GoalSetResult
-  | GoalShowResult
-  | GoalTransitionResult
-  | GoalUpdateResult
-  | HarnessInstallConfirmResult
-  | HarnessInstallPreviewResult
-  | HarnessUpdateConfirmResult
-  | HarnessUpdatePreviewResult
-  | HoldListResult
-  | HoldPlaceConfirmResult
-  | HoldPlacePreviewResult
-  | HoldReleaseConfirmResult
-  | HoldReleasePreviewResult
-  | InboxListResult
-  | InboxPostResult
-  | InboxRespondResult
-  | InboxSettleResult
-  | InboxShowResult
-  | InboxSnoozeResult
-  | InstalledHarnessListResult
-  | IntegrationAuthorizationResult
-  | InteractionCancelResult
-  | InteractionCreateResult
-  | InteractionListResult
-  | InteractionRespondResult
-  | InteractionShowResult
-  | InvocationContextResult
+  | LocalNodeScopeResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
-  | MigrationPlanCheckResult
-  | MonitorBootstrapCreateResult
-  | NodeUpdateApplyConfirmResult
-  | NodeUpdateApplyPreviewResult
-  | NodeUpdateCheckResult
-  | NodeUpdatePauseResult
-  | NodeUpdatePolicyGetResult
-  | NodeUpdatePolicySetResult
-  | NodeUpdateResumeResult
-  | NodeUpdateRollbackConfirmResult
-  | NodeUpdateRollbackPreviewResult
-  | NodeUpdateShowResult
-  | NodeUpdateStatusResult
-  | OrchestrationResult
-  | PairingConfirmResult
-  | PairingPreviewResult
-  | PairingRedeemResult
-  | PairingShowResult
-  | PortLeaseAcquireResult
-  | PortLeaseListResult
-  | PortLeaseReleaseResult
-  | PortLeaseRenewResult
-  | PresentationCatalogResult
-  | PresentationDirectoryResult
-  | PresentationProjectListResult
-  | PresentationSessionListResult
-  | PrincipalConfirmResult
-  | PrincipalPreviewResult
-  | PrincipalShowResult
-  | PrLinkResult
-  | ProjectGuardConfirmResult
-  | ProjectGuardPreviewResult
-  | ProjectGuardShowResult
-  | ProjectPageArchiveResult
-  | ProjectPageCreateResult
-  | ProjectPageHistoryResult
-  | ProjectPageListResult
-  | ProjectPagePatchResult
-  | ProjectPageRestoreResult
-  | ProjectPageShowResult
-  | ProjectWorkspaceResult
-  | ProviderPoolListResult
-  | PrStatusResult
-  | PrUnlinkResult
-  | PrWatchResult
-  | ReachConfirmResult
-  | ReachPreviewResult
-  | ReachShowResult
-  | ReceiptGetResult
-  | ReceiptListResult
-  | ReferenceResolveResult
-  | RemoteNodeInstallConfirmResult
-  | RemoteNodeInstallPreviewResult
-  | RemoteNodeListResult
-  | RemoteNodeRegisterConfirmResult
-  | RemoteNodeRegisterPreviewResult
-  | RemoteNodeRemoveConfirmResult
-  | RemoteNodeRemovePreviewResult
-  | RoutineCreateConfirmResult
-  | RoutineCreatePreviewResult
-  | RoutineDisableConfirmResult
-  | RoutineDisablePreviewResult
-  | RoutineListResult
-  | RoutineMoveConfirmResult
-  | RoutineMovePreviewResult
-  | RoutinePauseResult
-  | RoutineResumeResult
-  | RoutineRunConfirmResult
-  | RoutineRunPreviewResult
-  | RoutineRunsResult
-  | RoutineShowResult
-  | RoutineTriggerCreateConfirmResult
-  | RoutineTriggerCreatePreviewResult
-  | RoutineTriggerDisableResult
-  | RoutineTriggerListResult
-  | RoutineUpdateConfirmResult
-  | RoutineUpdatePreviewResult
-  | RunLedgerCreateResult
-  | RunLedgerListResult
-  | RunLedgerTaskDispatchResult
-  | RunLedgerTaskListResult
-  | RunLedgerTaskSettleResult
-  | RunLedgerTaskShowResult
-  | RuntimeProbeResult
-  | SecretHttpResult
-  | SecretReferenceResult
-  | SecretRequestResult
-  | SecretSetConfirmResult
-  | SecretSetPreviewResult
-  | SessionAdoptAlreadyAdopted
-  | SessionAdoptConfirmResult
-  | SessionAdoptPreviewResult
-  | SessionCommandConfirmResult
-  | SessionCommandListResult
-  | SessionCommandPreviewResult
-  | SessionCommandSendResult
-  | SessionDetachConfirmResult
-  | SessionDetachPreviewResult
-  | SessionHistoryReadResult
-  | SessionPauseConfirmResult
-  | SessionPausePreviewResult
-  | SessionResult
-  | SessionSpawnCapsConfirmResult
-  | SessionSpawnCapsPreviewResult
-  | SessionSpawnCapsShowResult
-  | SessionSpawnRecordResult
-  | SessionToolsShowResult
-  | SkillsSyncConfirmResult
-  | SkillsSyncPreviewResult
-  | SkillsSyncShowResult
-  | SourceControlStatusResult
-  | TeamWorkspaceBootstrapApplyResult
-  | TeamWorkspaceBootstrapPreviewResult
-  | TerminalResult
-  | TurnResult
-  | VoiceManagedTurnPreviewResult
-  | VoiceOrchestratorContextShowResult
-  | VoiceOrchestratorToolCallResult
-  | VoicePiRelayPreviewResult
-  | VoicePiRelayReconcileResult
-  | VoicePiRelayResult
-  | WebhooksChangeConfirmResult
-  | WebhooksChangePreviewResult
-  | WebhooksDeliveriesResult
-  | WebhooksListResult;
+  | MonitorBootstrapCreateResult;
 
 const localNodeSuccessResultSchemaInferred = makeEffectRuntimeSchema(
   localNodeSuccessResultEffectSchema,

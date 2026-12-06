@@ -153,14 +153,17 @@ const maximumGraphBytes = 2_276_573 + 8 * 1024;
  * (248 and 214). The migration scope (entry, contract, policy and
  * descriptor of `migration.plan.check`) adds four more to both, and the
  * source-control scope (entry, contract and descriptor) three more,
- * measured (255 and 221).
+ * measured (255 and 221). The scope success results leave the local Node
+ * contract for its own file, so the Project archive and restore requests
+ * fit under the contract's size limit: one more file on the package entry,
+ * measured (256 and 221).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 255,
+      ["."]: 256,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
