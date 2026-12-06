@@ -197,8 +197,29 @@ const FoldedMenus = ({
  * menu holds the context menus, and the Workspace switcher sits beside it as a
  * sheet (see `WorkspaceSheet`).
  */
+/**
+ * A dev build's `branch@0123456`: a long branch truncates, the commit after
+ * `@` always shows (a branch name holds no `@`).
+ */
+const Checkout = ({ label }: { readonly label: string }) => {
+  const at = label.lastIndexOf("@");
+  return (
+    <span
+      className="ml-1.5 flex min-w-0 font-mono text-[length:var(--shell-fs-meta)] font-normal text-[oklch(var(--shell-text-secondary))] max-md:sr-only"
+      data-testid="dev-checkout"
+      title={label}
+    >
+      {at === -1 ? null : (
+        <span className="max-w-40 truncate">{label.slice(0, at)}</span>
+      )}
+      <span className="shrink-0">{at === -1 ? label : label.slice(at)}</span>
+    </span>
+  );
+};
+
 export const MenuStrip = ({
   badge,
+  checkout,
   isMac,
   menus,
   run,
@@ -206,6 +227,8 @@ export const MenuStrip = ({
 }: {
   /** The channel badge beside `Maia` (`Nightly`, `Dev`); none on Stable. */
   readonly badge?: string;
+  /** The checkout of a dev build (`branch@0123456`), after the badge. */
+  readonly checkout?: string;
   readonly isMac: boolean;
   readonly menus: readonly Menu[];
   readonly run: Run;
@@ -231,6 +254,7 @@ export const MenuStrip = ({
             {badge}
           </span>
         )}
+        {checkout === undefined ? null : <Checkout label={checkout} />}
       </MenubarTrigger>
       <MenubarContent className={cn(FONT, "w-56")} collisionPadding={8}>
         <Entries isMac={isMac} items={maiaMenu()} run={run} />
