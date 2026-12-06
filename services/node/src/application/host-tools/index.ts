@@ -4,7 +4,4 @@ export {
   acquireVendorCli,
   type HostToolsInput,
 } from "./acquire.js";
-export {
-  acquireConnectionUsage,
-  type ConnectionUsageInput,
-} from "./connection-usage.js";
+export { acquireConnectionUsage } from "./connection-usage.js";

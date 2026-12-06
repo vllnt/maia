@@ -1,7 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect } from "effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { makeConnectionUsageService } from "../../connection/index.js";
 import { authorizedClaudeExecutable } from "../../harness/claude/index.js";
@@ -10,7 +8,7 @@ import { remotePlatformLayer } from "../../remote/index.js";
 
 type Dependencies = Parameters<typeof makeConnectionUsageService>[0];
 
-export type ConnectionUsageInput = {
+type ConnectionUsageInput = {
   readonly database: {
     readonly recordConnectionUsage: Dependencies["recordUsage"];
     readonly showClaudeCodeIntegrationAuthorization: Parameters<
@@ -33,13 +31,8 @@ export type ConnectionUsageInput = {
 export const acquireConnectionUsage = Effect.fn(
   "DesktopNode.acquireConnectionUsage",
 )(function* ({ database, nodePrivateRoot, shared }: ConnectionUsageInput) {
-  const platform = yield* Effect.all({
-    crypto: SecureRandom.SecureRandom,
-    spawner: ChildProcessSpawner,
-  }).pipe(Effect.provide([NodeCrypto.layer, remotePlatformLayer]));
-  return makeConnectionUsageService({
+  return yield* makeConnectionUsageService({
     claude: {
-      ...platform,
       environment: shared.environment,
       resolveExecutable: authorizedClaudeExecutable(() =>
         database.showClaudeCodeIntegrationAuthorization(),
@@ -56,5 +49,5 @@ export const acquireConnectionUsage = Effect.fn(
     nodePrivateRoot,
     recordUsage: database.recordConnectionUsage,
     scope: yield* Effect.scope,
-  });
+  }).pipe(Effect.provide([NodeCrypto.layer, remotePlatformLayer]));
 });

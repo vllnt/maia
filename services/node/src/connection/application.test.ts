@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeTelemetryLayer } from "../telemetry/index.js";
 import { makeMigratedTestDatabase } from "../testing/database.js";
 import {
   steerUnsupported,
@@ -260,6 +261,7 @@ describe("connection.models.list", () => {
       ...(await makeServices()),
       connectionUsage: {
         completeLogin: () => Effect.die("A model list finishes no login."),
+        endLogin: () => Effect.void,
         listModels: (connection) =>
           Effect.sync(() => {
             asked.push(connection.connectionId);
@@ -321,6 +323,7 @@ describe("connection.models.list", () => {
       ...base,
       connectionUsage: {
         completeLogin: () => Effect.die("A model list finishes no login."),
+        endLogin: () => Effect.void,
         listModels: (connection) =>
           Effect.succeed({
             connectionId: connection.connectionId,
@@ -622,6 +625,7 @@ describe("connection.executors.list", () => {
 /** A vendor adapter double: every account answers with one new reading, and the double notes each read. */
 const vendorDouble = (read: string[]): ConnectionUsageService => ({
   completeLogin: () => Effect.die("An executors read never finishes a login."),
+  endLogin: () => Effect.void,
   listModels: () => Effect.die("An executors read never lists models."),
   refresh: (connection) =>
     Effect.sync(() => {
@@ -757,16 +761,20 @@ describe("connection.executors.show", () => {
 
 const PASTED_CODE = "pasted-one-time-code_0123456789";
 
-type SignInSeen = { readonly codes: string[]; readonly flows: string[] };
+type SignInSeen = {
+  readonly codes: string[];
+  readonly ended: string[];
+  readonly flows: string[];
+};
 
 /** A vendor sign-in double: Claude's link on start, and the CLI's verdict on the code. */
 const signInDouble = (
   finishes: boolean,
   seen: SignInSeen,
 ): ConnectionUsageService => ({
-  completeLogin: (_connection, loginId, code) =>
+  completeLogin: (_connection, loginId, authorizationCode) =>
     Effect.suspend(() => {
-      seen.codes.push(`${loginId}:${Redacted.value(code)}`);
+      seen.codes.push(`${loginId}:${Redacted.value(authorizationCode)}`);
       return finishes
         ? Effect.void
         : Effect.fail(
@@ -775,6 +783,10 @@ const signInDouble = (
               "Claude Code could not finish sign-in. Start sign-in again.",
             ),
           );
+    }),
+  endLogin: (_connection, loginId) =>
+    Effect.sync(() => {
+      seen.ended.push(loginId);
     }),
   listModels: () => Effect.die("A sign-in lists no models."),
   refresh: () => Effect.die("A sign-in reads no usage."),
@@ -790,7 +802,7 @@ const signInDouble = (
 });
 
 const signInServices = async (finishes = true) => {
-  const seen: SignInSeen = { codes: [], flows: [] };
+  const seen: SignInSeen = { codes: [], ended: [], flows: [] };
   const services = {
     ...(await makeServices()),
     connectionUsage: signInDouble(finishes, seen),
@@ -821,14 +833,14 @@ const startPasted = (services: NodeServices, commandId = "command_start") =>
 const completeWith = (
   services: NodeServices,
   parameters: {
-    readonly code?: string;
+    readonly authorizationCode?: string;
     readonly expectedRevision?: string;
   } = {},
 ) =>
   run(services, {
     method: "connection.login.complete",
     parameters: {
-      code: parameters.code ?? PASTED_CODE,
+      authorizationCode: parameters.authorizationCode ?? PASTED_CODE,
       commandId: "command_complete",
       connectionId: "connection_1",
       expectedRevision: parameters.expectedRevision ?? "2",
@@ -863,6 +875,7 @@ describe("connection.login.complete", () => {
     });
     expect(seen).toEqual({
       codes: [`login_01:${PASTED_CODE}`],
+      ended: [],
       flows: ["pasted-code"],
     });
     expect(JSON.stringify(finished)).not.toContain(PASTED_CODE);
@@ -910,7 +923,7 @@ describe("connection.login.complete", () => {
       run(services, {
         method: "connection.login.complete",
         parameters: {
-          code: PASTED_CODE,
+          authorizationCode: PASTED_CODE,
           commandId: "command_codex_complete",
           connectionId: "connection_2",
           expectedRevision: "1",
@@ -919,6 +932,84 @@ describe("connection.login.complete", () => {
       }),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(seen.codes).toEqual([]);
+  });
+});
+
+/** The journal refuses the next login record as if the account had changed meanwhile. */
+const refusingRecords = (services: NodeServices): NodeServices => ({
+  ...services,
+  database: {
+    ...services.database,
+    recordConnectionLogin: () =>
+      Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The connection changed since the expected revision.",
+          true,
+        ),
+      ),
+  },
+});
+
+describe("connection.login journal refusals", () => {
+  it("ends a new sign-in whose start the journal refuses", async () => {
+    const { seen, services } = await signInServices();
+    await expect(startPasted(refusingRecords(services))).rejects.toMatchObject({
+      code: "storage_conflict",
+    });
+    expect(seen.ended).toEqual(["login_01"]);
+  });
+
+  it("says a finished sign-in stands when the account changed while it waited", async () => {
+    const { services } = await signInServices();
+    await startPasted(services);
+    await expect(completeWith(refusingRecords(services))).rejects.toMatchObject(
+      {
+        code: "storage_conflict",
+        message:
+          "Claude Code signed in, but the account changed while it waited: reload the account; it needs no new sign-in.",
+      },
+    );
+  });
+});
+
+describe("connection.login.complete telemetry", () => {
+  it("leaves the code out of every log annotation and span attribute, even when the request is recorded whole", async () => {
+    const { services } = await signInServices();
+    await startPasted(services);
+    const lines: string[] = [];
+    const parameters = {
+      authorizationCode: PASTED_CODE,
+      commandId: "command_complete",
+      connectionId: "connection_1",
+      expectedRevision: "2",
+      loginId: "login_01",
+    };
+    await Effect.runPromise(
+      executeConnectionRequest(services, {
+        method: "connection.login.complete",
+        parameters,
+      }).pipe(
+        Effect.tap(() => Effect.logInfo("connection.request", parameters)),
+        Effect.annotateLogs(parameters),
+        Effect.withSpan("connection.request", { attributes: parameters }),
+        Effect.provide(
+          makeTelemetryLayer({
+            component: "test",
+            flushWindow: "1 hour",
+            write: (batch) =>
+              Effect.sync(() => {
+                lines.push(...batch);
+              }),
+          }),
+        ),
+        Effect.scoped,
+      ),
+    );
+    const written = lines.join("\n");
+    expect(written).toContain("connection.request");
+    expect(written).toContain("[REDACTED]");
+    expect(written).not.toContain(PASTED_CODE);
   });
 });
 

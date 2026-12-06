@@ -243,9 +243,12 @@ const bounded = <TError>(stream: Stream.Stream<Uint8Array, TError>) =>
     Effect.map((bytes) => bytes.toString("utf8")),
   );
 
+/** What one bounded command runs with. */
+type RunContext = Pick<Context, "environment" | "home" | "spawner" | "timeout">;
+
 /** The exact environment, no stdin, and a hard kill half a second after a stop. */
 const command = (
-  context: Context,
+  context: RunContext,
   path: string,
   arguments_: readonly string[],
 ) =>
@@ -261,7 +264,7 @@ const command = (
 
 /** One bounded command; a timeout or spawn failure reads as none, and the scope ends the process. */
 const run = (
-  context: Context,
+  context: RunContext,
   path: string,
   arguments_: readonly string[],
 ): Effect.Effect<Option.Option<Run>> =>
@@ -493,6 +496,38 @@ const sessionCliWith = (context: Context, nodeVersion: string) =>
       yield* run(context, found.value, ["--version"]),
     );
   });
+
+/**
+ * `claude auth status --json` against one account's own root, bounded and
+ * read like a detect: a run that fails or times out reads as `unknown`.
+ */
+export const readClaudeStatus = (input: {
+  readonly configDirectory: string;
+  readonly environment: VendorCliInput["environment"];
+  readonly executable: string;
+  readonly spawner: ChildProcessSpawner["Service"];
+  readonly timeout: Duration.Input;
+}): Effect.Effect<VendorAuth> =>
+  run(
+    {
+      environment: {
+        ...inheritedEnvironment(input.environment),
+        ["CLAUDE_CONFIG_DIR"]: input.configDirectory,
+        ["DISABLE_AUTOUPDATER"]: "1",
+      },
+      spawner: input.spawner,
+      timeout: input.timeout,
+    },
+    input.executable,
+    CLAUDE.status,
+  ).pipe(
+    Effect.map(
+      Option.match({
+        onNone: (): VendorAuth => ({ auth: "unknown" }),
+        onSome: CLAUDE.statusOf,
+      }),
+    ),
+  );
 
 export const inheritedEnvironment = (
   environment: VendorCliInput["environment"],

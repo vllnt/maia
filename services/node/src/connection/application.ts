@@ -167,6 +167,16 @@ const requireLoginTarget = (
     Effect.andThen(requireLoginFlow(connection, request.parameters.flow)),
   );
 
+const loginUsage = (services: Services, verb: "finish" | "start") =>
+  services.connectionUsage === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `This Node cannot ${verb} vendor sign-ins.`,
+        ),
+      )
+    : Effect.succeed(services.connectionUsage);
+
 const startLogin = Effect.fn("Connection.startLogin")(function* (
   services: Services,
   actorId: string,
@@ -181,21 +191,22 @@ const startLogin = Effect.fn("Connection.startLogin")(function* (
     request.parameters.connectionId,
   );
   yield* requireLoginTarget(connection, request);
-  const usage = services.connectionUsage;
-  if (usage === undefined)
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "This Node cannot start vendor sign-ins.",
-      ),
-    );
+  const usage = yield* loginUsage(services, "start");
   const login = yield* usage.startLogin(connection, request.parameters.flow);
-  return yield* services.database.recordConnectionLogin(
-    actorId,
-    request,
-    login,
-  );
+  // A start the journal refuses, as when the account changed meanwhile, leaves no sign-in waiting.
+  return yield* services.database
+    .recordConnectionLogin(actorId, request, login)
+    .pipe(Effect.tapError(() => usage.endLogin(connection, login.loginId)));
 });
+
+/** The CLI already wrote the credential; the account's record moved on meanwhile. */
+const signedInMeanwhile = (error: NodeRuntimeError) =>
+  error.code === "storage_conflict"
+    ? makeNodeRuntimeError(
+        "storage_conflict",
+        "Claude Code signed in, but the account changed while it waited: reload the account; it needs no new sign-in.",
+      )
+    : error;
 
 /**
  * Hands the code to the sign-in `connection.login.start` left waiting and
@@ -213,21 +224,21 @@ const completeLogin = Effect.fn("Connection.completeLogin")(function* (
     request,
   );
   if (replay !== undefined) return replay;
-  const { code, connectionId, expectedRevision, loginId } = request.parameters;
+  const { authorizationCode, connectionId, expectedRevision, loginId } =
+    request.parameters;
   const connection = yield* services.database.readConnection(connectionId);
   yield* requireRevision(connection, expectedRevision);
   if (connection.executor !== EXECUTOR_IDS.claudeCode)
     return yield* refuse("Only a Claude Code sign-in finishes with a code.");
-  const usage = services.connectionUsage;
-  if (usage === undefined)
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "This Node cannot finish vendor sign-ins.",
-      ),
-    );
-  yield* usage.completeLogin(connection, loginId, Redacted.make(code));
-  return yield* services.database.recordConnectionLogin(actorId, request);
+  const usage = yield* loginUsage(services, "finish");
+  yield* usage.completeLogin(
+    connection,
+    loginId,
+    Redacted.make(authorizationCode),
+  );
+  return yield* services.database
+    .recordConnectionLogin(actorId, request)
+    .pipe(Effect.mapError(signedInMeanwhile));
 });
 
 /** Reads the vendor now and stores what it answered, or why it could not. */

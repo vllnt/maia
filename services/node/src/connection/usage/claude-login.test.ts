@@ -16,10 +16,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
-import type { Connection } from "@maiaos/protocol";
 import { Effect, Layer, Redacted } from "effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
 import { claudeSignInLink, makeClaudeLoginService } from "./claude-login.js";
@@ -31,15 +28,20 @@ const platform = Layer.merge(
   NodeCrypto.layer,
 );
 
+/** The shape claude 2.1.327 prints, with made-up values. */
 const LINK =
-  "https://claude.com/cai/oauth/authorize?code=true&client_id=client&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s";
+  "https://claude.com/cai/oauth/authorize?code=true&client_id=client&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Aprofile&state=s";
 const GOOD_CODE = "good-code#state_value";
+/** Exits 0 but leaves the account signed out. */
+const SIGNED_OUT_CODE = "signed-out#state_value";
+/** Exits 0 and signs in, but prints a status Maia cannot parse. */
+const UNREADABLE_CODE = "unreadable#state_value";
 
 /**
  * A fake `claude`: `auth login` records its environment, arguments and
- * folder, prints what the real CLI prints and reads one line; the good code
- * marks the root signed in. `silent` exits before it prints a link.
- * `auth status --json` reports the mark.
+ * folder, prints what the real CLI prints, a localhost link first, and reads
+ * one line; the good code marks the root signed in. `silent` exits before it
+ * prints a link. `auth status --json` reports the mark.
  */
 const fakeClaude = (records: string, mode: "silent" | "waits") =>
   [
@@ -48,18 +50,23 @@ const fakeClaude = (records: string, mode: "silent" | "waits") =>
     `  /usr/bin/env > '${records}/login.env'`,
     `  printf '%s\\n' "$*" > '${records}/login.args'`,
     `  printf '%s\\n' "$PWD" > '${records}/login.cwd'`,
-    `  printf '%s\\n' "$$" > '${records}/login.pid'`,
+    `  printf '%s\\n' "$$" >> '${records}/login.pid'`,
     ...(mode === "silent" ? ["  exit 1"] : []),
     "  printf 'Opening browser to sign in\\n'",
-    "  printf '%s\\n' 'Also try https://example.com/cai/oauth/authorize and https://user@claude.com/x'",
+    "  printf '%s\\n' 'Try https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback'",
     `  printf '%s\\n' "If the browser didn't open, visit: ${LINK}"`,
     "  printf 'Paste code here if prompted > '",
     "  IFS= read -r code",
+    "  sleep 0.2",
     `  printf '%s\\n' "$code" >> '${records}/codes'`,
-    `  if [ "$code" = '${GOOD_CODE}' ]; then : > "$CLAUDE_CONFIG_DIR/signed-in"; printf 'Login successful.\\n'; exit 0; fi`,
+    `  if [ "$code" = '${GOOD_CODE}' ]; then : > "$CLAUDE_CONFIG_DIR/signed-in"; exit 0; fi`,
+    `  if [ "$code" = '${UNREADABLE_CODE}' ]; then : > "$CLAUDE_CONFIG_DIR/unreadable"; exit 0; fi`,
+    `  if [ "$code" = '${SIGNED_OUT_CODE}' ]; then exit 0; fi`,
     "  printf 'Invalid code\\n' >&2; exit 1",
     "fi",
     'if [ "$*" = "auth status --json" ]; then',
+    `  printf '%s\\n' "$DISABLE_AUTOUPDATER" > '${records}/status.autoupdater'`,
+    "  if [ -f \"$CLAUDE_CONFIG_DIR/unreadable\" ]; then printf 'not json\\n'; exit 0; fi",
     '  if [ -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then',
     `    printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0`,
     "  fi",
@@ -69,96 +76,94 @@ const fakeClaude = (records: string, mode: "silent" | "waits") =>
     "",
   ].join("\n");
 
-type Fixture = {
-  readonly connection: Connection;
-  readonly home: string;
-  readonly records: string;
-  readonly root: string;
-  readonly temporary: string;
-};
-
-const nil = JSON.parse("null") as null;
-
 const fixture = (mode: "silent" | "waits" = "waits") =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const base = await realpath(
         await mkdtemp(join(tmpdir(), "maia-claude-login-")),
       );
-      const bin = join(base, "bin");
-      const home = join(base, "home");
-      const records = join(base, "records");
-      const root = join(base, "root");
-      const temporary = join(base, "tmp");
+      const [bin, home, records, root, temporaryDirectory] = [
+        "bin",
+        "home",
+        "records",
+        "root",
+        "tmp",
+      ].map((name) => join(base, name)) as [
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
       await Promise.all(
-        [bin, home, records, root, temporary].map((path) =>
+        [bin, home, records, root, temporaryDirectory].map((path) =>
           mkdir(path, { mode: 0o700 }),
         ),
       );
       await writeFile(join(bin, "claude"), fakeClaude(records, mode));
       await chmod(join(bin, "claude"), 0o755);
-      const connection: Connection = {
-        configRoot: { kind: "maia-managed", path: root },
+      const target = {
         connectionId: "connection_claude",
-        createdAt: "2026-12-01T00:00:00.000Z",
-        executor: "claude-code",
-        limitedUntil: nil,
-        maxConcurrentSessions: 2,
-        name: "claude-1",
-        revision: "2",
-        schemaVersion: "maia.connection/v1",
-        state: "enabled",
-        updatedAt: "2026-12-01T00:00:00.000Z",
+        root,
+        temporaryDirectory,
       };
-      return { base, bin, connection, home, records, root, temporary };
+      return { base, bin, home, records, target };
     }),
     (made) =>
       Effect.promise(() => rm(made.base, { force: true, recursive: true })),
   );
 
-const serviceFor = (made: Fixture & { readonly bin: string }) =>
-  Effect.gen(function* () {
-    return makeClaudeLoginService({
-      crypto: yield* SecureRandom.SecureRandom,
-      environment: { ["HOME"]: made.home, ["PATH"]: "/usr/bin:/bin" },
-      minutes: 15,
-      resolveExecutable: () =>
-        Effect.succeed({ executable: join(made.bin, "claude") }),
-      scope: yield* Effect.scope,
-      spawner: yield* ChildProcessSpawner,
-    });
+type Fixture = Effect.Success<ReturnType<typeof fixture>>;
+
+const serviceFor = (made: Fixture) =>
+  makeClaudeLoginService({
+    environment: { ["HOME"]: made.home, ["PATH"]: "/usr/bin:/bin" },
+    minutes: 15,
+    resolveExecutable: () =>
+      Effect.succeed({ executable: join(made.bin, "claude") }),
   });
 
 const read = (path: string) =>
   Effect.promise(() => readFile(path, "utf8").catch(() => ""));
 
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 describe("the sign-in link Claude Code prints", () => {
-  it("is the first https address on a Claude or Anthropic host", () => {
+  it("is the manual-code authorize link on a Claude host", () => {
     expect(claudeSignInLink(`If the browser didn't open, visit: ${LINK}`)).toBe(
       LINK,
     );
-    expect(
-      claudeSignInLink(
-        "see https://example.com/x then https://console.anthropic.com/oauth",
-      ),
-    ).toBe("https://console.anthropic.com/oauth");
-    expect(claudeSignInLink("https://claude.ai/oauth/authorize")).toBe(
-      "https://claude.ai/oauth/authorize",
+    const console =
+      "https://console.anthropic.com/oauth/authorize?code=true&redirect_uri=https://console.anthropic.com/oauth/code/callback";
+    expect(claudeSignInLink(`see https://example.com/x then ${console}`)).toBe(
+      new URL(console).href,
     );
   });
 
-  it("ignores other hosts, credentials, ports, plain http and look-alikes", () => {
+  it("ignores other hosts, credentials, ports, plain http, look-alikes and localhost callbacks", () => {
+    const query =
+      "?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback";
     [
       "Opening browser to sign in",
-      "https://example.com/cai/oauth/authorize",
-      "https://user@claude.com/cai/oauth/authorize",
-      "https://user:pass@claude.com/x",
-      "https://claude.com:8443/x",
-      "http://claude.com/x",
-      "https://claude.com.example.com/x",
-      "https://evilclaude.com/x",
-      "https://anthropic.com.evil/x",
-      `https://claude.com/${"x".repeat(2048)}`,
+      `https://example.com/cai/oauth/authorize${query}`,
+      `https://user@claude.com/cai/oauth/authorize${query}`,
+      `https://claude.com:8443/cai/oauth/authorize${query}`,
+      `http://claude.com/cai/oauth/authorize${query}`,
+      `https://claude.com.example.com/cai/oauth/authorize${query}`,
+      `https://evilclaude.com/cai/oauth/authorize${query}`,
+      `https://anthropic.com/oauth/authorize${query}`,
+      `https://claude.com/cai/oauth/token${query}`,
+      "https://claude.com/cai/oauth/authorize?code=false&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Fcb",
+      "https://claude.com/cai/oauth/authorize?code=true",
+      "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
+      `https://claude.com/cai/oauth/authorize${query}&pad=${"x".repeat(2048)}`,
     ].forEach((line) => {
       expect(claudeSignInLink(line)).toBeUndefined();
     });
@@ -172,7 +177,7 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
       Effect.gen(function* () {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
-        const login = yield* logins.start(made.connection, made.temporary);
+        const login = yield* logins.start(made.target);
         expect(login.authUrl).toBe(LINK);
         expect(login.loginId).toMatch(/^login_[0-9a-f]{32}$/u);
         // The test clock starts at the epoch: the sign-in waits 15 minutes.
@@ -183,35 +188,34 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
         expect(environment).toEqual(
           expect.arrayContaining([
             "BROWSER=true",
-            `CLAUDE_CONFIG_DIR=${made.root}`,
+            `CLAUDE_CONFIG_DIR=${made.target.root}`,
+            "DISABLE_AUTOUPDATER=1",
             `HOME=${made.home}`,
             "PATH=/usr/bin:/bin",
           ]),
         );
         // What Maia passed, and what the shell itself sets: nothing else.
-        const keys = environment.map((line) =>
-          line.slice(0, line.indexOf("=")),
-        );
+        const allowed = new Set([
+          "_",
+          "BROWSER",
+          "CLAUDE_CONFIG_DIR",
+          "DISABLE_AUTOUPDATER",
+          "HOME",
+          "OLDPWD",
+          "PATH",
+          "PWD",
+          "SHLVL",
+        ]);
         expect(
-          keys.filter(
-            (key) =>
-              ![
-                "_",
-                "BROWSER",
-                "CLAUDE_CONFIG_DIR",
-                "HOME",
-                "OLDPWD",
-                "PATH",
-                "PWD",
-                "SHLVL",
-              ].includes(key),
-          ),
+          environment
+            .map((line) => line.slice(0, line.indexOf("=")))
+            .filter((key) => !allowed.has(key)),
         ).toEqual([]);
         expect(yield* read(join(made.records, "login.args"))).toBe(
           "auth login --claudeai\n",
         );
         expect(yield* read(join(made.records, "login.cwd"))).toBe(
-          `${made.temporary}\n`,
+          `${made.target.temporaryDirectory}\n`,
         );
         expect(
           yield* Effect.promise(() =>
@@ -225,25 +229,23 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
   );
 
   it.effect(
-    "writes the code to the CLI once and succeeds when it reports the account signed in",
+    "writes the code once, answers a retry in flight with the same result, then takes no other",
     () =>
       Effect.gen(function* () {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
-        const login = yield* logins.start(made.connection, made.temporary);
-        yield* logins.complete(
-          made.connection,
+        const login = yield* logins.start(made.target);
+        const finish = logins.complete(
+          made.target.connectionId,
           login.loginId,
           Redacted.make(GOOD_CODE),
         );
+        yield* Effect.all([finish, finish], { concurrency: "unbounded" });
         expect(yield* read(join(made.records, "codes"))).toBe(`${GOOD_CODE}\n`);
-        const again = yield* Effect.flip(
-          logins.complete(
-            made.connection,
-            login.loginId,
-            Redacted.make(GOOD_CODE),
-          ),
+        expect(yield* read(join(made.records, "status.autoupdater"))).toBe(
+          "1\n",
         );
+        const again = yield* Effect.flip(finish);
         expect(again).toMatchObject({
           code: "resource_not_found",
           message:
@@ -259,28 +261,30 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
       Effect.gen(function* () {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
-        const login = yield* logins.start(made.connection, made.temporary);
-        const unknown = yield* Effect.flip(
-          logins.complete(
-            made.connection,
-            "login_unknown",
-            Redacted.make(GOOD_CODE),
+        const login = yield* logins.start(made.target);
+        const failures = yield* Effect.all([
+          Effect.flip(
+            logins.complete(
+              made.target.connectionId,
+              "login_unknown",
+              Redacted.make(GOOD_CODE),
+            ),
           ),
-        );
-        const elsewhere = yield* Effect.flip(
-          logins.complete(
-            { ...made.connection, connectionId: "connection_other" },
-            login.loginId,
-            Redacted.make(GOOD_CODE),
+          Effect.flip(
+            logins.complete(
+              "connection_other",
+              login.loginId,
+              Redacted.make(GOOD_CODE),
+            ),
           ),
-        );
-        [unknown, elsewhere].forEach((failure) => {
+        ]);
+        failures.forEach((failure) => {
           expect(failure.code).toBe("resource_not_found");
           expect(failure.message).not.toContain(GOOD_CODE);
         });
         expect(yield* read(join(made.records, "codes"))).toBe("");
         yield* logins.complete(
-          made.connection,
+          made.target.connectionId,
           login.loginId,
           Redacted.make(GOOD_CODE),
         );
@@ -288,25 +292,54 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
   );
 
   it.effect(
-    "fails plainly when the CLI rejects the code, without naming it",
+    "fails plainly when the CLI rejects the code or its status says signed out, without naming the code",
     () =>
       Effect.gen(function* () {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
-        const login = yield* logins.start(made.connection, made.temporary);
-        const failure = yield* Effect.flip(
-          logins.complete(
-            made.connection,
-            login.loginId,
-            Redacted.make("wrong-code"),
-          ),
+        const failures = yield* Effect.forEach(
+          ["wrong-code", SIGNED_OUT_CODE],
+          (code) =>
+            logins
+              .start(made.target)
+              .pipe(
+                Effect.flatMap((login) =>
+                  Effect.flip(
+                    logins.complete(
+                      made.target.connectionId,
+                      login.loginId,
+                      Redacted.make(code),
+                    ),
+                  ),
+                ),
+              ),
         );
-        expect(failure).toMatchObject({
-          code: "configuration_invalid",
-          message: "Claude Code could not finish sign-in. Start sign-in again.",
+        failures.forEach((failure) => {
+          expect(failure).toMatchObject({
+            code: "configuration_invalid",
+            message:
+              "Claude Code could not finish sign-in. Start sign-in again.",
+          });
+          expect(failure.message).not.toMatch(/wrong-code|signed-out/u);
         });
-        expect(failure.message).not.toContain("wrong-code");
-        expect(yield* read(join(made.records, "codes"))).toBe("wrong-code\n");
+        expect(yield* read(join(made.records, "codes"))).toBe(
+          `wrong-code\n${SIGNED_OUT_CODE}\n`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect(
+    "keeps a sign-in the CLI finished when its status cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* fixture();
+        const logins = yield* serviceFor(made);
+        const login = yield* logins.start(made.target);
+        yield* logins.complete(
+          made.target.connectionId,
+          login.loginId,
+          Redacted.make(UNREADABLE_CODE),
+        );
       }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
@@ -314,9 +347,7 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
     Effect.gen(function* () {
       const made = yield* fixture("silent");
       const logins = yield* serviceFor(made);
-      const failure = yield* Effect.flip(
-        logins.start(made.connection, made.temporary),
-      );
+      const failure = yield* Effect.flip(logins.start(made.target));
       expect(failure).toMatchObject({
         code: "transport_failed",
         message:
@@ -328,39 +359,52 @@ describe("a Claude Code sign-in finished by a pasted code", () => {
   it.effect("ends a waiting CLI when the Node's scope closes", () =>
     Effect.gen(function* () {
       const made = yield* fixture();
-      const pid = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const logins = yield* serviceFor(made);
-          yield* logins.start(made.connection, made.temporary);
-          return Number(yield* read(join(made.records, "login.pid")));
-        }),
+      yield* Effect.scoped(
+        Effect.flatMap(serviceFor(made), (logins) => logins.start(made.target)),
       );
+      const pid = Number(yield* read(join(made.records, "login.pid")));
       expect(pid).toBeGreaterThan(1);
-      expect(() => process.kill(pid, 0)).toThrow();
+      expect(running(pid)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.effect(
-    "ends an older waiting sign-in when the account starts another",
+    "replaces an older waiting sign-in of the same account, and ends one on request",
     () =>
       Effect.gen(function* () {
         const made = yield* fixture();
         const logins = yield* serviceFor(made);
-        const first = yield* logins.start(made.connection, made.temporary);
-        const second = yield* logins.start(made.connection, made.temporary);
+        const first = yield* logins.start(made.target);
+        const second = yield* logins.start(made.target);
+        const [firstPid] = (yield* read(join(made.records, "login.pid")))
+          .trim()
+          .split("\n")
+          .map(Number);
+        expect(running(firstPid ?? 0)).toBe(false);
         const stale = yield* Effect.flip(
           logins.complete(
-            made.connection,
+            made.target.connectionId,
             first.loginId,
             Redacted.make(GOOD_CODE),
           ),
         );
         expect(stale.code).toBe("resource_not_found");
+        yield* logins.end(made.target.connectionId, first.loginId);
         yield* logins.complete(
-          made.connection,
+          made.target.connectionId,
           second.loginId,
           Redacted.make(GOOD_CODE),
         );
+        const third = yield* logins.start(made.target);
+        yield* logins.end(made.target.connectionId, third.loginId);
+        const ended = yield* Effect.flip(
+          logins.complete(
+            made.target.connectionId,
+            third.loginId,
+            Redacted.make(GOOD_CODE),
+          ),
+        );
+        expect(ended.code).toBe("resource_not_found");
       }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 });
