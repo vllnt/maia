@@ -193,7 +193,7 @@ const expectSections = async (panel: Locator, branch: string) => {
   await expect(pr.getByText("Passed", { exact: true })).toHaveCount(1);
   const lineage = section("Sub-sessions");
   await expect(lineage.getByText("Running child")).toBeVisible();
-  await expect(lineage.getByText("1 min ago")).toBeVisible();
+  await expect(lineage.getByText("1 min ago", { exact: true })).toBeVisible();
   await expect(
     lineage.getByText("Earlier child 1", { exact: true }),
   ).toBeHidden();
