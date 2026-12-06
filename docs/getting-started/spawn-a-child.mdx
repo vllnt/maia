@@ -121,7 +121,7 @@ A parent does not hear on its own that a child finished or is stuck, so the Node
 maia session create --harness claude-code --no-wake-on-child-settle --workspace <workspace-id>
 ```
 
-A worker has it off; `--wake-on-child-settle` turns it on for one.
+A worker has it off; `--wake-on-child-settle` turns it on for one. A worker reads the turns of its own children with `turn_show`, a child you spawned under it included; only an orchestrator steers its children.
 
 The wake turn names each event: for an ended turn, the child Session, the turn and how it ended (`completed`, `failed`, `interrupted` or `outcome-unknown`); for a question or an approval, the child Session and the request's ID. It never carries the child's text, not even a question's: the parent reads what it needs itself. Each event names the worker tools first and the CLI command second. For example:
 
