@@ -332,23 +332,29 @@ describe("Maia skills in each harness's user folders", () => {
     );
   });
 
-  it("gives up on a harness folder whose real path never returns", async () => {
+  it("gives up on a harness folder whose real path never returns, and asks no second time while it hangs", async () => {
+    let hangs = 0;
     await withHome((home, fileSystem) =>
       Effect.gen(function* () {
         yield* writeCopy(fileSystem, codexCopy(home), SKILL.markdown);
         const hung: FileSystem.FileSystem = {
           ...fileSystem,
-          realPath: (path) =>
-            path.endsWith("/.claude/skills")
-              ? Effect.uninterruptible(Effect.never)
-              : fileSystem.realPath(path),
+          realPath: (path) => {
+            if (!path.endsWith("/.claude/skills"))
+              return fileSystem.realPath(path);
+            hangs += 1;
+            return Effect.never;
+          },
         };
+        const reads = yield* Semaphore.make(1);
         const started = Date.now();
-        expect((yield* showIn(hung, home))[0]?.harnesses).toEqual([
+        expect((yield* showIn(hung, home, reads))[0]?.harnesses).toEqual([
           { id: "claude-code", state: "unreadable" },
           { id: "codex-cli", state: "unreadable" },
         ]);
         expect(Date.now() - started).toBeLessThan(4000);
+        yield* showIn(hung, home, reads);
+        expect(hangs).toBe(1);
       }),
     );
   });

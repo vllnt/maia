@@ -150,22 +150,22 @@ const readCopy = Effect.fn("SkillsSync.readMaiaSkillCopy")(
 );
 
 /**
- * Opening a FIFO blocks until a writer comes, and nothing interrupts an open
- * or a real path on a hung mount, so each read runs on a detached
- * fiber holding the one permit, and the deadline cuts the wait, not the read.
- * None when the read took longer, or an earlier one still holds the permit.
+ * Opening a FIFO blocks until a writer comes, and a real path or a stat on a
+ * hung mount never returns; interrupting the fiber would free the permit but
+ * not the file-system thread the call holds. So each read runs to its end on
+ * a detached fiber holding the one permit, and the deadline cuts the wait,
+ * not the read. None when the read took longer, or an earlier one still holds
+ * the permit.
  */
 const bounded = <TValue>(reads: MaiaSkillReads, read: Effect.Effect<TValue>) =>
-  Effect.gen(function* () {
-    const fiber = yield* Effect.forkDetach(
-      reads.withPermitsIfAvailable(1)(read),
-    );
-    const done = yield* Fiber.join(fiber).pipe(
-      Effect.timeoutOption(READ_TIMEOUT),
-    );
-    if (Option.isNone(done)) yield* Effect.forkDetach(Fiber.interrupt(fiber));
-    return Option.flatten(done);
-  });
+  Effect.forkDetach(
+    reads.withPermitsIfAvailable(1)(Effect.uninterruptible(read)),
+  ).pipe(
+    Effect.flatMap((fiber) =>
+      Fiber.join(fiber).pipe(Effect.timeoutOption(READ_TIMEOUT)),
+    ),
+    Effect.map(Option.flatten),
+  );
 
 const warned = (reading: Reading): Effect.Effect<Reading> =>
   reading.kind === "unreadable"
