@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 
 import type { GoalShowResult } from "@maiaos/protocol";
 import { SESSION_GOAL_TARGET_TYPE } from "@maiaos/protocol";
+import { Effect } from "effect";
 
 import { followChanges } from "../connection";
 import { type CommandState, useCommand, useFollowed } from "../host";
@@ -32,6 +33,25 @@ const problemOf = (
 type Editing = { readonly opened: GoalShowResult; readonly text: string };
 
 /**
+ * The save of a new goal text: `goal.set` when the sheet opened on no goal,
+ * or `goal.update` at the revision it opened on, keeping the lines.
+ */
+export const textSaveOf = (sessionId: string, sheet: Editing) =>
+  saveOf(sessionId, sheet.opened, {
+    ...(sheet.opened.goal === null ? EMPTY_GOAL : draftOf(sheet.opened.goal)),
+    text: sheet.text,
+  });
+
+/** The goal as it stands, when it moved since the sheet opened; nothing while it did not. */
+export const movedOf = (
+  editing: Editing | undefined,
+  goal: GoalShowResult["goal"],
+): string | undefined =>
+  editing === undefined || editing.opened.goal?.revision === goal?.revision
+    ? undefined
+    : (goal?.text ?? "No goal.");
+
+/**
  * The Session's goal as the first chip over the composer: one line,
  * truncated, or a quiet "Set goal". It opens the sheet that edits the full
  * text. Save sends `goal.update` at the revision the sheet opened on, or
@@ -41,7 +61,7 @@ type Editing = { readonly opened: GoalShowResult; readonly text: string };
  */
 export const GoalChip = ({ sessionId }: { readonly sessionId: string }) => {
   const program = useMemo(() => readGoal(sessionId), [sessionId]);
-  const { state } = useFollowed(program, "offline", GOAL_PACE);
+  const { refresh, state } = useFollowed(program, "offline", GOAL_PACE);
   const command = useCommand<unknown>();
   const [editing, setEditing] = useState<Editing>();
   const [problem, setProblem] = useState<string>();
@@ -61,19 +81,16 @@ export const GoalChip = ({ sessionId }: { readonly sessionId: string }) => {
     chip.current?.focus({ preventScroll: true });
   };
   const save = (sheet: Editing) => {
-    const draft =
-      sheet.opened.goal === null
-        ? { ...EMPTY_GOAL, text: sheet.text }
-        : { ...draftOf(sheet.opened.goal), text: sheet.text };
-    const plan = saveOf(sessionId, sheet.opened, draft);
+    const plan = textSaveOf(sessionId, sheet);
     setProblem(plan.problem);
-    if (plan.program !== undefined) command.run(plan.program, close);
+    if (plan.program !== undefined)
+      command.run(
+        plan.program.pipe(Effect.ensuring(Effect.sync(refresh))),
+        close,
+      );
     else if (plan.problem === undefined) close();
   };
-  const moved =
-    editing === undefined || editing.opened.goal?.revision === goal?.revision
-      ? undefined
-      : (goal?.text ?? "No goal.");
+  const moved = movedOf(editing, goal);
   return (
     <>
       {editing === undefined ? null : (
@@ -99,6 +116,7 @@ export const GoalChip = ({ sessionId }: { readonly sessionId: string }) => {
         expanded={editing !== undefined}
         goal={goal}
         onPress={() => {
+          if (command.state.status === "running") return;
           if (editing === undefined) open(goal?.text ?? "");
           else close();
         }}
