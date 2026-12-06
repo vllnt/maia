@@ -32,7 +32,7 @@ const page = (
   />
 );
 
-const flowIn = (state: GatewayAddState): GatewayAdd => ({
+const flowIn = (state: GatewayAddState, takesKey = false): GatewayAdd => ({
   add: () => {
     // A static render never adds.
   },
@@ -40,6 +40,7 @@ const flowIn = (state: GatewayAddState): GatewayAdd => ({
     // A static render never resets.
   },
   state,
+  ...(takesKey ? { takesKey: true as const } : {}),
 });
 
 const withHook = (state: GatewayAddState) =>
@@ -47,12 +48,12 @@ const withHook = (state: GatewayAddState) =>
     <GatewayAddContext value={() => flowIn(state)}>{page}</GatewayAddContext>,
   );
 
-/** The dialog's form in an open dialog, as the row shows it. */
-const dialog = (state: GatewayAddState) =>
+/** The dialog's form in an open dialog, as the row shows it; `takesKey` on the Desktop's page of its own Node. */
+const dialog = (state: GatewayAddState, takesKey = false) =>
   renderToStaticMarkup(
     <Dialog open>
       <GatewayForm
-        flow={flowIn(state)}
+        flow={flowIn(state, takesKey)}
         onCancel={() => {
           // A static render never cancels.
         }}
@@ -124,6 +125,22 @@ describe("the add-a-gateway dialog", () => {
     );
   });
 
+  it("takes the key itself in a masked field it never fills, on a page that may take it", () => {
+    const html = dialog({ status: "idle" }, true);
+    expect(html.match(/<label/gu)).toHaveLength(3);
+    expect(html).toContain(">API key</label>");
+    expect(html).not.toContain("Key variable");
+    expect(html).not.toContain(DEFAULT_KEY_ENV);
+    // Uncontrolled: the key stays in the field until submit reads it.
+    const field = /<input[^>]*type="password"[^>]*>/u.exec(html)?.[0];
+    expect(field).toContain('name="apiKey"');
+    expect(field).not.toContain("value=");
+    expect(html).toContain("secret store");
+    expect(html).toContain(
+      "maia login gateway --name gateway-2 --base-url &lt;url&gt; --api-key-stdin",
+    );
+  });
+
   it("shows the Node's refusal in its words, and waits while the Node answers", () => {
     expect(
       dialog({ status: "failed", text: "The Node refused the request." }),
@@ -146,6 +163,12 @@ describe("checking a gateway before it goes to the Node", () => {
         },
         TAKEN,
       ),
+    ).toEqual({});
+  });
+
+  it("checks no variable for an ask whose key goes beside it", () => {
+    expect(
+      gatewayErrors({ baseUrl: VALID.baseUrl, name: VALID.name }, TAKEN),
     ).toEqual({});
   });
 

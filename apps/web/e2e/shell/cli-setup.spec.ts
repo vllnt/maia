@@ -10,6 +10,7 @@ import {
   urlOf,
   watchPage,
 } from "./shell.ts";
+import { openAsShell } from "./shell-host.ts";
 
 /**
  * Settings, CLIs and accounts: a missing CLI offers Install, the Node
@@ -17,10 +18,12 @@ import {
  * under the row; an installed Codex offers Sign in, and the row shows the
  * device code and the address the Node gave; the Accounts block adds a
  * gateway on the Node's loopback by the name of the Node variable that
- * holds its key, never the key (D-356). The run's Node must install nothing and reach no vendor, so
- * the page sees Codex as missing or installed and the shell answers the
- * writes as a Node would; the Node's own tests cover the install, the
- * sign-in and the gateway themselves.
+ * holds its key, never the key (D-356), except on the Desktop's page of
+ * its own Node, which takes the key in a masked field. The run's Node must
+ * install nothing and reach no vendor, so the page sees Codex as missing or
+ * installed and the shell answers the writes as a Node would; the Node's
+ * own tests cover the install, the sign-in and the gateway themselves, and
+ * the Desktop's Rust tests its native sheet, which this harness has none of.
  */
 
 type Json = Record<string, unknown>;
@@ -36,6 +39,7 @@ const GATEWAY_ID = `connection_${"f".repeat(32)}`;
 const GATEWAY_URL = "http://127.0.0.1:8080";
 const REMOTE_URL = "https://gateway.example.com";
 const KEY_ENV = "MAIA_GATEWAY_API_KEY";
+const GATEWAY_KEY = "fake-e2e-gateway-key-never-kept";
 
 const MISSING_CODEX = {
   auth: "none",
@@ -242,6 +246,48 @@ const gatewayOf = (parameters: unknown): Json => {
   };
 };
 
+/** The gateway the Desktop's create asked for: the key itself, which the Node stores, and no variable. */
+const keyedGatewayOf = (parameters: unknown): Json => {
+  expect(parameters).toMatchObject({
+    apiKey: GATEWAY_KEY,
+    baseUrl: GATEWAY_URL,
+  });
+  expect(parameters).not.toHaveProperty("apiKeyEnv");
+  const commandId = fieldOf(parameters, "commandId");
+  const name = fieldOf(parameters, "name");
+  return {
+    commandId,
+    connection: connectionRecord(GATEWAY_ID, name, {
+      configRoot: { kind: "maia-managed", path: `/state/connections/${name}` },
+      executor: "gateway",
+      gateway: { baseUrl: GATEWAY_URL },
+    }),
+    delivery: "new",
+    keyCustody: "stored",
+    method: "connection.gateway.create",
+    receipt: receiptOf(commandId, "connection.gateway.create", {
+      id: GATEWAY_ID,
+      type: "connection",
+    }),
+  };
+};
+
+/** Whether the page's markup or storage holds `value`. */
+const pageHolds = async (page: Page, value: string) => {
+  const stored = await page.evaluate(() =>
+    [localStorage, sessionStorage]
+      .flatMap((storage) =>
+        Array.from({ length: storage.length }, (_, index) => {
+          const key = storage.key(index) ?? "";
+          return `${key}=${storage.getItem(key) ?? ""}`;
+        }),
+      )
+      .join("\n"),
+  );
+  const html = await page.content();
+  return html.includes(value) || stored.includes(value);
+};
+
 const INSTALL = {
   ["harness.install.confirm"]: installedOf,
   ["harness.install.preview"]: previewOf,
@@ -363,6 +409,7 @@ test.describe(
       const name = dialog.getByLabel("Name", { exact: true });
       await expect(name).toHaveValue(/^gateway-\d+$/u);
       await expect(dialog.getByLabel("Key variable")).toHaveValue(KEY_ENV);
+      await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
       const url = dialog.getByLabel("Base URL");
       // A remote gateway stays with the terminal: the page refuses it, and
@@ -393,6 +440,63 @@ test.describe(
       );
       expect(methodsOf(sent)).toEqual(["connection.gateway.create"]);
       expect(sent[0]?.parameters).toMatchObject({ name: chosen });
+      await expectNoHorizontalOverflow(page);
+      expectQuiet(watched);
+    });
+
+    test("the Desktop's page of its own Node takes the gateway's key in a masked field", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const logged: string[] = [];
+      page.on("console", (message) => logged.push(message.text()));
+      const sent = await fakeNode(page, INSTALLED_CODEX, {
+        ["connection.gateway.create"]: keyedGatewayOf,
+      });
+      await openAsShell(page, await urlOf("/settings/clis"), {
+        secretEntry: true,
+      });
+      const add = page.getByRole("button", {
+        exact: true,
+        name: "Add a gateway",
+      });
+      await expect(add).toBeVisible({ timeout: 20_000 });
+      await add.click();
+
+      const dialog = page.getByRole("dialog", { name: "Add a gateway" });
+      await expect(dialog.getByLabel("Key variable")).toHaveCount(0);
+      const key = dialog.getByLabel("API key");
+      await expect(key).toHaveAttribute("type", "password");
+      await dialog.getByLabel("Base URL").fill(GATEWAY_URL);
+      const submit = dialog.getByRole("button", {
+        exact: true,
+        name: "Add gateway",
+      });
+      // No key, no request.
+      await submit.click();
+      await expect(dialog.getByRole("alert")).toHaveText(
+        "Enter the gateway's API key.",
+      );
+      expect(sent).toEqual([]);
+
+      await key.fill(GATEWAY_KEY);
+      const chosen = await dialog
+        .getByLabel("Name", { exact: true })
+        .inputValue();
+      await submit.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Added gateway" }),
+      ).toHaveText(
+        `Added gateway ${chosen}. Receipt receipt_web_connection_gateway_create.`,
+      );
+      expect(methodsOf(sent)).toEqual(["connection.gateway.create"]);
+      expect(sent[0]?.parameters).toMatchObject({ name: chosen });
+      // The page keeps the key nowhere: not in its markup, storage or console.
+      expect(await pageHolds(page, GATEWAY_KEY)).toBe(false);
+      expect(logged.filter((line) => line.includes(GATEWAY_KEY))).toStrictEqual(
+        [],
+      );
       await expectNoHorizontalOverflow(page);
       expectQuiet(watched);
     });

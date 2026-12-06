@@ -58,22 +58,18 @@ maia login gateway --name gw --base-url https://gateway.example.com --api-key-en
 
 ### Add the account from the web app
 
-**Settings > CLIs and accounts > Add a gateway** asks for a name, the base URL and the key's variable, `MAIA_GATEWAY_API_KEY` by default. The page never takes the key itself (D-356): it sends the variable's name, as `--api-key-env` does, and shows the `--api-key-stdin` command for the name and URL you typed, to run on the Node's machine if you would rather give the key there. The Node answers with a receipt, which the page shows.
+**Settings > CLIs and accounts > Add a gateway** asks for a name and the base URL, on the Node's loopback. Where the key comes from depends on the page.
+
+**In a browser**, the page asks for the key's variable, `MAIA_GATEWAY_API_KEY` by default, and never the key itself (D-356). It sends the variable's name, as `--api-key-env` does, and shows the `--api-key-stdin` command for the name and URL you typed, to run on the Node's machine if you would rather give the key there.
 
 A panel session or a paired operator credential may add a gateway this way, a panel session through `panel_origin` included. The Node holds it to two rules and refuses anything else with `role_denied` before any handler runs, in fixed words that never repeat what was sent:
 
 - **A key variable, never the key.** A request that carries `apiKey` is refused.
 - **A loopback base URL alone.** The base URL names the Node's own loopback: `localhost`, `127.0.0.0/8` or `[::1]`, over http or https. The Node sends the key to the base URL, so a paired client could otherwise point the Node's key at another host. Add a remote gateway with `maia login gateway` on the Node's machine.
 
-The private-network listener refuses `connection.gateway.create` from anyone. A reader credential never reaches it. A page that is not connected to a Node shows the CLI command alone, for any base URL.
+**In the Desktop app, on the page of the Node on its own machine**, the page asks for the key itself, in a masked field, as `--api-key-stdin` does. The Node keeps it in its own secret store. The page never holds the key: the field is not part of the page's state, the submit reads it once and empties it at once, and no draft, storage or log keeps it. Before the Desktop sends the request, its native confirmation sheet names the account and the base URL the Node will send the key and every model request to, and shows `apiKey` as `(hidden)`; the key is in neither the parameters nor the digest the sheet shows. The Desktop sends `connection.gateway.create` to the Node on its own machine alone: on another Node's page it refuses the add, whichever key source it names, and says to run `maia login gateway` on that machine.
 
-### Add the account from the web app
-
-**Settings > CLIs and accounts > Add a gateway** asks for a name, the base URL and the key's variable, `MAIA_GATEWAY_API_KEY` by default. The page never takes the key itself (D-356): it sends the variable's name, as `--api-key-env` does, and shows the `--api-key-stdin` command for the name and URL you typed, to run on the Node's machine if you would rather give the key there. The Node answers with a receipt, which the page shows.
-
-- The Node refuses a request from a paired client or a panel session that carries the key itself, before any handler runs.
-- The operation is served on the Node's loopback alone. A browser that reaches the Node over the private-network listener is refused; use the panel on the Node's own loopback, or the CLI.
-- A page that is not connected to a Node shows the CLI command alone.
+Either way the Node answers with a receipt, which the page shows. The private-network listener refuses `connection.gateway.create` from anyone, and a reader credential never reaches it. A page that is not connected to a Node shows the CLI command alone, for any base URL.
 
 Run `maia connection list` to see the account. A key by reference shows as `key=env:MAIA_GATEWAY_API_KEY`; the key itself is never shown.
 

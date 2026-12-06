@@ -30,7 +30,12 @@ import {
   TONE_TEXT,
 } from "../settings";
 
-import { DEFAULT_KEY_ENV, gatewayErrors, stdinCommand } from "./form";
+import {
+  DEFAULT_KEY_ENV,
+  type GatewayErrors,
+  gatewayErrors,
+  stdinCommand,
+} from "./form";
 import {
   type GatewayAdd,
   type GatewayAddHook,
@@ -41,6 +46,8 @@ import {
 const LEAD =
   "An OpenAI- or Anthropic-compatible gateway at its own base URL, such as a CLI proxy on the Node's machine.";
 const REFUSAL = cn(META_TEXT, TONE_TEXT.broken);
+const KEY_FIELD = "apiKey";
+const NO_KEY = "Enter the gateway's API key.";
 
 /** One labelled input, trimmed as typed, with its hint or, once submitted, its problem. */
 const Field = ({
@@ -90,20 +97,150 @@ const Field = ({
   );
 };
 
-/** Where the key lives instead, and the command that takes it, or a remote gateway, on the Node's machine. */
-const KeyNote = ({ values }: { readonly values: GatewayAsk }) => (
+/**
+ * The key itself, masked, on the Desktop's page of its own machine's Node
+ * alone (D-356). React holds no value for this field: the key stays in the
+ * input until submit reads it, and `onInput` tells the form the person typed.
+ */
+const KeyField = ({
+  error,
+  id,
+  onInput,
+}: {
+  readonly error?: string;
+  readonly id: string;
+  readonly onInput: () => void;
+}) => (
+  <div className="space-y-1.5">
+    <Label className={cn(ROW_TEXT, SECONDARY)} htmlFor={id}>
+      API key
+    </Label>
+    <Input
+      aria-describedby={error === undefined ? undefined : `${id}-note`}
+      aria-invalid={error !== undefined}
+      autoCapitalize="off"
+      autoComplete="off"
+      className={cn(INPUT, "w-full")}
+      id={id}
+      name={KEY_FIELD}
+      onChange={onInput}
+      spellCheck={false}
+      type="password"
+    />
+    {error === undefined ? null : (
+      <p className={REFUSAL} id={`${id}-note`} role="alert">
+        {error}
+      </p>
+    )}
+  </div>
+);
+
+const keyInputOf = (form: HTMLFormElement) => {
+  const field = form.elements.namedItem(KEY_FIELD);
+  return field instanceof HTMLInputElement ? field : undefined;
+};
+
+/** Whether the form's masked field holds a key, read without taking it. */
+const holdsKey = (form: HTMLFormElement) =>
+  (keyInputOf(form)?.value.trim() ?? "") !== "";
+
+/** The key the form's masked field holds at submit: read once, the field emptied at once, and kept nowhere. */
+const takeKey = (form: HTMLFormElement) => {
+  const field = keyInputOf(form);
+  const value = field?.value.trim() ?? "";
+  if (field !== undefined) field.value = "";
+  return value;
+};
+
+/** Where the key lives, and the command for what the page leaves to the Node's machine. */
+const KeyNote = ({
+  takesKey,
+  values,
+}: {
+  readonly takesKey: boolean;
+  readonly values: Values;
+}) => (
   <div className={cn("space-y-2", META_TEXT, SECONDARY)}>
-    <p>
-      The Node reads the key from this variable in its own environment each time
-      it launches a Session on the gateway, and never copies it. This page never
-      takes the key. To give the key itself, or to add a remote gateway, run
-      this at a terminal on the Node&apos;s machine:
-    </p>
+    {takesKey ? (
+      <p>
+        The Node keeps the key in its own secret store, and this page keeps it
+        nowhere. To add a remote gateway, run this at a terminal on the
+        Node&apos;s machine:
+      </p>
+    ) : (
+      <p>
+        The Node reads the key from this variable in its own environment each
+        time it launches a Session on the gateway, and never copies it. This
+        page never takes the key. To give the key itself, or to add a remote
+        gateway, run this at a terminal on the Node&apos;s machine:
+      </p>
+    )}
     <CommandLine command={stdinCommand(values.name, values.baseUrl)} />
   </div>
 );
 
-/** The dialog's form: the name, the base URL and the key's variable, never the key (D-356). */
+type Values = Required<GatewayAsk>;
+
+/** What goes to the Node beside the key: the variable alone where the page takes no key. */
+const askOf = (values: Values, takesKey: boolean): GatewayAsk =>
+  takesKey ? { baseUrl: values.baseUrl, name: values.name } : values;
+
+/** The form's fields, each with its problem once submitted: the key's own field, or its variable's. */
+const Fields = ({
+  errors,
+  id,
+  keyMissing,
+  onChange,
+  onKeyInput,
+  takesKey,
+  values,
+}: {
+  readonly errors?: GatewayErrors;
+  readonly id: string;
+  readonly keyMissing: boolean;
+  readonly onChange: (key: keyof Values, value: string) => void;
+  readonly onKeyInput: () => void;
+  readonly takesKey: boolean;
+  readonly values: Values;
+}) => {
+  const field = (key: keyof Values, label: string, hint?: string) => (
+    <Field
+      error={errors?.[key]}
+      hint={hint}
+      id={`${id}-${key}`}
+      label={label}
+      onChange={(value) => {
+        onChange(key, value);
+      }}
+      value={values[key]}
+    />
+  );
+  return (
+    <div className="my-4 space-y-4">
+      {field("name", "Name")}
+      {field(
+        "baseUrl",
+        "Base URL",
+        "http or https on the Node's loopback, such as http://127.0.0.1:8080. Leave '/v1' out; Maia adds it.",
+      )}
+      {takesKey ? (
+        <KeyField
+          {...(keyMissing ? { error: NO_KEY } : {})}
+          id={`${id}-apiKey`}
+          onInput={onKeyInput}
+        />
+      ) : (
+        field("apiKeyEnv", "Key variable")
+      )}
+      <KeyNote takesKey={takesKey} values={values} />
+    </div>
+  );
+};
+
+/**
+ * The dialog's form: the name, the base URL, and the key's variable, or the
+ * key itself where the page may take it (D-356).
+ */
 export const GatewayForm = ({
   flow,
   onCancel,
@@ -116,31 +253,26 @@ export const GatewayForm = ({
   readonly taken: ReadonlySet<string>;
 }) => {
   const id = useId();
-  const [values, setValues] = useState<GatewayAsk>({
+  const takesKey = flow.takesKey === true;
+  const [values, setValues] = useState<Values>({
     apiKeyEnv: DEFAULT_KEY_ENV,
     baseUrl: "",
     name: suggested,
   });
+  const [keyMissing, setKeyMissing] = useState(false);
   const [touched, setTouched] = useState(false);
-  const errors = gatewayErrors(values, taken);
+  const ask = askOf(values, takesKey);
+  const errors = gatewayErrors(ask, taken);
   const running = flow.state.status === "running";
-  const field = (key: keyof GatewayAsk, label: string, hint?: string) => (
-    <Field
-      error={touched ? errors[key] : undefined}
-      hint={hint}
-      id={`${id}-${key}`}
-      label={label}
-      onChange={(value) => {
-        setValues((current) => ({ ...current, [key]: value }));
-      }}
-      value={values[key]}
-    />
-  );
-  const submit = (event: SyntheticEvent) => {
+  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const form = event.currentTarget;
+    const missing = takesKey && !holdsKey(form);
     setTouched(true);
-    if (!running && Object.values(errors).every((error) => !error))
-      flow.add(values);
+    setKeyMissing(missing);
+    if (running || missing || Object.values(errors).some(Boolean)) return;
+    if (takesKey) flow.add(ask, takeKey(form));
+    else flow.add(ask);
   };
   return (
     <form noValidate onSubmit={submit}>
@@ -148,16 +280,19 @@ export const GatewayForm = ({
         <DialogTitle>Add a gateway</DialogTitle>
         <DialogDescription className={DIALOG_TEXT}>{LEAD}</DialogDescription>
       </DialogHeader>
-      <div className="my-4 space-y-4">
-        {field("name", "Name")}
-        {field(
-          "baseUrl",
-          "Base URL",
-          "http or https on the Node's loopback, such as http://127.0.0.1:8080. Leave '/v1' out; Maia adds it.",
-        )}
-        {field("apiKeyEnv", "Key variable")}
-        <KeyNote values={values} />
-      </div>
+      <Fields
+        {...(touched ? { errors } : {})}
+        id={id}
+        keyMissing={keyMissing}
+        onChange={(key, value) => {
+          setValues((current) => ({ ...current, [key]: value }));
+        }}
+        onKeyInput={() => {
+          setKeyMissing(false);
+        }}
+        takesKey={takesKey}
+        values={values}
+      />
       {flow.state.status === "failed" ? (
         <p className={cn("mb-4", REFUSAL)} role="alert">
           {flow.state.text}

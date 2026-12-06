@@ -2,9 +2,13 @@
 
 import { createContext, use } from "react";
 
-/** One gateway account a person adds: its name, its base URL and the Node variable that holds its key. */
+/**
+ * One gateway account a person adds: its name, its base URL and the Node
+ * variable that holds its key, or no variable where the page takes the key
+ * itself, which then goes beside the ask and never in it.
+ */
 export type GatewayAsk = {
-  readonly apiKeyEnv: string;
+  readonly apiKeyEnv?: string;
   readonly baseUrl: string;
   readonly name: string;
 };
@@ -20,11 +24,17 @@ export type GatewayAddState =
   | { readonly status: "idle" }
   | { readonly status: "running" };
 
-/** Adding a gateway through `connection.gateway.create` by its key's variable, never the key (D-356). */
+/**
+ * Adding a gateway through `connection.gateway.create`: by its key's
+ * variable, or, where `takesKey` says the page may take a key (the Desktop's
+ * page of its own machine's Node, D-356), by the key itself. `apiKey` is an
+ * argument alone: the flow keeps it in no state.
+ */
 export type GatewayAdd = {
-  readonly add: (ask: GatewayAsk) => void;
+  readonly add: (ask: GatewayAsk, apiKey?: string) => void;
   readonly reset: () => void;
   readonly state: GatewayAddState;
+  readonly takesKey?: true;
 };
 
 /** A hook that adds one gateway; the live shell passes the one that talks to the Node. */
