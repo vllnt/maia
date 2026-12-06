@@ -11,13 +11,11 @@ import type {
   ProjectPageStoreContext,
 } from "./stored/index.js";
 import {
-  listPageRows,
+  currentPageOf,
   listRevisionRows,
-  pageOf,
-  type PageRow,
+  pageSummaries,
   readPageRow,
   readPageRowBySlug,
-  readRevisionRow,
 } from "./stored/index.js";
 import { requireReach } from "./stored/index.js";
 
@@ -29,27 +27,13 @@ const missing = (page: string) =>
     `The Project has no Page ${page}.`,
   );
 
-/** The Page as its current revision leaves it. */
-const currentPageOf = (context: ProjectPageStoreContext, row: PageRow) => {
-  const revision = readRevisionRow(context.database, row.pageId, row.revision);
-  if (revision === undefined) throw missing(row.pageId);
-  return pageOf(row, revision);
-};
-
 /** Each Page as its current revision leaves it, active ones first in order. */
 export const listPages = (
   context: ProjectPageStoreContext,
   parameters: ProjectPageRequestOf<"project.page.list">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const pages = listPageRows(context.database, parameters.projectId)
-    .filter(
-      ({ state }) => parameters.includeArchived === true || state === "active",
-    )
-    .map((row) => {
-      const { blocks: _blocks, ...summary } = currentPageOf(context, row);
-      return summary;
-    });
+  const pages = pageSummaries(context, parameters);
   return {
     method: "project.page.list",
     pages,

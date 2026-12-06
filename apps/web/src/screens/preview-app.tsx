@@ -16,6 +16,7 @@ import {
   LiveChatTools,
   LiveRequestBook,
   LiveReviewBook,
+  LiveSessionCardNode,
   LiveShellProvider,
 } from "../shell-data";
 
@@ -44,11 +45,13 @@ const PreviewTree = () => (
     <LiveRequestBook>
       <LiveChatTools>
         <LiveReviewBook>
-          <GoalBoardProvider>
-            <PreviewFrame>
-              <PreviewScreen />
-            </PreviewFrame>
-          </GoalBoardProvider>
+          <LiveSessionCardNode>
+            <GoalBoardProvider>
+              <PreviewFrame>
+                <PreviewScreen />
+              </PreviewFrame>
+            </GoalBoardProvider>
+          </LiveSessionCardNode>
         </LiveReviewBook>
       </LiveChatTools>
     </LiveRequestBook>

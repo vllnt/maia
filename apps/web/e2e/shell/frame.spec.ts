@@ -370,8 +370,7 @@ test.describe(
       await page.getByRole("button", { name: "Hide right panel" }).click();
       await expect(panel).toBeHidden();
       await expectFrameFillsWindow(page, centre);
-      await page.getByRole("menuitem", { name: "View" }).click();
-      await page.getByRole("menuitem", { name: /^Hide sidebar/u }).click();
+      await page.keyboard.press("[");
       await expect(sidebar(page)).toBeHidden();
       await expectFrameFillsWindow(page, centre);
       expectQuiet(watched);

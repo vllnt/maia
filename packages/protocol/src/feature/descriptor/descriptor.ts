@@ -90,6 +90,7 @@ export type MaiaFeatureSessionToolGroup =
   | "goals"
   | "inbox"
   | "mailbox"
+  | "pages"
   | "project"
   | "pulls"
   | "queue"

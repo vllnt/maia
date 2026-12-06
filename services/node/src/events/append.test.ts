@@ -94,6 +94,7 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     "project.page.changed",
     '{"blockIds":["blk_about"],"pageId":"page_1","projectId":"project_1","revision":"2"}',
   ],
+  ["project.page.moved", '{"pageId":"page_1","projectId":"project_1"}'],
   [
     "secret.requested",
     `{"itemId":"inbox_${"a".repeat(32)}","name":"deploy_key","sessionId":"session_1"}`,
