@@ -61,12 +61,25 @@ const LINE = /^\/(\S+)(?:\s+(\S[\s\S]*))?$/u;
  * names `compact`. A format character that shows a mark is text, and so is
  * any of these inside the line: the parser reads past the edges alone.
  */
-const INVISIBLE_EDGES =
-  /^[\s\p{Default_Ignorable_Code_Point}]+|[\s\p{Default_Ignorable_Code_Point}]+$/gu;
+const LEADING_INVISIBLE = /^[\s\p{Default_Ignorable_Code_Point}]+/u;
+const INVISIBLE = /^[\s\p{Default_Ignorable_Code_Point}]$/u;
+const CODE_POINT = /[\s\S]/gu;
+
+/**
+ * The text without its invisible edges. It finds the trailing edge by code
+ * point from the end, since a pattern anchored at the end alone retries
+ * from every position and takes quadratic time on a long run of spaces
+ * followed by text.
+ */
+const withoutInvisibleEdges = (text: string): string => {
+  const points = text.replace(LEADING_INVISIBLE, "").match(CODE_POINT) ?? [];
+  const last = points.findLastIndex((point) => !INVISIBLE.test(point));
+  return points.slice(0, last + 1).join("");
+};
 
 /** The command a turn's text names, or undefined when the text is not a command line. */
 export const parseSessionCommandLine = (text: string) => {
-  const match = LINE.exec(text.replaceAll(INVISIBLE_EDGES, ""));
+  const match = LINE.exec(withoutInvisibleEdges(text));
   const name = match?.[1]?.toLowerCase();
   if (name === undefined) return;
   const arguments_ = match?.[2];

@@ -100,3 +100,9 @@ void test("a key named like an object prototype member stays an own key", () => 
   assert.deepEqual(Object.keys(document.value), ["__proto__"]);
   assert.equal(Object.getPrototypeOf(document.value), Object.prototype);
 });
+
+void test("reads a value after any run of spaces or tabs", () => {
+  const spaces = " \t".repeat(1000);
+  assert.deepEqual(readToml(`name =${spaces}"one"`).value, { name: "one" });
+  assert.deepEqual(readToml(`count=${spaces}12`).value, { count: 12 });
+});
