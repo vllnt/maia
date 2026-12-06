@@ -171,12 +171,32 @@ const updateAnswersOf = (update?: ReadyUpdate) =>
         },
       };
 
-/** The shell's capabilities record, when it offers a folder chooser or takes a secret's value. */
-const capabilitiesOf = (folder?: string, secretEntry?: boolean) =>
-  folder === undefined && secretEntry !== true
+/** The app a shell reports in its capabilities: its channel, version and build commit. */
+export type ShellApp = {
+  readonly buildCommit: string;
+  readonly channel: "dev" | "nightly" | "stable";
+  readonly version: string;
+};
+
+/** What the shell offers: its app, a folder chooser's pick, a secret's entry and a ready update. */
+type ShellOptions = {
+  readonly app?: ShellApp;
+  readonly folder?: string;
+  readonly secretEntry?: boolean;
+  readonly update?: ReadyUpdate;
+};
+
+/** The shell's capabilities record, when it offers a folder chooser, takes a secret's value or names its app. */
+const capabilitiesOf = (
+  folder?: string,
+  secretEntry?: boolean,
+  app?: ShellApp,
+) =>
+  folder === undefined && secretEntry !== true && app === undefined
     ? {}
     : {
         ["shell_capabilities"]: {
+          ...app,
           folderPicker: folder !== undefined,
           nodeService: false,
           nodeServiceInstalled: false,
@@ -186,12 +206,13 @@ const capabilitiesOf = (folder?: string, secretEntry?: boolean) =>
       };
 
 /** What the shell answers to each command but a Node request; with `folder`, its folder chooser picks that folder. */
-const answersOf = (
-  folder?: string,
-  update?: ReadyUpdate,
-  secretEntry?: boolean,
-): Readonly<Record<string, unknown>> => ({
-  ...capabilitiesOf(folder, secretEntry),
+const answersOf = ({
+  app,
+  folder,
+  secretEntry,
+  update,
+}: ShellOptions): Readonly<Record<string, unknown>> => ({
+  ...capabilitiesOf(folder, secretEntry, app),
   ...updateAnswersOf(update),
   ["node_cancel"]: false,
   ["node_lifecycle_status"]: {
@@ -297,18 +318,10 @@ export const secretRequestsOf = (page: Page) => secretRequests.get(page) ?? [];
 export const openAsShell = async (
   page: Page,
   url: string,
-  {
-    folder,
-    secretEntry,
-    update,
-  }: {
-    readonly folder?: string;
-    readonly secretEntry?: boolean;
-    readonly update?: ReadyUpdate;
-  } = {},
+  options: ShellOptions = {},
 ) => {
   await signIn(page);
-  if (secretEntry === true)
+  if (options.secretEntry === true)
     await page.exposeFunction("__shellOperator", secretStoreFor(page));
   await page.addInitScript(installForward, {
     header: NODE_API_PANEL_SESSION_HEADER,
@@ -317,10 +330,7 @@ export const openAsShell = async (
   });
   await page.addInitScript(installRegistry, REGISTRY);
   await page.addInitScript(installNodeRequest);
-  await page.addInitScript(
-    installBridge,
-    answersOf(folder, update, secretEntry),
-  );
+  await page.addInitScript(installBridge, answersOf(options));
   await page.goto(url);
   await whenHydrated(page);
 };

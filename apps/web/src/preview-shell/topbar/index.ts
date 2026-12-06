@@ -17,6 +17,7 @@ export {
   nativeMenusOf,
 } from "./menus";
 export type {
+  AboutLine,
   NodeConnection,
   NodeState,
   NotificationItem,
@@ -25,6 +26,7 @@ export type {
   TopBarData,
   TopBarUser,
 } from "./model";
+export { aboutLines, NOT_REPORTED } from "./model";
 export type { NotificationContext } from "./notifications";
 export { notificationsOf, unreadCountOf } from "./notifications";
 export type { Screen } from "./route";

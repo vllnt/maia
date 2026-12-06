@@ -15,10 +15,12 @@ import {
  * Settings, CLIs and accounts: a missing CLI offers Install, the Node
  * previews the exact release, the person confirms, and the receipt shows
  * under the row; an installed Codex offers Sign in, and the row shows the
- * device code and the address the Node gave. The run's Node must install
- * nothing and reach no vendor, so the page sees Codex as missing or
- * installed and the shell answers the writes as a Node would; the Node's
- * own tests cover the install and the sign-in themselves.
+ * device code and the address the Node gave; the Accounts block adds a
+ * gateway on the Node's loopback by the name of the Node variable that
+ * holds its key, never the key (D-356). The run's Node must install nothing and reach no vendor, so
+ * the page sees Codex as missing or installed and the shell answers the
+ * writes as a Node would; the Node's own tests cover the install, the
+ * sign-in and the gateway themselves.
  */
 
 type Json = Record<string, unknown>;
@@ -30,6 +32,10 @@ const PROOF = "p".repeat(43);
 const CONNECTION_ID = `connection_${"e".repeat(32)}`;
 const USER_CODE = "WEB0-12345";
 const VERIFICATION_URL = "https://auth.example.com/device";
+const GATEWAY_ID = `connection_${"f".repeat(32)}`;
+const GATEWAY_URL = "http://127.0.0.1:8080";
+const REMOTE_URL = "https://gateway.example.com";
+const KEY_ENV = "MAIA_GATEWAY_API_KEY";
 
 const MISSING_CODEX = {
   auth: "none",
@@ -217,6 +223,32 @@ const fakeNode = async (
   return sent;
 };
 
+/** The gateway the create asked for, its key by reference: the page named the variable and sent no key. */
+const gatewayOf = (parameters: unknown): Json => {
+  expect(parameters).toMatchObject({
+    apiKeyEnv: KEY_ENV,
+    baseUrl: GATEWAY_URL,
+  });
+  expect(parameters).not.toHaveProperty("apiKey");
+  const commandId = fieldOf(parameters, "commandId");
+  const name = fieldOf(parameters, "name");
+  return {
+    commandId,
+    connection: connectionRecord(GATEWAY_ID, name, {
+      configRoot: { kind: "maia-managed", path: `/state/connections/${name}` },
+      executor: "gateway",
+      gateway: { baseUrl: GATEWAY_URL, keyEnv: KEY_ENV },
+    }),
+    delivery: "new",
+    keyCustody: "referenced",
+    method: "connection.gateway.create",
+    receipt: receiptOf(commandId, "connection.gateway.create", {
+      id: GATEWAY_ID,
+      type: "connection",
+    }),
+  };
+};
+
 const INSTALL = {
   ["harness.install.confirm"]: installedOf,
   ["harness.install.preview"]: previewOf,
@@ -316,6 +348,59 @@ test.describe(
         "connection.create",
         "connection.login.start",
       ]);
+      expectQuiet(watched);
+    });
+
+    test("a gateway account is added by naming its key's variable, never the key", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const sent = await fakeNode(page, INSTALLED_CODEX, {
+        ["connection.gateway.create"]: gatewayOf,
+      });
+      await openIn(page, await urlOf("/settings/clis"));
+      const add = page.getByRole("button", {
+        exact: true,
+        name: "Add a gateway",
+      });
+      await expect(add).toBeVisible({ timeout: 20_000 });
+      await add.click();
+
+      const dialog = page.getByRole("dialog", { name: "Add a gateway" });
+      const name = dialog.getByLabel("Name", { exact: true });
+      await expect(name).toHaveValue(/^gateway-\d+$/u);
+      await expect(dialog.getByLabel("Key variable")).toHaveValue(KEY_ENV);
+      await expectNoHorizontalOverflow(page);
+      const url = dialog.getByLabel("Base URL");
+      // A remote gateway stays with the terminal: the page refuses it, and
+      // the stdin command takes it on the Node's machine.
+      await url.fill(REMOTE_URL);
+      const submit = dialog.getByRole("button", {
+        exact: true,
+        name: "Add gateway",
+      });
+      await submit.click();
+      await expect(dialog.getByRole("alert")).toHaveText(
+        "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
+      );
+      await expect(dialog).toContainText(`--base-url ${REMOTE_URL}`);
+      expect(sent).toEqual([]);
+
+      await url.fill(GATEWAY_URL);
+      const chosen = await name.inputValue();
+      await expect(dialog).toContainText(
+        `maia login gateway --name ${chosen} --base-url ${GATEWAY_URL} --api-key-stdin`,
+      );
+      await submit.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Added gateway" }),
+      ).toHaveText(
+        `Added gateway ${chosen}. Receipt receipt_web_connection_gateway_create.`,
+      );
+      expect(methodsOf(sent)).toEqual(["connection.gateway.create"]);
+      expect(sent[0]?.parameters).toMatchObject({ name: chosen });
+      await expectNoHorizontalOverflow(page);
       expectQuiet(watched);
     });
 
