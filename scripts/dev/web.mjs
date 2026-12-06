@@ -30,40 +30,42 @@ import { isDirectRun, repositoryRoot } from "./environment.mjs";
  * URL and keeps working. It starts the Next server alone, with no HTTPS
  * front and no Node: it listens on the loopback address at the web
  * development port of the checkout's port block (ports.mjs), detached in its
- * own process group. Sign-in still needs `pnpm --filter @maiaos/web dev`
- * until a later slice of the web app lands.
+ * own process group. Without `--node` (below) no browser signs in.
  *
  * One record per worktree, `.maia/dev/web.json`, holds the worktree's own
  * path, the process group and the port; the log sits beside it. `stop`
  * signals that group alone, after checking the process still is the one that
  * started (same group, same start time), so a recycled PID never receives a
- * signal. `--public https://<host>[:<port>]` declares a TLS proxy in front:
- * the script passes the server MAIA_WEB_PUBLIC_ORIGIN, which the web app
- * reads from a later slice, to allow that host for the dev assets and the
+ * signal. `--node http://127.0.0.1:<port>` starts the app with its HTTPS
+ * front for that Node instead (`apps/web/scripts/development.ts`), on the
+ * block's front port, so a browser signs in through it.
+ * `--public https://<host>[:<port>]` declares a TLS proxy in front: the
+ * script passes the server MAIA_WEB_PUBLIC_ORIGIN, which the web app reads
+ * from a later slice, to allow that host for the dev assets and the
  * hot-reload socket.
  */
 
 /**
  * @typedef {"running" | "stale" | "stopped"} WebStatus
- * @typedef {Readonly<{ logs: string; pid?: number; port: number; publicUrl?: string; state: WebStatus; url: string }>} WebState
- * @typedef {Readonly<{ pid: number; port: number; publicUrl?: string; root: string; schemaVersion: 1; started: string }>} WebRecord
+ * @typedef {Readonly<{ front?: string; logs: string; node?: string; pid?: number; port: number; publicUrl?: string; state: WebStatus; url: string }>} WebState
+ * @typedef {Readonly<{ front?: string; node?: string; pid: number; port: number; publicUrl?: string; root: string; schemaVersion: 1; started: string }>} WebRecord
  * @typedef {Readonly<{ pgid: number; started: string }>} Identity
  * @typedef {Readonly<{ command?: string; pid?: number }>} PortOwner
- * @typedef {Readonly<{ command: "logs" | "start" | "status" | "stop"; follow: boolean; json: boolean; port?: number; publicOrigin?: string }>} WebArguments
+ * @typedef {Readonly<{ command: "logs" | "start" | "status" | "stop"; follow: boolean; json: boolean; node?: string; port?: number; publicOrigin?: string }>} WebArguments
  * @typedef {Readonly<{
  *   answers: (url: string) => Promise<boolean>;
  *   identityOf: (pid: number) => Identity | undefined;
- *   launch: (launch: Readonly<{ port: number; publicOrigin?: string; root: string }>) => number;
+ *   launch: (launch: Readonly<{ node?: string; port: number; publicOrigin?: string; root: string }>) => number;
  *   now: () => number;
  *   ownerOfPort: (port: number) => Promise<PortOwner | undefined>;
  *   signal: (pgid: number, signal: NodeJS.Signals | 0) => boolean;
  *   sleep: (milliseconds: number) => Promise<void>;
  * }>} WebHost
- * @typedef {Readonly<{ defaultPort: () => number; host: WebHost; out: (text: string) => void; root: string }>} WebContext
+ * @typedef {Readonly<{ defaultPort: () => number; frontPort?: () => number; host: WebHost; out: (text: string) => void; root: string }>} WebContext
  */
 
 const usage =
-  "Usage: pnpm dev:web start [--port <n>] [--public https://<host>[:<port>]] [--json] | status [--json] | stop [--json] | logs [-f]";
+  "Usage: pnpm dev:web start [--port <n>] [--public https://<host>[:<port>]] [--node http://127.0.0.1:<port>] [--json] | status [--json] | stop [--json] | logs [-f]";
 
 const readyTimeoutMilliseconds = 180_000;
 const stopTimeoutMilliseconds = 10_000;
@@ -126,16 +128,29 @@ export const parsePublicOrigin = (text) => {
   return url.origin;
 };
 
+/**
+ * The loopback origin of a dev Node, as its `connection.json` names it.
+ * @param {string} text
+ */
+export const parseNodeOrigin = (text) => {
+  if (!/^http:\/\/127\.0\.0\.1:\d{4,5}$/u.test(text)) {
+    throw new Error(
+      `--node takes a Node's loopback origin such as http://127.0.0.1:41234, not "${text}".`,
+    );
+  }
+  return text;
+};
+
 /** @type {Readonly<Record<string, ReadonlyArray<string>>>} */
 const flagsOf = {
   logs: ["-f", "--follow"],
-  start: ["--json", "--port", "--public"],
+  start: ["--json", "--node", "--port", "--public"],
   status: ["--json"],
   stop: ["--json"],
 };
 
 /**
- * @typedef {{ follow: boolean; json: boolean; port?: number; publicOrigin?: string }} Flags
+ * @typedef {{ follow: boolean; json: boolean; node?: string; port?: number; publicOrigin?: string }} Flags
  * @param {ReadonlyArray<string>} rest @param {ReadonlyArray<string>} allowed @param {Flags} parsed
  * @returns {Flags}
  */
@@ -152,12 +167,16 @@ const parseFlags = ([argument, ...rest], allowed, parsed) => {
   }
   const [value, ...after] = inline === undefined ? rest : [inline, ...rest];
   if (value === undefined) throw new Error(`${flag} needs a value.`);
+  /** @type {Readonly<Record<string, () => Flags>>} */
+  const set = {
+    node: () => ({ ...parsed, node: parseNodeOrigin(value) }),
+    port: () => ({ ...parsed, port: parsePort(value) }),
+    public: () => ({ ...parsed, publicOrigin: parsePublicOrigin(value) }),
+  };
   return parseFlags(
     inline === undefined ? after : rest,
     allowed,
-    flag === "--port"
-      ? { ...parsed, port: parsePort(value) }
-      : { ...parsed, publicOrigin: parsePublicOrigin(value) },
+    /** @type {() => Flags} */ (set[flag.slice(2)])(),
   );
 };
 
@@ -165,9 +184,18 @@ const parseFlags = ([argument, ...rest], allowed, parsed) => {
 export const parseWebArguments = ([command, ...rest]) => {
   const allowed = command === undefined ? undefined : flagsOf[command];
   if (allowed === undefined) throw new Error(usage);
+  const flags = parseFlags(rest, allowed, { follow: false, json: false });
+  if (
+    flags.node !== undefined &&
+    (flags.port !== undefined || flags.publicOrigin !== undefined)
+  ) {
+    throw new Error(
+      "--node runs the app on the block's own ports with its HTTPS front; leave out --port and --public.",
+    );
+  }
   return {
     command: /** @type {WebArguments["command"]} */ (command),
-    ...parseFlags(rest, allowed, { follow: false, json: false }),
+    ...flags,
   };
 };
 
@@ -186,7 +214,9 @@ const isWebRecord = (value) => {
     isPositiveInteger(record.port) &&
     typeof record.root === "string" &&
     typeof record.started === "string" &&
-    (record.publicUrl === undefined || typeof record.publicUrl === "string")
+    [record.front, record.node, record.publicUrl].every(
+      (value) => value === undefined || typeof value === "string",
+    )
   );
 };
 
@@ -251,7 +281,9 @@ export const webState = ({ defaultPort, host, root }) => {
     return { logs, port, state: "stopped", url: loopbackUrl(port) };
   }
   return {
+    ...(record.front === undefined ? {} : { front: record.front }),
     logs,
+    ...(record.node === undefined ? {} : { node: record.node }),
     pid: record.pid,
     port: record.port,
     publicUrl: record.publicUrl,
@@ -344,18 +376,48 @@ const waitForRunning = async (running, { host, root }) => {
 };
 
 /** @param {WebArguments} options @param {WebState} running */
-const assertSameServer = ({ port, publicOrigin }, running) => {
+const assertSameServer = ({ node, port, publicOrigin }, running) => {
   if (
     (port !== undefined && port !== running.port) ||
-    (publicOrigin !== undefined && publicOrigin !== running.publicUrl)
+    (publicOrigin !== undefined && publicOrigin !== running.publicUrl) ||
+    (node !== undefined && node !== running.node)
   ) {
     const proxy =
       running.publicUrl === undefined ? "" : ` for ${running.publicUrl}`;
+    const upstream = running.node === undefined ? "" : ` on ${running.node}`;
     throw new Error(
-      `The web app already runs at ${running.url}${proxy} (pid ${String(running.pid)}). Run pnpm dev:web stop first to change the port or the public origin.`,
+      `The web app already runs at ${running.url}${proxy}${upstream} (pid ${String(running.pid)}). Run pnpm dev:web stop first to change the port, the public origin or the Node.`,
     );
   }
 };
+
+/**
+ * Refuses the first port another process holds, and names that process.
+ * @param {WebHost} host @param {ReadonlyArray<number>} ports
+ */
+const assertPortsFree = async (host, ports) => {
+  const owners = await Promise.all(ports.map((port) => host.ownerOfPort(port)));
+  const taken = owners.findIndex((owner) => owner !== undefined);
+  const owner = owners[taken];
+  if (owner !== undefined) {
+    throw new Error(
+      `Port ${String(ports[taken])} is in use by ${describeOwner(owner)}. Stop it, or choose another port with --port <n>.`,
+    );
+  }
+};
+
+/**
+ * What a record keeps of a start: the front and the Node of `--node`, the
+ * proxy of `--public`.
+ * @param {WebArguments} options @param {number | undefined} frontPort
+ */
+const launchFacts = ({ node, publicOrigin }, frontPort) => ({
+  ...(frontPort === undefined
+    ? {}
+    : { front: `https://127.0.0.1:${String(frontPort)}` }),
+  ...(node === undefined ? {} : { node }),
+  ...(publicOrigin === undefined ? {} : { publicUrl: publicOrigin }),
+});
 
 /**
  * Starts the server unless this worktree's already runs; returns its state
@@ -371,26 +433,25 @@ export const startWeb = async (context, options) => {
     return waitForRunning(current, context);
   }
   const port = options.port ?? defaultPort();
-  const owner = await host.ownerOfPort(port);
-  if (owner !== undefined) {
-    throw new Error(
-      `Port ${String(port)} is in use by ${describeOwner(owner)}. Stop it, or choose another port with --port <n>.`,
-    );
-  }
-  const pid = host.launch({ port, publicOrigin: options.publicOrigin, root });
-  const identity = host.identityOf(pid);
-  if (identity === undefined) {
+  const frontPort =
+    options.node === undefined ? undefined : context.frontPort?.();
+  await assertPortsFree(
+    host,
+    frontPort === undefined ? [port] : [port, frontPort],
+  );
+  const { node, publicOrigin } = options;
+  const pid = host.launch({
+    ...(node === undefined ? {} : { node }),
+    port,
+    publicOrigin,
+    root,
+  });
+  const started = host.identityOf(pid)?.started;
+  if (started === undefined) {
     throw new Error(`The web server exited at once.\n${logTail(root)}`);
   }
-  writeWebRecord(root, {
-    pid,
-    port,
-    schemaVersion: 1,
-    started: identity.started,
-    ...(options.publicOrigin === undefined
-      ? {}
-      : { publicUrl: options.publicOrigin }),
-  });
+  const facts = launchFacts(options, frontPort);
+  writeWebRecord(root, { ...facts, pid, port, schemaVersion: 1, started });
   return waitForRunning(webState(context), context);
 };
 
@@ -431,26 +492,30 @@ export const serverEnvironment = (base, publicOrigin) => {
   };
 };
 
-/** @param {Readonly<{ port: number; publicOrigin?: string; root: string }>} launch */
-const launchNext = ({ port, publicOrigin, root }) => {
+/**
+ * Next alone, or with `node` the app's own development entry, which runs Next
+ * and the HTTPS front for that Node on the block's ports.
+ * @param {Readonly<{ node?: string; port: number; publicOrigin?: string; root: string }>} launch
+ */
+const launchNext = ({ node, port, publicOrigin, root }) => {
   const appRoot = join(root, "apps", "web");
   const nextBin = createRequire(join(appRoot, "package.json")).resolve(
     "next/dist/bin/next",
   );
+  const arguments_ =
+    node === undefined
+      ? [nextBin, "dev", "--hostname", "127.0.0.1", "--port", String(port)]
+      : [join(appRoot, "scripts", "development.ts"), node];
   const { directory, log } = webPaths(root);
   mkdirSync(directory, { mode: 0o700, recursive: true });
   const descriptor = openSync(log, "w", 0o600);
   try {
-    const child = spawn(
-      process.execPath,
-      [nextBin, "dev", "--hostname", "127.0.0.1", "--port", String(port)],
-      {
-        cwd: appRoot,
-        detached: true,
-        env: serverEnvironment(process.env, publicOrigin),
-        stdio: ["ignore", descriptor, descriptor],
-      },
-    );
+    const child = spawn(process.execPath, arguments_, {
+      cwd: appRoot,
+      detached: true,
+      env: serverEnvironment(process.env, publicOrigin),
+      stdio: ["ignore", descriptor, descriptor],
+    });
     child.unref();
     if (child.pid === undefined) throw new Error("Next did not start.");
     return child.pid;
@@ -581,6 +646,8 @@ export const formatWebState = (state, json) => {
   return [
     `web app: ${state.state}`,
     `url:     ${state.url}`,
+    ...(state.front === undefined ? [] : [`front:   ${state.front}`]),
+    ...(state.node === undefined ? [] : [`node:    ${state.node}`]),
     ...(state.publicUrl === undefined ? [] : [`public:  ${state.publicUrl}`]),
     ...(state.pid === undefined ? [] : [`pid:     ${String(state.pid)}`]),
     `logs:    ${state.logs}`,
@@ -631,6 +698,7 @@ if (isDirectRun(import.meta.url)) {
   try {
     process.exitCode = await runWeb(process.argv.slice(2), {
       defaultPort: () => webPorts().development.next,
+      frontPort: () => webPorts().development.front,
       host: systemHost,
       out: (text) => {
         console.info(text);

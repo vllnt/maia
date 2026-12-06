@@ -2,6 +2,8 @@ import { EXECUTOR_READINESS } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 
 import { asciiBar } from "../../ascii";
+import { type CliChange, cliChange } from "../../cli-change";
+import { FlowButton } from "../../node-flow";
 
 import {
   connectionStatus,
@@ -167,21 +169,48 @@ export const executorsOf = (connections: readonly ConnectionRecord[]) =>
     };
   });
 
-/** One CLI's line: its mark and name, a fact beside the name, and its status when the Node detected it. */
+const CHANGE_LABEL: Readonly<Record<CliChange, string>> = {
+  install: "Install",
+  update: "Update",
+};
+
+/** Install or update one CLI: the Node previews the release, the person confirms, the receipt shows under it. */
+const CliChangeButton = ({
+  change,
+  executorId,
+}: {
+  readonly change: CliChange;
+  readonly executorId: string;
+}) => {
+  const flow = cliChange.useChange();
+  return (
+    <FlowButton
+      controls={flow}
+      label={CHANGE_LABEL[change]}
+      onAsk={() => {
+        flow.ask({ change, executorId });
+      }}
+    />
+  );
+};
+
+/** One CLI's line: its mark and name, a fact beside the name, its status when the Node detected it, and what it offers. */
 const CliItem = ({
+  change,
   kind,
   meta,
   name,
   readiness,
 }: {
+  readonly change?: { readonly executorId: string; readonly kind: CliChange };
   readonly kind: ConnectionRecord["executor"];
   readonly meta: string;
   readonly name: string;
   readonly readiness?: DetectedCli["readiness"];
 }) => (
-  <Item className="flex flex-wrap items-center gap-x-3 gap-y-1">
+  <Item className="flex flex-wrap items-center gap-x-3 gap-y-2">
     <ExecutorMark kind={kind} />
-    <p className={cn("min-w-0 flex-1 truncate", ROW_TEXT, MEDIUM, PRIMARY)}>
+    <p className={cn("min-w-28 flex-1 truncate", ROW_TEXT, MEDIUM, PRIMARY)}>
       {name}
     </p>
     <span className={cn(META_TEXT, SECONDARY)}>{meta}</span>
@@ -189,6 +218,11 @@ const CliItem = ({
       <StatusChip tone={EXECUTOR_READINESS[readiness].tone}>
         {EXECUTOR_READINESS[readiness].label}
       </StatusChip>
+    )}
+    {change === undefined ? null : (
+      <div className="basis-full">
+        <CliChangeButton change={change.kind} executorId={change.executorId} />
+      </div>
     )}
   </Item>
 );
@@ -217,10 +251,13 @@ export const ExecutorsSection = ({
   return (
     <Block count={clis.length + others.length} title="Coding CLIs">
       <ItemList>
-        {clis.map(({ executorId, kind, name, readiness, version }) => {
+        {clis.map(({ change, executorId, kind, name, readiness, version }) => {
           const own = accountsOf(executorId);
           return (
             <CliItem
+              {...(change === undefined
+                ? {}
+                : { change: { executorId, kind: change } })}
               key={executorId}
               kind={kind}
               meta={[
