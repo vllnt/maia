@@ -354,6 +354,7 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
     ProcessResourceManager,
     NodeRuntimeError
   >;
+  readonly testRun?: boolean;
   readonly [testSecrets]?: SecretStoreService;
 };
 
@@ -532,13 +533,13 @@ const createTestBarrier = (barrierPath: string) =>
       ).pipe(Effect.ignoreCause),
   );
 
-/** A test run; a release build folds this gate away. */
-const testMode = (): boolean => process.env.MAIA_TEST_MODE === "1";
-
 const waitAtTestStartupBarrier = Effect.fn(
   "DesktopNode.waitAtTestStartupBarrier",
 )(function* (paths: ResolvedProfilePaths) {
-  if (!testMode() || process.env.MAIA_NODE_TEST_STARTUP_BARRIER !== "1") {
+  if (
+    process.env.MAIA_TEST_MODE !== "1" ||
+    process.env.MAIA_NODE_TEST_STARTUP_BARRIER !== "1"
+  ) {
     return;
   }
   const barrierPath = join(paths.runtimeDirectory, "startup.barrier");
@@ -550,7 +551,7 @@ const waitAtTestDatabaseAcquisitionBarrier = Effect.fn(
   "DesktopNode.waitAtTestDatabaseAcquisitionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
   if (
-    !testMode() ||
+    process.env.MAIA_TEST_MODE !== "1" ||
     process.env.MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER !== "1"
   ) {
     return;
@@ -564,7 +565,10 @@ const waitAtTestDatabaseAcquisitionBarrier = Effect.fn(
 const waitAtTestReconciliationAdmissionBarrier = Effect.fn(
   "DesktopNode.waitAtTestReconciliationAdmissionBarrier",
 )(function* (paths: ResolvedProfilePaths) {
-  if (!testMode() || process.env.MAIA_NODE_TEST_RECONCILE_BARRIER !== "1") {
+  if (
+    process.env.MAIA_TEST_MODE !== "1" ||
+    process.env.MAIA_NODE_TEST_RECONCILE_BARRIER !== "1"
+  ) {
     return;
   }
   yield* createTestBarrier(
@@ -576,7 +580,10 @@ const waitAtTestReconciliationAdmissionBarrier = Effect.fn(
 const failClosedTestReconciliationIfRequested = Effect.fn(
   "DesktopNode.failClosedTestReconciliation",
 )(function* () {
-  if (!testMode() || process.env.MAIA_NODE_TEST_RECONCILE_FAILURE !== "1") {
+  if (
+    process.env.MAIA_TEST_MODE !== "1" ||
+    process.env.MAIA_NODE_TEST_RECONCILE_FAILURE !== "1"
+  ) {
     return;
   }
   return yield* Effect.fail(
@@ -820,9 +827,11 @@ const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
 };
 
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
-  ((!testMode() || input.options.runtimeRootOverride === undefined) &&
+  ((input.options.testRun !== true ||
+    input.options.runtimeRootOverride === undefined) &&
     vendorIntegrationsSupported(input)) ||
-  (testMode() && process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
+  (process.env.MAIA_TEST_MODE === "1" &&
+    process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 
 const acquireAuthorizedProcessResources = Effect.fn(
   "DesktopNode.acquireAuthorizedProcessResources",
@@ -1911,8 +1920,7 @@ const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
   options: InternalRunDesktopNodeOptions,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resources =
-    options[testProcessResources] ??
-    (yield* processResourceLayer({ ...options, testRun: testMode() }));
+    options[testProcessResources] ?? (yield* processResourceLayer(options));
   const hostAuthority =
     options.hostAuthority ?? (yield* hostAuthorityFromSettings);
   const definitions =
@@ -1932,24 +1940,18 @@ const captureInstalledHarnessStartup = () =>
     platform: process.platform,
   });
 
-const executionCommandTestEnabled = (): boolean =>
-  testMode() && process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1";
-
 export const runDesktopNode = (
   options: RunDesktopNodeOptions,
-): Effect.Effect<void, NodeRuntimeError> =>
-  executionCommandTestEnabled()
-    ? withExecutionCommandSourceCandidateTestAuthority((authority) =>
-        runDesktopNodeInternal({
-          ...options,
-          executionCommandSourceCandidateTestAuthority: authority,
-          installedHarnessStartup: captureInstalledHarnessStartup(),
-        }),
-      )
+): Effect.Effect<void, NodeRuntimeError> => {
+  const testRun = process.env.MAIA_TEST_MODE === "1";
+  return testRun && process.env.MAIA_NODE_TEST_EXECUTION_COMMAND === "1"
+    ? runDesktopNodeWithExecutionCommandTestAuthority(options)
     : runDesktopNodeInternal({
         ...options,
         installedHarnessStartup: captureInstalledHarnessStartup(),
+        testRun,
       });
+};
 
 export const runDesktopNodeWithExecutionCommandTestAuthority = (
   options: RunDesktopNodeOptions,
@@ -1959,6 +1961,7 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
       ...options,
       executionCommandSourceCandidateTestAuthority: authority,
       installedHarnessStartup: captureInstalledHarnessStartup(),
+      testRun: true,
     }),
   );
 
@@ -1983,6 +1986,7 @@ export const runDesktopNodeWithExecutors = (
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
     [testHostCapacity]: host.capacity,
+    testRun: true,
     ...(host.processResources === undefined
       ? {}
       : { [testProcessResources]: host.processResources }),
