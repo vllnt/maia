@@ -119,3 +119,17 @@ describe("MachinesWidget", () => {
     expect(markup).toContain("CPU 42%");
   });
 });
+
+describe("setting CLIs up from a machine's page", () => {
+  it("leads this machine to CLIs and accounts, where its CLIs install and sign in", () => {
+    expect(detailOf("this_machine")).toContain('href="/preview/settings/clis"');
+  });
+
+  it("names the command to run on another machine, which the Node does not set up from here", () => {
+    const html = detailOf("build-box");
+    expect(html).not.toContain('href="/preview/settings/clis"');
+    expect(html).toContain(
+      "maia connection install &lt;claude-code|codex-cli&gt; &amp;&amp; maia login",
+    );
+  });
+});

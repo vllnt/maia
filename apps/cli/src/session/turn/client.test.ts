@@ -7,7 +7,11 @@ import * as FileSystem from "effect/FileSystem";
 
 import type { CliServices } from "../../command-line/index.js";
 import { makeCliNodeOperations } from "../../local-node/index.js";
-import { runWithCliServices, testEnvironment } from "../../testing/cli.js";
+import {
+  runtimeRootHome,
+  runWithCliServices,
+  testEnvironment,
+} from "../../testing/cli.js";
 
 import { makeTurnClient } from "./client.js";
 
@@ -30,7 +34,7 @@ const withTestRuntime = <TValue, TError>(
           Effect.provide(
             testEnvironment([
               ["MAIA_TEST_MODE", "1"],
-              ["MAIA_CLI_TEST_RUNTIME_ROOT", runtimeRoot],
+              ["MAIA_HOME", runtimeRootHome(runtimeRoot)],
             ]),
           ),
         );

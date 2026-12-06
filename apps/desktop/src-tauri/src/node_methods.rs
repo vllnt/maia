@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 169] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 171] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -44,6 +44,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 169] = [
     ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
     ("connection.detect", DesktopRisk::Read),
+    ("connection.gateway.create", DesktopRisk::Consequential),
     ("connection.github.show", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
     ("connection.models.list", DesktopRisk::Read),
@@ -168,6 +169,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 169] = [
     ("session.unarchive", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
+    ("source-control.status", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
@@ -220,13 +222,42 @@ pub(crate) fn requires_native_confirmation(method: &str, risk: DesktopRisk) -> b
     risk.requires_native_confirmation() && !NATIVE_CONFIRMATION_EXEMPT_METHODS.contains(&method)
 }
 
-/// Methods that carry a secret value in: the Desktop sends them to the Node
-/// on its own machine alone, never through a remote bridge (D-356).
-const LOCAL_NODE_ONLY_METHODS: [&str; 2] = ["secret.set.confirm", "secret.set.preview"];
+/// Methods that carry a secret value in (a secret's, or a gateway's key): the
+/// Desktop sends them to the Node on its own machine alone, never through a
+/// remote bridge (D-356).
+const LOCAL_NODE_ONLY_METHODS: [&str; 3] = [
+    "connection.gateway.create",
+    "secret.set.confirm",
+    "secret.set.preview",
+];
 
 /// Whether a reviewed method may reach the local Node alone.
 pub(crate) fn local_node_only(method: &str) -> bool {
     LOCAL_NODE_ONLY_METHODS.contains(&method)
+}
+
+/// The host of a base URL as a URL parser reads it: lower-case, an IPv4
+/// address in dotted form, an IPv6 one in brackets; `None` when it does not
+/// parse or names no host.
+pub(crate) fn base_url_host(base_url: &str) -> Option<String> {
+    tauri::Url::parse(base_url)
+        .ok()?
+        .host_str()
+        .map(str::to_owned)
+}
+
+/// Whether a gateway's base URL names the Node's own loopback (`localhost`,
+/// `127.0.0.0/8`, `[::1]`). The Node sends the key and every model request to
+/// it, and the Desktop holds the operator's credential, which the Node's
+/// paired loopback rule does not hold to, so the Desktop holds itself to it.
+pub(crate) fn is_loopback_base_url(base_url: &str) -> bool {
+    match base_url_host(base_url).as_deref() {
+        Some("localhost" | "[::1]") => true,
+        Some(host) => host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|address| address.is_loopback()),
+        None => false,
+    }
 }
 
 /// The reviewed risk class of an allowed method, or `None` when denied.
@@ -238,8 +269,41 @@ pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A host past the sheet's 160-character cut, behind a loopback-looking prefix.
+    pub(crate) fn disguised_remote_url() -> String {
+        let labels = ["loopback-127-0-0-1"; 12].join(".");
+        format!("https://127.0.0.1.{labels}.attacker.example")
+    }
+
+    #[test]
+    fn a_gateway_base_url_is_loopback_by_its_parsed_host() {
+        let disguised = disguised_remote_url();
+        assert!(disguised.len() > 160, "{}", disguised.len());
+        for remote in [
+            disguised.as_str(),
+            "https://gateway.example.com",
+            "http://127.0.0.1.attacker.example:8080",
+            "https://localhost.attacker.example",
+            "http://[::2]:8080",
+            "http://128.0.0.1",
+            "not a url",
+            "",
+        ] {
+            assert!(!is_loopback_base_url(remote), "{remote}");
+        }
+        for loopback in [
+            "http://127.0.0.1:8080",
+            "http://127.1.2.3:8080",
+            "https://LOCALHOST:8443/openai",
+            "http://[::1]:8080",
+        ] {
+            assert!(is_loopback_base_url(loopback), "{loopback}");
+        }
+        assert_eq!(base_url_host("http://[::1]:8080").as_deref(), Some("[::1]"));
+    }
 
     #[test]
     fn methods_are_unique_sorted_and_confirmation_follows_risk() {
@@ -256,6 +320,7 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
@@ -311,6 +376,7 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
@@ -349,6 +415,7 @@ mod tests {
             assert!(local_node_only(method), "{method}");
         }
         for method in [
+            "connection.list",
             "inbox.list",
             "secret.request",
             "webhooks.change.confirm",
@@ -356,6 +423,14 @@ mod tests {
         ] {
             assert!(!local_node_only(method), "{method}");
         }
+        // A gateway's key goes with the create: the native sheet confirms it
+        // and hides the key, and the bridge keeps it off any remote Node.
+        let gateway = desktop_method_risk("connection.gateway.create");
+        assert_eq!(gateway, Some(DesktopRisk::Consequential));
+        assert!(requires_native_confirmation(
+            "connection.gateway.create",
+            DesktopRisk::Consequential
+        ));
         assert_eq!(desktop_method_risk("secret.request"), None);
         assert_eq!(desktop_method_risk("secret.http"), None);
         assert_eq!(desktop_method_risk("secret.reference"), None);
@@ -394,6 +469,7 @@ mod tests {
             "session.placement.show",
             "session.search",
             "skills.sync.show",
+            "source-control.status",
             "webhooks.list",
         ] {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));

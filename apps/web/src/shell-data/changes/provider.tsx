@@ -5,10 +5,13 @@ import { type ReactNode, useMemo } from "react";
 import { type PageConnection, rememberOnPage } from "../../connection";
 import { type HostPage, PageHost, useConnectedPage } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
+import { cliChange } from "../../preview-shell/cli-change";
+import { CliSignInContext } from "../../preview-shell/cli-sign-in";
 import {
   TerminalReaderProvider,
   terminalWrite,
 } from "../../preview-shell/dock";
+import { GatewayAddContext } from "../../preview-shell/gateway-add";
 import { ProjectAddProvider } from "../../preview-shell/new-project";
 import {
   type GithubReader,
@@ -33,6 +36,9 @@ import {
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
+import { useLiveCliChange } from "../cli-change";
+import { useLiveCliSignIn } from "../cli-sign-in";
+import { liveGatewayAddOf } from "../gateway-add";
 import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
 import {
   useLiveGithubAccess,
@@ -149,12 +155,22 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        <ShellReaders
-                          live={live}
-                          secretEntry={page?.secretEntry === true}
+                        <cliChange.Provider
+                          {...(live ? { hook: useLiveCliChange } : {})}
                         >
-                          {children}
-                        </ShellReaders>
+                          <CliSignInContext
+                            value={live ? useLiveCliSignIn : undefined}
+                          >
+                            <GatewayAddContext value={liveGatewayAddOf(page)}>
+                              <ShellReaders
+                                live={live}
+                                secretEntry={page?.secretEntry === true}
+                              >
+                                {children}
+                              </ShellReaders>
+                            </GatewayAddContext>
+                          </CliSignInContext>
+                        </cliChange.Provider>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

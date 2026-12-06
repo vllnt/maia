@@ -54,7 +54,7 @@ const maia = (root: string, argv: readonly string[], person?: string) =>
     const configuration = ConfigProvider.layer(
       ConfigProvider.fromEnvRecord(
         Object.fromEntries([
-          ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
+          ["MAIA_HOME", join(root, ".maia")],
           ["MAIA_TEST_MODE", "1"],
         ]),
       ),

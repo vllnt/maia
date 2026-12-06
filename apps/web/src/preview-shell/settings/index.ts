@@ -38,6 +38,7 @@ export { ConfirmDialog } from "./confirm-dialog";
 export {
   countText,
   formatInstant,
+  nextFreeName,
   percentText,
   relativeText,
   shortId,
@@ -50,6 +51,7 @@ export type {
   ConnectionUsage,
   DetectedCli,
   ExecutorKind,
+  ExistingCli,
   InvocationContext,
   NamedEntry,
   NodeLifecycle,

@@ -1,4 +1,10 @@
 export { type Answer, AnswerCard, type AnswerCardProps } from "./answer";
+export {
+  GoalChipFace,
+  GoalSheet,
+  SessionChipsProvider,
+  useSessionChips,
+} from "./chips";
 export type { CommandName, PanelTab } from "./commands";
 export { COMMANDS } from "./commands";
 export type { TargetOption } from "./composer";
@@ -11,6 +17,7 @@ export {
 export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
 export {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
   type WaitingSession,

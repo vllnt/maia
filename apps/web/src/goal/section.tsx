@@ -159,7 +159,8 @@ type Save = {
   readonly program?: Effect.Effect<unknown, WriteFailure, Connection>;
 };
 
-const saveOf = (
+/** The program Save runs for `draft` over the goal `shown`, or the words for why it sends none. */
+export const saveOf = (
   sessionId: string,
   shown: GoalShowResult,
   draft: GoalDraft,

@@ -67,9 +67,7 @@ it.live(
         ["USERPROFILE", root],
         ["TMPDIR", root],
         ["MAIA_TEST_MODE", "1"],
-        ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-        ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
-        ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
+        ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`, root)),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
         ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
       ]);

@@ -24,7 +24,7 @@ const SECTIONS = [
   ["skills", "Skills"],
   ["instructions", "Instructions"],
   ["secrets", "Secrets"],
-  ["integrations", "Integrations"],
+  ["source-control", "Source control & issues"],
   ["clis", "CLIs and accounts"],
   ["machines", "Machines"],
   ["node", "Node"],
@@ -41,6 +41,7 @@ const MOVED = [
   ["rules", "instructions"],
   ["providers", "clis"],
   ["webhooks", "node"],
+  ["integrations", "source-control"],
   ["inbox", "notifications"],
 ] as const;
 

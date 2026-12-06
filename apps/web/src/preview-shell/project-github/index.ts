@@ -18,4 +18,8 @@ export {
   queryKeyOf,
   refreshErrorText,
 } from "./model";
-export { type GithubReader, GithubReaderProvider } from "./slot";
+export {
+  type GithubReader,
+  GithubReaderProvider,
+  useGithubReader,
+} from "./slot";

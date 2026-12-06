@@ -119,7 +119,7 @@ const maia = (root: string, argv: readonly string[], call: Call = {}) =>
     const configuration = ConfigProvider.layer(
       ConfigProvider.fromEnvRecord({
         ...environment,
-        ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
+        ["MAIA_HOME"]: join(root, ".maia"),
         ["MAIA_TEST_MODE"]: "1",
       }),
     );

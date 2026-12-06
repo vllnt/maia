@@ -13,6 +13,7 @@ mod profile_setting;
 mod release_channel;
 mod renderer_origin;
 mod session_attach;
+mod shell_menu;
 mod shell_update;
 mod single_instance;
 #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
@@ -25,7 +26,25 @@ use tauri::Manager;
 pub fn run() {
     let context = tauri::generate_context!();
     let identifier = context.config().identifier.clone();
-    let channel = release_channel::Channel::of(&identifier);
+    // An identifier channels.json does not list runs only on the profile and
+    // Maia home it is given, never the Stable defaults: it refuses here,
+    // before it touches any profile, lock or Node.
+    let channel = match release_channel::Channel::resolve(
+        &identifier,
+        std::env::var_os("MAIA_PROFILE").filter(|value| !value.is_empty()),
+        std::env::var_os("MAIA_HOME"),
+        &std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .chain(release_channel::account_home())
+            .collect::<Vec<_>>(),
+    ) {
+        Ok(channel) => channel,
+        Err(refusal) => {
+            eprintln!("maia-desktop: refusing to start: {refusal}");
+            std::process::exit(78);
+        }
+    };
     // Before any thread starts: the channel's Maia home becomes this process's
     // `MAIA_HOME`, so every Node command it runs and every Node it starts
     // uses that home. A set `MAIA_HOME` wins.
@@ -39,11 +58,16 @@ pub fn run() {
     let Some(instance) = claim_instance(&identifier, &instance_profile) else {
         return;
     };
+    let builder = tauri::Builder::default();
+    // macOS: the native menu bar replaces the default one; the page adds its
+    // commands when it binds (`shell_menu`). Other platforms keep none.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(shell_menu::startup_menu);
     #[cfg_attr(
         not(all(feature = "dev-sync-probe", target_os = "macos")),
         allow(unused_mut)
     )]
-    let mut app = tauri::Builder::default()
+    let mut app = builder
         .manage(node_bridge::DesktopNodeContext::new(&profile))
         .manage(node_lifecycle::NodeLifecycle::new(
             &profile,
@@ -57,6 +81,10 @@ pub fn run() {
         .manage(dictation_bridge::DictationGate::default())
         .manage(folder_picker::FolderPickerGate::default())
         .manage(shell_update::ShellUpdates::default())
+        .manage(shell_menu::ShellMenu::default())
+        .on_menu_event(|app, event| {
+            shell_menu::clicked(&app.state::<shell_menu::ShellMenu>(), event.id().as_ref());
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             if let Some(instance) = instance {
@@ -116,6 +144,7 @@ pub fn run() {
             shell_update::shell_update_status,
             shell_update::page_busy_set,
             shell_update::shell_update_apply,
+            shell_menu::shell_menu_bind,
             desktop_ready::shell_ready
         ])
         .build(context)

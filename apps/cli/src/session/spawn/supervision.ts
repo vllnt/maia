@@ -3,6 +3,7 @@ import type {
   SessionListResult,
   SessionResumeResult,
   SessionShowResult,
+  SessionSpawnRecordResult,
   SessionStopResult,
 } from "@maiaos/sdk";
 import {
@@ -154,7 +155,7 @@ export const reconcileChildren = (
         : supervised,
   );
 
-/** Links a child created on another Node to its parent on the parent's Node, so a later cancel can mark it orphaned. */
+/** Links a child created on another Node to its parent on the parent's Node, so a later cancel can mark it orphaned; returns the child as that Node records it. */
 export const linkChild = (
   parent: SupervisedNode,
   link: {
@@ -162,9 +163,9 @@ export const linkChild = (
     readonly node: string;
     readonly parentSessionId: string;
   },
-): CliNodeEffect<void> =>
+): CliNodeEffect<SessionSpawnRecordResult["child"]> =>
   Effect.map(linkRemoteChild(parentCalls(parent), link), (linked) =>
-    linked.ok ? { ok: true, value: undefined } : linked,
+    linked.ok ? { ok: true, value: linked.value.child } : linked,
   );
 
 /**

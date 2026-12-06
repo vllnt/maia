@@ -15,7 +15,7 @@ use crate::renderer_origin::is_trusted_renderer_window;
 const READY_FILE_VARIABLE: &str = "MAIA_DESKTOP_READY_FILE";
 
 /// Baked in by `build.rs`; absent in a development build.
-const BUILD_COMMIT: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_COMMIT");
+pub(crate) const BUILD_COMMIT: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_COMMIT");
 const BUILD_TREE: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_TREE");
 
 #[derive(Debug, Serialize)]

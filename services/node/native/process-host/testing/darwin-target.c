@@ -317,7 +317,12 @@ static int attachment_read(void) {
   for (offset = 0U; offset < sizeof(credential); offset += 1U) {
     sum += credential[offset];
   }
-  memset(credential, 0, sizeof(credential));
+  /* A volatile store, since the compiler may drop a memset of a buffer that
+   * is never read again. */
+  volatile unsigned char *const wipe = credential;
+  for (offset = 0U; offset < sizeof(credential); offset += 1U) {
+    wipe[offset] = 0U;
+  }
   if (close(3) != 0) {
     return 20;
   }

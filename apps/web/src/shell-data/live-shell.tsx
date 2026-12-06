@@ -29,6 +29,7 @@ import {
   type Command,
   HostProvider,
   type LiveSource as ScreenSource,
+  type PageBuild,
   useBootScreen,
   useChannel,
   useCommand,
@@ -42,9 +43,9 @@ import {
 } from "../host";
 import {
   type AttachmentPort,
+  type MenuBinder,
   pathOf,
   type QueuePort,
-  type ReleaseChannel,
   type Route,
   routeOfSegments,
   type ShellBoot,
@@ -861,18 +862,36 @@ const LiveBoot = ({
   return null;
 };
 
-/** Hands the shell the release channel the bar badges. */
+/** The build the page runs, and the native menu bar of a shell hosting it. */
+type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
+
+/** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
   onChannel,
 }: {
-  readonly onChannel: (channel: ReleaseChannel) => void;
+  readonly onChannel: (build: ShellBuild) => void;
 }) => {
-  const channel = useChannel();
+  const { about, channel, checkout } = useChannel();
+  const { runtime, shell } = useHost();
   useEffect(() => {
-    onChannel(channel);
-  }, [channel, onChannel]);
+    onChannel({
+      about,
+      channel,
+      ...(checkout === undefined ? {} : { checkout }),
+      ...(shell === undefined
+        ? {}
+        : {
+            bindMenu: (menus, run) => {
+              runtime.runFork(shell.bindMenu(menus, run));
+            },
+          }),
+    });
+  }, [about, channel, checkout, onChannel, runtime, shell]);
   return null;
 };
+
+/** The build before the host answers: Stable, with nothing for About. */
+const NO_BUILD: PageBuild = { about: {}, channel: "stable" };
 
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
@@ -1018,7 +1037,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [channel, setChannel] = useState<ReleaseChannel>("stable");
+  const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
@@ -1027,13 +1046,13 @@ export const LiveShellProvider = ({
         <LiveReconnecting onReconnecting={setReconnecting} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
-        <LiveChannel onChannel={setChannel} />
+        <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}
-        channel={channel}
+        {...build}
         {...(parts.source === undefined
           ? {}
           : { source: withReconnecting(reconnecting, parts.source) })}

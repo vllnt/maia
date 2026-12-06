@@ -340,4 +340,25 @@ describe("ProfilePaths.locateDatabase", () => {
       expect(error.code).toBe("path_invalid");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
+
+  effectIt.effect.skipIf(process.platform === "win32")(
+    "refuses a runtime root too long for a Unix socket, naming runtime.root and creating nothing",
+    () =>
+      Effect.gen(function* () {
+        const filesystem = yield* FileSystem.FileSystem;
+        const profiles = yield* ProfilePaths;
+        const base = yield* filesystem.makeTempDirectoryScoped({
+          prefix: "m-pl-",
+        });
+        const root = `${base}/${"r".repeat(90)}`;
+
+        const error = yield* Effect.flip(
+          profiles.resolve({ profile: "work", runtimeRootOverride: root }),
+        );
+
+        expect(error.code).toBe("path_invalid");
+        expect(error.message).toContain("runtime.root");
+        expect(yield* filesystem.readDirectory(base)).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
 });

@@ -10,7 +10,10 @@ import { Effect } from "effect";
 import { runDesktopNode } from "../../src/application/run-desktop-node.js";
 import { runNodeCli } from "../../src/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../../src/runtime/process/resource/native-host/artifact/release-identity.js";
-import { withProcessSettings } from "../../src/settings/index.js";
+import {
+  CurrentRuntimeSettings,
+  withProcessSettings,
+} from "../../src/settings/index.js";
 
 const io = {
   /** @param {string} text */
@@ -23,29 +26,28 @@ const io = {
   },
 };
 
-const runtimeRootOverride =
-  process.env.MAIA_TEST_MODE === "1"
-    ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
-    : undefined;
 const nativeProcessHostIdentity =
   readEmbeddedNativeProcessHostReleaseIdentity();
 
 // The settings wrap matches `src/bin/maia-node.ts`, so the test Node reads
 // the `config.toml` the tests write, such as `headroom_enabled = false`,
 // instead of the defaults.
-const main = runNodeCli(process.argv.slice(2), {
-  dependencies: {
-    startDesktop: runDesktopNode,
-  },
-  io,
-  ...(nativeProcessHostIdentity === undefined
-    ? {}
-    : {
-        nativeProcessHostIdentity,
-        nodeExecutablePath: fileURLToPath(import.meta.url),
-      }),
-  ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
-  version: "0.0.0",
+const main = Effect.gen(function* () {
+  const { root } = yield* CurrentRuntimeSettings;
+  return yield* runNodeCli(process.argv.slice(2), {
+    dependencies: {
+      startDesktop: runDesktopNode,
+    },
+    io,
+    ...(nativeProcessHostIdentity === undefined
+      ? {}
+      : {
+          nativeProcessHostIdentity,
+          nodeExecutablePath: fileURLToPath(import.meta.url),
+        }),
+    ...(root === undefined ? {} : { runtimeRootOverride: root }),
+    version: "0.0.0",
+  });
 }).pipe(
   withProcessSettings(process.argv.slice(2), io.stderr),
   Effect.provide(NodeFileSystem.layer),

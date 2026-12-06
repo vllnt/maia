@@ -577,9 +577,8 @@ const makeNodeEnvironment = (
   options: StartBuiltSessionNodeOptions,
 ): NodeJS.ProcessEnv => ({
   ...process.env,
-  ...builtNodeHomeEnvironment(join(root, "maia-home")),
+  ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ...(options.codexDriver === undefined
     ? {}
@@ -713,7 +712,7 @@ const sessionCliEnvironment = (
   node: BuiltSessionNode,
 ): Record<string, string | undefined> => ({
   ...process.env,
-  ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+  ["MAIA_HOME"]: join(node.root, "maia-home"),
   ["MAIA_TEST_MODE"]: "1",
 });
 

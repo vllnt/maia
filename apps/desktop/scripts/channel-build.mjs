@@ -12,6 +12,8 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { BUNDLE_DIRECTORY, BUNDLE_FILES } from "./node-bundle.mjs";
+
 /**
  * Builds one release channel's app and disk image: `pnpm --filter
  * @maiaos/desktop build:nightly` (or `build:stable`). The channel's name,
@@ -19,11 +21,14 @@ import { fileURLToPath } from "node:url";
  * file the shell also reads for the channel's profile and Maia home. It
  * bundles the Node first (`MAIA_DESKTOP_NODE_RELEASE` picks the release, as
  * for `build:app`) and signs with `APPLE_SIGNING_IDENTITY`, ad hoc (`-`)
- * when unset: Apple silicon opens no unsigned downloaded app. The disk image
- * folder keeps the one image this build made.
+ * when unset: Apple silicon opens no unsigned downloaded app. The app takes
+ * the bundled Node's release as its version, and records the commit
+ * `MAIA_DESKTOP_BUILD_COMMIT` names, else the release's `MAIA_SOURCE_REVISION`,
+ * so About shows both. The disk image folder keeps the one image this build
+ * made.
  *
  * @typedef {Readonly<{ channel: string; productName: string; identifier: string; profile: string; home: string; icons: string }>} Channel
- * @typedef {{ app: { windows: Array<Record<string, unknown>> }; bundle: { icon: Array<string>; macOS: { signingIdentity: string } }; identifier: string; productName: string }} Overlay
+ * @typedef {{ app: { windows: Array<Record<string, unknown>> }; bundle: { icon: Array<string>; macOS: { signingIdentity: string } }; identifier: string; productName: string; version?: string }} Overlay
  */
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -66,14 +71,19 @@ export const channelNamed = (name) => {
 
 /**
  * The Tauri configuration merged over `tauri.conf.json` and the bundle
- * overlay: the channel's name, identifier, window title and icons, and the
- * signing identity, ad hoc (`-`) unless the caller names one.
+ * overlay: the channel's name, identifier, window title and icons, the
+ * signing identity, ad hoc (`-`) unless the caller names one, and the app's
+ * version when the caller names one.
  * @param {Channel} channel
  * @param {{ app: { windows: ReadonlyArray<Record<string, unknown>> } }} base
- * @param {string} [signingIdentity]
+ * @param {{ signingIdentity?: string; version?: string }} [build]
  * @returns {Overlay}
  */
-export const channelOverlay = (channel, base, signingIdentity = "-") => ({
+export const channelOverlay = (
+  channel,
+  base,
+  { signingIdentity = "-", version } = {},
+) => ({
   app: {
     windows: base.app.windows.map((window) => ({
       ...window,
@@ -86,6 +96,7 @@ export const channelOverlay = (channel, base, signingIdentity = "-") => ({
   },
   identifier: channel.identifier,
   productName: channel.productName,
+  ...(version === undefined ? {} : { version }),
 });
 
 /** The disk image the release publishes, e.g. `maia-nightly-macos-arm64.dmg`. @param {Channel} channel */
@@ -104,10 +115,12 @@ export const outputsOf = (channel) => {
 /**
  * @param {string} command
  * @param {ReadonlyArray<string>} arguments_
+ * @param {NodeJS.ProcessEnv} [environment]
  */
-const run = (command, arguments_) => {
+const run = (command, arguments_, environment = process.env) => {
   const result = spawnSync(command, arguments_, {
     cwd: desktopRoot,
+    env: environment,
     stdio: "inherit",
   });
   if (result.error) throw result.error;
@@ -148,8 +161,32 @@ const makeDiskImage = (channel, outputs) => {
   rmSync(staging, { force: true, recursive: true });
 };
 
-/** Writes the channel's Tauri overlay and returns its path. @param {Channel} channel */
-const writeOverlay = (channel) => {
+/**
+ * The commit a build records: the one `MAIA_DESKTOP_BUILD_COMMIT` names,
+ * else the release's `MAIA_SOURCE_REVISION`; none for a local build.
+ * @param {NodeJS.ProcessEnv} environment
+ * @returns {string | undefined}
+ */
+export const buildCommitOf = (environment) =>
+  environment.MAIA_DESKTOP_BUILD_COMMIT?.trim() ||
+  environment.MAIA_SOURCE_REVISION?.trim() ||
+  undefined;
+
+/** The release the Node bundle holds, as its manifest names it. */
+const bundledVersion = () => {
+  const manifest = /** @type {{ version?: unknown }} */ (
+    JSON.parse(
+      readFileSync(join(BUNDLE_DIRECTORY, BUNDLE_FILES.manifest), "utf8"),
+    )
+  );
+  if (typeof manifest.version !== "string") {
+    throw new TypeError("The Node bundle's manifest names no version.");
+  }
+  return manifest.version;
+};
+
+/** Writes the channel's Tauri overlay, for an app of `version` when named, and returns its path. @param {Channel} channel @param {string} [version] */
+export const writeOverlay = (channel, version) => {
   const base =
     /** @type {{ app: { windows: ReadonlyArray<Record<string, unknown>> } }} */ (
       JSON.parse(readFileSync(join(tauriRoot, "tauri.conf.json"), "utf8"))
@@ -163,16 +200,41 @@ const writeOverlay = (channel) => {
   writeFileSync(
     overlay,
     `${JSON.stringify(
-      channelOverlay(
-        channel,
-        base,
-        process.env.APPLE_SIGNING_IDENTITY?.trim() || "-",
-      ),
+      channelOverlay(channel, base, {
+        signingIdentity: process.env.APPLE_SIGNING_IDENTITY?.trim() || "-",
+        ...(version === undefined ? {} : { version }),
+      }),
       undefined,
       2,
     )}\n`,
   );
   return overlay;
+};
+
+/**
+ * Builds the app with the overlay at `overlay`, recording the commit the
+ * environment names (`buildCommitOf`).
+ * @param {string} overlay
+ */
+const buildApp = (overlay) => {
+  const commit = buildCommitOf(process.env);
+  run(
+    "pnpm",
+    [
+      "exec",
+      "tauri",
+      "build",
+      "--bundles",
+      "app",
+      "--config",
+      "src-tauri/tauri.bundle.conf.json",
+      "--config",
+      overlay,
+    ],
+    commit === undefined
+      ? process.env
+      : { ...process.env, ["MAIA_DESKTOP_BUILD_COMMIT"]: commit },
+  );
 };
 
 /** @param {string} name */
@@ -183,19 +245,8 @@ const build = (name) => {
     );
   }
   const channel = channelNamed(name);
-  const overlay = writeOverlay(channel);
   run(process.execPath, [join(desktopRoot, "scripts/node-bundle.mjs")]);
-  run("pnpm", [
-    "exec",
-    "tauri",
-    "build",
-    "--bundles",
-    "app",
-    "--config",
-    "src-tauri/tauri.bundle.conf.json",
-    "--config",
-    overlay,
-  ]);
+  buildApp(writeOverlay(channel, bundledVersion()));
   const outputs = outputsOf(channel);
   if (!existsSync(outputs.app))
     throw new Error(`Tauri left no ${outputs.app}.`);

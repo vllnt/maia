@@ -25,10 +25,9 @@ export const makeNodeRoot = (): TemporaryDirectory =>
 
 /** The built Node's test mode, confined to `root` (HOME, runtime and state). */
 export const nodeTestEnvironment = (root: string) => ({
-  ...builtNodeHomeEnvironment(join(root, "maia-home")),
+  ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
   ["HOME"]: root,
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["PATH"]: `${dirname(process.execPath)}:/usr/bin:/bin`,
   ["TMPDIR"]: root,

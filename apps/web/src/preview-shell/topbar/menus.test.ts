@@ -4,11 +4,14 @@ import {
   commandOf,
   COMMANDS,
   formatShortcut,
+  goIds,
+  isCommandId,
   maiaMenu,
   type Menu,
   type MenuContext,
   type MenuItem,
   menusFor,
+  nativeMenusOf,
   RECENT_LIMIT,
 } from "./menus";
 import type { Screen } from "./route";
@@ -296,5 +299,46 @@ describe("maiaMenu", () => {
     const items = maiaMenu();
     expect(items.at(-1)).toMatchObject({ id: "sign-out", kind: "command" });
     expect(items.at(-2)).toEqual({ kind: "separator" });
+  });
+});
+
+const idsOf = (items: readonly { readonly id: string }[]) =>
+  items.map(({ id }) => id);
+
+describe("a shell's native menu bar", () => {
+  it("lists exactly the File rows of the page's File menu", () => {
+    const file = menusFor({ kind: "workspace" }, CONTEXT).find(
+      ({ id }) => id === "file",
+    );
+    const rows = (file?.items ?? []).flatMap((item) =>
+      item.kind === "command" ? [item.id] : [],
+    );
+    expect(idsOf(nativeMenusOf().file)).toEqual(rows);
+  });
+
+  it("lists exactly every go-* id of the table in Go, Back and Forward last", () => {
+    const go = idsOf(nativeMenusOf().go);
+    expect(go.toSorted()).toEqual(
+      [...COMMANDS.keys()].filter((id) => id.startsWith("go-")).toSorted(),
+    );
+    expect(go.slice(-2)).toEqual(["go-back", "go-forward"]);
+    expect(goIds()).toEqual(go);
+  });
+
+  it("names and keys every row as the command table does", () => {
+    const rows = Object.values(nativeMenusOf()).flat();
+    expect(rows.length).toBeGreaterThan(0);
+    rows.forEach(({ id, keys, label }) => {
+      expect(isCommandId(id)).toBe(true);
+      if (!isCommandId(id)) return;
+      expect({ keys, label }).toEqual(commandOf(id));
+    });
+    expect(new Set(idsOf(rows)).size).toBe(rows.length);
+  });
+
+  it("runs no id the table lacks", () => {
+    expect(isCommandId("new-session")).toBe(true);
+    expect(isCommandId("page:new-session")).toBe(false);
+    expect(isCommandId("delete-everything")).toBe(false);
   });
 });

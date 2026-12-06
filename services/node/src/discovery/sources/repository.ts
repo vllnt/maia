@@ -84,27 +84,49 @@ const describeRepository = Effect.fn("Discovery.describeRepository")(function* (
   };
 });
 
+/** The directory and its parents, nearest first: `MAXIMUM_DEPTH` of them at most. */
+const ancestors = (directory: string, count = 1): readonly string[] => {
+  const parent = dirname(directory);
+  return parent === directory || count >= MAXIMUM_DEPTH
+    ? [directory]
+    : [directory, ...ancestors(parent, count + 1)];
+};
+
+type GitRoot = { readonly directory: string; readonly gitDirectory: string };
+
+/** The nearest of the directories that holds a `.git`; the reads stop there. */
+const nearestGitRoot = (
+  fileSystem: FileSystem.FileSystem,
+  directories: readonly string[],
+): Effect.Effect<Option.Option<GitRoot>> =>
+  Effect.reduce(
+    directories,
+    () => Option.none<GitRoot>(),
+    (found, directory) =>
+      Option.isSome(found)
+        ? Effect.succeed(found)
+        : Effect.map(gitDirectoryAt(fileSystem, directory), (gitDirectory) =>
+            gitDirectory === undefined
+              ? Option.none<GitRoot>()
+              : Option.some({ directory, gitDirectory }),
+          ),
+  );
+
 const climb = (
   fileSystem: FileSystem.FileSystem,
   directory: string,
-  depth: number,
 ): Effect.Effect<SessionLocation> =>
   Effect.gen(function* () {
-    const gitDirectory = yield* gitDirectoryAt(fileSystem, directory);
-    if (gitDirectory !== undefined) {
-      const repository = yield* describeRepository(
-        fileSystem,
-        directory,
-        gitDirectory,
-      );
-      return repository === undefined
-        ? { orphaned: false }
-        : { orphaned: false, repository };
-    }
-    const parent = dirname(directory);
-    return parent === directory || depth + 1 >= MAXIMUM_DEPTH
+    const root = yield* nearestGitRoot(fileSystem, ancestors(directory));
+    if (Option.isNone(root)) return { orphaned: false };
+    const repository = yield* describeRepository(
+      fileSystem,
+      root.value.directory,
+      root.value.gitDirectory,
+    );
+    return repository === undefined
       ? { orphaned: false }
-      : yield* climb(fileSystem, parent, depth + 1);
+      : { orphaned: false, repository };
   });
 
 /**
@@ -121,7 +143,7 @@ export const locateSession = (
     Effect.flatMap((real) =>
       Option.isNone(real)
         ? Effect.succeed<SessionLocation>({ orphaned: true })
-        : climb(fileSystem, real.value, 0).pipe(
+        : climb(fileSystem, real.value).pipe(
             Effect.map((location): SessionLocation => ({
               ...location,
               directory: real.value,

@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -41,10 +45,36 @@ export const runWithCliServices = <TValue, TError>(
 ): Promise<TValue> =>
   Effect.runPromise(program.pipe(Effect.provide(NodeCrypto.layer)));
 
-/** An environment for Config reads: these variables and nothing ambient. */
+/**
+ * An environment for Config reads: these variables and nothing ambient but
+ * the run's throwaway `MAIA_HOME` (`scripts/lib/test-environment.mjs`), so
+ * `config.toml` is never read from a real home. A variable list that names
+ * `MAIA_HOME` wins.
+ */
 export const testEnvironment = (
   variables: readonly (readonly [string, string])[],
 ) =>
   ConfigProvider.layer(
-    ConfigProvider.fromEnvRecord(Object.fromEntries(variables)),
+    ConfigProvider.fromEnvRecord({
+      ...(process.env.MAIA_HOME === undefined
+        ? {}
+        : { ["MAIA_HOME"]: process.env.MAIA_HOME }),
+      ...Object.fromEntries(variables),
+    }),
   );
+
+/**
+ * A new Maia home whose `config.toml` sets `runtime.root`, inside the run's
+ * throwaway `MAIA_HOME` when there is one. A CLI started with `MAIA_HOME` set
+ * to it looks for its Node under `runtimeRoot` alone.
+ */
+export const runtimeRootHome = (runtimeRoot: string): string => {
+  const home = mkdtempSync(
+    join(process.env.MAIA_HOME ?? tmpdir(), "runtime-root-home-"),
+  );
+  writeFileSync(
+    join(home, "config.toml"),
+    `[runtime]\nroot = ${JSON.stringify(runtimeRoot)}\n`,
+  );
+  return home;
+};

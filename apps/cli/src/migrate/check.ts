@@ -128,11 +128,12 @@ const CHECKS: Readonly<
   sessions: sessionCheck,
 };
 
+/** In apply order: an item follows what it refers to, so a refusal reaches what refers to it. */
 const CHECKED: readonly Checked[] = [
   "projects",
+  "sessions",
   "agents",
   "routines",
-  "sessions",
 ];
 
 /** The check as the protocol takes it, or undefined for an item no Node takes. */
@@ -251,10 +252,11 @@ const dependencyRefusal = (kind: string, sourceId: string): Refusal =>
     `Fix the ${kind} item ${sourceId} first.`,
   );
 
-/** The Project and Agent a file's item refers to, by name. */
+/** The Project, home Session and Agent a file's item refers to, by source id. */
 type References = {
   readonly agent?: string | undefined;
   readonly project?: string | undefined;
+  readonly session?: string | undefined;
 };
 
 const REFERENCES: Readonly<
@@ -263,24 +265,41 @@ const REFERENCES: Readonly<
     (file: MigrationFile, sourceId: string) => References | undefined
   >
 > = {
-  agents: (file, sourceId) => fileItem(file.agents, sourceId),
+  agents: (file, sourceId) => {
+    const item = fileItem(file.agents, sourceId);
+    const session = item?.session;
+    return {
+      project: item?.project,
+      session:
+        session !== undefined && "sourceId" in session
+          ? session.sourceId
+          : undefined,
+    };
+  },
   projects: () => ({}),
   routines: (file, sourceId) => fileItem(file.routines, sourceId),
   sessions: (file, sourceId) => fileItem(file.sessions, sourceId),
 };
 
-/** A create item whose Project or Agent the plan refuses: an apply never sends it. */
+/** The classes an item refers to, in the order the plan checks a reference. */
+const REFERRED = [
+  ["projects", "project"],
+  ["sessions", "session"],
+  ["agents", "agent"],
+] as const;
+
+/** A create item whose Project, home Session or Agent the plan refuses: an apply never sends it. */
 const blockedBy = (
   plans: Plans,
   references: References | undefined,
 ): Refusal | undefined => {
-  const project = refusedRef(plans.projects, references?.project);
-  if (project !== undefined)
-    return dependencyRefusal("projects", project.sourceId);
-  const agent = refusedRef(plans.agents, references?.agent);
-  return agent === undefined
-    ? undefined
-    : dependencyRefusal("agents", agent.sourceId);
+  const [first] = REFERRED.flatMap(([kind, key]) => {
+    const refused = refusedRef(plans[kind], references?.[key]);
+    return refused === undefined
+      ? []
+      : [dependencyRefusal(kind, refused.sourceId)];
+  });
+  return first;
 };
 
 /** Each create item that the Node refuses, or that refers to a refused item, as `refuse`. */

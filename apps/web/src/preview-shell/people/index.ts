@@ -1,6 +1,5 @@
 export type { AvatarSize } from "./avatar";
 export { AGENT_GLYPH, avatarLabelOf, PrincipalAvatar } from "./avatar";
-export { useCompact } from "./compact";
 export type { PrincipalListProps } from "./list";
 export { CAPS, PrincipalList, secondLineOf } from "./list";
 export type {

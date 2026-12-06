@@ -39,8 +39,9 @@ const row = (showChip: boolean, line = "", selected = false) =>
   );
 
 describe("a Home row", () => {
-  it("is a list item whose link says it is selected, never an option holding a link", () => {
-    expect(row(false)).toMatch(/^<li /u);
+  it("is a row whose link says it is selected, never an option holding a link", () => {
+    // The list (`WindowedList`) draws the list item around the row.
+    expect(row(false)).toMatch(/^<div /u);
     expect(row(false, "", true)).not.toContain('role="option"');
     expect(row(false, "", true)).not.toContain("aria-selected");
     expect(row(false, "", true)).toContain('aria-current="true"');
