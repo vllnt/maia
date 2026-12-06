@@ -79,6 +79,7 @@ type Spawned = {
 const SPAWN_OPTIONS: OptionSpec = {
   allowed: new Set([
     "--command-id",
+    "--connection",
     "--harness",
     "--permission",
     "--to-node",
@@ -116,8 +117,10 @@ const readChild = ({ flags, options }: ParsedOptions): Child => {
     throw new CliArgumentError(
       "Option '--permission' needs '--host-authority'.",
     );
+  const connectionId = options.get("--connection");
   const checked = sessionSpawnPreviewParametersSchema.safeParse({
     commandId: options.get("--command-id") ?? "command_validate",
+    ...(connectionId === undefined ? {} : { connectionId }),
     executor: requireOption(options, "--harness"),
     ...(hostAuthority ? { hostAuthority: true } : {}),
     parent: {
@@ -131,7 +134,7 @@ const readChild = ({ flags, options }: ParsedOptions): Child => {
   });
   if (!checked.success)
     throw new CliArgumentError(
-      "Option '--harness' must be an executor id, '--workspace' an ID, and '--permission' a permission mode that harness defines.",
+      "Option '--harness' must be an executor id, '--workspace' and '--connection' IDs, and '--permission' a permission mode that harness defines.",
     );
   return checked.data;
 };
@@ -322,6 +325,7 @@ const previewText = (preview: Preview, node: string): string =>
     ["Parent", preview.parent.sessionId],
     ["Parent grant", grantText(preview.parent)],
     ["Harness", preview.executor],
+    ["Connection", preview.connectionId],
     ["Node", node],
     ["Workspace", preview.workspaceId],
     ["Child grant", grantText(preview)],
@@ -358,7 +362,7 @@ const confirmed: NodeResultPresenter<
   toText: ({ result }) => spawnedText(result),
 };
 
-/** A piped preview carries the parent, harness, Workspace, grant and command ID; the Node to confirm on is the one thing to give again. */
+/** A piped preview carries the parent, harness, account, Workspace, grant and command ID; the Node to confirm on is the one thing to give again. */
 const requirePipedNodeOnly = ({
   flags,
   options,
@@ -370,15 +374,17 @@ const requirePipedNodeOnly = ({
     [...flags].some((flag) => flag !== "--confirm-stdin")
   )
     throw new CliArgumentError(
-      "A piped preview carries its parent, harness, Workspace, grant and command ID: give '--confirm-stdin' with '--to-node' alone.",
+      "A piped preview carries its parent, harness, account, Workspace, grant and command ID: give '--confirm-stdin' with '--to-node' alone.",
     );
 };
 
 /**
  * `maia session spawn <session-id> --harness <executor-id> --workspace <id>
- * [--to-node <name>] [--host-authority [--permission <mode>]]`: a preview,
- * then a confirmation that creates a child Session on the executor in a
- * Workspace of the destination Node, linked to its parent. The child holds no
+ * [--connection <connection-id>] [--to-node <name>] [--host-authority
+ * [--permission <mode>]]`: a preview, then a confirmation that creates a
+ * child Session on the executor in a Workspace of the destination Node,
+ * linked to its parent. `--connection` names the account on that Node, a
+ * gateway among them; without it the Node picks a vendor account. The child holds no
  * more host authority and no wider permission mode than the parent; the
  * destination Node checks that itself, against the grant read from the
  * parent's own Node. Nodes hold no credentials to each other (D-236).

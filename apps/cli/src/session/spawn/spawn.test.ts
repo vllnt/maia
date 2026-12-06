@@ -639,6 +639,20 @@ void test("previews a Codex child on the worker with the parent's grant read fro
   assert.equal(text.stdout.includes(PROOF), false);
 });
 
+void test("--connection names the child's account, a gateway's alongside its harness, in the preview and the confirmation", async () => {
+  const fleet = world();
+  const named = [...SPAWN, "--connection", "connection_gateway"];
+  const text = await run(fleet, [...named, "--dry-run"]);
+  assert.equal(text.code, 0, text.stderr);
+  assert.match(text.stdout, /^Connection: +connection_gateway$/mu);
+  const { code, stderr } = await run(fleet, ["--json", ...named, "--yes"]);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(
+    fleet.requests.map(({ parameters }) => field(parameters, "connectionId")),
+    ["connection_gateway", "connection_gateway", "connection_gateway"],
+  );
+});
+
 void test("a Claude Code parent spawns a Codex child on the second Node and its result lists under the parent", async () => {
   const fleet = world();
   const spawned = await run(fleet, ["--json", ...SPAWN, ...HOST, "--yes"]);
