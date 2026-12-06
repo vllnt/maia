@@ -25,6 +25,8 @@ import {
   PANE_LIMITS,
   type PaneId,
   panelPropsOf,
+  pinnedLayoutOf,
+  pinnedPxOf,
   restoreLayout,
   syncStepOf,
 } from "./layout";
@@ -50,10 +52,15 @@ export type PaneGroup = {
   readonly collapsed: (id: PaneId) => boolean;
   readonly elementRef: RefObject<HTMLDivElement | null>;
   readonly groupRef: RefObject<GroupHandle | null>;
-  readonly handleLayoutChanged: (layout: Layout) => void;
+  readonly handleLayoutChanged: (
+    layout: Layout,
+    meta?: { readonly isUserInteraction: boolean },
+  ) => void;
   readonly panelRef: (id: PaneId) => RefObject<null | PanelHandle>;
   /** Whether the group has reported a layout yet; until then `collapsed` guesses open. */
   readonly reported: boolean;
+  /** Keeps `px` as the pinned pane's width and sizes it so; nothing without a pinned pane. */
+  readonly setPinnedPx: (px: number) => void;
   /** Collapses an open pane or opens a collapsed one at its last (else default) size. */
   readonly toggle: (id: PaneId) => void;
 };
@@ -68,24 +75,90 @@ const openPane = (handle: PanelHandle, id: PaneId) => {
     handle.resize(limit.defaultSize);
 };
 
+/** A pane whose width in px holds on every page: the person's last resize, kept under `key`. */
+export type PinnedPane = { readonly id: PaneId; readonly key: string };
+
+type PinParts = {
+  readonly groupPx: () => number;
+  readonly groupRef: RefObject<GroupHandle | null>;
+  readonly ids: readonly PaneId[];
+  readonly pinned: PinnedPane;
+};
+
+/** Sets the pinned pane back to `px` (else its kept width) in the group; gives the layout the group now holds. */
+const applyPin = (
+  { groupPx, groupRef, ids, pinned }: PinParts,
+  next: Layout,
+  px = pinnedPxOf(readStored(pinned.key), pinned.id),
+): Layout => {
+  const fixed =
+    px === undefined
+      ? undefined
+      : pinnedLayoutOf({
+          groupPx: groupPx(),
+          id: pinned.id,
+          ids,
+          layout: next,
+          px,
+        });
+  return fixed === undefined
+    ? next
+    : (groupRef.current?.setLayout(fixed) ?? next);
+};
+
+/**
+ * A layout the group reported, as the pinned pane sees it: a person's
+ * resize keeps the pane's new width; anything else (a pane that came or
+ * went, a collapse or expand) puts the kept width back.
+ */
+const pinnedChange = (parts: PinParts, next: Layout, byPerson: boolean) => {
+  const { groupPx, pinned } = parts;
+  const size = next[pinned.id];
+  if (size === undefined) return next;
+  if (!byPerson) return applyPin(parts, next);
+  if (size >= 0.5)
+    writeStored(pinned.key, String(Math.round((size / 100) * groupPx())));
+  return next;
+};
+
 /**
  * One resizable group's handles and memory: restores the layout this
  * browser kept for `storageKey` once the group has a size, keeps each change,
- * and tracks which panes sit collapsed.
+ * and tracks which panes sit collapsed. A `pinned` pane holds its width in
+ * px when a pane comes or goes and when the group restores its layout: the
+ * filler pane takes the difference, and a person's resize sets the width.
  */
-export const usePaneGroup = (
-  storageKey: string,
-  ids: readonly PaneId[],
-  axis: "height" | "width",
-): PaneGroup => {
+export const usePaneGroup = ({
+  axis,
+  ids,
+  pinned,
+  storageKey,
+}: {
+  readonly axis: "height" | "width";
+  readonly ids: readonly PaneId[];
+  readonly pinned?: PinnedPane;
+  readonly storageKey: string;
+}): PaneGroup => {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<GroupHandle | null>(null);
   const references = useRef(new Map<PaneId, RefObject<null | PanelHandle>>());
   const [layout, setLayout] = useState<Layout>();
+  const groupPx = () => elementRef.current?.getBoundingClientRect()[axis] ?? 0;
+  const pin =
+    pinned === undefined ? undefined : { groupPx, groupRef, ids, pinned };
+  const keep = (next: Layout) => {
+    setLayout(next);
+    writeStored(storageKey, encodeLayout(next));
+  };
+  const pinRestored = useEffectEvent(() => {
+    const now = groupRef.current?.getLayout();
+    if (pin !== undefined && now !== undefined) pinnedChange(pin, now, false);
+  });
   useEffect(() => {
     const size = elementRef.current?.getBoundingClientRect()[axis] ?? 0;
     const restored = restoreLayout(readStored(storageKey), ids, size);
     if (restored !== undefined) groupRef.current?.setLayout(restored);
+    pinRestored();
   }, [axis, ids, storageKey]);
   const panelRef = (id: PaneId) => {
     const existing = references.current.get(id);
@@ -98,12 +171,21 @@ export const usePaneGroup = (
     collapsed: (id) => isCollapsed(layout, id),
     elementRef,
     groupRef,
-    handleLayoutChanged: (next) => {
-      setLayout(next);
-      writeStored(storageKey, encodeLayout(next));
+    handleLayoutChanged: (next, meta) => {
+      keep(
+        pin === undefined
+          ? next
+          : pinnedChange(pin, next, meta?.isUserInteraction === true),
+      );
     },
     panelRef,
     reported: layout !== undefined,
+    setPinnedPx: (px) => {
+      const now = groupRef.current?.getLayout();
+      if (pin === undefined || now === undefined) return;
+      writeStored(pin.pinned.key, String(px));
+      keep(applyPin(pin, now, px));
+    },
     toggle: (id) => {
       const handle = panelRef(id).current;
       if (handle === null) return;

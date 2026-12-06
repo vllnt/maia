@@ -10,6 +10,8 @@ import {
   layoutKeyOf,
   PANE_LIMITS,
   panelPropsOf,
+  pinnedLayoutOf,
+  pinnedPxOf,
   restoreLayout,
   rowPanesOf,
   syncStepOf,
@@ -303,5 +305,74 @@ describe("syncStepOf", () => {
   it("follows the dock on the first render", () => {
     expect(syncStepOf(undefined, both(true, false))).toBe("expand-pane");
     expect(syncStepOf(undefined, both(false, true))).toBe("collapse-pane");
+  });
+});
+
+describe("pinnedPxOf", () => {
+  it("reads a kept width within the rail's limits", () => {
+    expect(pinnedPxOf("300", "rail")).toBe(300);
+    expect(pinnedPxOf("900", "rail")).toBe(PANE_LIMITS.rail.maxPx);
+    expect(pinnedPxOf("12", "rail")).toBe(PANE_LIMITS.rail.minPx);
+  });
+
+  it("falls back to the default px when nothing readable is kept", () => {
+    expect(pinnedPxOf(undefined, "rail")).toBe(264);
+    expect(pinnedPxOf("", "rail")).toBe(264);
+    expect(pinnedPxOf("wide", "rail")).toBe(264);
+  });
+
+  it("gives nothing for a pane whose default is a percentage", () => {
+    expect(pinnedPxOf(undefined, "panel")).toBeUndefined();
+  });
+});
+
+const TABLET = rowPanesOf("tablet");
+
+/** The rail pinned at 300 px in a 1000 px tablet row. */
+const pinnedAt300 = (layout: Record<string, number>) =>
+  pinnedLayoutOf({ groupPx: 1000, id: "rail", ids: TABLET, layout, px: 300 });
+
+describe("pinnedLayoutOf", () => {
+  it("puts the rail back at its px when the right dock leaves, the centre taking the rest", () => {
+    // 1440 px with the dock gone: the library scaled rail 20% of three panes to 32%.
+    const layout = pinnedLayoutOf({
+      groupPx: 1440,
+      id: "rail",
+      ids: DESKTOP,
+      layout: { centre: 68, rail: 32 },
+      px: 272,
+    });
+    expect(pxOf(layout?.rail, 1440)).toBe(272);
+    expect(pxOf(layout?.centre, 1440)).toBe(1440 - 272);
+  });
+
+  it("leaves the right dock's share alone when it opens", () => {
+    const layout = pinnedLayoutOf({
+      groupPx: 1440,
+      id: "rail",
+      ids: DESKTOP,
+      layout: { centre: 45, panel: 38, rail: 17 },
+      px: 272,
+    });
+    expect(layout?.panel).toBe(38);
+    expect(pxOf(layout?.rail, 1440)).toBe(272);
+  });
+
+  it("moves nothing when the rail already holds its width, sits collapsed or is absent", () => {
+    expect(pinnedAt300({ centre: 70, rail: 30 })).toBeUndefined();
+    expect(pinnedAt300({ centre: 100, rail: 0 })).toBeUndefined();
+    expect(pinnedAt300({ centre: 100 })).toBeUndefined();
+  });
+
+  it("moves nothing when the centre would fall under its floor", () => {
+    expect(
+      pinnedLayoutOf({
+        groupPx: 700,
+        id: "rail",
+        ids: TABLET,
+        layout: { centre: 60, rail: 40 },
+        px: 400,
+      }),
+    ).toBeUndefined();
   });
 });

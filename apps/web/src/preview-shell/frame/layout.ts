@@ -129,13 +129,69 @@ export type Layout = Readonly<Record<string, number>>;
 export const layoutKeyOf = (group: "column" | FrameMode) =>
   `maia.preview.frame.${group}`;
 
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * Where a browser remembers the rail's width in px: one width for every
+ * page and frame mode, the person's last resize. The group's layout is in
+ * percent of the row, and the row loses or gains the right dock from page
+ * to page, so the rail's percentage alone would change its width.
+ */
+export const RAIL_WIDTH_KEY = "maia.preview.frame.rail-px";
+
+/** A remembered pane width in px, within the pane's limits; else its default px. */
+export const pinnedPxOf = (raw: string | undefined, id: PaneId) => {
+  const limit = PANE_LIMITS[id];
+  const saved = Number(raw);
+  if (raw !== undefined && raw !== "" && Number.isFinite(saved))
+    return Math.min(limit.maxPx, Math.max(limit.minPx, saved));
+  const fallback = /^(\d+)px$/u.exec(limit.defaultSize ?? "")?.[1];
+  return fallback === undefined ? undefined : Number(fallback);
+};
+
+/**
+ * The layout that holds `id` at `px` in a group `groupPx` wide, the filler
+ * pane (the one without a default) taking the difference, or `undefined`
+ * when nothing needs to move: the pane is absent or collapsed, already
+ * within a pixel of `px`, or the filler would fall under its floor.
+ */
+export const pinnedLayoutOf = ({
+  groupPx,
+  id,
+  ids,
+  layout,
+  px,
+}: {
+  readonly groupPx: number;
+  readonly id: PaneId;
+  /** The group's panes; the one without a default is the filler. */
+  readonly ids: readonly PaneId[];
+  readonly layout: Layout;
+  readonly px: number;
+}): Layout | undefined => {
+  const filler = ids.find(
+    (pane) => PANE_LIMITS[pane].defaultSize === undefined,
+  );
+  const size = layout[id] ?? 0;
+  const fillerSize = filler === undefined ? undefined : layout[filler];
+  if (size < 0.5 || filler === undefined || fillerSize === undefined)
+    return undefined;
+  const delta = px - (size / 100) * groupPx;
+  const fillerPx = (fillerSize / 100) * groupPx - delta;
+  const fits = groupPx > 0 && fillerPx >= PANE_LIMITS[filler].minPx;
+  if (Math.abs(delta) < 1 || !fits) return undefined;
+  return {
+    ...layout,
+    [filler]: round((fillerPx / groupPx) * 100),
+    [id]: round((px / groupPx) * 100),
+  };
+};
+
 /** A pane under half a percent reads as collapsed. */
 export const isCollapsed = (layout: Layout | undefined, id: PaneId) => {
   const size = layout?.[id];
   return size !== undefined && size < 0.5;
 };
-
-const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** Writes a layout as `centre=40;panel=40;rail=20`, the form a browser keeps. */
 export const encodeLayout = (layout: Layout) =>

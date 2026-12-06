@@ -284,7 +284,11 @@ export type SheetState = {
 
 /** The centre column's group, remembered per browser. */
 export const useColumnGroup = () =>
-  usePaneGroup(layoutKeyOf("column"), COLUMN_PANES, "height");
+  usePaneGroup({
+    axis: "height",
+    ids: COLUMN_PANES,
+    storageKey: layoutKeyOf("column"),
+  });
 
 /**
  * The centre column: the page above the bottom dock, split by a draggable

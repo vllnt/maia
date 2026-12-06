@@ -25,6 +25,7 @@ import {
   PaneHandle,
   type PreviewStore,
   PreviewStoreProvider,
+  RAIL_WIDTH_KEY,
   routeOfSegments,
   rowPanesOf,
   type SidebarContext,
@@ -254,6 +255,9 @@ const useSheets = (
   return { bottom: sheetOf("bottom"), panel: sheetOf("panel") };
 };
 
+/** The rail keeps the person's width on every page (`RAIL_WIDTH_KEY`). */
+const RAIL_PANE = { id: "rail", key: RAIL_WIDTH_KEY } as const;
+
 /** The frame's state: the route, the mode, the panes, the overlays and the store. */
 const useFrame = () => {
   const segments = useShellSegments();
@@ -270,7 +274,12 @@ const useFrame = () => {
   const hidden = useUndo()?.hidden;
   const drafts = useMemo(() => createDraftStore(), []);
   const column = useColumnGroup();
-  const row = usePaneGroup(layoutKeyOf(mode), rowPanesOf(mode), "width");
+  const row = usePaneGroup({
+    axis: "width",
+    ids: rowPanesOf(mode),
+    pinned: RAIL_PANE,
+    storageKey: layoutKeyOf(mode),
+  });
   const allowPanel = hasProjectPanel(route);
   const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
   const sheets = useSheets(mode, {
@@ -411,7 +420,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
       <UndoToast />
       <CustomizeHost
         onRailWidth={(px) => {
-          row.panelRef("rail").current?.resize(`${String(px)}px`);
+          row.setPinnedPx(px);
         }}
       />
     </>
