@@ -146,15 +146,20 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * (`secret.set.*`) and hides the value in its confirmation (D-356); an
  * older shell sends no such field, which reads false. `channel` is the release channel of the
  * shell's build (`stable`, `nightly` or `dev`); an older shell sends
- * none, and the page then reads it as Stable.
+ * none, and the page then reads it as Stable. `version` is the app's
+ * version and `buildCommit` the commit its build records, as About shows
+ * them; an older shell, or one whose value is unusable, sends none, and a
+ * development build has no commit.
  */
 export type ShellCapabilities = {
+  readonly buildCommit?: string;
   readonly channel: ShellChannel;
   readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
   readonly pairing: boolean;
   readonly secretEntry: boolean;
+  readonly version?: string;
 };
 
 /** The release channel of a shell's build; the page badges every one but Stable. */
@@ -178,6 +183,7 @@ const NONE: ShellCapabilities = {
  * one.
  */
 const capabilitiesSchema = Schema.Struct({
+  buildCommit: Schema.optional(Schema.Unknown),
   channel: Schema.optional(Schema.Unknown),
   folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
@@ -185,11 +191,29 @@ const capabilitiesSchema = Schema.Struct({
   pairing: Schema.optional(Schema.Boolean),
   schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
   secretEntry: Schema.optional(Schema.Boolean),
+  version: Schema.optional(Schema.Unknown),
 });
 
 /** A channel this page knows, else Stable. */
 const channelOf = (value: unknown): ShellChannel =>
   value === "dev" || value === "nightly" ? value : "stable";
+
+/** A full Git commit, as the shell's build records it. */
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+/** The build's version and commit, each read apart: the page drops an unusable one, which never costs the record. */
+const buildOf = (
+  version: unknown,
+  commit: unknown,
+): Pick<ShellCapabilities, "buildCommit" | "version"> => ({
+  ...Option.match(decodeText(version), {
+    onNone: () => ({}),
+    onSome: (value) => ({ version: value }),
+  }),
+  ...(typeof commit === "string" && COMMIT.test(commit)
+    ? { buildCommit: commit }
+    : {}),
+});
 
 const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
 
@@ -203,13 +227,16 @@ const capabilitiesOf = (answer: unknown): ShellCapabilities =>
   Option.match(decodeCapabilities(answer), {
     onNone: () => NONE,
     onSome: ({
+      buildCommit,
       channel,
       folderPicker,
       nodeService,
       nodeServiceInstalled,
       pairing,
       secretEntry,
+      version,
     }) => ({
+      ...buildOf(version, buildCommit),
       channel: channelOf(channel),
       folderPicker: folderPicker === true,
       nodeService,

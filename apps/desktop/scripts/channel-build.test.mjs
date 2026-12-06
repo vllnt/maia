@@ -4,6 +4,7 @@ import test from "node:test";
 import { URL } from "node:url";
 
 import {
+  buildCommitOf,
   channelNamed,
   channelOverlay,
   diskImageName,
@@ -97,13 +98,39 @@ void test("the overlay names the channel's app and signs it ad hoc", () => {
   ]);
   assert.equal(overlay.bundle.macOS.signingIdentity, "-");
   assert.equal(
-    channelOverlay(
-      channelNamed("nightly"),
-      base,
-      "Developer ID Application: Example (TEAM123456)",
-    ).bundle.macOS.signingIdentity,
+    channelOverlay(channelNamed("nightly"), base, {
+      signingIdentity: "Developer ID Application: Example (TEAM123456)",
+    }).bundle.macOS.signingIdentity,
     "Developer ID Application: Example (TEAM123456)",
   );
+});
+
+void test("the overlay gives the app the version the build names, and keeps the repository's otherwise", () => {
+  const base = baseConfig();
+  const nightly = channelNamed("nightly");
+  assert.equal(
+    channelOverlay(nightly, base, { version: "0.1.0-canary.195" }).version,
+    "0.1.0-canary.195",
+  );
+  assert.equal("version" in channelOverlay(nightly, base), false);
+});
+
+void test("the build records the commit it names, else the release's source revision, else none", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const release = "fedcba9876543210fedcba9876543210fedcba98";
+  assert.equal(
+    buildCommitOf({
+      ["MAIA_DESKTOP_BUILD_COMMIT"]: commit,
+      ["MAIA_SOURCE_REVISION"]: release,
+    }),
+    commit,
+  );
+  assert.equal(buildCommitOf({ ["MAIA_SOURCE_REVISION"]: release }), release);
+  assert.equal(
+    buildCommitOf({ ["MAIA_DESKTOP_BUILD_COMMIT"]: " " }),
+    undefined,
+  );
+  assert.equal(buildCommitOf({}), undefined);
 });
 
 void test("the build leaves the app and the disk image the release publishes", () => {

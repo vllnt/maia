@@ -64,3 +64,15 @@ export const countText = (count: number, one: string, many: string): string =>
 /** The first characters of a long identifier, for a row that names it: `client_3b7e91…`. */
 export const shortId = (id: string, keep = 13): string =>
   id.length <= keep ? id : `${id.slice(0, keep)}…`;
+
+/** The first `<prefix>-<n>` no account holds, as `maia login` names one: `codex-2`, `gateway-1`. */
+export const nextFreeName = (
+  prefix: string,
+  taken: ReadonlySet<string>,
+): string => {
+  const candidate = (index: number): string => {
+    const name = `${prefix}-${String(index)}`;
+    return taken.has(name) ? candidate(index + 1) : name;
+  };
+  return candidate(1);
+};

@@ -31,12 +31,13 @@ pnpm dev:desktop
 
 `pnpm dev:desktop` builds the web export, waits for that build, and runs Tauri
 on it with `--no-dev-server`: no development server or listener runs, and the
-window trusts no development origin. It runs as the Dev app (`Maia Dev`,
-`dev.maia.desktop.dev`) and serves the linked worktree's dev profile and Maia
-home, never your default-profile Node, so run `pnpm dev:node` there for a
-Node to reach. Each worktree's profile has its own database and lock, so two
-worktrees run their Dev apps side by side, beside an installed Stable or
-Nightly app. The main checkout refuses: run it in a worktree from
+window trusts no development origin. It runs with the Dev icons under the
+worktree's own identity (`Maia Dev (<name>)`,
+`dev.maia.desktop.worktree.<profile>`) and serves the linked worktree's dev
+profile and Maia home, never your default-profile Node, so run
+`pnpm dev:node` there for a Node to reach. Each worktree has its own
+identity, data folder, database and lock, so two worktrees run their dev
+apps side by side, beside an installed Stable, Nightly or Dev app. The main checkout refuses: run it in a worktree from
 `pnpm dev:worktree create <name>`. To enable voice, store the
 gateway key in the login store with `maia login` (in a dev worktree,
 `pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
@@ -372,11 +373,13 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled, secretEntry }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", channel, folderPicker, nodeService, nodeServiceInstalled, secretEntry, version, buildCommit }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
 exists, `secretEntry` is true (the page may take a secret's value for the
 local Node, which the bridge and the sheet above guard), and an older shell
-that sends neither field reads false.
+that sends neither field reads false. `version` is the app's version and
+`buildCommit` the commit `MAIA_DESKTOP_BUILD_COMMIT` gave the build; a
+development build sends no `buildCommit`, and an older shell neither.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as
@@ -459,9 +462,17 @@ identifier it was built with.
   channel's home for itself and every Node command it runs, and the service
   pins it.
 - `MAIA_PROFILE` and `MAIA_HOME` still win over the channel's defaults, as
-  before; agents running `Maia Dev` set both.
+  before.
+- An identifier the file does not list has no defaults and never falls back
+  to Stable's: it starts only when `MAIA_PROFILE` and `MAIA_HOME` name a
+  profile and an absolute Maia home that are no listed channel's, and
+  otherwise refuses at start (exit 78) with a message that names
+  `channels.json` and the identifier. It shows the Dev badge.
 - Each channel has its own data folder (`~/Library/Application Support/<identifier>`)
-  and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
+  and icon, in black and white alone: Stable a white mark on a black
+  tile; Nightly a black mark on a white tile over a black NIGHTLY band;
+  Dev a white mark inside a dashed edge over a white DEV band. No channel
+  registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
   window forward and exits. The first process holds a lock in the channel's
   data folder for its life; a later launch wakes it over a socket in the
@@ -471,11 +482,17 @@ identifier it was built with.
   menu bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
+- About (the Maia menu) and Settings > Node > Versions list the channel, the
+  app's version and build commit, and the Node's, from the capability record
+  and `node.status`. The channel build gives the app the version of the Node
+  release it bundles, and records `MAIA_DESKTOP_BUILD_COMMIT`, else the
+  release's `MAIA_SOURCE_REVISION`; a build without either records none.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).
-- `pnpm dev:desktop` runs with the Dev identity and the worktree's own
-  profile, so it never shares a lock, profile or Node with an installed app.
+- `pnpm dev:desktop` runs with the worktree's own identity, profile and Maia
+  home, so it never shares a lock, data folder, profile or Node with an
+  installed app ([worktree dev identities](../../docs/contributing/development.mdx#worktree-dev-identities)).
 - Services installed before the service pinned `MAIA_HOME` restart once on
   the next `maia-node service install`, which writes the new definition.
 

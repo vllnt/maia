@@ -861,18 +861,25 @@ const LiveBoot = ({
   return null;
 };
 
-/** Hands the shell the release channel the bar badges, and a dev Node's checkout. */
+/** Hands the shell the release channel the bar badges, a dev Node's checkout and what About names. */
 const LiveChannel = ({
   onChannel,
 }: {
   readonly onChannel: (build: PageBuild) => void;
 }) => {
-  const { channel, checkout } = useChannel();
+  const { about, channel, checkout } = useChannel();
   useEffect(() => {
-    onChannel({ channel, ...(checkout === undefined ? {} : { checkout }) });
-  }, [channel, checkout, onChannel]);
+    onChannel({
+      about,
+      channel,
+      ...(checkout === undefined ? {} : { checkout }),
+    });
+  }, [about, channel, checkout, onChannel]);
   return null;
 };
+
+/** The build before the host answers: Stable, with nothing for About. */
+const NO_BUILD: PageBuild = { about: {}, channel: "stable" };
 
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
@@ -1018,7 +1025,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
-  const [build, setBuild] = useState<PageBuild>({ channel: "stable" });
+  const [build, setBuild] = useState<PageBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
