@@ -82,7 +82,7 @@ The preview names the Node, the version it runs and the release to install, whic
 - updates are paused (resume them first);
 - the policy file is unreadable (set the policy again first);
 - the updater has recorded no release yet (wait for its next run);
-- the updater has no record of a Node by that name, or has recorded no version for it (a run records the version a Node runs when it reaches the Node and the policy or the soak wait holds its install back, so this holds only until such a run);
+- the updater has no record of a Node by that name, or has recorded no version for it (each run records the version it reads on each Node it reaches, so this holds only until the first run that reaches the Node);
 - the Node already runs the release, or rolled that release back earlier;
 - the release does not follow the version the Node runs on one channel (the updater would refuse it);
 - a rollback you confirmed for the Node has not run yet (the next run carries it out first);

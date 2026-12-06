@@ -494,12 +494,18 @@ export const movesBackOrUnclear = (
 /**
  * The position with the version the probe found on the Node recorded, from
  * now, unless the record already names it. A person's `node update apply`
- * previews from that record, so a Node whose install the policy or the soak
- * holds back gets one too.
+ * previews from that record, so every Node a run reads gets one, including a
+ * Node whose install the policy, the soak, a busy Node or a held release
+ * keeps back.
  */
-const seen = (position: Position, installed: string, now: number): Position => {
+const seen = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => {
   const key = stateKey(position.node);
-  return position.state.nodes[key]?.version === installed
+  return installed === undefined ||
+    position.state.nodes[key]?.version === installed
     ? position
     : {
         ...position,
@@ -551,13 +557,12 @@ const settle = (
       `${timing.target} does not follow the installed ${installed} on one channel; use remote rollback or install by hand`,
     );
   }
-  const known = seen(position, installed, timing.now);
   if (timing.policy !== "automatic" && !timing.requested)
-    return withheld(known, timing);
+    return withheld(position, timing);
   return previous === undefined || soakOpen(position, timing)
     ? undefined
     : stopped(
-        known,
+        position,
         "waiting",
         `${previous.name} has not run ${timing.target} long enough`,
       );
@@ -833,6 +838,13 @@ const afterRequest = (
   };
 };
 
+/** The position once the run has read the Node: an unfinished attempt settled, then the version it runs recorded. */
+const readOn = (
+  position: Position,
+  installed: string | undefined,
+  now: number,
+): Position => seen(reconcile(position, installed, now), installed, now);
+
 const stepNode = <TContext>(
   position: Position,
   environment: Environment<TContext>,
@@ -845,7 +857,7 @@ const stepNode = <TContext>(
     if ("error" in probed)
       return stopped(position, "failed", describeError(probed.error));
     const now = yield* Clock.currentTimeMillis;
-    const settled = reconcile(position, probed.version, now);
+    const settled = readOn(position, probed.version, now);
     if (settled.state.nodes[stateKey(node)]?.failed === target) {
       return stopped(
         settled,
