@@ -28,9 +28,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * `session.settings.set` (EFFORT-SWITCH) takes it to 2,245,412 B: its result
  * expands the Session as every Session result does, and its event joins the
  * Session event union.
+ * `migration.plan.check`, whose parameters name the create input of four
+ * classes and whose result names what a refused item needs, measures
+ * 2,257,944 B together with the must-read text (MUSTREAD-1).
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_245_412 + 8 * 1024;
+const maximumGraphBytes = 2_257_944 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

@@ -90,11 +90,6 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
   readonly confirmAdoption: (
     input: Omit<AdoptSessionInput, "consume"> & { readonly previewId: string },
   ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
-  /** Why no grant offers a Connection to a Project, as an adopted Session's admission refuses it; undefined when one does. */
-  readonly findAdoptionGrantRefusal: (input: {
-    readonly connectionId: string;
-    readonly projectId: string;
-  }) => Effect.Effect<NodeRuntimeError | undefined, NodeRuntimeError>;
   readonly findDiscoveryCommand: (input: {
     readonly actorId: string;
     readonly commandId: string;
@@ -144,6 +139,11 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
       readonly replacedDigest: string;
     },
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Refuses, as an adopted Session's admission does, a held Project or Connection and a Connection no grant offers the Project. */
+  readonly requireAdoptionAdmission: (input: {
+    readonly connectionId: string;
+    readonly projectId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
   readonly storeDiscoveryPreview: (
     input: PreviewInput,
   ) => Effect.Effect<void, NodeRuntimeError>;

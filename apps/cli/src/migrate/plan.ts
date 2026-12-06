@@ -167,12 +167,34 @@ const classesOf = (
   });
 
 /**
+ * The forecast as the digest binds it: a refused item by its code and what
+ * it needs, not by the Node's wording, which may name the time it checked.
+ */
+const decided = (
+  classes: MigrationPlan["classes"],
+): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(classes).map(([kind, planned]) => [
+      kind,
+      {
+        ...planned,
+        items: planned.items.map((item) => {
+          if (item.action !== "refuse") return item;
+          const { fix: _fix, reason: _reason, ...bound } = item;
+          return bound;
+        }),
+      },
+    ]),
+  );
+
+/**
  * The plan of a migration file on the Node the command addresses. Every call
  * is a read operation, so the plan writes nothing on any Node. The plan is a
  * forecast: `migration.plan.check` runs each create's own checks, with the
  * accountable actor `--accountable` names, and the Node decides each item
  * again when an apply asks it. The digest
- * covers a hash of the whole file, the Node's identity and the forecast, so
+ * covers a hash of the whole file, the Node's identity and the forecast
+ * (a refused item by its code and needs), so
  * an apply by that digest runs the same file against the same running Node
  * with the forecast a person or an agent reviewed.
  */
@@ -190,5 +212,5 @@ export const planMigration = (
       node,
       schema: MIGRATION_SCHEMA,
     } as const;
-    return { ...body, digest: hashOf(body) };
+    return { ...body, digest: hashOf({ ...body, classes: decided(classes) }) };
   });

@@ -11,6 +11,8 @@ import {
   field,
   fileOf,
   migrate,
+  nodeHolding,
+  plan,
   reported,
   REVIEWER,
   type Run,
@@ -18,6 +20,7 @@ import {
   UNACCOUNTABLE,
   undone,
   writesOf,
+  written,
 } from "./testing/node.js";
 
 /** The refusal the Node's routine check gives an interval too short. */
@@ -117,4 +120,64 @@ void test("refuses an agent no Node takes and what runs on it, and refuses befor
     [],
   );
   assert.deepEqual(writesOf(actor), []);
+});
+
+/** A Node whose routine check names the moment it checked, as a past one-time routine's does. */
+const checkedAt = (code: string) => {
+  let checks = 0;
+  return {
+    forecast: (entry: unknown) => {
+      if (field(entry, "class") !== "routines") return;
+      checks += 1;
+      return {
+        code,
+        fix: "Give the routine a time in the future.",
+        forecast: "refuse",
+        reason: `The schedule has no slot after 2026-10-01T00:00:0${String(checks)}.000Z.`,
+      };
+    },
+  };
+};
+
+void test("the digest binds a refused item by its code and needs, not by the Node's wording, so a reviewed plan still applies", async () => {
+  const held = { ...EMPTY, ...checkedAt("routine_schedule_invalid") };
+  const [first, second, other] = await Promise.all([
+    plan(MIGRATION, { flags: ACCOUNTABLE, held }),
+    plan(MIGRATION, { flags: ACCOUNTABLE, held }),
+    plan(MIGRATION, {
+      flags: ACCOUNTABLE,
+      held: { ...EMPTY, ...checkedAt("routine_interval_too_short") },
+    }),
+  ]);
+  const digests = [first, second, other].map((run) =>
+    field(written(run), "digest"),
+  );
+  assert.notEqual(first.stdout, second.stdout);
+  assert.equal(digests[0], digests[1]);
+  assert.notEqual(digests[0], digests[2]);
+  const box: Changing = { held };
+  const path = await fileOf(MIGRATION);
+  const reviewed = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  const applied = await migrate(["apply", path], box, [
+    ["--digest", text(written(reviewed), "digest"), ...ACCOUNTABLE],
+  ]);
+  assert.deepEqual(undone(applied), [
+    "routines routine-digest routine_schedule_invalid",
+  ]);
+});
+
+void test("a plan fails when the Node's check answers a forecast count other than the items sent", async () => {
+  const run = await plan(MIGRATION, {
+    answer: (payload) =>
+      field(payload, "method") === "migration.plan.check"
+        ? {
+            ok: true,
+            result: { items: [], method: "migration.plan.check" },
+          }
+        : nodeHolding(EMPTY)(payload),
+    flags: ACCOUNTABLE,
+  });
+  assert.equal(run.code, 69);
+  assert.equal(run.stdout, "");
+  assert.match(run.stderr, /forecast count/u);
 });

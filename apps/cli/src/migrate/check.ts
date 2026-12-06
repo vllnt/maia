@@ -2,6 +2,7 @@ import {
   type MigrationPlanCheckItem,
   migrationPlanCheckParametersSchema,
   type MigrationPlanForecast,
+  type ProtocolError,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -180,6 +181,35 @@ const refusedOf = (
       : [[keyOf(kind, sourceId), refused] as const];
   });
 
+/** An answer whose forecasts do not pair one to one with the items sent. */
+const MISCOUNTED: ProtocolError = {
+  code: "node_unavailable",
+  message:
+    "The Node answered migration.plan.check with a forecast count other than the items sent.",
+  retryable: false,
+};
+
+/** The Node's forecasts of the items sent, one per item, from one request. */
+const forecastsOf = (
+  context: PlanContext,
+  accountable: string | undefined,
+  sent: readonly Sent[],
+): Read<readonly MigrationPlanForecast[]> =>
+  Effect.flatMap(
+    ask(
+      context.dependencies.call?.("migration.plan.check", {
+        ...(accountable === undefined
+          ? {}
+          : { accountableActorId: accountable }),
+        items: sent.map(({ item }) => item),
+      }),
+    ),
+    ({ items }) =>
+      items.length === sent.length
+        ? Effect.succeed(items)
+        : Effect.fail(MISCOUNTED),
+  );
+
 /** The refusals of the Node's checks, by class and source id, from one request. */
 const refusalsOf = (
   context: PlanContext,
@@ -200,15 +230,8 @@ const refusalsOf = (
     );
   if (sent.length === 0) return Effect.succeed(new Map(unfit));
   return Effect.map(
-    ask(
-      context.dependencies.call?.("migration.plan.check", {
-        ...(accountable === undefined
-          ? {}
-          : { accountableActorId: accountable }),
-        items: sent.map(({ item }) => item),
-      }),
-    ),
-    ({ items }) => new Map([...unfit, ...refusedOf(sent, items)]),
+    forecastsOf(context, accountable, sent),
+    (items) => new Map([...unfit, ...refusedOf(sent, items)]),
   );
 };
 

@@ -340,7 +340,7 @@ const resultsOf = (held: Held, parameters: unknown) =>
   ]);
 
 /** A Node that answers the reads of a plan and refuses everything else. */
-const nodeHolding =
+export const nodeHolding =
   (held: Held) =>
   (payload: unknown): ScriptedAnswer => {
     const method = String(field(payload, "method"));

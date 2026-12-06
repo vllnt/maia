@@ -28,30 +28,35 @@ beforeEach(() => {
   database = makeSessionTestDatabase();
 });
 
-const servicesOf = (): MigrationCheckServices => {
+const NOT_GIT = makeNodeRuntimeError(
+  "repository_invalid",
+  "The selected directory is not an inspectable Git repository.",
+);
+
+/** The real stores over the test database; `change` replaces single members. */
+const servicesOf = (
+  change: (services: MigrationCheckServices) => MigrationCheckServices = (
+    services,
+  ) => services,
+): MigrationCheckServices => {
   const semaphore = Semaphore.makeUnsafe(1);
-  return {
+  return change({
     database: {
       ...makeRoutineDatabaseOperations(database, semaphore),
       ...makeAgentsDatabaseOperations(database, semaphore),
       ...makeDiscoveryDatabaseOperations(database, semaphore),
     },
-    inspect: () =>
-      Effect.fail(
-        makeNodeRuntimeError(
-          "repository_invalid",
-          "The selected directory is not an inspectable Git repository.",
-        ),
-      ),
-  };
+    inspect: () => Effect.fail(NOT_GIT),
+  });
 };
 
 const check = (
   items: readonly MigrationPlanCheckItem[],
   accountableActorId?: string,
+  services: MigrationCheckServices = servicesOf(),
 ) =>
   Effect.map(
-    checkMigrationPlan(servicesOf(), actorId, {
+    checkMigrationPlan(services, actorId, {
       ...(accountableActorId === undefined ? {} : { accountableActorId }),
       items,
     }),
@@ -215,6 +220,82 @@ describe("migration.plan.check", () => {
           kind: "project",
         });
         expect(codesOf(yield* check([session(projectId)]))).toEqual(["create"]);
+      }),
+  );
+
+  it.effect(
+    "refuses a session adoption on a held Project, as a new Session's admission does",
+    () =>
+      Effect.gen(function* () {
+        const connectionId = seedTestConnection(database, "codex", {
+          systemDefault: true,
+        });
+        grantTestConnection(database, connectionId, {
+          id: projectId,
+          kind: "project",
+        });
+        const at = "2026-10-01T09:00:00.000Z";
+        database.exec(
+          `INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+             VALUES ('hold_${"a".repeat(32)}', 'Freeze', 'keep', 'active', 1, '${at}', '${at}');
+           INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+             VALUES ('hold_${"a".repeat(32)}', 'project', '${projectId}', 0);`,
+        );
+        expect(yield* check([session(projectId)])).toEqual([
+          expect.objectContaining({
+            code: "held",
+            fix: "Release the hold on the Project or Connection, then plan again.",
+            forecast: "refuse",
+          }),
+        ]);
+      }),
+  );
+
+  it.effect(
+    "fails the whole check on an error a retry may clear or a store it cannot read, and never forecasts it as a refusal",
+    () =>
+      Effect.gen(function* () {
+        const busy = yield* Effect.flip(
+          check(
+            [
+              {
+                class: "projects",
+                commandId: "command_b",
+                rootPath: "/srv/app",
+              },
+            ],
+            undefined,
+            servicesOf((services) => ({
+              ...services,
+              inspect: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "repository_unavailable",
+                    "The repository inspector is busy.",
+                    true,
+                  ),
+                ),
+            })),
+          ),
+        );
+        expect(busy.code).toBe("repository_unavailable");
+        const unread = yield* Effect.flip(
+          check(
+            [session(projectId)],
+            undefined,
+            servicesOf((services) => ({
+              ...services,
+              database: {
+                ...services.database,
+                readSystemDefaultConnection: () =>
+                  Effect.fail(
+                    makeNodeRuntimeError("storage_failed", "No store."),
+                  ),
+              },
+            })),
+          ),
+        );
+        expect(unread.code).toBe("storage_failed");
       }),
   );
 

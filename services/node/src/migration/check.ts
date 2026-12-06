@@ -1,5 +1,6 @@
 import {
   agentSpecSchema,
+  HOLD_ADMISSION_ERROR_CODE,
   type MigrationPlanCheckItem,
   type MigrationPlanCheckParameters,
   type MigrationPlanCheckResult,
@@ -25,7 +26,7 @@ export type MigrationCheckServices = {
   readonly database: Pick<AgentsDatabaseOperations, "checkAgentCreate"> &
     Pick<
       DiscoveryServices["database"],
-      "findAdoptionGrantRefusal" | "readSystemDefaultConnection"
+      "readSystemDefaultConnection" | "requireAdoptionAdmission"
     > &
     RoutineServices["database"];
   readonly executors?: RoutineServices["executors"];
@@ -61,16 +62,25 @@ const FIXES = new Map([
     "routine_interval_too_short",
     `Fire the routine at most once every ${String(MIN_ROUTINE_INTERVAL_MINUTES)} minutes.`,
   ],
+  [
+    HOLD_ADMISSION_ERROR_CODE,
+    "Release the hold on the Project or Connection, then plan again.",
+  ],
 ]);
 
 const fixOf = (code: string): string =>
   FIXES.get(code) ?? "Fix what the reason names, then plan again.";
 
-/** A check's own refusal, or the Node's refusal of a create as a `refuse` forecast. */
+/**
+ * A check's own refusal, or the Node's refusal of a create as a `refuse`
+ * forecast. An error a retry may clear, such as a busy repository inspector,
+ * and a store the Node cannot read fail the whole check instead: a passing
+ * fault never becomes a refusal.
+ */
 const forecastOf = (check: Forecast): Forecast =>
   Effect.catchIf(
     check,
-    ({ code }) => code !== "storage_failed",
+    ({ code, retryable }) => !retryable && code !== "storage_failed",
     (error) => Effect.succeed(refusal(error, fixOf(error.code))),
   );
 
@@ -160,35 +170,54 @@ const ungrantedYet = (connectionId: string): Refusal =>
     { grant: { connectionId } },
   );
 
+/** The executor's system-default Connection, or its refusal with what the item needs. */
+const adoptionConnection = (
+  { services }: Check,
+  executor: Item<"sessions">["executor"],
+): Effect.Effect<Refusal | string, NodeRuntimeError> =>
+  Effect.catchIf(
+    requireAdoptionConnection(services, executor),
+    ({ code }) => code === "adoption_refused",
+    (error) =>
+      Effect.succeed(
+        refusal(
+          error,
+          `Create or enable the system-default ${executor} Connection, as the reason says, then plan again.`,
+          { connection: { executor } },
+        ),
+      ),
+  );
+
 /**
  * An adoption runs on the executor's system-default Connection, and the
- * adopted Session starts on a Connection granted to its Project alone.
+ * Node admits the adopted Session as any new Session: no hold on its Project
+ * or Connection, and a grant of the Connection to its Project.
  */
 const session = (
-  { services }: Check,
+  check: Check,
   { executor, projectId }: Item<"sessions">,
 ): Forecast =>
   Effect.gen(function* () {
-    const connected = yield* Effect.result(
-      requireAdoptionConnection(services, executor),
+    const connected = yield* adoptionConnection(check, executor);
+    if (typeof connected !== "string") return connected;
+    if (projectId === undefined) return ungrantedYet(connected);
+    const subject = { connectionId: connected, projectId };
+    const admitted: Forecast = Effect.as(
+      check.services.database.requireAdoptionAdmission(subject),
+      CREATE,
     );
-    if (connected._tag === "Failure")
-      return refusal(connected.failure, connected.failure.message, {
-        connection: { executor },
-      });
-    const connectionId = connected.success;
-    if (projectId === undefined) return ungrantedYet(connectionId);
-    const ungranted = yield* services.database.findAdoptionGrantRefusal({
-      connectionId,
-      projectId,
-    });
-    return ungranted === undefined
-      ? CREATE
-      : refusal(
-          ungranted,
-          `Run 'maia connection grant set ${connectionId} --project ${projectId}'.`,
-          { grant: { connectionId, projectId } },
-        );
+    return yield* Effect.catchIf(
+      admitted,
+      ({ code }) => code === "configuration_invalid",
+      (error): Forecast =>
+        Effect.succeed(
+          refusal(
+            error,
+            `Run 'maia connection grant set ${connected} --project ${projectId}'.`,
+            { grant: subject },
+          ),
+        ),
+    );
   });
 
 const forecastItem =
