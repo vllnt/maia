@@ -174,8 +174,9 @@ const swiftFunction = (source, name) => {
 
 void test("the shell forgets its pairing on exactly the refusals the Node gives a credential lookup", () => {
   const store = readFileSync(join(NODE, "pairing", "store.ts"), "utf8");
-  const server = readFileSync(
-    join(NODE, "runtime", "node-api", "server.ts"),
+  // The HTTP status of each error the Node's operation route answers with.
+  const statuses = readFileSync(
+    join(NODE, "runtime", "node-api", "request", "answer-status.ts"),
     "utf8",
   );
   const [, code] =
@@ -184,7 +185,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
     ) ?? [];
   assert.ok(code, "store.ts refuses a pairing secret with one code");
   assert.ok(
-    server.includes(`["${code}", 401]`),
+    statuses.includes(`["${code}", 401]`),
     `the Node answers ${code} with 401`,
   );
   assert.ok(bridge.includes(`pairingRefusalCode = "${code}"`));
