@@ -113,6 +113,10 @@ export const dropSessionPinnedAtSql =
 export const dropSessionExecutorSettingsSql =
   "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
 
+/** Removes migration 139's Project archive time, for fixtures that restore an older shape. */
+export const dropProjectArchivedAtSql =
+  "ALTER TABLE projects DROP COLUMN archived_at;";
+
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
     Effect.sync(() => new DatabaseSync(path)),
