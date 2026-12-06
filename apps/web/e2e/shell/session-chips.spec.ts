@@ -166,7 +166,9 @@ test.describe(
       // A message sent while the turn runs waits behind it; its chip jumps to the queue.
       await composer(page).fill(ownWords("Then tidy the tree"));
       await page.getByRole("button", { name: "Send message" }).click();
-      const queued = chips(page).getByRole("button", { name: "1 queued" });
+      // A Node that mirrors the goal into the harness queues its two
+      // command lines first, so the count is the Node's to say.
+      const queued = chips(page).getByRole("button", { name: /^\d+ queued$/u });
       await expect(queued).toBeVisible({ timeout: 15_000 });
       await queued.click();
       await expect(page.locator("[data-queued]")).toBeFocused();
