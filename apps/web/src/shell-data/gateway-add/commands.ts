@@ -52,7 +52,11 @@ const send = (ask: GatewayAsk, commandId: string, apiKey?: string) =>
   );
 
 type GatewayCreated = {
-  readonly connection: { readonly name: string };
+  readonly connection: {
+    readonly connectionId: string;
+    readonly name: string;
+    readonly revision: string;
+  };
   readonly delivery: "duplicate" | "new";
   readonly keyCustody: "kept" | "referenced" | "stored";
   readonly receipt: { readonly receiptId: string };
@@ -63,14 +67,14 @@ type GatewayCreated = {
  * and a kept key says the key typed now went nowhere, and how to use it.
  */
 export const addedWords = ({
-  connection: { name },
+  connection: { connectionId, name, revision },
   delivery,
   keyCustody,
   receipt: { receiptId },
 }: GatewayCreated): string => {
   const receipt = `Receipt ${receiptId}.`;
   if (keyCustody === "kept")
-    return `Gateway ${name} already existed from your first attempt, and the Node kept the key that attempt gave; it did not store this one. To use another key, disable ${name} with 'maia connection disable ${name} --expected-revision <revision>' and add the gateway again under a new name. ${receipt}`;
+    return `Gateway ${name} already existed from your first attempt, and the Node kept the key from that attempt; a key typed now is not stored. To use another key, disable ${name} with 'maia connection disable ${connectionId} --expected-revision ${revision}' and add the gateway again under a new name. ${receipt}`;
   return delivery === "duplicate"
     ? `Gateway ${name} was already added by your first attempt. ${receipt}`
     : `Added gateway ${name}. ${receipt}`;

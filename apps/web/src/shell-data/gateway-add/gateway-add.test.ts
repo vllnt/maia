@@ -139,8 +139,7 @@ describe("adding a gateway account", () => {
     const key = "fake-key-4Rt8-second-try";
     const kept = await adder(answerWith("duplicate", "kept"))(keyed, key);
     expect(kept).toMatchObject({
-      success:
-        "Gateway gateway-1 already existed from your first attempt, and the Node kept the key that attempt gave; it did not store this one. To use another key, disable gateway-1 with 'maia connection disable gateway-1 --expected-revision <revision>' and add the gateway again under a new name. Receipt receipt_gateway.",
+      success: `Gateway gateway-1 already existed from your first attempt, and the Node kept the key from that attempt; a key typed now is not stored. To use another key, disable gateway-1 with 'maia connection disable ${CONNECTION_ID} --expected-revision 1' and add the gateway again under a new name. Receipt receipt_gateway.`,
     });
     expect(JSON.stringify(kept)).not.toContain(key);
     expect(

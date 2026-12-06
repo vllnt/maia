@@ -341,11 +341,14 @@ fn text_parameter(parameters: &Value, key: &str) -> Option<String> {
 /// from, never the key.
 fn gateway_lines(parameters: &Value) -> Vec<String> {
     let text = |key: &str| text_parameter(parameters, key);
-    let key = match (parameters.get("apiKey").is_some(), text("apiKeyEnv")) {
-        (false, Some(variable)) => {
+    let key_given = parameters.get("apiKey").is_some();
+    let variable_given = parameters.get("apiKeyEnv").is_some();
+    let typed_key = parameters.get("apiKey").is_some_and(Value::is_string);
+    let key = match (key_given, variable_given, typed_key, text("apiKeyEnv")) {
+        (false, true, _, Some(variable)) => {
             format!("Key: read from the Node's environment variable {variable}")
         }
-        (true, None) => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
+        (true, false, true, _) => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
         _ => "Key: no single key source (give a key or a variable); the Node will refuse this.".to_owned(),
     };
     let host = parameters
@@ -370,7 +373,9 @@ fn gateway_lines(parameters: &Value) -> Vec<String> {
 const MAX_HOST_CHARS: usize = 256;
 
 /// A host for the sheet, trimmed from the left when it is long, so the end of
-/// the domain, which names who owns it, always shows.
+/// the domain, which names who owns it, always shows. The bridge refuses a
+/// host off the loopback before any sheet, so this is a second line of
+/// defense for a request that reaches the sheet another way.
 fn tail_text(value: &str, maximum: usize) -> String {
     let count = value.chars().count();
     if count <= maximum {
@@ -1220,6 +1225,14 @@ mod tests {
                 "commandId":"command_1",
                 "name":"gw"
             }),
+            json!({
+                "apiKey":"fake-key-4Rt8-never-shown",
+                "apiKeyEnv":123,
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+            json!({ "apiKey":null, "baseUrl":"http://127.0.0.1:8080", "commandId":"command_1", "name":"gw" }),
         ] {
             let summary = gateway_summary(&parameters);
             assert!(
