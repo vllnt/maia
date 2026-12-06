@@ -31,6 +31,8 @@ const MAX_TEXT_LENGTH = 512;
 const MAX_LINK_LENGTH = 512;
 const MAX_UNIT_LENGTH = 32;
 const MAX_GRANT_LENGTH = 136;
+/** The grants one block's `editors` names. */
+export const MAX_PROJECT_PAGE_EDITORS = 8;
 const MAX_STATE_FILTER_LENGTH = 32;
 export const MAX_PROJECT_PAGE_BINDING_ROWS = 50;
 
@@ -105,15 +107,24 @@ export const projectPageRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
 
 /**
- * Who keeps a block current: `person:<id>`,
- * `agent:<name>`, `session:<id>`, or `node` for a block the Node keeps. A
- * grant names the Agent so that a new Session of it keeps the block.
+ * Who keeps a block current: `person:<id>`, `agent:<agent-id>`,
+ * `session:<id>`, or `node` for a block the Node keeps. A grant names the
+ * Agent so that a new Session of it keeps the block: the Node matches
+ * `agent:<agent-id>` to the Agent it recorded the Session starting from.
  */
 export const projectPageGrantEffectSchema = Schema.String.check(
   Schema.isBetweenLength(4, MAX_GRANT_LENGTH),
   Schema.isPattern(
-    /^(?:node|person:[A-Za-z0-9][A-Za-z0-9._:-]*|session:[A-Za-z0-9][A-Za-z0-9._:-]*|agent:[a-z0-9][a-z0-9._-]*)$/u,
+    /^(?:node|person:[A-Za-z0-9][A-Za-z0-9._:-]*|session:[A-Za-z0-9][A-Za-z0-9._:-]*|agent:[a-z0-9][a-z0-9_.-]*)$/u,
   ),
+);
+
+/**
+ * Who may change a block beside its keeper: a Session whose Agent or own id
+ * one grant names changes its content, never its keeper or editors.
+ */
+const editorsEffectSchema = Schema.Array(projectPageGrantEffectSchema).check(
+  Schema.isMaxLength(MAX_PROJECT_PAGE_EDITORS),
 );
 
 /**
@@ -267,16 +278,17 @@ const perType = <TFields extends Schema.Struct.Fields>(fields: TFields) =>
 export const projectPageBlockContentEffectSchema = perType({});
 
 const definitionFields = {
+  editors: Schema.optional(editorsEffectSchema),
   id: projectPageBlockIdEffectSchema,
   keeper: projectPageGrantEffectSchema,
   purpose: projectPagePurposeEffectSchema,
 };
 
-/** A block's fields beside its content: id, purpose and keeper. */
+/** A block's fields beside its content: id, purpose, keeper and editors. */
 export const projectPageBlockFieldsEffectSchema =
   Schema.Struct(definitionFields);
 
-/** What a caller writes to add a block: its id, purpose, keeper and content. */
+/** What a caller writes to add a block: its id, purpose, keeper, editors and content. */
 export const projectPageBlockDefinitionEffectSchema = perType(definitionFields);
 
 /** A stored block: its definition and the revision every change to it compares. */
@@ -333,6 +345,7 @@ const onePlacement = (op: {
 
 const setFields = {
   blockId: projectPageBlockIdEffectSchema,
+  editors: Schema.optional(editorsEffectSchema),
   expectedRevision: projectPageRevisionEffectSchema,
   keeper: Schema.optional(projectPageGrantEffectSchema),
   op: Schema.Literal("block.set"),
@@ -340,7 +353,7 @@ const setFields = {
 };
 /** The fields of a `block.set` beside the block's content. */
 export const projectPageBlockSetFieldsEffectSchema = Schema.Struct(setFields);
-/** Replaces a block's content, and its purpose or keeper when given; the type stays. */
+/** Replaces a block's content, and its purpose, keeper or editors when given; the type stays. */
 export const projectPageBlockSetOpEffectSchema = perType(setFields);
 export const projectPageBlockAddOpEffectSchema = Schema.Struct({
   ...placementFields,

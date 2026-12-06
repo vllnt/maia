@@ -6,10 +6,20 @@ import {
   writeNodeResult,
 } from "../command-line/emit/index.js";
 import type { CliArgumentError } from "../command-line/input/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
+import { type CliNodeEffect, commandIdentifier } from "../local-node/index.js";
+import { readTextInput } from "../text-input/index.js";
 
-import type { ProjectPageCliDependencies } from "./client.js";
-import { readPageHistory, readPageList, readPageShow } from "./input.js";
+import type {
+  ProjectPageCliDependencies,
+  ProjectPageWriteInput,
+} from "./client.js";
+import {
+  readPageHistory,
+  readPageList,
+  readPageShow,
+  readPageWrite,
+  readPageWriteParameters,
+} from "./input.js";
 import {
   formatProjectPageResult,
   type ProjectPageResult,
@@ -74,3 +84,62 @@ export const runProjectPageHistory = (
     () => readPageHistory(tokens),
     context.dependencies.listProjectPageHistory,
   );
+
+type WriteName =
+  | "archiveProjectPage"
+  | "createProjectPage"
+  | "moveProjectPage"
+  | "patchProjectPage"
+  | "restoreProjectPage";
+
+/**
+ * A write: the file or standard input holds the operation's parameters, and
+ * the CLI adds the Project and a command ID (`--command-id` to retry one).
+ */
+const runWrite = (
+  tokens: readonly string[],
+  context: CommandContext,
+  name: WriteName,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { commandId: named, file, projectId } = readPageWrite(tokens);
+    const text = yield* readTextInput(file, context.io, "page change");
+    const parameters = yield* readPageWriteParameters(text);
+    const commandId = yield* commandIdentifier(named);
+    const input: ProjectPageWriteInput = {
+      ...parameters,
+      commandId,
+      projectId,
+    };
+    return yield* run(context, () => input, context.dependencies[name]);
+  });
+
+/** `maia project page create --project <project-id> [--file <path>] [--command-id <id>]`: `{ slug, title, purpose, blocks? }`. */
+export const runProjectPageCreate = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runWrite(tokens, context, "createProjectPage");
+
+/** `maia project page patch --project <project-id> [--file <path>] [--command-id <id>]`: `{ pageId, ops, expectedStructureRevision? }`. */
+export const runProjectPagePatch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runWrite(tokens, context, "patchProjectPage");
+
+/** `maia project page move --project <project-id> [--file <path>] [--command-id <id>]`: `{ pageId, before | after }`. */
+export const runProjectPageMove = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runWrite(tokens, context, "moveProjectPage");
+
+/** `maia project page archive --project <project-id> [--file <path>] [--command-id <id>]`: `{ pageId, expectedRevision }`. */
+export const runProjectPageArchive = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runWrite(tokens, context, "archiveProjectPage");
+
+/** `maia project page restore --project <project-id> [--file <path>] [--command-id <id>]`: `{ pageId, expectedRevision, toRevision }`. */
+export const runProjectPageRestore = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runWrite(tokens, context, "restoreProjectPage");

@@ -10,7 +10,9 @@ import {
 
 import {
   MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
+  MAX_PROJECT_PAGE_EDITORS as maximumEditors,
   MAX_PROJECT_PAGE_MARKDOWN_BYTES as maximumMarkdownBytes,
+  MAX_PROJECT_PAGE_PARENT_CHAIN as maximumParentChain,
   MAX_PROJECT_PAGES as maximumPages,
   MAX_PROJECT_PAGES_TOTAL as maximumPagesTotal,
   PAGE_BINDABLE_READS as bindableReads,
@@ -48,6 +50,9 @@ import {
   projectPageHistoryResultEffectSchema,
   projectPageListParametersEffectSchema,
   projectPageListResultEffectSchema,
+  projectPageMovedEffectSchema,
+  projectPageMoveParametersEffectSchema,
+  projectPageMoveResultEffectSchema,
   projectPagePatchParametersEffectSchema,
   projectPagePatchResultEffectSchema,
   projectPageRestoreParametersEffectSchema,
@@ -88,7 +93,7 @@ export const projectPageBlockContentSchema = make(
 export type ProjectPageBlockContent = InferRuntimeSchema<
   typeof projectPageBlockContentSchema
 >;
-/** A block's id, purpose and keeper. */
+/** A block's id, purpose, keeper and editors. */
 export const projectPageBlockFieldsSchema = make(
   projectPageBlockFieldsEffectSchema,
 );
@@ -224,6 +229,12 @@ export const projectPageArchiveParametersSchema = make(
 export type ProjectPageArchiveParameters = InferRuntimeSchema<
   typeof projectPageArchiveParametersSchema
 >;
+export const projectPageMoveParametersSchema = make(
+  projectPageMoveParametersEffectSchema,
+);
+export type ProjectPageMoveParameters = InferRuntimeSchema<
+  typeof projectPageMoveParametersSchema
+>;
 export const projectPageRestoreParametersSchema = make(
   projectPageRestoreParametersEffectSchema,
 );
@@ -259,6 +270,15 @@ export type ProjectPageRestoreResult = PageWritten<"project.page.restore">;
 export const projectPageRestoreResultSchema = named<ProjectPageRestoreResult>()(
   make(projectPageRestoreResultEffectSchema),
 );
+export type ProjectPageMoveResult = Written & {
+  readonly method: "project.page.move";
+  readonly pageId: string;
+  readonly pages: readonly ProjectPageSummary[];
+  readonly projectId: string;
+};
+export const projectPageMoveResultSchema = named<ProjectPageMoveResult>()(
+  make(projectPageMoveResultEffectSchema),
+);
 export type ProjectPagePatchResult =
   | (PageWritten<"project.page.patch"> & {
       readonly blockIds: readonly string[];
@@ -286,7 +306,21 @@ export type ProjectPageHistoryResult = {
 export const projectPageHistoryResultSchema = named<ProjectPageHistoryResult>()(
   make(projectPageHistoryResultEffectSchema),
 );
+/** Every Page operation's result, as the Node answers it. */
+export type ProjectPageOperationResult =
+  | ProjectPageArchiveResult
+  | ProjectPageCreateResult
+  | ProjectPageHistoryResult
+  | ProjectPageListResult
+  | ProjectPageMoveResult
+  | ProjectPagePatchResult
+  | ProjectPageRestoreResult
+  | ProjectPageShowResult;
 export const projectPageChangedSchema = make(projectPageChangedEffectSchema);
+export const projectPageMovedSchema = make(projectPageMovedEffectSchema);
+export type ProjectPageMoved = InferRuntimeSchema<
+  typeof projectPageMovedSchema
+>;
 export type ProjectPageChanged = InferRuntimeSchema<
   typeof projectPageChangedSchema
 >;
@@ -304,9 +338,12 @@ export const projectPageJsonSchema = (): Readonly<Record<string, unknown>> => ({
 export const MAX_PROJECT_PAGES: number = maximumPages;
 export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
 export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+export const MAX_PROJECT_PAGE_EDITORS: number = maximumEditors;
 export const MAX_PROJECT_PAGE_HISTORY_PAGE: number = maximumHistoryPage;
 export const MAX_PROJECT_PAGE_MARKDOWN_BYTES: number = maximumMarkdownBytes;
 export const MAX_PROJECT_PAGE_PATCH_OPS: number = maximumPatchOps;
+/** The Sessions an actor's parent chain names, nearest parent first. */
+export const MAX_PROJECT_PAGE_PARENT_CHAIN: number = maximumParentChain;
 export const PAGE_BINDABLE_READS: readonly [
   "goal.show",
   "inbox.list",

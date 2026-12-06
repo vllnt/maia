@@ -22,6 +22,12 @@ import {
 import { requirePage, requireReach } from "../stored/index.js";
 
 import {
+  authorizePageArchive,
+  authorizePatch,
+  authorizeRestore,
+  requireOrchestrator,
+} from "./authority.js";
+import {
   type CommandIdentity,
   commandIdentity,
   commitPageRevision,
@@ -55,23 +61,15 @@ const archived = (pageId: string) =>
   );
 
 /** The Page a write names, at the Page revision it expects. */
-const pageAtExpected = (
-  context: ProjectPageStoreContext,
-  parameters: {
-    readonly expectedRevision: string;
-    readonly pageId: string;
-    readonly projectId: string;
-  },
-): CurrentPage => {
-  const page = requirePage(context, parameters);
+/** Refuses a Page that moved past the revision the caller read; the role check runs before it. */
+const requireExpected = (page: CurrentPage, expectedRevision: string): void => {
   const { pageId, revision } = page.row;
-  if (revision !== parameters.expectedRevision)
+  if (revision !== expectedRevision)
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The Page ${pageId} stands at revision ${revision}, not the expected revision ${parameters.expectedRevision}.`,
+      `The Page ${pageId} stands at revision ${revision}, not the expected revision ${expectedRevision}.`,
       true,
     );
-  return page;
 };
 
 /**
@@ -157,6 +155,7 @@ const insertNewPage = (
   const { projectId, slug } = parameters;
   if (pageId === undefined)
     throw makeNodeRuntimeError("internal_error", "A new Page needs an id.");
+  requireOrchestrator(context, "creates a Page");
   if (readPageRowBySlug(database, projectId, slug) !== undefined)
     throw makeNodeRuntimeError(
       "page_slug_taken",
@@ -195,6 +194,7 @@ const patchRevision = (
 ) => {
   const page = requirePage(context, parameters);
   if (page.row.state === "archived") throw archived(page.row.pageId);
+  authorizePatch(context, page, parameters.ops);
   const conflict = patchConflict(context.database, {
     page: page.row,
     parameters,
@@ -266,13 +266,15 @@ export const archivePage = (
   request: Write<"project.page.archive">,
 ): ProjectPageResult => ({
   ...pageWrite(context, request, (identity) => {
-    const page = pageAtExpected(context, request.parameters);
+    const page = requirePage(context, request.parameters);
+    authorizePageArchive(context, page);
     if (page.row.slug === PROJECT_PAGE_HOME_SLUG)
       throw makeNodeRuntimeError(
         "page_home_required",
         "Every Project keeps its Home Page; archive its blocks instead.",
       );
     if (page.row.state === "archived") throw archived(page.row.pageId);
+    requireExpected(page, request.parameters.expectedRevision);
     return commitPageRevision(context, {
       identity,
       target: page,
@@ -305,9 +307,11 @@ export const restorePage = (
   request: Write<"project.page.restore">,
 ): ProjectPageResult => ({
   ...pageWrite(context, request, (identity) => {
-    const { toRevision } = request.parameters;
-    const page = pageAtExpected(context, request.parameters);
+    const { expectedRevision, toRevision } = request.parameters;
+    const page = requirePage(context, request.parameters);
     const target = earlierRevision(context, page.row, toRevision);
+    authorizeRestore(context, page, target.snapshot);
+    requireExpected(page, expectedRevision);
     const change = restoreTo(draftOf(page), target.snapshot);
     return commitPageRevision(context, {
       identity,

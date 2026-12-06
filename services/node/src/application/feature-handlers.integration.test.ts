@@ -1283,6 +1283,7 @@ describe("the tools the Node shows a Session", () => {
           "fork",
           "inbox",
           "mailbox",
+          "pages",
           "project",
           "pulls",
           "routines",
