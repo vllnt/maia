@@ -1,4 +1,5 @@
 {
+  "install": "session",
   "digests": [
     "sha256:6fa8cbc391878ac628f353bac11af14ab6a932c9f32783d7bf21a486ee3bfb77",
     "sha256:d686b9da618fe5dbefca49f634bd5f9ce5e11aa318468f9743af02ddbccf4ac3",

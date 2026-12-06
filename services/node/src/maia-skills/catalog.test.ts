@@ -51,6 +51,37 @@ describe("the Maia skills the Node embeds", () => {
     ).toEqual({ state: "edited" });
   });
 
+  it("number a revert to an earlier text as a new version", () => {
+    const worker = skill("maia-worker");
+    const current = `sha256:${worker.digest}`;
+    const earlier = worker.releases[0] ?? "";
+    const reverted: MaiaSkill = {
+      ...worker,
+      releases: [current, earlier, current],
+      version: 3,
+    };
+    expect(classifyMaiaSkillCopy(reverted, current)).toEqual({
+      state: "installed",
+      version: 3,
+    });
+    expect(classifyMaiaSkillCopy(reverted, earlier)).toEqual({
+      state: "outdated",
+      version: 2,
+    });
+  });
+
+  it("read a copy with CRLF line ends or a byte order mark as edited", () => {
+    const worker = skill("maia-worker");
+    [
+      worker.markdown.replaceAll("\n", "\r\n"),
+      `\uFEFF${worker.markdown}`,
+    ].forEach((text) => {
+      expect(classifyMaiaSkillCopy(worker, sha256(text))).toEqual({
+        state: "edited",
+      });
+    });
+  });
+
   it("know the worker Skill the Node embedded before this catalog", () => {
     expect(skill("maia-worker").releases).toContain(
       "sha256:e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f",

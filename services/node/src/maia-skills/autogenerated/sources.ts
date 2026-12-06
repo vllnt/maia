@@ -4,6 +4,7 @@
  */
 export const MAIA_SKILL_SOURCES = {
   "maia-orchestration": {
+    install: "user",
     markdown: `---
 name: maia-orchestration
 description: >
@@ -207,6 +208,7 @@ Prompts go on stdin:
     ],
   },
   "maia-worker": {
+    install: "session",
     markdown: `---
 name: maia-worker
 description: Use inside a Maia Session to check permissions, lease ports, message other Sessions and work board tasks and threads with Maia MCP tools.
@@ -331,5 +333,9 @@ and continue without Maia. Never widen the sandbox.
   },
 } satisfies Record<
   string,
-  { readonly markdown: string; readonly releases: readonly string[] }
+  {
+    readonly install: "session" | "user";
+    readonly markdown: string;
+    readonly releases: readonly string[];
+  }
 >;

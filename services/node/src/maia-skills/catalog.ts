@@ -6,33 +6,32 @@ export type MaiaSkillName = keyof typeof MAIA_SKILL_SOURCES;
 
 /**
  * One of Maia's own skills, embedded in the Node at build time from its one
- * source in `plugins/maia`. Its version is its place among the released
- * digests in that source's `releases.json`, oldest first.
+ * source in `plugins/maia`. Its version is the last place of its digest among
+ * the released digests in that source's `releases.json`, oldest first, so a
+ * revert to an earlier text is a new version.
  */
 export type MaiaSkill = {
   /** The SHA-256 of `SKILL.md`, in hex. */
   readonly digest: string;
+  /** `user`: a person installs it in a harness's user skills folder; `session`: the Node injects it into Sessions. */
+  readonly install: "session" | "user";
   readonly markdown: string;
   readonly name: MaiaSkillName;
-  /** Every released `SKILL.md` digest, `sha256:` and hex, oldest first. */
+  /** Every released `SKILL.md` digest, `sha256:` and hex, oldest first; a revert repeats one. */
   readonly releases: readonly string[];
   readonly version: number;
 };
 
-/** How an installed copy stands against the embedded skill, by its digest alone. */
-export type MaiaSkillCopy =
-  | { readonly state: "edited" }
-  | { readonly state: "installed" | "outdated"; readonly version: number };
-
 const skillOf = (name: MaiaSkillName): MaiaSkill => {
-  const { markdown, releases } = MAIA_SKILL_SOURCES[name];
+  const { install, markdown, releases } = MAIA_SKILL_SOURCES[name];
   const digest = createHash("sha256").update(markdown).digest("hex");
   return {
     digest,
+    install,
     markdown,
     name,
     releases,
-    version: releases.indexOf(`sha256:${digest}`) + 1,
+    version: releases.lastIndexOf(`sha256:${digest}`) + 1,
   };
 };
 
@@ -48,13 +47,16 @@ export const maiaSkillOf = (name: MaiaSkillName): MaiaSkill => skillOf(name);
 /**
  * A copy whose digest is this skill's is `installed`, one whose digest is an
  * earlier release is `outdated`, and any other is `edited`: a local change
- * Maia never overwrites.
+ * Maia never overwrites. Digests cover exact bytes, so a copy converted to
+ * CRLF or given a byte order mark reads as `edited`.
  */
 export const classifyMaiaSkillCopy = (
   skill: MaiaSkill,
   copyDigest: string,
-): MaiaSkillCopy => {
-  const version = skill.releases.indexOf(copyDigest) + 1;
+):
+  | { readonly state: "edited" }
+  | { readonly state: "installed" | "outdated"; readonly version: number } => {
+  const version = skill.releases.lastIndexOf(copyDigest) + 1;
   if (version === 0) return { state: "edited" };
   return {
     state: copyDigest === `sha256:${skill.digest}` ? "installed" : "outdated",
