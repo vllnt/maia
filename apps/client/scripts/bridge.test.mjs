@@ -85,6 +85,20 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
   );
 });
 
+void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Keychain item and answers null", () => {
+  assert.match(
+    bridge,
+    /case "shell_unpair":\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+  );
+  const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
+  assert.match(
+    store,
+    /static func forget\(\) -> Bool \{\s+let deleted = SecItemDelete\(query as CFDictionary\)\s+return deleted == errSecSuccess \|\| deleted == errSecItemNotFound/u,
+  );
+  // The capability the page gates its sign-out on stays reported.
+  assert.match(bridge, /"pairing": true/u);
+});
+
 void test("the one transport exception is local networking, never arbitrary loads", () => {
   const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
   assert.match(
@@ -160,8 +174,9 @@ const swiftFunction = (source, name) => {
 
 void test("the shell forgets its pairing on exactly the refusals the Node gives a credential lookup", () => {
   const store = readFileSync(join(NODE, "pairing", "store.ts"), "utf8");
-  const server = readFileSync(
-    join(NODE, "runtime", "node-api", "server.ts"),
+  // The HTTP status of each error the Node's operation route answers with.
+  const statuses = readFileSync(
+    join(NODE, "runtime", "node-api", "request", "answer-status.ts"),
     "utf8",
   );
   const [, code] =
@@ -170,7 +185,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
     ) ?? [];
   assert.ok(code, "store.ts refuses a pairing secret with one code");
   assert.ok(
-    server.includes(`["${code}", 401]`),
+    statuses.includes(`["${code}", 401]`),
     `the Node answers ${code} with 401`,
   );
   assert.ok(bridge.includes(`pairingRefusalCode = "${code}"`));
