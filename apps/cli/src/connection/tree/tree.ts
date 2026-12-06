@@ -176,11 +176,22 @@ export const CONNECTION_TREE: TreeFragment = {
       },
     ],
     [
-      "connection login start <connection> [--device-code] [--command-id <id>]",
+      "connection login start <connection> [--device-code | --pasted-code] [--command-id <id>]",
       1,
       "connection.login.start",
       "Start a Node-side sign-in.",
       { run: [connection, "runConnectionLoginStart"] },
+    ],
+    [
+      "connection login complete <connection> --login <id> --expected-revision <revision> --code-stdin [--command-id <id>]",
+      1,
+      "connection.login.complete",
+      "Finish a pasted-code sign-in with the code on stdin.",
+      {
+        example:
+          "maia connection login complete <connection> --login <id> --expected-revision <revision> --code-stdin",
+        run: [connection, "runConnectionLoginComplete"],
+      },
     ],
     [
       "connection usage show <connection> [--refresh]",
