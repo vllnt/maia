@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   type Approval,
+  type InboxItem,
   type LocalNodeClient,
   MAX_APPROVAL_PAGE_SIZE,
+  MAX_INBOX_PAGE_SIZE,
 } from "@maiaos/sdk";
 import { Duration, Effect, Queue } from "effect";
 
@@ -30,9 +32,11 @@ export const INBOX_LIMIT = MAX_APPROVAL_PAGE_SIZE;
 export type ApprovalsSnapshot = {
   /** The waiting requests, newest first: the Node's order. */
   readonly items: readonly Approval[];
+  /** The texts a Session posted for its person that are not read yet (MUSTREAD-1), newest first. */
+  readonly mustRead: readonly InboxItem[];
   /** Why the latest read failed, while the list comes from an earlier read. */
   readonly stale?: Fault;
-  /** Whether the Node may hold more waiting requests: it serves one page and no cursor. */
+  /** Whether the Node may hold more waiting requests or texts: it serves one page of each and no cursor. */
   readonly truncated: boolean;
 };
 
@@ -51,23 +55,46 @@ export type ApprovalsSink = {
   readonly wakeups: Queue.Dequeue<Wake>;
 };
 
+/** The waiting requests (`approval.list`) and the open must-read texts (`inbox.list`), read together. */
+const readBoth = (client: LocalNodeClient) =>
+  Effect.all(
+    [
+      readOnce((options) =>
+        client.listApprovals(
+          { limit: INBOX_LIMIT, pendingOnly: true },
+          options,
+        ),
+      ),
+      readOnce((options) =>
+        client.listInbox(
+          { limit: MAX_INBOX_PAGE_SIZE, state: "open" },
+          options,
+        ),
+      ),
+    ],
+    { concurrency: 2 },
+  ).pipe(
+    Effect.map(([{ items }, inbox]): ApprovalsSnapshot => ({
+      items,
+      mustRead: inbox.items.filter(({ kind }) => kind === "must_read"),
+      truncated:
+        items.length >= INBOX_LIMIT ||
+        inbox.items.length >= MAX_INBOX_PAGE_SIZE,
+    })),
+  );
+
 /** One read as the screen shows it; a failed read after a list keeps that list, marked stale. */
 const read = (
   client: LocalNodeClient,
   kept?: ApprovalsSnapshot,
 ): Effect.Effect<ApprovalsState> =>
-  readOnce((options) =>
-    client.listApprovals({ limit: INBOX_LIMIT, pendingOnly: true }, options),
-  ).pipe(
+  readBoth(client).pipe(
     Effect.match({
       onFailure: (fault): ApprovalsState =>
         kept === undefined
           ? { status: fault }
           : { status: "ready", value: { ...kept, stale: fault } },
-      onSuccess: ({ items }): ApprovalsState => ({
-        status: "ready",
-        value: { items, truncated: items.length >= INBOX_LIMIT },
-      }),
+      onSuccess: (value): ApprovalsState => ({ status: "ready", value }),
     }),
   );
 
@@ -100,7 +127,7 @@ const follow = (
 
 /**
  * The program behind `useApprovals`: it reports `loading`, reads the waiting
- * requests, reports what the Node answered, and reads again every
+ * requests and must-read texts, reports what the Node answered, and reads again every
  * `INBOX_POLL_SECONDS`, or at once when `sink.wakeups` receives an offer,
  * until interruption ends it. A failed read before any list reports its
  * fault; after one, it keeps the last list and marks it `stale`.

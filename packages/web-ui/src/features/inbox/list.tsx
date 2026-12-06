@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { Approval } from "@maiaos/sdk";
+import type { Approval, InboxItem } from "@maiaos/sdk";
 
 import type { Fault } from "../../host/index.js";
 import { FaultNotice, Loading } from "../../records/index.js";
@@ -8,6 +8,7 @@ import { Heading, Moment } from "../../screens/index.js";
 
 import { ApprovalDetail } from "./detail.js";
 import { useFocusWhen } from "./focus.js";
+import { MustReadDetail, MustReadRow } from "./must-read.js";
 import { NotificationPrompt } from "./notifications/index.js";
 import {
   askersOf,
@@ -31,6 +32,25 @@ const STALE_TEXT: Readonly<Record<Fault, string>> = {
   unavailable: "The Node no longer serves this list, so it may be out of date.",
 };
 
+/** What a person opens from the Inbox: a request to answer, or a text to read. */
+type Opened = { readonly approval: Approval } | { readonly item: InboxItem };
+
+const idOf = (opened: Opened): string =>
+  "approval" in opened ? opened.approval.approvalId : opened.item.itemId;
+
+const atOf = (opened: Opened): string =>
+  "approval" in opened ? opened.approval.createdAt : opened.item.createdAt;
+
+/** The requests and the texts to read, newest first. */
+const rowsOf = (
+  items: readonly Approval[],
+  mustRead: readonly InboxItem[],
+): readonly Opened[] =>
+  [
+    ...items.map((approval) => ({ approval })),
+    ...mustRead.map((item) => ({ item })),
+  ].toSorted((left, right) => atOf(right).localeCompare(atOf(left)));
+
 const ApprovalRow = ({
   approval,
   focus,
@@ -41,7 +61,7 @@ const ApprovalRow = ({
   readonly approval: Approval;
   readonly focus: boolean;
   readonly labels: SessionLabels;
-  readonly onSelect: (approval: Approval) => void;
+  readonly onSelect: (opened: Opened) => void;
   readonly selected: boolean;
 }) => {
   const row = useFocusWhen<HTMLButtonElement>(focus);
@@ -51,7 +71,7 @@ const ApprovalRow = ({
         aria-current={selected ? "true" : undefined}
         className="inbox-row"
         onClick={() => {
-          onSelect(approval);
+          onSelect({ approval });
         }}
         ref={row}
         type="button"
@@ -75,7 +95,7 @@ const ApprovalRow = ({
 };
 
 /**
- * The requests of a state, newest first as the Node sent them: a list of
+ * The requests and must-read texts of a state, newest first: a list of
  * buttons, an empty state, or why there is none. The row of `focusId` takes
  * focus, for the person who came back to the list from that request.
  */
@@ -88,7 +108,7 @@ export const ApprovalListView = ({
 }: {
   readonly focusId?: string;
   readonly labels: SessionLabels;
-  readonly onSelect: (approval: Approval) => void;
+  readonly onSelect: (opened: Opened) => void;
   readonly selectedId?: string;
   readonly state: ApprovalsState;
 }) => {
@@ -100,7 +120,8 @@ export const ApprovalListView = ({
         unavailable="The Node must serve approval.list."
       />
     );
-  const { items, stale, truncated } = state.value;
+  const { items, mustRead, stale, truncated } = state.value;
+  const rows = rowsOf(items, mustRead);
   return (
     <>
       {stale === undefined ? null : (
@@ -113,52 +134,118 @@ export const ApprovalListView = ({
           Showing the newest {INBOX_LIMIT} requests. The Node may hold more.
         </p>
       ) : null}
-      {items.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="empty">Nothing waiting.</p>
       ) : (
         <ul aria-label="Requests waiting" className="inbox-list">
-          {items.map((approval) => (
-            <ApprovalRow
-              approval={approval}
-              focus={approval.approvalId === focusId}
-              key={approval.approvalId}
-              labels={labels}
-              onSelect={onSelect}
-              selected={approval.approvalId === selectedId}
-            />
-          ))}
+          {rows.map((row) =>
+            "approval" in row ? (
+              <ApprovalRow
+                approval={row.approval}
+                focus={idOf(row) === focusId}
+                key={idOf(row)}
+                labels={labels}
+                onSelect={onSelect}
+                selected={idOf(row) === selectedId}
+              />
+            ) : (
+              <MustReadRow
+                focus={idOf(row) === focusId}
+                item={row.item}
+                key={idOf(row)}
+                labels={labels}
+                onSelect={(item) => {
+                  onSelect({ item });
+                }}
+                selected={idOf(row) === selectedId}
+              />
+            ),
+          )}
         </ul>
       )}
     </>
   );
 };
 
-const NOTHING: readonly Approval[] = [];
+const NOTHING: readonly Opened[] = [];
+
+/** The Sessions the rows name, so each shows its title. */
+const askersOfRows = (rows: readonly Opened[]): readonly string[] =>
+  askersOf(
+    rows.map((row) =>
+      "approval" in row
+        ? row.approval
+        : { sessionId: row.item.sessionId ?? "" },
+    ),
+  );
+
+/** The request or text a person opened, after the way back to the list. */
+const OpenedView = ({
+  labels,
+  onBack,
+  onChanged,
+  opened,
+}: {
+  readonly labels: SessionLabels;
+  readonly onBack: () => void;
+  /** Reads the list again: after an answer or a mark. */
+  readonly onChanged: () => void;
+  readonly opened: Opened;
+}) => (
+  <>
+    <button className="inbox-back" onClick={onBack} type="button">
+      Back to Inbox
+    </button>
+    {"approval" in opened ? (
+      <ApprovalDetail
+        approvalId={opened.approval.approvalId}
+        focusHeading
+        key={idOf(opened)}
+        labels={labels}
+        onAnswered={onChanged}
+      />
+    ) : (
+      <MustReadDetail
+        focusHeading
+        item={opened.item}
+        key={idOf(opened)}
+        labels={labels}
+        onSettled={onChanged}
+      />
+    )}
+  </>
+);
 
 /**
- * The Inbox screen: what the workers of the Node wait on a person for, newest
- * first, and a way to read and answer each. The panel's `InboxWatch` reads the
+ * The Inbox screen: what the workers of the Node wait on a person for, and
+ * the texts its Sessions posted for them to read, newest first, and a way to
+ * read and answer or mark read each. The panel's `InboxWatch` reads the
  * list and opens the request a notification names.
  */
 export const InboxScreen = () => {
   const { refresh, requested, settleRequest, state } = useWatch();
-  const [opened, setOpened] = useState<Approval | undefined>();
+  const [opened, setOpened] = useState<Opened | undefined>();
   const [returnedId, setReturnedId] = useState<string | undefined>();
-  const listed = state.status === "ready" ? state.value.items : NOTHING;
-  if (requested !== undefined && requested !== opened) {
+  const listed =
+    state.status === "ready"
+      ? rowsOf(state.value.items, state.value.mustRead)
+      : NOTHING;
+  const openedApproval =
+    opened !== undefined && "approval" in opened ? opened.approval : undefined;
+  if (requested !== undefined && requested !== openedApproval) {
     setReturnedId(undefined);
-    setOpened(requested);
+    setOpened({ approval: requested });
   }
   useEffect(() => {
     if (requested !== undefined) settleRequest();
   }, [requested, settleRequest]);
   const labels = useSessionLabels(
-    askersOf(opened === undefined ? listed : [...listed, opened]),
+    askersOfRows(opened === undefined ? listed : [...listed, opened]),
   );
   return (
     <>
       <Heading
-        summary={`What the workers of this Node wait on a person for, read again every ${String(INBOX_POLL_SECONDS)} seconds.`}
+        summary={`What the workers of this Node wait on a person for, and what its Sessions posted to read, read again every ${String(INBOX_POLL_SECONDS)} seconds.`}
         title="Inbox"
       />
       <NotificationPrompt />
@@ -169,38 +256,28 @@ export const InboxScreen = () => {
         <div className="inbox-list-pane">
           <ApprovalListView
             labels={labels}
-            onSelect={(approval) => {
+            onSelect={(row) => {
               setReturnedId(undefined);
-              setOpened(approval);
+              setOpened(row);
             }}
             state={state}
             {...(returnedId === undefined ? {} : { focusId: returnedId })}
-            {...(opened === undefined ? {} : { selectedId: opened.approvalId })}
+            {...(opened === undefined ? {} : { selectedId: idOf(opened) })}
           />
         </div>
         <div className="inbox-detail-pane">
           {opened === undefined ? (
             <p className="empty">Choose a request to read it.</p>
           ) : (
-            <>
-              <button
-                className="inbox-back"
-                onClick={() => {
-                  setReturnedId(opened.approvalId);
-                  setOpened(undefined);
-                }}
-                type="button"
-              >
-                Back to Inbox
-              </button>
-              <ApprovalDetail
-                approvalId={opened.approvalId}
-                focusHeading
-                key={opened.approvalId}
-                labels={labels}
-                onAnswered={refresh}
-              />
-            </>
+            <OpenedView
+              labels={labels}
+              onBack={() => {
+                setReturnedId(idOf(opened));
+                setOpened(undefined);
+              }}
+              onChanged={refresh}
+              opened={opened}
+            />
           )}
         </div>
       </div>

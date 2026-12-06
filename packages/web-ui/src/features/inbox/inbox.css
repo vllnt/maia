@@ -157,6 +157,12 @@
   white-space: pre-wrap;
 }
 
+/* A must-read text flows with the page: no inner scroll to reach by keyboard. */
+.inbox-text {
+  max-height: none;
+  overflow: visible;
+}
+
 .inbox-answer {
   gap: var(--space-4);
 }

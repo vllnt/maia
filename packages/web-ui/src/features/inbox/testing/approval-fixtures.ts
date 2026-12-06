@@ -1,4 +1,9 @@
-import type { Approval, ApprovalRespondResult, Session } from "@maiaos/sdk";
+import type {
+  Approval,
+  ApprovalRespondResult,
+  InboxItem,
+  Session,
+} from "@maiaos/sdk";
 
 import { makeSession } from "../../../testing/fixture-node.js";
 import type { Reply } from "../../../testing/scripted-transport.js";
@@ -126,4 +131,27 @@ export const askingSession = (fields: Partial<Session> = {}): Session => ({
 /** What `session.show` answers with a Session. */
 export const sessionReply = (session: Session): Reply => ({
   result: { method: "session.show", session },
+});
+
+/** A text the Session posted for its person (MUSTREAD-1), open, posted at the minute `value` like a request. */
+export const makeMustRead = (
+  value: number,
+  fields: Partial<InboxItem> = {},
+): InboxItem => ({
+  createdAt: askedAt(value),
+  itemId: `inbox_${hex(value)}`,
+  kind: "must_read",
+  principalId: "actor_local_user",
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: SESSION_ID,
+  state: "open",
+  title: `Draft ${String(value)}: release notes`,
+  updatedAt: askedAt(value),
+  ...fields,
+});
+
+/** What `inbox.list` answers with these items. */
+export const inboxReply = (items: readonly InboxItem[]): Reply => ({
+  result: { items, method: "inbox.list" },
 });
