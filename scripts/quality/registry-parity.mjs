@@ -42,6 +42,7 @@ const SOURCE_PATHS = {
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
+  mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
@@ -424,6 +425,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
+ *   mcpServersContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -590,11 +592,16 @@ export const parseProtocolMethods = (source) => {
 };
 
 /**
+ * The methods of a request payload union: its `LocalNodeRequest<"<method>", ...>`
+ * rows, or a feature union's `readonly method: "<method>"` rows.
  * @param {string} source
  * @returns {ReadonlyArray<string>}
  */
 export const parseContractMethods = (source) =>
-  quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
+  quotedMatches(
+    source,
+    /(?:LocalNodeRequest<\s*|readonly method:\s*)"([a-z][a-z0-9.-]*)"/gu,
+  );
 
 /**
  * A tree usage as a person types it; the global options are the same for
@@ -2463,6 +2470,7 @@ const loadRegistrySources = (root) => {
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
     inventory: read(SOURCE_PATHS.inventory),
+    mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
@@ -2701,7 +2709,10 @@ const parseCliSources = (required) => {
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: parseContractMethods(requiredText(required.contract)),
+  contractMethods: [
+    ...parseContractMethods(requiredText(required.contract)),
+    ...parseContractMethods(requiredText(required.mcpServersContract)),
+  ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),
