@@ -75,8 +75,11 @@ export const keepingCommand = <TValue>(
 /** How a message reaches a Session whose turn runs: behind the turn (the default), or into it. */
 export type SendMode = "queue" | "steer";
 
-/** What the Node did with a message: started or queued a turn, or steered the running one. */
-export type Delivery = "queued" | "started" | "steered";
+/**
+ * What the Node did with a message: started or queued a turn, steered the
+ * running one, or queued it while it resumes a Session that did not run.
+ */
+export type Delivery = "queued" | "resuming" | "started" | "steered";
 
 /** The Session's revision now: a retry may follow a change the snapshot has not read yet. */
 const revisionNow = (sessionId: string) =>
@@ -103,6 +106,8 @@ const activeTurnOf = (sessionId: string) =>
 type Message = {
   readonly attachments: readonly MessageFile[];
   readonly commandId: string;
+  /** The Session did not run when the page read it, so the Node resumes it first. */
+  readonly resumes: boolean;
   readonly revision: string;
   readonly sessionId: string;
   readonly text: string;
@@ -127,11 +132,12 @@ const steer = (message: Message) =>
     return "steered" as const;
   });
 
-const sendTurn = ({ commandId, ...message }: Message) =>
+const sendTurn = ({ commandId, resumes, ...message }: Message) =>
   queueMessage(message, commandId).pipe(
-    Effect.map(({ turn }): Delivery =>
-      turn.state === "queued" ? "queued" : "started",
-    ),
+    Effect.map(({ turn }): Delivery => {
+      if (turn.state !== "queued") return "started";
+      return resumes ? "resuming" : "queued";
+    }),
   );
 
 /**
@@ -162,7 +168,7 @@ const queue = (message: Message) =>
  * "now"`. The Node takes it into the turn where the executor can, and
  * otherwise interrupts the turn and runs the message next.
  */
-const sendNow = ({ commandId, ...message }: Message) =>
+const sendNow = ({ commandId, resumes: _resumes, ...message }: Message) =>
   queueMessage({ ...message, delivery: "now" }, commandId).pipe(
     Effect.map(({ turn }): Delivery =>
       turn.state === "queued" ? "queued" : "steered",
@@ -172,10 +178,11 @@ const sendNow = ({ commandId, ...message }: Message) =>
 /**
  * Sends a message to a Session under one command id: `turn.send`, which
  * starts a turn or queues behind the running one, or a steer of the running
- * turn. A retry keeps the id and reads the Session's revision again.
+ * turn. A Session that does not run takes it too: the Node resumes it and
+ * queues the turn. A retry keeps the id and reads the Session's revision again.
  */
 export const deliver = (
-  session: Pick<Session, "id" | "revision">,
+  session: Pick<Session, "id" | "revision" | "state">,
   {
     attachments = [],
     mode,
@@ -194,6 +201,7 @@ export const deliver = (
       const message = {
         attachments,
         commandId,
+        resumes: session.state !== "running",
         revision,
         sessionId: session.id,
         text,

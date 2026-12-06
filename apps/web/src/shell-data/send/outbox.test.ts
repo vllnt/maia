@@ -278,9 +278,20 @@ const failureOf = async <TValue>(
   return result.failure;
 };
 
-const SESSION = { id: "session_one", revision: "4" };
+const SESSION = { id: "session_one", revision: "4", state: "running" } as const;
 
 describe("deliver", () => {
+  it("says a message to a Session that does not run waits while the Node resumes it", async () => {
+    const node = makeNode({ running: true });
+    const result = await runOn(
+      node,
+      deliver({ ...SESSION, state: "stopped" }, { mode: "queue", text: "Go" }),
+    );
+    expect(result).toMatchObject({ _tag: "Success", success: "resuming" });
+    expect(node.sent("turn.send")).toHaveLength(1);
+    expect(node.methods()).not.toContain("session.resume");
+  });
+
   it("sends a message as turn.send and says the turn started", async () => {
     const node = makeNode();
     const result = await runOn(

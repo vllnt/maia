@@ -7,6 +7,7 @@ import {
   restoresDraft,
   type SendOutcome,
   settledOf,
+  unshadowed,
   withOutbox,
 } from "./outbox";
 
@@ -83,6 +84,20 @@ describe("reconciling with the transcript", () => {
     expect(
       withOutbox([...earlier, person("msg-3", "Run the tests")], outbox),
     ).toHaveLength(2);
+  });
+
+  it("keeps a message to a resuming Session as Resuming… in place of its queue row, and clears the composer", () => {
+    const outcome: SendOutcome = { delivery: "resuming", status: "accepted" };
+    const resuming = settledOf(outgoingOf("out:1", "Go on", []), outcome);
+    const outbox = resuming === undefined ? [] : [resuming];
+    expect(withOutbox([], outbox)).toMatchObject([
+      { delivery: { status: "resuming" }, text: "Go on" },
+    ]);
+    const rows = [{ text: "Go on" }, { text: "Other" }];
+    expect(unshadowed(rows, outbox)).toEqual([{ text: "Other" }]);
+    expect(draftAfter("Go on", "Go on", outcome)).toBe("");
+    expect(restoresDraft("Go on", "Go on", outcome)).toBe(false);
+    expect(withOutbox([person("msg-1", "Go on")], outbox)).toHaveLength(1);
   });
 
   it("drops a queued message at once: the queue over the composer lists it", () => {

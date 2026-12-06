@@ -30,6 +30,7 @@ import {
   type SendOptions,
   type SendOutcome,
   settledOf,
+  unshadowed,
   withOutbox,
   type WriteOutcome,
 } from "./outbox";
@@ -532,7 +533,7 @@ const useSending = (
       onRetry: retry,
       onToggleMode: toggle,
       ...(actions === undefined ? {} : { queueActions: actions }),
-      queued: rows,
+      queued: unshadowed(rows, items),
       sending: isSending(items, draft.trim()),
       sendMode: mode,
       ...sendsOf(out),

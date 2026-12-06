@@ -608,6 +608,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     /** Fails with the refusal `sendTurn` would give, writing nothing; see `checkTurnSend`. */
     readonly checkTurnSend: (
       parameters: TurnSendParameters,
+      /** The send resumed the Session, as `sendTurn`'s `resumed`. */
+      resumed?: boolean,
     ) => Effect.Effect<void, NodeRuntimeError>;
     readonly claimLiveTerminalMutationDispatch: (
       input: LiveTerminalMutationIdentity & {
@@ -959,6 +961,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly interruptRunning?: boolean;
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
+      /** The send resumed or started the Session: it holds at the revision the Session reached since. */
+      readonly resumed?: boolean;
       /** A declared command line: a successor keeps its source's turns for the next message. */
       readonly runsCommand?: boolean;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
@@ -1985,12 +1989,16 @@ const makeTurnSendCheck =
     database: DatabaseSync,
     semaphore: Semaphore.Semaphore,
   ): NodeDatabaseResource["checkTurnSend"] =>
-  (parameters) =>
+  (parameters, resumed) =>
     withSessionWrite(
       semaphore,
       "The Maia turn could not be checked.",
       (recordedAt) => {
-        checkTurnSend(database, parameters, recordedAt);
+        checkTurnSend(
+          database,
+          { parameters, resumed: resumed === true },
+          recordedAt,
+        );
       },
     );
 

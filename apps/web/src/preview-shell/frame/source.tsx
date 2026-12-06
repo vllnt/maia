@@ -10,12 +10,13 @@ import type { PreviewData, SendMode, SettingsChange } from "..";
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
- * queued behind the running one, or it steered that turn), or refused with
- * the Node's words and a Retry that sends it again under the same command id.
+ * queued behind the running one, it steered that turn, or it waits while the
+ * Node resumes the Session), or refused with the Node's words and a Retry
+ * that sends it again under the same command id.
  */
 export type SendOutcome =
   | {
-      readonly delivery: "queued" | "started" | "steered";
+      readonly delivery: "queued" | "resuming" | "started" | "steered";
       readonly status: "accepted";
     }
   | {

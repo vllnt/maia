@@ -62,7 +62,7 @@ const servicesFor = (database: DatabaseSync): TurnRequestServices => ({
     cancelTurn: unexpected,
     checkTurnSend: (parameters) =>
       read(() => {
-        checkTurnSend(database, parameters, AT);
+        checkTurnSend(database, { parameters }, AT);
       }),
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,

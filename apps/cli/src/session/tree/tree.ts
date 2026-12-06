@@ -531,7 +531,7 @@ export const SESSION_TREE: TreeFragment = {
       "session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues unless --now. --attach adds images.",
+      "Send a turn from stdin; it queues unless --now. A stopped Session resumes first.",
       {
         example:
           "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",

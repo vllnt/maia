@@ -85,6 +85,15 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
 export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;
 
 /**
+ * A send resumes a Session that does not run, and refuses when it
+ * cannot: `archived` (unarchive it) or `harness` (enable it on this Node).
+ */
+export const SESSION_RESUME_REFUSED_ERROR_CODES = {
+  archived: "session_archived",
+  harness: "session_harness_unavailable",
+} as const;
+
+/**
  * `session.defaults.show` refuses a stale default (UXF-8-r1): the person's
  * last-used account in the Project no longer exists or no longer takes
  * Sessions. The refusal names the account; the Node never picks another one

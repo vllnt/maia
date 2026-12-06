@@ -771,7 +771,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Send one text prompt to a running Session at its current revision (session_show, or the sessionRevision of its newest turn). delivery queue (the default) waits behind the running turn and the queue. delivery now reaches the running turn: its executor takes the text into that turn (path native) or, where it cannot, the Node interrupts that turn and runs the prompt next (path interrupt-restart). A stale revision fails with a message naming the current one.",
+          "Send one text prompt to a Session at its current revision (session_show, or the sessionRevision of its newest turn). A stopped, failed or idle Session resumes or starts first and runs the prompt once it runs; refused as session_archived or session_harness_unavailable when it cannot. delivery queue (the default) waits behind the running turn and the queue. delivery now reaches the running turn: its executor takes the text into that turn (path native) or, where it cannot, the Node interrupts that turn and runs the prompt next (path interrupt-restart). A stale revision fails with a message naming the current one.",
         destructive: false,
         readOnly: false,
         target: "sessionId",

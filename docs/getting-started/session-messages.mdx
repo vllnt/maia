@@ -26,6 +26,30 @@ The Node decides this in one step and writes one receipt. It asks for no confirm
 
 A script that retries passes `--command-id` and `--expected-revision`. The same command ID returns the first receipt and sends nothing twice. With `--now` a command ID holds at most 118 characters.
 
+## Send to a Session that does not run
+
+A message never bounces off a Session that stopped. The Node takes it in the same `turn.send`, whatever the harness:
+
+- A stopped or failed Session, or a recovering one that stopped retrying, resumes first (`session.resume`): on its harness's own thread where it can resume one (Claude Code, Codex), otherwise from a fresh launch with its history.
+- An idle Session, one that never ran, starts first (`session.start`).
+- A Session that is starting or recovering takes the message as it is.
+
+The message then waits in the queue and runs once the Session runs. The answer comes at once, with the turn `queued`; the client needs no separate resume call.
+
+The resume or start goes under a command ID derived from the send's (`<command-id>.resume` or `<command-id>.start`), so a retry of the send replays that receipt instead of resuming twice, and the send's own receipt keeps the turn to one.
+
+**The revision rule.** Send at the revision you read before the resume. A resume moves the Session's revision, so the Node takes a send whose revision is stale only when that same send (the same command ID and input) resumed the Session; the turn then lands at the revision the Session holds now. Any other stale revision is still refused with `storage_conflict`.
+
+The send is refused only when no resume can happen, and nothing changes:
+
+| Code                          | Why                                              | The fix                                           |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| `session_archived`            | The Session is archived.                         | `maia session unarchive`, then send again.        |
+| `session_harness_unavailable` | This Node runs no runtime for its harness.       | Enable the harness on this Node, then send again. |
+| `resource_not_found`          | This Node does not hold the Session.             | Send it to the Node that holds the Session.       |
+| `host_authority_disabled`     | The Node does not allow host-authority Sessions. | Its owner enables the mode on the Node.           |
+| `role_denied`                 | A Session sends to one that is not its child.    | Send to your own child, or ask a person.          |
+
 ## Attach images, pages and drawings
 
 A message can carry up to 4 files of at most 512 KB together by default: images (PNG, JPEG, GIF or WebP), SVG drawings and HTML pages. The [Node settings](./node-settings.mdx) `turn_attachment_max_bytes` and `turn_attachment_types` narrow this. The Node checks each file's own bytes against the type it claims: a page must be UTF-8 text that opens as HTML, a drawing UTF-8 text that opens with an `<svg>` element. The Codex and Claude Code executors take images as native image input, and a page or drawing as text under one line that names the file, its type and the SHA-256 digest of its bytes; a Session on another executor takes no files.
@@ -82,6 +106,8 @@ While a turn runs, a message sent from the composer waits in the queue, listed a
 - **Remove** runs `turn.cancel`.
 
 A message that started or left the queue before the action reached the Node stays as it is, and its row says so ("That message already started" or "That message left the queue"). A refusal stays on its row until the next read of the queue.
+
+A message to a Session that does not run shows "Resuming…" under it until the transcript holds it, and the composer stays clear: the Node resumes the Session and runs the message.
 
 The Session's revision can move while the page shows it, for example when a restarted Node recovers the Session. A send refused with `storage_conflict` then goes once more, on its own, at the revision the Node holds now and under the same command ID, so the Node takes it at most once. A second refusal, or one whose revision did not move, shows as "Not sent" with the Node's words and Retry.
 

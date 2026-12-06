@@ -17,7 +17,8 @@ export type Outgoing = {
   readonly restored?: true;
   readonly retry?: () => void;
   readonly seen: number;
-  readonly status: "accepted" | "failed" | "sending";
+  /** `resuming`: the Node took it and resumes the Session, which runs it next. */
+  readonly status: "accepted" | "failed" | "resuming" | "sending";
   readonly text: string;
   readonly unanswered?: true;
   readonly why?: string;
@@ -39,7 +40,11 @@ export const outgoingOf = (
   messages: readonly ConversationMessage[],
 ): Outgoing => ({ id, seen: countOf(messages, text), status: "sending", text });
 
-/** A bubble after the Node's answer: a queued message leaves it (the queue lists it), any other stays until the transcript holds it. */
+/**
+ * A bubble after the Node's answer: a queued message leaves it (the queue
+ * lists it), any other stays until the transcript holds it, and one that
+ * waits for its Session to resume says so.
+ */
 export const settledOf = (
   outgoing: Outgoing,
   outcome: SendOutcome,
@@ -62,7 +67,10 @@ export const settledOf = (
       why: outcome.text,
     };
   if (outcome.delivery === "queued") return undefined;
-  return { ...rest, status: "accepted" };
+  return {
+    ...rest,
+    status: outcome.delivery === "resuming" ? "resuming" : "accepted",
+  };
 };
 
 /** Whether the transcript now holds an accepted message: one more of its text than when it went out. */
@@ -70,8 +78,24 @@ const arrived = (
   outgoing: Outgoing,
   messages: readonly ConversationMessage[],
 ): boolean =>
-  outgoing.status === "accepted" &&
+  (outgoing.status === "accepted" || outgoing.status === "resuming") &&
   countOf(messages, outgoing.text) > outgoing.seen;
+
+/**
+ * The queue without the messages a bubble already shows as resuming: the
+ * queue lists the start of each text, and the bubble holds the whole of it.
+ */
+export const unshadowed = <TQueued extends { readonly text: string }>(
+  queue: readonly TQueued[],
+  outbox: readonly Outgoing[],
+): readonly TQueued[] =>
+  queue.filter(
+    ({ text }) =>
+      !outbox.some(
+        (outgoing) =>
+          outgoing.status === "resuming" && outgoing.text.startsWith(text),
+      ),
+  );
 
 /** The bubbles still to show beside a transcript: an accepted one leaves once the transcript holds it. */
 export const pendingOf = (
@@ -99,7 +123,7 @@ export const withOutbox = (
                     text: why ?? "",
                     ...(unanswered === true ? { unanswered } : {}),
                   }
-                : { status: "sending" },
+                : { status },
           }),
       id,
       kind: "person",

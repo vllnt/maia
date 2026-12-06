@@ -7,6 +7,7 @@ export {
   queueCommandTurn,
   queueGoalMirrorTurn,
   queueTurnRequest,
+  type ResumeForSend,
   selectSessionTurnRuntime,
   sendTurnRequest,
   type TurnRequestServices,
