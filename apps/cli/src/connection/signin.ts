@@ -40,10 +40,11 @@ const startSignin = (context: CommandContext, input: SigninInput) =>
         commandId,
         connectionId,
         expectedRevision: shown.connection.revision,
+        // A browser sign-in needs a browser here; without one, a device code.
         flow:
-          input.flow === "device-code" || !localBrowser
+          input.flow === "browser" && !localBrowser
             ? "device-code"
-            : "browser",
+            : input.flow,
       }),
     );
   });

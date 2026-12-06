@@ -3,6 +3,7 @@ import {
   connectionCapacitySetParametersSchema,
   connectionCreateParametersSchema,
   connectionListParametersSchema,
+  connectionLoginCompleteParametersSchema,
   connectionModelsListParametersSchema,
   connectionShowParametersSchema,
   connectionStateSetParametersSchema,
@@ -16,6 +17,7 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  recoverStdin,
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
@@ -29,6 +31,7 @@ import {
   readConnectionCapacity,
   readConnectionCreate,
   readConnectionList,
+  readConnectionLoginComplete,
   readConnectionModels,
   readConnectionState,
   readConnectionTarget,
@@ -230,6 +233,53 @@ export const runConnectionUsageShow = leaf(usage);
 
 /** `maia connection login start <connection>`: the Node starts the vendor sign-in. */
 export const runConnectionLoginStart = leaf(signInThroughNode);
+
+const NO_CODE =
+  "Give the one-time code the sign-in page shows on standard input: one word, at most 4096 characters, with its '#' part.";
+
+/** The one-time code on standard input, trimmed; a refusal never repeats it. */
+const readLoginCode = (context: CommandContext) => {
+  const { stdin } = context.io;
+  return stdin === undefined
+    ? Effect.fail(new CliArgumentError("Standard input is unavailable."))
+    : recoverStdin(
+        stdin({ label: "sign-in code", maxBytes: 8 * 1024, maxChunks: 8 }),
+        () => new CliArgumentError(NO_CODE),
+      ).pipe(
+        Effect.map((text) => text.trim()),
+        Effect.filterOrFail(
+          (code) => /^\S{1,4096}$/u.test(code),
+          () => new CliArgumentError(NO_CODE),
+        ),
+      );
+};
+
+/**
+ * `maia connection login complete <connection> --code-stdin`: hands the
+ * one-time code to the sign-in `login start --pasted-code` left waiting. The
+ * code comes on standard input alone and goes into the request body alone;
+ * no output, error or log repeats it. A retry after an unknown outcome
+ * passes the same `--command-id` and the same code.
+ */
+export const runConnectionLoginComplete = leaf((tokens, context) =>
+  Effect.try({
+    catch: invalidInput,
+    try: () => readConnectionLoginComplete(tokens),
+  }).pipe(
+    Effect.flatMap((input) =>
+      Effect.flatMap(readLoginCode(context), (authorizationCode) =>
+        invoke(
+          {
+            input: () => ({ ...input, authorizationCode }),
+            operation: context.dependencies.completeConnectionLogin,
+            parameters: connectionLoginCompleteParametersSchema,
+          },
+          context,
+        ),
+      ),
+    ),
+  ),
+);
 
 /** `maia connection capacity set <connection> --max-sessions <1..64>`. */
 export const runConnectionCapacitySet = leaf((tokens, context) =>

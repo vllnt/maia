@@ -82,20 +82,56 @@ export const readConnectionUsage = (tokens: readonly string[]) => {
   };
 };
 
+/** The flow a sign-in names: a device code, a pasted code (Claude Code), or the browser. */
+const readSigninFlow = (flags: ReadonlySet<string>) => {
+  if (flags.has("--device-code") && flags.has("--pasted-code"))
+    throw new CliArgumentError(
+      "Give '--device-code' or '--pasted-code', not both.",
+    );
+  if (flags.has("--pasted-code")) return "pasted-code" as const;
+  return flags.has("--device-code")
+    ? ("device-code" as const)
+    : ("browser" as const);
+};
+
 /** Sign-in through the Node, for a Node on another machine or a client without a terminal. */
 export const readConnectionSignin = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id"]),
-    new Set(["--device-code"]),
+    new Set(["--device-code", "--pasted-code"]),
   );
   requirePositionals(parsed.positionals, 1);
   return {
     commandId: parsed.options.get("--command-id"),
     connection: parsed.positionals[0] ?? "",
-    flow: parsed.flags.has("--device-code")
-      ? ("device-code" as const)
-      : ("browser" as const),
+    flow: readSigninFlow(parsed.flags),
+  };
+};
+
+/**
+ * Finishing a pasted-code sign-in: the sign-in and the revision its start
+ * gave. The code itself comes on standard input alone (`--code-stdin`); no
+ * option takes it, so it never sits in the shell history or the process list.
+ */
+export const readConnectionLoginComplete = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--login"]),
+    new Set(["--code-stdin"]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  if (!parsed.flags.has("--code-stdin"))
+    throw new CliArgumentError(
+      "Give the code on standard input with '--code-stdin'.",
+    );
+  return {
+    commandId: parsed.options.get("--command-id"),
+    connectionId: parsed.positionals[0] ?? "",
+    expectedRevision: readExpectedRevision(
+      parsed.options.get("--expected-revision"),
+    ),
+    loginId: requireOption(parsed.options, "--login"),
   };
 };
 
