@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { Effect } from "effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
-import { makeTestCli, unexpected } from "../testing/cli.js";
+import {
+  makeTestCli,
+  runWithCliServices,
+  testEnvironment,
+  unexpected,
+} from "../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
@@ -16,6 +24,8 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
+import { runSessionOpen } from "./commands.js";
+import { openWorktreeEditor } from "./editor.js";
 import { formatMergedSessions, formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
 import { finishedTurn, reached, waiting } from "./testing/wait.js";
@@ -1970,6 +1980,70 @@ const startResult = {
   receipt: { ...receipt, aggregateRevision: "2", method: "session.start" },
   session: { ...session, revision: "2", state: "starting" as const },
 };
+
+void test("session open reads the remote worktree path without launching a local editor", async () => {
+  const { io, stdout } = createIo();
+  const path = "/checkout/remote project";
+  const dependencies = makeDependencies({
+    showSession: (sessionId, includeWorktreePath) => {
+      assert.equal(sessionId, session.id);
+      assert.equal(includeWorktreePath, true);
+      return Effect.succeed({
+        ok: true,
+        value: {
+          method: "session.show",
+          session: {
+            ...session,
+            worktree: {
+              baseRef: "main",
+              baseRevision: "a".repeat(40),
+              branch: "maia/workspace_01",
+              path,
+              setup: "none",
+              state: "active",
+            },
+          },
+        },
+      });
+    },
+  });
+  const code = await runWithCliServices(
+    runSessionOpen([session.id], {
+      dependencies,
+      io,
+      json: false,
+      node: "example-node",
+      version: "0.0.0",
+    }),
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(stdout, [path]);
+});
+
+void test("the local editor receives the worktree path as one argument", async (context) => {
+  const home = mkdtempSync(join(tmpdir(), "maia-editor-"));
+  context.after(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+  const editors = join(home, "editors");
+  const path = "/checkout/feature with spaces";
+  mkdirSync(editors, { mode: 0o700 });
+  writeFileSync(
+    join(editors, "test.json"),
+    JSON.stringify([
+      process.execPath,
+      "-e",
+      "if (process.argv.length !== 2 || process.argv[1] !== '/checkout/feature with spaces') process.exitCode = 1",
+      "--",
+    ]),
+    { mode: 0o600 },
+  );
+  await Effect.runPromise(
+    openWorktreeEditor(path, "test", true).pipe(
+      Effect.provide(testEnvironment([["MAIA_HOME", home]])),
+    ),
+  );
+});
 
 const runStartWait = async (state: "failed" | "running" | "starting") => {
   const waited: unknown[] = [];

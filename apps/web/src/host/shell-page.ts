@@ -2,6 +2,7 @@ import { MaiaClientError } from "@maiaos/sdk";
 import type { SignInStatus } from "@maiaos/sdk/browser/effect";
 import {
   bindShellMenu,
+  openShellEditor,
   pickShellFolder,
   type ShellCapabilities,
   type ShellMenus,
@@ -87,6 +88,9 @@ export type NodeChoice = {
 export type HostPage = PageConnection & {
   /** Present where the host reaches more than one Node. */
   readonly nodes?: NodeChoice;
+  readonly openEditor?: (
+    sessionId: string,
+  ) => Effect.Effect<void, WriteFailure>;
   /**
    * The host's folder chooser, on the page of the Node on the host's own
    * machine alone: a folder chosen here means nothing to another machine's
@@ -203,6 +207,14 @@ const readOnOf =
 
 /** What the shell offers on its own machine's Node page alone. */
 const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
+  ...(capabilities.editorOpen
+    ? {
+        openEditor: (sessionId: string) =>
+          openShellEditor(bridge.command, sessionId).pipe(
+            Effect.mapError(({ message }): WriteFailure => ({ text: message })),
+          ),
+      }
+    : {}),
   ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
   ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
 });

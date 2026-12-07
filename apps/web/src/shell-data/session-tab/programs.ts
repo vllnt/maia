@@ -1,8 +1,15 @@
 import type { Session } from "@maiaos/protocol";
+import { classifyClientError } from "@maiaos/sdk";
 import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect } from "effect";
 
-import { type Connection, type Fault, readNode } from "../../connection";
+import {
+  attemptNode,
+  type Connection,
+  type Fault,
+  faultOf,
+  readNode,
+} from "../../connection";
 import type { SessionTabReading } from "../../preview-shell/session-tab";
 import { readPlacement } from "../machines";
 
@@ -98,10 +105,29 @@ export const readSessionTab = (
   sessionId: string,
 ): Effect.Effect<SessionTabReading, Fault, Connection> =>
   Effect.gen(function* () {
-    const shown = yield* readNode((client, options) =>
-      client.showSession({ sessionId }, options),
+    const shown = yield* attemptNode((client, options) =>
+      client.showSession({ includeWorktreePath: true, sessionId }, options),
+    ).pipe(
+      Effect.catchIf(
+        (error) => {
+          // Older Nodes refuse the extra field before correlating the reply.
+          // The native bridge reports that same refusal as invalid_request.
+          const { code } = classifyClientError(error, { mutation: false });
+          return code === "frame_invalid" || code === "invalid_request";
+        },
+        () =>
+          attemptNode((client, options) =>
+            client.showSession({ sessionId }, options),
+          ),
+      ),
+      Effect.mapError(faultOf),
     );
     const parts = yield* readParts(shown.session);
     const now = yield* Clock.currentTimeMillis;
-    return { ...parts, now };
+    const path = shown.session.worktree?.path;
+    return {
+      ...parts,
+      now,
+      ...(path === undefined ? {} : { worktreePath: path }),
+    };
   });

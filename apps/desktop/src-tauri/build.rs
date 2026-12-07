@@ -72,6 +72,7 @@ fn main() {
             "dictation_finish",
             "dictation_cancel",
             "folder_pick",
+            "editor_open",
             "shell_update_status",
             "page_busy_set",
             "shell_update_apply",

@@ -1,3 +1,4 @@
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -160,6 +161,10 @@ describe("readSessionTab", () => {
       method: "session.diff",
       parameters: { sessionId: "session_one", stat: true },
     });
+    expect(sent.find(({ method }) => method === "session.show")).toEqual({
+      method: "session.show",
+      parameters: { includeWorktreePath: true, sessionId: "session_one" },
+    });
     // The running children come on a page of their own, so the earlier ones never push them past the paging cap.
     expect(
       sent
@@ -239,6 +244,51 @@ describe("readSessionTab", () => {
     // A refused page leaves the whole children part out, never half a list.
     expect(reading.children).toBeUndefined();
     expect(reading.git?.branch).toBe("maia/one");
+  });
+
+  it("keeps the Session tab usable when an older Node refuses the path opt-in", async () => {
+    const answer = nodeOf(CODING);
+    const page = fakePage((sent) => {
+      const { parameters } = payloadOf(sent);
+      if (Reflect.get(parameters, "includeWorktreePath") !== true)
+        return answer(sent);
+      return Response.json(
+        {
+          kind: "response",
+          messageId: "response_refused",
+          payload: {
+            error: {
+              code: "frame_invalid",
+              message: "Invalid frame.",
+              retryable: false,
+            },
+            ok: false,
+          },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        },
+        { status: 400 },
+      );
+    });
+    const reading = await Effect.runPromise(
+      readSessionTab("session_one").pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(reading.git?.branch).toBe("maia/one");
+    expect(reading.worktreePath).toBeUndefined();
+    expect(
+      page.sent
+        .map(payloadOf)
+        .filter(({ method }) => method === "session.show"),
+    ).toEqual([
+      {
+        method: "session.show",
+        parameters: { includeWorktreePath: true, sessionId: "session_one" },
+      },
+      { method: "session.show", parameters: { sessionId: "session_one" } },
+    ]);
   });
 
   it("fails with the Node's fault when it refuses the Session itself", async () => {

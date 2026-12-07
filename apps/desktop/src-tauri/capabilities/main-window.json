@@ -21,6 +21,7 @@
     "allow-dictation-finish",
     "allow-dictation-cancel",
     "allow-folder-pick",
+    "allow-editor-open",
     "allow-shell-update-status",
     "allow-page-busy-set",
     "allow-shell-update-apply",

@@ -79,7 +79,11 @@ import {
   spawnDigest,
 } from "./delegate.js";
 import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
-import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import {
+  showSessionHolding,
+  showSessionWithWorktree,
+  withSessionHeldTasks,
+} from "./held.js";
 import {
   listSessionsWithAttention,
   observeSessions,
@@ -1802,7 +1806,7 @@ const executeSessionRead = (
     case "session.search":
       return services.database.searchSessions(request.parameters);
     case "session.show":
-      return showSessionHolding(services.database, request.parameters);
+      return showSessionWithWorktree(services, request.parameters);
   }
 };
 

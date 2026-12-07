@@ -79,6 +79,18 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session open <session-id>",
+      0,
+      "session.show",
+      "Open the local worktree or print its remote path.",
+      {
+        example: "maia session open session_1",
+        kind: "shortcut",
+        route: "<session-id>",
+        run: [session, "runSessionOpen"],
+      },
+    ],
+    [
       "session show <session-id>",
       0,
       "session.show",

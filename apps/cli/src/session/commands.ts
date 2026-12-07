@@ -59,6 +59,7 @@ import {
   readSessionRole,
   readSessionTitle,
   readWaitTimeoutSeconds,
+  reportError,
   requireOneLabelPerOption,
   requirePositionals,
   writeNodeResult,
@@ -84,6 +85,7 @@ import {
   type SessionTasksRequest,
 } from "./create-tasks.js";
 import { readFirstGoal } from "./creation/index.js";
+import { openWorktreeEditor } from "./editor.js";
 import { readEffort } from "./marks/index.js";
 import {
   formatMergedSessions,
@@ -1070,6 +1072,48 @@ export const runSessionShow = (
       command: "session.show",
       result: value,
     }));
+  });
+
+const openSessionPath = (path: string, context: CommandContext) =>
+  Effect.gen(function* () {
+    const remote = context.node !== undefined && context.node !== LOCAL_NODE;
+    if (!remote) {
+      const outcome = yield* Effect.result(
+        openWorktreeEditor(path, context.profile ?? "default", context.json),
+      );
+      if (outcome._tag === "Failure")
+        return reportError(outcome.failure, context);
+    }
+    writeSuccess(
+      { command: "session.open", opened: !remote, path },
+      context,
+      ({ opened, path }) => (opened ? "Editor opened." : path),
+    );
+    return 0;
+  });
+
+export const runSessionOpen = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { positionals } = parseOptions(tokens, new Set());
+    requirePositionals(positionals, 1);
+    const sessionId = positionals[0];
+    if (sessionId === undefined)
+      throw new CliArgumentError("The session identifier is missing.");
+    const shown = yield* context.dependencies.showSession(sessionId, true);
+    if (!shown.ok) return reportError(shown.error, context);
+    const path = shown.value.session.worktree?.path;
+    if (path !== undefined) return yield* openSessionPath(path, context);
+    return reportError(
+      {
+        code: "resource_not_found",
+        message: "The Session has no available worktree path on this Node.",
+        retryable: false,
+      },
+      context,
+    );
   });
 
 const readWaitInput = (tokens: readonly string[]) => {

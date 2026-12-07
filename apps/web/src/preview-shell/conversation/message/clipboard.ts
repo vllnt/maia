@@ -1,31 +1,13 @@
-import { Context, Data, Duration, Effect, Layer } from "effect";
+import { Duration, Effect } from "effect";
 
-/** The browser refused the copy: no clipboard, no permission or no secure context. */
-export class CopyFailed extends Data.TaggedError("CopyFailed")<{
-  readonly cause: unknown;
-}> {}
+import type { CopyFailed } from "../../../host";
 
-/** The system clipboard, as the message actions write to it. */
-export class Clipboard extends Context.Service<
+export {
+  browserClipboard,
   Clipboard,
-  { readonly write: (text: string) => Effect.Effect<void, CopyFailed> }
->()("@maiaos/web/Clipboard") {}
-
-/** The browser's clipboard; its Promise stays inside this layer. */
-export const browserClipboard = Layer.sync(Clipboard, () => ({
-  write: (text: string) =>
-    Effect.tryPromise({
-      catch: (cause) => new CopyFailed({ cause }),
-      try: () => globalThis.navigator.clipboard.writeText(text),
-    }),
-}));
-
-/** Puts text on the clipboard. */
-export const copyText = (text: string) =>
-  Effect.gen(function* () {
-    const clipboard = yield* Clipboard;
-    yield* clipboard.write(text);
-  });
+  CopyFailed,
+  copyText,
+} from "../../../host";
 
 /** What a copy control shows: which control asked and whether it worked. */
 export type CopyState = {

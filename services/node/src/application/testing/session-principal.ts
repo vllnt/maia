@@ -245,6 +245,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
   codeHost: unused,
   diff: unused,
   gitStatus: unused,
+  path: unused,
   reviewSetup: unused,
   snapshot: unused,
 } as const;

@@ -672,6 +672,8 @@ export const sessionListParametersEffectSchema = Schema.Struct({
 );
 
 export const sessionShowParametersEffectSchema = Schema.Struct({
+  /** Ask for the absolute path of the Session's live worktree on its Node. */
+  includeWorktreePath: Schema.optional(Schema.Literal(true)),
   sessionId: protocolIdentifierEffectSchema,
 });
 
@@ -1315,6 +1317,26 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
 /** The most children on other Nodes one parent records: the highest fan-out cap. */
 const MAX_REMOTE_CHILDREN = SESSION_SPAWN_CAP_BOUNDS.fanOut.maximum;
 
+const shownWorktreeEffectSchema = Schema.Struct({
+  ...sessionWorktreeEffectSchema.fields,
+  path: Schema.optional(
+    sessionStartDirectoryEffectSchema.check(Schema.isPattern(/^\//u)),
+  ),
+}).check(
+  Schema.makeFilter(
+    ({ path, state }) => path === undefined || state !== "removed",
+    { expected: "a path only for a retained worktree" },
+  ),
+);
+
+const shownSessionEffectSchema = sessionEffectSchema.mapFields(
+  (fields) => ({
+    ...fields,
+    worktree: Schema.optional(shownWorktreeEffectSchema),
+  }),
+  { unsafePreserveChecks: true },
+);
+
 /** `remoteChildren`: the parent's children on other Nodes this Node recorded, oldest link first; absent when there are none. */
 export const sessionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.show"),
@@ -1323,7 +1345,7 @@ export const sessionShowResultEffectSchema = Schema.Struct({
       Schema.isBetweenLength(1, MAX_REMOTE_CHILDREN),
     ),
   ),
-  session: sessionEffectSchema,
+  session: shownSessionEffectSchema,
 });
 
 /**

@@ -1,7 +1,13 @@
-import type { Session, SessionShowResult } from "@maiaos/protocol";
+import type {
+  Session,
+  SessionShowParameters,
+  SessionShowResult,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { SessionWorktreeService } from "../worktree/index.js";
 
 /** The board tasks each Session holds now, read in one query for every Session asked. */
 export type ReadHeldTasks = (
@@ -68,3 +74,30 @@ export const showSessionHolding = (
         remoteChildren.length === 0 ? held : { ...held, remoteChildren },
     ),
   );
+
+/** The operator's Session read can opt in to the path of a verified worktree. */
+export const showSessionWithWorktree = (
+  services: {
+    readonly database: NodeDatabaseResource;
+    readonly worktrees?: SessionWorktreeService;
+  },
+  parameters: SessionShowParameters,
+) =>
+  Effect.gen(function* () {
+    const result = yield* showSessionHolding(services.database, parameters);
+    const { workspaceId, worktree } = result.session;
+    if (
+      parameters.includeWorktreePath !== true ||
+      services.worktrees === undefined ||
+      worktree === undefined ||
+      worktree.state === "removed"
+    )
+      return result;
+    const path = yield* services.worktrees.path(workspaceId);
+    return path === undefined
+      ? result
+      : {
+          ...result,
+          session: { ...result.session, worktree: { ...worktree, path } },
+        };
+  });

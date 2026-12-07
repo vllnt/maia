@@ -226,6 +226,46 @@ const makeFilterDecoy = async () => {
 };
 
 describe("coding Session worktrees", () => {
+  it("discloses only a revalidated worktree path when a Session read asks", async () => {
+    const fixture = await fixtureWith();
+    const coding = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, coding.workspaceId);
+    const show = (sessionId: string, includeWorktreePath?: true) =>
+      Effect.runPromise(
+        executeSessionRequest(
+          {
+            database: fixture.database,
+            inspector: fixture.inspector,
+            runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+            worktrees: fixture.service,
+          },
+          {
+            method: "session.show",
+            parameters: {
+              ...(includeWorktreePath ? { includeWorktreePath } : {}),
+              sessionId,
+            },
+          },
+        ),
+      );
+    expect(await show(coding.id)).not.toHaveProperty("session.worktree.path");
+    expect(await show(coding.id, true)).toHaveProperty(
+      "session.worktree.path",
+      root,
+    );
+    const reading = await createCoding(fixture, {
+      commandId: "command_create_reader",
+      worktree: undefined,
+    });
+    expect(await show(reading.id, true)).not.toHaveProperty(
+      "session.worktree.path",
+    );
+    await writeFile(join(root, ".git"), "gitdir: elsewhere\n", "utf8");
+    expect(await show(coding.id, true)).not.toHaveProperty(
+      "session.worktree.path",
+    );
+  });
+
   it("creates a Session in its own worktree with the Project's ignored files", async () => {
     const fixture = await fixtureWith({
       config: { copy: [".env"], schemaVersion: 1 },

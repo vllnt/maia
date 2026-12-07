@@ -646,6 +646,7 @@ pub struct ShellCapabilities {
     schema_version: &'static str,
     /// The shell shows its native folder chooser (`folder_pick`).
     folder_picker: bool,
+    editor_open: bool,
     /// The installed Node answered `service show` now: it has the per-user service.
     node_service: bool,
     /// That answer's `installed`; false whenever `node_service` is false.
@@ -670,6 +671,7 @@ impl ShellCapabilities {
             schema_version: CAPABILITIES_SCHEMA,
             channel,
             folder_picker: crate::folder_picker::offered(),
+            editor_open: cfg!(unix),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
             secret_entry: true,
@@ -689,7 +691,7 @@ impl ShellCapabilities {
 
 /// The Maia home the CLI uses: `MAIA_HOME`, else `~/.maia`. A relative or
 /// empty value names no home, so the shell reports no capability.
-fn maia_home(
+pub(crate) fn maia_home(
     maia_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
@@ -983,7 +985,7 @@ pub async fn shell_capabilities(
 
 /// An absolute regular file this user can execute and nobody else can alter.
 #[cfg(unix)]
-fn valid_executable(path: &Path) -> bool {
+pub(crate) fn valid_executable(path: &Path) -> bool {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     let uid = unsafe { libc::geteuid() };
@@ -998,7 +1000,7 @@ fn valid_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn valid_executable(_path: &Path) -> bool {
+pub(crate) fn valid_executable(_path: &Path) -> bool {
     false
 }
 

@@ -43,6 +43,7 @@ type ShellBridgeReason =
   | "confirmation_unavailable"
   | "credential_invalid"
   | "deadline_before_dispatch"
+  | "editor_configuration_invalid"
   | "node_connecting"
   | "node_unreachable"
   | "outcome_unknown"
@@ -81,6 +82,11 @@ const shellErrorPolicies: Record<ShellBridgeReason, ShellErrorPolicy> = {
   ["deadline_before_dispatch"]: {
     code: "deadline_exceeded",
     message: "The shell request deadline expired before dispatch.",
+  },
+  ["editor_configuration_invalid"]: {
+    code: "invalid_request",
+    message:
+      "Set an editor in editors/<profile>.json in Maia home, or copy the path.",
   },
   ["node_connecting"]: {
     code: "transport_failure",

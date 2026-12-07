@@ -90,6 +90,7 @@ pub enum BridgeErrorReason {
     NodeConnecting,
     NodeUnreachable,
     OutcomeUnknown,
+    EditorConfigurationInvalid,
     PlatformUnsupported,
     RequestDenied,
     ResponseInvalid,
@@ -1124,6 +1125,7 @@ pub(crate) async fn read_local_node(
     descriptor_path: &Path,
     message_id: &str,
     method: &str,
+    parameters: Value,
 ) -> Result<Value, BridgeError> {
     let snapshot = read_node_api_snapshot(descriptor_path)?;
     let client = build_node_api_client()?;
@@ -1148,7 +1150,7 @@ pub(crate) async fn read_local_node(
     let request = serde_json::json!({
         "kind": "request",
         "messageId": message_id,
-        "payload": { "method": method, "parameters": {} },
+        "payload": { "method": method, "parameters": parameters },
         "protocolVersion": PROTOCOL_VERSION
     });
     send_node_api_http_request(
@@ -1567,7 +1569,7 @@ fn status_response_too_large() -> BridgeError {
         "The local node status response exceeds its byte bound.",
     )
 }
-fn valid_protocol_identifier(value: &str) -> bool {
+pub(crate) fn valid_protocol_identifier(value: &str) -> bool {
     value.len() <= MAX_REQUEST_ID_BYTES
         && value
             .bytes()
