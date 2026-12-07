@@ -1,5 +1,7 @@
 /** Pure rules of the Links section; `links-rules.test.ts` holds each one. */
 
+import { isProjectLinkFolderPath } from "@maiaos/protocol";
+
 import type { LinkMachine, LinkTag } from "./model";
 
 type Folder = Extract<LinkTag, { readonly kind: "folder" }>;
@@ -50,13 +52,16 @@ export const isRepoLinked = (
   );
 
 /**
- * Why the page cannot link a typed folder yet, or nothing: the field takes an
- * absolute path, and the machine's Node checks the rest on its own machine.
+ * Why the page cannot link a typed folder yet, or nothing: the field takes
+ * an absolute path in the protocol's normal form, and the machine's Node
+ * checks that the folder is there.
  */
 export const folderProblemOf = (path: string): string | undefined => {
   const text = path.trim();
   if (text === "") return "Type the folder's absolute path.";
   if (!text.startsWith("/") || text === "/")
     return "Type an absolute path such as /srv/work/design.";
+  if (!isProjectLinkFolderPath(text))
+    return "Write the path without a trailing /, an empty part, . or ..";
   return undefined;
 };

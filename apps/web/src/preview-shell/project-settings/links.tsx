@@ -21,23 +21,28 @@ const ROW =
 const GROUP =
   "text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))]";
 
-/** Unlink, on the machine whose Node holds the link. */
+/**
+ * Unlink, on the machine whose Node holds the link. Beside other machines'
+ * links to the same repository, the button names its machine.
+ */
 const Unlink = ({
   ask,
   holder,
   links,
   name,
+  named = false,
 }: {
   readonly ask: Ask;
   readonly holder: LinkHolder;
   readonly links: ProjectLinks;
   readonly name: string;
+  readonly named?: boolean;
 }) => {
   const machine = machineLabelOf(links.machines, holder.node);
   return (
     <button
       aria-label={`Unlink ${name} on ${machine}…`}
-      className={ICON_BUTTON}
+      className={named ? cn(BUTTON, "max-w-32") : ICON_BUTTON}
       onClick={() => {
         ask({
           change: {
@@ -48,9 +53,15 @@ const Unlink = ({
           machine: { key: holder.node, label: machine },
         });
       }}
+      title={`Unlink on ${machine}`}
       type="button"
     >
-      <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
+      <X
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0"
+        strokeWidth={1.5}
+      />
+      {named ? <span className="truncate">{machine}</span> : null}
     </button>
   );
 };
@@ -78,15 +89,18 @@ const Repos = ({
               {`${repo.host} · ${repo.holders.map(({ node }) => machineLabelOf(links.machines, node)).join(", ")}`}
             </span>
           </span>
-          {repo.holders.map((holder) => (
-            <Unlink
-              ask={ask}
-              holder={holder}
-              key={holder.node}
-              links={links}
-              name={repo.repository}
-            />
-          ))}
+          <span className="flex shrink-0 flex-wrap justify-end gap-1">
+            {repo.holders.map((holder) => (
+              <Unlink
+                ask={ask}
+                holder={holder}
+                key={holder.node}
+                links={links}
+                name={repo.repository}
+                named={repo.holders.length > 1}
+              />
+            ))}
+          </span>
         </li>
       ))}
     </ul>

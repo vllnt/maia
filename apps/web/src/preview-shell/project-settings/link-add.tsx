@@ -186,11 +186,11 @@ export const AddFolder = ({
   readonly onLink: (machine: LinkMachine, target: Target) => void;
 }) => {
   const [first] = machines;
-  const [picked, setPicked] = useState<LinkMachine | undefined>(first);
+  const [picked, setPicked] = useState<string | undefined>(first?.key);
   const [path, setPath] = useState("");
   const [label, setLabel] = useState("");
   const [tried, setTried] = useState(false);
-  const machine = picked ?? first;
+  const machine = machines.find(({ key }) => key === picked) ?? first;
   const suggestions = useLinksReader().useSuggestions(machine?.key ?? "");
   if (machine === undefined) return null;
   const problem = folderProblemOf(path);
@@ -209,7 +209,13 @@ export const AddFolder = ({
         });
       }}
     >
-      <MachinePick machines={machines} onPick={setPicked} picked={machine} />
+      <MachinePick
+        machines={machines}
+        onPick={(next) => {
+          setPicked(next.key);
+        }}
+        picked={machine}
+      />
       <PathField onChange={setPath} suggestions={suggestions} value={path} />
       <input
         aria-label="Label (optional)"

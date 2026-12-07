@@ -7,7 +7,7 @@ A Project can link to repositories on a code host and to folders on several mach
 
 ## Where a link lives
 
-Each link lives on one Node. A folder link lives on the Node of the machine that holds the folder, and that Node checks that the folder is there and readable before it keeps the link. A repository link lives on the Node you send it to.
+Each link lives on one Node. A folder link lives on the Node of the machine that holds the folder, and that Node checks that the folder is there and readable when it previews the link. A link to a folder that later goes stays until you unlink it. A repository link lives on the Node you send it to.
 
 A link names its Project and the Workspace that holds the Project, so the same Project ID in another Workspace never matches. A Node keeps a link for a Project ID it does not hold itself: that is how a folder on a second machine joins the Project. No Node reads, trusts or relays another Node's links; the client reads each Node and merges the answers.
 
@@ -30,7 +30,7 @@ maia project unlink --project <project-id> --container <container-id> <link-id> 
 
 `link` and `unlink` are two-step changes. They preview first; on a terminal they then ask you to confirm. `--dry-run` stops after the preview, `--yes` confirms without asking, and `--confirm-stdin` confirms a preview piped from `--json --dry-run`. Repeat a change with the same `--command-id` and the Node returns the same receipt instead of acting twice. `unlink` names the link's ID and the revision `links list` prints, so a change made in between is refused with a conflict; read the list again and retry.
 
-A Project holds at most 64 active links on one Node. Linking a target the Project already links on that Node is refused. Unlinking keeps the row, so linking the same target again revives it at its next revision.
+A Project holds at most 64 active links on one Node. Linking a target the Project already links on that Node is refused. A folder is the path as you write it: the Node does not resolve links or letter case, so `/srv/work` and a symbolic link to it are two links. Unlinking keeps the row, so linking the same target again revives it at its next revision.
 
 ## In the Project's Settings
 

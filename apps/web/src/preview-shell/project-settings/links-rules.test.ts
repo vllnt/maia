@@ -63,10 +63,17 @@ describe("Links rules", () => {
     expect(machineLabelOf(machines, "remote:gone")).toBe("remote:gone");
   });
 
-  it("takes an absolute folder path and leaves the rest to the machine's Node", () => {
+  it("takes an absolute folder path in normal form and leaves the rest to the machine's Node", () => {
     expect(folderProblemOf(" /srv/work ")).toBeUndefined();
     expect(folderProblemOf("")).toBe("Type the folder's absolute path.");
     expect(folderProblemOf("srv/work")).toMatch(/absolute path/u);
     expect(folderProblemOf("/")).toMatch(/absolute path/u);
+    ["/srv/work/", "/srv//work", "/srv/./work", "/srv/../etc"].forEach(
+      (path) => {
+        expect(folderProblemOf(path)).toBe(
+          "Write the path without a trailing /, an empty part, . or ..",
+        );
+      },
+    );
   });
 });
