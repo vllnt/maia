@@ -396,6 +396,7 @@ const settleFromCompletion = (
   if (completion.status === "completed") {
     const tokenUsage = state.usage.settlement();
     return Effect.succeed({
+      ...(state.model === undefined ? {} : { model: state.model }),
       responseText: state.lastText,
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
     });

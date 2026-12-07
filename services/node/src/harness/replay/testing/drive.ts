@@ -121,13 +121,13 @@ const turnOf = (sessionId: string, id: string, text: string): Turn => ({
 /** What a completed turn recorded beyond its text, as fixture fields; none it did not report. */
 const completionFields = (input: {
   readonly model?: string;
-  readonly reportedCostUsd?: number;
+  readonly reportedSessionCostUsd?: number;
   readonly tokenUsage?: { readonly cacheWriteTokens?: number };
 }): TraceEvent => ({
   ...(input.model === undefined ? {} : { model: input.model }),
-  ...(input.reportedCostUsd === undefined
+  ...(input.reportedSessionCostUsd === undefined
     ? {}
-    : { cost: String(input.reportedCostUsd) }),
+    : { sessionCost: String(input.reportedSessionCostUsd) }),
   ...(input.tokenUsage?.cacheWriteTokens === undefined
     ? {}
     : { cacheWrite: String(input.tokenUsage.cacheWriteTokens) }),

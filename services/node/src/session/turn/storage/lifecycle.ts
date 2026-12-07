@@ -67,8 +67,11 @@ type PendingTurnFailureReason =
 type CompleteTurnInput = {
   /** The model that answered, as the runtime reported it. */
   readonly model?: string;
-  /** The turn's cost in US dollars, as the vendor reported it. */
-  readonly reportedCostUsd?: number;
+  /**
+   * The vendor's running cost of its native session in US dollars after the
+   * turn, when it reports one; the turn's own cost derives from it.
+   */
+  readonly reportedSessionCostUsd?: number;
   readonly responseText: string;
   readonly tokenUsage?: TurnTokenUsage;
   readonly turnId: string;
@@ -420,14 +423,50 @@ const reportedModel = (model: string | undefined): string =>
     ? model
     : "";
 
-/** A reported cost the protocol can carry, else empty text, which the update stores as none. */
-const reportedCost = (cost: number | undefined): number | string =>
-  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : "";
+/** A reported running cost the protocol can carry, else none. */
+const reportedTotal = (cost: number | undefined): number | undefined =>
+  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+
+/** The running cost the Session's last completed turn recorded, when one did. */
+const previousSessionCost = (
+  database: DatabaseSync,
+  sessionId: string,
+): number | undefined => {
+  const row = database
+    .prepare(
+      `SELECT reported_session_cost_usd AS cost FROM session_turns
+       WHERE session_id = ? AND state = 'completed'
+         AND reported_session_cost_usd IS NOT NULL
+       ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(sessionId);
+  return typeof row?.cost === "number" ? row.cost : undefined;
+};
+
+/**
+ * The turn's own cost and the running total, as update bindings (empty text
+ * binds as none). Claude reports a running total for its native session,
+ * kept across a resume, so the turn's own cost is the rise since the last
+ * total the Session recorded. A total below that one is a new count (a new
+ * native session) and is the turn's own. A turn that never completed records
+ * nothing, so its cost lands on the next completed turn.
+ */
+const costBindings = (
+  database: DatabaseSync,
+  input: CompletedTurnUpdate,
+): readonly [number | string, number | string] => {
+  const total = reportedTotal(input.input.reportedSessionCostUsd);
+  if (total === undefined) return ["", ""];
+  const previous = previousSessionCost(database, input.row.sessionId);
+  const own =
+    previous === undefined || total < previous ? total : total - previous;
+  return [own, total];
+};
 
 /**
  * Settles a running turn and records what it used: the Session's executor and
- * account, the reported model or else the Session's chosen one, and the
- * reported cost. Empty text binds as none.
+ * account, the reported model or else the Session's chosen one, the turn's
+ * own cost and the vendor's running total. Empty text binds as none.
  */
 const completeTurnSql = `UPDATE session_turns SET state = 'completed',
   response_text = ?, token_usage_json = ?,
@@ -439,7 +478,7 @@ const completeTurnSql = `UPDATE session_turns SET state = 'completed',
     FROM sessions LEFT JOIN session_executor_bindings AS binding
       ON binding.session_id = sessions.session_id
     WHERE sessions.session_id = session_turns.session_id)),
-  reported_cost_usd = NULLIF(?, ''),
+  reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
   revision = ?, session_revision = ?, updated_at = ?
   WHERE turn_id = ? AND state = 'running' AND revision = ?`;
 
@@ -457,7 +496,7 @@ const updateCompletedTurn = (
       input.input.responseText,
       input.tokenUsageJson,
       reportedModel(input.input.model),
-      reportedCost(input.input.reportedCostUsd),
+      ...costBindings(database, input),
       input.nextRevision,
       input.nextSessionRevision,
       input.recordedAt,

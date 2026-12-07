@@ -1446,7 +1446,10 @@ describe("Codex Session on a gateway Connection", () => {
           Effect.provide(scan.logs),
         ),
       );
-      expect(settled).toEqual({ responseText: "from gateway" });
+      expect(settled).toEqual({
+        model: "openai/gpt-5",
+        responseText: "from gateway",
+      });
       expect(
         fake.requests.map(({ authorization, method, path }) => ({
           authorization,

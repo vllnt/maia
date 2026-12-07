@@ -756,7 +756,7 @@ export class ClaudeTurns {
             ...(active.lastCall === undefined
               ? {}
               : { model: active.lastCall.model }),
-            reportedCostUsd: outcome.costUsd,
+            reportedSessionCostUsd: outcome.costUsd,
             responseText: outcome.text,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
           })

@@ -156,7 +156,7 @@ describe("Claude Code Session conversation", () => {
     });
     expect(value.settled).toMatchObject({
       success: {
-        reportedCostUsd: 0.01,
+        reportedSessionCostUsd: 0.01,
         responseText: "echo: read the README",
         tokenUsage: {
           cachedInputTokens: 4,

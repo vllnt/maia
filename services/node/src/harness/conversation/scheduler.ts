@@ -116,8 +116,8 @@ export type ConversationActivation = Omit<
 export type ConversationSettlement = {
   /** The model that answered, when the runtime reported it. */
   readonly model?: string;
-  /** The turn's cost in US dollars, when the vendor reported it. */
-  readonly reportedCostUsd?: number;
+  /** The vendor's running cost of its native session after the turn, when it reports one. */
+  readonly reportedSessionCostUsd?: number;
   readonly responseText: string;
   /** The turn's tokens and model calls, when the runtime reported them. */
   readonly tokenUsage?: TurnTokenUsage;
@@ -488,9 +488,9 @@ const persistSettlement = (
   context.activation.turns
     .onCompleted({
       ...(settlement.model === undefined ? {} : { model: settlement.model }),
-      ...(settlement.reportedCostUsd === undefined
+      ...(settlement.reportedSessionCostUsd === undefined
         ? {}
-        : { reportedCostUsd: settlement.reportedCostUsd }),
+        : { reportedSessionCostUsd: settlement.reportedSessionCostUsd }),
       responseText: settlement.responseText,
       ...(settlement.tokenUsage === undefined
         ? {}

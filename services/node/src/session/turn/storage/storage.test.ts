@@ -758,7 +758,7 @@ describe("durable session turns", () => {
         database,
         {
           model: "claude-reported",
-          reportedCostUsd: 0.0125,
+          reportedSessionCostUsd: 0.0125,
           responseText: "Done.",
           tokenUsage: {
             cachedInputTokens: 2,
@@ -783,7 +783,7 @@ describe("durable session turns", () => {
       database,
       {
         model: "not a model id",
-        reportedCostUsd: -1,
+        reportedSessionCostUsd: -1,
         responseText: "Done.",
         turnId: unreadable,
       },
@@ -802,7 +802,8 @@ describe("durable session turns", () => {
       database
         .prepare(
           `SELECT connection_id AS connectionId, harness, model,
-             reported_cost_usd AS cost FROM session_turns ORDER BY sequence`,
+             reported_cost_usd AS cost, reported_session_cost_usd AS total
+           FROM session_turns ORDER BY sequence`,
         )
         .all(),
     ).toEqual([
@@ -811,14 +812,48 @@ describe("durable session turns", () => {
         cost: 0.0125,
         harness: "claude-code",
         model: "claude-reported",
+        total: 0.0125,
       },
       {
         connectionId: "connection_usage",
         cost: JSON.parse("null"),
         harness: "claude-code",
         model: "claude-chosen",
+        total: JSON.parse("null"),
       },
     ]);
+  });
+
+  it("derives each turn's own cost from the vendor's running total, and a lower total starts a new count", () => {
+    const totals = [0.25, undefined, 0.75, 0.1];
+    const costs = totals.map((total, index) => {
+      const commandId = `command_cost_${String(index)}`;
+      const sent = send(database, {
+        commandId,
+        expectedRevision: String(3 + 4 * index),
+        sessionId,
+      }).turn;
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.id },
+        "2026-08-10T08:00:06.000Z",
+      );
+      const completed = completeTurn(
+        database,
+        {
+          responseText: "Done.",
+          ...(total === undefined ? {} : { reportedSessionCostUsd: total }),
+          turnId: sent.id,
+        },
+        "2026-08-10T08:00:07.000Z",
+      );
+      return "reportedCostUsd" in completed
+        ? completed.reportedCostUsd
+        : undefined;
+    });
+    /* The second turn reported none, so the third rises from the first's total; the last total fell, a new count. */
+    expect(costs).toEqual([0.25, undefined, 0.5, 0.1]);
   });
 
   it("bounds the recoverable pending queue and releases capacity on completion", () => {

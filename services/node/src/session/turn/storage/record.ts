@@ -1,6 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  connectionModelIdSchema,
   type FailureDetail,
   protocolErrorCodeSchema,
   type Turn,
@@ -77,11 +78,20 @@ const turnBaseFromRow = (row: TurnRow) =>
     updatedAt: row.updatedAt,
   }) as const;
 
+/**
+ * A stored model the protocol can carry. A Session model an older Node kept
+ * under looser checks reads as none, so the turn itself stays readable.
+ */
+const readableModel = (model: null | string) =>
+  model !== null && connectionModelIdSchema.safeParse(model).success
+    ? { model }
+    : {};
+
 const completedTurnFromRow = (row: TurnRow): Turn =>
   turnSchema.parse({
     ...turnBaseFromRow(row),
     ...(row.harness === null ? {} : { harness: row.harness }),
-    ...(row.model === null ? {} : { model: row.model }),
+    ...readableModel(row.model),
     ...(row.reportedCostUsd === null
       ? {}
       : { reportedCostUsd: row.reportedCostUsd }),

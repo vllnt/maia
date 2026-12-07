@@ -31,7 +31,8 @@ const usage = (database: DatabaseSync) =>
   database
     .prepare(
       `SELECT turn_id AS id, harness, connection_id AS connectionId, model,
-        reported_cost_usd AS cost FROM session_turns ORDER BY sequence`,
+        reported_cost_usd AS cost, reported_session_cost_usd AS total
+        FROM session_turns ORDER BY sequence`,
     )
     .all();
 
@@ -50,14 +51,22 @@ describe(`migration v${String(VERSION)}`, () => {
     insertTurn(database, "turn_1", 1);
     applyMigrations(database, VERSION, now);
     expect(usage(database)).toEqual([
-      { connectionId: nil, cost: nil, harness: nil, id: "turn_1", model: nil },
+      {
+        connectionId: nil,
+        cost: nil,
+        harness: nil,
+        id: "turn_1",
+        model: nil,
+        total: nil,
+      },
     ]);
     insertTurn(database, "turn_2", 2);
     database
       .prepare(
         `UPDATE session_turns SET harness = 'claude-code',
           connection_id = 'connection_1', model = 'claude-model',
-          reported_cost_usd = 0.25 WHERE turn_id = 'turn_2'`,
+          reported_cost_usd = 0.25, reported_session_cost_usd = 0.5
+          WHERE turn_id = 'turn_2'`,
       )
       .run();
     expect(usage(database)[1]).toEqual({
@@ -66,6 +75,7 @@ describe(`migration v${String(VERSION)}`, () => {
       harness: "claude-code",
       id: "turn_2",
       model: "claude-model",
+      total: 0.5,
     });
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
@@ -81,6 +91,7 @@ describe(`migration v${String(VERSION)}`, () => {
     expect(record(database, "model", "m".repeat(257))).toThrow(/CHECK/u);
     expect(record(database, "reported_cost_usd", -0.01)).toThrow(/CHECK/u);
     expect(record(database, "reported_cost_usd", 0)).not.toThrow();
+    expect(record(database, "reported_session_cost_usd", -1)).toThrow(/CHECK/u);
   });
 
   it("orders completed turns by completion time for a usage read", () => {

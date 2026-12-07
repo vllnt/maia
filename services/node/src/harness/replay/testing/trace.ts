@@ -3,7 +3,6 @@ import { Deferred, Effect } from "effect";
 type TraceKey =
   | "cacheWrite"
   | "cli"
-  | "cost"
   | "declares"
   | "do"
   | "event"
@@ -18,6 +17,7 @@ type TraceKey =
   | "saw"
   | "scenario"
   | "session"
+  | "sessionCost"
   | "state"
   | "status"
   | "text"

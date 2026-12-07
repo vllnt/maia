@@ -25,8 +25,11 @@ export type PiManagedTurnOperations = {
   readonly onCompleted: (input: {
     /** The model that answered, when the runtime reported it. */
     readonly model?: string;
-    /** The turn's cost in US dollars, when the vendor reported it. */
-    readonly reportedCostUsd?: number;
+    /**
+     * The vendor's running cost of its native session in US dollars after
+     * this turn, when it reports one; the Node derives the turn's own cost.
+     */
+    readonly reportedSessionCostUsd?: number;
     readonly responseText: string;
     readonly tokenUsage?: TurnTokenUsage;
     readonly turnId: string;
