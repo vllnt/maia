@@ -64,7 +64,7 @@ export const seedSessionTestWorkspace = (
 /**
  * The `triggers` columns today's Session code reads and writes, for a test
  * that seeds real Sessions in a store below the migration that creates the
- * table (v143). The test drops it before that migration runs.
+ * table (v145). The test drops it before that migration runs.
  */
 export const seedTriggersTableSql = `CREATE TABLE triggers(
   trigger_id TEXT PRIMARY KEY, session_id TEXT, project_id TEXT,

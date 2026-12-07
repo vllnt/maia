@@ -178,9 +178,9 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
-  migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 
@@ -1059,10 +1059,10 @@ const migrations: readonly Migration[] = [
     version: 142,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFortyThreeSql),
+    checksum: migrationChecksum(migrationOneHundredFortyFiveSql),
     name: "session-triggers",
-    sql: migrationOneHundredFortyThreeSql,
-    version: 143,
+    sql: migrationOneHundredFortyFiveSql,
+    version: 145,
   },
 ];
 

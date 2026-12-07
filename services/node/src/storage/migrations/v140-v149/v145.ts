@@ -14,7 +14,7 @@
  * `rowid`, outcome and `batch_key`, so a batch a send queued before the
  * upgrade retries with the same command and finds the turn it queued.
  */
-export const migrationOneHundredFortyThreeSql = `
+export const migrationOneHundredFortyFiveSql = `
 CREATE TABLE triggers (
   trigger_id TEXT PRIMARY KEY NOT NULL
     CHECK (length(trigger_id) BETWEEN 1 AND 160),

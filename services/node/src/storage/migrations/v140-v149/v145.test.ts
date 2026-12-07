@@ -16,7 +16,7 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 vi.setConfig({ testTimeout: 15_000 });
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 143;
+const VERSION = 145;
 const now = "2026-12-07T10:00:00.000Z";
 
 /** A store one below this migration with three real Sessions: a parent and two children. */
@@ -32,7 +32,7 @@ const openBelow = () => {
   });
   const create = (suffix: string) => {
     const parameters = {
-      commandId: `command_v143_${suffix}`,
+      commandId: `command_v145_${suffix}`,
       expectedRevision: "0" as const,
       workspaceId: "workspace_01",
     };
