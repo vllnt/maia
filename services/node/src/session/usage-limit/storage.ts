@@ -9,6 +9,7 @@ import {
   makeNodeRuntimeError,
   type ProviderUsageLimit,
 } from "../../runtime/errors/index.js";
+import { markSessionActivity } from "../activity/index.js";
 
 const readSource = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -197,6 +198,7 @@ export const consumeUsageLimit = (
   database
     .prepare("DELETE FROM session_usage_limits WHERE session_id = ?")
     .run(input.sessionId);
+  markSessionActivity(database, input.sessionId, input.now);
 };
 
 export const deferUsageLimit = (

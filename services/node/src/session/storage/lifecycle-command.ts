@@ -31,6 +31,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { markSessionActivity } from "../activity/index.js";
 import { requireResumeSlot } from "../spawn-caps/index.js";
 import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 import { dueUsageLimitReset, usageLimitWakeAt } from "../usage-limit/index.js";
@@ -610,6 +611,7 @@ const changeUsageLimit = (
         "UPDATE sessions SET revision = ?, updated_at = ? WHERE session_id = ?",
       )
       .run(revision, now, sessionId);
+    markSessionActivity(database, sessionId, now);
   };
   return { current, mutate, session, usageLimit };
 };
@@ -701,6 +703,7 @@ const clearUsageLimitSnooze = (
       "UPDATE sessions SET revision = ?, updated_at = ? WHERE session_id = ?",
     )
     .run(revision, now, current.id);
+  markSessionActivity(database, current.id, now);
 };
 
 type ExpiredSnooze = {
