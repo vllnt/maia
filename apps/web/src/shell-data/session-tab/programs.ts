@@ -32,6 +32,23 @@ const unlessRefused = <TValue>(
     ),
   );
 
+const INVALID_REPOSITORY = Symbol("invalid repository");
+
+const readGitPart = <TValue>(
+  read: Effect.Effect<TValue, unknown, Connection>,
+) =>
+  unlessRefused(
+    read.pipe(
+      Effect.catchIf(
+        (error) =>
+          classifyClientError(error, { mutation: false }).code ===
+          "repository_invalid",
+        () => Effect.succeed(INVALID_REPOSITORY),
+      ),
+      Effect.mapError(faultOf),
+    ),
+  );
+
 const RUNNING = [
   "recovering",
   "running",
@@ -76,26 +93,25 @@ const readChildren = (sessionId: string) =>
   );
 
 /** The parts side by side; the Node reads Git and the diff of a Session with a worktree alone. */
-const readParts = ({ executor, id: sessionId, worktree }: Session) =>
-  Effect.all(
+const readParts = ({ executor, id: sessionId, worktree }: Session) => {
+  const hasWorktree = worktree !== undefined && worktree.state !== "removed";
+  return Effect.all(
     {
       children: unlessRefused(readChildren(sessionId)),
-      diff:
-        worktree === undefined
-          ? Effect.undefined
-          : unlessRefused(
-              readNode((client, o) =>
-                client.diffSession({ sessionId, stat: true }, o),
-              ),
+      diff: hasWorktree
+        ? readGitPart(
+            attemptNode((client, o) =>
+              client.diffSession({ sessionId, stat: true }, o),
             ),
-      git:
-        worktree === undefined
-          ? Effect.undefined
-          : unlessRefused(
-              readNode((client, o) =>
-                client.call("session.git.status", { sessionId }, o),
-              ),
+          )
+        : Effect.undefined,
+      git: hasWorktree
+        ? readGitPart(
+            attemptNode((client, o) =>
+              client.call("session.git.status", { sessionId }, o),
             ),
+          )
+        : Effect.undefined,
       placement:
         executor === undefined
           ? Effect.undefined
@@ -103,6 +119,7 @@ const readParts = ({ executor, id: sessionId, worktree }: Session) =>
     },
     { concurrency: "unbounded" },
   );
+};
 
 /** Older Nodes reject the extra field before a shell can correlate the response. */
 const mayRejectPathOptIn = (error: unknown): boolean => {
@@ -136,11 +153,18 @@ export const readSessionTab = (
       ),
       Effect.mapError(faultOf),
     );
-    const parts = yield* readParts(shown.session);
+    const { diff, git, ...parts } = yield* readParts(shown.session);
     const now = yield* Clock.currentTimeMillis;
-    const path = shown.session.worktree?.path;
+    // The repository may disappear between session.show and either Git read.
+    if (diff === INVALID_REPOSITORY || git === INVALID_REPOSITORY) {
+      return { ...parts, diff: undefined, git: undefined, now };
+    }
+    const worktree = shown.session.worktree;
+    const path = worktree?.state === "removed" ? undefined : worktree?.path;
     return {
       ...parts,
+      diff,
+      git,
       now,
       ...(path === undefined ? {} : { worktreePath: path }),
     };

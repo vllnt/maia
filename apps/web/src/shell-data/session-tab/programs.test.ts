@@ -56,6 +56,10 @@ const REFUSALS = {
   busy: [{ code: "saturated", message: "Busy." }, 429],
   denied: [{ code: "role_denied", message: "Not this role." }, 403],
   offline: [{ code: "configuration_invalid", message: "Broken." }, 500],
+  repository: [
+    { code: "repository_invalid", message: "Worktree is gone." },
+    409,
+  ],
   unavailable: [{ code: "unsupported_method", message: "Not here." }, 404],
 } as const;
 
@@ -228,6 +232,46 @@ describe("readSessionTab", () => {
     expect(reading.placement).toBeUndefined();
     expect(reading.diff?.totalFiles).toBe(3);
     expect(reading.children?.running).toHaveLength(1);
+  });
+
+  it("drops worktree details when the Node can no longer verify the repository", async () => {
+    const { reading } = await readOnce(CODING, {
+      "session.diff": "repository",
+      "session.git.status": "repository",
+    });
+    expect(reading.worktreePath).toBeUndefined();
+    expect(reading.git).toBeUndefined();
+    expect(reading.diff).toBeUndefined();
+    expect(reading.children?.running).toHaveLength(1);
+    expect(reading.placement?.capacity.activeSessions).toBe(2);
+  });
+
+  it.each(["session.diff", "session.git.status"])(
+    "drops a verified path if %s finds the repository has since disappeared",
+    async (method) => {
+      const path = "/worktrees/session-one";
+      const fields = { ...CODING, worktree: { ...CODING.worktree, path } };
+      const current = await readOnce(fields);
+      expect(current.reading.worktreePath).toBe(path);
+
+      const { reading } = await readOnce(fields, { [method]: "repository" });
+      expect(reading.worktreePath).toBeUndefined();
+      expect(reading.git).toBeUndefined();
+      expect(reading.diff).toBeUndefined();
+      expect(reading.children?.running).toHaveLength(1);
+    },
+  );
+
+  it("skips both Git reads for a removed worktree", async () => {
+    const { reading, sent } = await readOnce({
+      ...CODING,
+      worktree: { ...CODING.worktree, state: "removed" },
+    });
+    expect(sent.map(({ method }) => method)).not.toContain(
+      "session.git.status",
+    );
+    expect(sent.map(({ method }) => method)).not.toContain("session.diff");
+    expect(reading.worktreePath).toBeUndefined();
   });
 
   it("fails the read when a part finds the Node busy or silent, so the tab keeps its last reading", async () => {
