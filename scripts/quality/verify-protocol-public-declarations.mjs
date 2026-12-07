@@ -45,9 +45,11 @@ const maximumDeclarationBytes = 256 * 1024;
  * reads' results (KNOWLEDGE K2), on top of it, bring it to 2,327,281 B.
  * Open in editor (WORKBENCH E1: `editor.list` and `editor.open`) brings it
  * to 2,335,949 B.
+ * A routine's target `sessionId` on its template and `routine.update` bring
+ * it to 2,344,935 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_335_949 + 8 * 1024;
+const maximumGraphBytes = 2_344_935 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

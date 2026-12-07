@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  type AgentRecord,
   protocolErrorCodeSchema,
   type Routine,
   type RoutineFire,
@@ -34,6 +35,7 @@ import {
   homeSessionOf,
   homeSessionUnavailable,
   lacksHomeSession,
+  targetSessionOf,
 } from "./home-session/index.js";
 import {
   readRoutine,
@@ -281,9 +283,24 @@ export type Judgement = {
 };
 
 /**
+ * The Session a continue fire sends to: the exact Session the template
+ * targets, or else the Agent's home Session.
+ */
+const sessionOfFire = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+  agent: AgentRecord | undefined,
+): string | undefined => {
+  if (template.mode !== "continue") return undefined;
+  if (template.sessionId !== undefined)
+    return targetSessionOf(database, template).sessionId;
+  return agent === undefined ? undefined : homeSessionOf(database, agent);
+};
+
+/**
  * What a fire's Session binds now. An Agent names its Connection in its
  * current revision, so the template's own route never applies to it. A routine
- * that continues sends to the Agent's home Session instead.
+ * that continues sends to its target Session or the Agent's home Session instead.
  */
 const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
   const agent =
@@ -294,10 +311,7 @@ const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
     agent,
     connectionId:
       agent === undefined ? template.connectionId : agent.spec.connectionId,
-    homeSessionId:
-      agent === undefined || template.mode !== "continue"
-        ? undefined
-        : homeSessionOf(database, agent),
+    homeSessionId: sessionOfFire(database, template, agent),
   };
 };
 

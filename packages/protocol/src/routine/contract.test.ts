@@ -570,6 +570,35 @@ describe("routine shapes", () => {
     ).toBe(true);
   });
 
+  it("targets an exact Session only to continue it, with or without an Agent and with no other route", () => {
+    const targeted = {
+      mode: "continue",
+      projectId: "project_01",
+      prompt: "Check in.",
+      sessionId: "session_target",
+    };
+    const templates = [
+      targeted,
+      { ...targeted, agentId: `agent_${"c".repeat(32)}` },
+      { ...targeted, mode: "new" },
+      { ...targeted, executor: "codex-cli" },
+      { ...targeted, connectionId: "connection_01" },
+      { ...targeted, model: "gpt-5" },
+      { ...targeted, sessionId: "" },
+      { ...targeted, sessionId: "all sessions" },
+      { mode: "continue", projectId: "project_01", prompt: "Check in." },
+    ];
+    expect(
+      accepts(
+        routineCreatePreviewParametersSchema,
+        templates.map((template) => ({ ...create, template })),
+      ),
+    ).toEqual([true, true, false, false, false, false, false, false, false]);
+    expect(
+      routineSchema.safeParse({ ...routine, template: targeted }).success,
+    ).toBe(true);
+  });
+
   it("fails a fire whose home Session is unavailable with its own reason", () => {
     const { sessionId: _s, turnId: _t, turnState: _ts, ...bare } = started;
     expect(
@@ -1207,6 +1236,31 @@ describe("routine update and move", () => {
         { ...target, ...bound, prompt: "Go.", template: create.template },
       ]),
     ).toEqual([true, false, false, false]);
+  });
+
+  it("moves a routine's target Session alone or with other fields, and previews it before and after", () => {
+    const sessionChange = { after: "session_next", before: "session_target" };
+    expect(
+      accepts(routineUpdatePreviewParametersSchema, [
+        { ...target, sessionId: "session_next" },
+        { ...target, prompt: "Go.", sessionId: "session_next" },
+        { ...target, sessionId: "" },
+      ]),
+    ).toEqual([true, true, false]);
+    expect(
+      accepts(routineUpdatePreviewResultSchema, [
+        {
+          ...updatePreview,
+          changes: { ...updatePreview.changes, sessionId: sessionChange },
+          sessionId: "session_next",
+        },
+        {
+          ...updatePreview,
+          changes: { ...updatePreview.changes, sessionId: sessionChange },
+        },
+        { ...updatePreview, sessionId: "session_next" },
+      ]),
+    ).toEqual([true, false, false]);
   });
 
   it("previews one before and after for each field an update names, with the next fire of a new schedule", () => {

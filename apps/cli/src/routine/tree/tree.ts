@@ -81,7 +81,7 @@ export const ROUTINE_TREE: TreeFragment = {
       { route: "<routine-id>", run: [routine, "runRoutineResume"] },
     ],
     [
-      "routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--session <session-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.update.preview", "routine.update.confirm"],
       "Change a routine's prompt, schedule or Agent, after a preview.",

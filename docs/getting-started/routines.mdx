@@ -98,10 +98,27 @@ A cron, once or interval routine can hold a precheck: a script that runs before 
 
 `routine show` prints the precheck as `precheck`, its command, `timeout=<seconds>s` and the confirmed digest. A Node restart while a precheck runs marks that fire `outcome_unknown`, as for any launch in flight, and never runs the fire twice.
 
+## Send into a chosen Session
+
+A routine can send its prompt into one exact Session at each fire instead of starting a new one. Its template names the Session with `sessionId` and `mode: "continue"`, with or without an `agentId`, and with no `executor`, `connectionId` or `model`:
+
+```json
+{
+  "mode": "continue",
+  "projectId": "<project-id>",
+  "prompt": "Post the morning summary.",
+  "sessionId": "<session-id>"
+}
+```
+
+Each fire delivers the prompt as a message to that Session, the way `maia session turn send --queue` does: a Session in the middle of a turn runs it after that turn and the turns queued before it, and an idle Session runs it at once. A fire never interrupts a running turn. A stopped Session is resumed first. Without `sessionId`, a `continue` routine sends into its Agent's home Session, as before.
+
+The Node takes only an exact Session: one of the routine's own Project that is neither archived nor failed. It never picks another Session. A create or an update that names a missing, archived, failed or other Project's Session is refused with `home_session_unavailable` and a message that names the Session and why. A fire into a Session archived since is recorded `failed` with the reason `home_session_unavailable`, and sends nothing.
+
 ## Change a routine in place
 
 ```text
-maia routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+maia routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--session <session-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 maia routine move (<routine-id> --project <project-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 ```
 
@@ -118,6 +135,7 @@ An update names at least one field, and a field it does not name stays as it is:
 - `--prompt <text>` or `--prompt-file <path>` gives the new prompt. The file is read exactly as written.
 - `--schedule <json>` gives the new schedule as the JSON object a routine input holds, such as `'{"everyMinutes":60,"startsAt":"2026-12-05T09:00:00.000Z"}'`. The Node applies the rules of a create to it.
 - `--agent <agent-id>` gives another Agent of the routine's Project. A routine that runs no Agent cannot take one.
+- `--session <session-id>` gives another target Session to a routine that sends into one. A routine that starts new Sessions or continues an Agent's home Session cannot take one; the Node checks the new Session as a create does.
 
 The Node refuses a value the routine already holds (`configuration_invalid`). The update preview prints one line per changed field, with the value before and after, and for a schedule the next fire the change arms:
 
