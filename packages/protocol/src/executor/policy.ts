@@ -22,6 +22,12 @@ export const VENDOR_EXECUTOR_IDS = [
 
 export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
 
+const vendorExecutorIds: readonly string[] = VENDOR_EXECUTOR_IDS;
+
+/** Whether an executor is a vendor CLI, whose own launch configuration carries registered MCP servers. */
+export const isVendorExecutorId = (id: string): id is VendorExecutorId =>
+  vendorExecutorIds.includes(id);
+
 /** The executors whose workers raise requests for a person: the vendor CLIs, the Pi RPC executors' questions and the ACP agents' permission requests. */
 export const APPROVAL_EXECUTOR_IDS = [
   ...VENDOR_EXECUTOR_IDS,

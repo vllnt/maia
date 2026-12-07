@@ -88,6 +88,8 @@ export type CreateSessionInput = {
   readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
   /** Up to 8 owner/lane/goal labels, shown in every Session list. */
   readonly labels?: SessionCreateParameters["labels"];
+  /** Registered MCP servers a Claude Code or Codex Session launches with; the Agent's otherwise. */
+  readonly mcpServers?: SessionCreateParameters["mcpServers"];
   /** The Session's model: one the gateway serves, or one the executor's CLI accepts. */
   readonly model?: string;
   /** The vendor permission mode or approval policy of a host-authority Session. */
@@ -96,6 +98,8 @@ export type CreateSessionInput = {
   readonly role?: SessionCreateParameters["role"];
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
+  /** The tool groups the Session starts with, beside `core`; the Agent's otherwise. The protocol schema checks each. */
+  readonly tools?: SessionCreateParameters["tools"];
   /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
   readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
   readonly workspaceId: string;

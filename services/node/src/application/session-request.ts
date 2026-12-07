@@ -8,10 +8,12 @@ import {
   type ProjectGuardShowResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
+  SESSION_TOOL_GROUP_IDS,
   type SessionCreateResult,
   type SessionListResult,
   type SessionSearchParameters,
   type SessionSearchResult,
+  type SessionToolGroup,
   type SessionToolsShowParameters,
   type SessionToolsShowResult,
   showSessionTools,
@@ -72,7 +74,10 @@ import {
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
-import type { SessionMailboxDatabaseOperations } from "../session/index.js";
+import type {
+  SessionMailboxDatabaseOperations,
+  SessionToolSelection,
+} from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
 import {
   isManagerLineage,
@@ -179,6 +184,10 @@ export type SessionPrincipalServices = {
   readonly readSubtree: (
     sessionId: string,
   ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
+  /** The tool groups the Session's create stored; none when it took the defaults. */
+  readonly readToolSelection: (
+    sessionId: string,
+  ) => Effect.Effect<SessionToolSelection | undefined, NodeRuntimeError>;
   readonly searchProjectKnowledge: (
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
@@ -693,6 +702,19 @@ const RELISTING_EXECUTORS: ReadonlySet<string> = new Set([
   EXECUTOR_IDS.claudeCode,
 ]);
 
+const TOOL_GROUP_IDS: ReadonlySet<string> = new Set(SESSION_TOOL_GROUP_IDS);
+
+const isSessionToolGroup = (value: string): value is SessionToolGroup =>
+  TOOL_GROUP_IDS.has(value);
+
+/** The groups a selection names that the protocol knows; the create checked each one. */
+const chosenOf = (
+  selection: SessionToolSelection | undefined,
+): { readonly chosen?: readonly SessionToolGroup[] } =>
+  selection?.tools === undefined
+    ? {}
+    : { chosen: selection.tools.filter(isSessionToolGroup) };
+
 /**
  * The Session's children and whether it may create one: its role, its
  * Project's depth guard and the Node's spawn depth cap all admit a child, as
@@ -715,8 +737,9 @@ const readChildFacts = (
 /**
  * The tools the Node shows this Session now, from facts it owns: the role,
  * the Project, the place in the Session tree, the children and the
- * executor. Nobody picks any of it per Session, and none of it grants: the
- * role gate still answers every call.
+ * executor, then the groups the Session's create chose. A selection
+ * narrows what starts loaded and never grants: the role gate still answers
+ * every call.
  */
 const showOwnTools = (
   services: SessionPrincipalServices,
@@ -727,11 +750,13 @@ const showOwnTools = (
     services.readLineage(principal.sessionId),
     readChildFacts(services, principal),
     services.showSession(principal.sessionId),
+    services.readToolSelection(principal.sessionId),
   ]).pipe(
-    Effect.map(([lineage, childFacts, { session }]) =>
-      showSessionTools(
+    Effect.map(([lineage, childFacts, { session }, selection]) => ({
+      ...showSessionTools(
         {
           ...childFacts,
+          ...chosenOf(selection),
           manager: isManagerLineage(lineage),
           project: principal.projectId.length > 0,
           relists:
@@ -741,7 +766,10 @@ const showOwnTools = (
         },
         parameters.load,
       ),
-    ),
+      ...(selection?.mcpServers === undefined
+        ? {}
+        : { mcpServers: selection.mcpServers }),
+    })),
   );
 
 type OwnPullRequestRequest = Extract<

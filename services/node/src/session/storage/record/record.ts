@@ -26,6 +26,7 @@ import {
   requirePersistedSessionIdentity,
   type StoredSession,
 } from "../projection/index.js";
+import { toolSelectionOfRow } from "../tool-selection/index.js";
 
 import { noteUnreadableFailure } from "./unreadable-failures.js";
 import {
@@ -123,6 +124,7 @@ const sessionRowSchema = Schema.Struct({
   labelsJson: Schema.NullOr(Schema.String),
   latestTurnId: Schema.NullOr(Schema.String),
   latestTurnState: Schema.NullOr(Schema.String),
+  mcpServersJson: Schema.NullOr(Schema.String),
   parentSessionId: Schema.NullOr(Schema.String),
   permission: Schema.NullOr(Schema.String),
   pinnedAt: Schema.NullOr(Schema.String),
@@ -135,6 +137,7 @@ const sessionRowSchema = Schema.Struct({
   state: Schema.String,
   status: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
+  toolsJson: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   wakeOnChildSettle: Schema.BigInt,
   workspaceId: Schema.String,
@@ -186,6 +189,10 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.labels_json AS labelsJson,
   sessions.wake_on_child_settle AS wakeOnChildSettle,
   sessions.archived_at AS archivedAt, sessions.pinned_at AS pinnedAt,
+  (SELECT tools_json FROM session_tool_selections
+    WHERE session_id = sessions.session_id) AS toolsJson,
+  (SELECT mcp_servers_json FROM session_tool_selections
+    WHERE session_id = sessions.session_id) AS mcpServersJson,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -274,11 +281,18 @@ const hostProjection = (row: SessionRow) => ({
     : { permission: storedPermission(row.permission) }),
 });
 
-/** What the Session's creator chose: its title, labels and the parent-wake opt-in. */
+/** What the Session's creator chose: its title, labels, parent wakes and tool set. */
 const creatorChoices = (
   row: SessionRow,
-): Pick<StoredSession, "labels" | "title" | "wakeOnChildSettle"> => ({
+): Pick<
+  StoredSession,
+  "labels" | "mcpServers" | "title" | "tools" | "wakeOnChildSettle"
+> => ({
   ...(row.title === null ? {} : { title: row.title }),
+  ...toolSelectionOfRow({
+    mcpServersJson: row.mcpServersJson,
+    toolsJson: row.toolsJson,
+  }),
   ...labelsProjection(row.labelsJson),
   ...(row.wakeOnChildSettle === 1n ? { wakeOnChildSettle: true } : {}),
 });

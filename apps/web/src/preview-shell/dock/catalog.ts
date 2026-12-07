@@ -4,6 +4,7 @@ import {
   FolderTree,
   GitBranch,
   GitPullRequest,
+  GitPullRequestArrow,
   Globe,
   House,
   Info,
@@ -31,6 +32,10 @@ export const PANE_INFO: Readonly<
   files: { icon: FolderTree, label: "Files" },
   github: { icon: GitBranch, label: "GitHub" },
   home: { icon: House, label: "Home" },
+  linkedPullRequests: {
+    icon: GitPullRequestArrow,
+    label: "Linked pull requests",
+  },
   logs: { icon: ScrollText, label: "Logs" },
   page: { icon: LayoutDashboard, label: "Page" },
   pullRequest: { icon: GitPullRequest, label: "Pull request" },

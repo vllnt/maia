@@ -529,3 +529,34 @@ describe("session.list goals", () => {
     });
   });
 });
+
+describe("the tool set a Session record names", () => {
+  const record = {
+    createdAt: "2026-12-06T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: "2026-12-06T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+
+  it("names the tool groups and MCP servers the Session started with, and nothing else", () => {
+    expect(
+      sessionSchema.safeParse({
+        ...record,
+        mcpServers: ["echo"],
+        tools: ["board"],
+      }).success,
+    ).toBe(true);
+    expect(sessionSchema.safeParse(record).success).toBe(true);
+    expect(
+      sessionSchema.safeParse({ ...record, tools: ["teleport"] }).success,
+    ).toBe(false);
+    expect(
+      sessionSchema.safeParse({ ...record, mcpServers: ["Echo!"] }).success,
+    ).toBe(false);
+  });
+});

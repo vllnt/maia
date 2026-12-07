@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 141;
+const VERSION = 142;
 const now = "2026-12-05T10:00:00.000Z";
 const later = "2026-12-05T10:15:00.000Z";
 const routineId = `routine_${"a".repeat(32)}`;

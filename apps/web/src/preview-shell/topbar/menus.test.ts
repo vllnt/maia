@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 
+import { keyBindingsOf, type KeyPress, resolveKey } from "../frame";
+
 import {
+  type CommandId,
   commandOf,
   COMMANDS,
   formatShortcut,
   goIds,
   isCommandId,
+  isTool,
   nativeMenusOf,
+  TOOL_PANES,
+  toolsMenuOf,
 } from "./menus";
 
 describe("formatShortcut", () => {
@@ -30,14 +36,38 @@ describe("formatShortcut", () => {
   });
 });
 
+/** The page's own keys (the Inbox's, a focused row's): they win over the frame's where both use one. */
+const PAGE_KEYS = new Set(
+  [...COMMANDS.keys()].filter(
+    (id) => id.startsWith("inbox-") || id.startsWith("row-"),
+  ),
+);
+
+const printedOf = (ids: readonly CommandId[]) =>
+  ids.map((id) => commandOf(id).keys.join("+")).filter((keys) => keys !== "");
+
 describe("COMMANDS", () => {
   const all = [...COMMANDS.values()];
 
-  it("gives no two commands the same shortcut", () => {
-    const printed = all
-      .filter(({ keys }) => keys.length > 0)
-      .map(({ keys }) => keys.join("+"));
-    expect(new Set(printed).size).toBe(printed.length);
+  it("gives no two commands of one scope the same shortcut", () => {
+    const ids = [...COMMANDS.keys()];
+    [
+      ids.filter((id) => PAGE_KEYS.has(id)),
+      ids.filter((id) => !PAGE_KEYS.has(id)),
+    ].forEach((scope) => {
+      const printed = printedOf(scope);
+      expect(new Set(printed).size).toBe(printed.length);
+    });
+  });
+
+  it("shares a key between the page and the frame only for Done and Pin, which the Diff and Pull request tools also use", () => {
+    const ids = [...COMMANDS.keys()];
+    const frame = new Set(printedOf(ids.filter((id) => !PAGE_KEYS.has(id))));
+    expect(
+      ids.filter(
+        (id) => PAGE_KEYS.has(id) && frame.has(printedOf([id])[0] ?? ""),
+      ),
+    ).toEqual(["inbox-done", "row-pin"]);
   });
 
   it("gives every command a label", () => {
@@ -87,5 +117,106 @@ describe("a shell's native menu bar", () => {
     expect(isCommandId("new-session")).toBe(true);
     expect(isCommandId("page:new-session")).toBe(false);
     expect(isCommandId("delete-everything")).toBe(false);
+  });
+});
+
+/** The frame's key map, read from the command table as the frame reads it. */
+const KEYS = keyBindingsOf(COMMANDS);
+
+const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
+  altKey: false,
+  at: 1000,
+  ctrlKey: false,
+  inTextField: false,
+  key,
+  metaKey: false,
+  ...extra,
+});
+
+const actionOf = (key: string, extra: Partial<KeyPress> = {}) =>
+  resolveKey({}, press(key, extra), KEYS).action;
+
+/** Each tool's key and the pane it opens or focuses. */
+const TOOL_KEYS = [
+  ["b", "browser"],
+  ["t", "terminal"],
+  ["f", "files"],
+  ["d", "changes"],
+  ["p", "pullRequest"],
+  ["l", "linkedPullRequests"],
+] as const;
+
+describe("the right dock's Tools menu", () => {
+  it("lists exactly the seven tools, in order, with Device turned off, then the layout commands", () => {
+    const menu = toolsMenuOf(() => {
+      // The next test runs the rows.
+    }, false);
+    expect(menu.tools.map(({ label }) => label)).toEqual([
+      "Browser",
+      "Terminal",
+      "Files",
+      "Diff",
+      "Pull request",
+      "Linked pull requests",
+      "Device",
+    ]);
+    expect(
+      menu.tools.filter(({ disabled }) => disabled).map(({ id }) => id),
+    ).toEqual(["tool-device"]);
+    expect(menu.layout.map(({ label }) => label)).toEqual([
+      "Maximize panel",
+      "Toggle bottom panel",
+      "Toggle right panel",
+    ]);
+  });
+
+  it("names and keys every row as the command table does and runs it through the frame's runner", () => {
+    const ran: CommandId[] = [];
+    const menu = toolsMenuOf((id) => {
+      ran.push(id);
+    }, true);
+    const rows = [...menu.tools, ...menu.layout];
+    rows.forEach(({ id, label, run, shortcut }) => {
+      const command = commandOf(id as CommandId);
+      expect({ label, shortcut }).toEqual({
+        label: command.label,
+        shortcut: formatShortcut(command.keys, true),
+      });
+      run();
+    });
+    expect(ran).toEqual(rows.map(({ id }) => id));
+    expect(menu.layout.map(({ shortcut }) => shortcut)).toEqual([
+      "⌘⇧M",
+      "⌘J",
+      "⌘\\",
+    ]);
+  });
+});
+
+describe("the tools' keys", () => {
+  it("opens each tool's pane with its single key", () => {
+    TOOL_KEYS.forEach(([key, pane]) => {
+      const action = actionOf(key);
+      expect(action !== undefined && isTool(action)).toBe(true);
+      if (action === undefined || !isTool(action)) return;
+      expect(TOOL_PANES[action]).toBe(pane);
+    });
+  });
+
+  it("does nothing inside a text field, with a modifier held, or for Device", () => {
+    TOOL_KEYS.forEach(([key]) => {
+      expect(actionOf(key, { inTextField: true })).toBeUndefined();
+      expect(actionOf(key, { altKey: true })).toBeUndefined();
+    });
+    expect(actionOf("v")).toBeUndefined();
+  });
+
+  it("toggles the right panel with Mod+\\ (and ] as before), the bottom one with Mod+J, and maximizes with Mod+Shift+M", () => {
+    expect(actionOf("\\", { metaKey: true })).toBe("toggle-panel");
+    expect(actionOf("]")).toBe("toggle-panel");
+    expect(actionOf("j", { ctrlKey: true })).toBe("toggle-bottom");
+    expect(actionOf("M", { metaKey: true, shiftKey: true })).toBe(
+      "toggle-maximize",
+    );
   });
 });

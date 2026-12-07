@@ -89,9 +89,16 @@ const ROW_SECTIONS: ReadonlySet<PickerSectionId> = new Set<PickerSectionId>([
 const ROW_ITEM =
   "rounded-md border border-[oklch(var(--shell-composer-border))] px-2 py-1 data-[state=checked]:bg-[oklch(var(--shell-row-hover))] data-[state=checked]:font-[var(--shell-fw-semibold)] [&>span:first-child]:hidden";
 
-/** A pick that keeps the menu open: a new worktree shows its fields below, and fan-out takes a set. */
+/** The sections that take a set: a pick there keeps the menu open. */
+const SET_SECTIONS: ReadonlySet<PickerSectionId> = new Set<PickerSectionId>([
+  "fanOut",
+  "mcp",
+  "tools",
+]);
+
+/** A pick that keeps the menu open: a new worktree shows its fields below, and a set takes more picks. */
 const keepsOpen = ({ id }: PickerSection, { value }: PickerItem) =>
-  id === "fanOut" || (id === "checkout" && value === "worktree");
+  SET_SECTIONS.has(id) || (id === "checkout" && value === "worktree");
 
 /** A section's heading, with the Alt key that steps it. */
 const Heading = ({ section }: { readonly section: PickerSection }) => {

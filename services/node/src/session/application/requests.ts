@@ -52,6 +52,8 @@ import {
   sessionCreateResultFromCommand,
   type SessionDelegation,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
+  successorToolSelection,
 } from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
@@ -339,12 +341,8 @@ const requireFreeManagerSlot = (
         workspaceId: input.parameters.workspaceId,
       });
 
-/**
- * When the create transaction loses the manager slot to a racing create, the
- * checkout this attempt provisioned has no Session to own or prune it, so the
- * worktree owner removes it.
- */
-const discardWorktreeOfLostManagerSlot =
+/** Discards an unowned checkout after a refused selection or lost manager slot. */
+const discardRefusedWorktree =
   (
     services: SessionRequestServices,
     worktree: CreateSessionWorktree | undefined,
@@ -354,7 +352,8 @@ const discardWorktreeOfLostManagerSlot =
   ): Effect.Effect<TResult, NodeRuntimeError> =>
     create.pipe(
       Effect.tapError((error) =>
-        error.code === MANAGER_EXISTS_ERROR_CODE &&
+        (error.code === MANAGER_EXISTS_ERROR_CODE ||
+          error.code === "configuration_invalid") &&
         worktree !== undefined &&
         services.worktrees !== undefined
           ? services.worktrees.discard(worktree.workspaceId)
@@ -403,7 +402,7 @@ const requestedWorktree = (
       ).pipe(Effect.map(Option.some));
 };
 
-/** Provisions the checkout, then creates the Session; a lost manager slot discards the checkout. */
+/** Creates the Session in its provisioned checkout. */
 const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
   services: SessionRequestServices,
   input: CreateInput,
@@ -416,7 +415,7 @@ const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
       ...input,
       ...(worktree === undefined ? {} : { worktree }),
     })
-    .pipe(discardWorktreeOfLostManagerSlot(services, worktree));
+    .pipe(discardRefusedWorktree(services, worktree));
 });
 
 /** The Session, created after the coding worktree its caller asks for. */
@@ -673,17 +672,12 @@ type ForkCreation = {
   readonly commandId: string;
   readonly fork?: ForkPoint & { readonly workspaceId: string };
   readonly role: SessionRole;
+  readonly selection: SessionToolSelection;
 };
 
-/**
- * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin (its first turn titles it
- * after its source), with the source's role and parent wakes. A fork names its turn and
- * branches a coding Session's new worktree from the checkpoint, in the
- * repository Workspace.
- */
+/** A fork or switch carries the source's role, parent wakes and tool set to its successor. */
 const forkCreateRequest = (source: Session, input: ForkCreation) => {
-  const { binding, commandId, fork, role } = input;
+  const { binding, commandId, fork, role, selection } = input;
   const { kind, ...settings } = binding.executor;
   const { path } = binding;
   return {
@@ -702,6 +696,7 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
+      ...successorToolSelection(selection, kind),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -891,6 +886,8 @@ const switchCreation = Effect.fn("Session.switchCreation")(function* (
   return forkCreateRequest(source, {
     ...input,
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
@@ -1084,6 +1081,8 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       workspaceId: yield* forkWorkspaceId(services, source),
     },
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 

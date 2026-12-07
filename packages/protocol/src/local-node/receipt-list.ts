@@ -90,6 +90,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "interaction.cancel",
   "interaction.create",
   "interaction.respond",
+  "mcp.servers.change.confirm",
   "node.pairing.confirm",
   "node.pairing.redeem",
   "node.principal.confirm",

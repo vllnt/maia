@@ -42,6 +42,7 @@ const SOURCE_PATHS = {
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
+  mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
@@ -59,6 +60,7 @@ const SOURCE_PATHS = {
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -122,6 +124,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
+  "packages/protocol/src/mcp-servers/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
@@ -422,6 +425,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
+ *   mcpServersContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -453,6 +457,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkMcpServers: RequiredSource;
  *   sdkBoard: RequiredSource;
  *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
@@ -587,11 +592,16 @@ export const parseProtocolMethods = (source) => {
 };
 
 /**
+ * The methods of a request payload union: its `LocalNodeRequest<"<method>", ...>`
+ * rows, or a feature union's `readonly method: "<method>"` rows.
  * @param {string} source
  * @returns {ReadonlyArray<string>}
  */
 export const parseContractMethods = (source) =>
-  quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
+  quotedMatches(
+    source,
+    /(?:LocalNodeRequest<\s*|readonly method:\s*)"([a-z][a-z0-9.-]*)"/gu,
+  );
 
 /**
  * A tree usage as a person types it; the global options are the same for
@@ -2388,6 +2398,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
+  sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
@@ -2464,6 +2475,7 @@ const loadRegistrySources = (root) => {
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
     inventory: read(SOURCE_PATHS.inventory),
+    mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
@@ -2513,6 +2525,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoiceOrchestrator",
   "sdkVoicePiRelay",
   "sdkWebhooks",
+  "sdkMcpServers",
   "sdkBoard",
   "sdkProjectPage",
   "sdkGithub",
@@ -2621,6 +2634,7 @@ const featureSdkClients = (required) => [
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkHarnessChange, "HarnessChangeClient"],
+  [required.sdkMcpServers, "McpServersClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
@@ -2700,7 +2714,10 @@ const parseCliSources = (required) => {
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: parseContractMethods(requiredText(required.contract)),
+  contractMethods: [
+    ...parseContractMethods(requiredText(required.contract)),
+    ...parseContractMethods(requiredText(required.mcpServersContract)),
+  ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),

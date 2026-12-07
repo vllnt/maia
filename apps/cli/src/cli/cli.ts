@@ -582,6 +582,7 @@ const loadProjectKnowledge = () => import("../project-knowledge/index.js");
 const loadProjectPage = () => import("../project-page/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
+const loadMcpServers = () => import("../mcp-servers/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
@@ -1127,6 +1128,18 @@ const makeDefaultCliDependencies = (
         "listWebhookDeliveries",
         "listWebhooks",
         "previewWebhookChange",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadMcpServers,
+    (module, node) => module.makeMcpServersClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmMcpServerChange",
+        "listMcpServers",
+        "previewMcpServerChange",
       ],
     },
   ),
