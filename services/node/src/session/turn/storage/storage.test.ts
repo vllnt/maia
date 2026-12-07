@@ -694,6 +694,10 @@ describe("durable session turns", () => {
       state: "completed",
       tokenUsage: { modelCallCount: 3, totalTokens: 14 },
     });
+    /* A Session bound to no executor, whose runtime reported no model or cost, keeps none. */
+    expect(completed).not.toHaveProperty("harness");
+    expect(completed).not.toHaveProperty("model");
+    expect(completed).not.toHaveProperty("reportedCostUsd");
     expect(
       listSessionEvents(database, {
         afterSessionCursor: "3",
@@ -708,6 +712,103 @@ describe("durable session turns", () => {
       { eventType: "turn.dispatching", sessionCursor: "5" },
       { eventType: "turn.started", sessionCursor: "6" },
       { eventType: "turn.completed", sessionCursor: "7" },
+    ]);
+  });
+
+  it("keeps a completed turn's executor, account, model and reported cost, and only a model and cost the protocol carries", () => {
+    database.exec("PRAGMA foreign_keys = OFF");
+    database
+      .prepare(
+        `INSERT INTO session_executor_bindings(session_id, executor,
+           connection_id, model, created_at)
+         VALUES (?, 'claude-code', 'connection_usage', 'claude-chosen', ?)`,
+      )
+      .run(sessionId, sessionTestRecordedAt);
+    database.exec("PRAGMA foreign_keys = ON");
+    const run = (commandId: string, revision: string, at: number) => {
+      const sent = send(database, {
+        commandId,
+        expectedRevision: revision,
+        sessionId,
+      }).turn;
+      claimNextQueuedTurn(
+        database,
+        sessionId,
+        `2026-08-10T08:00:${String(at)}.000Z`,
+      );
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.id },
+        `2026-08-10T08:00:${String(at + 1)}.000Z`,
+      );
+      return sent.id;
+    };
+    const reported = run("command_usage_reported", "3", 10);
+    expect(
+      completeTurn(
+        database,
+        {
+          model: "claude-reported",
+          reportedCostUsd: 0.0125,
+          responseText: "Done.",
+          tokenUsage: {
+            cacheWriteTokens: 5,
+            cachedInputTokens: 2,
+            inputTokens: 10,
+            outputTokens: 4,
+            reasoningOutputTokens: 0,
+            totalTokens: 14,
+          },
+          turnId: reported,
+        },
+        "2026-08-10T08:00:12.000Z",
+      ),
+    ).toMatchObject({
+      harness: "claude-code",
+      model: "claude-reported",
+      reportedCostUsd: 0.0125,
+      tokenUsage: { cacheWriteTokens: 5, cachedInputTokens: 2 },
+    });
+    const unreadable = run("command_usage_unreadable", "7", 20);
+    const fallback = completeTurn(
+      database,
+      {
+        model: "not a model id",
+        reportedCostUsd: -1,
+        responseText: "Done.",
+        turnId: unreadable,
+      },
+      "2026-08-10T08:00:22.000Z",
+    );
+    expect(fallback).toMatchObject({
+      harness: "claude-code",
+      model: "claude-chosen",
+    });
+    expect(fallback).not.toHaveProperty("reportedCostUsd");
+    expect(readTurn(database, reported)).toMatchObject({
+      model: "claude-reported",
+      reportedCostUsd: 0.0125,
+    });
+    expect(
+      database
+        .prepare(
+          `SELECT connection_id AS connectionId, harness, model,
+             reported_cost_usd AS cost FROM session_turns ORDER BY sequence`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        connectionId: "connection_usage",
+        cost: 0.0125,
+        harness: "claude-code",
+        model: "claude-reported",
+      },
+      {
+        connectionId: "connection_usage",
+        cost: JSON.parse("null"),
+        harness: "claude-code",
+        model: "claude-chosen",
+      },
     ]);
   });
 

@@ -22,8 +22,11 @@ const turnRowSchema = Schema.Struct({
   failureCode: Schema.NullOr(Schema.String),
   failureMessage: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(Schema.String),
+  harness: Schema.NullOr(Schema.String),
   id: Schema.String,
   inputText: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  reportedCostUsd: Schema.NullOr(Schema.Number),
   responseText: Schema.NullOr(Schema.String),
   revision: Schema.BigInt,
   runtimeTurnId: Schema.NullOr(Schema.String),
@@ -53,6 +56,7 @@ export const turnSelect = `SELECT sequence, turn_id AS id,
   runtime_turn_id AS runtimeTurnId, response_text AS responseText,
   token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
   failure_code AS failureCode, failure_message AS failureMessage,
+  harness, model, reported_cost_usd AS reportedCostUsd,
   revision, session_revision AS sessionRevision, created_at AS createdAt,
   updated_at AS updatedAt FROM session_turns`;
 
@@ -76,6 +80,11 @@ const turnBaseFromRow = (row: TurnRow) =>
 const completedTurnFromRow = (row: TurnRow): Turn =>
   turnSchema.parse({
     ...turnBaseFromRow(row),
+    ...(row.harness === null ? {} : { harness: row.harness }),
+    ...(row.model === null ? {} : { model: row.model }),
+    ...(row.reportedCostUsd === null
+      ? {}
+      : { reportedCostUsd: row.reportedCostUsd }),
     responseText: row.responseText,
     state: row.state,
     ...(row.tokenUsageJson === null

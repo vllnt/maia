@@ -754,6 +754,29 @@ describe("Claude turn usage", () => {
       totalTokens: 17,
     });
   });
+
+  it("keeps cache writes apart and still counts them in the input", () => {
+    expect(
+      claudeTurnUsage(
+        resultWith([
+          [
+            "usage",
+            {
+              ...reportedUsage,
+              ...Object.fromEntries([["cache_creation_input_tokens", 6]]),
+            },
+          ],
+        ]),
+      ),
+    ).toEqual({
+      cacheWriteTokens: 6,
+      cachedInputTokens: 4,
+      inputTokens: 20,
+      outputTokens: 3,
+      reasoningOutputTokens: 0,
+      totalTokens: 23,
+    });
+  });
 });
 
 /** JSON null, which the SDK sends for a main-thread frame's parent tool call. */

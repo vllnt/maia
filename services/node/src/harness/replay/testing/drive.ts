@@ -128,8 +128,23 @@ const turnOperations = (
   return {
     beforeDispatch: () => Effect.void,
     claimNext: () => Effect.sync(() => session.queue.shift()),
-    onCompleted: ({ responseText, turnId }) =>
-      ofTurn("completed", turnId, { text: responseText }),
+    onCompleted: ({
+      model,
+      reportedCostUsd,
+      responseText,
+      tokenUsage,
+      turnId,
+    }) =>
+      ofTurn("completed", turnId, {
+        text: responseText,
+        ...(model === undefined ? {} : { model }),
+        ...(reportedCostUsd === undefined
+          ? {}
+          : { cost: String(reportedCostUsd) }),
+        ...(tokenUsage?.cacheWriteTokens === undefined
+          ? {}
+          : { cacheWrite: String(tokenUsage.cacheWriteTokens) }),
+      }),
     onFailed: ({ reason, state, turnId }) =>
       ofTurn("failed", turnId, { reason, state }),
     onInterrupted: (turnId) => ofTurn("interrupted", turnId),

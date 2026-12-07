@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  connectionModelIdSchema,
   type FailureDetail,
   MAX_TURN_RESPONSE_BYTES,
   type Turn,
@@ -64,6 +65,10 @@ type PendingTurnFailureReason =
   "repository_changed" | "runtime_failed" | "turn_rejected";
 
 type CompleteTurnInput = {
+  /** The model that answered, as the runtime reported it. */
+  readonly model?: string;
+  /** The turn's cost in US dollars, as the vendor reported it. */
+  readonly reportedCostUsd?: number;
   readonly responseText: string;
   readonly tokenUsage?: TurnTokenUsage;
   readonly turnId: string;
@@ -406,6 +411,22 @@ const completionTokenUsageJson = (
   );
 };
 
+/** A reported model the protocol can carry, else none: the Session's chosen model stands in. */
+const reportedModel = (model: string | undefined): null | string =>
+  model !== undefined && connectionModelIdSchema.safeParse(model).success
+    ? model
+    : null;
+
+/** A reported cost the protocol can carry, else none. */
+const reportedCost = (cost: number | undefined): null | number =>
+  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : null;
+
+/**
+ * Settles the running turn with what it used: the Session's executor and
+ * account at completion, the model the runtime reported or else the one the
+ * Session chose, and the cost the vendor reported. A Session bound to no
+ * executor keeps the executor and account null. Never the prompt itself.
+ */
 const updateCompletedTurn = (
   database: DatabaseSync,
   input: CompletedTurnUpdate,
@@ -413,12 +434,24 @@ const updateCompletedTurn = (
   const result = database
     .prepare(
       `UPDATE session_turns SET state = 'completed', response_text = ?,
-       token_usage_json = ?, revision = ?, session_revision = ?, updated_at = ?
+       token_usage_json = ?,
+       harness = (SELECT executor FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       connection_id = (SELECT connection_id FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       model = COALESCE(?, (SELECT COALESCE(sessions.executor_model, binding.model)
+         FROM sessions LEFT JOIN session_executor_bindings AS binding
+           ON binding.session_id = sessions.session_id
+         WHERE sessions.session_id = session_turns.session_id)),
+       reported_cost_usd = ?,
+       revision = ?, session_revision = ?, updated_at = ?
        WHERE turn_id = ? AND state = 'running' AND revision = ?`,
     )
     .run(
       input.input.responseText,
       input.tokenUsageJson,
+      reportedModel(input.input.model),
+      reportedCost(input.input.reportedCostUsd),
       input.nextRevision,
       input.nextSessionRevision,
       input.recordedAt,

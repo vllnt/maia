@@ -1,12 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/gateway-effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   failureDetailEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { sessionExecutorKindEffectSchema } from "../session/observation-effect-schema.js";
 
 import {
   base64Length,
@@ -52,11 +54,22 @@ const tokenCountEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
 );
 
+/** A cost in US dollars, as a vendor reported it. */
+const reportedCostUsdEffectSchema = Schema.Finite.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 const contextWindowEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
 );
 
 export const turnTokenUsageEffectSchema = Schema.Struct({
+  /**
+   * Input tokens the runtime wrote to its prompt cache, kept apart from the
+   * reads in `cachedInputTokens`; `inputTokens` counts both. Absent when the
+   * runtime reported no cache writes.
+   */
+  cacheWriteTokens: Schema.optional(tokenCountEffectSchema),
   cachedInputTokens: tokenCountEffectSchema,
   /** The input tokens of the turn's last model call: the context in use. */
   contextTokens: Schema.optional(tokenCountEffectSchema),
@@ -165,6 +178,12 @@ const runningTurnEffectSchema = Schema.Struct({
 });
 const completedTurnEffectSchema = Schema.Struct({
   ...turnBaseFields,
+  /** The executor that ran the turn; absent for a Session bound to none. */
+  harness: Schema.optional(sessionExecutorKindEffectSchema),
+  /** The model that answered, as the runtime reported it, else the Session's chosen model; absent when neither is known. */
+  model: Schema.optional(connectionModelIdEffectSchema),
+  /** The turn's cost as the vendor reported it; absent when it reported none. */
+  reportedCostUsd: Schema.optional(reportedCostUsdEffectSchema),
   responseText: turnResponseTextEffectSchema,
   state: Schema.Literal("completed"),
   tokenUsage: Schema.optional(turnTokenUsageEffectSchema),

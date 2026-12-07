@@ -178,6 +178,54 @@ describe("turn protocol", () => {
     ).toBe(true);
   });
 
+  it("carries the optional usage record of a completed turn", () => {
+    const completed = {
+      ...queuedTurn,
+      responseText: "Done.",
+      state: "completed",
+      tokenUsage: {
+        cacheWriteTokens: 5,
+        cachedInputTokens: 12,
+        inputTokens: 20,
+        outputTokens: 8,
+        reasoningOutputTokens: 0,
+        totalTokens: 28,
+      },
+    } as const;
+    const recorded = {
+      ...completed,
+      harness: "claude-code",
+      model: "claude-model-1",
+      reportedCostUsd: 0.0125,
+    } as const;
+    expect(turnSchema.parse(completed)).toEqual(completed);
+    expect(turnSchema.parse(recorded)).toEqual(recorded);
+    expect(turnSchema.parse({ ...recorded, reportedCostUsd: 0 })).toEqual({
+      ...recorded,
+      reportedCostUsd: 0,
+    });
+    [-0.01, Number.POSITIVE_INFINITY, Number.NaN].forEach((reportedCostUsd) => {
+      expect(
+        turnSchema.safeParse({ ...recorded, reportedCostUsd }).success,
+      ).toBe(false);
+    });
+    expect(
+      turnSchema.safeParse({ ...recorded, harness: "Claude" }).success,
+    ).toBe(false);
+    expect(turnSchema.safeParse({ ...recorded, model: "" }).success).toBe(
+      false,
+    );
+    expect(
+      turnTokenUsageSchema.safeParse({
+        ...completed.tokenUsage,
+        cacheWriteTokens: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({ ...queuedTurn, model: "claude-model-1" }).success,
+    ).toBe(false);
+  });
+
   it("keeps usage non-negative and session turn events digest-addressed", () => {
     expect(
       turnTokenUsageSchema.safeParse({

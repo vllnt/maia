@@ -23,6 +23,10 @@ export type PiManagedTurnOperations = {
     refuseWhen?: Effect.Effect<boolean>,
   ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
   readonly onCompleted: (input: {
+    /** The model that answered, when the runtime reported it. */
+    readonly model?: string;
+    /** The turn's cost in US dollars, when the vendor reported it. */
+    readonly reportedCostUsd?: number;
     readonly responseText: string;
     readonly tokenUsage?: TurnTokenUsage;
     readonly turnId: string;
