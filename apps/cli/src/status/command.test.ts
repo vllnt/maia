@@ -604,3 +604,17 @@ void test("status shows whether the Node's owner enabled host-authority Sessions
     assert.equal(projectStatusResult(node).hostAuthority, hostAuthority);
   });
 });
+
+void test("status names the Node's host, for humans and JSON, and no line for a Node that names none", () => {
+  const named = { ...NODE_STATUS, hostName: "build-box" };
+  assert.match(
+    formatHumanStatus({ command: "status", node: named }),
+    /\n {2}host: build-box\n/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /host:/u,
+  );
+  assert.equal(projectStatusResult(named).hostName, "build-box");
+  assert.equal("hostName" in projectStatusResult(NODE_STATUS), false);
+});

@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 
 /**
  * What one set may hold (D-234). A set travels in one request, so its decoded
@@ -131,9 +132,54 @@ const workspace = { workspace: slug };
 /** `edited` and `added` are local changes a person may propose upstream; `missing` is a pinned skill gone from this Node. */
 const localState = Schema.Literals(["added", "edited", "in_sync", "missing"]);
 
+/** The bound on Maia skills in one answer; Maia ships two. */
+const MAIA_SKILLS_LIMIT = 16;
+
+/** A Maia skill's version: the place of its digest among its released digests, from 1. */
+const version = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const harness = Schema.Literals(VENDOR_EXECUTOR_IDS);
+
+/**
+ * A harness's own copy of a Maia skill, in its user skills folders on this
+ * Node: `installed` is this Node's digest, `outdated` an earlier release,
+ * `edited` any other content, which Maia never overwrites, `missing` no copy
+ * in those folders, and `unreadable` a copy the Node could not read. Paths
+ * stay on the Node.
+ */
+const maiaSkillCopy = Schema.Union([
+  Schema.Struct({
+    id: harness,
+    state: Schema.Literals(["missing", "unreadable"]),
+  }),
+  Schema.Struct({ digest, id: harness, state: Schema.Literal("edited") }),
+  Schema.Struct({
+    digest,
+    id: harness,
+    state: Schema.Literals(["installed", "outdated"]),
+    version,
+  }),
+]);
+
+const maiaSkill = Schema.Struct({
+  digest,
+  harnesses: Schema.Array(maiaSkillCopy).check(
+    Schema.isMaxLength(VENDOR_EXECUTOR_IDS.length),
+    Schema.makeFilter(
+      (copies) => new Set(copies.map(({ id }) => id)).size === copies.length,
+      { expected: "one entry per harness" },
+    ),
+  ),
+  name: slug,
+  version,
+});
+
 export const skillsSyncShowParametersEffectSchema = Schema.Struct(workspace);
 export const skillsSyncShowResultEffectSchema = Schema.Struct({
   ...workspace,
+  /** Maia's own skills and each harness's copy of them; absent from an older Node. */
+  maiaSkills: Schema.optional(
+    Schema.Array(maiaSkill).check(Schema.isMaxLength(MAIA_SKILLS_LIMIT)),
+  ),
   method: Schema.Literal("skills.sync.show"),
   /** The Node's current pin; absent before the first apply. */
   pin: Schema.optional(

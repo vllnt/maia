@@ -35,6 +35,8 @@ const maximumDeclarationBytes = 256 * 1024;
  * Finishing a Claude Code sign-in with a pasted code (`connection.login.complete`
  * and its result) and the sign-in owner kind, which every Claude Code
  * authorization result names, bring it to 2,273,854 B.
+ * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
+ * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
  * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
  * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
  * reads' results (KNOWLEDGE K2), bring it to 2,298,140 B.

@@ -45,6 +45,57 @@ test.describe(
       expectQuiet(watched);
     });
 
+    test("the app draws no menu bar, and the launcher runs what its menus did", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("web"));
+      const bar = page.getByRole("banner").first();
+      await expect(
+        bar.getByRole("menuitem", { name: "Maia menu" }),
+      ).toHaveCount(0);
+      await Promise.all(
+        ["File", "View", "Go", "Window", "Help"].map(async (name) =>
+          expect(bar.getByRole("menuitem", { name })).toHaveCount(0),
+        ),
+      );
+      const run = async (query: string, row: RegExp) => {
+        await page.keyboard.press(`${MOD}+k`);
+        await launcher(page).getByRole("combobox").fill(query);
+        await launcher(page)
+          .getByRole("option", { name: row })
+          .filter({ hasNotText: "Settings" })
+          .click();
+        await expect(launcher(page)).toBeHidden();
+      };
+      await run("About", /^About Maia/u);
+      const about = page.getByRole("alertdialog", { name: /^About Maia/u });
+      await expect(about).toBeVisible();
+      await about.getByRole("button", { name: "Close" }).click();
+      await expect(about).toBeHidden();
+      await run("New Routine", /^New Routine/u);
+      await expect(page).toHaveURL(/[?&]new=1/u);
+      const routineForm = page.getByRole("dialog", { name: "New Routine" });
+      await expect(routineForm).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(routineForm).toBeHidden();
+      await run("New Agent", /^New Agent/u);
+      await expect(page).toHaveURL(/\/agents$/u);
+      await run("New goal", /^New goal/u);
+      await expect(page).toHaveURL(/\/goals\?new=1$/u);
+      await page.keyboard.press(`${MOD}+k`);
+      await launcher(page).getByRole("combobox").fill("Settings");
+      await launcher(page)
+        .getByRole("option", { name: /^Settings…/u })
+        .click();
+      await expect(page).toHaveURL(/\/settings/u);
+      await run("Keyboard shortcuts", /^Keyboard shortcuts/u);
+      await expect(
+        page.getByRole("dialog", { name: /shortcuts/iu }),
+      ).toBeVisible();
+      expectQuiet(watched);
+    });
+
     test("the sidebar's search field opens it", async ({ page }) => {
       await openIn(page, await inProject("web"));
       await openRail(page);

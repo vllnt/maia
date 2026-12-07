@@ -78,7 +78,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 171 operations whose protocol feature
+  `node_request` admits only the 172 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -294,8 +294,10 @@ and the shortcuts sheet read. Desktop holds no list of commands.
   V, W, X, Z).
 - **The docs link** opens one fixed address through a native helper that
   takes no input.
-- Linux keeps no menu bar; the page's launcher (Cmd/Ctrl+K) offers every
-  command.
+- Linux keeps no menu bar, and the page draws none of its own: the
+  page's launcher (Cmd/Ctrl+K) runs the commands of these menus. The
+  focus moves keep their keys, and the Workspace switcher offers
+  Personal.
 
 ## Updates
 
@@ -515,14 +517,14 @@ identifier it was built with.
   temporary folder (`$TMPDIR/maia-desktop-<digest>.sock`). Another
   channel, or another profile in the same channel, runs beside it.
 - The page shows the channel: a `Nightly` or `Dev` badge beside `Maia` in the
-  menu bar, and the name in About. Stable shows none. The shell reports its
+  top bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
-- About (the Maia menu) and Settings > Node > Versions list the channel, the
-  app's version and build commit, and the Node's, from the capability record
-  and `node.status`. The channel build gives the app the version of the Node
-  release it bundles, and records `MAIA_DESKTOP_BUILD_COMMIT`, else the
-  release's `MAIA_SOURCE_REVISION`; a build without either records none.
+- About (from the launcher) and Settings > Node > Versions list the channel,
+  the app's version and build commit, and the Node's, from the capability
+  record and `node.status`. The channel build gives the app the version of
+  the Node release it bundles, and records `MAIA_DESKTOP_BUILD_COMMIT`, else
+  the release's `MAIA_SOURCE_REVISION`; a build without either records none.
 - Nightly is the Desktop app of the canary line (D-288 keeps canary the
   only release channel); Stable has no release yet.
 - Nightly .dmg on each canary release (Source candidate).

@@ -721,6 +721,7 @@ const makeDefaultCliDependencies = (
         "setConnectionCapacity",
         "setConnectionState",
         "startConnectionLogin",
+        "completeConnectionLogin",
         "detectConnections",
         "previewSystemConnections",
         "confirmSystemConnections",

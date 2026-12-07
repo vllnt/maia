@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -26,6 +26,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
+import { maiaSkillOf } from "../maia-skills/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -38,6 +39,7 @@ import type { DatabaseHealth } from "../storage/database/index.js";
 import {
   checkoutOf,
   createStatus,
+  hostNameOf,
   readDevelopmentCheckout,
 } from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
@@ -201,6 +203,89 @@ skipWindows(
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
+      );
+    }
+  },
+);
+
+/** Variables that would point a harness folder away from the test's home. */
+const HARNESS_ROOTS = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] as const;
+
+skipWindows(
+  "shows the Maia skills in the user folders of the home the Node runs with",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-ms-"));
+    const home = await mkdtemp("/tmp/m-ms-home-");
+    roots.add(root);
+    roots.add(home);
+    const skill = maiaSkillOf("maia-orchestration");
+    const folder = join(home, ".claude/skills", skill.name);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), skill.markdown);
+    const harnessRoots = HARNESS_ROOTS.map(
+      (name) => [name, process.env[name]] as const,
+    );
+    const previous = {
+      fixture: process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE,
+      home: process.env.HOME,
+      mode: process.env.MAIA_TEST_MODE,
+    };
+    process.env.MAIA_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    process.env.HOME = home;
+    // Each harness folder comes from the throwaway home alone, never this machine's own.
+    HARNESS_ROOTS.forEach((name) => {
+      Reflect.deleteProperty(process.env, name);
+    });
+    const readyWritten = Deferred.makeUnsafe<true>();
+    const fiber = Effect.runFork(
+      runDesktopNode({
+        io: {
+          stderr: noOperation,
+          stdout: () => {
+            Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
+          },
+        },
+        profile: "default",
+        runtimeRootOverride: root,
+        version: "0.0.0-test",
+      }),
+    );
+    try {
+      await waitForReadiness(readyWritten, fiber);
+      const connection = await connectNodeApi({ runtimeRootOverride: root });
+      const shown = await connection.client.showSkillsSync(
+        { workspace: "team" },
+        { messageId: "maia_skills_show" },
+      );
+      expect(shown.maiaSkills).toEqual([
+        {
+          digest: `sha256:${skill.digest}`,
+          harnesses: [
+            {
+              digest: `sha256:${skill.digest}`,
+              id: "claude-code",
+              state: "installed",
+              version: skill.version,
+            },
+            { id: "codex-cli", state: "missing" },
+          ],
+          name: skill.name,
+          version: skill.version,
+        },
+      ]);
+      await connection.client.shutdown({ messageId: "maia_skills_shutdown" });
+      await withDeadline(Effect.runPromise(Fiber.join(fiber)), "Node shutdown");
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("HOME", previous.home);
+      harnessRoots.forEach(([name, value]) => {
+        restoreEnvironment(name, value);
+      });
+      restoreEnvironment("MAIA_TEST_MODE", previous.mode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previous.fixture,
       );
     }
   },
@@ -616,6 +701,15 @@ it("reports the checkout a dev launcher names, and none for a short commit", asy
     commit,
   });
   expect("checkout" in (await status())).toBe(false);
+  // The status names the host the way the operating system does.
+  expect(reported.hostName).toBe(hostNameOf(hostname()));
+});
+
+it("names the host as its operating system does, trimmed, and none for an empty or overlong name", () => {
+  expect(hostNameOf("  build-box\n")).toBe("build-box");
+  expect(hostNameOf("")).toBeUndefined();
+  expect(hostNameOf(" \t ")).toBeUndefined();
+  expect(hostNameOf("a".repeat(254))).toBeUndefined();
 });
 
 it("reports the event retention block only when the database gives one", async () => {

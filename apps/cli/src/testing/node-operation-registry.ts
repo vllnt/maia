@@ -166,7 +166,7 @@ const inventoryRows = [
   [1, "connection.pool.set.preview", "previewConnectionPool"],
   [1, "connection.pool.set.confirm", "confirmConnectionPool"],
   [1, "connection.login.start", "startConnectionLogin"],
-  [3, "connection.login.complete", "completeConnectionLogin"],
+  [1, "connection.login.complete", "completeConnectionLogin"],
   [1, "connection.detect", "detectConnections"],
   [1, "connection.system.preview", "previewSystemConnections"],
   [1, "connection.system.confirm", "confirmSystemConnections"],

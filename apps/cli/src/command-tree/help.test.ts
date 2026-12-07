@@ -196,6 +196,8 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * (SOURCE-CONTROL; tree help 135,342 B).
  * 6 Dec: +1 KiB for the five `project page` write leaves (KNOWLEDGE K1;
  * tree help 137,130 B).
+ * 6 Dec: +1 KiB for the `connection login complete` leaf and the pasted-code
+ * start (tree help 137,583 B).
  * 6 Dec: +1 KiB for the `goal list` leaf (KNOWLEDGE K2; tree help
  * 137,421 B).
  */
