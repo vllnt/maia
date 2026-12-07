@@ -332,7 +332,8 @@ connection layer (`src/connection/nodes`):
   `select`. `HostProvider` and `PageHost` key their tree by the current
   Node, so a pick mounts every read again against that Node. The frame gets
   `NodeSwitchView` (`src/preview-shell/node-switch`), which holds no route:
-  the rail's Node field and New Session's Node field render it, and
+  Workspace Home's Machine field, the failed page's Machine field and New
+  Session's Run on field render it (never the rail), and
   `src/shell-data/nodes` fills it with the list and, while New Session is
   open, `session.placement.show` on the current Node.
 - **Remote Nodes poll.** The shell relays the local Node's changes alone, so

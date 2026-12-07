@@ -277,6 +277,78 @@ describe("Codex app-server Session conversation", () => {
     expect(effortOnly?.params).not.toHaveProperty("model");
   });
 
+  it("restores the model's effective effort on the same thread after clearing an override", async () => {
+    const { value } = await withConversation("effort-reset", (conversation) =>
+      Effect.gen(function* () {
+        const first = yield* conversation.prompt({
+          message: "First turn",
+          requestId: "effort.override",
+          settings: { effort: "high", model: "stand-in" },
+          turnId: "turn_1",
+        });
+        const before = yield* first.settled;
+        const cleared = yield* conversation.prompt({
+          message: "Second turn",
+          requestId: "effort.clear",
+          settings: { model: "stand-in", useDefaultEffort: true },
+          turnId: "turn_2",
+        });
+        const after = yield* cleared.settled;
+        const changed = yield* conversation.prompt({
+          message: "Third turn",
+          requestId: "effort.model",
+          settings: { model: "another-model", useDefaultEffort: true },
+          turnId: "turn_3",
+        });
+        return [before, after, yield* changed.settled];
+      }),
+    );
+    expect(value.map(({ responseText }) => responseText)).toEqual([
+      "effort: high",
+      "effort: low",
+      "effort: medium",
+    ]);
+  });
+
+  it("restores the default before the first turn on a fresh native thread", async () => {
+    const { value } = await withConversation("effort-reset", (conversation) =>
+      conversation
+        .prompt({
+          message: "Use the model default",
+          requestId: "effort.clear-first",
+          settings: { useDefaultEffort: true },
+          turnId: "turn_1",
+        })
+        .pipe(Effect.flatMap((run) => run.settled)),
+    );
+    expect(value.responseText).toBe("effort: low");
+  });
+
+  it("keeps the native effort on a resumed thread until a Session explicitly clears its effort", async () => {
+    const { harness, value } = await withConversation(
+      "effort-reset",
+      (conversation) =>
+        conversation
+          .prompt({
+            message: "Resume with the account's effort",
+            requestId: "effort.resume",
+            settings: {},
+            turnId: "turn_1",
+          })
+          .pipe(Effect.flatMap((run) => run.settled)),
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_01",
+          runtimeThreadId: "thread_01",
+        },
+      },
+    );
+    expect(value.responseText).toBe("effort: high");
+    const requests = await received(harness.log);
+    expect(requests.map(({ method }) => method)).not.toContain("model/list");
+  });
+
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
     const { harness } = await withConversation("mcp", () => Effect.void);
     const launch = JSON.parse(

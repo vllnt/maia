@@ -9,12 +9,26 @@ const FIELD_KEYS: ReadonlyMap<string, PickerSectionId> = new Map<
   string,
   PickerSectionId
 >([
-  ["KeyE", "effort"],
   ["KeyH", "machine"],
-  ["KeyM", "model"],
   ["KeyP", "permission"],
   ["KeyW", "checkout"],
   ["KeyX", "executor"],
+]);
+
+/** A column of the picker the person can open it at. */
+export type PickerColumn = "effort" | "model";
+
+/**
+ * The chords that open the picker at a column instead of stepping it, so
+ * the person sees every model and effort: Alt M and Alt E, with or without
+ * Shift (Alt E alone is a browser menu in some engines).
+ */
+const OPEN_KEYS: ReadonlyMap<string, PickerColumn> = new Map<
+  string,
+  PickerColumn
+>([
+  ["KeyE", "effort"],
+  ["KeyM", "model"],
 ]);
 
 /**
@@ -27,14 +41,19 @@ const FIELD_KEYS: ReadonlyMap<string, PickerSectionId> = new Map<
 export const FIELD_CHORDS: readonly {
   readonly field: PickerSectionId;
   readonly letter: string;
-}[] = [...FIELD_KEYS].map(([code, field]) => ({
-  field,
-  letter: code.slice("Key".length),
-}));
-
-/** The letter after Alt for a field, for its heading and the trigger's hint. */
-export const fieldLetterOf = (id: PickerSectionId): string | undefined =>
-  [...FIELD_KEYS].find(([, field]) => field === id)?.[0].slice("Key".length);
+  /** The chord opens the picker at this field instead of stepping it. */
+  readonly opens?: true;
+}[] = [
+  ...[...OPEN_KEYS].map(([code, field]) => ({
+    field,
+    letter: code.slice("Key".length),
+    opens: true as const,
+  })),
+  ...[...FIELD_KEYS].map(([code, field]) => ({
+    field,
+    letter: code.slice("Key".length),
+  })),
+];
 
 /** The part of a key press that decides a field step. */
 export type FieldPress = {
@@ -44,6 +63,12 @@ export type FieldPress = {
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
 };
+
+/** The column an Alt chord opens the picker at; none for any other press. */
+export const pickerColumnOf = (press: FieldPress): PickerColumn | undefined =>
+  press.altKey && !press.ctrlKey && !press.metaKey
+    ? OPEN_KEYS.get(press.code)
+    : undefined;
 
 /**
  * The change one chord makes: the field's next item the person can pick

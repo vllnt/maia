@@ -266,6 +266,32 @@ void test("valid tool arguments reach the matching SDK method", async () => {
   assert.deepEqual(status, { ok: true, value: NODE_STATUS });
 });
 
+void test("coordinator and worker status tools forward the requested health detail", async () => {
+  const requests: unknown[] = [];
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      requests.push(payload);
+      return { ok: true, result: NODE_STATUS };
+    }),
+  );
+  const worker = WORKER_CALLS.get("node.status");
+  assert.ok(worker);
+  const omitted: unknown = undefined;
+  const results = await runWithCliServices(
+    Effect.all([
+      call("node.status")(node, omitted),
+      call("node.status")(node, { hostHealth: true }),
+      worker(node, { hostHealth: true }),
+    ]),
+  );
+  assert.ok(results.every(({ ok }) => ok));
+  assert.deepEqual(requests, [
+    { method: "node.status", parameters: {} },
+    { method: "node.status", parameters: { hostHealth: true } },
+    { method: "node.status", parameters: { hostHealth: true } },
+  ]);
+});
+
 void test("the update tools show, pause and resume; a rollback has no tool", async () => {
   const seen: unknown[] = [];
   const results = [

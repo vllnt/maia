@@ -219,7 +219,7 @@ export const sessionSettingsSetRequestDigest = (
       JSON.stringify([
         "session.settings.set",
         parameters.commandId,
-        parameters.effort,
+        parameters.effort === null ? { default: true } : parameters.effort,
         parameters.expectedRevision,
         parameters.model,
         parameters.sessionId,

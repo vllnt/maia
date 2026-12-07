@@ -632,7 +632,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
       options: LocalNodeRequestOptions,
     ) => Promise<SessionStartResult>;
     readonly status: (
-      options: LocalNodeRequestOptions,
+      options: LocalNodeRequestOptions & { readonly hostHealth?: true },
     ) => Promise<LocalNodeStatusResult>;
     readonly statusAntigravityIntegration: (
       parameters: IntegrationStatusAntigravityParameters,

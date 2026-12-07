@@ -12,9 +12,9 @@ import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
 } from "../../../testing/database.js";
+import { addSessionExecutorSettingsSql } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
-import { migrationOneHundredThirtySixSql } from "../v130-v139/index.js";
 import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
@@ -37,7 +37,7 @@ const openBelow = (): DatabaseSync => {
   applyMigrations(database, VERSION - 1, now);
   // Today's Session code also reads later metadata; v126 leaves it alone.
   database.exec(migrationOneHundredTwentyEightSql);
-  database.exec(migrationOneHundredThirtySixSql);
+  database.exec(addSessionExecutorSettingsSql);
   database.exec(migrationOneHundredFortySql);
   database.exec(migrationOneHundredFortyOneSql);
   database.exec(seedTriggersTableSql);

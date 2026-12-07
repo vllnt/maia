@@ -8,6 +8,15 @@ export {
   type Unavailable,
 } from "./commands";
 export { MachineDetail, type MachineDetailProps } from "./detail";
+export {
+  type FleetHealth,
+  FleetHealthProvider,
+  type FleetHost,
+  type HealthTransition,
+  HostPressureNotice,
+  pressureResources,
+  useFleetHealth,
+} from "./fleet-health";
 export type { FlowControls, FlowState, Review } from "./flow";
 export { MachinesSection } from "./list";
 export {

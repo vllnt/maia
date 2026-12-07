@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 
 import { MaiaClientError } from "../index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import { createNodeApiEffectClient } from "./http.js";
 import {
@@ -26,7 +27,6 @@ import {
   closeServer,
   listen,
   startHttpFixture,
-  statusResponse,
 } from "./testing/discovery-fixture.js";
 
 /** A deterministic SecureRandom service: every random byte is 171. */

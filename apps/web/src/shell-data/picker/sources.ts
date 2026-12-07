@@ -4,9 +4,12 @@ import { type Fault, readNode } from "../../connection";
 import type { LiveSource } from "../../host";
 import type { PickerOffer } from "../../preview-shell/conversation/picker";
 
-import { pickerOfferOf, type PickerSources } from "./offer";
+import { type ListedModel, pickerOfferOf, type PickerSources } from "./offer";
 
-import { listsModels, type ModelLists } from "..";
+import { listsModels } from "..";
+
+/** The models each account listed, by Connection id. */
+type Listed = ReadonlyMap<string, readonly ListedModel[]>;
 
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
@@ -22,12 +25,7 @@ const modelsOf = (connectionId: string) =>
     readNode((client, options) =>
       client.listConnectionModels({ connectionId }, options),
     ),
-  ).pipe(
-    Effect.map(
-      (result) =>
-        [connectionId, result?.models.map(({ id }) => id) ?? []] as const,
-    ),
-  );
+  ).pipe(Effect.map((result) => [connectionId, result?.models ?? []] as const));
 
 /**
  * The models of each account the page has not read yet: a model list costs
@@ -35,7 +33,7 @@ const modelsOf = (connectionId: string) =>
  * account's once and keeps it in `known`.
  */
 const readModels = (
-  known: Ref.Ref<ModelLists>,
+  known: Ref.Ref<Listed>,
   connections: PickerSources["connections"],
 ) =>
   Effect.gen(function* () {
@@ -61,7 +59,7 @@ const readModels = (
  * reads the rest where the Node offers them, so a Node that refuses one
  * still gives a picker.
  */
-export const readPickerSources = (known: Ref.Ref<ModelLists>) =>
+export const readPickerSources = (known: Ref.Ref<Listed>) =>
   Effect.gen(function* () {
     const [{ items: connections }, detected, remote] = yield* Effect.all(
       [
@@ -99,7 +97,7 @@ export const PICKER_EVERY = "60 seconds";
  * page makes its own, which keeps the model lists that page read.
  */
 export const makePickerSource = (): LiveSource<PickerOffer, Fault> => {
-  const known = Ref.makeUnsafe<ModelLists>(new Map());
+  const known = Ref.makeUnsafe<Listed>(new Map());
   return {
     every: PICKER_EVERY,
     onDefect: "offline",

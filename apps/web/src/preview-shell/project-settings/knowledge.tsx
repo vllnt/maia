@@ -36,7 +36,7 @@ const FileRow = ({
   readonly file: KnowledgeFile;
   readonly onRemove: (path: string) => void;
 }) => (
-  <li className="group flex h-9 items-center gap-x-2 rounded-[var(--shell-rail-row-radius)] px-1 hover:bg-[oklch(var(--shell-row-hover))]">
+  <li className="group flex h-9 items-center [@media(pointer:coarse)]:min-h-11 gap-x-2 rounded-[var(--shell-rail-row-radius)] px-1 hover:bg-[oklch(var(--shell-row-hover))]">
     <FileText
       aria-hidden="true"
       className="h-3.5 w-3.5 shrink-0 text-[oklch(var(--shell-text-muted))]"

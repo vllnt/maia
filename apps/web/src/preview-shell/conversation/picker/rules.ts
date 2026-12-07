@@ -1,6 +1,7 @@
 import type { StatusTone, StatusWords } from "@maiaos/client-core/status-tone";
 import {
   connectionModelIdSchema,
+  EXECUTOR_IDS,
   isVendorExecutorId,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
@@ -72,6 +73,10 @@ export type PickerMachineOffer = Machine & {
 
 /** What the picker offers: the shell's options, widened with what the Node says about each choice. */
 export type PickerOffer = Omit<PickerOptions, "executors" | "machines"> & {
+  readonly accountModels?: ReadonlyMap<
+    string,
+    Pick<PickerExecutorOffer, "modelFacts" | "models">
+  >;
   readonly executors: readonly PickerExecutorOffer[];
   readonly machines?: readonly PickerMachineOffer[];
   /** New Sessions may start in a new worktree; absent hides the Checkout section. */
@@ -148,10 +153,8 @@ export type PickerSummary = {
   /** The machine segment: absent when the data offers no machines. */
   readonly machine?: string;
   readonly model?: string;
-  /** Where a new Session works, "checkout" or "worktree ← main": absent when the picker offers no choice. */
-  readonly runIn?: string;
-  /** A new Session keeps the Maia sandbox while the executor also offers host modes. */
-  readonly sandboxed?: true;
+  /** The Session names no effort and the Node names no default level, though the model takes one: the chip reads "Default effort". */
+  readonly vendorEffort?: true;
 };
 
 export const NEW_SESSION_WITH = "New Session with…";
@@ -284,12 +287,6 @@ const machineNameOf = (
   return machineIn(options, id)?.name ?? id;
 };
 
-/** "checkout", or "worktree" with the base it starts from. */
-const runInOf = (choice: PickerChoice): string =>
-  choice.checkout === "worktree"
-    ? ["worktree", choice.baseRef].filter(Boolean).join(" ← ")
-    : "checkout";
-
 /** The choice runs with host authority, outside the Maia sandbox: the Node says so, or a new Session picked a vendor mode. */
 const onHost = (choice: PickerChoice): boolean =>
   choice.containment === "none" ||
@@ -300,52 +297,49 @@ const onHost = (choice: PickerChoice): boolean =>
 /** A host Session the Node runs with no permission mode passes none: its vendor's default. */
 const VENDOR_DEFAULT = "Vendor default";
 
-/**
- * The choices a new Session's picker hides behind its trigger: where it
- * runs and whether it keeps the sandbox, each where the picker offers a
- * choice. A started Session fixes both, so its summary shows neither.
- */
-const newOnlyOf = (
-  choice: PickerChoice,
-  options: PickerOffer | undefined,
-): Pick<PickerSummary, "runIn" | "sandboxed"> => {
-  const executor =
-    options === undefined ? undefined : executorIn(options, choice.executor);
-  return {
-    ...(options?.worktrees === true ? { runIn: runInOf(choice) } : {}),
-    ...(!onHost(choice) && (executor?.permissions ?? []).length > 0
-      ? { sandboxed: true as const }
-      : {}),
-  };
-};
-
-/** What the trigger shows; `phase: "new"` adds the run-in and sandbox choices a new Session alone has. */
 /** What a Session names when it runs its CLI's own model, so the chip always names a model. */
 const DEFAULT_MODEL_SUMMARY = "Default model";
 
-/** The summary's model: the one the choice names, else the CLI's own when the executor takes any model. */
+/** What the chip names when a Session names no effort and the Node names no default level. */
+export const DEFAULT_EFFORT_SUMMARY = "Default effort";
+
+/** The summary's model by name: the one the choice names, else the CLI's own when the executor takes any model. */
 const modelSummaryOf = (
   model: string | undefined,
   executor: PickerExecutorOffer | undefined,
 ) => {
-  if (model !== undefined) return { model };
+  if (model !== undefined) return { model: modelNameOf(executor, model) };
   return executor?.anyModel === true ? { model: DEFAULT_MODEL_SUMMARY } : {};
 };
 
+/**
+ * The summary's effort: the level the choice names, else the level the
+ * model runs by default as the Node says, else a mark that the vendor's
+ * default runs where the model takes a level at all.
+ */
+const effortSummaryOf = (
+  choice: PickerChoice,
+  executor: PickerExecutorOffer | undefined,
+): Pick<PickerSummary, "effort" | "vendorEffort"> => {
+  const effort =
+    choice.effort ?? modelFactsOf(executor, choice.model)?.defaultEffort;
+  if (effort !== undefined) return { effort: effortLabel(effort) };
+  return effortsFor(executor, choice.model).length > 0
+    ? { vendorEffort: true }
+    : {};
+};
+
+/** What the chip and the header's meta line show. */
 export const summaryOf = (
   choice: PickerChoice,
   options?: PickerOffer,
-  phase?: PickerPhase,
 ): PickerSummary => {
   const executor =
     options === undefined ? undefined : executorIn(options, choice.executor);
   const machine = machineNameOf(options, choice.machine);
   const host = onHost(choice);
   return {
-    ...(phase === "new" ? newOnlyOf(choice, options) : {}),
-    ...(choice.effort === undefined
-      ? {}
-      : { effort: effortLabel(choice.effort) }),
+    ...effortSummaryOf(choice, executor),
     executor: executor?.label ?? choice.executor,
     executorId: choice.executor,
     ...(host
@@ -378,18 +372,18 @@ export const metaOf = (
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");
 
-/** Every choice the trigger shows, in its order, for the trigger's accessible name. */
-export const chipTextOf = (summary: PickerSummary): string =>
+/**
+ * The chip's words: the model by name and the effort, `Opus · High`; the
+ * executor's name when the Session offers neither.
+ */
+export const chipLabelOf = (summary: PickerSummary): string =>
   [
-    metaOf(summary),
-    summary.hostMode === undefined
-      ? undefined
-      : `on the host, ${summary.hostMode}`,
-    summary.sandboxed === true ? "sandbox" : undefined,
-    summary.runIn,
+    summary.model,
+    summary.effort ??
+      (summary.vendorEffort === true ? DEFAULT_EFFORT_SUMMARY : undefined),
   ]
     .filter((part) => part !== undefined && part !== "")
-    .join(" · ");
+    .join(" · ") || summary.executor;
 
 /** Why a new Session cannot start on an executor: the machine lacks it, or the Node says why. */
 const unavailableReason = (
@@ -520,9 +514,50 @@ const valueItems = ({
 /** The model value that names none: the vendor CLI runs its own default. */
 export const DEFAULT_MODEL = "";
 
-/** A model's label: "Default" for the CLI's own, else the id. */
-export const modelLabel = (value: string) =>
-  value === DEFAULT_MODEL ? "Default" : value;
+/** What the Node says of a model the executor lists: its name and the effort levels it takes. */
+const modelFactsOf = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+) => (model === undefined ? undefined : executor?.modelFacts?.get(model));
+
+/**
+ * A model as the picker names it: "Default" for the CLI's own, else the
+ * name the Node gives it, else its id. The Node owns the names
+ * (`connection.models.list`); the picker never makes one up.
+ */
+export const modelNameOf = (
+  executor: PickerExecutorOffer | undefined,
+  value: string,
+): string =>
+  value === DEFAULT_MODEL
+    ? "Default"
+    : (modelFactsOf(executor, value)?.name ?? value);
+
+/**
+ * The effort levels a model takes: the ones the Node lists for it that its
+ * executor defines, else every level its executor defines.
+ */
+export const effortsFor = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+): readonly string[] => {
+  const levels = executor?.efforts ?? [];
+  const listed = modelFactsOf(executor, model)?.efforts?.filter((level) =>
+    levels.includes(level),
+  );
+  return listed ?? levels;
+};
+
+/** Whether a new Session's selected model has an effort choice. */
+export const modelTakesEffort = (
+  executor: string,
+  options: PickerOffer,
+  model: string,
+): boolean =>
+  effortsFor(
+    executorIn(options, executor),
+    model === DEFAULT_MODEL ? undefined : model,
+  ).length > 0;
 
 /**
  * A started Session's model: the one it runs, fixed, and the others a new
@@ -585,8 +620,6 @@ const valueSection = (
     ...(note === undefined ? {} : { note }),
   };
 };
-
-const identity = (value: string) => value;
 
 const machineItem = (
   machine: PickerMachineOffer,
@@ -856,9 +889,58 @@ const modelValues = (
   const anyModel = executor?.anyModel === true;
   return {
     current: model ?? (anyModel ? DEFAULT_MODEL : undefined),
-    label: anyModel ? modelLabel : identity,
+    label: (value: string) => modelNameOf(executor, value),
     values: [...(anyModel ? [DEFAULT_MODEL] : []), ...(executor?.models ?? [])],
   };
+};
+
+/** The level the Node says a model runs when a Session names none: its item reads "Default". */
+export const DEFAULT_EFFORT_NOTE = "Default";
+export const MODEL_DEFAULT_EFFORT = "model-default";
+
+const markDefaultEffort = (
+  section: PickerSection | undefined,
+  fallback: string | undefined,
+): PickerSection | undefined =>
+  section === undefined || fallback === undefined
+    ? section
+    : {
+        ...section,
+        items: section.items.map((item) =>
+          item.value === fallback
+            ? { ...item, reason: DEFAULT_EFFORT_NOTE }
+            : item,
+        ),
+      };
+
+/**
+ * The Effort section: the levels the chosen model takes. With no level
+ * chosen, the model's default level as the Node says shows as picked; that
+ * level's item reads "Default" either way.
+ */
+const effortSection = (
+  executor: PickerExecutorOffer | undefined,
+  choice: PickerChoice,
+  input: { readonly changeable: boolean; readonly phase: PickerPhase },
+): PickerSection | undefined => {
+  const fallback = modelFactsOf(executor, choice.model)?.defaultEffort;
+  const canClear =
+    input.phase === "started" &&
+    input.changeable &&
+    (fallback !== undefined ||
+      choice.executor === EXECUTOR_IDS.claudeCode ||
+      choice.executor === EXECUTOR_IDS.codex);
+  const section = valueSection("effort", {
+    ...input,
+    current: choice.effort ?? (canClear ? MODEL_DEFAULT_EFFORT : fallback),
+    label: (value) =>
+      value === MODEL_DEFAULT_EFFORT ? "Use model default" : effortLabel(value),
+    values: [
+      ...(canClear ? [MODEL_DEFAULT_EFFORT] : []),
+      ...effortsFor(executor, choice.model),
+    ],
+  });
+  return markDefaultEffort(section, fallback);
 };
 
 /**
@@ -892,12 +974,9 @@ export const pickerSections = (input: {
       ...(choice.model === undefined ? {} : { model: choice.model }),
       phase,
     }),
-    valueSection("effort", {
+    effortSection(executor, choice, {
       changeable: changeable?.effort === true,
-      current: choice.effort,
-      label: effortLabel,
       phase,
-      values: executor?.efforts ?? [],
     }),
     permissionSection(executor, choice, phase),
     checkoutSection(options, choice, phase),
@@ -1060,10 +1139,28 @@ const withTyped = (
   return value === "" ? rest : { ...rest, [kind]: value };
 };
 
-/** A model, or Default, which names none. */
-const withModel = (choice: PickerChoice, value: string): PickerChoice => {
-  const { model: _model, ...kept } = choice;
-  return value === DEFAULT_MODEL ? kept : { ...kept, model: value };
+/**
+ * A model, or Default, which names none. An effort the new model does not
+ * take leaves, so the model runs its own default level.
+ */
+const withModel = (
+  choice: PickerChoice,
+  options: PickerOffer,
+  value: string,
+): PickerChoice => {
+  const { effort, model: _model, ...kept } = choice;
+  const model = value === DEFAULT_MODEL ? undefined : value;
+  const levels = effortsFor(executorIn(options, choice.executor), model);
+  return {
+    ...kept,
+    ...(effort !== undefined && levels.includes(effort) ? { effort } : {}),
+    ...(model === undefined ? {} : { model }),
+  };
+};
+
+const withEffort = (choice: PickerChoice, value: string): PickerChoice => {
+  const { effort: _effort, ...rest } = choice;
+  return value === MODEL_DEFAULT_EFFORT ? rest : { ...rest, effort: value };
 };
 
 /** Adds or removes one value of a section that takes a set. */
@@ -1089,7 +1186,7 @@ export const choose = (
     case "checkout":
       return withCheckout(choice, change.value);
     case "effort":
-      return { ...choice, effort: change.value };
+      return withEffort(choice, change.value);
     case "executor":
       return withoutFanOut(
         withExecutor(choice, options, change.value),
@@ -1102,7 +1199,7 @@ export const choose = (
     case "machine":
       return withMachine(choice, options, change.value);
     case "model":
-      return withModel(choice, change.value);
+      return withModel(choice, options, change.value);
     case "permission":
       return withPermission(choice, change.value);
   }
@@ -1189,7 +1286,11 @@ export const sessionCreateFieldsOf = (
 ): SessionCreateFields => {
   const executor = executorIn(options, choice.executor);
   const connectionId = executor?.connectionId;
-  const effort = definedBy(choice.effort, executor?.efforts, isEffort);
+  const effort = definedBy(
+    choice.effort,
+    effortsFor(executor, choice.model),
+    isEffort,
+  );
   const placement = placementOf(
     choice,
     definedBy(choice.permission, executor?.permissions, isPermission),

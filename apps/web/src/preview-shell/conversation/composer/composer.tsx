@@ -53,6 +53,8 @@ export type ComposerProps = {
   readonly onStop?: () => void;
   /** Switches what Enter does while a turn runs; absent shows no switch. */
   readonly onToggleMode?: () => void;
+  /** The chip beside Send that names and switches the model and effort; absent shows none. */
+  readonly picker?: ReactNode;
   /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
   readonly queueActions?: QueueActions;
   /** The messages waiting behind the running turn. */
@@ -181,6 +183,7 @@ export const Composer = (props: ComposerProps) => {
     mentions,
     onChord,
     onLeave,
+    picker,
     queueActions,
     queued = NO_QUEUE,
     reach = NO_REACH,
@@ -227,6 +230,7 @@ export const Composer = (props: ComposerProps) => {
           placeAt={placeAt}
           placeholder={placeholderOf(turn, mode)}
         />
+        {picker}
         <SendControls
           {...props}
           action={action}

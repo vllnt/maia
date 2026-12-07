@@ -8,8 +8,14 @@ import {
   useState,
 } from "react";
 
-import type { Fault } from "../../connection";
-import { HostProvider, type Loaded, useFlow, useLiveSource } from "../../host";
+import { type Fault, LOCAL_SHELL_NODE } from "../../connection";
+import {
+  HostProvider,
+  type Loaded,
+  useFlow,
+  useHost as usePageHost,
+  useLiveSource,
+} from "../../host";
 import { AddMachine, type MachineWait } from "../../preview-shell/onboarding";
 import {
   type CardNode,
@@ -33,6 +39,7 @@ import {
   MissingItem,
   PAIR_UNAVAILABLE,
   REGISTER_UNAVAILABLE,
+  useFleetHealth,
 } from "../../preview-shell/settings/machines";
 
 import { confirmUpdate, previewUpdate } from "./commands";
@@ -51,6 +58,19 @@ const valueOf = <TValue,>(state: Loaded<TValue, Fault>): TValue | undefined =>
 /** This machine's live host readings: one source, read every 5 seconds while on screen. */
 const useHost = (): HostReading | undefined =>
   valueOf(useLiveSource(hostSource).state);
+
+/** The shell's connections name remotes in its local registry. */
+const useRemoteHealth = () => {
+  const { nodes } = usePageHost();
+  const fleet = useFleetHealth();
+  return nodes?.current.key === LOCAL_SHELL_NODE.key
+    ? new Map(
+        fleet?.hosts.flatMap(({ health, id }) =>
+          health === undefined ? [] : ([[id, health]] as const),
+        ),
+      )
+    : undefined;
+};
 
 type Baseline = ReadonlySet<string> | undefined;
 
@@ -143,7 +163,7 @@ const Machines = () => {
     baseline === undefined ? SOURCES.slow : SOURCES.fast,
   );
   const reading = valueOf(state);
-  const machines = machinesOf(host?.status, reading);
+  const machines = machinesOf(host?.status, reading, useRemoteHealth());
   const waiting = useWait(machines, baseline, setBaseline);
   const failed = failedText(reading);
   return (
@@ -165,7 +185,10 @@ const OneMachine = ({ id }: { readonly id: string }) => {
   const host = useHost();
   const { refresh, state } = useLiveSource(SOURCES.slow);
   const reading = valueOf(state);
-  const machine = machineOf(machinesOf(host?.status, reading), id);
+  const machine = machineOf(
+    machinesOf(host?.status, reading, useRemoteHealth()),
+    id,
+  );
   const updateNode =
     machine?.update?.state === "recorded" ? machine.update.node : undefined;
   const update = useFlow({
@@ -199,7 +222,11 @@ const OneMachine = ({ id }: { readonly id: string }) => {
 const Widget = () => {
   const host = useHost();
   const reading = valueOf(useLiveSource(SOURCES.slow).state);
-  return <MachinesWidget machines={machinesOf(host?.status, reading)} />;
+  return (
+    <MachinesWidget
+      machines={machinesOf(host?.status, reading, useRemoteHealth())}
+    />
+  );
 };
 
 /*

@@ -293,7 +293,9 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
-    parameters: emptyParametersEffectSchema,
+    parameters: Schema.Struct({
+      hostHealth: Schema.optional(Schema.Literal(true)),
+    }),
   }),
   Schema.Struct({
     method: Schema.Literal("node.shutdown"),
@@ -600,6 +602,34 @@ const localNodeHostEffectSchema = Schema.Struct({
   observedAt: localNodeTimestampEffectSchema,
 });
 
+const hostAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const hostPressureResource = Schema.Literals(["cpu", "memory", "disk"]);
+
+/** Omitted measurements and verdicts mean the Node lacks the readings for them. */
+const localNodeHostHealthEffectSchema = Schema.Struct({
+  cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  diskFreeGib: Schema.optional(hostAmount),
+  diskFreePercent: Schema.optional(hostPercentEffectSchema),
+  diskTotalGib: Schema.optional(hostAmount),
+  loadPerCpu: Schema.optional(hostAmount),
+  memoryAvailableGib: Schema.optional(hostAmount),
+  memoryAvailablePercent: Schema.optional(hostPercentEffectSchema),
+  memoryTotalGib: Schema.optional(hostAmount),
+  observedAt: localNodeTimestampEffectSchema,
+  pressure: Schema.optional(
+    Schema.Union([
+      Schema.Struct({
+        level: Schema.Literal("ok"),
+        resources: Schema.Tuple([]),
+      }),
+      Schema.Struct({
+        level: Schema.Literals(["busy", "overloaded"]),
+        resources: Schema.NonEmptyArray(hostPressureResource),
+      }),
+    ]),
+  ),
+});
+
 /** Event journal retention: absent when the storage is unavailable, so it never reports invented zeros. */
 const localNodeEventRetentionEffectSchema = Schema.Struct({
   /** Present once an end-of-run checkpoint ran: true when a reader still held the log. */
@@ -649,6 +679,7 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   host: Schema.optional(localNodeHostEffectSchema),
   /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
   hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
+  hostHealth: Schema.optional(localNodeHostHealthEffectSchema),
   /**
    * The name the Node's host goes by, as its operating system reports it, so
    * a client names the machine a Session runs on. A host that reports none

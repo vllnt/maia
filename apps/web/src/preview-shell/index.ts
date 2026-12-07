@@ -52,6 +52,7 @@ export type {
   NodeInboxEntry,
   Picker,
   PickerExecutor,
+  PickerModelFacts,
   PickerOptions,
   PreviewData,
   Project,

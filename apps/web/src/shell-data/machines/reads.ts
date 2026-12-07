@@ -52,9 +52,13 @@ export type MachinesReading = {
   readonly sessions: Answer<readonly SessionEntry[]>;
 };
 
+export const readHostStatus = readNode((client, options) =>
+  client.status({ ...options, hostHealth: true }),
+);
+
 const readStatus = Effect.all({
   now: Clock.currentTimeMillis,
-  status: readNode((client, options) => client.status(options)),
+  status: readHostStatus,
 }).pipe(Effect.map((reading): HostReading => reading));
 
 /** What this Node says of one more Session of an executor (`session.placement.show`); it places nothing. */

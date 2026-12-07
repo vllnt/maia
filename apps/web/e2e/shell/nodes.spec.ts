@@ -2,7 +2,18 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { stopSession } from "../node.ts";
 
-import { composer, inProject, openRail, sidebar, stackOf } from "./shell.ts";
+import {
+  composer,
+  expectNoHorizontalOverflow,
+  expectQuiet,
+  inProject,
+  isMobile,
+  openRail,
+  sidebar,
+  stackOf,
+  urlOf,
+  watchPage,
+} from "./shell.ts";
 import { openAsShell, sentOf } from "./shell-host.ts";
 
 /**
@@ -12,11 +23,12 @@ import { openAsShell, sentOf } from "./shell-host.ts";
  * target.
  */
 
-/** The rail's Node field; below 768 px the rail is a drawer. */
-const railNode = async (page: Page) => {
-  await openRail(page);
-  return sidebar(page).getByLabel("Node", { exact: true });
-};
+/**
+ * The Machine field in Workspace Home's header: the page-level Node choice
+ * lives in page headers and create flows, never in the sidebar.
+ */
+const pageNode = (page: Page) =>
+  page.getByRole("combobox", { exact: true, name: "Machine" });
 
 const newSession = (page: Page) =>
   page.getByRole("region", { name: "New Session" });
@@ -37,23 +49,121 @@ test.describe(
   "a shell that reaches more than one Node",
   { tag: "@flow:node-switch" },
   () => {
+    test("shows remote host pressure and reports overload and recovery once", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const sample = {
+        cpuCores: 8,
+        diskFreeGib: 12,
+        diskFreePercent: 12,
+        diskTotalGib: 100,
+        loadPerCpu: 1.25,
+        memoryAvailableGib: 20,
+        memoryAvailablePercent: 62.5,
+        memoryTotalGib: 32,
+        observedAt: new Date().toISOString(),
+      };
+      const fields = {
+        hostHealth: {
+          ...sample,
+          pressure: { level: "overloaded", resources: ["cpu"] as string[] },
+        },
+      };
+      await openAsShell(page, await urlOf("/settings/machines"), {
+        remoteHealth: () => fields.hostHealth,
+        silentHealth: true,
+      });
+
+      await expect
+        .poll(() => sentOf(page))
+        .toContainEqual({
+          method: "node.status",
+          target: "remote:node-c",
+        });
+      const notice = page
+        .getByRole("status")
+        .filter({ hasText: "node-b is overloaded" });
+      await expect(notice).toContainText("node-b is overloaded · CPU", {
+        timeout: 4500,
+      });
+      const remoteReading = page.getByRole("listitem").filter({
+        has: page.getByRole("link", { exact: true, name: "node-b" }),
+      });
+      await expect(remoteReading.getByRole("group")).toHaveAccessibleName(
+        "CPU 1.25 load/core, RAM 37.5%, Disk 88%",
+      );
+      const offlineReading = page.getByRole("listitem").filter({
+        has: page.getByRole("link", { exact: true, name: "node-c" }),
+      });
+      await expect(offlineReading.getByRole("group")).toHaveAccessibleName(
+        "CPU unknown, RAM unknown, Disk unknown",
+      );
+      await expectNoHorizontalOverflow(page);
+
+      await page
+        .getByRole("button", { name: /^Inbox(, \d+ unread)?$/u })
+        .click();
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      const overload = inbox.getByText("node-b is overloaded", { exact: true });
+      await expect(overload).toHaveCount(1);
+      const reads = async () => {
+        const requests = await sentOf(page);
+        return requests.filter(
+          ({ method, target }) =>
+            method === "node.status" && target === "remote:node-b",
+        ).length;
+      };
+      const before = await reads();
+      await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before);
+      await expect(overload).toHaveCount(1);
+
+      fields.hostHealth = {
+        ...sample,
+        loadPerCpu: 0.25,
+        observedAt: new Date().toISOString(),
+        pressure: { level: "ok", resources: [] },
+      };
+      await expect(
+        inbox.getByText("node-b recovered", { exact: true }),
+      ).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await expect(overload).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(inbox).toHaveCount(0);
+      await expect(notice).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
     test("switches the page to Node B, reads its Sessions through it and says it polls", async ({
       page,
     }) => {
       await openAsShell(page, await inProject("web"));
-      const field = await railNode(page);
+      await openRail(page);
+      await expect(
+        sidebar(page).getByRole("combobox"),
+        "the sidebar holds Workspace and Project navigation alone",
+      ).toHaveCount(0);
+      if (isMobile(page)) {
+        await page.keyboard.press("Escape");
+        await expect(sidebar(page)).toHaveCount(0);
+      }
+      const field = pageNode(page);
       await expect(field).toHaveValue("local");
       await expect(field.locator("option")).toHaveText([
         "This machine",
         "node-b",
         "node-c",
       ]);
-      await expect(sidebar(page).getByText(POLLED)).toHaveCount(0);
+      await expect(page.getByText(POLLED)).toHaveCount(0);
       await field.selectOption("remote:node-b");
       await expect(page).toHaveURL(/\/preview\/w\/[^/?]+$/u);
-      const picked = await railNode(page);
+      const picked = pageNode(page);
       await expect(picked).toHaveValue("remote:node-b");
-      await expect(sidebar(page).getByText(POLLED)).toBeVisible();
+      await expect(page.getByText(POLLED)).toBeVisible();
+      // The note takes its own line in the header: nothing runs sideways.
+      await expectNoHorizontalOverflow(page);
       await expect
         .poll(async () => {
           const sent = await sentOf(page);
@@ -84,12 +194,12 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web", "/new"));
-      const field = newSession(page).getByLabel("Node", { exact: true });
+      const field = newSession(page).getByLabel("Run on", { exact: true });
       await expect(field).toHaveValue("local");
       await field.selectOption("remote:node-b");
       await expect(page).toHaveURL(/\/preview\/w\/[^/?]+\/new$/u);
       await expect(
-        newSession(page).getByLabel("Node", { exact: true }),
+        newSession(page).getByLabel("Run on", { exact: true }),
       ).toHaveValue("remote:node-b");
       await expect(newSession(page).getByText(POLLED)).toBeVisible();
       await expect(
@@ -125,15 +235,14 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web"));
-      const picker = await railNode(page);
-      await picker.selectOption("remote:node-c");
+      await pageNode(page).selectOption("remote:node-c");
       await expect(
         page.getByText("The Node did not answer. Check that it is running."),
       ).toBeVisible();
-      const node = await railNode(page);
+      const node = pageNode(page);
       await expect(node).toHaveValue("remote:node-c");
       await node.selectOption("local");
-      await expect(await railNode(page)).toHaveValue("local");
+      await expect(pageNode(page)).toHaveValue("local");
       await expect(
         page.getByText("The Node did not answer. Check that it is running."),
       ).toHaveCount(0);

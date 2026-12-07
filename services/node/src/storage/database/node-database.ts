@@ -875,6 +875,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readRerunTurn: (
       input: Parameters<typeof readRerunTurn>[1],
     ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
+    readonly readSessionActivation: (
+      sessionId: string,
+    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
     readonly readSessionAttachment: (
       sessionId: string,
       sha256: string,
@@ -897,6 +900,14 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       input: Parameters<typeof readSessionRestartHandoff>[1],
     ) => Effect.Effect<
       ReturnType<typeof readSessionRestartHandoff>,
+      NodeRuntimeError
+    >;
+    readonly readSessionRuntimeSettings: (sessionId: string) => Effect.Effect<
+      {
+        readonly executor?: Session["executor"];
+        readonly revision: string;
+        readonly useDefaultEffort?: true;
+      },
       NodeRuntimeError
     >;
     /** The Session's current stop revision; an activation attempt holds the one it read. */
@@ -1410,6 +1421,7 @@ type SessionActivationOperations = Pick<
   | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
   | "queueSessionRestart"
+  | "readSessionActivation"
   | "readSessionHarnessVersion"
   | "readSessionRestartHandoff"
   | "readSessionStopRevision"
@@ -1421,6 +1433,7 @@ type SessionActivationOperations = Pick<
 type SessionActivationMutationOperations = Omit<
   SessionActivationOperations,
   | "listSessionActivations"
+  | "readSessionActivation"
   | "readSessionHarnessVersion"
   | "readSessionRestartHandoff"
   | "readSessionStopRevision"
@@ -1547,6 +1560,15 @@ const makeSessionActivationRejectionOperation = (
     ),
 });
 
+const makeSessionActivationReadOperations = (database: DatabaseSync) => ({
+  readSessionActivation: (sessionId: string) =>
+    wrapSessionRead(() => readSessionActivation(database, sessionId)),
+  readSessionWorkingDirectory: (sessionId: string) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.workingDirectory,
+    ),
+});
+
 const makeSessionActivationOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1556,6 +1578,7 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationRejectionOperation(database, semaphore),
   ...makeSessionRecoveryReasonOperation(database, semaphore),
   ...makeSyncedSkillsOperation(database, semaphore),
+  ...makeSessionActivationReadOperations(database),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
   readSessionHarnessVersion: (sessionId) =>
@@ -1572,10 +1595,6 @@ const makeSessionActivationOperations = (
     ),
   readSessionStopRevision: (sessionId) =>
     wrapSessionRead(() => readSessionStopRevision(database, sessionId)),
-  readSessionWorkingDirectory: (sessionId) =>
-    wrapSessionRead(
-      () => readSessionActivation(database, sessionId)?.workingDirectory,
-    ),
 });
 
 type SessionTurnLifecycleOperations = Pick<
@@ -1930,6 +1949,7 @@ type SessionLedgerOperations = Pick<
   | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
+  | "readSessionRuntimeSettings"
   | "requireSuccessorStart"
   | "searchSessions"
   | "sendSessionMessage"
@@ -2068,6 +2088,8 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  readSessionRuntimeSettings: (sessionId) =>
+    wrapSessionRead(() => readSession(database, sessionId)),
   ...makeSessionAttachmentOperations(database),
   ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),

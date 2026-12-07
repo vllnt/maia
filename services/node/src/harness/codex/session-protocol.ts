@@ -30,6 +30,13 @@ const threadSchema = Schema.Struct({
   thread: Schema.Struct({ id: Schema.String }),
 });
 
+const threadSettingsSchema = Schema.Struct({
+  model: Schema.optional(Schema.String),
+  reasoningEffort: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+export const codexThreadSettings = decodeWith(threadSettingsSchema);
+
 /** Sandbox policies Codex confines a sandboxed Session's commands with. */
 const CONFINED_SANDBOXES: ReadonlySet<string> = new Set([
   "readOnly",

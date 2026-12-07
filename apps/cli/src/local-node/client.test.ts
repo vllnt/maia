@@ -96,7 +96,7 @@ void test("connects through the injected discovery options and passes request op
 
       assert.deepEqual(result, { ok: true, value: "done" });
       assert.deepEqual(calls, [{ profile: "profile-one" }]);
-      assert.equal(yield* node.readStatus, NODE_STATUS);
+      assert.equal(yield* node.readStatus(), NODE_STATUS);
     }),
   ));
 
@@ -290,7 +290,7 @@ void test("a failed local discovery keeps the SDK's reason, so node start knows 
       Effect.flip(
         makeCliNodeOperations({
           discoveryOptions: { runtimeRootOverride: root },
-        }).readStatus,
+        }).readStatus(),
       ),
     );
 
@@ -479,7 +479,7 @@ void test("a Session launch credential reaches the Node as that Session, never a
     assert.deepEqual(errorCodes(cli.stderr), ["role_denied"]);
     assert.deepEqual(
       node.requests.map((request) => request.method),
-      ["node.status", "node.status", "project.show"],
+      ["node.status", "node.status", "node.status", "project.show"],
     );
     node.requests.forEach((request) => {
       assert.equal(request.authorization, `Maia-Session ${credential}`);
