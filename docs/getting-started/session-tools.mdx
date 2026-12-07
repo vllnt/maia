@@ -29,7 +29,7 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `secrets`  | `secret_request`                                                                                                                                                                                               |
 | `spawn`    | `session_create`                                                                                                                                                                                               |
 | `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond`; a worker holds `turn_show` alone                                              |
-| `goals`    | The six `goal_*` tools, for a child's goal                                                                                                                                                                     |
+| `goals`    | `goal_list`, your Project's goals you may read; for an orchestrator also the six `goal_*` tools that drive a child's goal                                                                                      |
 | `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                                                                                                    |
 | `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                                                                                                           |
 | `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                                                               |
@@ -94,13 +94,13 @@ Each group is **shown** (in the list from the start), **offered** (loaded on req
 | Fact the Node owns                                                        | Effect                                                                                                         |
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Every Session                                                             | `core` is shown. `board`, `browser`, `fork`, `inbox`, `mailbox`, `pulls`, `runtime` and `secrets` are offered. |
-| The Session belongs to a Project                                          | `pages`, `project` and `routines` are offered. With no Project all three are withheld.                         |
+| The Session belongs to a Project                                          | `goals`, `pages`, `project` and `routines` are offered. With no Project the last three are withheld.           |
 | It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                                                            |
 | Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                                                            |
 | At least one of its children has not ended                                | `children` is shown; `goals` and `queue` are offered.                                                          |
 | It created children and all of them ended                                 | `children`, `goals` and `queue` are offered.                                                                   |
-| It never created a child                                                  | `children`, `goals` and `queue` are withheld.                                                                  |
-| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children`, `goals` or `queue`.                            |
+| It never created a child                                                  | `children` and `queue` are withheld; `goals` waits for a child with no Project.                                |
+| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children` or `queue`.                                     |
 | Its executor lists tools once                                             | Every offered group is loaded at start. See below.                                                             |
 | Its create or its Agent chose groups                                      | The chosen groups it is offered, and `core`, are loaded at start. See above.                                   |
 
@@ -130,14 +130,14 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 
 | Session                                        | Tools | Bytes  | Budget |
 | ---------------------------------------------- | ----- | ------ | ------ |
-| A Session of a Project                         | 2     | 1,210  | 1,280  |
-| A Session with no Project                      | 2     | 1,210  | 1,280  |
-| An orchestrator at the depth limit             | 2     | 1,210  | 1,280  |
-| An orchestrator with no Project                | 3     | 4,748  | 4,748  |
-| A Project's main Session                       | 7     | 7,850  | 7,850  |
-| A main Session with a live child               | 15    | 14,510 | 14,510 |
-| A worker whose executor lists tools once       | 49    | 42,394 | 42,394 |
-| A main Session whose executor lists tools once | 71    | 64,785 | 64,785 |
+| A Session of a Project                         | 2     | 1,272  | 1,280  |
+| A Session with no Project                      | 2     | 1,272  | 1,280  |
+| An orchestrator at the depth limit             | 2     | 1,272  | 1,280  |
+| An orchestrator with no Project                | 3     | 4,481  | 4,748  |
+| A Project's main Session                       | 7     | 7,583  | 7,850  |
+| A main Session with a live child               | 15    | 14,137 | 14,510 |
+| A worker whose executor lists tools once       | 50    | 43,293 | 43,293 |
+| A main Session whose executor lists tools once | 72    | 65,311 | 65,311 |
 
 A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. The `pages` group (KNOWLEDGE K1) is loaded on demand, so no starting list grows; it raised the lists-once budgets to their measured bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size. One tool with its schema stays within 3,072 bytes and its description within 768.
 

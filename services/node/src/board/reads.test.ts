@@ -163,8 +163,10 @@ const shown = (database: DatabaseSync, sessionId: string) =>
 const list = (
   store: BoardStore,
   parameters: {
+    readonly inProjectId?: string;
     readonly projectId?: string;
     readonly sessionId?: string;
+    readonly state?: "ready";
     readonly workspaceId?: string;
   },
   caller: BoardCaller = OPERATOR,
@@ -491,6 +493,40 @@ describe("board task list by holder", () => {
           ...held.b,
           held.operator,
         ]);
+      }),
+  );
+
+  it.effect(
+    "lists every task of a Project's Workspaces by inProjectId, held or not, and none of another Project's",
+    () =>
+      Effect.gen(function* () {
+        const fixture = setup();
+        const held = yield* holders(fixture);
+        expect(
+          yield* list(fixture.store, { inProjectId: "project_01" }),
+        ).toEqual([
+          held.unheld,
+          ...held.a,
+          ...held.b,
+          ...held.c,
+          held.operator,
+        ]);
+        expect(
+          yield* list(fixture.store, {
+            inProjectId: "project_01",
+            state: "ready",
+          }),
+        ).toEqual([held.unheld]);
+        expect(
+          yield* list(fixture.store, { inProjectId: "project_02" }),
+        ).toEqual(held.d);
+        expect(
+          yield* list(
+            fixture.store,
+            { inProjectId: "project_01" },
+            sessionCaller("session_a"),
+          ),
+        ).toEqual([held.unheld, ...held.a, ...held.b, held.operator]);
       }),
   );
 

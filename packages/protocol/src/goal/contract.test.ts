@@ -18,6 +18,8 @@ import {
   goalClearParametersSchema as clear,
   goalClearResultSchema as clearResult,
   goalDriftChangedSchema as driftChanged,
+  goalListParametersSchema as list,
+  goalListResultSchema as listResult,
   goalMarkParametersSchema as mark,
   goalMarkResultSchema as markResult,
   goalSetParametersSchema as set,
@@ -32,6 +34,7 @@ import {
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_HISTORY,
   MAX_GOAL_LINE_BYTES,
+  MAX_GOAL_LIST,
   MAX_GOAL_TEXT_BYTES,
   MAX_PAUSE_TURNS,
   SESSION_GOAL_TARGET_TYPE,
@@ -314,6 +317,70 @@ describe("goal.show", () => {
     ].forEach((candidate) => {
       expect(showResult.safeParse(candidate).success).toBe(false);
     });
+  });
+});
+
+describe("goal.list", () => {
+  const item = {
+    budget: NONE,
+    dod: { done: 1, total: 3 },
+    revision: "2",
+    sessionId: "session_1",
+    setAt: AT,
+    state: "active",
+    text: "Ship the goal slice.",
+    version: 1,
+  };
+
+  it("names one Project with an optional state and a bounded limit, and nothing wider", () => {
+    expect(list.safeParse({ projectId: "project_1" }).success).toBe(true);
+    expect(
+      list.safeParse({
+        limit: MAX_GOAL_LIST,
+        projectId: "project_1",
+        state: "done",
+      }).success,
+    ).toBe(true);
+    [
+      {},
+      { projectId: "" },
+      { limit: MAX_GOAL_LIST + 1, projectId: "project_1" },
+      { projectId: "project_1", state: "unknown" },
+      { projectId: "project_1", sessionId: "session_1" },
+    ].forEach((candidate) => {
+      expect(list.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("lists each goal with the start of its text and its definition-of-done counts", () => {
+    const listed = {
+      items: [item],
+      method: "goal.list",
+      projectId: "project_1",
+    };
+    expect(listResult.parse(listed)).toEqual(listed);
+    expect(
+      localNodeSuccessResultSchema.safeParse(listed).success &&
+        localNodeRequestPayloadSchema.safeParse({
+          method: "goal.list",
+          parameters: { projectId: "project_1" },
+        }).success,
+    ).toBe(true);
+    [
+      { ...item, text: "x".repeat(201) },
+      { ...item, dod: { done: -1, total: 3 } },
+      { ...item, goal: "Ship." },
+    ].forEach((candidate) => {
+      expect(
+        listResult.safeParse({ ...listed, items: [candidate] }).success,
+      ).toBe(false);
+    });
+    expect(
+      listResult.safeParse({
+        ...listed,
+        items: Array.from({ length: MAX_GOAL_LIST + 1 }, () => item),
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -682,6 +749,7 @@ describe("goal in the Node API", () => {
         .toSorted(),
     ).toEqual([
       "goal.clear",
+      "goal.list",
       "goal.mark",
       "goal.set",
       "goal.show",

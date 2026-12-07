@@ -63,6 +63,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "goals",
       "inbox",
       "mailbox",
       "pages",
@@ -72,6 +73,20 @@ describe("the tools the Node shows each kind of Session", () => {
       "runtime",
       "secrets",
     ]);
+  });
+
+  it("offers every Session of a Project its own goal through goal_list, a worker that tool alone, and none without a Project before a child", () => {
+    expect(
+      showSessionTools(worker).offered.find(({ group }) => group === "goals")
+        ?.tools,
+    ).toEqual(["goal_list"]);
+    expect(offered({ ...worker, project: false })).not.toContain("goals");
+    const lead = { ...manager, canCreateChild: false, relists: true };
+    expect(
+      showSessionTools(lead).offered.find(({ group }) => group === "goals")
+        ?.tools,
+    ).toContain("goal_list");
+    expect(offered({ ...lead, project: false })).not.toContain("goals");
   });
 
   it("shows a worker the turns of a child a person spawned under it, and nothing that steers one", () => {
@@ -109,6 +124,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "goals",
       "inbox",
       "mailbox",
       "pages",
@@ -173,6 +189,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "board",
       "browser",
       "fork",
+      "goals",
       "inbox",
       "mailbox",
       "pages",
@@ -182,8 +199,8 @@ describe("the tools the Node shows each kind of Session", () => {
       "runtime",
       "secrets",
     ]);
-    const asked = showSessionTools(facts, ["spawn", "children", "goals"]);
-    expect(asked.unavailable).toEqual(["children", "goals", "spawn"]);
+    const asked = showSessionTools(facts, ["spawn", "children"]);
+    expect(asked.unavailable).toEqual(["children", "spawn"]);
     expect(sorted(asked.tools)).toEqual(CORE);
   });
 
@@ -202,6 +219,7 @@ describe("loading a group", () => {
     expect(loaded.offered.map(({ group }) => group)).toEqual([
       "browser",
       "fork",
+      "goals",
       "inbox",
       "mailbox",
       "pages",
@@ -293,7 +311,7 @@ describe("an executor that lists tools once", () => {
     });
     expect(leaf.tools).not.toContain("session_create");
     expect(leaf.tools).not.toContain("turn_send");
-    expect(leaf.tools).not.toContain("goal_set");
+    expect(leaf.tools).toContain("goal_list");
     expect(leaf.tools).toContain("project_guard_show");
     expect(
       showSessionTools({ ...worker, project: false, relists: false }).tools,

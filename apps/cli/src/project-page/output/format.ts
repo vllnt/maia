@@ -6,6 +6,7 @@ import type {
   ProjectPageCreateResult,
   ProjectPageHistoryResult,
   ProjectPageListResult,
+  ProjectPageLive,
   ProjectPageMoveResult,
   ProjectPagePatchResult,
   ProjectPageRestoreResult,
@@ -84,7 +85,8 @@ const tableText = ({ body }: BlockOf<"table">): string =>
     ...body.rows.map((row) => tab(row.map((value) => cell(String(value))))),
   ]);
 
-const metricText = ({ body }: BlockOf<"metric">): string =>
+/** A measured metric whose freshness ran out, by the Node's clock, ends its line with `stale`; an unmeasured one says so already. */
+const metricText = ({ body }: BlockOf<"metric">, stale: boolean): string =>
   listed([
     body.value === undefined || body.measuredAt === undefined
       ? "Not measured yet."
@@ -94,17 +96,86 @@ const metricText = ({ body }: BlockOf<"metric">): string =>
           ...(body.freshness === undefined
             ? []
             : [`fresh for ${body.freshness}`]),
+          ...(stale ? ["stale"] : []),
         ]),
   ]);
 
 const linksText = ({ body }: BlockOf<"links">): string =>
   listed(body.items.map((item) => tab([cell(item.label), cell(item.url)])));
 
-const liveText = ({ body }: BlockOf<"live">): string =>
-  listed([`Live: ${body.operation}, shown as ${body.view}.`]);
+type LiveResult = Extract<
+  ProjectPageLive,
+  { readonly result: unknown }
+>["result"];
+
+type ResultOf<TMethod extends LiveResult["method"]> = Extract<
+  LiveResult,
+  { readonly method: TMethod }
+>;
+
+const goalRows = ({ items }: ResultOf<"goal.list">): readonly string[] =>
+  items.map((goal) =>
+    tab([
+      goal.state,
+      goal.sessionId,
+      `${String(goal.dod.done)}/${String(goal.dod.total)} done`,
+      cell(goal.text),
+    ]),
+  );
+
+const pullRows = ({ statuses }: ResultOf<"pr.status">): readonly string[] =>
+  statuses.map(({ link, observation }) =>
+    tab([
+      `#${String(link.number)}`,
+      observation?.state ?? "not observed",
+      link.linkId,
+    ]),
+  );
+
+/** One line per row the bound read returned: its state first, then what names it. */
+const liveRows = (result: LiveResult): readonly string[] => {
+  switch (result.method) {
+    case "board.task.list":
+      return result.items.map((task) =>
+        tab([task.state, cell(task.title), task.id]),
+      );
+    case "goal.list":
+      return goalRows(result);
+    case "inbox.list":
+      return result.items.map((item) =>
+        tab([item.state, item.kind, cell(item.title ?? "-"), item.itemId]),
+      );
+    case "pr.status":
+      return pullRows(result);
+    case "routine.list":
+      return result.items.map((routine) =>
+        tab([routine.state, cell(routine.name), routine.id]),
+      );
+    case "session.list":
+      return result.items.map((session) =>
+        tab([session.state, cell(session.title ?? "-"), session.id]),
+      );
+  }
+};
+
+/** What the Node read for the reader: the rows, or the code it refused the read with. */
+const liveText = (
+  { body }: BlockOf<"live">,
+  live: ProjectPageLive | undefined,
+): string => {
+  const heading = `Live: ${body.operation}, shown as ${body.view}.`;
+  if (live === undefined) return listed([heading]);
+  if ("refused" in live)
+    return listed([`${heading} Refused: ${live.refused}.`]);
+  const rows = liveRows(live.result);
+  return listed([heading, ...(rows.length === 0 ? ["No rows."] : rows)]);
+};
 
 /** A block's body as lines of text, one item, row or link per line. */
-const bodyText = (entry: ProjectPageBlock): string => {
+const bodyText = (
+  entry: ProjectPageBlock,
+  shown: Pick<ProjectPageShowResult, "live" | "metrics">,
+): string => {
   switch (entry.type) {
     case "markdown":
       return markdownText(entry);
@@ -113,27 +184,30 @@ const bodyText = (entry: ProjectPageBlock): string => {
     case "table":
       return tableText(entry);
     case "metric":
-      return metricText(entry);
+      return metricText(entry, shown.metrics[entry.id]?.stale === true);
     case "links":
       return linksText(entry);
     case "live":
-      return liveText(entry);
+      return liveText(entry, shown.live[entry.id]);
   }
 };
 
-const blockText = (entry: ProjectPageBlock): string =>
-  `\n${tab([
-    entry.id,
-    entry.type,
-    `revision ${entry.revision}`,
-    `kept by ${entry.keeper}`,
-    ...(entry.editors === undefined || entry.editors.length === 0
-      ? []
-      : [`edited by ${entry.editors.join(", ")}`]),
-  ])}\n  ${cell(entry.purpose)}\n${bodyText(entry)}`;
+const blockText =
+  (shown: Pick<ProjectPageShowResult, "live" | "metrics">) =>
+  (entry: ProjectPageBlock): string =>
+    `\n${tab([
+      entry.id,
+      entry.type,
+      `revision ${entry.revision}`,
+      `kept by ${entry.keeper}`,
+      ...(entry.editors === undefined || entry.editors.length === 0
+        ? []
+        : [`edited by ${entry.editors.join(", ")}`]),
+    ])}\n  ${cell(entry.purpose)}\n${bodyText(entry, shown)}`;
 
-const formatShow = ({ page }: ProjectPageShowResult): string =>
-  `${fields([
+const formatShow = (shown: ProjectPageShowResult): string => {
+  const { page } = shown;
+  return `${fields([
     ["Title", page.title],
     ["Slug", page.slug],
     ["Page", page.id],
@@ -142,7 +216,8 @@ const formatShow = ({ page }: ProjectPageShowResult): string =>
     ["Updated", page.updatedAt],
     ["By", actorText(page.updatedBy)],
     ["Purpose", page.purpose],
-  ])}${page.blocks.map(blockText).join("")}`;
+  ])}${page.blocks.map(blockText(shown)).join("")}`;
+};
 
 const formatList = ({ pages }: ProjectPageListResult): string =>
   formatRows(

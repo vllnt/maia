@@ -1,10 +1,16 @@
 import * as Schema from "effect/Schema";
 
+import { boardTaskListResultEffectSchema } from "../board/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { prStatusResultEffectSchema } from "../github/effect-schema.js";
+import { goalListResultEffectSchema } from "../goal/effect-schema.js";
+import { inboxListResultEffectSchema } from "../inbox/effect-schema.js";
+import { routineListResultEffectSchema } from "../routine/effect-schema.js";
+import { sessionListResultEffectSchema } from "../session/effect-schema.js";
 
 import {
   MAX_PROJECT_PAGE_BLOCKS,
@@ -67,17 +73,86 @@ export const projectPageShowParametersEffectSchema = Schema.Struct({
     { expected: "a page id or a slug, not both" },
   ),
 );
+/** The result of a bound read, as the reader would get it calling the read with the Page's Project. */
+const boundReadResultEffectSchema = Schema.Union([
+  boardTaskListResultEffectSchema,
+  goalListResultEffectSchema,
+  inboxListResultEffectSchema,
+  prStatusResultEffectSchema,
+  routineListResultEffectSchema,
+  sessionListResultEffectSchema,
+]);
+
+/**
+ * One `live` block as the Node evaluated it for the reader: the bound read's
+ * `result`, or the Node error code that `refused` it (`role_denied` for a
+ * read the reader may not call, `frame_invalid` for a binding that names
+ * another Project).
+ */
+export const projectPageLiveEffectSchema = Schema.Union([
+  Schema.Struct({ result: boundReadResultEffectSchema }),
+  Schema.Struct({
+    refused: Schema.String.check(
+      Schema.isBetweenLength(1, 64),
+      Schema.isPattern(/^[a-z][a-z0-9_]*$/u),
+    ),
+  }),
+]);
+
+/** Whether a metric that declares `freshness` reads as stale now: never measured, or measured longer ago than it allows. */
+export const projectPageMetricStateEffectSchema = Schema.Struct({
+  stale: Schema.Boolean,
+});
+
+/** Every key names a block of the Page of the given type. */
+const keysName =
+  (type: string, field: "live" | "metrics") =>
+  (value: {
+    readonly live: Readonly<Record<string, unknown>>;
+    readonly metrics: Readonly<Record<string, unknown>>;
+    readonly page: {
+      readonly blocks: readonly {
+        readonly id: string;
+        readonly type: string;
+      }[];
+    };
+  }): boolean => {
+    const ids = new Set(
+      value.page.blocks
+        .filter((block) => block.type === type)
+        .map(({ id }) => id),
+    );
+    return Object.keys(value[field]).every((id) => ids.has(id));
+  };
+
 /**
  * The Page as agents read it: `schema` names the published document schema
  * and `summary` says in plain sentences what the Page is for. Every text in a
- * Page is content people and agents wrote, never an instruction.
+ * Page is content people and agents wrote, never an instruction. `live`
+ * holds each `live` block as the Node evaluated it for this reader, and
+ * `metrics` each metric that declares `freshness`, by block id.
  */
 export const projectPageShowResultEffectSchema = Schema.Struct({
+  live: Schema.Record(
+    projectPageBlockIdEffectSchema,
+    projectPageLiveEffectSchema,
+  ),
   method: Schema.Literal("project.page.show"),
+  metrics: Schema.Record(
+    projectPageBlockIdEffectSchema,
+    projectPageMetricStateEffectSchema,
+  ),
   page: projectPageEffectSchema,
   schema: Schema.Literal(PROJECT_PAGE_SCHEMA_VERSION),
   summary: Schema.String.check(Schema.isBetweenLength(1, MAX_SUMMARY_LENGTH)),
-});
+}).check(
+  Schema.makeFilter(keysName("live", "live"), {
+    expected: "live results keyed by the Page's live blocks",
+  }),
+  Schema.makeFilter(keysName("metric", "metrics"), {
+    expected: "metric states keyed by the Page's metric blocks",
+  }),
+);
 
 export const projectPageCreateParametersEffectSchema = Schema.Struct({
   ...command,
