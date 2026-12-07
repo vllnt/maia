@@ -717,6 +717,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F11",
   }),
   shell({
+    id: "open-in-editor",
+    operations: ["editor.list", "editor.open"],
+    routeKinds: ["session"],
+    title:
+      "Open a Session's worktree, or one changed file, in an editor on the Node's machine",
+    userFlow: "F4",
+  }),
+  shell({
     id: "source-control",
     operations: ["source-control.status", "workspace.code-host.access.show"],
     routeKinds: ["settings", "project"],

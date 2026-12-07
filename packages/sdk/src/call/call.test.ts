@@ -617,6 +617,51 @@ void test("the typed call returns a detach preview and verifies the receipt of t
   );
 });
 
+/** An `editor.open` answer whose receipt targets `id`. */
+const openedFor = (kind: "project" | "session", id: string) =>
+  ({
+    commandId: "command_editor",
+    delivery: "new",
+    editor: { id: "configured", label: "my-editor" },
+    method: "editor.open",
+    receipt: {
+      ...renamed.receipt,
+      commandId: "command_editor",
+      method: "editor.open",
+      target: { id, type: "editor" },
+    },
+    target: { id, kind },
+  }) as const;
+
+void test("the typed call opens an editor and verifies its receipt targets the Session or Project the request named", async () => {
+  const bySession = openedFor("session", "session_01");
+  const byProject = openedFor("project", "project_01");
+  assert.deepEqual(
+    await clientFor(bySession).call(
+      "editor.open",
+      { commandId: "command_editor", sessionId: "session_01" },
+      options,
+    ),
+    bySession,
+  );
+  assert.deepEqual(
+    await clientFor(byProject).call(
+      "editor.open",
+      { commandId: "command_editor", projectId: "project_01" },
+      options,
+    ),
+    byProject,
+  );
+  await assert.rejects(
+    clientFor(bySession).call(
+      "editor.open",
+      { commandId: "command_editor", sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call returns a setup preview and verifies the receipt of the approval", async () => {
   const previewed = {
     approved: false,
@@ -964,6 +1009,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "browser.close",
     "source-control.status",
     "source-control.repositories.list",
+    "editor.list",
+    "editor.open",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,
