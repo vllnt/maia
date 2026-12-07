@@ -6,6 +6,7 @@ import {
   projectPageCreateToolInputEffectSchema,
   projectPagePatchToolInputEffectSchema,
 } from "../project-page/effect-schema.js";
+import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
 
 const collectParameters = (
   schema: unknown,
@@ -42,13 +43,23 @@ export const requestParametersEffectSchemas = (): ReadonlyMap<
   return found;
 };
 
-/**
- * Smaller inputs a Session tool lists in place of its request's, where the
- * request's would cost every tool list kilobytes. Each admits every valid
- * request; the Node still checks each call against the request schema.
- */
+/** The worktree path option belongs to operator reads. */
+export const coordinatorToolInputEffectSchemas: ReadonlyMap<
+  string,
+  Schema.Top
+> = new Map([
+  [
+    "session.show",
+    Schema.Struct({
+      sessionId: sessionShowParametersEffectSchema.fields.sessionId,
+    }),
+  ],
+]);
+
+/** Session tools also use compact schemas for structured Project page inputs. */
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
+    ...coordinatorToolInputEffectSchemas,
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],
   ]);
