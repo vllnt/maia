@@ -58,7 +58,7 @@ export type NodeRequestExecutorInput = {
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
   readonly localCredential: string;
   readonly status: (
-    includeHostHealth?: boolean,
+    hostHealthDetail?: "pressure" | true,
   ) => Effect.Effect<LocalNodeStatusResult>;
 };
 
@@ -186,9 +186,9 @@ export const statusResponse = Effect.fn("LocalServer.statusResponse")(
   function* (
     input: Pick<NodeRequestExecutorInput, "status">,
     correlationId: string,
-    includeHostHealth?: true,
+    hostHealthDetail?: "pressure" | true,
   ): Effect.fn.Return<LocalNodeResponseEnvelope> {
-    const status = yield* input.status(includeHostHealth);
+    const status = yield* input.status(hostHealthDetail);
     const parsed = localNodeResponseEnvelopeSchema.safeParse({
       ...responseMetadata(correlationId),
       payload: { ok: true, result: status },

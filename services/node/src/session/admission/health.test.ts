@@ -29,22 +29,96 @@ const boundary = {
 };
 
 describe("Node host health", () => {
-  it("uses the admission boundaries and reports the existing memory warning", () => {
-    expect(hostStatusOf(config, boundary, AT).hostHealth).toEqual({
-      cpuCores: 8,
-      diskFreeGib: 10,
-      diskFreePercent: 2,
-      diskTotalGib: 500,
-      loadPerCpu: 1,
-      memoryAvailableGib: 2,
-      memoryAvailablePercent: 5,
-      memoryTotalGib: 40,
-      observedAt: AT,
-      pressure: { level: "busy", resources: ["memory"] },
+  it("warns before the effective disk floor without refusing new work", () => {
+    const sample = {
+      ...boundary,
+      diskFreePercent: 2.3,
+      memoryAvailablePercent: 25,
+    };
+    expect(
+      hostStatusOf(config, sample, { observedAt: AT }).hostHealth,
+    ).toMatchObject({
+      diskFreeGib: 11.5,
+      pressure: { level: "warn", resources: ["disk"] },
     });
     expect(
-      hostStatusOf(config, { ...boundary, memoryAvailablePercent: 20 }, AT)
-        .hostHealth?.pressure,
+      hostStatusOf(
+        config,
+        { ...sample, diskFreePercent: 2 },
+        { observedAt: AT },
+      ).hostHealth?.pressure,
+    ).toEqual({ level: "warn", resources: ["disk"] });
+    expect(
+      hostStatusOf(
+        config,
+        { ...sample, diskFreePercent: 2.5 },
+        { observedAt: AT },
+      ).hostHealth?.pressure,
+    ).toEqual({ level: "ok", resources: [] });
+    expect(
+      hostStatusOf({ ...config, minimumDiskFreePercent: 0 }, sample, {
+        observedAt: AT,
+      }).hostHealth?.pressure,
+    ).toEqual({ level: "ok", resources: [] });
+  });
+
+  it("reports a disk warning alongside a CPU overload", () => {
+    const sample = { ...boundary, diskFreePercent: 2.3, loadPerCpu: 2 };
+    expect(
+      hostStatusOf(config, sample, { observedAt: AT }).hostHealth,
+    ).toMatchObject({
+      diskPressure: "warn",
+      pressure: { level: "overloaded", resources: ["cpu"] },
+    });
+  });
+
+  it("keeps disk warning independent when CPU is unavailable", () => {
+    const sample = {
+      ...boundary,
+      diskFreePercent: 2.3,
+      loadPerCpu: Number.NaN,
+    };
+    const health = hostStatusOf(config, sample, { observedAt: AT }).hostHealth;
+    expect(health?.diskPressure).toBe("warn");
+    expect(health?.pressure).toBeUndefined();
+  });
+
+  it("keeps the original detailed verdict for older clients", () => {
+    const sample = { ...boundary, diskFreePercent: 2.3 };
+    const previous = hostStatusOf(config, sample, {
+      includeWarnings: false,
+      observedAt: AT,
+    }).hostHealth;
+    expect(previous?.pressure).toEqual({
+      level: "busy",
+      resources: ["memory"],
+    });
+    expect(previous).not.toHaveProperty("diskPressure");
+  });
+
+  it("uses the admission boundaries and reports the existing memory warning", () => {
+    const sample = { ...boundary, diskFreePercent: 3 };
+    expect(hostStatusOf(config, sample, { observedAt: AT }).hostHealth).toEqual(
+      {
+        cpuCores: 8,
+        diskFreeGib: 15,
+        diskFreePercent: 3,
+        diskPressure: "ok",
+        diskTotalGib: 500,
+        loadPerCpu: 1,
+        memoryAvailableGib: 2,
+        memoryAvailablePercent: 5,
+        memoryTotalGib: 40,
+        observedAt: AT,
+        pressure: { level: "busy", resources: ["memory"] },
+      },
+    );
+    expect(
+      hostStatusOf(
+        config,
+        { ...sample, memoryAvailablePercent: 20 },
+        { observedAt: AT },
+      ).hostHealth?.pressure,
     ).toEqual({ level: "ok", resources: [] });
     expect(
       hostStatusOf(
@@ -55,7 +129,7 @@ describe("Node host health", () => {
           loadPerCpu: 1.01,
           memoryAvailablePercent: 4.99,
         },
-        AT,
+        { observedAt: AT },
       ).hostHealth?.pressure,
     ).toEqual({ level: "overloaded", resources: ["cpu", "memory", "disk"] });
   });
@@ -66,7 +140,7 @@ describe("Node host health", () => {
       diskFreePercent: Number.NaN,
       diskTotalBytes: Number.NaN,
     };
-    const healthyCpu = hostStatusOf(config, partial, AT);
+    const healthyCpu = hostStatusOf(config, partial, { observedAt: AT });
     expect(healthyCpu.host).toBeUndefined();
     expect(healthyCpu.hostHealth).toMatchObject({
       loadPerCpu: 1,
@@ -75,8 +149,8 @@ describe("Node host health", () => {
     expect(healthyCpu.hostHealth).not.toHaveProperty("diskFreeGib");
     expect(healthyCpu.hostHealth).not.toHaveProperty("pressure");
     expect(
-      hostStatusOf(config, { ...partial, loadPerCpu: 2 }, AT).hostHealth
-        ?.pressure,
+      hostStatusOf(config, { ...partial, loadPerCpu: 2 }, { observedAt: AT })
+        .hostHealth?.pressure,
     ).toEqual({ level: "overloaded", resources: ["cpu"] });
   });
 
@@ -98,7 +172,7 @@ describe("Node host health", () => {
         });
         expect(hostHealth).not.toHaveProperty("diskFreePercent");
         expect(
-          yield* readHostStatus(`${directory}/missing`, false),
+          yield* readHostStatus(`${directory}/missing`),
         ).not.toHaveProperty("hostHealth");
       }).pipe(Effect.provide(NodeFileSystem.layer)),
   );

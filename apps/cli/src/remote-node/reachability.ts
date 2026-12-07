@@ -106,7 +106,7 @@ const observeBridge = (node: RemoteNodeRecord, ssh?: SshLayer) =>
       [
         activeSessionsOf(bridge.client),
         Effect.flatMap(newCliIdentifier("request"), (messageId) =>
-          bridge.client.status({ hostHealth: true, messageId }),
+          bridge.client.status({ hostHealth: "pressure", messageId }),
         ).pipe(Effect.orElseSucceed(() => bridge.status)),
       ],
       { concurrency: 2 },

@@ -6,7 +6,7 @@ import {
   readHeadroomConfig,
 } from "../../configuration/index.js";
 
-import { hostPressureOf, validHostReading } from "./gate.js";
+import { hostVerdictsOf, validHostReading } from "./gate.js";
 import {
   type HostCapacityReading,
   hostFactsOf,
@@ -50,13 +50,19 @@ const hostSizes = (
 export const hostStatusOf = (
   config: HeadroomConfig,
   reading: HostCapacityReading,
-  observedAt: string,
+  {
+    includeWarnings = true,
+    observedAt,
+  }: {
+    readonly includeWarnings?: boolean;
+    readonly observedAt: string;
+  },
 ): Pick<LocalNodeStatusResult, "host" | "hostHealth"> => {
   const { diskFreePercent, loadPerCpu, memoryAvailablePercent } = reading;
   const cpu = validHostReading("cpu", loadPerCpu);
   const disk = validHostReading("disk", diskFreePercent);
   const memory = validHostReading("memory", memoryAvailablePercent);
-  const pressure = hostPressureOf(config, reading);
+  const verdicts = hostVerdictsOf(config, reading, includeWarnings);
   return {
     ...(cpu && disk && memory
       ? { host: { ...hostFactsOf(reading), observedAt } }
@@ -67,24 +73,23 @@ export const hostStatusOf = (
       ...(disk ? { diskFreePercent } : {}),
       ...(memory ? { memoryAvailablePercent } : {}),
       observedAt,
-      ...(pressure === undefined ? {} : { pressure }),
+      ...verdicts,
     },
   };
 };
 
 export const readHostStatus = (
   stateDirectory: string,
-  includeHostHealth: boolean,
+  hostHealthDetail?: "pressure" | true,
 ) =>
   Effect.gen(function* () {
     const config = yield* readHeadroomConfig;
     const reading = yield* observeHostCapacity(stateDirectory);
-    const status = hostStatusOf(
-      config,
-      reading,
-      DateTime.formatIso(yield* DateTime.now),
-    );
-    return includeHostHealth
-      ? status
-      : { ...(status.host === undefined ? {} : { host: status.host }) };
+    const status = hostStatusOf(config, reading, {
+      includeWarnings: hostHealthDetail === "pressure",
+      observedAt: DateTime.formatIso(yield* DateTime.now),
+    });
+    return hostHealthDetail === undefined
+      ? { ...(status.host === undefined ? {} : { host: status.host }) }
+      : status;
   });

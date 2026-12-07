@@ -107,6 +107,15 @@ describe("where a pick of a Node lands", () => {
     ).toEqual({ entry: NODE_B, path: NEW_SESSION_LANDING });
   });
 
+  it("keeps the Workspace container route when a notice switches Nodes", async () => {
+    const href = "/preview/w/container_b/p/project_b/s/session_b";
+    expect(
+      await Effect.runPromise(
+        landingOn(choice, { key: NODE_B.key, landing: { href } }),
+      ),
+    ).toEqual({ entry: NODE_B, path: href });
+  });
+
   it("lands nowhere for a key no list names", async () => {
     expect(
       await Effect.runPromise(
