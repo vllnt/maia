@@ -1,8 +1,6 @@
 import { useId } from "react";
 
-import { cn } from "@vllnt/ui";
-import { ChevronRight } from "lucide-react";
-
+import { ListGroupHeading } from "../../rows";
 import { WindowedList } from "../../windowed-list";
 
 import { SessionRowItem, type SessionRowItemProps } from "./session-row-item";
@@ -25,67 +23,8 @@ export type GroupSectionProps = Pick<
 
 export const GROUP_PAD = "px-[var(--shell-thread-pad-x)]";
 
-const CAPS =
-  "text-[length:var(--shell-fs-caps)] font-[var(--shell-fw-semibold)] uppercase leading-[var(--shell-lh-meta)] tracking-[var(--shell-caps-tracking)]";
-
-/** The heading colour: the needs-you colour for what waits on the person, quiet for the rest. */
-const labelTone = (urgent: boolean) =>
-  urgent
-    ? "text-[oklch(var(--status-needs-you))]"
-    : "text-[oklch(var(--shell-text-secondary))]";
-
-/** The needs-you count is dimmer in dark, as the reference draws it; in light the full colour keeps its contrast. */
-const countTone = (urgent: boolean) =>
-  urgent
-    ? "text-[oklch(var(--status-needs-you))] dark:text-[oklch(var(--status-needs-you)/0.6)]"
-    : "text-[oklch(var(--shell-text-muted))]";
-
-/**
- * A group's caps heading, a button that folds or opens its rows: a chevron
- * that points down while open, the label and the count, which stays in
- * view while the person keeps the rows folded.
- */
-const GroupHeading = ({
-  collapsed,
-  group,
-  listId,
-  onToggle,
-}: Pick<GroupSectionProps, "collapsed" | "group" | "onToggle"> & {
-  readonly listId: string;
-}) => (
-  <h3 className={cn(GROUP_PAD, "flex h-[var(--shell-thread-group-head-h)]")}>
-    <button
-      aria-controls={collapsed ? undefined : listId}
-      aria-expanded={!collapsed}
-      className={cn(
-        CAPS,
-        "-mx-1 flex min-w-0 items-center gap-x-1.5 rounded-[var(--radius-control)] px-1 outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-ring",
-        group.mono === true
-          ? "font-mono normal-case tracking-normal"
-          : undefined,
-        labelTone(group.urgent),
-      )}
-      onClick={onToggle}
-      type="button"
-    >
-      <ChevronRight
-        aria-hidden="true"
-        className={cn(
-          "h-3 w-3 shrink-0 transition-transform",
-          collapsed ? undefined : "rotate-90",
-        )}
-        strokeWidth={2}
-      />
-      <span className="truncate">{group.label}</span>
-      <span className={cn("tabular-nums", countTone(group.urgent))}>
-        {group.sessions.length}
-      </span>
-    </button>
-  </h3>
-);
-
-/** A row's height before it renders: `--shell-thread-row-h`, 54 px; the list measures each one. */
-const ROW_ESTIMATE = 54;
+/** A row's height before it renders: `--shell-thread-row-h` (54 px), or `--shell-row-h` (36 px) compact; the list measures each one. */
+const estimateOf = (compact: boolean) => (compact ? 36 : 54);
 
 /**
  * One section: its heading with the count, then its rows unless folded. The
@@ -110,17 +49,20 @@ export const GroupSection = ({
       aria-label={group.label}
       className="pt-[var(--shell-thread-group-gap)]"
     >
-      <GroupHeading
-        collapsed={collapsed}
-        group={group}
-        listId={listId}
-        onToggle={onToggle}
-      />
+      <div className={GROUP_PAD}>
+        <ListGroupHeading
+          count={group.sessions.length}
+          label={group.label}
+          name={group.mono === true}
+          toggle={{ collapsed, controls: listId, onToggle }}
+          urgent={group.urgent}
+        />
+      </div>
       {collapsed ? null : (
         <WindowedList
           as="ul"
           className={GROUP_PAD}
-          estimate={ROW_ESTIMATE}
+          estimate={estimateOf(compact)}
           id={listId}
           items={group.sessions}
           {...(tabStopId === undefined ? {} : { keep: tabStopId })}

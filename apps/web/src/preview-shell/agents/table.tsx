@@ -11,6 +11,7 @@ import {
 } from "@vllnt/ui";
 import { ChevronDown, Plus } from "lucide-react";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import { AgentFace, ageOf, useGoalBoard } from "../goals";
 import { ShellLink as Link } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
@@ -24,9 +25,7 @@ import {
   agentStatusLabelOf,
   BUTTON,
   CAPS,
-  FOCUS,
   META,
-  NAME,
   PRIMARY,
   ScopePill,
 } from "./parts";
@@ -144,10 +143,9 @@ const RowFacts = ({
       <span
         className={cn(
           META,
-          "hidden w-24 shrink-0 items-center gap-x-1.5 [@container(min-width:38rem)]:flex",
+          "hidden w-24 shrink-0 truncate [@container(min-width:38rem)]:block",
         )}
       >
-        <AgentStateDot agent={agent} />
         {agentStatusLabelOf(agent)}
       </span>
       <span
@@ -164,9 +162,30 @@ const RowFacts = ({
 };
 
 /**
- * One table row (48 px): face, name over its instruction (or the Node's
- * answer to a Disable asked here), scope, state, executor and model,
- * current goal, last run, menu.
+ * The line under a row's name: its instruction or current goal; below 30rem,
+ * where the scope and state columns leave, its scope and state instead, so
+ * a phone still tells the rows apart (UI-AUDIT W19).
+ */
+const RowLine = ({
+  agent,
+  projects,
+  summary,
+}: Pick<RowProps, "agent" | "projects"> & { readonly summary: string }) => (
+  <>
+    <span className="[@container(min-width:30rem)]:hidden">
+      {scopeLabelOf(agent.scope, projects)} · {agentStatusLabelOf(agent)}
+    </span>
+    <span className="hidden [@container(min-width:30rem)]:inline">
+      {summary}
+    </span>
+  </>
+);
+
+/**
+ * One row of the list: state, face, the name over its instruction (or the
+ * Node's answer to a Disable asked here), then scope, state, executor and
+ * model, last run and the menu as the row widens. The name's link covers
+ * the row; the menu sits above it.
  */
 const AgentTableRow = ({
   agent,
@@ -182,38 +201,54 @@ const AgentTableRow = ({
   const answered =
     disable.state.step === "done" || disable.state.step === "failed";
   return (
-    <li className="flex h-12 items-center gap-x-3 rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] hover:bg-[oklch(var(--shell-row-hover))]">
-      <AgentFace agent={agent} />
-      <Link
-        className={cn("flex min-w-[8rem] flex-1 flex-col", FOCUS)}
-        href={agentChatHrefOf(workspaceId, agent.id)}
-      >
-        <span className={NAME} title={agent.name}>
-          {agent.name}
-        </span>
-        {answered ? (
-          <FlowOutcome className="truncate" state={disable.state} />
-        ) : (
-          <span className={cn(META, "truncate")} title={summary}>
-            {summary}
-          </span>
-        )}
-      </Link>
-      <RowFacts agent={agent} executors={executors} projects={projects} />
-      <LastRun agent={agent} />
-      <AgentMenu
-        agent={agent}
-        chatHref={agentChatHrefOf(workspaceId, agent.id)}
-        {...(agent.detail.enabled
-          ? {
-              onDisable: () => {
-                disable.ask({ agentId: agent.id, kind: "disable" });
-              },
-            }
-          : {})}
-        settingsHref={agentSettingsHrefOf(workspaceId, agent.id)}
+    <li
+      className={cn(
+        listRowClass({ twoLines: true }),
+        "relative has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-ring",
+      )}
+    >
+      <ListRowBody
+        end={
+          <>
+            <RowFacts agent={agent} executors={executors} projects={projects} />
+            <LastRun agent={agent} />
+            <span className="relative z-10 flex">
+              <AgentMenu
+                agent={agent}
+                chatHref={agentChatHrefOf(workspaceId, agent.id)}
+                {...(agent.detail.enabled
+                  ? {
+                      onDisable: () => {
+                        disable.ask({ agentId: agent.id, kind: "disable" });
+                      },
+                    }
+                  : {})}
+                settingsHref={agentSettingsHrefOf(workspaceId, agent.id)}
+              />
+            </span>
+            <FlowDialog controls={disable} label="Disable" />
+          </>
+        }
+        icon={<AgentFace agent={agent} />}
+        status={<AgentStateDot agent={agent} />}
+        subtitle={
+          answered ? (
+            <FlowOutcome className="truncate" state={disable.state} />
+          ) : (
+            <RowLine agent={agent} projects={projects} summary={summary} />
+          )
+        }
+        subtitleText={summary}
+        title={
+          <Link
+            className="outline-none after:absolute after:inset-0"
+            href={agentChatHrefOf(workspaceId, agent.id)}
+          >
+            {agent.name}
+          </Link>
+        }
+        titleText={agent.name}
       />
-      <FlowDialog controls={disable} label="Disable" />
     </li>
   );
 };
