@@ -85,6 +85,9 @@ process.stdin.on("data", (chunk) => {
         const unknown = { codexErrorInfo: "modelNotFound", message: "unknown provider for model gpt-5.5" };
         fail(unknown, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: unknown, id: "turn_native", status: "failed" } } });
+      } else if (mode === "network-failure") {
+        fail(lostRetry, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: lostRetry, id: "turn_native", status: "failed" } } });
       } else if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
@@ -125,6 +128,8 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
+      } else if (mode === "terminal-limit") {
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: { codexErrorInfo: "usageLimitExceeded" }, id: "turn_native", status: "failed" } } });
       } else if (mode === "background") {
         complete();
         setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);

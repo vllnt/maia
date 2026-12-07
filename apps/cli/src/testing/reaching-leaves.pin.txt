@@ -223,6 +223,7 @@ session turn send
 session turn show
 session turn wait
 session unarchive
+session usage-limit set
 session wait
 setup
 source-control status

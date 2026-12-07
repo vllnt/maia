@@ -49,6 +49,8 @@ import {
   sessionSwitchConfirmResultEffectSchema,
   sessionSwitchPreviewParametersEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
@@ -68,6 +70,7 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import { sessionUsageLimitEffectSchema } from "./turn-event-effect-schema.js";
 import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,
@@ -269,6 +272,7 @@ export type SessionResult =
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
   | SessionUnarchiveResult
+  | SessionUsageLimitSetResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
@@ -457,6 +461,27 @@ export const sessionPinResultSchema = makeEffectRuntimeSchema(
 
 export type SessionPinResult = InferRuntimeSchema<
   typeof sessionPinResultSchema
+>;
+
+export const sessionUsageLimitSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitEffectSchema,
+);
+export type SessionUsageLimit = InferRuntimeSchema<
+  typeof sessionUsageLimitSchema
+>;
+
+export const sessionUsageLimitSetParametersSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetParametersEffectSchema,
+);
+export type SessionUsageLimitSetParameters = InferRuntimeSchema<
+  typeof sessionUsageLimitSetParametersSchema
+>;
+
+export const sessionUsageLimitSetResultSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetResultEffectSchema,
+);
+export type SessionUsageLimitSetResult = InferRuntimeSchema<
+  typeof sessionUsageLimitSetResultSchema
 >;
 
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(

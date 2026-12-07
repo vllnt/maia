@@ -1,3 +1,5 @@
+import type { SessionUsageLimit } from "@maiaos/sdk";
+
 import type { PanelTools } from "./dock";
 import type { SessionGoalMark } from "./session-marks";
 
@@ -72,6 +74,7 @@ export type SessionRow = {
   readonly title: string;
   /** When the Session last changed (ISO), for the Inbox's order and ages; absent when the data names none. */
   readonly updatedAt?: string;
+  readonly usageLimit?: SessionUsageLimit;
   /** What a `needs-you` Session waits on; absent for any other. */
   readonly waitsFor?: SessionWait;
   /** The age the Sessions panel shows: `19m ago`, `11/22/2026`. */

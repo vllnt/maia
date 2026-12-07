@@ -344,6 +344,14 @@ export type ShellSource = {
       sessionId: string,
       onFailed: (text: string) => void,
     ) => void;
+    readonly usageLimit?: (
+      change: {
+        readonly action: "at-reset" | "snooze";
+        readonly sessionId: string;
+        readonly turnId: string;
+      },
+      onFailed: (text: string) => void,
+    ) => void;
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;

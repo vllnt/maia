@@ -308,6 +308,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-usage-limit",
+    operations: ["session.usage-limit.set"],
+    routeKinds: ["session"],
+    title: "A Session snoozes its usage-limit notice and resumes at reset",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-question",
     operations: ["approval.show"],
     routeKinds: ["session", "project"],

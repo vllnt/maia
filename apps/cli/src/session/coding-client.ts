@@ -1,7 +1,12 @@
-import type { SessionArchiveResult, SessionDiffResult } from "@maiaos/sdk";
+import type {
+  SessionArchiveResult,
+  SessionDiffResult,
+  SessionUsageLimitSetResult,
+} from "@maiaos/sdk";
 import {
   sessionArchiveParametersSchema,
   sessionDiffParametersSchema,
+  sessionUsageLimitSetParametersSchema,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -10,6 +15,8 @@ import {
   type CliNodeOperations,
   commandIdentifier,
 } from "../local-node/index.js";
+
+import type { SetSessionUsageLimitInput } from "./marks/index.js";
 
 export type DiffSessionInput = {
   readonly sessionId: string;
@@ -24,7 +31,21 @@ export type ArchiveSessionInput = {
   readonly transcriptPath?: string;
 };
 
-/** Review and archive of coding Sessions, each one Node operation. */
+const setUsageLimit = (
+  node: CliNodeOperations,
+  input: SetSessionUsageLimitInput,
+) =>
+  Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+    node.runValidatedNodeOperation(
+      { ...input, commandId },
+      sessionUsageLimitSetParametersSchema,
+      (client, parameters, options) =>
+        client.setSessionUsageLimit(parameters, options),
+      { commandId },
+    ),
+  );
+
+/** Review, archive and usage-limit recovery of coding Sessions. */
 export const makeCodingSessionClient = (node: CliNodeOperations) => ({
   archiveSession: (
     input: ArchiveSessionInput,
@@ -50,4 +71,7 @@ export const makeCodingSessionClient = (node: CliNodeOperations) => ({
       sessionDiffParametersSchema,
       (client, parameters, options) => client.diffSession(parameters, options),
     ),
+  setSessionUsageLimit: (
+    input: SetSessionUsageLimitInput,
+  ): CliNodeEffect<SessionUsageLimitSetResult> => setUsageLimit(node, input),
 });

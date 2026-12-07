@@ -81,11 +81,6 @@ import { ClaudeTurns } from "./turns.js";
 
 useSessionFixture();
 
-const rejectedWindow = sdkMessage([
-  ["rate_limit_info", { resetsAt: 1_791_046_697, status: "rejected" }],
-  ["type", "rate_limit_event"],
-]);
-
 /** A `packages` folder under the root, with its identity moved by `skew` to model a swap. */
 const packagesDirectory = async (
   root: string,
@@ -1108,24 +1103,6 @@ describe("Claude Code Session conversation", () => {
       });
       expect(await readdir(elsewhere)).toEqual([]);
     });
-  });
-
-  it("records a rejected subscription window and fails the turn as saturated", async () => {
-    const { limits, value } = await run({
-      script: {
-        beforeResult: [rejectedWindow],
-        failed: true,
-        subscriptionType: "Claude Max",
-      },
-      use: (conversation) => settle(conversation, "work"),
-    });
-    expect(value).toMatchObject({ failure: { code: "saturated" } });
-    expect(limits).toEqual([
-      {
-        connectionId: "connection_claude",
-        limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
-      },
-    ]);
   });
 });
 

@@ -44,9 +44,39 @@ export const activityKind = (message: SDKMessage): string => {
 /** ISO reset time of a rejected subscription window, when Claude reports one. */
 export const rejectedUntil = (event: SDKRateLimitEvent): string | undefined => {
   const info = event.rate_limit_info;
-  if (info.status !== "rejected" || info.resetsAt === undefined) return;
-  return new Date(info.resetsAt * 1000).toISOString();
+  if (info.status !== "rejected" || info.resetsAt === undefined)
+    return undefined;
+  const reset = new Date(info.resetsAt * 1000);
+  return Number.isFinite(reset.getTime()) ? reset.toISOString() : undefined;
 };
+
+/** A typed assistant refusal needs a failed result unless the CLI marked it terminal. */
+export const usageLimitSignal = (
+  message: SDKMessage,
+): "pending" | "terminal" | undefined => {
+  if (
+    message.type === "rate_limit_event" &&
+    message.rate_limit_info.status === "rejected"
+  )
+    return "terminal";
+  if (message.type !== "assistant" || message.error !== "rate_limit")
+    return undefined;
+  if (Reflect.get(message, "apiErrorIsTransient") === true) return undefined;
+  return Reflect.get(message, "apiErrorIsTransient") === false &&
+    Reflect.get(message, "apiErrorStatus") === 429 &&
+    Reflect.get(message, "apiErrorType") === "rate_limit_error" &&
+    Reflect.get(message, "isApiErrorMessage") === true &&
+    Reflect.get(message, "failedResponseHadNoToolCall") === true
+    ? "terminal"
+    : "pending";
+};
+
+/** A tool can have taken effect before the request ran out of usage. */
+export const startedTool = (message: SDKMessage): boolean =>
+  (message.type === "assistant" && toolUseNames(message).length > 0) ||
+  (message.type === "stream_event" &&
+    message.event.type === "content_block_start" &&
+    message.event.content_block.type === "tool_use");
 
 export type TurnOutcome =
   | {

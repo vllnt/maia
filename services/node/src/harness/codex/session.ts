@@ -18,7 +18,7 @@ import {
 
 import {
   makeNodeRuntimeError,
-  makeSaturatedError,
+  makeProviderUsageLimitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
@@ -354,6 +354,7 @@ export type TurnState = {
   readonly model?: string;
   /** Done when the running retry window ends because the turn progressed. */
   progressed: Deferred.Deferred<void>;
+  replayable: boolean;
   /** Codex retried since the turn last progressed. */
   retried: boolean;
   /** Done at the first retry after progress: a retry window starts. */
@@ -386,6 +387,13 @@ const completionFailure = (
     ? (state.failure ?? codexFailureDetail(completion.error, state.model))
     : codexFailureDetail(completion.error, state.model);
 
+const codexUsageLimitFailure = (replayable: boolean) =>
+  Effect.fail(
+    makeProviderUsageLimitError("The Codex account reached its usage limit.", {
+      replayable,
+    }),
+  );
+
 const settleFromCompletion = (
   state: TurnState,
   parameters: unknown,
@@ -399,13 +407,12 @@ const settleFromCompletion = (
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
     });
   }
-  if (state.limited)
-    return Effect.fail(
-      makeSaturatedError(
-        "account",
-        "The Codex account reached its usage limit.",
-      ),
-    );
+  if (
+    completion.status === "failed" &&
+    (isCodexUsageLimit(completion) ||
+      (completion.error == undefined && state.limited))
+  )
+    return codexUsageLimitFailure(state.replayable);
   if (completion.status === "failed")
     return Effect.fail(codexTurnFailure(completionFailure(state, completion)));
   return Effect.fail(
@@ -447,6 +454,14 @@ const markProgress = (state: TurnState): void => {
   state.retrying = Deferred.makeUnsafe();
 };
 
+const itemCanReplay = (parameters: unknown): boolean => {
+  const item = completedCodexItem(parameters);
+  return (
+    item !== undefined &&
+    ["agentMessage", "reasoning", "userMessage"].includes(item.type)
+  );
+};
+
 const observeTurnRecord = (
   state: TurnState,
   record: CodexRpcRecord,
@@ -462,6 +477,11 @@ const observeTurnRecord = (
     if (settlement !== undefined) state.ended = true;
     return settlement;
   }
+  if (
+    (record.method === "item/started" || record.method === "item/completed") &&
+    !itemCanReplay(parameters)
+  )
+    state.replayable = false;
   markProgress(state);
   if (record.method === "item/completed") {
     const item = completedCodexItem(parameters);
@@ -649,7 +669,7 @@ const reportBackgroundEnd = (
   if (wake !== undefined) context.wakes?.(wake);
 };
 
-const recordAccountLimit = (context: PromptContext) =>
+const readAccountLimit = (context: PromptContext) =>
   context.channel
     .request({
       method: "account/rateLimits/read",
@@ -657,20 +677,36 @@ const recordAccountLimit = (context: PromptContext) =>
       quiet: true,
     })
     .pipe(
-      Effect.flatMap((limits) => {
-        const limitedUntil = codexLimitResetAt(limits);
-        return limitedUntil === undefined
+      Effect.map(codexLimitResetAt),
+      Effect.tap((limitedUntil) =>
+        limitedUntil === undefined
           ? Effect.void
-          : context.dependencies.recordLimit({
-              connectionId: context.activation.executor.connectionId,
-              limitedUntil,
-            });
-      }),
-      Effect.catch(() => Effect.void),
+          : context.dependencies
+              .recordLimit({
+                connectionId: context.activation.executor.connectionId,
+                limitedUntil,
+              })
+              .pipe(Effect.ignore),
+      ),
+      Effect.catch(() => Effect.undefined),
     );
 
-const recordLimit = (context: PromptContext) =>
-  context.gateway ? Effect.void : recordAccountLimit(context);
+const enrichUsageLimit = (context: PromptContext, error: NodeRuntimeError) => {
+  const usageLimit = error.usageLimit;
+  if (usageLimit === undefined || context.gateway) return Effect.fail(error);
+  return readAccountLimit(context).pipe(
+    Effect.flatMap((resetAt) =>
+      Effect.fail(
+        resetAt === undefined
+          ? error
+          : makeProviderUsageLimitError(error.message, {
+              ...usageLimit,
+              resetAt,
+            }),
+      ),
+    ),
+  );
+};
 
 /**
  * A record another turn sent, such as a late event of a turn Maia already
@@ -835,6 +871,7 @@ export const freshTurnState = (
   held: 0,
   lastText: "",
   limited: false,
+  replayable: true,
   ...(model === undefined ? {} : { model }),
   progressed: Deferred.makeUnsafe(),
   retried: false,
@@ -1029,9 +1066,7 @@ const turnSettled = (
         : stopDeclared(turn, interrupt, ended.failure),
     ),
     Effect.ensuring(endTurn(context, turn)),
-    Effect.tapError(() =>
-      turn.state.limited ? recordLimit(context) : Effect.void,
-    ),
+    Effect.catch((error) => enrichUsageLimit(context, error)),
   );
 
 /**
@@ -1105,6 +1140,7 @@ const steerTurn = (
         ),
       );
     const id = context.channel.nextId();
+    turn.state.replayable = false;
     const answer: SteerAnswer = Deferred.makeUnsafe();
     steers.set(id, answer);
     context.channel.send(steerRequest(context, { id, message, turnId }));

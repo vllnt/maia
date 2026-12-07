@@ -104,9 +104,11 @@ const stateReason = (
 const marksOf = ({
   archivedAt,
   pinnedAt,
-}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt"> => ({
+  usageLimit,
+}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt" | "usageLimit"> => ({
   ...(archivedAt === undefined ? {} : { archivedAt }),
   ...(pinnedAt === undefined ? {} : { pinnedAt }),
+  ...(usageLimit === undefined ? {} : { usageLimit }),
 });
 
 export const projectStoredSession = (session: StoredSession): Session =>

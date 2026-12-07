@@ -66,6 +66,7 @@ import {
   sessionShowResultSchema,
   sessionStartResultSchema,
   sessionStopResultSchema,
+  sessionUsageLimitSetResultSchema,
   sessionWaitResultSchema,
   terminalCreateResultSchema,
   terminalEventsListResultSchema,
@@ -846,7 +847,7 @@ const makeRuntimeOperations = (
 
 type SessionCommandOperations = Pick<
   LocalNodeEffectClient,
-  "createSession" | "startSession"
+  "createSession" | "setSessionUsageLimit" | "startSession"
 >;
 
 const makeSessionCommandOperations = (
@@ -856,6 +857,12 @@ const makeSessionCommandOperations = (
     request(
       { method: "session.create", parameters },
       sessionCreateResultSchema,
+      options,
+    ),
+  setSessionUsageLimit: (parameters, options) =>
+    request(
+      { method: "session.usage-limit.set", parameters },
+      sessionUsageLimitSetResultSchema,
       options,
     ),
   startSession: (parameters, options) =>

@@ -22,6 +22,7 @@ import {
 import {
   resumeSession,
   type SessionLifecycleInput,
+  setSessionUsageLimit,
   stopSession,
   stopSessionByNode,
 } from "./lifecycle-command.js";
@@ -49,6 +50,9 @@ export type SessionLifecycleDatabaseOperations = {
   readonly setSessionSettings: (
     input: SessionSettingsSetInput,
   ) => Effect.Effect<SessionSettingsSetResult, NodeRuntimeError>;
+  readonly setSessionUsageLimit: (
+    input: Parameters<typeof setSessionUsageLimit>[1],
+  ) => Effect.Effect<ReturnType<typeof setSessionUsageLimit>, NodeRuntimeError>;
   readonly stopSession: (
     input: SessionLifecycleInput,
   ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
@@ -106,6 +110,7 @@ export const makeSessionLifecycleDatabaseOperations = (
       resumeSession(into, { ...input, maximumActiveSessions }, at),
     ),
     setSessionSettings: write("settings change", setSessionSettings),
+    setSessionUsageLimit: write("usage limit change", setSessionUsageLimit),
     stopSession: write("stop", stopSession),
     stopSessionByNode: write("stop", stopSessionByNode),
   };

@@ -14,6 +14,13 @@ const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/u),
 );
 
+export const sessionUsageLimitEffectSchema = Schema.Struct({
+  replayable: Schema.Boolean,
+  resetAt: Schema.optional(recordedAtEffectSchema),
+  snoozed: Schema.Boolean,
+  turnId: protocolIdentifierEffectSchema,
+});
+
 const sessionTurnEventBaseFields = {
   commandId: protocolIdentifierEffectSchema,
   globalCursor: aggregateRevisionEffectSchema,
@@ -94,6 +101,7 @@ const turnFailedEventEffectSchema = Schema.Struct({
       "turn_rejected",
     ]),
     state: Schema.Literals(["failed", "outcome-unknown"]),
+    usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   }),
 });
 

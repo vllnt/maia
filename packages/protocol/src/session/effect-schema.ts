@@ -74,6 +74,7 @@ import {
 import {
   sessionEventWithPayloadEffectSchema,
   sessionTurnEventEffectSchema,
+  sessionUsageLimitEffectSchema,
 } from "./turn-event-effect-schema.js";
 import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
@@ -297,6 +298,8 @@ export const sessionEffectSchema = Schema.Struct({
   syncedSkills: Schema.optional(sessionSyncedSkillsEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
+  /** The provider refused a turn after reaching its usage limit. */
+  usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
@@ -453,6 +456,14 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ pinned: Schema.Boolean }),
 );
 
+const sessionUsageLimitChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.usage-limit.changed",
+    Schema.Struct({
+      usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
+    }),
+  );
+
 /**
  * A person restored an archived Session; `worktree` says its coding worktree
  * became active again.
@@ -483,6 +494,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionRenamedEventEffectSchema,
   sessionSettingsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUsageLimitChangedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
@@ -1075,6 +1087,13 @@ export const sessionPinParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
 
+export const sessionUsageLimitSetParametersEffectSchema = Schema.Struct({
+  action: Schema.Literals(["at-reset", "resume-now", "snooze"]),
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 /** Stop takes the same compare-and-set input as start. */
 export const sessionStopParametersEffectSchema =
   sessionStartParametersEffectSchema;
@@ -1447,6 +1466,25 @@ export const sessionPinResultEffectSchema = Schema.Struct({
   ),
 );
 
+export const sessionUsageLimitSetResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.usage-limit.set"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema.mapFields(({ id, revision }) => ({
+    id,
+    revision,
+    usageLimit: sessionUsageLimitEffectSchema,
+  })),
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its usage-limit receipt" },
+  ),
+);
+
 /**
  * A coding Session's archive keeps its work on the branch (`archive`). A
  * Session without a worktree has nothing to keep: archiving retires it,
@@ -1552,6 +1590,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionPinParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.usage-limit.set"),
+    parameters: sessionUsageLimitSetParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
     parameters: sessionForkPreviewParametersEffectSchema,
   }),
@@ -1604,6 +1646,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionRenameResultEffectSchema,
   sessionSettingsSetResultEffectSchema,
   sessionPinResultEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,

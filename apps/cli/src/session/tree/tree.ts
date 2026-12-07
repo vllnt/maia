@@ -37,6 +37,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session setup", "Project setup scripts of Session worktrees."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
+    ["session usage-limit", "Recovery after a provider usage limit."],
     ["session command", "Native slash commands."],
     ["session approval", "What a worker waits on a person for."],
     ["inbox", "What waits for you: approvals, questions and results."],
@@ -306,6 +307,18 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session pin session_1 --expected-revision 2",
         route: "<session-id>",
         run: [session, "runSessionPin"],
+      },
+    ],
+    [
+      "session usage-limit set <session-id> <at-reset|resume-now|snooze> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.usage-limit.set",
+      "Change when a usage-limited Session resumes or snooze its attention.",
+      {
+        example:
+          "maia --json session usage-limit set session_1 resume-now --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionUsageLimit"],
       },
     ],
     [

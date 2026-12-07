@@ -263,7 +263,7 @@ const sessionWake =
     services: ControlServices,
     inspector: RepositoryInspector["Service"],
   ): SessionWake =>
-  (request, actorId) => {
+  (request, actorId, usageLimitTurnId) => {
     const sessions = sessionRequestServices(services, inspector);
     return request.method === "session.resume"
       ? requireResumable(services, request.parameters.sessionId).pipe(
@@ -271,7 +271,9 @@ const sessionWake =
             resumeSessionRequest(
               { ...sessions, inferResumeParent: true },
               request,
-              actorId,
+              usageLimitTurnId === undefined
+                ? actorId
+                : { actorId, usageLimitTurnId },
             ),
           ),
           Effect.asVoid,

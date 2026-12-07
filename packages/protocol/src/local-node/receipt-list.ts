@@ -160,6 +160,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.start",
   "session.stop",
   "session.unarchive",
+  "session.usage-limit.set",
   "skills.sync.confirm",
   "team-workspace.bootstrap.apply",
   "terminal.controller.acquire",

@@ -147,6 +147,21 @@ const marksOf = ({
   ...(pinnedAt === undefined ? {} : { pinned: true }),
 });
 
+const usageLimitOf = (
+  limit: SessionEntry["session"]["usageLimit"],
+  now: number,
+): Pick<SessionRow, "usageLimit"> =>
+  limit === undefined
+    ? {}
+    : {
+        usageLimit: {
+          ...limit,
+          snoozed:
+            limit.snoozed &&
+            (limit.resetAt === undefined || Date.parse(limit.resetAt) > now),
+        },
+      };
+
 /**
  * One listed Session as a row of the rail and the Sessions panel. `result`
  * is the first line of its latest completed turn, for a done or idle row,
@@ -178,6 +193,7 @@ export const sessionRowOf = (
     statusLine: statusLineOf(entry),
     title: titleOf(entry),
     updatedAt: session.updatedAt,
+    ...usageLimitOf(session.usageLimit, now),
     ...(waitsFor === undefined ? {} : { waitsFor }),
     when: whenText(session.updatedAt, now),
   };
