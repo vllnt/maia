@@ -124,6 +124,13 @@ describe("launcherItemsOf", () => {
       "action:toggle-panel",
       "action:toggle-bottom",
       "action:toggle-session",
+      "action:toggle-maximize",
+      "action:tool-browser",
+      "action:tool-terminal",
+      "action:tool-files",
+      "action:tool-diff",
+      "action:tool-pull-request",
+      "action:tool-linked-pull-requests",
       "action:customise",
       "action:toggle-theme",
       "action:shortcuts",
@@ -188,7 +195,7 @@ describe("launcherItemsOf", () => {
 
   it("prints the shortcut of an action", () => {
     expect(itemOf("action:new-session")?.shortcut).toEqual(["N"]);
-    expect(itemOf("action:toggle-panel")?.shortcut).toEqual(["]"]);
+    expect(itemOf("action:toggle-panel")?.shortcut).toEqual(["Mod", "\\"]);
   });
 
   it("lists pages and actions alone when the data has nothing else", () => {
@@ -408,6 +415,7 @@ describe("the launcher and the command table", () => {
     ["tab-automation", "the right panel's tabs"],
     ["tab-home", "the right panel's tabs"],
     ["tab-settings", "the right panel's tabs"],
+    ["tool-device", "the Tools menu, turned off until Device has a pane"],
   ]);
 
   it("runs every create, Settings, About and shortcut-sheet action the in-app menus offered", () => {

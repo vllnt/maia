@@ -1,4 +1,4 @@
-import type { Session, SessionRole } from "@maiaos/protocol";
+import type { McpServerSpec, Session, SessionRole } from "@maiaos/protocol";
 
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import type {
@@ -26,6 +26,8 @@ export type ExecutorSelection = {
   /** The instruction of the Agent revision the Session started from. */
   readonly instruction?: string;
   readonly kind: ExecutorKind;
+  /** The registered MCP servers the Session selected, still active at this launch. */
+  readonly mcpServers?: readonly McpServerSpec[];
   /** The model a Session on a gateway Connection fixed at creation. */
   readonly model?: string;
 };

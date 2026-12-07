@@ -113,6 +113,30 @@ const runTasks = async (argv: readonly string[], run: Run = {}) => {
   return { code, err: errors.join(""), out: out.join(""), planned, ran };
 };
 
+void test("--project with a first message keeps the chosen tool groups and MCP servers", async () => {
+  const result = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "--project",
+    "project_01",
+    "--harness",
+    "codex-cli",
+    "--tools",
+    "board,mailbox",
+    "--mcp",
+    "echo",
+    "--text",
+    "Post the plan.",
+  ]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.planned[0]?.session, {
+    executor: "codex-cli",
+    mcpServers: ["echo"],
+    tools: ["board", "mailbox"],
+  });
+});
+
 void test("--text creates one Session in the named Workspace and sends the text as its first turn", async () => {
   const result = await runTasks([
     "--json",

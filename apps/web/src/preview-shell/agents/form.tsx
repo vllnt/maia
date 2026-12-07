@@ -2,7 +2,10 @@
 
 import { type SyntheticEvent, useState } from "react";
 
-import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
+import {
+  isVendorExecutorId,
+  MAX_AGENT_INSTRUCTION_BYTES,
+} from "@maiaos/protocol";
 import {
   cn,
   Select,
@@ -16,6 +19,7 @@ import {
   SheetTitle,
 } from "@vllnt/ui";
 
+import { TOOL_GROUPS } from "../conversation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
 
 import { agentChange } from "./actions";
@@ -91,44 +95,143 @@ const Choice = ({
   );
 
 /**
- * Executor and effort, each offered from the executor's own options. A
- * model needs its gateway Connection on the Agent, which this form cannot
- * name yet, so the Agent runs on the executor's default model.
+ * Executor and effort, each offered from the executor's own options, then
+ * the tool set (`ToolSetFields`). A model needs its gateway Connection on
+ * the Agent, which this form cannot name yet, so the Agent runs on the
+ * executor's default model.
  */
 export const SetupFields = ({
   draft,
   executors,
+  mcpServers,
   onChange,
 }: {
   readonly draft: AgentDraft;
   readonly executors: readonly PickerExecutor[];
+  readonly mcpServers: readonly string[];
   readonly onChange: (draft: AgentDraft) => void;
 }) => {
   const executor = executors.find(({ id }) => id === draft.executor);
   return (
-    <div className="flex flex-wrap gap-3">
-      <Choice
-        id="agent-executor"
-        label="Executor"
-        onChange={(id) => {
-          const next = executors.find((option) => option.id === id);
-          if (next !== undefined) onChange(withExecutor(draft, next));
-        }}
-        options={executors.map(({ id, label }) => ({ label, value: id }))}
-        value={draft.executor}
+    <>
+      <div className="flex flex-wrap gap-3">
+        <Choice
+          id="agent-executor"
+          label="Executor"
+          onChange={(id) => {
+            const next = executors.find((option) => option.id === id);
+            if (next !== undefined) onChange(withExecutor(draft, next));
+          }}
+          options={executors.map(({ id, label }) => ({ label, value: id }))}
+          value={draft.executor}
+        />
+        <Choice
+          id="agent-effort"
+          label="Effort"
+          onChange={(effort) => {
+            onChange({ ...draft, effort });
+          }}
+          options={words(executor?.efforts ?? [])}
+          value={draft.effort}
+        />
+      </div>
+      <ToolSetFields
+        draft={draft}
+        mcpServers={mcpServers}
+        onChange={onChange}
       />
-      <Choice
-        id="agent-effort"
-        label="Effort"
-        onChange={(effort) => {
-          onChange({ ...draft, effort });
-        }}
-        options={words(executor?.efforts ?? [])}
-        value={draft.effort}
-      />
-    </div>
+    </>
   );
 };
+
+const CHIP = cn(
+  "rounded-md border border-[oklch(var(--shell-composer-border))] px-2 py-1 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] aria-pressed:bg-[oklch(var(--shell-row-hover))] aria-pressed:font-[var(--shell-fw-semibold)] aria-pressed:text-[oklch(var(--shell-text-primary))]",
+  FOCUS,
+);
+
+/** One value of a set, or the set without it; an empty set leaves the draft. */
+const toggled = (
+  draft: AgentDraft,
+  key: "mcpServers" | "tools",
+  value: string,
+): AgentDraft => {
+  const { [key]: before = [], ...rest } = draft;
+  const after = before.includes(value)
+    ? before.filter((each) => each !== value)
+    : [...before, value];
+  return after.length === 0 ? rest : { ...rest, [key]: after };
+};
+
+/** A labelled row of toggle chips, one per value; none when there is nothing to pick. */
+const Chips = ({
+  chosen = [],
+  hint,
+  label,
+  onToggle,
+  values,
+}: {
+  readonly chosen?: readonly string[];
+  readonly hint: string;
+  readonly label: string;
+  readonly onToggle: (value: string) => void;
+  readonly values: readonly string[];
+}) =>
+  values.length === 0 ? null : (
+    <fieldset className="flex flex-col gap-y-1.5">
+      <legend className={LABEL}>{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {values.map((value) => (
+          <button
+            aria-pressed={chosen.includes(value)}
+            className={CHIP}
+            key={value}
+            onClick={() => {
+              onToggle(value);
+            }}
+            type="button"
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+      <span className={META}>{hint}</span>
+    </fieldset>
+  );
+
+/**
+ * The tool groups and MCP servers the Agent's Sessions start with; the rest
+ * stay loadable on demand. MCP servers show for Claude Code and Codex alone.
+ */
+const ToolSetFields = ({
+  draft,
+  mcpServers,
+  onChange,
+}: {
+  readonly draft: AgentDraft;
+  readonly mcpServers: readonly string[];
+  readonly onChange: (draft: AgentDraft) => void;
+}) => (
+  <>
+    <Chips
+      {...(draft.tools === undefined ? {} : { chosen: draft.tools })}
+      hint="None picked: the Node's own set."
+      label="Tools"
+      onToggle={(value) => {
+        onChange(toggled(draft, "tools", value));
+      }}
+      values={TOOL_GROUPS}
+    />
+    <Chips
+      {...(draft.mcpServers === undefined ? {} : { chosen: draft.mcpServers })}
+      hint="Claude Code and Codex only."
+      label="MCP servers"
+      onToggle={(value) => {
+        onChange(toggled(draft, "mcpServers", value));
+      }}
+      values={isVendorExecutorId(draft.executor) ? mcpServers : []}
+    />
+  </>
+);
 
 /** Name and instruction, with the protocol's bounds and the error under each. */
 export const TextFields = ({
@@ -187,12 +290,15 @@ export const TextFields = ({
  */
 export const NewAgentSheet = ({
   executors,
+  mcpServers = [],
   onOpenChange,
   open,
   projectId,
   projects,
 }: {
   readonly executors: readonly PickerExecutor[];
+  /** The MCP servers the Node registered, by name. */
+  readonly mcpServers?: readonly string[];
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   /** The Project it starts in; the first one when absent. */
@@ -205,8 +311,6 @@ export const NewAgentSheet = ({
   const [picked, setPicked] = useState(projectId);
   const target = projects.find(({ id }) => id === picked) ?? projects[0];
   const errors = tried ? draftErrorsOf(draft, executors) : {};
-  const busy =
-    flow.state.step === "previewing" || flow.state.step === "confirming";
   const handleSubmit = (event: SyntheticEvent) => {
     event.preventDefault();
     setTried(true);
@@ -236,15 +340,16 @@ export const NewAgentSheet = ({
           <SetupFields
             draft={draft}
             executors={executors}
+            mcpServers={mcpServers}
             onChange={setDraft}
           />
           <FlowOutcome state={flow.state} />
           <FormButtons
-            busy={busy}
             disabled={target === undefined}
             onCancel={() => {
               onOpenChange(false);
             }}
+            step={flow.state.step}
           />
         </form>
         <FlowDialog
@@ -289,22 +394,26 @@ const ProjectChoice = ({
     />
   );
 
-/** Cancel and Create Agent, at the form's end. */
+/** Cancel and Create Agent, at the form's end; a preview or a confirmation in flight holds the button. */
 const FormButtons = ({
-  busy,
   disabled,
   onCancel,
+  step,
 }: {
-  readonly busy: boolean;
   readonly disabled: boolean;
   readonly onCancel: () => void;
-}) => (
-  <div className="flex justify-end gap-x-2 pt-2">
-    <button className={BUTTON} onClick={onCancel} type="button">
-      Close
-    </button>
-    <button className={PRIMARY} disabled={busy || disabled} type="submit">
-      {busy ? "Asking the Node…" : "Create Agent…"}
-    </button>
-  </div>
-);
+  /** The Node flow's step. */
+  readonly step: string;
+}) => {
+  const busy = step === "previewing" || step === "confirming";
+  return (
+    <div className="flex justify-end gap-x-2 pt-2">
+      <button className={BUTTON} onClick={onCancel} type="button">
+        Close
+      </button>
+      <button className={PRIMARY} disabled={busy || disabled} type="submit">
+        {busy ? "Asking the Node…" : "Create Agent…"}
+      </button>
+    </div>
+  );
+};

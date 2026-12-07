@@ -96,6 +96,10 @@ import {
   invocationContextSuccessResultEffectSchema,
 } from "../invocation-context/effect-schema.js";
 import {
+  mcpServersRequestEffectSchema,
+  mcpServersResultEffectSchema,
+} from "../mcp-servers/effect-schema.js";
+import {
   migrationRequestEffectSchema,
   migrationResultEffectSchema,
 } from "../migration/effect-schema.js";
@@ -340,6 +344,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   inboxRequestEffectSchema,
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
+  mcpServersRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
   sourceControlRequestEffectSchema,
@@ -735,6 +740,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof inboxResultEffectSchema,
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
+  typeof mcpServersResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
   typeof sourceControlResultEffectSchema,
@@ -802,6 +808,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     inboxResultEffectSchema,
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
+    mcpServersResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
     sourceControlResultEffectSchema,

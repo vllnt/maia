@@ -23,7 +23,7 @@ import {
 } from "../launcher";
 import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
-import type { CommandId } from "../topbar";
+import { type CommandId, isTool, type Tool, TOOL_PANES } from "../topbar";
 
 import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
 import { useCommandRunner } from "./top-row";
@@ -107,7 +107,7 @@ const flipLauncher = (launcher: FrameParts["launcher"]) => {
 
 type Jump = Extract<ShortcutAction, `go-${string}`>;
 type Toggle = Extract<ShortcutAction, `toggle-${string}`>;
-type Opener = Exclude<ShortcutAction, Jump | Toggle>;
+type Opener = Exclude<ShortcutAction, Jump | Toggle | Tool>;
 
 type FocusJump = Extract<Jump, "go-composer" | "go-projects" | "go-sessions">;
 const FOCUS_JUMPS: ReadonlySet<Jump> = new Set<FocusJump>([
@@ -213,6 +213,9 @@ const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
     case "toggle-bottom":
       toggles.toggleBottom();
       return;
+    case "toggle-maximize":
+      toggles.toggleMaximize();
+      return;
     case "toggle-panel":
       toggles.togglePanel();
       return;
@@ -224,36 +227,21 @@ const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
   }
 };
 
+const isJump = (action: ShortcutAction): action is Jump =>
+  action.startsWith("go-");
+const isToggle = (action: ShortcutAction): action is Toggle =>
+  action.startsWith("toggle-");
+
 /** Runs one global shortcut in this frame. */
 const runShortcut = (
   action: ShortcutAction,
   parts: FrameParts,
   go: (path: string) => void,
 ) => {
-  switch (action) {
-    case "go-agents":
-    case "go-composer":
-    case "go-goals":
-    case "go-inbox":
-    case "go-needs-you":
-    case "go-personal":
-    case "go-projects":
-    case "go-routines":
-    case "go-sessions":
-      runJump(action, parts.store, go);
-      return;
-    case "launcher":
-    case "new-session":
-    case "new-session-pick":
-    case "shortcuts":
-      runOpener(action, parts, go);
-      return;
-    case "toggle-bottom":
-    case "toggle-panel":
-    case "toggle-rail":
-    case "toggle-session":
-      runToggle(action, parts.toggles);
-  }
+  if (isTool(action)) parts.toggles.openTool(TOOL_PANES[action]);
+  else if (isToggle(action)) runToggle(action, parts.toggles);
+  else if (isJump(action)) runJump(action, parts.store, go);
+  else runOpener(action, parts, go);
 };
 
 type PickContext = FrameParts & {

@@ -86,6 +86,18 @@ const toStartFields = ({
   ...(wakeOnChildSettle === undefined ? {} : { wakeOnChildSettle }),
 });
 
+/** The tool groups and MCP servers every Session of the batch starts with. */
+const toToolSet = ({
+  mcpServers,
+  tools,
+}: SessionTasksRequest["selection"]): Pick<
+  SessionCreationInput["session"],
+  "mcpServers" | "tools"
+> => ({
+  ...(mcpServers === undefined ? {} : { mcpServers }),
+  ...(tools === undefined ? {} : { tools }),
+});
+
 /** What every Session of the batch takes: the selection without the batch's own fields. */
 const toTemplate = (
   selection: SessionTasksRequest["selection"],
@@ -112,6 +124,7 @@ const toTemplate = (
     ...(model === undefined ? {} : { model }),
     ...(role === undefined ? {} : { role }),
     ...(title === undefined ? {} : { title }),
+    ...toToolSet(selection),
     ...toWorktreeRequest(selection),
   };
 };

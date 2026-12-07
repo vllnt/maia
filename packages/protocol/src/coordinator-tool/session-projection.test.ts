@@ -328,3 +328,46 @@ describe("showing is not granting", () => {
     });
   });
 });
+
+describe("a Session started with a selection of groups", () => {
+  it("starts a relisting executor with the chosen groups and core, and keeps the rest to load", () => {
+    const facts = { ...manager, chosen: ["board", "project"] as const };
+    const answer = showSessionTools(facts);
+    expect(answer.loaded).toEqual(["board", "core", "project"]);
+    expect(answer.tools).toContain("context_show");
+    expect(answer.tools).toContain("session_search");
+    expect(answer.tools).not.toContain("session_create");
+    expect(offered(facts)).toContain("spawn");
+    expect(offered(facts)).toContain("browser");
+    const later = showSessionTools(facts, ["spawn"]);
+    expect(later.loaded).toContain("spawn");
+    expect(later.tools).toContain("session_create");
+  });
+
+  it("holds a non-relisting executor to exactly the chosen groups and core", () => {
+    const facts = {
+      ...manager,
+      chosen: ["board"] as const,
+      relists: false,
+    };
+    const answer = showSessionTools(facts, ["spawn"]);
+    expect(answer.loaded).toEqual(["board", "core"]);
+    expect(answer.offered).toEqual([]);
+    expect(answer.tools).not.toContain("session_create");
+    expect(answer.unavailable).toEqual(["spawn"]);
+  });
+
+  it("never adds a group the facts withhold, and never drops core", () => {
+    const facts = {
+      ...worker,
+      chosen: ["spawn", "children"] as const,
+      project: false,
+    };
+    const answer = showSessionTools(facts);
+    expect(answer.loaded).toEqual(["core"]);
+    expect(sorted(answer.tools)).toEqual(CORE);
+    expect(
+      showSessionTools({ ...facts, chosen: [], relists: false }).tools,
+    ).toEqual(showSessionTools({ ...worker, chosen: [] }).tools);
+  });
+});

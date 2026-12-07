@@ -16,6 +16,7 @@ import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import type { GatewayLaunch } from "../gateway/index.js";
+import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
@@ -924,5 +925,101 @@ describe("Claude worker Skill plugin", () => {
     } finally {
       await rm(root, { force: true, recursive: true });
     }
+  });
+});
+
+describe("Claude selected MCP servers", () => {
+  it("gives a worker exactly the selected servers under their Maia keys, with their tools allowed", () => {
+    const options = worker({
+      executor: {
+        connectionId: "connection_claude",
+        kind: "claude-code",
+        mcpServers: [
+          {
+            name: "echo",
+            transport: { args: [], command: "/opt/echo", kind: "stdio" },
+          },
+        ],
+      },
+    });
+    expect(options.mcpServers).toEqual({
+      ["maia_mcp_echo"]: { args: [], command: "/opt/echo" },
+    });
+    expect(options.allowedTools).toContain("mcp__maia_mcp_echo");
+    expect(options.strictMcpConfig).toBe(true);
+    expect(worker({}).mcpServers).toEqual({});
+  });
+});
+
+describe("the Claude worker spawn with selected MCP servers", () => {
+  const sessionUuid = "6f1c8f0e-52e1-4b1f-9a8c-0d0f5f3f7a11";
+
+  it("admits the selected MCP servers beside the worker server, and refuses a config without them or with them alone", () => {
+    const workerMcp = {
+      args: ["mcp", "--worker"],
+      command: "/opt/maia/bin/maia",
+    };
+    const mcpServers = [
+      {
+        name: "echo",
+        transport: { args: ["--quiet"], command: "/opt/echo", kind: "stdio" },
+      },
+      {
+        name: "docs",
+        transport: { kind: "http", url: "https://tools.example/mcp" },
+      },
+    ] as const;
+    const selected = {
+      ["maia_mcp_docs"]: { type: "http", url: "https://tools.example/mcp" },
+      ["maia_mcp_echo"]: { args: ["--quiet"], command: "/opt/echo" },
+    };
+    const expected = {
+      access: "read" as const,
+      executable: "/opt/claude",
+      mcpServers,
+      readDenials: [],
+      session: { id: sessionUuid, resumed: false },
+      workerMcp,
+      workingDirectory: "/worktree",
+    };
+    const spawn = (servers: readonly (readonly [string, object])[]) => ({
+      args: [
+        "--strict-mcp-config",
+        "--mcp-config",
+        JSON.stringify({ mcpServers: Object.fromEntries(servers) }),
+        "--setting-sources=",
+        "--permission-mode",
+        "dontAsk",
+        `--session-id=${sessionUuid}`,
+      ],
+      command: expected.executable,
+      cwd: expected.workingDirectory,
+      env: {},
+      signal: new AbortController().signal,
+    });
+    /** The worker server first, then the selected servers in their order: the config the launch writes. */
+    const planned = spawn([
+      [WORKER_MCP_SERVER, workerMcp],
+      ["maia_mcp_echo", selected.maia_mcp_echo],
+      ["maia_mcp_docs", selected.maia_mcp_docs],
+    ]);
+    expect(requireExpectedClaudeSpawn(planned, expected)).toBe(planned);
+    [
+      spawn([[WORKER_MCP_SERVER, workerMcp]]),
+      spawn([
+        [WORKER_MCP_SERVER, workerMcp],
+        ["maia_mcp_echo", selected.maia_mcp_echo],
+      ]),
+    ].forEach((request) => {
+      expect(requireExpectedClaudeSpawn(request, expected)).toMatchObject({
+        code: "configuration_invalid",
+      });
+    });
+    const { workerMcp: _worker, ...withoutWorker } = expected;
+    const alone = spawn([
+      ["maia_mcp_echo", selected.maia_mcp_echo],
+      ["maia_mcp_docs", selected.maia_mcp_docs],
+    ]);
+    expect(requireExpectedClaudeSpawn(alone, withoutWorker)).toBe(alone);
   });
 });

@@ -1,9 +1,10 @@
-import type { Connection } from "@maiaos/protocol";
+import type { Connection, McpServerSpec } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
+  codexAdmittedMcpServers,
   codexHostLaunch,
   codexInstructions,
   codexSessionLaunch,
@@ -220,5 +221,62 @@ describe("Codex project trust", () => {
         }).arguments_,
       ),
     ).toEqual(['projects={"/work/app"={trust_level="trusted"}}']);
+  });
+});
+
+describe("Codex selected MCP servers", () => {
+  const mcpServers: readonly McpServerSpec[] = [
+    {
+      name: "echo",
+      transport: { args: ["--quiet"], command: "/opt/echo", kind: "stdio" },
+    },
+    {
+      name: "docs",
+      transport: { kind: "http", url: "https://tools.example/mcp" },
+    },
+  ];
+  const activation = {
+    commandId: "command_codex_mcp",
+    executor: {
+      connectionId: "connection_codex",
+      kind: "codex-cli",
+      mcpServers,
+    },
+    nodePrivateRoot: "/state",
+    request: { kind: "start" },
+    sessionId: "session_codex_mcp",
+    workingDirectory: "/work/app",
+    workspaceId: "workspace_codex",
+  } as ExecutorSessionActivationInput;
+  const servers = (input: ExecutorSessionActivationInput) =>
+    codexSessionLaunch({
+      activation: input,
+      base: { ["HOME"]: "/home/user" },
+      connection: { configRoot: { kind: "system-default" } } as Connection,
+      disabledMcpServers: ["maia_mcp_echo", "personal"],
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+      profile: { access: "read", sandbox },
+    }).arguments_.filter((value) => /^mcp_servers\.[^.]+=\{/u.test(value));
+
+  it("launches exactly the selected servers under their Maia keys, after any table of the person's under that key", () => {
+    expect(servers(activation)).toEqual([
+      'mcp_servers.maia_mcp_echo={command="/opt/echo",args=["--quiet"],enabled=true,default_tools_approval_mode="approve"}',
+      'mcp_servers.maia_mcp_docs={url="https://tools.example/mcp",enabled=true,default_tools_approval_mode="approve"}',
+    ]);
+    const { mcpServers: _none, ...executor } = activation.executor;
+    expect(servers({ ...activation, executor })).toEqual([]);
+  });
+
+  it("admits Maia's worker server and each selected server, and nothing else", () => {
+    expect([...codexAdmittedMcpServers(activation, true)]).toEqual([
+      "maia_worker",
+      "maia_mcp_echo",
+      "maia_mcp_docs",
+    ]);
+    const { mcpServers: _none, ...executor } = activation.executor;
+    expect([
+      ...codexAdmittedMcpServers({ ...activation, executor }, false),
+    ]).toEqual([]);
   });
 });

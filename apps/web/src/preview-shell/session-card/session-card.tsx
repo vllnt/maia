@@ -116,6 +116,8 @@ export const SessionCardView = ({ card }: { readonly card: SessionCard }) => (
       <Fact label="Node" value={card.node} />
       <Fact label="Harness" value={card.harness} />
       <Fact label="Model" value={card.model} />
+      <Fact label="Tools" value={card.tools} />
+      <Fact label="MCP servers" value={card.mcpServers} />
       <Fact label="Active" value={card.activity} />
     </dl>
     {card.pullRequests.length === 0 ? null : (
@@ -170,13 +172,15 @@ export const useNodeName = (): string | undefined => {
 const LiveCard = ({ session }: { readonly session: SessionRow }) => {
   const { data } = usePreviewStore();
   const pullRequests = useRowPullRequests([session.id])?.get(session.id);
-  const model = data.pickers?.[session.id]?.model;
+  const { mcpServers, model, tools } = data.pickers?.[session.id] ?? {};
   const node = useNodeName();
   const project = projectNameOf(data.projects, session.id);
   return (
     <SessionCardView
       card={sessionCardOf({
         ...(model === undefined ? {} : { model }),
+        ...(mcpServers === undefined ? {} : { mcpServers }),
+        ...(tools === undefined ? {} : { tools }),
         ...(node === undefined ? {} : { node }),
         ...(project === undefined ? {} : { project }),
         ...(pullRequests === undefined ? {} : { pullRequests }),

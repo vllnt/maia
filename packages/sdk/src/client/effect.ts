@@ -126,6 +126,7 @@ import { makeGoalOperations } from "../goal/effect.js";
 import { makeHoldOperations } from "../hold/effect.js";
 import { makeInboxOperations } from "../inbox/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
+import { makeMcpServersOperations } from "../mcp-servers/effect.js";
 import { makeNodeUpdateOperations } from "../node-update/effect.js";
 import { makePairingOperations } from "../pairing/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
@@ -1315,6 +1316,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentsOperations(request),
   ...makeRoutineOperations(request),
   ...makeWebhooksOperations(request),
+  ...makeMcpServersOperations(request),
   ...makePairingOperations(request),
   ...makePrincipalOperations(request),
   ...makeGithubOperations(request),

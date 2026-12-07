@@ -67,6 +67,7 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
+import { persistToolSelection } from "./tool-selection/index.js";
 
 /** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
 export { readSessionDefaults } from "./executor/index.js";
@@ -979,7 +980,8 @@ const commitSessionCreation = (
   const snapshot = requireDefinitionSnapshot(input, creation.parameters);
   const creating = withCreateDefaults(database, creation);
   const { parameters } = creating;
-  const { agent, session } = prepareSession(database, creating);
+  const prepared = prepareSession(database, creating);
+  const { agent, session } = prepared;
   const cwd = hostLaunchDirectory(database, session, parameters);
   return commitCommandWithMutation({
     database,
@@ -993,6 +995,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
+      persistToolSelection(database, { ...creating, ...prepared });
       setFirstGoal(database, creation, session.id);
     },
     recordedAt,

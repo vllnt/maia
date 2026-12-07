@@ -109,6 +109,15 @@ const marksOf = ({
   ...(pinnedAt === undefined ? {} : { pinnedAt }),
 });
 
+/** The tool groups and MCP servers the Session started with, as a spread. */
+const toolSetOf = ({
+  mcpServers,
+  tools,
+}: StoredSession): Pick<Session, "mcpServers" | "tools"> => ({
+  ...(mcpServers === undefined ? {} : { mcpServers }),
+  ...(tools === undefined ? {} : { tools }),
+});
+
 export const projectStoredSession = (session: StoredSession): Session =>
   sessionSchema.parse({
     ...(session.agentDefinitionRef === undefined
@@ -132,6 +141,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: session.state,
     ...(session.title === undefined ? {} : { title: session.title }),
+    ...toolSetOf(session),
     updatedAt: session.updatedAt,
     ...(session.wakeOnChildSettle === true ? { wakeOnChildSettle: true } : {}),
     workspaceId: session.workspaceId,

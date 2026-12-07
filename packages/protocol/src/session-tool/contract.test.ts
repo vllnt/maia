@@ -15,8 +15,12 @@ import {
 import { SESSION_TOOL_FEATURE } from "./feature.js";
 import { SESSION_TOOL_GROUP_IDS, SESSION_TOOL_GROUPS } from "./groups.js";
 
-/** One listed tool may cost a Session this much of its context, schema included. */
-const MAX_TOOL_BYTES = 3072;
+/**
+ * One listed tool may cost a Session this much of its context, schema
+ * included. `session_create` sets it: its tool-group and MCP-server
+ * selections took it to 3362 bytes.
+ */
+const MAX_TOOL_BYTES = 3392;
 /** A description says what the tool does and when; the schema carries the rest. */
 const MAX_DESCRIPTION_BYTES = 768;
 

@@ -279,13 +279,26 @@ const sessionMailbox = (
     ),
 });
 
+/** The facts the Node shows a Session's tools by: its lineage, its children and its create's selection. */
+const sessionToolFacts = (
+  resources: NodeApiResources,
+): Pick<
+  SessionPrincipalServices,
+  "capsAdmitChild" | "readLineage" | "readSubtree" | "readToolSelection"
+> => ({
+  capsAdmitChild: resources.database.capsAdmitChildOf,
+  readLineage: resources.database.readSessionLineage,
+  readSubtree: resources.database.readSessionSubtree,
+  readToolSelection: resources.database.readSessionToolSelection,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
   ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
-  capsAdmitChild: resources.database.capsAdmitChildOf,
+  ...sessionToolFacts(resources),
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -298,9 +311,7 @@ const sessionPrincipalServices = (
   ...sessionMailbox(resources),
   portLeases: resources.portLeases,
   ...successorProposals(resources),
-  readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
-  readSubtree: resources.database.readSessionSubtree,
   ...projectServices(resources),
   ...secretRequests(resources),
   sessions: sessionListServices(resources),
