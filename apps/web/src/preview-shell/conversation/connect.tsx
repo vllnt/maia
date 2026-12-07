@@ -346,9 +346,11 @@ export const chooseOf =
   (
     subject: ConversationSubject,
     {
+      onPending,
       onSettings,
       pending,
     }: {
+      readonly onPending?: (pending: boolean) => void;
       readonly onSettings: ConversationViewProps["onSettings"];
       readonly pending: { current: boolean };
     },
@@ -381,6 +383,7 @@ export const chooseOf =
     if (pending.current || choice[field] === value) return;
     const selected = offer === undefined ? choice : choose(choice, offer, next);
     pending.current = true;
+    onPending?.(true);
     onSettings(
       {
         ...(field === "model"
@@ -395,6 +398,7 @@ export const chooseOf =
       },
       () => {
         pending.current = false;
+        onPending?.(false);
       },
     );
   };
@@ -666,6 +670,7 @@ const Live = (props: LiveProps) => {
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
   const settingsPending = useRef(false);
+  const [savingSettings, setSavingSettings] = useState(false);
   const { choice } = picked;
   const files = useAttachments(attachments);
   const sending = useSending(props, picked, files);
@@ -688,6 +693,8 @@ const Live = (props: LiveProps) => {
       choice={choice}
       {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
+      isSendHeld={() => settingsPending.current}
+      sending={savingSettings || sending.props.sending}
       {...(sending.answer === undefined
         ? {}
         : {
@@ -701,7 +708,11 @@ const Live = (props: LiveProps) => {
       onChoose={(next) => {
         chooseOf(
           subject,
-          { onSettings: rest.onSettings, pending: settingsPending },
+          {
+            onPending: setSavingSettings,
+            onSettings: rest.onSettings,
+            pending: settingsPending,
+          },
           picked,
         )(next);
       }}

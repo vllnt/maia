@@ -97,6 +97,8 @@ export type ConversationViewProps = {
   readonly headerStart?: ReactNode;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
   readonly hrefOf?: (sessionId: string) => string;
+  /** Holds a send while the Node saves the Session's next-turn settings. */
+  readonly isSendHeld?: () => boolean;
   /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
   readonly mentions?: MentionSource;
   /** Called with the answer to a question card; absent shows the question as text. */
@@ -352,13 +354,14 @@ const stepFieldOn =
 
 /** Mod+Enter's start in the background: plain text alone, unless Send holds it; a command runs as Enter runs it. */
 export const inBackgroundOf = (
-  { harness, onSendInBackground }: ConversationViewProps,
+  { harness, isSendHeld, onSendInBackground }: ConversationViewProps,
   reach: Reach,
   send: (text: string) => void,
 ) =>
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
+        if (isSendHeld?.() === true) return;
         const outcome = resolveCommand(text, reach, composerListOf(harness));
         if (outcome.kind === "text" && !holdsFor(harness, outcome, text))
           onSendInBackground(text);
@@ -376,6 +379,7 @@ export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
     const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
+    if (props.isSendHeld?.() === true) return;
     const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;

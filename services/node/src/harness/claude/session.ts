@@ -1180,7 +1180,7 @@ const pump = (query: Query, turns: ClaudeTurns) =>
  * The model and effort the running Claude holds, as the launch set them and
  * each turn since changed them.
  */
-type AppliedSettings = { effort?: string; model?: string };
+type AppliedSettings = { effort?: null | string; model?: string };
 
 type PromptContext = {
   readonly applied: AppliedSettings;
@@ -1221,17 +1221,19 @@ const applySettings = Effect.fn("ClaudeSession.applySettings")(function* (
     });
     applied.model = model;
   }
-  const effort = claudeEffort(settings?.effort);
-  if (settings?.effort !== undefined && effort === undefined) return;
-  if (settings !== undefined && effort !== applied.effort) {
+  if (settings === undefined) return;
+  const effort = claudeEffort(settings.effort);
+  const inherits =
+    applied.effort === undefined && settings.useDefaultEffort !== true;
+  if (effort === undefined && (settings.effort !== undefined || inherits))
+    return;
+  const level = effort ?? defaultEffort;
+  if (level !== applied.effort) {
     yield* Effect.tryPromise({
       catch: settingRefused("effort", effort ?? "default"),
-      try: () =>
-        started.query.applyFlagSettings({
-          effortLevel: effort ?? defaultEffort,
-        }),
+      try: () => started.query.applyFlagSettings({ effortLevel: level }),
     });
-    applied.effort = effort;
+    applied.effort = level;
   }
 });
 

@@ -1561,14 +1561,13 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   channel.observeIdle((record) => {
     reportBackgroundEnd(context, record);
   });
+  const { openedModel, threadId } = thread;
   return {
-    binding: {
-      runtimeSessionId: thread.threadId,
-      runtimeThreadId: thread.threadId,
-    },
+    binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,
     failure: channel.failure(),
     observe: observeProcess(channel, owned),
+    ...(openedModel === undefined ? {} : { openedModel }),
     prompt: (request) => prompt(context, request),
   };
 });

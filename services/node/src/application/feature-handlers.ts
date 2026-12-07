@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
+  EXECUTOR_IDS,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -218,6 +219,25 @@ const sessionLaunchDirectory = Effect.fn("Session.settingsLaunchDirectory")(
   },
 );
 
+const openedSessionModel = Effect.fn("Session.settingsOpenedModel")(function* (
+  services: ControlServices,
+  sessionId: string,
+) {
+  if (services.executors === undefined) return;
+  const runtime = yield* services.executors.runtime(EXECUTOR_IDS.codex);
+  if (runtime.openedModelOf === undefined) return;
+  const opened = yield* runtime.openedModelOf(sessionId);
+  if (opened === undefined) return;
+  if (opened.model === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The running Session did not report its model. Select a model or an explicit effort.",
+      ),
+    );
+  return opened.model;
+});
+
 const sessionModelDefaultsOf = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -234,15 +254,17 @@ const sessionModelDefaultsOf = (
           Effect.gen(function* () {
             const connection =
               yield* services.database.readConnection(connectionId);
+            const effectiveModel =
+              model ?? (yield* openedSessionModel(services, sessionId));
             const cwd =
-              model === undefined
+              effectiveModel === undefined
                 ? yield* sessionLaunchDirectory(
                     services.database,
                     inspector,
                     sessionId,
                   )
                 : undefined;
-            yield* verify(connection, model, cwd);
+            yield* verify(connection, effectiveModel, cwd);
           }),
       };
 };

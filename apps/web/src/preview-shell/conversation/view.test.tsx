@@ -719,6 +719,30 @@ const sendLine = (line: string, harness = harnessWith(), draft = line) => {
 };
 
 describe("A typed or picked executor command", () => {
+  it("holds a draft and executor commands until a settings write settles", () => {
+    const { started, tools } = harnessWith();
+    const sent: string[] = [];
+    let pending = true;
+    const props = {
+      draft: "hello",
+      harness: tools,
+      isSendHeld: () => pending,
+      onSend: (text: string) => {
+        sent.push(text);
+      },
+    } as ConversationViewProps;
+    const send = sendOf(props, { command: true, panel: true });
+
+    send("hello");
+    send("/compact");
+    expect(sent).toEqual([]);
+    expect(started).toEqual([]);
+
+    pending = false;
+    send("hello");
+    expect(sent).toEqual(["hello"]);
+  });
+
   it("never sends a typed /compact as a message: it goes to its preview and the draft settles once the Node took it", () => {
     const { drafts, sent, started } = sendLine("/compact keep the tests");
     expect(sent).toEqual([]);

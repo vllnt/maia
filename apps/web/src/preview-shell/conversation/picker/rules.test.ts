@@ -1490,6 +1490,18 @@ describe("the tool set a new Session starts with", () => {
     ).toEqual([]);
   });
 
+  it("offers an explicit reset when the started Session inherits its model and effort", () => {
+    const started = pickerSections({
+      changeable: { effort: true },
+      choice: { executor: CODEX },
+      options: vendorOffer,
+      phase: "started",
+    });
+    expect(section(started, "effort")?.items).toMatchObject([
+      { label: "Use model default", value: "model-default" },
+    ]);
+  });
+
   it("drops selected MCP servers on leaving the sandbox and disables their picks under host authority", () => {
     const host = choose(
       { executor: CODEX, mcpServers: ["echo"] },

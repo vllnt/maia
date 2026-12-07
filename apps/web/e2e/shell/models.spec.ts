@@ -25,7 +25,8 @@ import {
 } from "./shell.ts";
 
 const [LARGE = "", SMALL = ""] = CODEX_DRIVER_MODELS;
-const [LARGE_NAME = "", SMALL_NAME = ""] = CODEX_DRIVER_MODEL_NAMES;
+const [LARGE_NAME = "", SMALL_NAME = "", FIXED_NAME = ""] =
+  CODEX_DRIVER_MODEL_NAMES;
 
 const choicesOf = pickerPanelOf;
 const defaultEffort: null = JSON.parse("null");
@@ -91,6 +92,7 @@ test.describe(
         "Default",
         LARGE_NAME,
         SMALL_NAME,
+        FIXED_NAME,
       ]);
       await choiceOf(page, SMALL_NAME).click();
       await closePicker(page);

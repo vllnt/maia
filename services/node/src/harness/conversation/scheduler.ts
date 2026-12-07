@@ -162,6 +162,8 @@ export type SessionConversation = {
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
   /** Native activity and process usage, when the adapter can observe them. */
   readonly observe?: Effect.Effect<ConversationObservation>;
+  /** Model reported when the native thread opened, when the adapter learns it. */
+  readonly openedModel?: string;
   readonly prompt: (input: {
     /**
      * The key of a wake the runtime reported as a run it already started:
@@ -218,6 +220,10 @@ export type ConversationRuntimeService<
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
+  /** When a conversation is open, returns its native launch model if known. */
+  readonly openedModelOf?: (
+    sessionId: string,
+  ) => Effect.Effect<undefined | { readonly model?: string }>;
   /** Absent where the runtime is always usable once enabled. */
   readonly requireUsable?: ConversationRuntimeApplication<TActivation>["requireUsable"];
   /**
@@ -1368,6 +1374,13 @@ const serviceFor = <TActivation extends ConversationActivation>(
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
   observeSessions: observeSessions(state),
+  openedModelOf: (sessionId) =>
+    Effect.sync(() => {
+      const live = state.conversations.get(sessionId);
+      if (live === undefined) return;
+      const { openedModel } = live.conversation;
+      return openedModel === undefined ? {} : { model: openedModel };
+    }),
   requireUsable: application.requireUsable ?? (() => Effect.void),
   steerRunningTurn: (input) => steerLiveTurn(state.liveTurns, input),
   steerTurnContext: (input) => steerTurnContext(state.liveTurns, input),

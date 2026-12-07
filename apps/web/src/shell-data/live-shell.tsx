@@ -675,6 +675,7 @@ const runTelling =
 
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 const sessionEditsOf = (
+  { command, refresh }: Pick<SourceParts, "command" | "refresh">,
   run: ReturnType<typeof runTelling>,
 ): NonNullable<ShellSource["sessions"]> => ({
   pin: (sessionId, pinned, onFailed) => {
@@ -684,7 +685,22 @@ const sessionEditsOf = (
     run(renameCurrent(sessionId, title), onFailed);
   },
   settings: (sessionId, change, { onDone, onFailed }) => {
-    run(settingsCurrent(sessionId, change), onFailed, onDone);
+    command.run(
+      settingsCurrent(sessionId, change).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onDone();
+            refresh();
+          }),
+        ),
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+            refresh();
+          }),
+        ),
+      ),
+    );
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
@@ -747,7 +763,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: sessionEditsOf(run),
+    sessions: sessionEditsOf({ command, refresh }, run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),

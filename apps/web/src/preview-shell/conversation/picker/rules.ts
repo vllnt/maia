@@ -929,7 +929,7 @@ const effortSection = (
     input.changeable &&
     (fallback !== undefined ||
       choice.executor === EXECUTOR_IDS.claudeCode ||
-      (choice.executor === EXECUTOR_IDS.codex && choice.effort !== undefined));
+      choice.executor === EXECUTOR_IDS.codex);
   const section = valueSection("effort", {
     ...input,
     current: choice.effort ?? (canClear ? MODEL_DEFAULT_EFFORT : fallback),

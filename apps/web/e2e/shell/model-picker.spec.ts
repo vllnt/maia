@@ -21,7 +21,7 @@ import {
   watchPage,
 } from "./shell.ts";
 
-const [LARGE = "", SMALL = ""] = CODEX_DRIVER_MODEL_NAMES;
+const [LARGE = "", SMALL = "", FIXED = ""] = CODEX_DRIVER_MODEL_NAMES;
 
 /** The message box's frame: the row that holds the field, the chip and Send. */
 const composerBoxOf = (page: Page) =>
@@ -151,6 +151,33 @@ test.describe(
         panel.getByRole("listbox", { name: "Harness" }),
       ).toBeFocused();
       await closePicker(page);
+      expectQuiet(watched);
+    });
+
+    test("Alt E focuses model search when the selected model has no effort levels", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web", "/s/new"));
+      const chip = pickerOf(page);
+      await expect(chip).toBeVisible({ timeout: 20_000 });
+      await chip.click();
+      await optionIn(page, "Model", FIXED).click();
+      const panel = pickerPanelOf(page);
+      await expect(panel).toBeHidden();
+
+      const input = composer(page);
+      await input.fill("Keep this draft");
+      await page.keyboard.press("Alt+KeyE");
+      await expect(
+        panel.getByRole("combobox", { name: "Search models" }),
+      ).toBeFocused();
+      await expect(panel.getByRole("listbox", { name: "Effort" })).toHaveCount(
+        0,
+      );
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(input).toHaveValue("Keep this draft");
       expectQuiet(watched);
     });
   },

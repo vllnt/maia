@@ -60,9 +60,11 @@ export type PickerPanelProps = PickerActions & {
 
 /** The cursor, standing on a row the column can pick: a stale or unset one moves to the column's start. */
 const settle = (cursor: PanelCursor, rows: PanelRows): PanelCursor =>
-  rows[cursor.column].enabled[cursor.index] === true
-    ? cursor
-    : { column: cursor.column, index: startOf(rows[cursor.column]) };
+  cursor.column === "effort" && rows.effort.enabled.length === 0
+    ? { column: "model", index: startOf(rows.model) }
+    : rows[cursor.column].enabled[cursor.index] === true
+      ? cursor
+      : { column: cursor.column, index: startOf(rows[cursor.column]) };
 
 /** The column after a pick: a harness leads to its models, a model to its efforts. */
 const nextColumn = (from: PanelColumn): PanelColumn =>

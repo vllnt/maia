@@ -4,11 +4,19 @@
  */
 export const CODEX_DRIVER_VERSION = "0.153.4";
 
-/** The models the stand-in lists, in its order; it hides a third, as Codex hides some. */
-export const CODEX_DRIVER_MODELS = ["gpt-stand-in-large", "gpt-stand-in-small"];
+/** The visible models the stand-in lists. */
+export const CODEX_DRIVER_MODELS = [
+  "gpt-stand-in-large",
+  "gpt-stand-in-small",
+  "gpt-stand-in-fixed",
+];
 
 /** The names it gives them, which the picker shows in place of the ids. */
-export const CODEX_DRIVER_MODEL_NAMES = ["Stand-in large", "Stand-in small"];
+export const CODEX_DRIVER_MODEL_NAMES = [
+  "Stand-in large",
+  "Stand-in small",
+  "Stand-in fixed",
+];
 
 const CODEX_DRIVER_MODEL_ENTRIES = [
   {
@@ -35,6 +43,14 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
       { description: "Light", reasoningEffort: "low" },
       { description: "Balanced", reasoningEffort: "medium" },
     ],
+  },
+  {
+    displayName: "Stand-in fixed",
+    hidden: false,
+    id: "fixed",
+    isDefault: false,
+    model: "gpt-stand-in-fixed",
+    supportedReasoningEfforts: [],
   },
   {
     displayName: "Stand-in hidden",
