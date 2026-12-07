@@ -16,6 +16,7 @@ export {
   listObservationRecords,
   type PersistedEvent,
   readEventJournalSnapshot,
+  readLatestAggregateEvent,
 } from "./list.js";
 export {
   type EventsPage,

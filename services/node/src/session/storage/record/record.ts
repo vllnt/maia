@@ -359,7 +359,7 @@ export const readSessionRow = (
   if (row === undefined) {
     throw makeNodeRuntimeError(
       "resource_not_found",
-      "The session was not found.",
+      "The Session was not found on this Node. Select the Node that holds it, then try again.",
     );
   }
   return decodeSessionRow(row);

@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   SessionPinResult,
   SessionRenameResult,
-  SessionResumeParameters,
   SessionResumeResult,
   SessionSettingsSetResult,
   SessionStopResult,
@@ -45,7 +44,7 @@ export type SessionLifecycleDatabaseOperations = {
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
   readonly resumeSession: (
-    input: SessionLifecycleInput<SessionResumeParameters>,
+    input: Parameters<typeof resumeSession>[1],
   ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
   readonly setSessionSettings: (
     input: SessionSettingsSetInput,

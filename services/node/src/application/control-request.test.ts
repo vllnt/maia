@@ -340,6 +340,7 @@ const makeTurnServices = (
             ? ({ profile: "pi-rpc", runtime: "pi" } as const)
             : ({ profile: "codex", runtime: "codex" } as const),
         ),
+      readSessionStopRevision: () => Effect.succeed("0"),
       sendTurn: () => candidateFailure("turn.send"),
       showSession: () => Effect.succeed(sessionShowResult),
       showTurn: () => Effect.succeed(turnShowResult),
@@ -1007,6 +1008,7 @@ const lifecycleServices = (
         value: {
           findCommand: noPersistedCommand,
           launches: makeSessionLaunchGate(),
+          readSessionWorkingDirectory: () => Effect.succeed("/runtime"),
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(
               Effect.andThen(
