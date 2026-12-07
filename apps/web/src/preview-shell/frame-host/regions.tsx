@@ -44,6 +44,7 @@ import {
   routineHrefOf,
   routinesInProject,
 } from "../routines";
+import { SessionPane } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
 import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
@@ -237,6 +238,9 @@ export const FrameDock = ({
     <DockArea
       agentHref={links.agent}
       dock={dock}
+      session={
+        <SessionPane {...(sessionId === undefined ? {} : { sessionId })} />
+      }
       sessions={<DockSessions store={store} />}
       {...(project === undefined ? {} : { agents: project.agents ?? [] })}
       {...(className === undefined ? {} : { className })}

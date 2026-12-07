@@ -114,6 +114,7 @@ session.diff
 session.events.list
 session.fork.confirm
 session.fork.preview
+session.git.status
 session.history.read
 session.list
 session.observe

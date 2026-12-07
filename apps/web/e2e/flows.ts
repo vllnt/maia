@@ -428,6 +428,22 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-tab",
+    operations: [
+      "pr.status",
+      "session.create",
+      "session.diff",
+      "session.git.status",
+      "session.list",
+      "session.placement.show",
+      "session.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, and Mod+Shift+S or the launcher toggles it",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-card",
     operations: ["pr.status", "session.create", "session.list"],
     routeKinds: ["project"],
