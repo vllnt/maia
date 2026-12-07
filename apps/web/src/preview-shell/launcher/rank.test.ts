@@ -123,6 +123,7 @@ describe("launcherItemsOf", () => {
       "action:toggle-rail",
       "action:toggle-panel",
       "action:toggle-bottom",
+      "action:toggle-session",
       "action:customise",
       "action:toggle-theme",
       "action:shortcuts",

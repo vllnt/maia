@@ -326,6 +326,11 @@ const viewItems = [
     id: "action:toggle-bottom",
     keywords: ["show", "hide", "terminal"],
   }),
+  commandItem({
+    command: "toggle-session",
+    id: "action:toggle-session",
+    keywords: ["show", "hide", "branch", "lineage", "node", "pull request"],
+  }),
   item({
     id: "action:customise",
     keywords: ["customize", "appearance", "layout", "sidebar", "widgets"],

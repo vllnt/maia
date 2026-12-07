@@ -218,6 +218,9 @@ const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
       return;
     case "toggle-rail":
       toggles.toggleRail();
+      return;
+    case "toggle-session":
+      toggles.toggleSession();
   }
 };
 
@@ -248,6 +251,7 @@ const runShortcut = (
     case "toggle-bottom":
     case "toggle-panel":
     case "toggle-rail":
+    case "toggle-session":
       runToggle(action, parts.toggles);
   }
 };

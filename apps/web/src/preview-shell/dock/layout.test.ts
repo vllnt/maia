@@ -53,6 +53,7 @@ describe("the default layout", () => {
     expect(Object.keys(HOME_DOCK).toSorted()).toEqual(PANE_KINDS.toSorted());
     expect(closedPanes(DEFAULT_LAYOUT)).toEqual([
       "usage",
+      "session",
       "files",
       "changes",
       "pullRequest",
