@@ -199,6 +199,16 @@ describe("togglesOf", () => {
     ]);
   });
 
+  it("opens no drawer over a maximized right dock, which already fills the centre", () => {
+    const { calls, toggles } = parts({
+      layout: { ...DEFAULT_LAYOUT, maximized: "right" },
+      mode: "tablet",
+      rightOpen: true,
+    });
+    toggles.openTool("browser");
+    expect(calls).toEqual([["open", "browser"]]);
+  });
+
   it("opens a tool where a person moved it, and no right pane on a page without the panel", () => {
     const moved = parts({
       allowPanel: false,

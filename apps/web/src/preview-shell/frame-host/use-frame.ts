@@ -208,7 +208,8 @@ const dockOfPane = (layout: DockLayout, pane: PaneKind) => {
 /**
  * Opens or focuses a tool's pane where it sits (the Tools menu and its
  * keys). Below desktop width a right pane shows in the drawer, and a bottom
- * pane shuts the drawer that would cover it. A page without the right panel
+ * pane shuts the drawer that would cover it; a maximized right dock already
+ * fills the centre, so it needs no drawer. A page without the right panel
  * opens no right pane.
  */
 const toolOpenerOf =
@@ -217,8 +218,9 @@ const toolOpenerOf =
     const right = dockOfPane(dock.layout, pane) === "right";
     if (right && !allowPanel) return;
     dock.open(pane);
-    if (mode !== "desktop")
-      overlay.setOverlay(right ? "panel-drawer" : undefined);
+    if (mode === "desktop") return;
+    const maximized = right && dock.layout.maximized === "right";
+    if (!maximized) overlay.setOverlay(right ? "panel-drawer" : undefined);
   };
 
 /** The right panel shows when the page has one and its dock (a drawer below desktop width) is open. */
