@@ -211,6 +211,18 @@ export type EditorPort = {
   ) => void;
 };
 
+/** A resume reports the Session revision the Node saw or accepted. */
+export type ResumeOutcome =
+  | Extract<WriteOutcome, { readonly status: "failed" }>
+  | { readonly revision: string; readonly status: "done" };
+
+/** The Session snapshot the composer uses for sending. */
+export type ControlSnapshot = {
+  readonly revision: string;
+  readonly sessionId: string;
+  readonly starting: boolean;
+};
+
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
@@ -224,15 +236,14 @@ export type ControlPort = {
   ) => void;
   readonly resume: (
     route: Route,
-    onOutcome: (outcome: WriteOutcome) => void,
+    onOutcome: (outcome: ResumeOutcome) => void,
   ) => void;
   /** Starts a Session whose runtime failed again; its goal keeps its state. */
   readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;
-  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
-  readonly stampOf: (route: Route) => string | undefined;
+  readonly snapshotOf: (route: Route) => ControlSnapshot | undefined;
 };
 
 /**

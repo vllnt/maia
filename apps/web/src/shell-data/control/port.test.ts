@@ -2,8 +2,12 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
-import type { PausePreview, Route, SessionControl } from "../../preview-shell";
-import type { WriteOutcome } from "../../preview-shell/conversation";
+import type {
+  PausePreview,
+  ResumeOutcome,
+  Route,
+  SessionControl,
+} from "../../preview-shell";
 import { failedWith, fakePage } from "../../testing/fake-page";
 
 import { controlPortOf, type Fork, NO_SESSION, type SessionOf } from "./port";
@@ -64,7 +68,7 @@ const readOf = (sessionOf: SessionOf) =>
 describe("controlPortOf", () => {
   it("answers at once for a route with no Session yet", async () => {
     const { port } = portOn(() => NO_ROW);
-    expect(port.stampOf(ROUTE)).toBeUndefined();
+    expect(port.snapshotOf(ROUTE)).toBeUndefined();
     expect(
       await heard<SessionControl | undefined>((onRead) => {
         port.read(ROUTE, onRead);
@@ -76,15 +80,19 @@ describe("controlPortOf", () => {
       }),
     ).toEqual(NO_SESSION);
     expect(
-      await heard<WriteOutcome>((onOutcome) => {
+      await heard<ResumeOutcome>((onOutcome) => {
         port.resume(ROUTE, onOutcome);
       }),
     ).toEqual(NO_SESSION);
   });
 
-  it("stamps each read with the Session's state and revision, and reads a stopped Session as stopped", async () => {
+  it("carries the Session's revision and reads a stopped Session as stopped", async () => {
     const { port } = portOn(() => STOPPED);
-    expect(port.stampOf(ROUTE)).toBe("stopped:9");
+    expect(port.snapshotOf(ROUTE)).toEqual({
+      revision: "9",
+      sessionId: STOPPED.id,
+      starting: false,
+    });
     expect(
       await heard<SessionControl | undefined>((onRead) => {
         port.read(ROUTE, onRead);
@@ -110,13 +118,38 @@ describe("controlPortOf", () => {
     expect(await readOf(() => recovering)).toEqual({ stopped: false });
   });
 
+  it.each(["starting", "recovering"])(
+    "carries %s as a start in progress until the Node settles",
+    (state) => {
+      const { port } = portOn(() => ({ ...STOPPED, state }));
+      expect(port.snapshotOf(ROUTE)).toEqual({
+        revision: "9",
+        sessionId: STOPPED.id,
+        starting: true,
+      });
+    },
+  );
+
+  it("stops waiting when the Node exhausts recovery", () => {
+    const { port } = portOn(() => ({
+      ...STOPPED,
+      recovery: { code: "recovery_exhausted", message: "Gave up." },
+      state: "recovering",
+    }));
+    expect(port.snapshotOf(ROUTE)).toEqual({
+      revision: "9",
+      sessionId: STOPPED.id,
+      starting: false,
+    });
+  });
+
   it("hears the Node's words when it refuses, and reads nothing again", async () => {
     const { port, refreshes } = portOn(
       () => STOPPED,
       refusing("The Node keeps this Session as it is."),
     );
     expect(
-      await heard<WriteOutcome>((onOutcome) => {
+      await heard<ResumeOutcome>((onOutcome) => {
         port.resume(ROUTE, onOutcome);
       }),
     ).toEqual({

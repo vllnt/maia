@@ -24,6 +24,7 @@ export type {
   ReadAttachedFile,
   ReadFiles,
   ReleaseChannel,
+  ResumeOutcome,
   Route,
   SessionControl,
   ShellBoot,

@@ -9,18 +9,23 @@ import {
   useState,
 } from "react";
 
-import type { PausePreview, SessionControl, WriteOutcome } from "../../frame";
+import type {
+  ControlSnapshot,
+  PausePreview,
+  ResumeOutcome,
+  SessionControl,
+  WriteOutcome,
+} from "../../frame";
 
 import type { ControlBarProps } from "./bar";
-import { type ControlHeld, controlViewOf, IDLE } from "./control";
+import { type ControlHeld, controlViewOf, IDLE, phaseAt } from "./control";
 
 /** A Session's Pause and Resume, bound to the conversation's route. */
 export type ConversationControl = {
   readonly pause: (onPreview: (preview: PausePreview) => void) => void;
   readonly read: (onRead: (control?: SessionControl) => void) => void;
-  readonly resume: (onOutcome: (outcome: WriteOutcome) => void) => void;
-  /** Changes each time the Session moves on the Node: the bar reads it again. */
-  readonly stamp?: string;
+  readonly resume: (onOutcome: (outcome: ResumeOutcome) => void) => void;
+  readonly snapshot?: ControlSnapshot;
 };
 
 type SetHeld = Dispatch<SetStateAction<ControlHeld>>;
@@ -100,14 +105,60 @@ const useReadControl = (
       if (isCurrent()) showControl(setHeld, control);
     });
   });
-  const stamp = port?.stamp;
+  const revision = port?.snapshot?.revision;
+  const sessionId = port?.snapshot?.sessionId;
   useEffect(() => {
     let current = true;
     read(() => current);
     return () => {
       current = false;
     };
-  }, [reads, stamp]);
+  }, [reads, revision, sessionId]);
+};
+
+const useResume = (
+  port: ConversationControl | undefined,
+  { readAgain, setHeld }: Omit<Held, "held">,
+  alreadyBusy: boolean,
+) => {
+  const pending = useRef<ControlSnapshot>(undefined);
+  return () => {
+    const snapshot = port?.snapshot;
+    if (
+      port === undefined ||
+      snapshot === undefined ||
+      alreadyBusy ||
+      pending.current?.sessionId === snapshot.sessionId
+    )
+      return;
+    pending.current = snapshot;
+    const { sessionId } = snapshot;
+    setHeld((current) => ({
+      ...busy(current),
+      phase: { kind: "resuming", sessionId },
+    }));
+    port.resume((outcome) => {
+      if (pending.current !== snapshot) return;
+      pending.current = undefined;
+      setHeld((current) => resumed(current, sessionId, outcome));
+      if (outcome.status === "done") readAgain();
+    });
+  };
+};
+
+const resumed = (
+  current: ControlHeld,
+  sessionId: string,
+  outcome: ResumeOutcome,
+): ControlHeld => {
+  if (
+    current.phase.kind !== "resuming" ||
+    current.phase.sessionId !== sessionId
+  )
+    return current;
+  return outcome.status === "done"
+    ? { ...current, phase: { ...current.phase, revision: outcome.revision } }
+    : { ...current, phase: IDLE.phase, problem: outcome.text };
 };
 
 /**
@@ -122,24 +173,18 @@ export const useControl = (
 ): ControlBarProps | undefined => {
   const [held, setHeld] = useState<ControlHeld>(IDLE);
   const [reads, setReads] = useState(0);
-  const resumePending = useRef(false);
   useReadControl(port, reads, setHeld);
-  const view = controlViewOf(held, running);
-  if (port === undefined || view === undefined) return undefined;
+  const phase = phaseAt(held.phase, port?.snapshot);
+  if (phase !== held.phase) setHeld({ ...held, phase });
+  const view = controlViewOf({ ...held, phase }, running);
   const readAgain = () => {
     setReads((count) => count + 1);
   };
+  const onResume = useResume(port, { readAgain, setHeld }, view?.busy === true);
+  if (port === undefined || view === undefined) return undefined;
   return {
     ...view,
     ...handlersOf(port, { held, readAgain, setHeld }),
-    onResume: () => {
-      if (held.phase.kind === "busy" || resumePending.current) return;
-      resumePending.current = true;
-      setHeld((current) => ({ ...busy(current), phase: { kind: "resuming" } }));
-      port.resume((outcome) => {
-        resumePending.current = false;
-        settle(setHeld, readAgain)(outcome);
-      });
-    },
+    onResume,
   };
 };
