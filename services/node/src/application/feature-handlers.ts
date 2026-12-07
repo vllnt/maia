@@ -343,10 +343,24 @@ export const executeSessionControlRequest = Effect.fn(
   return yield* executeSessionRequest(session, request);
 });
 
-/**
- * The resume or start a send to a Session that does not run makes first: the
- * same handler and guards as a client's `session.resume` or `session.start`.
- */
+/** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */
+export const resumeBeforeTurn =
+  (services: ControlServices, sessions: SessionRequestServices) =>
+  (
+    request: Parameters<typeof resumeSessionRequest>[1],
+    actor: Parameters<typeof resumeSessionRequest>[2],
+  ) =>
+    requireResumable(services, request.parameters.sessionId).pipe(
+      Effect.andThen(
+        resumeSessionRequest(
+          { ...sessions, inferResumeParent: true },
+          request,
+          actor,
+        ),
+      ),
+    );
+
+/** The resume or start a send to a Session that does not run makes first. */
 const sessionWake =
   (
     services: ControlServices,
@@ -355,18 +369,12 @@ const sessionWake =
   (request, actorId, usageLimitTurnId) => {
     const sessions = sessionRequestServices(services, inspector);
     return request.method === "session.resume"
-      ? requireResumable(services, request.parameters.sessionId).pipe(
-          Effect.andThen(
-            resumeSessionRequest(
-              { ...sessions, inferResumeParent: true },
-              request,
-              usageLimitTurnId === undefined
-                ? actorId
-                : { actorId, usageLimitTurnId },
-            ),
-          ),
-          Effect.asVoid,
-        )
+      ? resumeBeforeTurn(services, sessions)(
+          request,
+          usageLimitTurnId === undefined
+            ? actorId
+            : { actorId, usageLimitTurnId },
+        ).pipe(Effect.asVoid)
       : Effect.asVoid(startSessionRequest(sessions, request, actorId));
   };
 

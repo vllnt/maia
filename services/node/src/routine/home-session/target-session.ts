@@ -11,12 +11,19 @@ const TARGET_SQL = `SELECT 1 FROM sessions
 const IN_PROJECT = " AND workspaces.project_id = ?";
 const LIVE = `${IN_PROJECT} AND sessions.archived_at IS NULL`;
 
+export const hostAuthorityTargetProblem =
+  "has host authority, which routines cannot use";
+
 /** Each check a target passes, in order, with the reason a Session that fails it gives. */
 const TARGET_CHECKS = [
   [`${TARGET_SQL} AND ? IS NOT NULL`, "does not exist"],
   [`${TARGET_SQL}${IN_PROJECT}`, "belongs to another Project"],
   [`${TARGET_SQL}${LIVE}`, "is archived"],
   [`${TARGET_SQL}${LIVE} AND sessions.state <> 'failed'`, "failed"],
+  [
+    `${TARGET_SQL}${LIVE} AND sessions.host_authority = 0`,
+    hostAuthorityTargetProblem,
+  ],
 ] as const;
 
 /** Why a routine cannot send to the Session it targets: missing, of another Project, or ended. */
