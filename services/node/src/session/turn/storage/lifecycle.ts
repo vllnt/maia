@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
   connectionModelIdSchema,
@@ -482,27 +482,27 @@ const costBindings = (
   return [own, total];
 };
 
+/** The completion update's bindings, in its placeholder order. */
+const completedTurnBindings = (
+  database: DatabaseSync,
+  input: CompletedTurnUpdate,
+): readonly SQLInputValue[] => [
+  input.input.responseText,
+  input.tokenUsageJson,
+  reportedModel(input.input.model),
+  ...costBindings(database, input),
+  input.nextRevision,
+  input.nextSessionRevision,
+  input.recordedAt,
+  input.row.id,
+  input.row.revision,
+];
+
 /**
  * Settles a running turn and records what it used: the Session's executor and
  * account, the reported model or else the Session's chosen one, the turn's
- * own cost and the vendor's running total. Empty text binds as none.
- */
-const completeTurnSql = `UPDATE session_turns SET state = 'completed',
-  response_text = ?, token_usage_json = ?,
-  harness = (SELECT executor FROM session_executor_bindings
-    WHERE session_id = session_turns.session_id),
-  connection_id = (SELECT connection_id FROM session_executor_bindings
-    WHERE session_id = session_turns.session_id),
-  model = COALESCE(NULLIF(?, ''), (SELECT COALESCE(sessions.executor_model, binding.model)
-    FROM sessions LEFT JOIN session_executor_bindings AS binding
-      ON binding.session_id = sessions.session_id
-    WHERE sessions.session_id = session_turns.session_id)),
-  reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
-  revision = ?, session_revision = ?, updated_at = ?
-  WHERE turn_id = ? AND state = 'running' AND revision = ?`;
-
-/**
- * A Session bound to no executor keeps the executor and account none. The
+ * own cost and the vendor's running total. Empty text binds as none, and a
+ * Session bound to no executor keeps the executor and account none. The
  * prompt itself is never part of the record.
  */
 const updateCompletedTurn = (
@@ -510,18 +510,22 @@ const updateCompletedTurn = (
   input: CompletedTurnUpdate,
 ): void => {
   const result = database
-    .prepare(completeTurnSql)
-    .run(
-      input.input.responseText,
-      input.tokenUsageJson,
-      reportedModel(input.input.model),
-      ...costBindings(database, input),
-      input.nextRevision,
-      input.nextSessionRevision,
-      input.recordedAt,
-      input.row.id,
-      input.row.revision,
-    );
+    .prepare(
+      `UPDATE session_turns SET state = 'completed',
+       response_text = ?, token_usage_json = ?,
+       harness = (SELECT executor FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       connection_id = (SELECT connection_id FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       model = COALESCE(NULLIF(?, ''), (SELECT COALESCE(sessions.executor_model, binding.model)
+         FROM sessions LEFT JOIN session_executor_bindings AS binding
+           ON binding.session_id = sessions.session_id
+         WHERE sessions.session_id = session_turns.session_id)),
+       reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
+       revision = ?, session_revision = ?, updated_at = ?
+       WHERE turn_id = ? AND state = 'running' AND revision = ?`,
+    )
+    .run(...completedTurnBindings(database, input));
   requireChanged(result.changes);
 };
 
