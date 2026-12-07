@@ -264,7 +264,13 @@ const sessionWake =
     const sessions = sessionRequestServices(services, inspector);
     return request.method === "session.resume"
       ? requireResumable(services, request.parameters.sessionId).pipe(
-          Effect.andThen(resumeSessionRequest(sessions, request, actorId)),
+          Effect.andThen(
+            resumeSessionRequest(
+              { ...sessions, inferResumeParent: true },
+              request,
+              actorId,
+            ),
+          ),
           Effect.asVoid,
         )
       : Effect.asVoid(startSessionRequest(sessions, request, actorId));

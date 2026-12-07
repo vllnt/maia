@@ -267,15 +267,18 @@ export type ResumeClaim = Pick<SpawnClaim, "children" | "sessionId">;
  * `parentSessionId` back to live, read in the transaction that resumes it
  * (D-336). Depth and fan-out do not change: the resume creates no child.
  * A local orchestrator's children all live here (D-346), so its stored role
- * proves an absent remote count is zero. Other parents need a claim; a claim
+ * proves an absent remote count is zero for a send-triggered resume. Explicit
+ * resumes and other parents need a claim; a claim
  * for another parent always fails.
  */
 export const requireResumeSlot = (
   database: DatabaseSync,
   parentSessionId: string,
-  claim: ResumeClaim | undefined,
+  input: { claim?: ResumeClaim; inferLocalParent?: boolean },
 ): void => {
+  const { claim, inferLocalParent } = input;
   const localOrchestrator =
+    inferLocalParent === true &&
     holdsSession(database, parentSessionId) &&
     readSessionLineage(database, parentSessionId).role === "orchestrator";
   if (

@@ -42,6 +42,8 @@ The resume or start goes under a command ID derived from the send's (`<command-i
 
 **The revision rule.** Send at the revision you read before the resume. A resume moves the Session's revision, so the Node takes a send whose revision is stale only when that same send (the same command ID and input) resumed the Session and no later stop has occurred; the turn then lands at the revision the Session holds now. Any other stale revision is still refused with `storage_conflict`.
 
+An explicit child `session.resume` still requires its parent's census of children on other Nodes. A send-triggered resume can infer zero remote children when the stored parent is a local orchestrator; all concurrency and distributed-claim checks still apply.
+
 The Node keeps its authority, hold, capacity and input checks. A resume that cannot happen names the reason and the next action:
 
 | Code                          | Why                                              | The fix                                           |

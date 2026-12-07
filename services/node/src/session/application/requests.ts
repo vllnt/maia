@@ -140,6 +140,7 @@ export type SessionRequestServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   /** The host check a create passes, as an answer a placement read carries. */
   readonly hostPlacement?: PlacementServices["hostPlacement"];
+  readonly inferResumeParent?: boolean;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -1556,14 +1557,9 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
 ]);
 
 /**
- * A stopped or failed Session owns no live runtime, so any fiber still
- * tearing down is stale: interrupting joins that teardown before resume
- * commits, and the resumed activation never races its predecessor. A
- * recovering Session may have a try opening, which this cancels so the
- * resume starts a fresh set of tries. The runtime selects its activation,
- * then this confirms the Session is still resumable at the revision the
- * request expects, so a duplicate or stale resume keeps the runtime of the
- * request that won.
+ * Joins stale teardown while the Session is resumable at the expected
+ * revision. Recovering may have a launch to cancel. Activation selection and
+ * the guard keep replays and concurrent resumes from ending a newer runtime.
  */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
@@ -1652,6 +1648,7 @@ const commitResume = Effect.fn("Session.commitResume")(function* (
     .resumeSession({
       actorId,
       ...(provider === undefined ? {} : { provider }),
+      ...(services.inferResumeParent ? { inferParent: true } : {}),
       parameters: request.parameters,
       requestDigest,
       resumableExecutors:

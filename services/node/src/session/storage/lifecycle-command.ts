@@ -67,6 +67,8 @@ export type SessionLifecycleInput<
 };
 
 type SessionResumeInput = SessionLifecycleInput<SessionResumeParameters> & {
+  /** A Node-owned send may infer a local orchestrator census. */
+  readonly inferParent?: boolean;
   readonly provider?: SessionPiProviderSelection;
   /** Executor ids whose recorded threads this Node can resume natively. */
   readonly resumableExecutors?: readonly string[];
@@ -415,11 +417,10 @@ const prepareResume = (
   requireNotArchived(database, current.id);
   // A stopped or failed child becomes live again here (D-336); a recovering one is live already.
   if (current.parentSessionId !== undefined && ENDED_STATES.has(current.state))
-    requireResumeSlot(
-      database,
-      current.parentSessionId,
-      input.parameters.parent,
-    );
+    requireResumeSlot(database, current.parentSessionId, {
+      claim: input.parameters.parent,
+      inferLocalParent: input.inferParent,
+    });
   const activation = requireResumableActivation(database, current);
   requireStartCapacity(database, current, {
     recordedAt,

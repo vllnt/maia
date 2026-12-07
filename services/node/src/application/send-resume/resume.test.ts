@@ -425,6 +425,25 @@ describe("a send to a Session that does not run", () => {
   });
 
   it.effect(
+    "requires an explicit child resume to carry its parent's census",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* childFixture;
+        const request = {
+          method: "session.resume",
+          parameters: {
+            commandId: "command_explicit_child_resume",
+            expectedRevision: (yield* revisionOf(node, node.child.id)).revision,
+            sessionId: node.child.id,
+          },
+        } as const;
+        expect(yield* errorOf(node.operator(request))).toBe("storage_conflict");
+        expect((yield* revisionOf(node, node.child.id)).state).toBe("stopped");
+        expect(launchesOf(node, node.child.id)).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "refuses a child send when other children fill its parent's cap",
     () =>
       Effect.gen(function* () {
