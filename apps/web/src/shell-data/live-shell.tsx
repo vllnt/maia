@@ -654,20 +654,23 @@ const stopOf =
     live,
     refresh,
   }: Pick<SourceParts, "command" | "live" | "refresh">): ShellSource["stop"] =>
-  (on, onOutcome) => {
+  (on, turnId, onOutcome) => {
     const id = transcriptIdOf(targetOf(on, live));
     if (id === undefined) {
       onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
       return;
     }
     command.run(
-      tellingFailure(stopTurn(id), ({ text }) => {
+      tellingFailure(stopTurn(id, turnId), ({ text }) => {
         onOutcome?.({ status: "failed", text });
-      }),
-      () => {
-        onOutcome?.({ status: "done" });
-        refresh();
-      },
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onOutcome?.({ status: "done" });
+            refresh();
+          }),
+        ),
+      ),
     );
   };
 

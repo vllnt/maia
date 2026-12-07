@@ -117,6 +117,7 @@ describe("host consent for a new Session", () => {
     if (subject === undefined) throw new Error("The fixture has no pantry.");
     const sent: SendOptions[] = [];
     const kept: PickerChoice[] = [];
+    const postedInBackground: boolean[] = [];
     sendOut(
       {
         choice,
@@ -124,7 +125,8 @@ describe("host consent for a new Session", () => {
         onSend: (_text, options) => {
           if (options !== undefined) sent.push(options);
         },
-        post: ({ deliver }) => {
+        post: ({ background, deliver }) => {
+          postedInBackground.push(background === true);
           deliver(IGNORE);
         },
         setChoice: (next) => {
@@ -136,7 +138,11 @@ describe("host consent for a new Session", () => {
       "Fix the build",
       { background, mode: "queue" },
     );
-    return { kept, starts: sent.flatMap(({ start }) => start?.starts ?? []) };
+    return {
+      kept,
+      postedInBackground,
+      starts: sent.flatMap(({ start }) => start?.starts ?? []),
+    };
   };
 
   const hostChoice = choose({ executor: "exec-one" }, OFFER, {
@@ -148,6 +154,7 @@ describe("host consent for a new Session", () => {
     "covers draft A alone: a new draft B in the same Project sends no host authority (background %s)",
     (background) => {
       const a = start(hostChoice, background);
+      expect(a.postedInBackground).toEqual([background]);
       expect(a.starts).toEqual([
         { executor: "exec-one", hostAuthority: true, permission: "plan" },
       ]);

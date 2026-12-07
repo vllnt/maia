@@ -42,7 +42,7 @@ export const TOUCH_TARGET =
   "[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11";
 
 const DOT_SLOT =
-  "flex h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] shrink-0 items-center justify-center";
+  "flex h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] min-w-max shrink-0 items-center justify-center";
 /** 18 px wide, so a 14 px logo and an 18 px avatar share one axis. */
 const ICON_SLOT =
   "flex h-[var(--shell-rail-project-icon)] w-[var(--shell-rail-project-icon)] shrink-0 items-center justify-center";
@@ -63,7 +63,7 @@ export type ListRowSlots = {
   readonly lead?: ReactNode;
   /** Marks after the title: badges, pins, counts. */
   readonly marks?: ReactNode;
-  /** The 8 px status slot: a dot, a ring or a spinner. */
+  /** The status slot, at least 8 px wide for a dot or ring and wider for a spinner. */
   readonly status?: ReactNode;
   /** One muted line under the title, cut to the row. */
   readonly subtitle?: ReactNode;

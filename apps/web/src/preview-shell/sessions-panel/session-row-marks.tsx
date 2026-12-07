@@ -52,7 +52,7 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
       return (
         <span
           aria-hidden="true"
-          className={`flex items-center justify-center ${BOX} text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]`}
+          className={`flex min-w-max items-center justify-center ${BOX} text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]`}
         >
           <AsciiSpinner label={STATE_WORDS.working} motion="run" />
         </span>
