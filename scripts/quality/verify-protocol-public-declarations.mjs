@@ -40,9 +40,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * The MCP server registry scope and the per-Session tool and server
  * selection on Agents and `session.create` (T3 row 24) bring it to
  * 2,302,127 B.
+ * The Project links scope (PROJECT-LINKS) brings it to 2,321,831 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_302_127 + 8 * 1024;
+const maximumGraphBytes = 2_321_831 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -163,17 +164,19 @@ const maximumGraphBytes = 2_302_127 + 8 * 1024;
  * on the package entry, measured (256 and 221).
  * The MCP server registry scope (entry, contract and descriptor) adds
  * three more to both, measured (259 and 224).
+ * The Project links scope (entry, contract and descriptor) adds three
+ * more to both, measured (262 and 227).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 259,
+      ["."]: 262,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 224,
+      ["./feature-registry"]: 227,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

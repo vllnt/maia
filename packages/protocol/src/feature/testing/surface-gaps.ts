@@ -257,6 +257,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["project.context.show", "pending"],
   ["project.discover", "pending"],
   ["project.knowledge.list", "pending"],
+  ["project.links.list", "pending"],
   ["project.list", "pending"],
   ["project.register", "pending"],
   ["project.show", "pending"],

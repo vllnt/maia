@@ -45,6 +45,7 @@ const SOURCE_PATHS = {
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  projectLinksContract: "packages/protocol/src/project-links/contract.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkAgents: "packages/sdk/src/agents/agents.ts",
@@ -69,6 +70,7 @@ const SOURCE_PATHS = {
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
+  sdkProjectLinks: "packages/sdk/src/project-links/project-links.ts",
   sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
@@ -125,6 +127,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
   "packages/protocol/src/mcp-servers/feature.ts",
+  "packages/protocol/src/project-links/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
@@ -426,6 +429,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
+ *   projectLinksContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -458,6 +462,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
  *   sdkMcpServers: RequiredSource;
+ *   sdkProjectLinks: RequiredSource;
  *   sdkBoard: RequiredSource;
  *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
@@ -2402,6 +2407,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
+  sdkProjectLinks: read(SOURCE_PATHS.sdkProjectLinks),
   sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
@@ -2478,6 +2484,7 @@ const loadRegistrySources = (root) => {
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2526,6 +2533,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoicePiRelay",
   "sdkWebhooks",
   "sdkMcpServers",
+  "sdkProjectLinks",
   "sdkBoard",
   "sdkProjectPage",
   "sdkGithub",
@@ -2635,6 +2643,7 @@ const featureSdkClients = (required) => [
   [required.sdkGoal, "GoalClient"],
   [required.sdkHarnessChange, "HarnessChangeClient"],
   [required.sdkMcpServers, "McpServersClient"],
+  [required.sdkProjectLinks, "ProjectLinksClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
@@ -2717,6 +2726,7 @@ const parseLoadedSources = (required) => ({
   contractMethods: [
     ...parseContractMethods(requiredText(required.contract)),
     ...parseContractMethods(requiredText(required.mcpServersContract)),
+    ...parseContractMethods(requiredText(required.projectLinksContract)),
   ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
