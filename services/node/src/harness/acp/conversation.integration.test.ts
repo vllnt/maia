@@ -98,6 +98,7 @@ const withConversation = <TValue>(
     /** Where the run records what it saw, kept when the open fails. */
     readonly seen?: Seen;
     readonly stopWindow?: Duration.Duration;
+    readonly unknownCleanup?: boolean;
   },
   body: (
     conversation: Effect.Success<ReturnType<typeof openAcpConversation>>,
@@ -107,6 +108,7 @@ const withConversation = <TValue>(
   const seen: Seen = input.seen ?? { asked: [], completed: [], signedIn: [] };
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
+    const manager = makeTestProcessResourceManager().manager;
     const conversation = yield* openAcpConversation({
       activation: input.activation,
       dependencies: {
@@ -127,7 +129,28 @@ const withConversation = <TValue>(
           ["PATH", process.env.PATH ?? ""],
         ]),
         fileSystem,
-        manager: makeTestProcessResourceManager().manager,
+        manager:
+          input.unknownCleanup === true
+            ? {
+                ...manager,
+                spawn: (request) =>
+                  manager.spawn(request).pipe(
+                    Effect.map((spawned) =>
+                      spawned.control === "process"
+                        ? {
+                            ...spawned,
+                            terminate: spawned.terminate.pipe(
+                              Effect.as({
+                                reason: "cleanup_unknown",
+                                state: "unknown",
+                              } as const),
+                            ),
+                          }
+                        : spawned,
+                    ),
+                  ),
+              }
+            : manager,
         resolveExecutable: () => Effect.succeed(executable),
         ...(input.stopWindow === undefined
           ? {}
@@ -313,6 +336,43 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
       () => Effect.void,
     ).catch((error: unknown) => error);
     expect(String(refused)).toContain("cannot load a recorded session");
+    expect(refused).toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it.each([
+    { code: "native_resume_unavailable", unknownCleanup: false },
+    { code: "resource_cleanup_failed", unknownCleanup: true },
+  ])(
+    "reports $code when initialize declares loadSession false",
+    async ({ code, unknownCleanup }) => {
+      const refused = await withConversation(
+        {
+          activation: activation(
+            `session_resume_capability_${String(unknownCleanup)}`,
+            {
+              kind: "resume",
+              runtimeSessionId: "recorded-session",
+              runtimeThreadId: "recorded-session",
+            },
+          ),
+          entry: entry({ serverArguments: ["--no-load-session"] }),
+          unknownCleanup,
+        },
+        () => Effect.succeed("opened"),
+      ).catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code, retryable: false });
+    },
+  );
+
+  it("starts a new session when initialize declares loadSession false", async () => {
+    const opened = await withConversation(
+      {
+        activation: activation("session_start_without_resume"),
+        entry: entry({ serverArguments: ["--no-load-session"] }),
+      },
+      (conversation) => Effect.succeed(conversation.binding),
+    );
+    expect(opened.runtimeSessionId).toMatch(/^stub-session-\d+$/u);
   });
 
   it("names the sign-in step when the CLI answers that it is not signed in, and records it", async () => {
@@ -325,7 +385,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
             meta: { headless: true },
             methodId: "cached_token",
           },
-          serverArguments: ["--signed-out"],
+          serverArguments: ["--signed-out", "--no-load-session"],
         }),
         seen,
       },

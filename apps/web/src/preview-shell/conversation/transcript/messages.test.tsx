@@ -115,6 +115,22 @@ describe("a message this page sent", () => {
     expect(html).not.toContain("Retry");
   });
 
+  it("shows Resuming… while the Node resumes its Session, never an error", () => {
+    const html = renderToStaticMarkup(
+      <PersonMessage
+        message={{
+          delivery: { status: "resuming" },
+          id: "o",
+          kind: "person",
+          text: "Fix it",
+        }}
+      />,
+    );
+    expect(html).toContain("Resuming…");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("Not sent");
+  });
+
   it("shows Not sent with the Node's words and a Retry when refused", () => {
     const html = renderToStaticMarkup(
       <PersonMessage

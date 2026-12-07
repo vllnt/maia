@@ -242,7 +242,7 @@ describe("Session titles", () => {
         sessionId: "session_missing",
         title: "Nothing",
       }),
-    ).toThrow(/session was not found/u);
+    ).toThrow(/Session was not found/u);
   });
 
   it("renames a stopped Session too: a title is metadata", () => {
@@ -431,7 +431,7 @@ describe("Session pins", () => {
         pinned: true,
         sessionId: "session_missing",
       }),
-    ).toThrow(/session was not found/u);
+    ).toThrow(/Session was not found/u);
   });
 
   it("lists the pin and the archive time on every read of the Session", () => {

@@ -105,6 +105,8 @@ export type ConversationActivation = Omit<
 > & {
   /** Whether a turn's text is a command line its executor declares, which goes alone; absent, none is. */
   readonly isCommandLine?: (text: string) => boolean;
+  /** Starts fresh when the runtime definitively cannot resume, after its failed scope and slot close. */
+  readonly onResumeUnavailable?: Effect.Effect<void, NodeRuntimeError>;
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
   /** Queues the wakes the runtime reports as turns on this Session; none takes no wake. */
   readonly queueWake?: QueueConversationWake;
@@ -780,7 +782,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
   );
 });
 
-type StartTracker = { started: boolean };
+type StartTracker = { invoked: boolean; started: boolean };
 
 const trackStart = (
   activation: ConversationActivation,
@@ -788,13 +790,16 @@ const trackStart = (
 ): ConversationActivation => ({
   ...activation,
   onStarted: (binding) =>
-    activation.onStarted(binding).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          started.started = true;
-        }),
-      ),
-    ),
+    Effect.suspend(() => {
+      started.invoked = true;
+      return activation.onStarted(binding).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            started.started = true;
+          }),
+        ),
+      );
+    }),
 });
 
 /**
@@ -911,7 +916,7 @@ const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
  */
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
-    const tracker: StartTracker = { started: false };
+    const tracker: StartTracker = { invoked: false, started: false };
     const outcome = yield* Effect.result(
       runWantedActivation({
         ...run,
@@ -919,7 +924,14 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
       }),
     );
     if (outcome._tag === "Success") return void 0;
-    const { started } = tracker;
+    const { invoked, started } = tracker;
+    if (
+      !invoked &&
+      run.activation.request.kind === "resume" &&
+      outcome.failure.code === "native_resume_unavailable" &&
+      run.activation.onResumeUnavailable !== undefined
+    )
+      return outcome.failure;
     if (yield* staysRecovering(run, outcome.failure, started)) {
       if (started) yield* recoverStartedSession(run, outcome.failure);
       return outcome.failure;
@@ -993,20 +1005,39 @@ type ActivationTarget = {
   readonly state: SchedulerState;
 };
 
+/** A newer activation, a withdrawn launch or a stopping Node cancels the native-resume handoff. */
+const handoffResumeUnavailable = Effect.fn(
+  "Conversation.handoffResumeUnavailable",
+)(function* ({ activation, state }: ActivationTarget, token: symbol) {
+  if (
+    state.generations.get(activation.sessionId) !== token ||
+    (yield* state.sharedAdmission.stopping)
+  )
+    return;
+  const wanted = yield* activation.stillWanted ?? Effect.succeed(true);
+  if (
+    wanted &&
+    state.generations.get(activation.sessionId) === token &&
+    !(yield* state.sharedAdmission.stopping)
+  )
+    yield* activation.onResumeUnavailable ?? Effect.void;
+});
+
 /** Ends the try; `token` still names the Session's newest activation while it stands. */
 const runTry = (target: ActivationTarget, token: symbol) =>
   Effect.scoped(
     startActivation(target.state, target.activation, target.plan),
   ).pipe(
     Effect.ensuring(cleanupActivation(target.state, target.activation)),
-    Effect.flatMap((unavailable) =>
-      unavailable === undefined
-        ? Effect.void
-        : retryAfterWait(target.state, target.activation, {
-            cause: unavailable,
-            token,
-          }),
-    ),
+    Effect.flatMap((unavailable) => {
+      if (unavailable === undefined) return Effect.void;
+      if (unavailable.code === "native_resume_unavailable")
+        return handoffResumeUnavailable(target, token);
+      return retryAfterWait(target.state, target.activation, {
+        cause: unavailable,
+        token,
+      });
+    }),
   );
 
 /**

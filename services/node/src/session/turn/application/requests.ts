@@ -8,6 +8,7 @@ import type {
   TurnQueueEditResult,
   TurnQueuePromoteResult,
   TurnResult,
+  TurnSendParameters,
   TurnSendResult,
   TurnSteerConfirmResult,
   TurnSteerPreviewResult,
@@ -130,7 +131,22 @@ export type TurnRequestServices = {
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
   >;
+  /** Brings back a Session a send finds not running; without it the Node refuses such a send. */
+  readonly resumeForSend?: ResumeForSend;
 };
+
+/**
+ * Resumes or starts a Session that does not run before a send queues its
+ * turn, once `requireHarness` holds. Returns its stop revision, now or on an
+ * earlier try, so a later stop fences the send's wake proof.
+ */
+export type ResumeForSend = (
+  parameters: TurnSendParameters,
+  options: {
+    readonly actorId: string;
+    readonly requireHarness: Effect.Effect<unknown, NodeRuntimeError>;
+  },
+) => Effect.Effect<string | undefined, NodeRuntimeError>;
 
 type SelectedTurnRuntime = {
   readonly interruptRunningTurn: TurnInterruptRuntime["interruptRunningTurn"];
@@ -261,6 +277,8 @@ export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
 type Sender = {
   readonly actorId: string;
   readonly interruptRunning: boolean;
+  /** The stop revision at which this send woke its Session (`ResumeForSend`). */
+  readonly resumeStopRevision?: string;
   /** The text is a declared command line, which runs alone. */
   readonly runsCommand?: boolean;
   /** `false` for a turn that does no work toward the goal: the Node's mirror of a person's goal change. */
@@ -428,6 +446,32 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 });
 
 /**
+ * Brings a Session that does not run back first, then selects the runtime
+ * that runs the turn and checks the queue's refusals, writing no turn.
+ */
+const admitSend = Effect.fn("Turn.admitSend")(function* (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+) {
+  const { sessionId } = request.parameters;
+  const resumeStopRevision =
+    services.resumeForSend === undefined
+      ? undefined
+      : yield* services.resumeForSend(request.parameters, {
+          actorId,
+          requireHarness: selectTurnRuntime(services, sessionId),
+        });
+  const runtime = yield* selectTurnRuntime(services, sessionId);
+  yield* services.memoryHeadroom ?? Effect.void;
+  yield* services.database.checkTurnSend?.(
+    request.parameters,
+    resumeStopRevision,
+  ) ?? Effect.void;
+  return { resumeStopRevision, runtime };
+});
+
+/**
  * Queues a turn whose text the guard checked, or replays the one its command
  * ID recorded. `interruptRunning` belongs to a `delivery: "now"` send whose
  * turn the Node then interrupts. It checks the queue's refusals before the
@@ -450,12 +494,17 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   if (replayed !== undefined) return replayed;
   if (attachments !== undefined)
     yield* requireAttachmentSupport(services, sessionId);
-  const runtime = yield* selectTurnRuntime(services, sessionId);
-  yield* services.memoryHeadroom ?? Effect.void;
-  yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
+  const { resumeStopRevision, runtime } = yield* admitSend(
+    services,
+    request,
+    actorId,
+  );
   if (spendsGoalBudget !== false)
     yield* admitGoalBudget(services, sessionId, actorId);
-  const result = yield* persistOrReplayTurn(services.database, request, sender);
+  const result = yield* persistOrReplayTurn(services.database, request, {
+    ...sender,
+    resumeStopRevision,
+  });
   yield* wakeQueuedTurn(runtime, sessionId);
   return result;
 });

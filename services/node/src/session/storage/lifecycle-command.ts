@@ -12,6 +12,7 @@ import {
 } from "@maiaos/protocol";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { listAggregateEvents } from "../../events/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -26,10 +27,14 @@ import {
 import { requireResumeSlot } from "../spawn-caps/index.js";
 import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 
-import { requireStartCapacity } from "./activation-command.js";
+import {
+  insertInitialActivation,
+  requireStartCapacity,
+} from "./activation-command.js";
 import {
   readSessionActivation,
   risingUpdatedAtSql,
+  type SessionPiProviderSelection,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
 import {
@@ -61,7 +66,13 @@ export type SessionLifecycleInput<
   readonly requestDigest: string;
 };
 
-type SessionResumeInput = SessionLifecycleInput<SessionResumeParameters>;
+type SessionResumeInput = SessionLifecycleInput<SessionResumeParameters> & {
+  /** A Node-owned send may infer a local orchestrator census. */
+  readonly inferParent?: boolean;
+  readonly provider?: SessionPiProviderSelection;
+  /** Executor ids whose recorded threads this Node can resume natively. */
+  readonly resumableExecutors?: readonly string[];
+};
 
 /**
  * An idle Session holds no runtime, like a failed one, and a stop ends it, so
@@ -316,13 +327,46 @@ export const stopSessionForHold = (
   });
 };
 
+/** Missing or pruned history cannot prove that an absent activation is an initial start. */
+const neverStarted = (
+  database: DatabaseSync,
+  session: StoredSession,
+  after = "0",
+): boolean => {
+  if (session.state !== "stopped") return false;
+  const events = listAggregateEvents(database, {
+    afterAggregateSequence: after,
+    aggregateId: session.id,
+    aggregateType: SESSION_AGGREGATE_TYPE,
+    limit: 100,
+  });
+  const first = BigInt(after) + 1n;
+  if (
+    !events.every(
+      (event, index) =>
+        BigInt(event.aggregateSequence) === first + BigInt(index) &&
+        (event.aggregateSequence !== "1" ||
+          event.eventType === "session.created") &&
+        event.eventType !== "session.start.requested" &&
+        event.eventType !== "session.resume.requested",
+    )
+  )
+    return false;
+  const last = events.at(-1)?.aggregateSequence ?? after;
+  return (
+    last === session.revision ||
+    (events.length === 100 && neverStarted(database, session, last))
+  );
+};
+
 const requireResumableActivation = (
   database: DatabaseSync,
   session: StoredSession,
-): SessionRuntimeActivation => {
+): SessionRuntimeActivation | undefined => {
   const activation = readSessionActivation(database, session.id);
-  if (activation === undefined)
+  if (activation === undefined && !neverStarted(database, session))
     throw conflict("The session has no runtime to resume.");
+  if (activation === undefined) return;
   if (session.runtime === EXECUTOR_IDS.pi && activation.provider === undefined)
     throw makeNodeRuntimeError(
       "command_not_implemented",
@@ -335,19 +379,30 @@ const reopenActivation = (input: {
   readonly activation: SessionRuntimeActivation;
   readonly database: DatabaseSync;
   readonly recordedAt: string;
+  readonly resume: boolean;
 }): void => {
   input.database
     .prepare(
-      input.activation.runtimeThreadId === undefined
-        ? `UPDATE session_runtime_activations SET status = 'queued',
+      input.resume
+        ? `UPDATE session_runtime_activations SET status = 'recovering',
            failure_reason = NULL, failure_code = NULL, failure_message = NULL,
        updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`
-        : `UPDATE session_runtime_activations SET status = 'recovering',
+        : `UPDATE session_runtime_activations SET status = 'queued',
+           runtime_thread_id = NULL, runtime_session_id = NULL, executable_version = NULL,
            failure_reason = NULL, failure_code = NULL, failure_message = NULL,
        updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`,
     )
     .run(input.recordedAt, input.activation.sessionId);
 };
+
+const resumesThread = (
+  activation: SessionRuntimeActivation,
+  input: SessionResumeInput,
+): boolean =>
+  activation.runtimeThreadId !== undefined &&
+  (activation.executor === undefined ||
+    input.resumableExecutors === undefined ||
+    input.resumableExecutors.includes(activation.executor.kind));
 
 const prepareResume = (
   database: DatabaseSync,
@@ -362,11 +417,10 @@ const prepareResume = (
   requireNotArchived(database, current.id);
   // A stopped or failed child becomes live again here (D-336); a recovering one is live already.
   if (current.parentSessionId !== undefined && ENDED_STATES.has(current.state))
-    requireResumeSlot(
-      database,
-      current.parentSessionId,
-      input.parameters.parent,
-    );
+    requireResumeSlot(database, current.parentSessionId, {
+      claim: input.parameters.parent,
+      inferLocalParent: input.inferParent,
+    });
   const activation = requireResumableActivation(database, current);
   requireStartCapacity(database, current, {
     recordedAt,
@@ -374,7 +428,11 @@ const prepareResume = (
       ? {}
       : { maximumActiveSessions: input.maximumActiveSessions }),
   });
-  return { activation, current };
+  return {
+    activation,
+    current,
+    resume: activation !== undefined && resumesThread(activation, input),
+  };
 };
 
 const commitResume = (
@@ -382,28 +440,34 @@ const commitResume = (
   input: SessionResumeInput,
   recordedAt: string,
 ): PersistedCommandResult => {
-  const { activation, current } = prepareResume(database, input, recordedAt);
+  const prepared = prepareResume(database, input, recordedAt);
+  const { activation, current, resume } = prepared;
   const next = nextSession(current, {
     recordedAt,
-    state: activation.runtimeThreadId === undefined ? "starting" : "recovering",
+    state: resume ? "recovering" : "starting",
   });
   updateSessionState(database, next, recordedAt);
-  reopenActivation({ activation, database, recordedAt });
-  return commitCommandInCurrentTransaction(
-    database,
-    lifecycleCommand({
-      command: input,
-      eventType: "session.resume.requested",
-      method: "session.resume",
-      next,
-    }),
-    recordedAt,
-  );
+  if (activation === undefined)
+    insertInitialActivation({
+      commandId: input.parameters.commandId,
+      database,
+      ...(input.provider === undefined ? {} : { provider: input.provider }),
+      recordedAt,
+      session: current,
+    });
+  else reopenActivation({ activation, database, recordedAt, resume });
+  const command = lifecycleCommand({
+    command: input,
+    eventType: "session.resume.requested",
+    method: "session.resume",
+    next,
+  });
+  return commitCommandInCurrentTransaction(database, command, recordedAt);
 };
 
 /**
  * Resumes a stopped, failed or recovering Session: on its recorded runtime
- * thread when there is one, otherwise from a fresh launch.
+ * thread when its executor can resume one, otherwise from a fresh launch.
  */
 export const resumeSession = (
   database: DatabaseSync,

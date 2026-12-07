@@ -163,7 +163,7 @@ export type ConversationMessage =
             /** The Node never answered, so the message may have landed. */
             readonly unanswered?: true;
           }
-        | { readonly status: "sending" };
+        | { readonly status: "resuming" | "sending" };
       /** The pages and drawings the message carried, each by the digest of its bytes; absent when none. */
       readonly files?: readonly AttachedFileRef[];
       readonly id: string;
