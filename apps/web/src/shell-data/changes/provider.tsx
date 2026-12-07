@@ -31,6 +31,7 @@ import {
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
 import { SecretEntryProvider } from "../../preview-shell/secrets";
+import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -55,6 +56,7 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
+import { useLiveSessionTab } from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -82,7 +84,7 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub and Page tabs' reads, Add Project's search, the launcher's
+ * The GitHub, Page and Session tabs' reads, Add Project's search, the launcher's
  * search of what Sessions say, and setting a secret where the page may take
  * its value.
  */
@@ -103,7 +105,11 @@ const ShellReaders = ({
         <SecretEntryProvider
           {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
         >
-          <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          <SessionTabReaderProvider
+            {...(live ? { reader: useLiveSessionTab } : {})}
+          >
+            <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          </SessionTabReaderProvider>
         </SecretEntryProvider>
       </ProjectAddProvider>
     </PageReaderProvider>

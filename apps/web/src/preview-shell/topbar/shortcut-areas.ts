@@ -47,6 +47,7 @@ const AREA_OF: ReadonlyMap<CommandId, ShortcutArea> = new Map<
   ["toggle-bottom", "Panes"],
   ["toggle-panel", "Panes"],
   ["toggle-rail", "Panes"],
+  ["toggle-session", "Panes"],
 ]);
 
 const AREAS: readonly ShortcutArea[] = [

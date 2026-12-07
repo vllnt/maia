@@ -40,7 +40,8 @@ connection grant list [--connection <connection>] [--project <project-id> | --co
 connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run | --yes]
 connection install <claude-code|codex-cli> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 connection list [--limit <1..100>] [--after <cursor>]
-connection login start <connection> [--device-code] [--command-id <id>]
+connection login complete <connection> --login <id> --expected-revision <revision> --code-stdin [--command-id <id>]
+connection login start <connection> [--device-code | --pasted-code] [--command-id <id>]
 connection models list --connection <connection>
 connection pool list [--project <project-id> | --container <container-id>] [--limit <1..100>] [--after <cursor>]
 connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run | --yes]

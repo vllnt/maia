@@ -143,16 +143,21 @@
     "session.create": ["new-session/commands.ts"],
     "session.diff": [
       "shell-data/chat/programs.ts",
-      "shell-data/review/programs.ts"
+      "shell-data/review/programs.ts",
+      "shell-data/session-tab/programs.ts"
     ],
     "session.events.list": ["shell-data/usage-stats/read.ts"],
     "session.fork.confirm": ["shell-data/chat/programs.ts"],
     "session.fork.preview": ["shell-data/chat/programs.ts"],
+    "session.git.status": ["shell-data/session-tab/programs.ts"],
     "session.history.read": [
       "shell-data/usage-stats/read.ts",
       "stream/history.ts"
     ],
-    "session.list": ["sessions/sessions.ts"],
+    "session.list": [
+      "sessions/sessions.ts",
+      "shell-data/session-tab/programs.ts"
+    ],
     "session.pause.confirm": ["shell-data/control/programs.ts"],
     "session.pause.preview": ["shell-data/control/programs.ts"],
     "session.pin": ["threads/session-commands.ts"],
@@ -171,6 +176,7 @@
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",
       "shell-data/session-commands/programs.ts",
+      "shell-data/session-tab/programs.ts",
       "shell-data/terminal/programs.ts",
       "threads/session-commands.ts"
     ],

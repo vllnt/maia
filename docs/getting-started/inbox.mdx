@@ -64,7 +64,7 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 maia inbox settle inbox_0123456789abcdef0123456789abcdef
 ```
 
-In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived.
+In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived. The Node's local panel at `/panel/` lists it in its Inbox beside the requests, with its title, its Session and when it was posted. Open it to read the text, shown as plain text, and press **Mark read** to settle it.
 
 The text stays on the Node, in the item alone: its event, its receipt and webhooks never carry the title or the text. A Session holds at most 16 unread must-read items; a 17th post is refused with `inbox_post_limit` until you read one. A Session posts with its own credential alone, so neither you nor a bot can post one. A read item keeps its text on the Node: `maia inbox list --state settled` lists it and `maia inbox show` still prints it. Never put a secret in a must-read text.
 

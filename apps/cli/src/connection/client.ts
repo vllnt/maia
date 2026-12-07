@@ -9,6 +9,8 @@ import {
   connectionGatewayCreateParametersSchema,
   type ConnectionListParameters,
   connectionListParametersSchema,
+  type ConnectionLoginCompleteParameters,
+  connectionLoginCompleteParametersSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartParametersSchema,
   type ConnectionModelsListParameters,
@@ -100,6 +102,15 @@ const mutationClient = (node: CliNodeOperations) => ({
 });
 
 const signInClient = (node: CliNodeOperations) => ({
+  /** The code travels in the request body and nowhere else; the result never carries it. */
+  completeConnectionLogin: (input: ConnectionLoginCompleteParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionLoginCompleteParametersSchema,
+      (client, parameters, options) =>
+        client.completeConnectionLogin(parameters, options),
+      { commandId: input.commandId },
+    ),
   /** The key travels in the request body and nowhere else; the result never carries it. */
   createGatewayConnection: (input: ConnectionGatewayCreateParameters) =>
     node.runValidatedNodeOperation(

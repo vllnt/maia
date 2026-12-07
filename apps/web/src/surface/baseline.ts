@@ -173,7 +173,6 @@ export const SURFACE_BASELINE: Partial<
   ["session.defaults.show"]: "SP-W42",
   ["session.detach.confirm"]: "SP-R38",
   ["session.detach.preview"]: "SP-R38",
-  ["session.git.status"]: "SP-W38",
   ["session.message.send"]: "SP-R38",
   ["session.observe"]: "SP-W15",
   ["session.setup.confirm"]: "SP-R38",

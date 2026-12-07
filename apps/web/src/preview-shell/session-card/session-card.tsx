@@ -39,7 +39,8 @@ const STATE_NAME = {
 export const isLongPress = (event: Event): boolean =>
   "pointerType" in event && event.pointerType === "touch";
 
-const Fact = ({
+/** A labelled fact of a list (`dl`); none without a value. */
+export const Fact = ({
   label,
   value,
 }: {
@@ -55,7 +56,14 @@ const Fact = ({
     </>
   );
 
-const PullRequestLine = ({ pr }: { readonly pr: CardPullRequest }) => {
+/** A pull request's link: its state, number and title, then what the caller adds, such as its checks. */
+export const PullRequestLine = ({
+  children,
+  pr,
+}: {
+  readonly children?: ReactNode;
+  readonly pr: CardPullRequest;
+}) => {
   const Glyph = pr.state === undefined ? undefined : GLYPH[pr.state];
   return (
     <li>
@@ -81,6 +89,7 @@ const PullRequestLine = ({ pr }: { readonly pr: CardPullRequest }) => {
             {pr.title}
           </span>
         )}
+        {children}
       </a>
     </li>
   );
@@ -149,17 +158,22 @@ export const SessionCardNodeProvider = ({
   readonly value: CardNode;
 }) => <CardNodeContext value={value}>{children}</CardNodeContext>;
 
-/** The card's content while open: the Session's pull requests stay watched as long as it shows. */
-const LiveCard = ({ session }: { readonly session: SessionRow }) => {
-  const { data } = usePreviewStore();
+/** The name of the Node the page reads (`cardNodeOf`), watched while the caller shows; the card and the Session tab share it. */
+export const useNodeName = (): string | undefined => {
   const shellLabel = useNodeSwitch()?.current.label;
   const cardNode = use(CardNodeContext);
   // The shell names its own Node; a page without that name reads the Node's.
   const watch = shellLabel === undefined ? cardNode?.watch : undefined;
   useEffect(() => watch?.(), [watch]);
+  return cardNodeOf(shellLabel, cardNode?.hostName);
+};
+
+/** The card's content while open: the Session's pull requests stay watched as long as it shows. */
+const LiveCard = ({ session }: { readonly session: SessionRow }) => {
+  const { data } = usePreviewStore();
   const pullRequests = useRowPullRequests([session.id])?.get(session.id);
   const { mcpServers, model, tools } = data.pickers?.[session.id] ?? {};
-  const node = cardNodeOf(shellLabel, cardNode?.hostName);
+  const node = useNodeName();
   const project = projectNameOf(data.projects, session.id);
   return (
     <SessionCardView

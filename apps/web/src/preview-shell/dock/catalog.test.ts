@@ -1,9 +1,10 @@
+import { Info } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import { PREVIEW_DATA } from "../testing/workspace";
 
 import { PANE_INFO, statusWidthOf, tabStatusOf } from "./catalog";
-import { PANE_KINDS } from "./layout";
+import { HOME_DOCK, PANE_KINDS } from "./layout";
 
 const TOOLS =
   PREVIEW_DATA.panelTools ?? expect.fail("The sample serves the panel tools.");
@@ -11,6 +12,11 @@ const TOOLS =
 describe("PANE_INFO", () => {
   it("names every pane", () => {
     expect(Object.keys(PANE_INFO).toSorted()).toEqual(PANE_KINDS.toSorted());
+  });
+
+  it("labels the Session tab with its glyph, opening in the right dock", () => {
+    expect(PANE_INFO.session).toEqual({ icon: Info, label: "Session" });
+    expect(HOME_DOCK.session).toBe("right");
   });
 });
 

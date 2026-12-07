@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, PanelRight, X } from "lucide-react";
+import { ArrowLeft, Info, PanelRight, X } from "lucide-react";
 
 import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
 import {
@@ -25,6 +25,7 @@ import {
   draftRouteOf,
   NO_PROJECT_ID,
   pathOf,
+  type PreviewStore,
   type Route,
   sessionRouteOf,
   type StartedSession,
@@ -74,16 +75,34 @@ const ProjectsHome = ({
 );
 
 /** Shows the right panel while it stays closed. */
-const ShowPanel = ({ onShow }: { readonly onShow: () => void }) => (
-  <button
-    aria-label="Show the panel"
-    className={ICON_LINK}
-    onClick={onShow}
-    title="Panel ]"
-    type="button"
-  >
-    <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-  </button>
+const ShowPanel = ({
+  onSession,
+  onShow,
+}: {
+  readonly onSession?: () => void;
+  readonly onShow: () => void;
+}) => (
+  <>
+    {onSession === undefined ? null : (
+      <button
+        aria-label="Show Session details"
+        className={`${ICON_LINK} min-h-11 min-w-11 md:hidden`}
+        onClick={onSession}
+        type="button"
+      >
+        <Info aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      </button>
+    )}
+    <button
+      aria-label="Show the panel"
+      className={`${ICON_LINK}${onSession === undefined ? "" : " max-md:hidden"}`}
+      onClick={onShow}
+      title="Panel ]"
+      type="button"
+    >
+      <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+    </button>
+  </>
 );
 
 /**
@@ -331,15 +350,33 @@ const useNodeActions = (route: Route): NodeActions => {
   };
 };
 
-/**
- * The centre's conversation for a route: a Project's chat, a Session full
- * page with a way back, an Agent's chat or a new Session whose first message
- * starts it. A "show panel" button sits in the header while the right panel
- * stays closed.
- */
+/** The header's Git chips and panel opener, with the Session sheet on phones. */
+const headerEndOf = (
+  chat: CentreChat,
+  {
+    panelOpen,
+    togglePanel: onShow,
+    toggleSession: onSession,
+  }: Pick<PreviewStore, "panelOpen" | "togglePanel" | "toggleSession">,
+) => (
+  <>
+    {chat.show.kind === "session" ? (
+      <SessionGitChips sessionId={chat.show.sessionId} />
+    ) : null}
+    {panelOpen ? null : (
+      <ShowPanel
+        {...(chat.show.kind === "session" ? { onSession } : {})}
+        onShow={onShow}
+      />
+    )}
+  </>
+);
+
+/** The route's conversation, with its header controls and links to other Sessions. */
 const ChatBody = ({ route }: { readonly route: Route }) => {
   const navigate = useNavigate();
-  const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
+  const { data, drafts, panelOpen, togglePanel, toggleSession } =
+    usePreviewStore();
   const nodeActions = useNodeActions(route);
   const chat = centreChatOf(data, route);
   const sessionTools = useSessionTools(
@@ -381,14 +418,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
-        headerEnd={
-          <>
-            {chat.show.kind === "session" ? (
-              <SessionGitChips sessionId={chat.show.sessionId} />
-            ) : null}
-            {panelOpen ? null : <ShowPanel onShow={togglePanel} />}
-          </>
-        }
+        headerEnd={headerEndOf(chat, { panelOpen, togglePanel, toggleSession })}
         headerStart={
           chat.back === undefined ? undefined : <BackLink back={chat.back} />
         }
