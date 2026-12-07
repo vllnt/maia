@@ -2,15 +2,13 @@ const editor = () => import("../index.js");
 
 /** Opening a Session's worktree or a Project's folder in an editor on this machine. */
 export const EDITOR_TREE = {
-  groups: [
-    ["editor", "Open a Session's worktree or a Project's folder in an editor."],
-  ],
+  groups: [["editor", "Open a Session or Project folder in an editor."]],
   leaves: [
     [
       "editor list",
       1,
       "editor.list",
-      "List the editors this machine's Node can open, the default marked.",
+      "List the editors this Node can open.",
       {
         example: "maia editor list",
         remote: false,
