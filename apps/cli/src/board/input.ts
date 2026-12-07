@@ -363,11 +363,12 @@ export type BoardRead<TParameters> = {
   readonly parameters: TParameters;
 };
 
-/** `--workspace`, `--session` and `--project` scope a task list; given together, they intersect. */
+/** `--workspace`, `--session`, `--project` and `--in-project` scope a task list; given together, they intersect. */
 const LIST_SCOPES = [
   ["--workspace", "workspaceId"],
   ["--session", "sessionId"],
   ["--project", "projectId"],
+  ["--in-project", "inProjectId"],
 ] as const;
 
 const readListScope = (options: ParsedOptions["options"]) => {
@@ -379,7 +380,7 @@ const readListScope = (options: ParsedOptions["options"]) => {
   );
   if (Object.keys(scope).length === 0)
     throw new CliArgumentError(
-      "Name the tasks to list with --workspace, --session or --project.",
+      "Name the tasks to list with --workspace, --session, --project or --in-project.",
     );
   return scope;
 };
@@ -388,6 +389,7 @@ export const readList = (tokens: readonly string[]) => {
   const parsed = parse(tokens, [
     "--after",
     "--as",
+    "--in-project",
     "--label",
     "--limit",
     "--path",

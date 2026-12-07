@@ -1166,6 +1166,7 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "clearGoal",
+        "listGoals",
         "markGoal",
         "setGoal",
         "showGoal",

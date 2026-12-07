@@ -10,6 +10,7 @@ export const HISTORY_SIZE = 20;
  * A Project's Home page (`project.page.show` by the slug `home`) and its
  * latest revisions (`project.page.history`; the Home's id is its Project's),
  * read together so the tab never shows a page beside another page's history.
+ * The Node evaluates the live blocks and metric freshness in the same show.
  */
 export const readProjectPage = (projectId: string) =>
   Effect.all(
@@ -28,6 +29,8 @@ export const readProjectPage = (projectId: string) =>
   ).pipe(
     Effect.map(([shown, history]): PageView => ({
       history: history.entries,
+      live: shown.live,
+      metrics: shown.metrics,
       olderRevisions: history.nextBeforeRevision !== undefined,
       page: shown.page,
     })),

@@ -72,6 +72,19 @@ test.describe("a Project's Page tab", { tag: "@flow:project-page" }, () => {
     await expect(panel.getByRole("heading", { name: "Home" })).toBeVisible();
     await expect(panel.getByTestId("page-updated")).toContainText("Revision ");
     await expect(panel.getByRole("region", { name: "History" })).toBeVisible();
+    await expect(panel.getByText("does not show live blocks")).toHaveCount(0);
+    await Promise.all(
+      ["blk_goal", "blk_sessions", "blk_inbox"].map(async (id) => {
+        const live = panel.locator(`[data-block="${id}"]`);
+        await expect(live).toBeVisible();
+        await expect(live).not.toContainText("Not shown");
+      }),
+    );
+    await expect(
+      panel.locator(
+        '[data-block="blk_pull_requests"] [data-refused="command_not_implemented"]',
+      ),
+    ).toBeVisible();
 
     const text = `Release notes for ${test.info().project.name}, ${String(Date.now())}.`;
     const revision = await rebuildAbout(projects.web, text);

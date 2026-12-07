@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { GoalListParameters, GoalListResult } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import {
@@ -11,6 +12,7 @@ import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
+import { type GoalListReader, listGoals } from "./list.js";
 import { pendingPauseInterrupts } from "./pause.js";
 import {
   type GoalRecord,
@@ -27,6 +29,11 @@ export type GoalDatabaseOperations = {
     request: GoalRequest,
     actingSessionId?: string,
   ) => Effect.Effect<GoalResult, NodeRuntimeError>;
+  /** The goals of a Project a Session's own credential reaches, by its role; see `listGoals`. */
+  readonly listSessionGoals: (
+    reader: Extract<GoalListReader, { readonly kind: "session" }>,
+    parameters: GoalListParameters,
+  ) => Effect.Effect<GoalListResult, NodeRuntimeError>;
   /** The turn interrupts a confirmed pause still owes; see `pendingPauseInterrupts`. */
   readonly pendingPauseInterrupts: (
     input: Parameters<typeof pendingPauseInterrupts>[1],
@@ -80,6 +87,8 @@ export const makeGoalDatabaseOperations = ({
         request,
       ),
     ),
+  listSessionGoals: (reader, parameters) =>
+    wrapStoreRead(() => listGoals(database, reader, parameters)),
   pendingPauseInterrupts: (input) =>
     wrapStoreRead(() => pendingPauseInterrupts(database, input)),
   readOpenGoals: (sessionIds) =>

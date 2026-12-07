@@ -136,6 +136,7 @@ const workerOperations = [
   "browser.screenshot",
   "browser.snapshot",
   "context.show",
+  "goal.list",
   "inbox.post",
   "node.status",
   "port.lease.acquire",
