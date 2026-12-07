@@ -205,7 +205,7 @@ const readOnOf =
 
 /** What the shell offers on its own machine's Node page alone. */
 const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
-  ...(capabilities.pairing ? {} : { ownNode: true as const }),
+  ...(bridge.localOperator ? { ownNode: true as const } : {}),
   ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
   ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
 });
