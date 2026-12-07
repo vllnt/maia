@@ -7,9 +7,6 @@ import {
 import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { CallerOperations } from "../../runtime/node-api/request/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import type { SessionWorktreeService } from "../worktree/index.js";
 
 /** The board tasks each Session holds now, read in one query for every Session asked. */
 export type ReadHeldTasks = (
@@ -77,33 +74,29 @@ export const showSessionHolding = (
     ),
   );
 
-const callerCanReadWorktreePath = Effect.map(
-  CallerOperations,
-  (caller) =>
-    caller.kind === "operator" ||
-    (caller.kind === "role" && caller.role === "operator"),
-);
+type SessionShowServices = {
+  readonly database: Parameters<typeof showSessionHolding>[0];
+  readonly readWorktreePath?: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+};
 
 /** The operator's Session read can opt in to the path of a verified worktree. */
 export const showSessionWithWorktree = (
-  services: {
-    readonly database: NodeDatabaseResource;
-    readonly worktrees?: SessionWorktreeService;
-  },
+  { database, readWorktreePath }: SessionShowServices,
   parameters: SessionShowParameters,
 ) =>
   Effect.gen(function* () {
-    const result = yield* showSessionHolding(services.database, parameters);
+    const result = yield* showSessionHolding(database, parameters);
     const { workspaceId, worktree } = result.session;
     if (
       parameters.includeWorktreePath !== true ||
-      services.worktrees === undefined ||
+      readWorktreePath === undefined ||
       worktree === undefined ||
       worktree.state === "removed"
     )
       return result;
-    if (!(yield* callerCanReadWorktreePath)) return result;
-    const path = yield* services.worktrees.path(workspaceId);
+    const path = yield* readWorktreePath(workspaceId);
     if (path === undefined) return result;
     const withPath = {
       ...result,

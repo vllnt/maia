@@ -324,10 +324,23 @@ export const executeSessionControlRequest = Effect.fn(
   if (request.method === "session.resume")
     yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
-  return yield* executeSessionRequest(
-    sessionRequestServices(services, inspector),
-    request,
-  );
+  const session = sessionRequestServices(services, inspector);
+  if (
+    request.method === "session.show" &&
+    request.parameters.includeWorktreePath === true &&
+    session.worktrees !== undefined
+  ) {
+    const caller = yield* CallerOperations;
+    if (
+      caller.kind === "operator" ||
+      (caller.kind === "role" && caller.role === "operator")
+    )
+      return yield* executeSessionRequest(
+        { ...session, readWorktreePath: session.worktrees.path },
+        request,
+      );
+  }
+  return yield* executeSessionRequest(session, request);
 });
 
 /**

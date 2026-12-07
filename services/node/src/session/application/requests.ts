@@ -156,6 +156,8 @@ export type SessionRequestServices = SessionSettingsServices & {
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
   readonly queueWake?: SessionActivationServices["queueWake"];
+  /** The authenticated operator's lookup for an opted-in Session read. */
+  readonly readWorktreePath?: SessionWorktreeService["path"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;

@@ -17,15 +17,18 @@ import {
   NODE_API_OPERATION_PATH,
   NODE_API_PRINCIPAL_HEADER,
   type SessionCreateParameters,
+  type SessionShowParameters,
 } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { executeLocalControlRequest } from "../../application/index.js";
 import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../../harness/conversation/index.js";
 import { resolvePairedPersonContext } from "../../invocation-context/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { NodeApiServer } from "../../runtime/node-api/index.js";
 import {
@@ -34,6 +37,7 @@ import {
   makePairingCredentialRequestExecutor,
   OPERATOR_CALLER,
 } from "../../runtime/node-api/request/index.js";
+import { fixtureControlServices } from "../../testing/control-services.js";
 import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   MAIA_WORKER_SKILL,
@@ -111,6 +115,15 @@ const fixtureWith = async (
 };
 
 type Fixture = Awaited<ReturnType<typeof fixtureWith>>;
+
+const showSession = (fixture: Fixture, parameters: SessionShowParameters) =>
+  executeLocalControlRequest(
+    fixtureControlServices(fixture.database, fixture.root, {
+      sessionWorktrees: fixture.service,
+    }),
+    { method: "session.show", parameters },
+    "request_worktree",
+  ).pipe(Effect.provideService(RepositoryInspector, fixture.inspector));
 
 const createCoding = async (
   fixture: Fixture,
@@ -256,15 +269,7 @@ describe("coding Session worktrees", () => {
     const delegate: LocalNodeRequestExecutor = ({ messageId, payload }) => {
       if (payload.method !== "session.show")
         return Effect.die(new Error("Expected session.show."));
-      return executeSessionRequest(
-        {
-          database: fixture.database,
-          inspector: fixture.inspector,
-          runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
-          worktrees: fixture.service,
-        },
-        payload,
-      ).pipe(
+      return showSession(fixture, payload.parameters).pipe(
         Effect.map((result) => ({
           response: localNodeResponseEnvelopeSchema.parse({
             correlationId: messageId,
@@ -406,18 +411,10 @@ describe("coding Session worktrees", () => {
     expect(path).toContain("\u00AD");
 
     const shown = await Effect.runPromise(
-      executeSessionRequest(
-        {
-          database: fixture.database,
-          inspector: fixture.inspector,
-          runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
-          worktrees: fixture.service,
-        },
-        {
-          method: "session.show",
-          parameters: { includeWorktreePath: true, sessionId: coding.id },
-        },
-      ).pipe(Effect.provideService(CallerOperations, OPERATOR_CALLER)),
+      showSession(fixture, {
+        includeWorktreePath: true,
+        sessionId: coding.id,
+      }).pipe(Effect.provideService(CallerOperations, OPERATOR_CALLER)),
     );
     expect(shown).toHaveProperty("session.id", coding.id);
     expect(shown).not.toHaveProperty("session.worktree.path");
