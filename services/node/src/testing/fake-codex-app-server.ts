@@ -128,6 +128,10 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
+      } else if (mode === "limit-then-network") {
+        fail({ codexErrorInfo: "usageLimitExceeded", message: "limit" }, false);
+        fail(lostRetry, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "failed" } } });
       } else if (mode === "terminal-limit") {
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: { codexErrorInfo: "usageLimitExceeded" }, id: "turn_native", status: "failed" } } });
       } else if (mode === "background") {

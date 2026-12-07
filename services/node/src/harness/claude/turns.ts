@@ -645,15 +645,31 @@ export class ClaudeTurns {
     const active = this.#active;
     const resetAt =
       message.type === "rate_limit_event" ? rejectedUntil(message) : undefined;
-    if (active !== undefined && !this.echoOwed(active)) {
-      const signal = usageLimitSignal(message);
-      if (signal !== undefined) active.limited = true;
-      if (signal === "terminal") active.terminalLimit = true;
-      if (resetAt !== undefined) active.resetAt = resetAt;
-      if (startedTool(message)) active.replayable = false;
-    }
-    if (resetAt !== undefined) this.limitedUntil = resetAt;
+    if (active !== undefined && !this.echoOwed(active))
+      this.observeUsageLimit(active, message, resetAt);
     if (message.type === "result") this.settle(message);
+  }
+
+  private observeUsageLimit(
+    active: ActiveTurn,
+    message: SDKMessage,
+    resetAt?: string,
+  ): void {
+    if (startedTool(message)) active.replayable = false;
+    const signal = usageLimitSignal(message);
+    if (signal === undefined) return;
+    active.limited = signal !== "cleared";
+    if (signal === "cleared") {
+      active.terminalLimit = false;
+      delete active.resetAt;
+      this.limitedUntil = undefined;
+    } else if (signal === "terminal") {
+      active.terminalLimit = true;
+      if (resetAt !== undefined) {
+        active.resetAt = resetAt;
+        this.limitedUntil = resetAt;
+      }
+    }
   }
 
   /**

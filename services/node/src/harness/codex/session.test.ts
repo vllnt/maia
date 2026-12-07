@@ -518,6 +518,7 @@ describe("Codex app-server Session conversation", () => {
   it.each([
     ["unauthorized", "authentication_failed"],
     ["network-failure", "connection_failed"],
+    ["limit-then-network", "connection_failed"],
     ["unknown-model", "model_rejected"],
   ])("does not treat %s as a usage limit", async (mode, code) => {
     const { harness, value } = await withConversation(mode, (conversation) =>

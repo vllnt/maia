@@ -144,7 +144,7 @@ void test("session usage-limit sets the requested schedule and session show pres
       const output = show.stdout.join("");
       if (json)
         assert.deepEqual(
-          JSON.parse(output).result.session.usageLimit,
+          JSON.parse(output).result.result.session.usageLimit,
           usageLimit,
         );
       else {

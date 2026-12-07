@@ -10,7 +10,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 type UsageLimitDatabase = Pick<
   NodeDatabaseResource,
-  "deferUsageLimit" | "dueUsageLimitTurns"
+  "deferUsageLimit" | "dueUsageLimitTurns" | "expireUsageLimitSnoozes"
 >;
 
 type DueSend = Effect.Success<UsageLimitDatabase["dueUsageLimitTurns"]>[number];
@@ -42,7 +42,8 @@ export const startUsageLimitRecovery = (
   database: UsageLimitDatabase,
   turns: TurnRequestServices,
 ) =>
-  database.dueUsageLimitTurns.pipe(
+  database.expireUsageLimitSnoozes.pipe(
+    Effect.andThen(database.dueUsageLimitTurns),
     Effect.flatMap((due) =>
       Effect.forEach(due, (send) => replayDue(database, turns, send), {
         discard: true,

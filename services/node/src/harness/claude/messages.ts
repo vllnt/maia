@@ -53,15 +53,14 @@ export const rejectedUntil = (event: SDKRateLimitEvent): string | undefined => {
 /** A typed assistant refusal needs a failed result unless the CLI marked it terminal. */
 export const usageLimitSignal = (
   message: SDKMessage,
-): "pending" | "terminal" | undefined => {
-  if (
-    message.type === "rate_limit_event" &&
-    message.rate_limit_info.status === "rejected"
-  )
-    return "terminal";
-  if (message.type !== "assistant" || message.error !== "rate_limit")
-    return undefined;
-  if (Reflect.get(message, "apiErrorIsTransient") === true) return undefined;
+): "cleared" | "pending" | "terminal" | undefined => {
+  if (message.type === "rate_limit_event") {
+    if (message.rate_limit_info.status === "rejected") return "terminal";
+    return message.rate_limit_info.status === "allowed" ? "cleared" : undefined;
+  }
+  if (message.type !== "assistant") return undefined;
+  if (message.error !== "rate_limit") return "cleared";
+  if (Reflect.get(message, "apiErrorIsTransient") === true) return "cleared";
   return Reflect.get(message, "apiErrorIsTransient") === false &&
     Reflect.get(message, "apiErrorStatus") === 429 &&
     Reflect.get(message, "apiErrorType") === "rate_limit_error" &&
@@ -71,12 +70,16 @@ export const usageLimitSignal = (
     : "pending";
 };
 
+const isToolAction = (block: { readonly type: string }): boolean =>
+  ["mcp_tool_use", "server_tool_use", "tool_use"].includes(block.type);
+
 /** A tool can have taken effect before the request ran out of usage. */
 export const startedTool = (message: SDKMessage): boolean =>
-  (message.type === "assistant" && toolUseNames(message).length > 0) ||
+  (message.type === "assistant" &&
+    message.message.content.some(isToolAction)) ||
   (message.type === "stream_event" &&
     message.event.type === "content_block_start" &&
-    message.event.content_block.type === "tool_use");
+    isToolAction(message.event.content_block));
 
 export type TurnOutcome =
   | {
@@ -101,9 +104,14 @@ export const turnOutcome = (
       text: result.result,
     };
   if (seen.interrupted) return { kind: "failed", reason: "interrupted" };
+  const limitCapable =
+    result.subtype === "success" || result.subtype === "error_during_execution";
+  const responseStatus = Reflect.get(result, "api_error_status");
   const limited =
-    seen.limited ||
-    ("api_error_status" in result && result.api_error_status === 429);
+    limitCapable &&
+    (typeof responseStatus === "number"
+      ? responseStatus === 429
+      : seen.limited);
   return { kind: "failed", reason: limited ? "limited" : "error" };
 };
 

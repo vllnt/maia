@@ -919,6 +919,7 @@ const makeDefaultCliDependencies = (
         "resumeSession",
         "runSessions",
         "sendAttachedSessionMessage",
+        "setSessionUsageLimit",
         "showExecutionRelocation",
         "showSession",
         "waitSession",

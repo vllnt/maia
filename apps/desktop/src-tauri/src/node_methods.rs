@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 174] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -157,7 +157,6 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
     ("session.pin", DesktopRisk::Reversible),
-    ("session.usage-limit.set", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
@@ -169,6 +168,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
     ("session.unarchive", DesktopRisk::Reversible),
+    ("session.usage-limit.set", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
     ("source-control.repositories.list", DesktopRisk::Read),
@@ -557,10 +557,10 @@ pub(crate) mod tests {
             "secret.set.preview",
             "session.fork.preview",
             "session.pin",
-            "session.usage-limit.set",
             "session.unarchive",
             "session.rename",
             "session.settings.set",
+            "session.usage-limit.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",

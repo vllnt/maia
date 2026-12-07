@@ -94,9 +94,11 @@ const failLimited = (
   resetAt?: string,
   {
     database = node.database,
+    replayable = true,
     turnId = node.source.id,
   }: {
     readonly database?: NodeDatabaseResource;
+    readonly replayable?: boolean;
     readonly turnId?: string;
   } = {},
 ) =>
@@ -105,7 +107,7 @@ const failLimited = (
     state: "failed",
     turnId,
     usageLimit: {
-      replayable: true,
+      replayable,
       ...(resetAt === undefined ? {} : { resetAt }),
     },
   });
@@ -158,6 +160,53 @@ describe("durable usage-limit recovery", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("refuses to snooze a manual turn without a reset time", () =>
+    Effect.gen(function* () {
+      const node = yield* fixture;
+      yield* failLimited(node, undefined, { replayable: false });
+      const result = yield* Effect.result(node.action("snooze"));
+      expect(result).toMatchObject({ failure: { code: "storage_conflict" } });
+      expect((yield* node.read).session.usageLimit?.snoozed).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "releases snoozed manual recovery at reset without resending it",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* fixture;
+        yield* failLimited(node, yield* future(5000), { replayable: false });
+        yield* node.action("snooze");
+        yield* node.startWorker();
+        expect((yield* node.read).session.usageLimit?.snoozed).toBe(true);
+        yield* TestClock.adjust("5 seconds");
+        const { usageLimit } = (yield* node.read).session;
+        const cleared = {
+          replayable: false,
+          snoozed: false,
+          turnId: node.source.id,
+        };
+        expect(usageLimit).toEqual(cleared);
+        const events = yield* node.operator({
+          method: "session.events.list",
+          parameters: {
+            afterSessionCursor: "0",
+            limit: 20,
+            sessionId: node.sessionId,
+          },
+        });
+        expect(events).toMatchObject({
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              eventType: "session.usage-limit.changed",
+              payload: { usageLimit: cleared },
+            }),
+          ]),
+        });
+        expect(yield* receipts(node)).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("mutes attention when snoozed and still delivers at reset", () =>
     Effect.gen(function* () {
       const node = yield* fixture;
@@ -196,6 +245,32 @@ describe("durable usage-limit recovery", () => {
       yield* TestClock.adjust("5 seconds");
       expect((yield* node.take()).input.text).toBe(node.source.input.text);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "releases a snooze if a probe needs manual review and gives no reset time",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* fixture;
+        yield* failLimited(node);
+        yield* node.action("snooze");
+        yield* node.startWorker();
+        yield* TestClock.adjust("30 seconds");
+        const probe = yield* node.take();
+        yield* failLimited(node, undefined, {
+          replayable: false,
+          turnId: probe.id,
+        });
+        expect((yield* node.read).session.usageLimit).toEqual({
+          replayable: false,
+          snoozed: false,
+          turnId: probe.id,
+        });
+        yield* TestClock.adjust("15 minutes");
+        expect(yield* receipts(node)).toEqual([
+          `usage_retry.${node.source.id}`,
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect(

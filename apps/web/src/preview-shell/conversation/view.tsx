@@ -403,19 +403,22 @@ const FootChips = ({
   FootProps,
   "chips" | "onJump" | "onUsageLimit" | "queued" | "subject"
 >) => (
-  <ChipRow>
+  <ChipRow
+    notice={
+      subject.usageLimit === undefined ? null : (
+        <UsageLimitBanner
+          key={subject.usageLimit.turnId}
+          limit={subject.usageLimit}
+          {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
+        />
+      )
+    }
+  >
     {chips}
     <StateChips
       chips={stateChipsOf(subject.turn, (queued ?? subject.queue).length)}
       onJump={onJump}
     />
-    {subject.usageLimit === undefined ? null : (
-      <UsageLimitBanner
-        key={subject.usageLimit.turnId}
-        limit={subject.usageLimit}
-        {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
-      />
-    )}
   </ChipRow>
 );
 

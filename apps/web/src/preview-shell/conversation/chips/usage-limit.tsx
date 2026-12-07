@@ -34,7 +34,7 @@ export const UsageLimitBanner = ({
   return (
     <div
       aria-label="Usage limit"
-      className="flex w-full shrink-0 flex-wrap items-center justify-between gap-x-2 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))]"
+      className="mb-[var(--shell-composer-gap)] flex w-full flex-wrap items-center justify-between gap-x-2 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))]"
       role="group"
     >
       <div
@@ -52,7 +52,8 @@ export const UsageLimitBanner = ({
           </time>
         )}
       </div>
-      {onAction === undefined ? null : (
+      {onAction === undefined ||
+      (!limit.replayable && limit.resetAt === undefined) ? null : (
         <div className="flex flex-wrap">
           {limit.replayable ? (
             <button

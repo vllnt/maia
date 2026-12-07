@@ -435,6 +435,7 @@ const observeCodexError = (state: TurnState, parameters: unknown): void => {
   }
   const reported = codexErrorNotification(parameters, state.model);
   if (reported === undefined) return;
+  state.limited = false;
   state.failure = reported.failure;
   if (!reported.willRetry) return;
   if (reported.refusedCredential) {

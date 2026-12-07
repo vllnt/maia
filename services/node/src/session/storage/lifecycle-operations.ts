@@ -20,6 +20,7 @@ import {
 } from "../runtime/index.js";
 
 import {
+  expireUsageLimitSnoozes,
   resumeSession,
   type SessionLifecycleInput,
   setSessionUsageLimit,
@@ -36,6 +37,7 @@ import {
 } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  readonly expireUsageLimitSnoozes: Effect.Effect<void, NodeRuntimeError>;
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
   readonly pinSession: (
@@ -103,6 +105,13 @@ export const makeSessionLifecycleDatabaseOperations = (
 ): SessionLifecycleDatabaseOperations => {
   const write = persisted(database, semaphore);
   return {
+    expireUsageLimitSnoozes: withWrite(
+      semaphore,
+      "Session snoozes could not expire.",
+      (at) => {
+        expireUsageLimitSnoozes(database, at);
+      },
+    ),
     launches: makeSessionLaunchGate(),
     pinSession: write("pin", pinSession),
     renameSession: write("rename", renameSession),

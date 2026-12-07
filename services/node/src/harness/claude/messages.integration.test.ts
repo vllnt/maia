@@ -20,6 +20,13 @@ const rejectedWindow = sdkMessage([
   ["type", "rate_limit_event"],
 ]);
 
+const assistantError = (error: string) =>
+  sdkMessage([
+    ["error", error],
+    ["message", { content: [] }],
+    ["type", "assistant"],
+  ]);
+
 describe("Claude Code Session usage limits", () => {
   it("records a rejected subscription window and fails the turn as saturated", async () => {
     const { limits, value } = await run({
@@ -75,6 +82,46 @@ describe("Claude Code Session usage limits", () => {
       expect(value.failure.usageLimit?.resetAt).toBeUndefined();
     expect(limits).toEqual([]);
   });
+
+  it("uses the later authentication failure after a provisional limit", async () => {
+    const { value } = await run({
+      script: {
+        beforeResult: [
+          assistantError("rate_limit"),
+          assistantError("authentication_failed"),
+        ],
+        failed: true,
+        subscriptionType: "Claude Max",
+      },
+      use: (conversation) => settle(conversation, "work"),
+    });
+    expect(value).toMatchObject({ failure: { code: "transport_failed" } });
+    if (value._tag === "Failure")
+      expect(value.failure.usageLimit).toBeUndefined();
+  });
+
+  it.each(["mcp_tool_use", "server_tool_use"])(
+    "requires review after an earlier %s action",
+    async (type) => {
+      const { value } = await run({
+        script: {
+          beforeResult: [
+            sdkMessage([
+              ["message", { content: [{ type }] }],
+              ["type", "assistant"],
+            ]),
+            assistantError("rate_limit"),
+          ],
+          failed: true,
+          subscriptionType: "Claude Max",
+        },
+        use: (conversation) => settle(conversation, "work"),
+      });
+      expect(value).toMatchObject({
+        failure: { code: "saturated", usageLimit: { replayable: false } },
+      });
+    },
+  );
 
   it.each([
     ["rate_limit", true],

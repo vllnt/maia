@@ -539,9 +539,28 @@ const usageLimitCommand = ({
     .digest("hex"),
 });
 
+const assertUsageLimitAction = (
+  limit: NonNullable<StoredSession["usageLimit"]>,
+  action: SessionUsageLimitSetParameters["action"],
+  now: string,
+): void => {
+  if (limit.replayable) return;
+  if (action !== "snooze")
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "This turn cannot be repeated automatically. Review the failed turn before sending a new message.",
+    );
+  if (limit.resetAt === undefined || limit.resetAt <= now)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "There is no upcoming reset to snooze until. Review the failed turn before sending a new message.",
+    );
+};
+
 const requirePendingUsageLimit = (
   current: StoredSession,
   { action, expectedRevision }: SessionUsageLimitSetParameters,
+  now: string,
 ) => {
   if (current.revision !== expectedRevision)
     throw makeNodeRuntimeError(
@@ -555,11 +574,7 @@ const requirePendingUsageLimit = (
       "storage_conflict",
       "The Session has no pending usage limit.",
     );
-  if (!limit.replayable && action !== "snooze")
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "This turn cannot be repeated automatically. Review the failed turn before sending a new message.",
-    );
+  assertUsageLimitAction(limit, action, now);
   return limit;
 };
 
@@ -579,7 +594,7 @@ const changeUsageLimit = (
 ) => {
   const { action, sessionId } = parameters;
   const current = readSession(database, sessionId);
-  const limit = requirePendingUsageLimit(current, parameters);
+  const limit = requirePendingUsageLimit(current, parameters, now);
   const usageLimit = { ...limit, snoozed: action === "snooze" };
   const revision = advanceSignedSqliteInteger(current.revision);
   const session = { id: sessionId, revision: revision.toString(), usageLimit };
@@ -663,5 +678,98 @@ export const setSessionUsageLimit = (
     method: USAGE_LIMIT_METHOD,
     receipt: commandReceiptFromPersisted(parameters.commandId, existing),
     session: decodeUsageLimitReceipt(existing.resultJson),
+  });
+};
+
+const expiredSnoozeRow = Schema.decodeUnknownSync(
+  Schema.Struct({ commandId: Schema.String, sessionId: Schema.String }),
+);
+
+const clearUsageLimitSnooze = (
+  database: DatabaseSync,
+  current: StoredSession,
+  now: string,
+): void => {
+  const revision = advanceSignedSqliteInteger(current.revision);
+  database
+    .prepare(
+      "UPDATE session_usage_limits SET snoozed = 0, reset_at = NULL WHERE session_id = ?",
+    )
+    .run(current.id);
+  database
+    .prepare(
+      "UPDATE sessions SET revision = ?, updated_at = ? WHERE session_id = ?",
+    )
+    .run(revision, now, current.id);
+};
+
+type ExpiredSnooze = {
+  readonly commandId: string;
+  readonly current: StoredSession;
+  readonly usageLimit: NonNullable<StoredSession["usageLimit"]>;
+};
+
+const recordExpiredSnooze = (
+  database: DatabaseSync,
+  { commandId, current, usageLimit }: ExpiredSnooze,
+  now: string,
+): void => {
+  appendFollowUpEventWithMutation({
+    database,
+    event: {
+      aggregateId: current.id,
+      aggregateType: SESSION_AGGREGATE_TYPE,
+      commandId,
+      eventPayloadJson: JSON.stringify({
+        ...sessionRuntimeProfile(current),
+        usageLimit,
+      }),
+      eventType: "session.usage-limit.changed",
+      expectedRevision: BigInt(current.revision),
+    },
+    mutate: () => {
+      clearUsageLimitSnooze(database, current, now);
+    },
+    recordedAt: now,
+  });
+};
+
+const expireUsageLimitSnooze = (
+  database: DatabaseSync,
+  row: unknown,
+  now: string,
+): void => {
+  const { commandId, sessionId } = expiredSnoozeRow(row);
+  const current = readSession(database, sessionId);
+  const limit = current.usageLimit;
+  if (
+    limit?.resetAt === undefined ||
+    limit.resetAt > now ||
+    (limit.replayable && !limit.snoozed)
+  )
+    return;
+  const usageLimit = {
+    replayable: limit.replayable,
+    snoozed: false,
+    turnId: limit.turnId,
+  };
+  recordExpiredSnooze(database, { commandId, current, usageLimit }, now);
+};
+
+/** Publish the end of a snooze even when the failed turn needs manual review. */
+export const expireUsageLimitSnoozes = (
+  database: DatabaseSync,
+  now: string,
+): void => {
+  const due = database
+    .prepare(
+      `SELECT l.session_id AS sessionId, t.command_id AS commandId
+       FROM session_usage_limits l JOIN session_turns t ON t.turn_id = l.turn_id
+       WHERE (l.snoozed = 1 OR l.replayable = 0) AND l.reset_at <= ?
+       ORDER BY l.reset_at, l.session_id LIMIT 8`,
+    )
+    .all(now);
+  due.forEach((row) => {
+    expireUsageLimitSnooze(database, row, now);
   });
 };

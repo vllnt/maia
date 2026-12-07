@@ -84,13 +84,14 @@ export const prepareUsageLimit = (
     limit.resetAt !== undefined && limit.resetAt > now
       ? limit.resetAt
       : undefined;
+  const replayable =
+    limit.replayable &&
+    replayActorAllowed(source, turn.sessionId) &&
+    !hasHostAuthority(database, turn.sessionId);
   const usageLimit = {
-    replayable:
-      limit.replayable &&
-      replayActorAllowed(source, turn.sessionId) &&
-      !hasHostAuthority(database, turn.sessionId),
+    replayable,
     ...(resetAt === undefined ? {} : { resetAt }),
-    snoozed: source.snoozed === 1,
+    snoozed: source.snoozed === 1 && (replayable || resetAt !== undefined),
     turnId: turn.id,
   } satisfies SessionUsageLimit;
   return {

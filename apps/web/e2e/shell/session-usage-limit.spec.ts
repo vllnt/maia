@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { stopSession } from "../node.ts";
+import { runCli, stopSession } from "../node.ts";
 
 import {
   composer,
@@ -11,6 +11,46 @@ import {
   stackOf,
   watchPage,
 } from "./shell.ts";
+
+const snoozeFromCli = async (sessionId: string) => {
+  const { node } = await stackOf();
+  const started = performance.now();
+  const show = await runCli(node, ["--json", "session", "show", sessionId]);
+  expect(show.code).toBe(0);
+  const { session } = JSON.parse(show.stdout).result.result;
+  expect(session.usageLimit).toMatchObject({
+    replayable: true,
+    snoozed: false,
+  });
+  const shown = performance.now();
+  const snooze = await runCli(node, [
+    "--json",
+    "session",
+    "usage-limit",
+    "set",
+    sessionId,
+    "snooze",
+    "--expected-revision",
+    session.revision,
+  ]);
+  await test.info().attach("usage-limit-cli", {
+    body: JSON.stringify({
+      show: {
+        bytes: Buffer.byteLength(show.stdout),
+        milliseconds: shown - started,
+      },
+      snooze: {
+        bytes: Buffer.byteLength(snooze.stdout),
+        milliseconds: performance.now() - shown,
+      },
+    }),
+    contentType: "application/json",
+  });
+  expect(snooze.code).toBe(0);
+  expect(
+    JSON.parse(snooze.stdout).result.result.session.usageLimit.snoozed,
+  ).toBe(true);
+};
 
 test(
   "snoozes a limited Session and resumes it at reset",
@@ -27,6 +67,7 @@ test(
       await page.getByRole("button", { name: "Send message" }).click();
       await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, { timeout: 30_000 });
       sessionId = /\/s\/([^/?]+)$/u.exec(page.url())?.[1];
+      if (sessionId === undefined) throw new Error("Session URL has no ID.");
       const banner = page.getByRole("group", { name: "Usage limit" });
       await expect(banner.getByText("Usage limit reached")).toBeVisible();
       const time = banner.locator("time");
@@ -47,6 +88,10 @@ test(
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
       const resume = banner.getByRole("button", { name: "Resume at reset" });
       const snooze = banner.getByRole("button", { name: "Snooze until reset" });
+      await expect(resume).toHaveAttribute("aria-pressed", "true");
+      await snoozeFromCli(sessionId);
+      await expect(snooze).toHaveAttribute("aria-pressed", "true");
+      await resume.click();
       await expect(resume).toHaveAttribute("aria-pressed", "true");
       await snooze.click();
       await expect(snooze).toHaveAttribute("aria-pressed", "true");
