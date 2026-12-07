@@ -55,8 +55,11 @@ export type SessionRowItemProps = {
   readonly tabStop: boolean;
 };
 
-/** A touch screen keeps the 44 px "…" button after the age, so the row leaves it room. */
-const TOUCH_ROOM = "[@media(hover:none)]:pr-12";
+/**
+ * A touch screen keeps the 44 px "…" button after the age, so the row
+ * leaves it room: the button and its slot's inset from the row's end.
+ */
+const TOUCH_ROOM = "[@media(hover:none)]:pr-[3.25rem]";
 /** The row keeps its hover fill while the pointer is on its actions, which sit beside it. */
 const ROW_HOVER = "group-hover/row:bg-[oklch(var(--shell-row-hover))]";
 

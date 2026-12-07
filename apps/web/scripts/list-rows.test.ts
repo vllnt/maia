@@ -122,10 +122,11 @@ describe("one list row for every list", () => {
     expect(PENDING.filter((path) => SHARED.includes(path))).toEqual([]);
   });
 
+  // Lower each count as a list moves, so a moved list's place stays empty.
   it("only shrinks the baselines", () => {
     const grown =
       "A new list renders the shared row from its first commit: move it to ListRowBody rather than into a baseline";
-    expect(PENDING.length, grown).toBeLessThanOrEqual(16);
-    expect(TOKEN_PENDING.size, grown).toBeLessThanOrEqual(5);
+    expect(PENDING.length, grown).toBe(16);
+    expect(TOKEN_PENDING.size, grown).toBe(5);
   });
 });
