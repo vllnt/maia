@@ -51,7 +51,11 @@ export const notSentText = ({
   return `${lead}.${restored === true ? " Your text is back in the box." : ""}`;
 };
 
-/** Under a message this page sent: "Sending…" until the Node takes it, or why it refused and a Retry. */
+/**
+ * Under a message this page sent: "Sending…" until the Node takes it,
+ * "Resuming…" while the Node resumes its Session to run it, or why it
+ * refused and a Retry.
+ */
 const DeliveryLine = ({
   delivery,
   onRetry,
@@ -59,11 +63,7 @@ const DeliveryLine = ({
   readonly delivery: Delivery;
   readonly onRetry?: () => void;
 }) =>
-  delivery.status === "sending" ? (
-    <p className={META} role="status">
-      Sending…
-    </p>
-  ) : (
+  delivery.status === "failed" ? (
     <p
       className={`${META} flex flex-wrap items-center justify-end gap-x-1.5 text-[oklch(var(--status-failed))]`}
       role="alert"
@@ -78,6 +78,10 @@ const DeliveryLine = ({
           Retry
         </button>
       )}
+    </p>
+  ) : (
+    <p className={META} role="status">
+      {delivery.status === "resuming" ? "Resuming…" : "Sending…"}
     </p>
   );
 

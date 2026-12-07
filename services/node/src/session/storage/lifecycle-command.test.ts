@@ -562,7 +562,7 @@ describe("Session stop and resume storage", () => {
     ).toMatchObject({ status: "launching" });
   });
 
-  it("stops an idle Session that never started, so a cancel ends it; with no runtime it takes no resume (D-SPAWN)", () => {
+  it("starts a fresh runtime when resuming a Session stopped before its first start", () => {
     seedSessionTestPrimaryCheckout(database, {
       path: "/workspace/project",
       workspaceId: "workspace_01",
@@ -592,18 +592,26 @@ describe("Session stop and resume storage", () => {
       receipt: { method: "session.stop", state: "succeeded" },
       session: { state: "stopped" },
     });
-    expect(() =>
-      resume(database, {
-        commandId: "command_resume_idle",
-        expectedRevision: stopped.session.revision,
-        sessionId: session.id,
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        code: "storage_conflict",
-        message: "The session has no runtime to resume.",
-      }),
+    const resumed = resumeSession(
+      database,
+      {
+        ...lifecycleInput("session.resume", {
+          commandId: "command_resume_idle",
+          expectedRevision: stopped.session.revision,
+          sessionId: session.id,
+        }),
+        provider: { model: "model", poolId: "pool", providerId: "provider" },
+      },
+      "2026-08-10T08:00:20.000Z",
     );
+    expect(resumed.session).toMatchObject({
+      id: session.id,
+      state: "starting",
+    });
+    expect(readSessionActivation(database, session.id)).toMatchObject({
+      provider: { model: "model", poolId: "pool", providerId: "provider" },
+      status: "queued",
+    });
   });
 
   it("keeps a failed Session's runtime thread so a resume reuses it", () => {

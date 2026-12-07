@@ -231,6 +231,28 @@ export const listAggregateEvents = (
     .map((row) => toPersistedEvent(decodeEventRow(row)));
 };
 
+/** The latest retained event of one kind for an identity, by journal order. */
+export const readLatestAggregateEvent = (
+  database: DatabaseSync,
+  input: {
+    readonly aggregateId: string;
+    readonly aggregateType: string;
+    readonly eventType: string;
+  },
+): PersistedEvent | undefined => {
+  const identity = decodeAggregateIdentity(input);
+  const row = statementWithBigInts(
+    database,
+    `SELECT global_sequence AS cursor, aggregate_type AS aggregateType,
+      aggregate_id AS aggregateId, aggregate_sequence AS aggregateSequence,
+      event_type AS eventType, payload_json AS payloadJson,
+      recorded_at AS recordedAt, command_id AS commandId
+     FROM domain_events WHERE aggregate_type = ? AND aggregate_id = ?
+       AND event_type = ? ORDER BY aggregate_sequence DESC LIMIT 1`,
+  ).get(identity.aggregateType, identity.aggregateId, input.eventType);
+  return row === undefined ? undefined : toPersistedEvent(decodeEventRow(row));
+};
+
 const aggregateOldestSchema = Schema.Struct({
   oldest: Schema.NullOr(Schema.BigInt),
   revision: Schema.NullOr(Schema.BigInt),
