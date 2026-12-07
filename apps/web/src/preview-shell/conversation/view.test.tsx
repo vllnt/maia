@@ -187,17 +187,18 @@ describe("ConversationView targets and turn states", () => {
     const html = markup({ kind: "session", sessionId: "pantry-store-text" });
     expect(html).toContain("Paused for usage limits");
     expect(html).toContain("Resumes at 14:00");
+    expect(html).toMatch(/aria-label="Usage limit reached"[^>]*disabled=""/u);
   });
 });
 
 describe("ConversationView while a turn runs", () => {
-  it("keeps Send beside Stop while a turn runs, so a message queues or steers", () => {
+  it("sends a typed draft while a turn runs, with no second Stop button", () => {
     const html = markup(
       { kind: "session", sessionId: "sample-app-time-line" },
       { onStop: ignore, onToggleMode: ignore },
       "Also check the week view",
     );
-    expect(html).toContain('aria-label="Stop"');
+    expect(html).not.toContain('aria-label="Stop"');
     expect(html).toMatch(/aria-label="Send message"(?![^>]*disabled="")/u);
     expect(html).toContain('aria-pressed="false"');
     expect(html).toContain("Working: Running the day view tests");
@@ -245,10 +246,61 @@ describe("ConversationView while a turn runs", () => {
       "That message already started, so it was not removed.",
     );
   });
+});
 
-  it("holds Send while the same message is on its way, so it never goes twice", () => {
-    const html = markup(PANTRY, { sending: true }, "Fix it");
-    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+describe("ConversationView composer actions", () => {
+  it("shows one busy button while Send or Stop is on its way", () => {
+    const sending = markup(PANTRY, { sending: true }, "Fix it");
+    expect(sending).toMatch(
+      /aria-busy="true" aria-label="Sending message"[^>]*disabled=""/u,
+    );
+    const stopping = markup(PANTRY, { stopping: true }, "Next");
+    expect(stopping).toMatch(
+      /aria-busy="true" aria-label="Stopping"[^>]*disabled=""/u,
+    );
+    expect(stopping).not.toContain('aria-label="Send message"');
+  });
+
+  it("keeps Send disabled when the Session has moved on but Resume has not returned", () => {
+    const html = markup(
+      PANTRY,
+      {
+        control: {
+          busy: true,
+          onCancel: ignore,
+          onConfirm: ignore,
+          onPause: ignore,
+          onResume: ignore,
+          resuming: true,
+        },
+      },
+      "Continue",
+    );
+    expect(html).toMatch(
+      /aria-busy="true" aria-label="Resuming Session"[^>]*disabled=""/u,
+    );
+    expect(html).not.toContain('aria-label="Send message"');
+  });
+
+  it("replaces the stopped row with Resume in the composer, or Send when there is a draft", () => {
+    const control = {
+      action: "resume",
+      busy: false,
+      label: "Stopped",
+      onCancel: ignore,
+      onConfirm: ignore,
+      onPause: ignore,
+      onResume: ignore,
+    } as const;
+    const empty = markup(PANTRY, { control });
+    expect(empty).not.toContain('aria-label="Session state"');
+    expect(empty).toMatch(
+      /<textarea[^>]*aria-label="Message"[\s\S]*aria-label="Resume"/u,
+    );
+    expect(empty).not.toContain('aria-label="Send message"');
+    const draft = markup(PANTRY, { control }, "Continue");
+    expect(draft).not.toContain('aria-label="Resume"');
+    expect(draft).toContain('aria-label="Send message"');
   });
 });
 
@@ -698,6 +750,12 @@ const harnessWith = (
   return { started, tools };
 };
 
+const sendSubject = (): ConversationViewProps["subject"] => {
+  const subject = subjectOf(PREVIEW_DATA, PANTRY);
+  if (subject === undefined) throw new Error("The subject must exist.");
+  return subject;
+};
+
 /** The view's Send over `line` from `draft`: what reached `onSend`, what started, and the drafts that settled once the Node took a command. */
 const sendLine = (line: string, harness = harnessWith(), draft = line) => {
   const { started, tools } = harness;
@@ -713,6 +771,7 @@ const sendLine = (line: string, harness = harnessWith(), draft = line) => {
     onSend: (text: string) => {
       sent.push(text);
     },
+    subject: sendSubject(),
   };
   sendOf(props as ConversationViewProps, { command: true, panel: true })(line);
   return { drafts, sent, started };
@@ -730,6 +789,7 @@ describe("A typed or picked executor command", () => {
       onSend: (text: string) => {
         sent.push(text);
       },
+      subject: sendSubject(),
     } as ConversationViewProps;
     const send = sendOf(props, { command: true, panel: true });
 

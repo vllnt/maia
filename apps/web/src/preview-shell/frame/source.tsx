@@ -169,6 +169,7 @@ export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
   readonly goal?: "active" | "blocked" | "paused";
   readonly stopped: boolean;
+  readonly stopping?: true;
 };
 
 /** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
@@ -391,9 +392,10 @@ export type ShellSource = {
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
-  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  /** Stops the turn the conversation showed; a later turn keeps running. */
   readonly stop: (
     route: Route,
+    turnId: string,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */

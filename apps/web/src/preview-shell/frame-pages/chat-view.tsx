@@ -344,8 +344,8 @@ const useNodeActions = (route: Route): NodeActions => {
     ...(stop === undefined
       ? {}
       : {
-          onStop: (onOutcome) => {
-            stop(route, onOutcome);
+          onStop: (turnId, onOutcome) => {
+            stop(route, turnId, onOutcome);
           },
         }),
   };

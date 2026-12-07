@@ -5,6 +5,7 @@ import {
   type SetStateAction,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
 } from "react";
 
@@ -77,11 +78,36 @@ const handlersOf = (
       preview.confirm(done);
     },
     onPause: pauseWith(port, setHeld),
-    onResume: () => {
-      setHeld(busy);
-      port.resume(done);
-    },
   };
+};
+
+const showControl = (setHeld: SetHeld, control?: SessionControl) => {
+  setHeld((current) =>
+    control === undefined
+      ? { phase: current.phase, problem: current.problem }
+      : { ...current, control },
+  );
+};
+
+/** Drops a late read from an earlier Session revision. */
+const useReadControl = (
+  port: ConversationControl | undefined,
+  reads: number,
+  setHeld: SetHeld,
+) => {
+  const read = useEffectEvent((isCurrent: () => boolean) => {
+    port?.read((control) => {
+      if (isCurrent()) showControl(setHeld, control);
+    });
+  });
+  const stamp = port?.stamp;
+  useEffect(() => {
+    let current = true;
+    read(() => current);
+    return () => {
+      current = false;
+    };
+  }, [reads, stamp]);
 };
 
 /**
@@ -96,23 +122,24 @@ export const useControl = (
 ): ControlBarProps | undefined => {
   const [held, setHeld] = useState<ControlHeld>(IDLE);
   const [reads, setReads] = useState(0);
-  const read = useEffectEvent(() => {
-    port?.read((control) => {
-      setHeld((current) =>
-        control === undefined
-          ? { phase: current.phase, problem: current.problem }
-          : { ...current, control },
-      );
-    });
-  });
-  const stamp = port?.stamp;
-  useEffect(() => {
-    read();
-  }, [reads, stamp]);
+  const resumePending = useRef(false);
+  useReadControl(port, reads, setHeld);
   const view = controlViewOf(held, running);
   if (port === undefined || view === undefined) return undefined;
   const readAgain = () => {
     setReads((count) => count + 1);
   };
-  return { ...view, ...handlersOf(port, { held, readAgain, setHeld }) };
+  return {
+    ...view,
+    ...handlersOf(port, { held, readAgain, setHeld }),
+    onResume: () => {
+      if (held.phase.kind === "busy" || resumePending.current) return;
+      resumePending.current = true;
+      setHeld((current) => ({ ...busy(current), phase: { kind: "resuming" } }));
+      port.resume((outcome) => {
+        resumePending.current = false;
+        settle(setHeld, readAgain)(outcome);
+      });
+    },
+  };
 };

@@ -84,8 +84,8 @@ test.describe(
       const stack = await stackOf();
       await stopSession(stack.node.root, id);
       await expect(
-        page.getByRole("status", { name: "Session state" }),
-      ).toHaveText("Stopped", { timeout: 30_000 });
+        page.getByRole("button", { exact: true, name: "Resume" }),
+      ).toBeEnabled({ timeout: 30_000 });
 
       const next = ownWords("Resume then");
       await recordStatuses(page);

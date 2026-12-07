@@ -94,6 +94,24 @@ const pauseOf =
     );
   };
 
+const readOf =
+  (parts: Parts): ControlPort["read"] =>
+  (route, onRead) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) onRead();
+    else
+      parts.fork(
+        readControl(session.id, stoppedOf(session)).pipe(
+          Effect.map((control) =>
+            session.state === "stopping"
+              ? { ...control, stopping: true as const }
+              : control,
+          ),
+        ),
+        onRead,
+      );
+  };
+
 /**
  * Pause, Resume and Retry of the Session each route shows. The Session's state and
  * revision stamp each read, so the page reads the goal again whenever the
@@ -101,11 +119,7 @@ const pauseOf =
  */
 export const controlPortOf = (parts: Parts): ControlPort => ({
   pause: pauseOf(parts),
-  read: (route, onRead) => {
-    const session = parts.sessionOf(route);
-    if (session === undefined) onRead();
-    else parts.fork(readControl(session.id, stoppedOf(session)), onRead);
-  },
+  read: readOf(parts),
   resume: (route, onOutcome) => {
     const session = parts.sessionOf(route);
     if (session === undefined) onOutcome(NO_SESSION);

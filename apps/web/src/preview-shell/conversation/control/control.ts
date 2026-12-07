@@ -7,7 +7,8 @@ export type ReadyPause = Extract<PausePreview, { readonly status: "ready" }>;
 export type ControlPhase =
   | { readonly kind: "busy" }
   | { readonly kind: "confirm"; readonly preview: ReadyPause }
-  | { readonly kind: "idle" };
+  | { readonly kind: "idle" }
+  | { readonly kind: "resuming" };
 
 /** What the page holds for the bar: the Node's last answer, the phase, and the Node's words when it refused. */
 export type ControlHeld = {
@@ -26,6 +27,8 @@ export type ControlView = {
   readonly confirm?: number;
   readonly label?: ControlLabel;
   readonly problem?: string;
+  readonly resuming?: true;
+  readonly stopping?: true;
 };
 
 export const IDLE: ControlHeld = { phase: { kind: "idle" } };
@@ -62,15 +65,19 @@ export const controlViewOf = (
     label === undefined &&
     action === undefined &&
     confirm === undefined &&
-    problem === undefined
+    problem === undefined &&
+    control?.stopping !== true &&
+    phase.kind !== "resuming"
   )
     return undefined;
   return {
     ...(action === undefined ? {} : { action }),
-    busy: phase.kind === "busy",
+    busy: phase.kind === "busy" || phase.kind === "resuming",
     ...(confirm === undefined ? {} : { confirm }),
     ...(label === undefined ? {} : { label }),
     ...(problem === undefined ? {} : { problem }),
+    ...(phase.kind === "resuming" ? { resuming: true } : {}),
+    ...(control?.stopping === true ? { stopping: true } : {}),
   };
 };
 

@@ -73,7 +73,7 @@ describe("Composer commands", () => {
     expect(markup("/goal ship v1")).not.toContain("Add the goal after");
   });
 
-  it("offers Stop beside Send while a turn runs, and the queue or steer switch", () => {
+  it("offers only Send with a draft while a turn runs and keeps the queue or steer switch", () => {
     const html = renderToStaticMarkup(
       <Composer
         draft="Then the week view"
@@ -85,7 +85,7 @@ describe("Composer commands", () => {
         turn={{ kind: "working" }}
       />,
     );
-    expect(html).toContain('aria-label="Stop"');
+    expect(html).not.toContain('aria-label="Stop"');
     expect(html).toContain('aria-label="Send message"');
     expect(html).toContain(">Queue<");
     expect(html).toContain("Enter queues your message");

@@ -85,8 +85,10 @@ type Passthrough = Omit<
   | "queueActions"
   | "queued"
   | "refusal"
+  | "savingSettings"
   | "sending"
   | "sendMode"
+  | "stopping"
   | "subject"
 >;
 
@@ -109,7 +111,10 @@ export type ConversationProps = Passthrough & {
    */
   readonly onSend?: (text: string, options?: SendOptions) => void;
   /** Stops the running turn; `onOutcome` hears whether the Node stopped it. Absent shows no Stop. */
-  readonly onStop?: (onOutcome: (outcome: WriteOutcome) => void) => void;
+  readonly onStop?: (
+    turnId: string,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
   /** Sends now, edits or removes a message waiting behind the running turn; absent shows the queue without those actions. */
   readonly queue?: ConversationQueue;
   /** Which conversation to show. */
@@ -182,6 +187,7 @@ type Outbox = { readonly items: readonly Bubble[]; readonly next: number };
 type Post = {
   /** Hears the Node's answer; returns whether a refused text is back in the composer. */
   readonly after: (outcome: SendOutcome) => boolean;
+  readonly background?: true;
   readonly deliver: (onOutcome: (outcome: SendOutcome) => void) => void;
   readonly messages: readonly ConversationMessage[];
   readonly text: string;
@@ -207,7 +213,7 @@ const useOutbox = (key: string) => {
   return {
     items: outbox.items,
     /** Shows `text` as sending, then runs `deliver`, whose answer settles the bubble and reaches `after`. */
-    post: ({ after, deliver, messages, text }: Post) => {
+    post: ({ after, background, deliver, messages, text }: Post) => {
       const id = `${key}:out:${String(outbox.next)}`;
       setOutbox((current) => ({
         // Sending the same text again replaces the refused copy.
@@ -215,7 +221,10 @@ const useOutbox = (key: string) => {
           ...current.items.filter(
             (item) => item.status !== "failed" || item.text !== text,
           ),
-          outgoingOf(id, text, messages),
+          {
+            ...outgoingOf(id, text, messages),
+            ...(background ? { background } : {}),
+          },
         ],
         next: current.next + 1,
       }));
@@ -484,7 +493,15 @@ export const sendOut = (
   if (start?.background === true) {
     const { branch: _taken, ...next } = kept;
     setChoice(next);
-    onSend(text, { onOutcome: after, start });
+    post({
+      after,
+      background: true,
+      deliver: (onOutcome) => {
+        onSend(text, { onOutcome, start });
+      },
+      messages: subject.messages,
+      text,
+    });
     return;
   }
   if (start !== undefined) setChoice(kept);
@@ -604,7 +621,7 @@ const useSending = (
       onToggleMode: toggle,
       ...(actions === undefined ? {} : { queueActions: actions }),
       queued: unshadowed(rows, pendingOf(items, subject.messages)),
-      sending: isSending(items, draft.trim()),
+      sending: isSending(items),
       sendMode: mode,
       ...sendsOf(out),
     },
@@ -619,19 +636,25 @@ const useSending = (
  */
 const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
   const [latches, setLatches] = useState<Latches>(NO_LATCHES);
+  const stopPending = useRef(false);
   const settled = settledLatches(turn, latches);
   if (settled !== latches) setLatches(settled);
+  const shown = shownTurnOf(turn, settled);
+  const turnId = shown.kind === "working" ? shown.turnId : undefined;
   return {
     answer: (answered: boolean) => {
       setLatches((current) => ({ ...current, answered }));
     },
-    ...(onStop === undefined
+    ...(onStop === undefined || turnId === undefined
       ? {}
       : {
           stop: () => {
+            if (stopPending.current) return;
+            stopPending.current = true;
             const stopping = stopOf(turn);
             setLatches((current) => ({ ...current, stopping }));
-            onStop((outcome) => {
+            onStop(turnId, (outcome) => {
+              stopPending.current = false;
               setLatches((current) => {
                 // A later stop owns the latch; this answer is about an earlier one.
                 if (current.stopping !== stopping) return current;
@@ -643,7 +666,28 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
             });
           },
         }),
-    turn: shownTurnOf(turn, settled),
+    stopping: settled.stopping?.phase === "pending",
+    turn: shown,
+  };
+};
+
+const useSettings = (
+  subject: ConversationSubject,
+  onSettings: LiveProps["onSettings"],
+  picked: ReturnType<typeof useChoice>,
+) => {
+  const pending = useRef(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  return {
+    isSendHeld: () => pending.current,
+    onChoose: (next: PickerChange) => {
+      chooseOf(
+        subject,
+        { onPending: setSavingSettings, onSettings, pending },
+        picked,
+      )(next);
+    },
+    savingSettings,
   };
 };
 
@@ -671,12 +715,11 @@ const Live = (props: LiveProps) => {
   } = props;
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
-  const settingsPending = useRef(false);
-  const [savingSettings, setSavingSettings] = useState(false);
+  const settings = useSettings(subject, rest.onSettings, picked);
   const { choice } = picked;
   const files = useAttachments(attachments);
   const sending = useSending(props, picked, files);
-  const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const { answer, stop, stopping, turn } = useTurn(subject.turn, onStop);
   const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
@@ -695,8 +738,8 @@ const Live = (props: LiveProps) => {
       choice={choice}
       {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
-      isSendHeld={() => settingsPending.current}
-      sending={savingSettings || sending.props.sending}
+      {...settings}
+      stopping={stopping}
       {...(sending.answer === undefined
         ? {}
         : {
@@ -707,17 +750,6 @@ const Live = (props: LiveProps) => {
               });
             },
           })}
-      onChoose={(next) => {
-        chooseOf(
-          subject,
-          {
-            onPending: setSavingSettings,
-            onSettings: rest.onSettings,
-            pending: settingsPending,
-          },
-          picked,
-        )(next);
-      }}
       {...(onCommand === undefined ? {} : { onCommand })}
       {...(stop === undefined ? {} : { onStop: stop })}
       pickerOptions={offer}

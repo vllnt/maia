@@ -47,6 +47,21 @@ describe("controlViewOf", () => {
     ).toEqual({ action: "resume", busy: false, label: "Stopped" });
   });
 
+  it.each([true, false])(
+    "keeps Resume pending while Node stopped state is %s",
+    (stopped) => {
+      expect(
+        controlViewOf(
+          {
+            control: { stopped },
+            phase: { kind: "resuming" },
+          },
+          false,
+        ),
+      ).toMatchObject({ busy: true, resuming: true });
+    },
+  );
+
   it("holds the confirm's count and the Node's refusal", () => {
     expect(
       controlViewOf(

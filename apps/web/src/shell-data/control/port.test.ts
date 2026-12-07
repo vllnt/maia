@@ -92,6 +92,13 @@ describe("controlPortOf", () => {
     ).toEqual({ stopped: true });
   });
 
+  it("carries the Node's stopping state", async () => {
+    expect(await readOf(() => ({ ...STOPPED, state: "stopping" }))).toEqual({
+      stopped: false,
+      stopping: true,
+    });
+  });
+
   it("reads a Session the Node stopped recovering as stopped, so it offers Resume, and one that still retries as running", async () => {
     const recovering = { ...STOPPED, state: "recovering" };
     expect(
