@@ -162,6 +162,7 @@ test.describe(
         page,
         ownWords("Hold: tidy the tree"),
       );
+      await expect(action(page, "Stop")).toBeVisible({ timeout: 20_000 });
       const stack = await stackOf();
       const client = await nodeClientOf(stack.node.root);
       await client.setGoal(
@@ -173,6 +174,15 @@ test.describe(
         { messageId: `request_web_goal_${sessionId}` },
       );
       await expect(stateOf(page)).toHaveText("Running", { timeout: 15_000 });
+      const { activeTurn, queue } = await client.listTurnQueue(
+        { sessionId },
+        { messageId: `request_web_pause_queue_${sessionId}` },
+      );
+      expect(activeTurn?.state).toBe("running");
+      expect(queue.map(({ inputPreview }) => inputPreview)).toEqual([
+        "/goal clear",
+        "/goal Keep the tree tidy",
+      ]);
 
       await page.getByRole("button", { exact: true, name: "Pause" }).click();
       const confirm = page.getByRole("group", { name: "Pause this Session" });
