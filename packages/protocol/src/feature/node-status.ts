@@ -29,7 +29,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Report whether the local Maia Node is ready, with its storage and process health.",
+          "Report local Node readiness and storage and process health. Set hostHealth to true to include CPU, RAM and disk pressure.",
         destructive: false,
         readOnly: true,
       },

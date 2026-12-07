@@ -36,6 +36,25 @@ port_range = "42000-42499"
 | `editor_command`                | a command on the Node's `PATH`, or an absolute path                                                   | unset                                                                 | The editor the Node opens a Session's worktree or a Project's folder in; see [open a Session in your editor](./open-in-editor.mdx).                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `editor_arguments`              | words split on spaces, one holding `{path}`                                                           | `"{path}"`                                                            | The words passed to `editor_command`: `{path}` becomes the folder or file, `{line}` the line. No shell reads them.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
+## Check Node pressure
+
+Open **Settings → Machines** to see CPU load per core, RAM and state-disk
+use for each machine your client can reach. Open a machine to see its
+core count, available and total GiB, and when its Node took the reading.
+An unavailable measurement shows as **unknown**.
+
+The Node reports **busy** when available RAM crosses its warning threshold
+and **overloaded** when CPU, RAM or disk crosses an admission threshold.
+The shell names the affected Nodes and resources. Its notification bell
+records when a Node becomes overloaded and when it recovers. Those
+notifications live in the open window.
+
+Run `maia node status --json` for the chosen Node's `hostHealth` reading,
+or `maia node list --json` for the readings across the CLI's known Nodes.
+Agents and coordinators can call `node.status` with `hostHealth: true`
+before starting heavy work. Status requests without that field keep the
+original response. Older Nodes provide the original `host` percentages.
+
 ## The free-disk floor
 
 The Node holds the free space of the disk that keeps its state against one floor: the lower of `min_disk_free_percent` of that disk and `min_disk_free_gib`. A percentage alone asks too much of a large disk, and a size alone asks too much of a small one, so each disk is held to the one that asks less. Free space equal to the floor is admitted.

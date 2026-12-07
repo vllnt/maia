@@ -9,6 +9,8 @@ import {
 
 import { createLocalNodeClient } from "../client/index.js";
 import { createNodeApiTransport } from "../node/index.js";
+import { MaiaClientError } from "../request/index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import { createBrowserTransport } from "./index.js";
 
@@ -154,6 +156,82 @@ const response = (payload: object) => ({
   messageId: "response_drift",
   payload,
   protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
+void test("status detail falls back on a legacy panel's uncorrelated frame refusal", async () => {
+  const { correlationId: _, ...refusal } = response({
+    error: {
+      code: "frame_invalid",
+      message: "The Node API request does not match the protocol schema.",
+      retryable: false,
+    },
+    ok: false,
+  });
+  const raw = createBrowserTransport({
+    fetch: () => Promise.resolve(Response.json(refusal, { status: 400 })),
+    origin: ORIGIN,
+  });
+  assert.deepEqual(await raw.request(ENVELOPE), refusal);
+  const requests: unknown[] = [];
+  const legacy = statusResponse(MESSAGE_ID);
+  const fetch: typeof globalThis.fetch = (_input, init) => {
+    const { body } = init ?? {};
+    const json =
+      body instanceof Uint8Array
+        ? new TextDecoder().decode(body)
+        : String(body);
+    requests.push(JSON.parse(json));
+    return Promise.resolve(
+      requests.length === 1
+        ? Response.json(refusal, { status: 400 })
+        : Response.json(legacy),
+    );
+  };
+  const client = createLocalNodeClient(
+    createBrowserTransport({ fetch, origin: ORIGIN }),
+  );
+  assert.deepEqual(
+    await client.status({ hostHealth: true, messageId: MESSAGE_ID }),
+    legacy.payload.result,
+  );
+  assert.partialDeepStrictEqual(requests, [
+    { payload: { method: "node.status", parameters: { hostHealth: true } } },
+    { payload: { method: "node.status", parameters: {} } },
+  ]);
+});
+
+void test("status detail refuses a frame error correlated to another panel request", async () => {
+  let requests = 0;
+  const client = createLocalNodeClient(
+    createBrowserTransport({
+      fetch: () => {
+        requests += 1;
+        return Promise.resolve(
+          Response.json(
+            {
+              ...response({
+                error: {
+                  code: "frame_invalid",
+                  message: "Frame refused.",
+                  retryable: false,
+                },
+                ok: false,
+              }),
+              correlationId: "other_request",
+            },
+            { status: 400 },
+          ),
+        );
+      },
+      origin: ORIGIN,
+    }),
+  );
+  await assert.rejects(
+    client.status({ hostHealth: true, messageId: MESSAGE_ID }),
+    (error) =>
+      error instanceof MaiaClientError && error.code === "correlation_mismatch",
+  );
+  assert.equal(requests, 1);
 });
 
 void test("for an operation the registry lacks, the browser transport posts the request as it is", async () => {

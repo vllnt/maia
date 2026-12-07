@@ -94,6 +94,55 @@ const envelopeOf = (messageId: string, payload: object): Envelope => ({
 const DIFF = { method: "session.diff", parameters: { sessionId: "one" } };
 
 describe("the read gate", () => {
+  it("rejects an unrelated frame refusal before sharing or retrying a health read", async () => {
+    const inner = innerOf((envelope, count) =>
+      count === 1
+        ? answerTo(envelopeOf("other_request", DIFF), {
+            error: {
+              code: "frame_invalid",
+              message: "The request format is invalid.",
+              retryable: false,
+            },
+            ok: false,
+          })
+        : answerTo(envelope, { ok: true, result: {} }),
+    );
+    const gate = makeReadGate(inner.transport, FAST);
+    const status = { method: "node.status", parameters: { hostHealth: true } };
+    const client = createLocalNodeClient(gate.transport);
+    await expect(
+      client.status({ hostHealth: true, messageId: "message_one" }),
+    ).rejects.toMatchObject({ code: "correlation_mismatch" });
+    expect(inner.sent).toHaveLength(1);
+    await expect(
+      gate.transport.request(envelopeOf("message_two", status)),
+    ).resolves.toMatchObject({ correlationId: "message_two" });
+    expect(inner.sent).toHaveLength(2);
+  });
+
+  it("preserves a frame refusal received before the Node could read the message ID", async () => {
+    const inner = innerOf((envelope) =>
+      answerTo(
+        envelope,
+        {
+          error: {
+            code: "frame_invalid",
+            message: "The request format is invalid.",
+            retryable: false,
+          },
+          ok: false,
+        },
+        true,
+      ),
+    );
+    const gate = makeReadGate(inner.transport, FAST);
+    const answer = await gate.transport.request(
+      envelopeOf("message_one", DIFF),
+    );
+    expect(answer).not.toHaveProperty("correlationId");
+    expect(inner.sent).toHaveLength(1);
+  });
+
   it("sends one request for reads of the same operation and input, and answers each caller under its own message id", async () => {
     const { promise: wait, resolve: release } =
       Promise.withResolvers<"released">();

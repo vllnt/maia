@@ -36,6 +36,7 @@ void test("connects through the Effect entry and reads status with its Effect cl
             runtimeRootOverride: fixture.root,
           });
           const status = yield* connection.client.status({
+            hostHealth: true,
             messageId: "request_effect_status",
           });
           return { connection, status };
@@ -44,7 +45,13 @@ void test("connects through the Effect entry and reads status with its Effect cl
     );
     assert.ok(Exit.isSuccess(exit));
     assert.equal(exit.value.connection.status.method, "node.status");
+    assert.equal(exit.value.connection.status.hostHealth, undefined);
     assert.equal(exit.value.status.instanceId, "fixture_node_api_instance");
+    assert.deepEqual(exit.value.status.hostHealth?.pressure, {
+      level: "busy",
+      resources: ["memory"],
+    });
+    assert.equal(exit.value.status.hostHealth?.diskFreeGib, undefined);
     assert.equal(
       exit.value.connection.descriptor.endpoint.origin,
       fixture.http.origin,
@@ -53,6 +60,30 @@ void test("connects through the Effect entry and reads status with its Effect cl
       { authorization: `Bearer ${fixture.token}` },
       { authorization: `Bearer ${fixture.token}` },
     ]);
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
+void test("reads legacy status when an older Node refuses detailed host health", async () => {
+  const fixture = await createDiscoveryFixture("legacy-status");
+  try {
+    const status = await Effect.runPromise(
+      provideCrypto(
+        Effect.gen(function* () {
+          const connection = yield* connectNodeApiEffect({
+            runtimeRootOverride: fixture.root,
+          });
+          return yield* connection.client.status({
+            hostHealth: true,
+            messageId: "request_effect_legacy_status",
+          });
+        }),
+      ),
+    );
+    assert.equal(status.instanceId, "fixture_node_api_instance");
+    assert.equal(status.hostHealth, undefined);
+    assert.equal(fixture.http.requests.length, 3);
   } finally {
     await cleanup(fixture);
   }

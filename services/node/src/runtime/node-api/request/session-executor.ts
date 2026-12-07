@@ -16,9 +16,9 @@ import {
 } from "../../errors/index.js";
 
 import {
+  authenticatedStatusOutcome,
   type LocalNodeRequestOutcome,
   mutatingControlMethods,
-  statusResponse,
   successResponse,
 } from "./executor.js";
 
@@ -51,7 +51,9 @@ export type SessionCredentialExecutorInput<
   readonly resolve: (
     credential: Uint8Array,
   ) => Effect.Effect<TPrincipal, NodeRuntimeError>;
-  readonly status: () => Effect.Effect<LocalNodeStatusResult>;
+  readonly status: (
+    includeHostHealth?: boolean,
+  ) => Effect.Effect<LocalNodeStatusResult>;
 };
 
 const roleDenied = (role: SessionRole, method: string) =>
@@ -88,10 +90,7 @@ export const makeSessionCredentialRequestExecutor = <
       if (!SESSION_ROLE_OPERATIONS[principal.role].includes(payload.method))
         return yield* Effect.fail(roleDenied(principal.role, payload.method));
       if (!isControlRequest(payload))
-        return {
-          response: yield* statusResponse(input, messageId),
-          stop: false,
-        };
+        return yield* authenticatedStatusOutcome(input, messageId, payload);
       const admitted = yield* admission.withPermitsIfAvailable(1)(
         input.execute(principal, payload, messageId),
       );

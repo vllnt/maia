@@ -99,7 +99,7 @@ describe("readings", () => {
     ]);
     expect(
       usageParts(THIS).map(({ figure, label }) => `${label} ${figure}`),
-    ).toEqual(["CPU 42%", "RAM 85%", "Disk 38%"]);
+    ).toEqual(["CPU 0.42 load/core", "RAM 85%", "Disk 38%"]);
   });
 
   it("dates the reading", () => {
