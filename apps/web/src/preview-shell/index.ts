@@ -44,6 +44,7 @@ export type {
   AgentWaiting,
   AnswerOption,
   AttachedFileRef,
+  AttentionItem,
   AvatarTone,
   ChildSessionRef,
   ConversationMessage,

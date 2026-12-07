@@ -52,7 +52,7 @@ export type SessionCredentialExecutorInput<
     credential: Uint8Array,
   ) => Effect.Effect<TPrincipal, NodeRuntimeError>;
   readonly status: (
-    includeHostHealth?: boolean,
+    hostHealthDetail?: "pressure" | true,
   ) => Effect.Effect<LocalNodeStatusResult>;
 };
 

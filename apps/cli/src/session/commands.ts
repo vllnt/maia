@@ -59,11 +59,13 @@ import {
   readSessionRole,
   readSessionTitle,
   readWaitTimeoutSeconds,
+  reportError,
   requireOneLabelPerOption,
   requirePositionals,
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
+import { runEditorOpen } from "../editor/index.js";
 import { freshnessOf } from "../fleet/index.js";
 import { takeDodLines } from "../goal/index.js";
 import {
@@ -1070,6 +1072,39 @@ export const runSessionShow = (
       command: "session.show",
       result: value,
     }));
+  });
+
+const NO_WORKTREE_PATH = {
+  code: "resource_not_found",
+  message: "The Session has no available worktree path on this Node.",
+  retryable: false,
+} as const;
+
+export const runSessionOpen = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { positionals } = parseOptions(tokens, new Set());
+    requirePositionals(positionals, 1);
+    const sessionId = positionals[0];
+    if (sessionId === undefined)
+      throw new CliArgumentError("The session identifier is missing.");
+    const shown = yield* context.dependencies.showSession(sessionId, true);
+    if (!shown.ok) return reportError(shown.error, context);
+    const path = shown.value.session.worktree?.path;
+    if (path === undefined) return reportError(NO_WORKTREE_PATH, context);
+    if (context.node === undefined || context.node === LOCAL_NODE)
+      return yield* runEditorOpen(
+        ["--session", shown.value.session.id],
+        context,
+      );
+    writeSuccess(
+      { command: "session.open", opened: false, path },
+      context,
+      (output) => output.path,
+    );
+    return 0;
   });
 
 const readWaitInput = (tokens: readonly string[]) => {

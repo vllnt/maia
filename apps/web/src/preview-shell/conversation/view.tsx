@@ -29,6 +29,7 @@ import type { ComposerAttach } from "./attachments";
 import {
   type ChipJump,
   ChipRow,
+  DiskPressure,
   StateChips,
   stateChipsOf,
   type UsageLimitAction,
@@ -108,6 +109,7 @@ export type ConversationViewProps = {
   readonly isSendHeld?: () => boolean;
   /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
   readonly mentions?: MentionSource;
+  readonly nodeKey?: string;
   /** Called with the answer to a question card; absent shows the question as text. */
   readonly onAnswer?: (answer: Answer) => void;
   /** Archives the Session the view shows, with Undo; absent leaves the header without Archive. */
@@ -443,23 +445,27 @@ type FootProps = ConversationViewProps & {
 /** The row of chips over the composer: the page's own first, then the conversation's state. */
 const FootChips = ({
   chips,
+  nodeKey,
   onJump,
   onUsageLimit,
   queued,
   subject,
 }: Pick<
   FootProps,
-  "chips" | "onJump" | "onUsageLimit" | "queued" | "subject"
+  "chips" | "nodeKey" | "onJump" | "onUsageLimit" | "queued" | "subject"
 >) => (
   <ChipRow
     notice={
-      subject.usageLimit === undefined ? null : (
-        <UsageLimitBanner
-          key={subject.usageLimit.turnId}
-          limit={subject.usageLimit}
-          {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
-        />
-      )
+      <>
+        {nodeKey === undefined ? null : <DiskPressure nodeKey={nodeKey} />}
+        {subject.usageLimit === undefined ? null : (
+          <UsageLimitBanner
+            key={subject.usageLimit.turnId}
+            limit={subject.usageLimit}
+            {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
+          />
+        )}
+      </>
     }
   >
     {chips}

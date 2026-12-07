@@ -1085,7 +1085,7 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
-  | LocalNodeRequest<"node.status", { readonly hostHealth?: true }>
+  | LocalNodeRequest<"node.status", { readonly hostHealth?: "pressure" | true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
       NodeUpdateApplyConfirmParameters

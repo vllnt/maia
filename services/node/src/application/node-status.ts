@@ -134,11 +134,11 @@ const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
 
 const statusOfHost = (
   stateDirectory: string | undefined,
-  includeHostHealth?: boolean,
+  hostHealthDetail?: "pressure" | true,
 ) =>
   stateDirectory === undefined
     ? Effect.succeed<Pick<LocalNodeStatusResult, "host" | "hostHealth">>({})
-    : readHostStatus(stateDirectory, includeHostHealth === true).pipe(
+    : readHostStatus(stateDirectory, hostHealthDetail).pipe(
         Effect.provide(NodeFileSystem.layer),
       );
 
@@ -148,11 +148,10 @@ export const createStatus = (
   readHealth: (nowMs: number) => DatabaseHealth,
   manager: Pick<ProcessResourceManager["Service"], "health">,
 ) =>
-  Effect.fn("DesktopNode.status")(function* (includeHostHealth?: boolean) {
+  Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
     const executorHost = yield* nodeExecutorHost;
-    const { profile, stateDirectory } = input.paths;
-    const host = yield* statusOfHost(stateDirectory, includeHostHealth);
+    const host = yield* statusOfHost(input.paths.stateDirectory, detail);
     const hostName = yield* readHostName;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
@@ -167,7 +166,7 @@ export const createStatus = (
       method: "node.status",
       pid: process.pid,
       processResources,
-      profile,
+      profile: input.paths.profile,
       startedAt: input.startedAt,
       storage: readHealth(yield* Clock.currentTimeMillis),
     } satisfies LocalNodeStatusResult;

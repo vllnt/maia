@@ -4,7 +4,7 @@ import test from "node:test";
 import { Effect } from "effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
-import { makeTestCli, unexpected } from "../testing/cli.js";
+import { makeTestCli, runWithCliServices, unexpected } from "../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
@@ -16,6 +16,7 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
+import { runSessionOpen } from "./commands.js";
 import { formatMergedSessions, formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
 import { finishedTurn, reached, waiting } from "./testing/wait.js";
@@ -1970,6 +1971,105 @@ const startResult = {
   receipt: { ...receipt, aggregateRevision: "2", method: "session.start" },
   session: { ...session, revision: "2", state: "starting" as const },
 };
+
+void test("session open reads the remote worktree path without launching a local editor", async () => {
+  const { io, stdout } = createIo();
+  const path = "/checkout/remote project";
+  const dependencies = makeDependencies({
+    showSession: (sessionId, includeWorktreePath) => {
+      assert.equal(sessionId, session.id);
+      assert.equal(includeWorktreePath, true);
+      return Effect.succeed({
+        ok: true,
+        value: {
+          method: "session.show",
+          session: {
+            ...session,
+            worktree: {
+              baseRef: "main",
+              baseRevision: "a".repeat(40),
+              branch: "maia/workspace_01",
+              path,
+              setup: "none",
+              state: "active",
+            },
+          },
+        },
+      });
+    },
+  });
+  const code = await runWithCliServices(
+    runSessionOpen([session.id], {
+      dependencies,
+      io,
+      json: false,
+      node: "example-node",
+      version: "0.0.0",
+    }),
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(stdout, [path]);
+});
+
+void test("session open sends only the resolved local Session to the Node editor", async () => {
+  const { io, stderr } = createIo();
+  const observed: unknown[] = [];
+  const dependencies = makeDependencies({
+    call: scriptedCall((payload) => {
+      observed.push(payload);
+      return {
+        error: {
+          code: "configuration_invalid",
+          message: "The configured editor is unavailable.",
+          retryable: false,
+        },
+        ok: false,
+      };
+    }),
+    showSession: (_sessionId, includeWorktreePath) => {
+      assert.equal(includeWorktreePath, true);
+      return Effect.succeed({
+        ok: true,
+        value: {
+          method: "session.show",
+          session: {
+            ...session,
+            worktree: {
+              baseRef: "main",
+              baseRevision: "a".repeat(40),
+              branch: "maia/workspace_01",
+              path: "/checkout/local project",
+              setup: "none",
+              state: "active",
+            },
+          },
+        },
+      });
+    },
+  });
+  const code = await runWithCliServices(
+    runSessionOpen(["session_prefix"], {
+      dependencies,
+      io,
+      json: false,
+      node: "local",
+      version: "0.0.0",
+    }),
+  );
+  assert.notEqual(code, 0);
+  assert.match(stderr.join(""), /The configured editor is unavailable/u);
+  assert.equal(observed.length, 1);
+  const [request] = observed;
+  assert.ok(
+    request !== undefined && typeof request === "object" && request !== null,
+  );
+  assert.equal(Reflect.get(request, "method"), "editor.open");
+  const parameters: unknown = Reflect.get(request, "parameters");
+  assert.ok(parameters !== null && typeof parameters === "object");
+  assert.equal(Reflect.get(parameters, "sessionId"), session.id);
+  assert.equal(typeof Reflect.get(parameters, "commandId"), "string");
+  assert.deepEqual(Object.keys(parameters).sort(), ["commandId", "sessionId"]);
+});
 
 const runStartWait = async (state: "failed" | "running" | "starting") => {
   const waited: unknown[] = [];

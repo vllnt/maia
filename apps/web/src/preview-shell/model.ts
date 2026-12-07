@@ -11,6 +11,17 @@ import type { SessionGoalMark } from "./session-marks";
 export type SessionStatus =
   "done" | "failed" | "idle" | "needs-you" | "running" | "unread";
 
+/** A Node-reported item that the shell can count and show as a notification. */
+export type AttentionItem = {
+  readonly at: number;
+  readonly body: string;
+  readonly href: string;
+  readonly id: string;
+  readonly sessionId?: string;
+  readonly tag: string;
+  readonly title: string;
+};
+
 /** Which executor runs a Session: a neutral id a region maps to its icon. */
 export type ExecutorKind = "alpha" | "beta" | "gamma";
 

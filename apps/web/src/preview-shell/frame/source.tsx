@@ -6,7 +6,7 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { PreviewData, SendMode, SettingsChange } from "..";
+import type { AttentionItem, PreviewData, SendMode, SettingsChange } from "..";
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -313,6 +313,8 @@ export type ShellSource = {
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
+  /** The open attention items returned by this Node's Inbox. Missing before a read. */
+  readonly attention?: readonly AttentionItem[];
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ControlPort;
   /**
@@ -345,6 +347,8 @@ export type ShellSource = {
       onFailed: (text: string) => void,
     ) => void;
   };
+  /** The connection that supplied this snapshot, keyed like the fleet readings. */
+  readonly nodeKey?: string;
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
