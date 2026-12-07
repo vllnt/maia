@@ -178,8 +178,7 @@ describe("machine lines", () => {
   });
 
   it("sums the list up without claiming the others are online", () => {
-    expect(summaryText(MACHINES)).toContain("This machine and 2 others");
-    expect(summaryText(MACHINES)).toContain("are not reported yet.");
+    expect(summaryText(MACHINES)).toBe("This machine and 2 others.");
     expect(summaryText([THIS])).toContain("Only this machine");
   });
 });

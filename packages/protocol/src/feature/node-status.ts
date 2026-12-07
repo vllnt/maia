@@ -29,7 +29,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Report local Node readiness and storage and process health. Set hostHealth to true to include CPU, RAM and disk pressure.",
+          "Read Node health. Set hostHealth: true for CPU, RAM and disk.",
         destructive: false,
         readOnly: true,
       },

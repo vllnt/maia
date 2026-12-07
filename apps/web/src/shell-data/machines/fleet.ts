@@ -65,7 +65,7 @@ export const hostHealthSource = (
         host: askHost(choice, entry),
         now: Clock.currentTimeMillis,
       }),
-      (sample): FleetUpdate => ({ kind: "reading", ...sample }),
+      ({ host, now }): FleetUpdate => ({ host, kind: "reading", now }),
     ),
   ),
   wake: shownAgain,
