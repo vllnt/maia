@@ -514,6 +514,7 @@ describe("Claude Code Session conversation", () => {
                 effort: "high",
                 model: "model-a",
               });
+              yield* turn(conversation, 6, { model: "model-a" });
             }),
           ),
         ),
@@ -524,6 +525,7 @@ describe("Claude Code Session conversation", () => {
       "effort low",
       "model model-a",
       "effort high",
+      "effort null",
     ]);
   });
 

@@ -448,7 +448,7 @@ const sessionSettingsChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.settings.changed",
     Schema.Struct({
-      effort: Schema.optional(sessionEffortEffectSchema),
+      effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
       model: Schema.optional(connectionModelIdEffectSchema),
     }),
   );
@@ -1074,7 +1074,8 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
  */
 export const sessionSettingsSetParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
-  effort: Schema.optional(sessionEffortEffectSchema),
+  /** Null restores the model's default; omission keeps the current level. */
+  effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
   expectedRevision: revisionEffectSchema,
   model: Schema.optional(connectionModelIdEffectSchema),
   sessionId: protocolIdentifierEffectSchema,

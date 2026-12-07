@@ -92,7 +92,8 @@ export const unarchiveCurrent = (sessionId: string) =>
 
 /** The model, the effort or both a running Session's next turn takes, as the picker names them. */
 export type SessionSettings = {
-  readonly effort?: string;
+  readonly effort?: null | string;
+  readonly expectedRevision?: string;
   readonly model?: string;
 };
 
@@ -106,10 +107,10 @@ const effortOf = (value: string | undefined) =>
  */
 export const settingsCurrent = (
   sessionId: string,
-  { effort, model }: SessionSettings,
+  { effort, expectedRevision, model }: SessionSettings,
 ) => {
-  const level = effortOf(effort);
-  return atCurrent(sessionId, "changed", ({ revision }) =>
+  const level = effort === null ? effort : effortOf(effort);
+  const write = ({ revision }: SessionTarget) =>
     writeNode((client, { commandId, options }) =>
       client.call(
         "session.settings.set",
@@ -122,8 +123,10 @@ export const settingsCurrent = (
         },
         options,
       ),
-    ),
-  );
+    );
+  return expectedRevision === undefined
+    ? atCurrent(sessionId, "changed", write)
+    : write({ revision: expectedRevision, sessionId });
 };
 
 /** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */

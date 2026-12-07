@@ -149,7 +149,7 @@ export type ConversationAttachment = {
 export type ConversationTurnSettings = Pick<
   NonNullable<Session["executor"]>,
   "effort" | "model"
->;
+> & { readonly useDefaultEffort?: true };
 
 /** The single port every Session runtime adapter implements. */
 export type SessionConversation = {

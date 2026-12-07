@@ -972,3 +972,35 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     ).map(({ method, policy }) => [method, policy.idempotency]),
   );
 });
+
+void test("settings set transports an explicit default effort with the model atomically", async () => {
+  const parameters = {
+    commandId: "command_default",
+    effort: JSON.parse("null") as null,
+    expectedRevision: "1",
+    model: "plain",
+    sessionId: "session_01",
+  };
+  const result = {
+    ...renamed,
+    method: "session.settings.set",
+    receipt: {
+      ...renamed.receipt,
+      commandId: parameters.commandId,
+      method: "session.settings.set",
+    },
+    session: {
+      ...session,
+      executor: {
+        connectionId: "connection_01",
+        kind: "codex-cli",
+        model: "plain",
+      },
+    },
+  };
+  const seen: unknown[] = [];
+  await clientFor(result, seen).call("session.settings.set", parameters, {
+    messageId: "request_default",
+  });
+  assert.deepEqual(seen, [{ method: "session.settings.set", parameters }]);
+});

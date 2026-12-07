@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { Machine, PickerOptions } from "../..";
 
 import { startsOf } from "./fan-out";
-import { fieldStepOf } from "./field-keys";
+import { fieldStepOf, pickerColumnOf } from "./field-keys";
 import {
   AUTO,
-  chipTextOf,
+  chipLabelOf,
   choiceOf,
   choose,
   effortLabel,
@@ -198,7 +198,7 @@ describe("choiceOf and summaryOf", () => {
     expect(metaOf(named, { machine: false })).toBe("Executor One · Model L");
   });
 
-  it("shows a new Session's sandbox and run-in choices on the trigger, and a started one's neither", () => {
+  it("marks a Session that runs on the host with its vendor mode", () => {
     const offer: PickerOffer = {
       ...WITH_MACHINES,
       executors: OPTIONS.executors.map((executor) => ({
@@ -207,30 +207,21 @@ describe("choiceOf and summaryOf", () => {
       })),
       worktrees: true,
     };
-    const fresh = summaryOf(
-      { effort: "high", executor: "exec-one", machine: "studio" },
-      offer,
-      "new",
-    );
-    expect(chipTextOf(fresh)).toBe(
-      "studio-mac · Executor One · High · sandbox · checkout",
-    );
-    const worktree = summaryOf(
-      { baseRef: "main", checkout: "worktree", executor: "exec-one" },
-      offer,
-      "new",
-    );
-    expect(worktree.runIn).toBe("worktree ← main");
-    const host = summaryOf(
-      { executor: "exec-one", permission: "acceptEdits" },
-      offer,
-      "new",
-    );
-    expect(host.sandboxed).toBeUndefined();
-    expect(chipTextOf(host)).toContain("on the host, Accept edits");
-    const started = summaryOf({ executor: "exec-one" }, offer, "started");
-    expect(started.runIn).toBeUndefined();
-    expect(started.sandboxed).toBeUndefined();
+    expect(
+      summaryOf({ executor: "exec-one", permission: "acceptEdits" }, offer)
+        .hostMode,
+    ).toBe("Accept edits");
+    expect(
+      summaryOf(
+        {
+          checkout: "worktree",
+          executor: "exec-one",
+          permission: "acceptEdits",
+        },
+        offer,
+      ).hostMode,
+    ).toBeUndefined();
+    expect(summaryOf({ executor: "exec-one" }, offer).hostMode).toBeUndefined();
   });
 
   it("starts a started Session on its own machine", () => {
@@ -827,17 +818,14 @@ describe("leaving the Maia sandbox", () => {
       },
       OFFER,
     );
-    expect(summaryOf(host, OFFER, "started")).toMatchObject({
+    expect(summaryOf(host, OFFER)).toMatchObject({
       hostMode: "Plan only",
     });
-    expect(summaryOf(host, OFFER, "started").sandboxed).toBeUndefined();
     const vendorDefault = choiceOf(
       { containment: "none", effort: "", executor: "exec-one", model: "" },
       OFFER,
     );
-    expect(summaryOf(vendorDefault, OFFER, "started").hostMode).toBe(
-      "Vendor default",
-    );
+    expect(summaryOf(vendorDefault, OFFER).hostMode).toBe("Vendor default");
     expect(
       pickerSections({ choice: host, options: OFFER, phase: "started" }).some(
         ({ id }) => id === "permission",
@@ -1149,17 +1137,31 @@ const chord = (code: string, shiftKey = false) => ({
 describe("field keys", () => {
   it("steps a field to its next item, wrapping, and back with Shift", () => {
     const sections = sectionsOf(NEW_CHOICE);
-    expect(fieldStepOf(chord("KeyE"), sections)).toEqual({
-      kind: "effort",
-      value: "high",
+    expect(fieldStepOf(chord("KeyW"), sections)).toEqual({
+      kind: "checkout",
+      value: "worktree",
     });
-    expect(fieldStepOf(chord("KeyE", true), sections)).toEqual({
-      kind: "effort",
-      value: "low",
+    expect(fieldStepOf(chord("KeyW", true), sections)).toEqual({
+      kind: "checkout",
+      value: "worktree",
     });
     expect(
-      fieldStepOf(chord("KeyE"), sectionsOf({ ...NEW_CHOICE, effort: "high" })),
-    ).toEqual({ kind: "effort", value: "low" });
+      fieldStepOf(
+        chord("KeyW"),
+        sectionsOf({ ...NEW_CHOICE, checkout: "worktree" }),
+      ),
+    ).toEqual({ kind: "checkout", value: "local" });
+  });
+
+  it("opens the picker at the model or effort column with Alt M or Alt E, which step nothing", () => {
+    const sections = sectionsOf(NEW_CHOICE);
+    expect(pickerColumnOf(chord("KeyM"))).toBe("model");
+    expect(pickerColumnOf(chord("KeyE", true))).toBe("effort");
+    expect(pickerColumnOf(chord("KeyX"))).toBeUndefined();
+    expect(pickerColumnOf({ ...chord("KeyM"), metaKey: true })).toBeUndefined();
+    expect(pickerColumnOf({ ...chord("KeyE"), altKey: false })).toBeUndefined();
+    expect(fieldStepOf(chord("KeyM"), sections)).toBeUndefined();
+    expect(fieldStepOf(chord("KeyE"), sections)).toBeUndefined();
   });
 
   it("skips what cannot be picked and ignores other chords", () => {
@@ -1322,6 +1324,115 @@ describe("a vendor executor's models (a CLI default and any model id)", () => {
     expect(
       startedModel(VENDOR, "opus")?.switches?.items.map(({ value }) => value),
     ).toEqual(["sonnet", "haiku"]);
+  });
+});
+
+describe("the Node's model names and efforts", () => {
+  const CODEX: PickerOffer = {
+    executors: [
+      {
+        anyModel: true,
+        connectionId: "conn-codex",
+        efforts: ["low", "medium", "high", "xhigh"],
+        glyph: "beta",
+        id: "codex",
+        label: "Codex",
+        modelFacts: new Map([
+          [
+            "gpt-large",
+            {
+              defaultEffort: "high",
+              efforts: ["medium", "high", "xhigh"],
+              name: "GPT Large 5.5",
+            },
+          ],
+          ["gpt-none", { efforts: [], name: "GPT None" }],
+          ["gpt-small", { efforts: ["low", "medium"], name: "GPT Small" }],
+        ]),
+        models: ["gpt-large", "gpt-small", "gpt-plain"],
+      },
+    ],
+  };
+  const sectionsFor = (choice: Parameters<typeof choose>[0]) =>
+    pickerSections({ choice, options: CODEX, phase: "new" });
+  const items = (
+    choice: Parameters<typeof choose>[0],
+    id: "effort" | "model",
+  ) =>
+    section(sectionsFor(choice), id)?.items.map(({ label, reason }) =>
+      reason === undefined ? label : `${label} (${reason})`,
+    );
+
+  it("names each model as the Node does, and its id where the Node gives no name", () => {
+    expect(items({ executor: "codex" }, "model")).toEqual([
+      "Default",
+      "GPT Large 5.5",
+      "GPT Small",
+      "gpt-plain",
+    ]);
+  });
+
+  it("offers the efforts the model takes, its default marked, else every level the harness defines", () => {
+    expect(
+      items({ executor: "codex", model: "gpt-none" }, "effort"),
+    ).toBeUndefined();
+    expect(items({ executor: "codex", model: "gpt-large" }, "effort")).toEqual([
+      "Medium",
+      "High (Default)",
+      "Extra high",
+    ]);
+    expect(items({ executor: "codex", model: "gpt-small" }, "effort")).toEqual([
+      "Low",
+      "Medium",
+    ]);
+    expect(items({ executor: "codex", model: "gpt-plain" }, "effort")).toEqual([
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+    ]);
+    expect(
+      section(
+        sectionsFor({ executor: "codex", model: "gpt-large" }),
+        "effort",
+      )?.items.find(({ checked }) => checked)?.value,
+    ).toBe("high");
+  });
+
+  it("reads the chip as the model's name and the effort, or the default level when none is chosen", () => {
+    const chip = (choice: Parameters<typeof choose>[0]) =>
+      chipLabelOf(summaryOf(choice, CODEX));
+    expect(
+      chip({ effort: "xhigh", executor: "codex", model: "gpt-large" }),
+    ).toBe("GPT Large 5.5 · Extra high");
+    expect(chip({ executor: "codex", model: "gpt-large" })).toBe(
+      "GPT Large 5.5 · High",
+    );
+    expect(chip({ executor: "codex", model: "gpt-plain" })).toBe(
+      "gpt-plain · Default effort",
+    );
+    expect(chip({ executor: "codex" })).toBe("Default model · Default effort");
+    expect(chipLabelOf(summaryOf({ executor: "exec-three" }, OPTIONS))).toBe(
+      "Executor Three",
+    );
+  });
+
+  it("drops an effort the new model does not take, and sends only what the model takes", () => {
+    const large = { effort: "xhigh", executor: "codex", model: "gpt-large" };
+    const small = choose(large, CODEX, { kind: "model", value: "gpt-small" });
+    expect(small).toEqual({ executor: "codex", model: "gpt-small" });
+    expect(
+      choose({ ...large, effort: "medium" }, CODEX, {
+        kind: "model",
+        value: "gpt-small",
+      }).effort,
+    ).toBe("medium");
+    expect(
+      sessionCreateFieldsOf(
+        { effort: "low", executor: "codex", model: "gpt-large" },
+        CODEX,
+      ).effort,
+    ).toBeUndefined();
   });
 });
 

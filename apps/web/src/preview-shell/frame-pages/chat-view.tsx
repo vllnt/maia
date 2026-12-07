@@ -231,8 +231,8 @@ const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
   if (sessionId === undefined) return {};
   const title = subjectOf(conversation, chat.show)?.title ?? "";
   return {
-    onSettings: (change: SettingsChange, onFailed: () => void) => {
-      edits.settings({ id: sessionId, title }, change, onFailed);
+    onSettings: (change: SettingsChange, onSettled: () => void) => {
+      edits.settings({ id: sessionId, title }, change, onSettled);
     },
   };
 };

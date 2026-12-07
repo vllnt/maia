@@ -16,7 +16,6 @@ import {
   makeObservationCommitSignal,
 } from "../../../storage/journal/index.js";
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySixSql } from "../../../storage/migrations/v130-v139/index.js";
 import { migrationOneHundredFortySql } from "../../../storage/migrations/v140-v149/index.js";
 import {
   applyMigrations,
@@ -32,6 +31,7 @@ import {
   seedSessionTestWorkspace,
 } from "../../../testing/database.js";
 import {
+  addSessionExecutorSettingsSql,
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
 } from "../../../testing/legacy-session.js";
@@ -886,7 +886,7 @@ const makeStoppedPreSubscriptionStore = () => {
   // Today's Session code also reads later metadata; the upgrade drops it
   // again before its migrations add it.
   database.exec(migrationOneHundredTwentyEightSql);
-  database.exec(migrationOneHundredThirtySixSql);
+  database.exec(addSessionExecutorSettingsSql);
   database.exec(migrationOneHundredFortySql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",

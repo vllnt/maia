@@ -101,6 +101,34 @@ maia session turn cancel turn_2 --expected-turn-revision 1
 
 Both run the same operation. A message that started first reads `already_dispatched` and keeps running.
 
+## Change the next turn's model and effort
+
+The chip beside **Send** shows the current model and effort. Open it to
+search the models the Session offers and pick an effort level. On a running
+Session the change goes through the Node and applies to the next turn. The
+chip follows changes made from another window or the command line too.
+On phones, the same picker opens in a sheet; tapping it keeps the keyboard
+closed until you focus the search field.
+
+```sh
+maia session set session_1 --model model-small --effort low --expected-revision 2
+maia session set session_1 --effort default --expected-revision 3
+```
+
+The SDK uses `session.settings.set` with the same revision and command ID.
+An omitted field keeps its value. **Use model default**, `effort: null` and
+`--effort default` clear the explicit level. If the executor needs the
+default level to reset the thread, the Node verifies it before recording
+the change. A model pick sends its compatible effort
+in the same operation, clearing an incompatible level. A stale revision is
+refused without replacing the current settings.
+
+The model list's optional `efforts` field distinguishes unknown support
+(absent, so the executor's levels are offered) from known empty support
+(`[]`, so no explicit level is offered). `defaultEffort`, when present, must
+belong to that list. These are additive changes to the existing operation
+contracts; clients that send effort strings keep their behavior.
+
 ## In the app
 
 While a turn runs, a message sent from the composer waits in the queue, listed above the composer. Point at a queued message, or move the keyboard focus to it, to show three actions; on a touch screen they always show:

@@ -41,7 +41,10 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
-import { migrationOneHundredFortySql } from "../storage/migrations/v140-v149/index.js";
+import {
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -110,9 +113,16 @@ export const dropSessionWakeOptInSql =
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
 
-/** Removes migration 136's executor settings, for fixtures that restore an older shape. */
-export const dropSessionExecutorSettingsSql =
-  "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
+/** Gives current Session code its settings columns when seeding a legacy store. */
+export const addSessionExecutorSettingsSql =
+  migrationOneHundredThirtySixSql + migrationOneHundredFortyOneSql;
+
+/** Restores the Session settings shape before migrations 136 and 141. */
+export const dropSessionExecutorSettingsSql = `
+ALTER TABLE sessions DROP COLUMN executor_effort_default;
+ALTER TABLE sessions DROP COLUMN executor_model;
+ALTER TABLE sessions DROP COLUMN executor_effort;
+`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -213,7 +223,7 @@ const writerRelationsSql =
   migrationOneHundredTwentyFourSql +
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
-  migrationOneHundredThirtySixSql +
+  addSessionExecutorSettingsSql +
   migrationOneHundredFortySql;
 
 export const prepareLegacySessionFixture = (path: string) =>

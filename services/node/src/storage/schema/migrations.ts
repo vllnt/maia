@@ -176,7 +176,10 @@ import {
   migrationOneHundredThirtyThreeSql,
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
-import { migrationOneHundredFortySql } from "../migrations/v140-v149/index.js";
+import {
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../migrations/v140-v149/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1671,6 +1674,12 @@ const migrations: readonly Migration[] = [
     name: "mcp-servers-and-session-tool-selections",
     sql: migrationOneHundredFortySql,
     version: 140,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyOneSql),
+    name: "session-default-effort",
+    sql: migrationOneHundredFortyOneSql,
+    version: 141,
   },
 ];
 

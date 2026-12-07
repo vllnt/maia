@@ -683,8 +683,8 @@ const sessionEditsOf = (
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
-  settings: (sessionId, change, onFailed) => {
-    run(settingsCurrent(sessionId, change), onFailed);
+  settings: (sessionId, change, { onDone, onFailed }) => {
+    run(settingsCurrent(sessionId, change), onFailed, onDone);
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);

@@ -107,6 +107,7 @@ import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  launchStartDirectory,
   resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
@@ -204,6 +205,48 @@ const sessionFilesOf = (services: ControlServices) => ({
     : { syncedSkills: services.skillsSync.sessionSkills }),
 });
 
+const sessionLaunchDirectory = Effect.fn("Session.settingsLaunchDirectory")(
+  function* (
+    database: ControlServices["database"],
+    inspector: RepositoryInspector["Service"],
+    sessionId: string,
+  ) {
+    const activation = yield* database.readSessionActivation(sessionId);
+    if (activation === undefined) return;
+    const start = yield* launchStartDirectory({ inspector }, activation);
+    return start?.path ?? activation.workingDirectory;
+  },
+);
+
+const sessionModelDefaultsOf = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+) => {
+  const verify = services.connectionUsage?.verifyModelDefault;
+  return verify === undefined
+    ? {}
+    : {
+        verifyModelDefault: (
+          connectionId: string,
+          model: string | undefined,
+          sessionId: string,
+        ) =>
+          Effect.gen(function* () {
+            const connection =
+              yield* services.database.readConnection(connectionId);
+            const cwd =
+              model === undefined
+                ? yield* sessionLaunchDirectory(
+                    services.database,
+                    inspector,
+                    sessionId,
+                  )
+                : undefined;
+            yield* verify(connection, model, cwd);
+          }),
+      };
+};
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -231,6 +274,7 @@ export const sessionRequestServices = (
     : { providerPools: services.providerPools }),
   queueWake: (sessionId) => queueSelfWake(services, sessionId),
   ...sessionFilesOf(services),
+  ...sessionModelDefaultsOf(services, inspector),
 });
 
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];

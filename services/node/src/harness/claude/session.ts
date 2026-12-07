@@ -106,6 +106,9 @@ import {
 import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
 
+/** The wire value that restores the model default. */
+const defaultEffort = Option.getOrNull(Option.none());
+
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
 export type ClaudeQueryFunction = (input: {
   readonly options: Options;
@@ -1219,10 +1222,14 @@ const applySettings = Effect.fn("ClaudeSession.applySettings")(function* (
     applied.model = model;
   }
   const effort = claudeEffort(settings?.effort);
-  if (effort !== undefined && effort !== applied.effort) {
+  if (settings?.effort !== undefined && effort === undefined) return;
+  if (settings !== undefined && effort !== applied.effort) {
     yield* Effect.tryPromise({
-      catch: settingRefused("effort", effort),
-      try: () => started.query.applyFlagSettings({ effortLevel: effort }),
+      catch: settingRefused("effort", effort ?? "default"),
+      try: () =>
+        started.query.applyFlagSettings({
+          effortLevel: effort ?? defaultEffort,
+        }),
     });
     applied.effort = effort;
   }
