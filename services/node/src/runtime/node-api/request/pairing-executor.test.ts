@@ -9,6 +9,12 @@ import { describe, expect, it } from "vitest";
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
+import {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
   makePairingCredentialRequestExecutor,
@@ -567,5 +573,42 @@ describe("pairing credential request executor", () => {
       expect(error.message).toBe("The pairing credential was revoked.");
     });
     expect(calls).toEqual({ delegate: [], redeem: [] });
+  });
+});
+
+describe("the operations a paired credential names to the reads it makes", () => {
+  it("names its role's operations to what the delegate runs, so a Page's live blocks read within them", async () => {
+    const seen: CallerGate[] = [];
+    const execute = makePairingCredentialRequestExecutor({
+      delegate: () =>
+        Effect.map(CallerOperations, (gate) => {
+          seen.push(gate);
+          return delegated;
+        }),
+      person: PERSON,
+      redeem: () => Effect.die(new Error("No redeem in this test.")),
+      resolve: () => Effect.succeed(reader),
+    });
+    await Effect.runPromise(
+      execute(
+        envelope({
+          method: "project.page.show",
+          parameters: { projectId: "project_01", slug: "home" },
+        }),
+        "s".repeat(43),
+      ),
+    );
+    const [gate = { kind: "unset" }] = seen;
+    expect(callerAdmits(gate, "project.page.show")).toBe(true);
+    expect(callerAdmits(gate, "goal.list")).toBe(true);
+    expect(callerAdmits(gate, "session.create")).toBe(false);
+  });
+
+  it("leaves the caller gate unset outside an executor, and an unset gate admits nothing", async () => {
+    const gate = await Effect.runPromise(CallerOperations);
+    expect(gate).toEqual({ kind: "unset" });
+    expect(callerAdmits(gate, "project.page.show")).toBe(false);
+    expect(callerAdmits(gate, "goal.list")).toBe(false);
+    expect(callerAdmits(OPERATOR_CALLER, "goal.list")).toBe(true);
   });
 });

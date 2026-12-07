@@ -203,6 +203,8 @@ import type {
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalListParameters,
+  GoalListResult,
   GoalMarkParameters,
   GoalMarkResult,
   GoalSetParameters,
@@ -915,6 +917,7 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"goal.clear", GoalClearParameters>
+  | LocalNodeRequest<"goal.list", GoalListParameters>
   | LocalNodeRequest<"goal.mark", GoalMarkParameters>
   | LocalNodeRequest<"goal.set", GoalSetParameters>
   | LocalNodeRequest<"goal.show", GoalShowParameters>
@@ -1597,6 +1600,7 @@ export type LocalNodeSuccessResult =
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
   | GoalClearResult
+  | GoalListResult
   | GoalMarkResult
   | GoalSetResult
   | GoalShowResult

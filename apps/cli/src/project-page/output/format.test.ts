@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as Option from "effect/Option";
+
 import { AT, HISTORY, HOME, PROJECT, SHOWN } from "../testing/fixture.js";
 
 import { formatProjectPageResult } from "./format.js";
@@ -33,14 +35,69 @@ void test("each block shows its id, type, revision, keeper and purpose, then its
     /\n {2}92 %\tmeasured 2026-12-05T10:15:00\.000Z\tfresh for PT1H\n/u,
   );
   assert.match(shown, /\n {2}Docs\thttps:\/\/example\.com\/docs\n/u);
-  assert.match(shown, /\n {2}Live: session\.list, shown as sessions\.\n$/u);
+  assert.match(
+    shown,
+    /\n {2}Live: session\.list, shown as sessions\. Refused: role_denied\.\n$/u,
+  );
 });
 
-void test("a metric nobody measured yet says so", () => {
+void test("a live block lists the rows the Node read, and a stale metric says so", () => {
   const text = formatProjectPageResult({
     command: "project.page.show",
     result: {
       ...SHOWN,
+      live: {
+        ["blk_sessions"]: {
+          result: {
+            items: [
+              {
+                budget: Option.getOrNull(Option.none()),
+                dod: { done: 1, total: 2 },
+                revision: "1",
+                sessionId: "session_child",
+                setAt: AT,
+                state: "active",
+                text: "Ship the page.",
+                version: 1,
+              },
+            ],
+            method: "goal.list",
+            projectId: PROJECT,
+          },
+        },
+      },
+      metrics: { ["blk_coverage"]: { stale: true } },
+    },
+  });
+  assert.match(
+    text,
+    /\n {2}Live: session\.list, shown as sessions\.\n {2}active\tsession_child\t1\/2 done\tShip the page\.\n$/u,
+  );
+  assert.match(text, /\tfresh for PT1H\tstale\n/u);
+});
+
+void test("a live block whose read returned no rows says so", () => {
+  const text = formatProjectPageResult({
+    command: "project.page.show",
+    result: {
+      ...SHOWN,
+      live: {
+        ["blk_sessions"]: {
+          result: { items: [], method: "goal.list", projectId: PROJECT },
+        },
+      },
+    },
+  });
+  assert.match(text, /\n {2}No rows\.\n$/u);
+});
+
+void test("a metric nobody measured yet says so, and the Node's stale mark adds nothing to it", () => {
+  const text = formatProjectPageResult({
+    command: "project.page.show",
+    result: {
+      ...SHOWN,
+      live: {},
+      metrics: { ["blk_coverage"]: { stale: true } },
       page: {
         ...HOME,
         blocks: [

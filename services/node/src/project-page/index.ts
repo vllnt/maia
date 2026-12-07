@@ -9,6 +9,7 @@ export {
   type ProjectPageSessionPrincipal,
 } from "./database-operations.js";
 export { DEFAULT_HOME, insertHomePage } from "./home.js";
+export { withLiveBlocks } from "./live.js";
 export type {
   ProjectPageCaller,
   ProjectPageRequest,

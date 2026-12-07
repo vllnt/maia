@@ -17,6 +17,7 @@ import { readTextInput } from "../text-input/index.js";
 import type { GoalCliDependencies } from "./client.js";
 import {
   readGoalClear,
+  readGoalList,
   readGoalMark,
   readGoalSet,
   readGoalShow,
@@ -112,6 +113,17 @@ export const runGoalShow = (
     const show = context.dependencies.showGoal;
     if (show === undefined) return yield* unavailable();
     return write(context)(yield* show(readGoalShow(tokens)));
+  });
+
+/** `maia goal list --project <project-id> [--state <state>] [--limit <1..50>]`. */
+export const runGoalList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const list = context.dependencies.listGoals;
+    if (list === undefined) return yield* unavailable();
+    return write(context)(yield* list(readGoalList(tokens)));
   });
 
 /**

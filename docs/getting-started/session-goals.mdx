@@ -19,6 +19,14 @@ The text comes from `--file <path>`, from `--file -` or from piped standard inpu
 
 A goal is a versioned prompt. The first set is version 1, and each set or update of its text or definition of done is the next version; a mark or a move changes the revision, not the version. `maia goal show <session-id> --history <n>` adds the newest `n` versions (up to 16), each with when it was set and by whom, and names the current one. A clear keeps the history, and the next set continues the count.
 
+## List a Project's goals
+
+```sh
+maia goal list --project <project-id> [--state <state>] [--limit <1..50>]
+```
+
+`goal.list` lists the goals of a Project's Sessions, the most recently set first, up to 50. Each row names the Session, the state, how many definition-of-done lines are done of how many, the budget and the start of the text, at most 200 characters; `--state` keeps one state. A person sees every goal of the Project. A Session reads its own Project's alone, through its `goal_list` tool: an orchestrator its own goal and its child Sessions', a worker its own goal. The SDK method is `listGoals`. A Project page's `live` block bound to `goal.list` shows the same rows (see [Keep a Project's pages](./project-pages.mdx#live-blocks)).
+
 ## Set the goal with the Session
 
 ```sh
