@@ -154,7 +154,6 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
 export type ShellCapabilities = {
   readonly buildCommit?: string;
   readonly channel: ShellChannel;
-  readonly editorOpen?: true;
   readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
@@ -186,7 +185,6 @@ const NONE: ShellCapabilities = {
 const capabilitiesSchema = Schema.Struct({
   buildCommit: Schema.optional(Schema.Unknown),
   channel: Schema.optional(Schema.Unknown),
-  editorOpen: Schema.optional(Schema.Boolean),
   folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
@@ -231,7 +229,6 @@ const capabilitiesOf = (answer: unknown): ShellCapabilities =>
     onSome: ({
       buildCommit,
       channel,
-      editorOpen,
       folderPicker,
       nodeService,
       nodeServiceInstalled,
@@ -241,7 +238,6 @@ const capabilitiesOf = (answer: unknown): ShellCapabilities =>
     }) => ({
       ...buildOf(version, buildCommit),
       channel: channelOf(channel),
-      ...(editorOpen === true ? { editorOpen: true as const } : {}),
       folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,

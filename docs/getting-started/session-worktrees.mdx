@@ -21,30 +21,18 @@ Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node r
 
 ## Open a Session's worktree in your editor
 
-Set an editor command in `editors/<profile>.json` in Maia home
-(`$MAIA_HOME`, or `~/.maia` when unset). For the default profile, use
-`editors/default.json`. Keep the file and its folder owned by you and
-writable only by you. The JSON array starts with an absolute path to an
-executable owned by you or the system, with no group or public write
-access, followed by any arguments. Maia appends the worktree path as
-one argument, so spaces in the path work as written.
+The **Worktree** section of the Session tab shows the verified worktree
+path and the Node that holds it. Use **Copy path** to copy the path on
+that Node. The section appears when the Node verifies that the
+worktree still belongs to the Session and the viewer has operator
+access.
 
-```json
-["/usr/bin/open", "-a", "My Editor"]
-```
-
-On Desktop, open the Session tab and choose **Open in editor** for a
-Session on your local Node. In a browser or on another Node's page, the
-Session tab names the Node and offers **Copy path**. From the terminal,
-`maia session open <session-id>` runs the editor on your local Node's
-worktree, and `maia --node <name> session open <session-id>` prints the
-path on the named Node.
-
-The SDK requests the path with `session.show { includeWorktreePath: true }`.
-The Node includes it in `session.worktree.path` for operators while it
-can verify the worktree. Readers and coordinators can still read the
-Session record. Reading Sessions and Sessions whose worktrees were
-removed have no path to open.
+On Desktop's local Node page, choose **Open in editor** to open that
+worktree using the same [Node editor settings](./open-in-editor.mdx)
+as the Session header. From the terminal,
+`maia session open <session-id>` uses the Node's default editor.
+`maia --node <name> session open <session-id>` prints the path on the
+named Node.
 
 ## Name a setup script
 

@@ -981,6 +981,9 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         database: services.database,
         platform: process.platform,
         profile: services.profile,
+        ...(services.sessionWorktrees === undefined
+          ? {}
+          : { worktrees: services.sessionWorktrees }),
       },
       request,
       context.invocationCredential,

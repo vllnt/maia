@@ -1,24 +1,10 @@
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 
 import { Effect } from "effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
-import {
-  makeTestCli,
-  runWithCliServices,
-  testEnvironment,
-  unexpected,
-} from "../testing/cli.js";
+import { makeTestCli, runWithCliServices, unexpected } from "../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
@@ -31,7 +17,6 @@ import {
 } from "../testing/scripted-node.js";
 
 import { runSessionOpen } from "./commands.js";
-import { openWorktreeEditor } from "./editor.js";
 import { formatMergedSessions, formatSessionList } from "./output/index.js";
 import { observed } from "./testing/observation.js";
 import { finishedTurn, reached, waiting } from "./testing/wait.js";
@@ -2026,51 +2011,64 @@ void test("session open reads the remote worktree path without launching a local
   assert.deepEqual(stdout, [path]);
 });
 
-void test("the local editor receives the worktree path as one argument", async (context) => {
-  const home = mkdtempSync(join(tmpdir(), "maia-editor-"));
-  context.after(() => {
-    rmSync(home, { force: true, recursive: true });
+void test("session open sends only the resolved local Session to the Node editor", async () => {
+  const { io, stderr } = createIo();
+  const observed: unknown[] = [];
+  const dependencies = makeDependencies({
+    call: scriptedCall((payload) => {
+      observed.push(payload);
+      return {
+        error: {
+          code: "configuration_invalid",
+          message: "The configured editor is unavailable.",
+          retryable: false,
+        },
+        ok: false,
+      };
+    }),
+    showSession: (_sessionId, includeWorktreePath) => {
+      assert.equal(includeWorktreePath, true);
+      return Effect.succeed({
+        ok: true,
+        value: {
+          method: "session.show",
+          session: {
+            ...session,
+            worktree: {
+              baseRef: "main",
+              baseRevision: "a".repeat(40),
+              branch: "maia/workspace_01",
+              path: "/checkout/local project",
+              setup: "none",
+              state: "active",
+            },
+          },
+        },
+      });
+    },
   });
-  const editors = join(home, "editors");
-  const path = "/checkout/feature with spaces";
-  mkdirSync(editors, { mode: 0o700 });
-  writeFileSync(
-    join(editors, "test.json"),
-    JSON.stringify([
-      process.execPath,
-      "-e",
-      "if (process.argv.length !== 2 || process.argv[1] !== '/checkout/feature with spaces') process.exitCode = 1",
-      "--",
-    ]),
-    { mode: 0o600 },
+  const code = await runWithCliServices(
+    runSessionOpen(["session_prefix"], {
+      dependencies,
+      io,
+      json: false,
+      node: "local",
+      version: "0.0.0",
+    }),
   );
-  await Effect.runPromise(
-    openWorktreeEditor(path, "test", true).pipe(
-      Effect.provide(testEnvironment([["MAIA_HOME", home]])),
-    ),
+  assert.notEqual(code, 0);
+  assert.match(stderr.join(""), /The configured editor is unavailable/u);
+  assert.equal(observed.length, 1);
+  const [request] = observed;
+  assert.ok(
+    request !== undefined && typeof request === "object" && request !== null,
   );
-});
-
-void test("the local editor refuses a group-writable executable", async (context) => {
-  const home = mkdtempSync(join(tmpdir(), "maia-editor-"));
-  context.after(() => {
-    rmSync(home, { force: true, recursive: true });
-  });
-  const editors = join(home, "editors");
-  const executable = join(home, "editor");
-  mkdirSync(editors, { mode: 0o700 });
-  writeFileSync(executable, "#!/bin/sh\nexit 0\n");
-  chmodSync(executable, 0o775);
-  writeFileSync(join(editors, "test.json"), JSON.stringify([executable]), {
-    mode: 0o600,
-  });
-  const launch = openWorktreeEditor("/checkout/feature", "test", true).pipe(
-    Effect.provide(testEnvironment([["MAIA_HOME", home]])),
-  );
-  const failure = await Effect.runPromise(Effect.flip(launch));
-  assert.equal(failure.code, "configuration_invalid");
-  chmodSync(executable, 0o755);
-  await Effect.runPromise(launch);
+  assert.equal(Reflect.get(request, "method"), "editor.open");
+  const parameters: unknown = Reflect.get(request, "parameters");
+  assert.ok(parameters !== null && typeof parameters === "object");
+  assert.equal(Reflect.get(parameters, "sessionId"), session.id);
+  assert.equal(typeof Reflect.get(parameters, "commandId"), "string");
+  assert.deepEqual(Object.keys(parameters).sort(), ["commandId", "sessionId"]);
 });
 
 const runStartWait = async (state: "failed" | "running" | "starting") => {

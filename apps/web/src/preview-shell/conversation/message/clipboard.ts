@@ -1,13 +1,13 @@
 import { Duration, Effect } from "effect";
 
-import type { CopyFailed } from "../../../host";
+import type { CopyFailed } from "../../../clipboard";
 
 export {
   browserClipboard,
   Clipboard,
   CopyFailed,
   copyText,
-} from "../../../host";
+} from "../../../clipboard";
 
 /** What a copy control shows: which control asked and whether it worked. */
 export type CopyState = {

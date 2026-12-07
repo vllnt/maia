@@ -1,6 +1,5 @@
 export type { PageBuild } from "./channel";
 export { channelOf, useChannel } from "./channel";
-export { browserClipboard, Clipboard, CopyFailed, copyText } from "./clipboard";
 export type { SessionActions } from "./context";
 export {
   HostProvider,

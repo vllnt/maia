@@ -179,6 +179,7 @@ describe("the page of a window a shell hosts", () => {
     );
     const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
     await settle();
+    expect(page.ownNode).toBeUndefined();
     expect(page.connection.status.current()).toBe("signed-in");
     await page.runtime.runPromise(page.connection.signOut);
     await settle();
@@ -264,6 +265,8 @@ describe("the page of a window a shell hosts", () => {
     if (nodeB !== undefined) local.nodes?.select(nodeB);
     expect(told).toBeGreaterThan(before);
     const remote = store.current();
+    expect(local.ownNode).toBe(true);
+    expect(remote?.ownNode).toBeUndefined();
     expect(remote?.nodes?.current.key).toBe("remote:node-b");
     expect(remote?.connection).not.toBe(local.connection);
     expect(remote?.connection.status.current()).toBe("signed-in");

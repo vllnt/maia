@@ -72,7 +72,6 @@ const MAIN_PERMISSIONS = [
   "allow-dictation-finish",
   "allow-dictation-cancel",
   "allow-folder-pick",
-  "allow-editor-open",
   "allow-shell-update-status",
   "allow-page-busy-set",
   "allow-shell-update-apply",
@@ -84,7 +83,7 @@ const MAIN_PERMISSIONS = [
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the configured editor for a verified local Session worktree, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -109,7 +108,6 @@ const DESKTOP_COMMANDS = [
   "dictation_finish",
   "dictation_cancel",
   "folder_pick",
-  "editor_open",
   "shell_update_status",
   "page_busy_set",
   "shell_update_apply",
@@ -133,7 +131,6 @@ const desktopRustSources = () =>
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
     "src/folder_picker.rs",
-    "src/editor.rs",
     "src/shell_update.rs",
     "src/shell_menu.rs",
     "src/desktop_ready.rs",
@@ -383,8 +380,7 @@ const withoutSpawners = (rustSources, buildSource) =>
   rustSources
     .replace(buildSource, "")
     .replace(readTauriSource("src/node_lifecycle.rs"), "")
-    .replace(readTauriSource("src/node_remote.rs"), "")
-    .replace("let mut command = Command::new(program);", "");
+    .replace(readTauriSource("src/node_remote.rs"), "");
 
 void test("registers only bounded transports and no plugin or bundled sidecar", () => {
   const rustSources = desktopRustSources();
@@ -398,7 +394,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|editor|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -412,24 +408,6 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
     DESKTOP_COMMANDS,
   );
   assertReviewedRendererLocalNodeMethods(rustSources);
-});
-
-void test("opens only the local Session's verified path through the configured editor", () => {
-  const editor = readTauriSource("src/editor.rs");
-  assert.deepEqual(
-    [...editor.matchAll(/Command::new\(([^)]*)\)/gu)].map((match) => match[1]),
-    ["program"],
-  );
-  assert.equal([...editor.matchAll(/\.spawn\(\)/gu)].length, 1);
-  assert.match(
-    editor,
-    /valid_executable\(Path::new\(command.get_program\(\)\)\)/u,
-  );
-  const entry = editor.split("pub async fn editor_open(")[1] ?? "";
-  assert.match(
-    entry,
-    /\) -> Result<\(\), BridgeError> \{\s+validate_window\(&window\)\?;\s+if !valid_protocol_identifier\(&session_id\)[\s\S]*?read_local_node\([\s\S]*?"session.show",[\s\S]*?worktree_path\(&answer, &session_id\)\?;\s+validate_window\(&window\)\?;\s+let mut command = configured_command\(name, path\)\?;/u,
-  );
 });
 
 void test("reaches a remote Node only through the system ssh with the SDK's options", () => {
@@ -699,7 +677,6 @@ void test("the web renderer touches the shell through one adapter", () => {
 void test("Desktop registers every shell command the SDK declares for the page", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
-    "editor_open",
     "folder_pick",
     "node_cancel",
     "node_lifecycle_start",

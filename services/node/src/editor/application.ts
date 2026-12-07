@@ -8,6 +8,7 @@ import type {
   EditorOpenParameters,
   EditorOpenResult,
   LocalNodeRequestPayload,
+  SessionShowResult,
 } from "@maiaos/protocol";
 import { Config, Effect, FileSystem, Layer, Option } from "effect";
 
@@ -43,13 +44,24 @@ export type EditorRequestServices = {
     readonly readSessionWorkingDirectory: (
       sessionId: string,
     ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-    readonly showSession: (
-      sessionId: string,
-    ) => Effect.Effect<unknown, NodeRuntimeError>;
+    readonly showSession: (sessionId: string) => Effect.Effect<
+      {
+        readonly session: Pick<
+          SessionShowResult["session"],
+          "workspaceId" | "worktree"
+        >;
+      },
+      NodeRuntimeError
+    >;
   };
   /** The operating system the Node runs on, which decides what it can detect. */
   readonly platform: NodeJS.Platform;
   readonly profile: string;
+  readonly worktrees?: {
+    readonly path: (
+      workspaceId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+  };
 };
 
 const platformLayer = Layer.provideMerge(
@@ -87,6 +99,34 @@ const configuredFirst = (requested?: string) =>
       })
     : Effect.succeed(Option.none());
 
+const sessionFolderOf = (services: EditorRequestServices, sessionId: string) =>
+  Effect.gen(function* () {
+    const { session } = yield* services.database.showSession(sessionId);
+    if (session.worktree === undefined)
+      return yield* Effect.filterOrFail(
+        services.database.readSessionWorkingDirectory(sessionId),
+        (folder) => folder !== undefined,
+        () =>
+          makeNodeRuntimeError(
+            "configuration_invalid",
+            "The Session has not started yet, so it has no folder to open.",
+          ),
+      );
+    const readPath =
+      session.worktree.state === "removed"
+        ? Effect.undefined
+        : (services.worktrees?.path(session.workspaceId) ?? Effect.undefined);
+    return yield* Effect.filterOrFail(
+      readPath,
+      (path) => path !== undefined,
+      () =>
+        makeNodeRuntimeError(
+          "resource_not_found",
+          "The Session's worktree is unavailable on this Node.",
+        ),
+    );
+  });
+
 /** The folder an open targets: the Session's worktree (or checkout) or the Project's folder. */
 const rootOf = (
   services: EditorRequestServices,
@@ -97,19 +137,7 @@ const rootOf = (
         services.database.readPrecheckWorkspace(parameters.projectId ?? ""),
         ({ rootPath }) => rootPath,
       )
-    : Effect.gen(function* () {
-        const sessionId = parameters.sessionId ?? "";
-        yield* services.database.showSession(sessionId);
-        const folder =
-          yield* services.database.readSessionWorkingDirectory(sessionId);
-        return (
-          folder ??
-          (yield* failure(
-            "configuration_invalid",
-            "The Session has not started yet, so it has no folder to open.",
-          ))
-        );
-      });
+    : sessionFolderOf(services, parameters.sessionId);
 
 /**
  * The real path an open hands the editor: the folder itself, or the file

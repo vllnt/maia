@@ -1,6 +1,5 @@
 mod desktop_ready;
 mod dictation_bridge;
-mod editor;
 mod folder_picker;
 mod native_confirmation;
 mod node_bridge;
@@ -81,8 +80,6 @@ pub fn run() {
         .manage(native_confirmation::NativeConfirmationGate::default())
         .manage(dictation_bridge::DictationGate::default())
         .manage(folder_picker::FolderPickerGate::default())
-        .manage(editor::EditorLaunches::default())
-        .manage(profile)
         .manage(shell_update::ShellUpdates::default())
         .manage(shell_menu::ShellMenu::default())
         .on_menu_event(|app, event| {
@@ -144,7 +141,6 @@ pub fn run() {
             dictation_bridge::dictation_finish,
             dictation_bridge::dictation_cancel,
             folder_picker::folder_pick,
-            editor::editor_open,
             shell_update::shell_update_status,
             shell_update::page_busy_set,
             shell_update::shell_update_apply,

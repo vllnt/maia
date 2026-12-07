@@ -1,5 +1,9 @@
 import type { Session } from "@maiaos/protocol";
-import { classifyClientError } from "@maiaos/sdk";
+import {
+  classifyClientError,
+  MaiaClientError,
+  protocolErrorEnvelopeSchema,
+} from "@maiaos/sdk";
 import { readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect } from "effect";
 
@@ -103,6 +107,12 @@ const readParts = ({ executor, id: sessionId, worktree }: Session) =>
 /** Older Nodes reject the extra field before a shell can correlate the response. */
 const mayRejectPathOptIn = (error: unknown): boolean => {
   const { code } = classifyClientError(error, { mutation: false });
+  if (code === "correlation_mismatch" && error instanceof MaiaClientError) {
+    const refusal = protocolErrorEnvelopeSchema.safeParse(error.cause);
+    return (
+      refusal.success && refusal.data.payload.error.code === "frame_invalid"
+    );
+  }
   return (
     code === "frame_invalid" ||
     code === "invalid_request" ||

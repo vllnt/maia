@@ -65,6 +65,7 @@ import {
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
+import { runEditorOpen } from "../editor/index.js";
 import { freshnessOf } from "../fleet/index.js";
 import { takeDodLines } from "../goal/index.js";
 import {
@@ -85,7 +86,6 @@ import {
   type SessionTasksRequest,
 } from "./create-tasks.js";
 import { readFirstGoal } from "./creation/index.js";
-import { openWorktreeEditor } from "./editor.js";
 import { readEffort } from "./marks/index.js";
 import {
   formatMergedSessions,
@@ -1074,23 +1074,11 @@ export const runSessionShow = (
     }));
   });
 
-const openSessionPath = (path: string, context: CommandContext) =>
-  Effect.gen(function* () {
-    const remote = context.node !== undefined && context.node !== LOCAL_NODE;
-    if (!remote) {
-      const outcome = yield* Effect.result(
-        openWorktreeEditor(path, context.profile ?? "default", context.json),
-      );
-      if (outcome._tag === "Failure")
-        return reportError(outcome.failure, context);
-    }
-    writeSuccess(
-      { command: "session.open", opened: !remote, path },
-      context,
-      ({ opened, path }) => (opened ? "Editor opened." : path),
-    );
-    return 0;
-  });
+const NO_WORKTREE_PATH = {
+  code: "resource_not_found",
+  message: "The Session has no available worktree path on this Node.",
+  retryable: false,
+} as const;
 
 export const runSessionOpen = (
   tokens: readonly string[],
@@ -1105,15 +1093,18 @@ export const runSessionOpen = (
     const shown = yield* context.dependencies.showSession(sessionId, true);
     if (!shown.ok) return reportError(shown.error, context);
     const path = shown.value.session.worktree?.path;
-    if (path !== undefined) return yield* openSessionPath(path, context);
-    return reportError(
-      {
-        code: "resource_not_found",
-        message: "The Session has no available worktree path on this Node.",
-        retryable: false,
-      },
+    if (path === undefined) return reportError(NO_WORKTREE_PATH, context);
+    if (context.node === undefined || context.node === LOCAL_NODE)
+      return yield* runEditorOpen(
+        ["--session", shown.value.session.id],
+        context,
+      );
+    writeSuccess(
+      { command: "session.open", opened: false, path },
       context,
+      (output) => output.path,
     );
+    return 0;
   });
 
 const readWaitInput = (tokens: readonly string[]) => {

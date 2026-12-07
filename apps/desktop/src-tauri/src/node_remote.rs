@@ -315,7 +315,6 @@ pub(crate) async fn resolve_remote(
         descriptor_path,
         "desktop_remote_node_list",
         "node.remote.list",
-        serde_json::json!({}),
     )
     .await?;
     select_remote(&response, name)
@@ -1224,7 +1223,6 @@ mod tests {
             &descriptor,
             "desktop_remote_node_list",
             "node.remote.list",
-            serde_json::json!({}),
         ))
         .expect("native registry read");
         assert_eq!(listed["payload"]["ok"], true, "{listed}");

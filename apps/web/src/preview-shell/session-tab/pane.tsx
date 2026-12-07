@@ -202,6 +202,7 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
               key={sessionId}
               node={node ?? ""}
               path={path}
+              read={read}
               sessionId={sessionId}
             />
           )

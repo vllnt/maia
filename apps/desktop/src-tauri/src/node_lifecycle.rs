@@ -646,7 +646,6 @@ pub struct ShellCapabilities {
     schema_version: &'static str,
     /// The shell shows its native folder chooser (`folder_pick`).
     folder_picker: bool,
-    editor_open: bool,
     /// The installed Node answered `service show` now: it has the per-user service.
     node_service: bool,
     /// That answer's `installed`; false whenever `node_service` is false.
@@ -671,7 +670,6 @@ impl ShellCapabilities {
             schema_version: CAPABILITIES_SCHEMA,
             channel,
             folder_picker: crate::folder_picker::offered(),
-            editor_open: cfg!(unix),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
             secret_entry: true,
@@ -691,7 +689,7 @@ impl ShellCapabilities {
 
 /// The Maia home the CLI uses: `MAIA_HOME`, else `~/.maia`. A relative or
 /// empty value names no home, so the shell reports no capability.
-pub(crate) fn maia_home(
+fn maia_home(
     maia_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
@@ -985,7 +983,7 @@ pub async fn shell_capabilities(
 
 /// An absolute regular file this user can execute and nobody else can alter.
 #[cfg(unix)]
-pub(crate) fn valid_executable(path: &Path) -> bool {
+fn valid_executable(path: &Path) -> bool {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     let uid = unsafe { libc::geteuid() };
@@ -1000,7 +998,7 @@ pub(crate) fn valid_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn valid_executable(_path: &Path) -> bool {
+fn valid_executable(_path: &Path) -> bool {
     false
 }
 
@@ -1582,7 +1580,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_seven_keys_and_is_never_installed_without_the_service() {
+    fn the_report_has_six_keys_and_is_never_installed_without_the_service() {
         // The build's commit has its own test: a development build records none.
         let report = |installed| {
             let mut value =
@@ -1595,7 +1593,6 @@ mod tests {
             serde_json::json!({
                 "schemaVersion": "maia.shell/capabilities/v1",
                 "channel": "stable",
-                "editorOpen": cfg!(unix),
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
