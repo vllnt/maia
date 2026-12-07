@@ -306,6 +306,10 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  McpServersRequestPayload,
+  McpServersResultPayload,
+} from "../mcp-servers/index.js";
+import type {
   MigrationPlanCheckParameters,
   MigrationPlanCheckResult,
 } from "../migration/index.js";
@@ -1439,7 +1443,8 @@ export type LocalNodeRequestPayload =
       WorkspaceRepositoryAttachParameters
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
-  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
+  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
+  | McpServersRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1624,6 +1629,7 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult

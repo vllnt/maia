@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   failureDetailEffectSchema,
@@ -20,6 +21,32 @@ export const sessionUsageLimitEffectSchema = Schema.Struct({
   snoozed: Schema.Boolean,
   turnId: protocolIdentifierEffectSchema,
 });
+
+export const sessionUsageLimitSetParametersEffectSchema = Schema.Struct({
+  action: Schema.Literals(["at-reset", "resume-now", "snooze"]),
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+export const sessionUsageLimitSetResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.usage-limit.set"),
+  receipt: commandReceiptEffectSchema,
+  session: Schema.Struct({
+    id: protocolIdentifierEffectSchema,
+    revision: aggregateRevisionEffectSchema,
+    usageLimit: sessionUsageLimitEffectSchema,
+  }),
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its usage-limit receipt" },
+  ),
+);
 
 const sessionTurnEventBaseFields = {
   commandId: protocolIdentifierEffectSchema,

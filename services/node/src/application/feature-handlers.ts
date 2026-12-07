@@ -61,6 +61,7 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMcpServersRequest } from "../mcp-servers/index.js";
 import { executeMigrationRequest } from "../migration/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
@@ -938,6 +939,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  mcpServers: (services, request, context) =>
+    executeMcpServersRequest(services, request, context.invocationCredential),
   migration: (services, request) =>
     executeMigrationRequest(
       {

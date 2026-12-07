@@ -49,8 +49,6 @@ import {
   sessionSwitchConfirmResultEffectSchema,
   sessionSwitchPreviewParametersEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
-  sessionUsageLimitSetParametersEffectSchema,
-  sessionUsageLimitSetResultEffectSchema,
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
@@ -70,7 +68,11 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
-import { sessionUsageLimitEffectSchema } from "./turn-event-effect-schema.js";
+import {
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
+} from "./turn-event-effect-schema.js";
 import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,

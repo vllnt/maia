@@ -297,13 +297,20 @@ const formatRemoteChild = ({
       : []),
   ])}\n`;
 
-/** What a Session runs on: its harness, and the model and effort it names. */
-const executorFields = (
-  executor: SessionShowResult["session"]["executor"],
-): [string, string | undefined][] => [
+/** What a Session runs on: its harness, the model and effort it names, and the tool groups and MCP servers it started with. */
+const runFields = ({
+  executor,
+  mcpServers,
+  tools,
+}: SessionShowResult["session"]): [string, string | undefined][] => [
   ["harness", executor?.kind],
   ["model", executor?.model],
   ["effort", executor?.effort],
+  ["tools", tools === undefined ? undefined : tools.join(",") || "core only"],
+  [
+    "mcp",
+    mcpServers === undefined ? undefined : mcpServers.join(",") || "none",
+  ],
 ];
 
 const usageLimitFields = (
@@ -339,7 +346,7 @@ export const formatSessionShow = ({
     ["revision", session.revision],
     ["project", session.projectId],
     ["workspace", session.workspaceId],
-    ...executorFields(session.executor),
+    ...runFields(session),
     ["containment", session.containment],
     ["access", accessLabel(session)],
     ["permission", session.permission],

@@ -176,7 +176,10 @@ import {
   migrationOneHundredThirtyThreeSql,
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
-import { migrationOneHundredFortyOneSql } from "../migrations/v140-v149/index.js";
+import {
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../migrations/v140-v149/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1665,6 +1668,12 @@ const migrations: readonly Migration[] = [
     name: "claude-code-login-owner",
     sql: migrationOneHundredThirtyNineSql,
     version: 139,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySql),
+    name: "mcp-servers-and-session-tool-selections",
+    sql: migrationOneHundredFortySql,
+    version: 140,
   },
   {
     checksum: migrationChecksum(migrationOneHundredFortyOneSql),

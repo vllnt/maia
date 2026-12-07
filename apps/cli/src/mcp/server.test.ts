@@ -532,6 +532,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Page tools) and 64,464 B (an orchestrator's eight). Of those,
  * `project_page_patch` alone passes 1.2 KiB: it names who may change
  * which block, the rule a Session needs before it writes.
+ * CONNECTORS gives `session_create` its optional `tools` and `mcpServers`,
+ * so a Session can start its child with a chosen set; each list that holds
+ * it rises to its measured size: 4,748 B, 7,850 B and 14,510 B, and the
+ * orchestrator's lists-once 64,785 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -551,14 +555,14 @@ const STARTING_TOOLS: readonly (readonly [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...CORE, ...SPAWN],
-    4608,
+    4748,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7850],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN],
-    14_336,
+    14_510,
   ],
   [
     "a Session whose executor lists tools once",
@@ -570,7 +574,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    64_464,
+    64_785,
   ],
 ];
 

@@ -172,6 +172,7 @@ export type ClaudeGuardInput = {
    * its questions; without this, the guard denies both.
    */
   readonly approvals?: ClaudeApprovals;
+  readonly mcpServerTools?: readonly string[];
   readonly mcpTools?: readonly string[];
   readonly readDenials?: readonly string[];
   readonly realpath: Realpath;

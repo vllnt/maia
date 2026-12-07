@@ -76,6 +76,7 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexAdmittedMcpServers,
   codexHostApprovalPolicy,
   codexHostLaunch,
   codexInstructions,
@@ -1442,7 +1443,7 @@ const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
   return {
     channel: new CodexSessionChannel(
       owned.transport,
-      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+      codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
       true,
     ),
     gateway: false,
@@ -1475,7 +1476,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   return {
     channel: new CodexSessionChannel(
       owned.transport,
-      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+      codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
     ),
     gateway: launch.gateway !== undefined,
     owned,

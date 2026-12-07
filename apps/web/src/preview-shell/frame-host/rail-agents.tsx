@@ -83,6 +83,7 @@ export const useRailAgents = (store: PreviewStore) => {
       {creatingFor === undefined ? null : (
         <NewAgentSheet
           executors={store.data.pickerOptions?.executors ?? []}
+          mcpServers={store.data.pickerOptions?.mcpServers ?? []}
           onOpenChange={(open) => {
             if (!open) setCreatingFor(undefined);
           }}

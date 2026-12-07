@@ -16,6 +16,8 @@ type TestAgent = {
   readonly harness?: "claude-code" | "codex-cli" | "maia-agent" | "pi";
   readonly homeSessionId?: string;
   readonly projectId: string;
+  /** Spec fields laid over the defaults, such as a tool selection. */
+  readonly spec?: Readonly<Record<string, unknown>>;
 };
 
 const testAgentRecord = ({
@@ -24,6 +26,7 @@ const testAgentRecord = ({
   harness = "codex-cli",
   homeSessionId,
   projectId,
+  spec,
 }: TestAgent) =>
   agentRecordSchema.parse({
     contentDigest: `sha256:${"0".repeat(64)}`,
@@ -40,6 +43,7 @@ const testAgentRecord = ({
       instruction: "Triage the queue.",
       name: "Triage",
       placement: "local",
+      ...spec,
     },
     state: "active",
     updatedAt: sessionTestRecordedAt,

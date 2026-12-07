@@ -21,6 +21,7 @@ import type {
   AGENT_REQUEST_OPERATION_IDS,
   LocalNodeRequestMethod,
 } from "../local-node/node-api/index.js";
+import { MCP_SERVERS_FEATURE } from "../mcp-servers/index.js";
 import { MIGRATION_FEATURE } from "../migration/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
@@ -129,6 +130,7 @@ type RegisteredFeatures = readonly [
   typeof SESSION_TOOL_FEATURE,
   typeof BROWSER_FEATURE,
   typeof SOURCE_CONTROL_FEATURE,
+  typeof MCP_SERVERS_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -179,6 +181,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SESSION_TOOL_FEATURE,
   BROWSER_FEATURE,
   SOURCE_CONTROL_FEATURE,
+  MCP_SERVERS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

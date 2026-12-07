@@ -162,7 +162,7 @@ export class CodexSessionChannel {
 
   constructor(
     private readonly transport: CodexJsonLineTransport,
-    private readonly admittedMcp?: string,
+    private readonly admittedMcp: ReadonlySet<string> = new Set(),
     private readonly allowsUserMcp = false,
   ) {}
 

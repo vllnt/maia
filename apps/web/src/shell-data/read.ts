@@ -119,6 +119,11 @@ const listRoutines = (projectIds: readonly string[]) =>
     })),
   );
 
+/** The names of the MCP servers the Node registered (`mcp.servers.list`), which a new Session may start with. */
+const listMcpServers = readNode((client, options) =>
+  client.listMcpServers({}, options),
+).pipe(Effect.map(({ items }) => items.map(({ name }) => name)));
+
 /** The person's open Inbox items (`inbox.list`): the newest page the Node serves. */
 const listInbox = readNode((client, options) =>
   client.listInbox({ limit: MAX_INBOX_PAGE_SIZE, state: "open" }, options),
@@ -306,16 +311,17 @@ const readResults = (cache: ResultCache, entries: readonly SessionEntry[]) =>
 /** The Sessions of the Projects `ids`, and the parts the Node may refuse on their own. */
 const readParts = (ids: readonly string[]) =>
   Effect.all(
-    [
-      listProjectSessions(ids),
-      optional(listAgents(ids)),
-      optional(listRoutines(ids)),
-      optional(readUsage),
-      optional(listBoards(ids)),
-      optional(listRuns),
-      optional(listContainers),
-      optional(listInbox),
-    ],
+    {
+      agents: optional(listAgents(ids)),
+      boards: optional(listBoards(ids)),
+      containers: optional(listContainers),
+      inbox: optional(listInbox),
+      mcpServers: optional(listMcpServers),
+      routines: optional(listRoutines(ids)),
+      runs: optional(listRuns),
+      sessions: listProjectSessions(ids),
+      usage: optional(readUsage),
+    },
     { concurrency: 4 },
   );
 
@@ -340,32 +346,18 @@ const moreOf = (
 /** The snapshot's parts from the lists: each absent when the Node refused it, `HELD` when its read failed for a moment. */
 const listedParts = (ids: readonly string[]) =>
   readParts(ids).pipe(
-    Effect.map(
-      ([
-        sessions,
-        agents,
-        routines,
-        usage,
-        boards,
-        runs,
-        containers,
-        inbox,
-      ]) => ({
-        agents: partOf(agents, ({ items }) => items),
-        boards,
-        byProject: sessions.byProject,
-        containers,
-        inbox,
-        more: moreOf(
-          sessions.more,
-          answeredOf(agents),
-          answeredOf(routines)?.past,
-        ),
-        routines: partOf(routines, ({ items }) => items),
-        runs,
-        usage: partOf(usage, ({ results }) => results),
-      }),
-    ),
+    Effect.map(({ agents, routines, sessions, usage, ...rest }) => ({
+      ...rest,
+      agents: partOf(agents, ({ items }) => items),
+      byProject: sessions.byProject,
+      more: moreOf(
+        sessions.more,
+        answeredOf(agents),
+        answeredOf(routines)?.past,
+      ),
+      routines: partOf(routines, ({ items }) => items),
+      usage: partOf(usage, ({ results }) => results),
+    })),
   );
 
 /** The lists of one snapshot, each its answer, absent, or `HELD`. */
@@ -391,6 +383,7 @@ const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
   boards: kept(lists.boards, last.boards),
   containers: kept(lists.containers, last.containers),
   inbox: kept(lists.inbox, last.inbox),
+  mcpServers: kept(lists.mcpServers, last.mcpServers),
   routines: kept(lists.routines, last.routines),
   runs: kept(lists.runs, last.runs),
   usage: kept(lists.usage, last.usage),

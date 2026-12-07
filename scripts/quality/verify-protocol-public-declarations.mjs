@@ -37,11 +37,14 @@ const maximumDeclarationBytes = 256 * 1024;
  * authorization result names, bring it to 2,273,854 B.
  * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
  * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
- * Source-control repository search and the Session usage-limit projection,
- * event and compact control receipt bring it to 2,295,695 B.
+ * The MCP server registry scope and the per-Session tool and server
+ * selection on Agents and `session.create` (T3 row 24) bring it to
+ * 2,302,127 B.
+ * The Session usage-limit state, event and command increase the reachable
+ * declarations to 2,317,936 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_295_695 + 8 * 1024;
+const maximumGraphBytes = 2_317_936 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -160,17 +163,19 @@ const maximumGraphBytes = 2_295_695 + 8 * 1024;
  * measured (255 and 221). The Node API endpoint schemas leave the local
  * Node contract at its size limit for the repository list, one more file
  * on the package entry, measured (256 and 221).
+ * The MCP server registry scope (entry, contract and descriptor) adds
+ * three more to both, measured (259 and 224).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 256,
+      ["."]: 259,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 221,
+      ["./feature-registry"]: 224,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

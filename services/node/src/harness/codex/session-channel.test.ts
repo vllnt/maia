@@ -5,6 +5,7 @@ import {
   codexTransportError,
   codexTurnBudget,
 } from "./session-channel.js";
+import { isCodexMcpStartup } from "./session-mcp.js";
 import {
   CodexJsonLineTransport,
   CodexTransportFailure,
@@ -65,5 +66,24 @@ describe("a turn's route", () => {
     );
     next.release();
     expect(route).not.toThrow();
+  });
+});
+
+const startup = (name: string, status = "starting") => ({
+  method: "mcpServer/startupStatus/updated",
+  params: { name, status },
+});
+
+describe("an MCP server coming up in a worker Session", () => {
+  const admitted = new Set(["maia_worker", "maia_mcp_echo"]);
+
+  it("admits each admitted server and refuses any other that starts", () => {
+    expect(isCodexMcpStartup(startup("maia_worker"), admitted)).toBe(false);
+    expect(isCodexMcpStartup(startup("maia_mcp_echo"), admitted)).toBe(false);
+    expect(isCodexMcpStartup(startup("railway"), admitted)).toBe(true);
+    expect(isCodexMcpStartup(startup("railway", "disabled"), admitted)).toBe(
+      false,
+    );
+    expect(isCodexMcpStartup(startup("maia_worker"))).toBe(true);
   });
 });
