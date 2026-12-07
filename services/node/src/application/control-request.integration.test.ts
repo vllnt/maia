@@ -1190,6 +1190,21 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
         const node = yield* sessionPrincipalFixture;
         const open = yield* createBoardTask(node, "command_task_open");
         const ready = yield* createBoardTask(node, "command_task_ready");
+        node.raw
+          .prepare(
+            `INSERT INTO workspaces(workspace_id, project_id, name, kind, state, revision, created_at, updated_at)
+             VALUES ('workspace_sibling', ?, 'Sibling', 'git-worktree', 'ready', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+          )
+          .run(node.projectId);
+        const sibling = yield* call(node, {
+          method: "board.task.create",
+          parameters: {
+            commandId: "command_task_sibling",
+            path: "dev",
+            text: "A task in the Project's other Workspace.",
+            workspaceId: "workspace_sibling",
+          },
+        });
         const elsewhere = yield* call(node, {
           method: "board.task.create",
           parameters: {
@@ -1210,7 +1225,11 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
           }),
         ]);
         const asPerson = yield* showAsPerson(node, "work");
-        expect(boardIds(asPerson, "blk_board")).toEqual([open.id, ready.id]);
+        expect(boardIds(asPerson, "blk_board")).toEqual([
+          open.id,
+          ready.id,
+          sibling.task.id,
+        ]);
         expect(boardIds(asPerson, "blk_board")).not.toContain(
           elsewhere.task.id,
         );

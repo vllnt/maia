@@ -200,6 +200,8 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * start (tree help 137,583 B).
  * 6 Dec: +1 KiB for the `goal list` leaf (KNOWLEDGE K2; tree help
  * 137,421 B).
+ * 7 Dec: K2's `--in-project` list scope with the `connection login complete`
+ * leaf fits within it (tree help 137,910 B).
  */
 const TREE_HELP_BUDGET_BYTES = 135 * 1024;
 const ESCAPE = "\u001B";

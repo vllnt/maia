@@ -39,10 +39,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
  * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
  * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
- * reads' results (KNOWLEDGE K2), bring it to 2,298,140 B.
+ * reads' results (KNOWLEDGE K2), bring it to 2,298,866 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_298_140 + 8 * 1024;
+const maximumGraphBytes = 2_298_866 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
