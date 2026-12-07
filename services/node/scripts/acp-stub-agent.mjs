@@ -26,6 +26,7 @@ import { agent, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
  * `--slow-cancel` ends it a second later with its answer instead of a cancel.
  * `--signed-out` answers `authenticate` and `session/new` with ACP's
  * authentication error, as a CLI with no cached sign-in does.
+ * `--no-load-session` declares that the agent cannot load a recorded session.
  * `--exit-on-prompt` ends the process when a turn starts, as a crashed CLI
  * does. `--steer` serves `_stub/steer`, which takes input into the running
  * turn. The stub keeps its sessions in `acp-stub-sessions.json` under
@@ -197,7 +198,9 @@ const crash = () => {
 
 const app = agent({ name: "maia-acp-stub" })
   .onRequest("initialize", () => ({
-    agentCapabilities: { loadSession: true },
+    agentCapabilities: {
+      loadSession: !process.argv.includes("--no-load-session"),
+    },
     agentInfo: { name: "maia-acp-stub", version: "1.0.0" },
     authMethods: [{ id: "cached_token", name: "Cached sign-in" }],
     protocolVersion: 1,

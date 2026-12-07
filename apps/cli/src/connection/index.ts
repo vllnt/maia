@@ -14,6 +14,7 @@ export {
   runConnectionDisable,
   runConnectionEnable,
   runConnectionList,
+  runConnectionLoginComplete,
   runConnectionLoginStart,
   runConnectionModelsList,
   runConnectionShow,

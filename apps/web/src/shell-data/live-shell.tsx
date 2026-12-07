@@ -56,7 +56,7 @@ import {
   type StartedSession,
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
-import type { SendOptions } from "../preview-shell/conversation";
+import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
   type GoalSource,
@@ -131,7 +131,6 @@ import {
 import { resultLineOf } from "./rows";
 import {
   changeQueued,
-  type Delivery,
   messageTo,
   queuedText,
   type Retriable,
@@ -174,8 +173,14 @@ const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
 const NOTHING = Effect.succeed(Option.none());
 
 /** How the Node took a message, for the bubble: a start started a turn. */
-const deliveryOf = (sent: Sent): Delivery =>
-  typeof sent === "string" ? sent : "started";
+const deliveryOf = (
+  sent: Sent,
+): Extract<SendOutcome, { readonly status: "accepted" }> => {
+  if (typeof sent === "string") return { delivery: sent, status: "accepted" };
+  return "delivery" in sent
+    ? { ...sent, status: "accepted" }
+    : { delivery: "started", status: "accepted" };
+};
 
 /** Where the page goes after a message started a Session from a New Session page; nowhere otherwise. */
 const routeAfter = (route: Route, value: unknown): Route | undefined =>
@@ -572,7 +577,7 @@ const sendWith =
         }).pipe(
           Effect.tap((sent) =>
             Effect.sync(() => {
-              onOutcome?.({ delivery: deliveryOf(sent), status: "accepted" });
+              onOutcome?.(deliveryOf(sent));
             }),
           ),
         ),

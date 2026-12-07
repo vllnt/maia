@@ -1,2 +1,6 @@
 export { addProject, registerRepository } from "./commands";
-export { useLiveProjectAdd, useLiveProjectFind } from "./live";
+export {
+  useLiveGithubSearch,
+  useLiveProjectAdd,
+  useLiveProjectFind,
+} from "./live";

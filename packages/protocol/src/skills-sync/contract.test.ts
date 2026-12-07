@@ -256,6 +256,69 @@ describe("skills sync contract", () => {
     ).toBe(false);
   });
 
+  it("shows each Maia skill with every harness's copy, and an older Node's answer without them", () => {
+    const shown = {
+      method: "skills.sync.show",
+      revision: "0",
+      skills: [],
+      state: "unpinned",
+      tampered: false,
+      workspace: "team",
+    };
+    const worker = (harnesses: readonly unknown[]) => ({
+      digest: digest("a"),
+      harnesses,
+      name: "maia-worker",
+      version: 3,
+    });
+    const copies = [
+      {
+        digest: digest("a"),
+        id: "claude-code",
+        state: "installed",
+        version: 3,
+      },
+      { digest: digest("b"), id: "codex-cli", state: "outdated", version: 1 },
+    ];
+    const accepted = (maiaSkills: unknown) =>
+      skillsSyncShowResultSchema.safeParse({ ...shown, maiaSkills }).success;
+    expect(skillsSyncShowResultSchema.safeParse(shown).success).toBe(true);
+    expect(accepted([])).toBe(true);
+    expect(accepted([worker(copies)])).toBe(true);
+    expect(
+      accepted([
+        worker([
+          { digest: digest("c"), id: "claude-code", state: "edited" },
+          { id: "codex-cli", state: "missing" },
+        ]),
+      ]),
+    ).toBe(true);
+    expect(accepted([worker([{ id: "codex-cli", state: "unreadable" }])])).toBe(
+      true,
+    );
+    [
+      { id: "claude-code", state: "stale" },
+      { id: "pi", state: "missing" },
+      { digest: digest("a"), id: "claude-code", state: "missing" },
+      { digest: digest("a"), id: "claude-code", state: "unreadable" },
+      { id: "claude-code", state: "edited" },
+      { digest: digest("a"), id: "claude-code", state: "edited", version: 1 },
+      { digest: digest("a"), id: "claude-code", state: "installed" },
+      { digest: digest("a"), id: "claude-code", state: "outdated", version: 0 },
+      { digest: "abc", id: "claude-code", state: "installed", version: 1 },
+      { id: "claude-code", path: "/home/x/.claude/skills", state: "missing" },
+    ].forEach((copy) => {
+      expect(accepted([worker([copy])]), JSON.stringify(copy)).toBe(false);
+    });
+    expect(accepted([worker([copies[0], copies[0]])])).toBe(false);
+    expect(accepted([{ ...worker(copies), version: 1.5 }])).toBe(false);
+    expect(accepted([{ ...worker(copies), name: "Maia" }])).toBe(false);
+    expect(accepted([{ ...worker(copies), extra: true }])).toBe(false);
+    expect(accepted(Array.from({ length: 17 }, () => worker(copies)))).toBe(
+      false,
+    );
+  });
+
   it("returns a receipt with the digest it pinned and the one it replaced", () => {
     const receipt = {
       digest: digest("c"),

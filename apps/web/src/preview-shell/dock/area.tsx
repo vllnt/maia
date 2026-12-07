@@ -239,6 +239,8 @@ export type DockAreaProps = {
   readonly page?: ReactNode;
   /** Home's Routines: every Routine of the Project on a Project's page, and where they lead. */
   readonly routines?: HomeRoutines;
+  /** What the Session tab shows: the focused Session's Node, branch, changes, pull requests and lineage. */
+  readonly session?: ReactNode;
   /** The Sessions at the top of Home: the frame's `SessionsPanel` for the Project in view. */
   readonly sessions: ReactNode;
   /** What the Settings pane shows: the Project settings component, in one column. */
@@ -253,7 +255,7 @@ export type DockAreaProps = {
 
 type ToolPane = Exclude<
   PaneKind,
-  "automation" | "github" | "home" | "page" | "settings" | "usage"
+  "automation" | "github" | "home" | "page" | "session" | "settings" | "usage"
 >;
 type OfferedPane = Exclude<ToolPane, "terminal">;
 
@@ -325,6 +327,7 @@ const PaneBody = ({
   page,
   pane,
   routines,
+  session,
   sessions,
   settings,
   toolPanes,
@@ -344,6 +347,7 @@ const PaneBody = ({
   if (pane === "page") return <PagePane content={page} />;
   if (pane === "settings") return <SettingsPane content={settings} />;
   if (pane === "usage") return <UsagePane content={usage} />;
+  if (pane === "session") return session;
   const given = toolPanes?.[pane];
   if (given !== undefined) return given;
   if (tools !== undefined)

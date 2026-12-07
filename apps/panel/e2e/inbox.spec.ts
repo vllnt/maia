@@ -11,6 +11,8 @@ import {
   ASKS,
   CHANGED_DIGEST,
   fakeInbox,
+  fakeMustRead,
+  MUST_READ,
   OPTIONS,
   requestOf,
   REQUESTS,
@@ -218,6 +220,61 @@ test.describe("the Inbox screen on a test Node", () => {
       await expect(
         requestList(page).getByRole("button", { name: /pnpm --filter/u }),
       ).toBeFocused();
+  });
+
+  test("lists a must-read text beside the requests, shows it and marks it read (MUSTREAD-1)", async ({
+    page,
+  }, testInfo) => {
+    await serveInbox(page);
+    const mustRead = fakeMustRead();
+    await mustRead.serve(page);
+    await openInbox(page);
+
+    const rows = requestList(page).getByRole("listitem");
+    await expect(rows).toHaveCount(5);
+    await expect(rows).toContainText([
+      ASKS.push,
+      ASKS.question,
+      MUST_READ.title,
+      ASKS.edit,
+      ASKS.tests,
+    ]);
+    await expect(rows.nth(2)).toContainText("Must read");
+    await expect(rows.nth(2)).toContainText(`From ${TITLE}`);
+    await expect(rows.nth(2)).toContainText("2026-11-23 08:02 UTC");
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-must-read-list", testInfo.project.name);
+
+    await requestList(page)
+      .getByRole("button", { name: new RegExp(MUST_READ.title, "u") })
+      .click();
+    const detail = page.getByRole("region", { exact: true, name: "Must read" });
+    await expect(
+      detail.getByRole("heading", { level: 2, name: MUST_READ.title }),
+    ).toBeFocused();
+    await expect(detail).toContainText(/From\s*Fix the flaky panel test/u);
+    await expect(
+      detail.getByRole("region", { name: "The text to read" }),
+    ).toHaveText(MUST_READ.markdown);
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-must-read-detail", testInfo.project.name);
+
+    await detail
+      .getByRole("button", { exact: true, name: "Mark read" })
+      .click();
+    await expect(detail.getByRole("status")).toHaveText(
+      "Marked read. The Inbox no longer lists it.",
+    );
+    expect(mustRead.settles).toEqual([
+      {
+        commandId: expect.stringMatching(COMMAND_ID),
+        expectedRevision: "1",
+        itemId: MUST_READ.itemId,
+      },
+    ]);
+    await backToInbox(page);
+    await expect(rows).toHaveCount(4);
+    await expect(requestList(page)).not.toContainText(MUST_READ.title);
   });
 
   test("offers approving for the Session only where the worker offered it", async ({

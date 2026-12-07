@@ -1,3 +1,5 @@
+import { sourceControlCheckoutKey } from "@maiaos/protocol";
+
 /**
  * The longest folder path the Node takes for a Project, in characters
  * (`MAX_PATH_CHARACTERS` of the protocol's local path).
@@ -75,4 +77,37 @@ export const addManyPreviewOf = (names: readonly string[]): string => {
   const shown = names.slice(0, 3).join(", ");
   const more = names.length > 3 ? ` and ${String(names.length - 3)} more` : "";
   return `Adds ${String(names.length)} Projects: ${shown}${more}.`;
+};
+
+/**
+ * Each GitHub repository with the folder of its checkout, when the Node
+ * found one on its machine whose remote is that repository.
+ */
+export const withCheckouts = <
+  TRepository extends { readonly host: string; readonly name: string },
+>(
+  repositories: readonly TRepository[],
+  found: readonly {
+    readonly path: string;
+    readonly remote?: { readonly host: string; readonly repository: string };
+  }[],
+): readonly (TRepository & { readonly path?: string })[] => {
+  const folders = new Map(
+    found.flatMap(({ path, remote }) =>
+      remote === undefined
+        ? []
+        : [
+            [
+              sourceControlCheckoutKey(remote.host, remote.repository),
+              path,
+            ] as const,
+          ],
+    ),
+  );
+  return repositories.map((repository) => {
+    const path = folders.get(
+      sourceControlCheckoutKey(repository.host, repository.name),
+    );
+    return path === undefined ? repository : { ...repository, path };
+  });
 };

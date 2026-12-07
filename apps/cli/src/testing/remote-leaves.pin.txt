@@ -33,6 +33,7 @@ connection grant list
 connection grant set
 connection install
 connection list
+connection login complete
 connection login start
 connection models list
 connection pool list
@@ -170,6 +171,7 @@ project page move
 project page patch
 project page restore
 project page show
+project propose
 project register
 project rename
 project show

@@ -36,7 +36,10 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { readSourceControlStatus } from "../github/host/index.js";
+import {
+  listSourceControlRepositories,
+  readSourceControlStatus,
+} from "../github/host/index.js";
 import {
   executeGithubRequest,
   type GithubRequestServices,
@@ -95,8 +98,10 @@ import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
+  startSessionRequest,
 } from "../session/application/index.js";
 import {
   confirmationOfSentCommand,
@@ -140,6 +145,7 @@ import type {
   LocalControlRequest,
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
+import { sendResume, type SessionWake } from "./send-resume/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
@@ -221,6 +227,14 @@ export const sessionRequestServices = (
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
 
 /** Resuming an adopted Session first proves its native session idle (D-078). */
+const requireResumable = (services: ControlServices, sessionId: string) =>
+  services.discovery === undefined
+    ? Effect.void
+    : requireAdoptedSessionResumable(
+        { ...services.discovery, database: services.database },
+        sessionId,
+      );
+
 export const executeSessionControlRequest = Effect.fn(
   "LocalControl.executeSession",
 )(function* (
@@ -231,17 +245,52 @@ export const executeSessionControlRequest = Effect.fn(
   NodeRuntimeError,
   RepositoryInspector
 > {
-  if (request.method === "session.resume" && services.discovery !== undefined)
-    yield* requireAdoptedSessionResumable(
-      { ...services.discovery, database: services.database },
-      request.parameters.sessionId,
-    );
+  if (request.method === "session.resume")
+    yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
   return yield* executeSessionRequest(
     sessionRequestServices(services, inspector),
     request,
   );
 });
+
+/**
+ * The resume or start a send to a Session that does not run makes first: the
+ * same handler and guards as a client's `session.resume` or `session.start`.
+ */
+const sessionWake =
+  (
+    services: ControlServices,
+    inspector: RepositoryInspector["Service"],
+  ): SessionWake =>
+  (request, actorId) => {
+    const sessions = sessionRequestServices(services, inspector);
+    return request.method === "session.resume"
+      ? requireResumable(services, request.parameters.sessionId).pipe(
+          Effect.andThen(
+            resumeSessionRequest(
+              { ...sessions, inferResumeParent: true },
+              request,
+              actorId,
+            ),
+          ),
+          Effect.asVoid,
+        )
+      : Effect.asVoid(startSessionRequest(sessions, request, actorId));
+  };
+
+/** A person's or a parent's turn services: a send resumes a Session that does not run. */
+export const sendingTurnServices = (services: ControlServices) =>
+  Effect.gen(function* () {
+    const inspector = yield* RepositoryInspector;
+    return {
+      ...turnRequestServices(services),
+      resumeForSend: sendResume(
+        services.database,
+        sessionWake(services, inspector),
+      ),
+    } satisfies TurnRequestServices;
+  });
 
 export const turnRequestServices = (
   services: ControlServices,
@@ -356,7 +405,10 @@ export const goalSteer =
 const executeTurnControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"turn">,
-) => executeTurnRequest(turnRequestServices(services), request);
+) =>
+  Effect.flatMap(sendingTurnServices(services), (turns) =>
+    executeTurnRequest(turns, request),
+  );
 
 const voiceRequestServices = ({
   database,
@@ -990,10 +1042,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
-  sourceControl: ({ githubHost }) =>
-    githubHost === undefined
-      ? unavailable("Source-control reads are unavailable on this Node.")
-      : readSourceControlStatus(githubHost),
+  sourceControl: ({ githubHost }, request) => {
+    if (githubHost === undefined)
+      return unavailable("Source-control reads are unavailable on this Node.");
+    return request.method === "source-control.status"
+      ? readSourceControlStatus(githubHost)
+      : listSourceControlRepositories(githubHost, request.parameters);
+  },
   teamWorkspace: (services, request) =>
     executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,

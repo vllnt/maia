@@ -23,6 +23,7 @@ import type {
 } from "./control-services.js";
 import {
   executeFeatureControlRequest,
+  sendingTurnServices,
   sessionRequestServices,
   turnRequestServices,
 } from "./feature-handlers.js";
@@ -72,7 +73,7 @@ export const executeChildSessionDrive = Effect.fn(
 > {
   if (request.method === "turn.send")
     return yield* sendTurnRequest(
-      turnRequestServices(services),
+      yield* sendingTurnServices(services),
       request,
       actorId,
     );

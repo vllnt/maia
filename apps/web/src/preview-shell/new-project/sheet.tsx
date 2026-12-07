@@ -20,13 +20,16 @@ import {
   TONE_TEXT,
 } from "../settings";
 
-import { FoundRepositories } from "./found";
+import { FoundRepositoriesOf } from "./found";
+import { GithubRepositories } from "./github";
 import { draftOf, nameOfPath, pathProblemOf } from "./rules";
 import {
+  type AddedMany,
   type AddedProject,
   type AddState,
   type ProjectAdd,
   useProjectAdd,
+  useProjectFind,
 } from "./slot";
 
 const META = cn(META_TEXT, SECONDARY, "[overflow-wrap:anywhere]");
@@ -184,9 +187,25 @@ const NewProjectForm = ({
   );
 };
 
+/** The repositories the Node found and the GitHub ones, over one discovery read. */
+const Proposals = ({
+  onAdded,
+}: {
+  readonly onAdded: (result: AddedMany) => void;
+}) => {
+  const find = useProjectFind();
+  return (
+    <>
+      <FoundRepositoriesOf find={find} onAdded={onAdded} />
+      <GithubRepositories find={find} onAdded={onAdded} />
+    </>
+  );
+};
+
 /**
  * The New Project sheet: the repositories the Node found on its machine,
- * to tick and add in one press, then the folder of a Git repository on the Node's
+ * to tick and add in one press, the GitHub repositories to search, each
+ * checkout the Node found added in one press, then the folder of a Git repository on the Node's
  * machine (typed, or chosen with the host's folder chooser), the Project's
  * name (the folder's unless the person types one), the preview of what one
  * press adds, and Add Project. The Node registers the repository; once it
@@ -217,7 +236,7 @@ export const NewProjectSheet = ({
           work in it.
         </SheetDescription>
       </div>
-      <FoundRepositories
+      <Proposals
         onAdded={({ added, refused }) => {
           const [first] = added;
           if (refused.length === 0) onOpenChange(false);

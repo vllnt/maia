@@ -162,6 +162,8 @@ export type PiManagedRuntimeService = {
   readonly observeSessions?: Effect.Effect<
     readonly RuntimeSessionObservation[]
   >;
+  /** This runtime hydrates bounded durable history itself before claiming a turn. */
+  readonly restoresHistory?: true;
   /**
    * Ends the live runtime of one Session and answers whether it ended within
    * the stop deadline; absent where the runtime cannot stop one Session. It

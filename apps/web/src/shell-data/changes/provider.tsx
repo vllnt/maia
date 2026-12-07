@@ -31,6 +31,7 @@ import {
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
 import { SecretEntryProvider } from "../../preview-shell/secrets";
+import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -39,7 +40,11 @@ import { useLiveAgentChange } from "../agents";
 import { useLiveCliChange } from "../cli-change";
 import { useLiveCliSignIn } from "../cli-sign-in";
 import { liveGatewayAddOf } from "../gateway-add";
-import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
+import {
+  useLiveGithubSearch,
+  useLiveProjectAdd,
+  useLiveProjectFind,
+} from "../new-project";
 import {
   useLiveGithubAccess,
   useLiveGithubList,
@@ -55,6 +60,7 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
+import { useLiveSessionTab } from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -82,7 +88,7 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub and Page tabs' reads, Add Project's search, the launcher's
+ * The GitHub, Page and Session tabs' reads, Add Project's search, the launcher's
  * search of what Sessions say, and setting a secret where the page may take
  * its value.
  */
@@ -98,12 +104,22 @@ const ShellReaders = ({
   <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
     <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
       <ProjectAddProvider
-        {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
+        {...(live
+          ? {
+              find: useLiveProjectFind,
+              github: useLiveGithubSearch,
+              hook: useLiveProjectAdd,
+            }
+          : {})}
       >
         <SecretEntryProvider
           {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
         >
-          <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          <SessionTabReaderProvider
+            {...(live ? { reader: useLiveSessionTab } : {})}
+          >
+            <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          </SessionTabReaderProvider>
         </SecretEntryProvider>
       </ProjectAddProvider>
     </PageReaderProvider>
