@@ -990,6 +990,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.switch.confirm",
       "session.switch.preview",
       "session.unarchive",
+      "session.usage-limit.set",
       "session.wait",
       "skills.sync.confirm",
       "skills.sync.preview",

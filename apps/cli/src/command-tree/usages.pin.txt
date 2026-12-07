@@ -303,6 +303,7 @@ session turn show (<turn-id> | --session <session-id> --latest) [--include-conte
 session turn steer (<turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session turn wait <turn-id>... [--any] [--timeout <duration>]
 session unarchive <session-id> --expected-revision <revision> [--command-id <id>]
+session usage-limit set <session-id> <at-reset|resume-now|snooze> --expected-revision <revision> [--command-id <id>]
 session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]
 setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 skills sync apply --set <set.json> (<node>... --workspace <workspace-key> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)

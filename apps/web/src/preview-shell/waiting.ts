@@ -12,8 +12,11 @@ import type { NodeInboxEntry, PreviewData, SessionRow } from "./model";
 export const waitsOnYou = ({
   archived,
   status,
-}: Pick<SessionRow, "archived" | "status">): boolean =>
-  archived !== true && groupOf(status) === "needs-you";
+  usageLimit,
+}: Pick<SessionRow, "archived" | "status" | "usageLimit">): boolean =>
+  archived !== true &&
+  usageLimit?.snoozed !== true &&
+  groupOf(status) === "needs-you";
 
 /** One Session that waits on the person, with the Project it sits in (none for a Session in no Project). */
 export type Waiting = {

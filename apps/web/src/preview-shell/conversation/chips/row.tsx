@@ -32,15 +32,25 @@ export const QUIET_CHIP = `${CHIP} shrink-0 border-dashed text-[oklch(var(--shel
  * wraps; it scrolls sideways when even a truncated goal leaves no room.
  * The outer box places a chip's sheet (`SHEET`) over the row, full width,
  * so the row keeps its one line while the sheet is open.
+ * A notice sits below the chips and can wrap within the composer width.
  */
-export const ChipRow = ({ children }: { readonly children: ReactNode }) => (
-  <div className="relative -mx-1">
-    <div
-      aria-label="Session at a glance"
-      className="mb-[var(--shell-composer-gap)] flex gap-x-2 overflow-x-auto overscroll-x-contain px-1 py-0.5 [scrollbar-width:none] empty:hidden"
-      role="group"
-    >
-      {children}
+export const ChipRow = ({
+  children,
+  notice,
+}: {
+  readonly children: ReactNode;
+  readonly notice?: ReactNode;
+}) => (
+  <>
+    <div className="relative -mx-1">
+      <div
+        aria-label="Session at a glance"
+        className="mb-[var(--shell-composer-gap)] flex gap-x-2 overflow-x-auto overscroll-x-contain px-1 py-0.5 [scrollbar-width:none] empty:hidden"
+        role="group"
+      >
+        {children}
+      </div>
     </div>
-  </div>
+    {notice}
+  </>
 );
