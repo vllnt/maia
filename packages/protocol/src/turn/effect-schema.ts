@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   failureDetailEffectSchema,
@@ -52,12 +53,31 @@ const tokenCountEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
 );
 
+/**
+ * The executor that ran a turn, by its registered ID. The Session scope
+ * holds the same pattern but imports this scope, so this scope keeps a copy.
+ */
+const turnHarnessEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
+);
+
+/** A cost in US dollars, as a vendor reported it. */
+const reportedCostUsdEffectSchema = Schema.Finite.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 const contextWindowEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
 );
 
 export const turnTokenUsageEffectSchema = Schema.Struct({
   cachedInputTokens: tokenCountEffectSchema,
+  /**
+   * Input tokens the runtime wrote to its prompt cache, kept apart from the
+   * reads in `cachedInputTokens`; `inputTokens` counts both. Absent when the
+   * runtime reported no cache writes.
+   */
+  cacheWriteTokens: Schema.optional(tokenCountEffectSchema),
   /** The input tokens of the turn's last model call: the context in use. */
   contextTokens: Schema.optional(tokenCountEffectSchema),
   /** The model's context window in tokens, reported with `contextTokens` or not at all. */
@@ -165,6 +185,12 @@ const runningTurnEffectSchema = Schema.Struct({
 });
 const completedTurnEffectSchema = Schema.Struct({
   ...turnBaseFields,
+  /** The executor that ran the turn; absent for a Session bound to none. */
+  harness: Schema.optional(turnHarnessEffectSchema),
+  /** The model that answered, as the runtime reported it, else the Session's chosen model; absent when the Node has neither. */
+  model: Schema.optional(connectionModelIdEffectSchema),
+  /** The turn's cost as the vendor reported it; absent when it reported none. */
+  reportedCostUsd: Schema.optional(reportedCostUsdEffectSchema),
   responseText: turnResponseTextEffectSchema,
   state: Schema.Literal("completed"),
   tokenUsage: Schema.optional(turnTokenUsageEffectSchema),

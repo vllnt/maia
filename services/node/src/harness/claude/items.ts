@@ -289,6 +289,12 @@ const claudeContext = (result: ResultMessage, call?: ClaudeModelCall) => {
       };
 };
 
+/** The tokens Claude wrote to its prompt cache, kept apart; none when it reported none. */
+const cacheWrites = (usage: unknown) => {
+  const written = reported(usage, "cache_creation_input_tokens");
+  return written === undefined ? {} : { cacheWriteTokens: written };
+};
+
 /** A turn's tokens, context and model calls from its result; nothing without usage. */
 export const claudeTurnUsage = (
   result: ResultMessage,
@@ -298,6 +304,7 @@ export const claudeTurnUsage = (
   return Predicate.isObject(usage)
     ? {
         ...usageTokens(usage),
+        ...cacheWrites(usage),
         ...modelCalls(result),
         ...claudeContext(result, lastCall),
       }

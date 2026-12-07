@@ -17,6 +17,7 @@ import {
 } from "../../../storage/journal/index.js";
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
 import {
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../../storage/migrations/v140-v149/index.js";
@@ -38,6 +39,7 @@ import {
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
   dropSessionUsageLimitSql,
+  dropTurnUsageRecordSql,
 } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
@@ -893,6 +895,7 @@ const makeStoppedPreSubscriptionStore = () => {
   database.exec(addSessionExecutorSettingsSql);
   database.exec(migrationOneHundredFortySql);
   database.exec(migrationOneHundredFortyOneSql);
+  database.exec(migrationOneHundredFortyFourSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
@@ -946,6 +949,7 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
 
         database.exec(dropSessionPinnedAtSql);
         database.exec(dropSessionExecutorSettingsSql);
+        database.exec(dropTurnUsageRecordSql);
         database.exec(dropSessionUsageLimitSql);
         database.exec(`DROP TABLE session_tool_selections;
           DROP TABLE mcp_server_previews;

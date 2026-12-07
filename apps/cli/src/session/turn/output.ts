@@ -100,8 +100,11 @@ export type CliTurnShow = {
         readonly turn: {
           readonly failure?: FailureDetail;
           readonly failureReason?: string;
+          readonly harness?: string;
           readonly id: string;
           readonly inputBytes: number;
+          readonly model?: string;
+          readonly reportedCostUsd?: number;
           readonly responseBytes?: number;
           readonly revision: string;
           readonly sessionId: string;
@@ -242,11 +245,30 @@ const formatContext = (usage: TurnTokenUsage): string =>
     ? ""
     : `context: ${String(usage.contextTokens)} of ${String(usage.contextWindow)} tokens (${String(Math.round((100 * usage.contextTokens) / usage.contextWindow))}%)\n`;
 
+const formatCached = (usage: TurnTokenUsage): string =>
+  `cached ${String(usage.cachedInputTokens)}${usage.cacheWriteTokens === undefined ? "" : `, cache writes ${String(usage.cacheWriteTokens)}`}`;
+
 /** Token counts a turn reported, its model calls when counted, and its context in use. */
 const formatUsage = (usage: TurnTokenUsage | undefined): string =>
   usage === undefined
     ? ""
-    : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n${formatContext(usage)}`;
+    : `tokens: input ${String(usage.inputTokens)} (${formatCached(usage)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n${formatContext(usage)}`;
+
+/** What ran a completed turn and what its vendor said it cost; nothing it did not record. */
+const formatRun = (turn: {
+  readonly harness?: string;
+  readonly model?: string;
+  readonly reportedCostUsd?: number;
+}): string => {
+  const parts = [
+    ...(turn.harness === undefined ? [] : [`harness ${turn.harness}`]),
+    ...(turn.model === undefined ? [] : [`model ${turn.model}`]),
+    ...(turn.reportedCostUsd === undefined
+      ? []
+      : [`reported cost $${String(turn.reportedCostUsd)}`]),
+  ];
+  return parts.length === 0 ? "" : `run: ${parts.join(", ")}\n`;
+};
 
 const formatContent = (turn: TurnShowResult["turn"]): string =>
   `input:\n${block(turn.input.text)}\n${turn.state === "completed" ? `response:\n${block(turn.responseText)}\n` : ""}`;
@@ -265,7 +287,8 @@ export const formatTurnShow = ({ result }: CliTurnShow): string => {
       ? formatFailure(turn.failure, turn.state)
       : "";
   const usage = "tokenUsage" in turn ? formatUsage(turn.tokenUsage) : "";
-  return `${turnFields(turn)}${failure}${usage}${shownContent(result)}`;
+  const run = turn.state === "completed" ? formatRun(turn) : "";
+  return `${turnFields(turn)}${failure}${run}${usage}${shownContent(result)}`;
 };
 
 /** Each turn as labeled lines, a blank line between turns. */
