@@ -251,7 +251,7 @@ describe("readSessionTab", () => {
     expect(reading.git?.branch).toBe("maia/one");
   });
 
-  it.each(["browser", "shell"] as const)(
+  it.each(["browser", "desktop", "iOS"] as const)(
     "keeps the Session tab usable when an older Node refuses the path opt-in over the %s transport",
     async (transport) => {
       const answer = nodeOf(CODING);
@@ -295,7 +295,9 @@ describe("readSessionTab", () => {
                     }),
                   ).pipe(
                     Effect.flatMap((response) =>
-                      Effect.promise(() => response.json()),
+                      transport === "desktop" && response.status === 400
+                        ? Effect.fail({ reason: "request_denied" })
+                        : Effect.promise(() => response.json()),
                     ),
                   ),
                 );

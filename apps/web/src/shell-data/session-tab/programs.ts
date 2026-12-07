@@ -106,7 +106,8 @@ const mayRejectPathOptIn = (error: unknown): boolean => {
   return (
     code === "frame_invalid" ||
     code === "invalid_request" ||
-    code === "outcome_unknown"
+    code === "outcome_unknown" ||
+    code === "request_denied"
   );
 };
 
