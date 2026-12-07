@@ -835,6 +835,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "execution.relocation.show",
       "execution.worktree.status",
       "goal.clear",
+      "goal.list",
       "goal.mark",
       "goal.set",
       "goal.show",

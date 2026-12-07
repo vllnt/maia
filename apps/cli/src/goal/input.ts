@@ -3,6 +3,7 @@ import {
   type OptionSpec,
   parseOptionsWith,
   readOptionalRevision,
+  readPageSize,
   requirePositionals,
 } from "../command-line/input/index.js";
 
@@ -20,6 +21,7 @@ const CHANGE: OptionSpec = {
 /** The options each command takes; `goal set` and `goal update` also take `--dod` and `--check`, which repeat. */
 export const GOAL_OPTIONS = {
   clear: CHANGE,
+  list: { ...NONE, allowed: new Set(["--limit", "--project", "--state"]) },
   mark: {
     ...NONE,
     allowed: new Set(["--command-id", "--evidence", "--expected-revision"]),
@@ -138,6 +140,27 @@ export const readGoalShow = (tokens: readonly string[]) => {
   return {
     ...(history === undefined ? {} : { history }),
     sessionId: positionals[0] ?? "",
+  };
+};
+
+/** The most goals one `goal.list` read returns. */
+const MAX_GOAL_LIST = 50;
+
+/** `goal list --project <project-id> [--state <state>] [--limit <1..50>]`; the SDK schema checks the state. */
+export const readGoalList = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(tokens, GOAL_OPTIONS.list);
+  requirePositionals(positionals, 0);
+  const projectId = options.get("--project");
+  if (projectId === undefined)
+    throw new CliArgumentError("Option '--project' is required.");
+  const limit = options.get("--limit");
+  const state = options.get("--state");
+  return {
+    ...(limit === undefined
+      ? {}
+      : { limit: readPageSize(limit, MAX_GOAL_LIST) }),
+    projectId,
+    ...(state === undefined ? {} : { state }),
   };
 };
 

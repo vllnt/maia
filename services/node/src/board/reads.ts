@@ -56,6 +56,8 @@ const HOLDER_MATCH = `((:sessionId = '' AND :projectId = '') OR (${HELD}
     WHERE w.project_id = :projectId))))`;
 
 const LIST_SCAN = `${TASK_SELECT} AND (:workspaceId = '' OR b.workspace_id = :workspaceId)
+  AND (:inProjectId = '' OR b.workspace_id IN (
+    SELECT workspace_id FROM workspaces WHERE project_id = :inProjectId))
   AND th.sequence > :after AND ${PATH_MATCH} AND ${LABELS_MATCH} AND ${HOLDER_MATCH}
   AND (:state = '' OR th.ledger_task_id IS NOT NULL OR ${EFFECTIVE_STATE} = :state)
 ORDER BY th.sequence LIMIT :scan`;
@@ -101,6 +103,7 @@ const scanRows =
   (database: DatabaseSync, parameters: BoardTaskListParameters, now: string) =>
   (after: number): readonly TaskRow[] => {
     const {
+      inProjectId,
       labels = [],
       path,
       projectId,
@@ -111,6 +114,7 @@ const scanRows =
     return decodeTaskRows(
       database.prepare(LIST_SCAN).all({
         after,
+        inProjectId: inProjectId ?? "",
         labels: JSON.stringify(labels),
         now,
         path: path ?? "",

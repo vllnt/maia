@@ -27,10 +27,10 @@ const rowSchema = Schema.Struct({
   text: Schema.NullOr(Schema.String),
   version: Schema.Number,
 });
-const decodeRow = Schema.decodeUnknownSync(rowSchema, {
+export const decodeGoalRow = Schema.decodeUnknownSync(rowSchema, {
   onExcessProperty: "error",
 });
-const decodeDod = Schema.decodeUnknownSync(
+export const decodeGoalDod = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Array(
       Schema.Struct({
@@ -49,7 +49,7 @@ const decodeDod = Schema.decodeUnknownSync(
   ),
 );
 
-const COLUMNS = `session_id AS sessionId, revision, text, digest, set_at AS setAt,
+export const GOAL_COLUMNS = `session_id AS sessionId, revision, text, digest, set_at AS setAt,
   state, dod_json AS dodJson, budget_unit AS budgetUnit,
   budget_limit AS budgetLimit, budget_used AS budgetUsed, paused_by AS pausedBy, version`;
 
@@ -71,7 +71,7 @@ export const ENDED_GOAL_STATES: ReadonlySet<GoalState> = new Set([
 type GoalRow = typeof rowSchema.Type;
 
 /** The budget a row holds, with what the Session spent; `null` when the goal set none. */
-const budgetOf = (row: GoalRow): SessionGoal["budget"] =>
+export const budgetOf = (row: GoalRow): SessionGoal["budget"] =>
   row.budgetUnit === null || row.budgetLimit === null
     ? Option.getOrNull(Option.none())
     : { limit: row.budgetLimit, unit: row.budgetUnit, used: row.budgetUsed };
@@ -144,10 +144,10 @@ export const readGoalRecord = (
   sessionId: string,
 ): GoalRecord | undefined => {
   const stored = database
-    .prepare(`SELECT ${COLUMNS} FROM session_goals WHERE session_id = ?`)
+    .prepare(`SELECT ${GOAL_COLUMNS} FROM session_goals WHERE session_id = ?`)
     .get(sessionId);
   if (stored === undefined) return undefined;
-  const row = decodeRow(stored);
+  const row = decodeGoalRow(stored);
   const revision = String(row.revision);
   const record = { revision, sessionId: row.sessionId };
   if (row.text === null || row.digest === null || row.setAt === null)
@@ -157,7 +157,7 @@ export const readGoalRecord = (
     goal: {
       budget: budgetOf(row),
       digest: row.digest,
-      dod: decodeDod(row.dodJson),
+      dod: decodeGoalDod(row.dodJson),
       ...(row.pausedBy === null ? {} : { pausedBy: row.pausedBy }),
       revision,
       sessionId: row.sessionId,

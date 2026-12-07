@@ -10,13 +10,14 @@ import {
   MAIA_FEATURE_OPERATIONS,
   type MaiaFeatureOperationDescriptor,
 } from "@maiaos/protocol/feature-registry";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
+import { CallerOperations } from "./caller-operations.js";
 import { type LocalNodeRequestOutcome, successResponse } from "./executor.js";
 
 type PairingRole = "operator" | "reader";
@@ -155,7 +156,8 @@ const redeemWithCode = (
 
 /**
  * Authenticates a pairing secret, then admits what that secret is for: a code
- * redeems once, a credential runs the operations of its role, and its
+ * redeems once, a credential runs the operations of its role (and names
+ * them as `CallerOperations` to the reads a request makes for it), and its
  * `context.show` names the person who paired it (#539). The resolution,
  * the role gate and the paired refusals change nothing, so a refusal
  * runs before any handler or write to storage.
@@ -178,6 +180,10 @@ export const makePairingCredentialRequestExecutor =
           stop: false,
         } satisfies LocalNodeRequestOutcome;
       return yield* input.delegate(request).pipe(
+        Effect.provideService(
+          CallerOperations,
+          Option.some(ROLE_OPERATIONS[principal.role]),
+        ),
         Effect.annotateLogs({
           clientId: principal.clientId,
           pairingId: principal.pairingId,

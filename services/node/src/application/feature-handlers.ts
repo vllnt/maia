@@ -1,16 +1,17 @@
 import { homedir } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type {
-  LocalNodeRequestPayload,
-  LocalNodeSuccessResult,
+import {
+  type LocalNodeRequestPayload,
+  type LocalNodeSuccessResult,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   MAIA_FEATURE_OPERATIONS,
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect, Queue } from "effect";
+import { Effect, Option, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
@@ -66,7 +67,10 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
-import { executeProjectPageRequest } from "../project-page/index.js";
+import {
+  executeProjectPageRequest,
+  withLiveBlocks,
+} from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -90,6 +94,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CallerOperations } from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
@@ -941,6 +946,25 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       },
       request,
       context.invocationCredential,
+    ).pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            Effect.flatMap(CallerOperations, (admitted) =>
+              Option.match(admitted, {
+                onNone: () => true,
+                onSome: (operations) => operations.has(bound.method),
+              })
+                ? executeFeatureControlRequest(services, bound, context)
+                : Effect.fail(
+                    makeNodeRuntimeError(
+                      SESSION_ROLE_DENIED_ERROR_CODE,
+                      `The caller's pairing role does not allow ${bound.method}.`,
+                    ),
+                  ),
+            ),
+        }),
+      ),
     ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),

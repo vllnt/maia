@@ -22,6 +22,7 @@ Tools below load by group.
 
 - \`session_tools_show\`: names the groups; \`load: [group]\` adds one.
 - \`context_show\`: your ids and actions.
+- \`goal_list\`: your goal.
 - \`session_list\`
 - \`session_search\`
 - \`node_status\`
@@ -31,13 +32,13 @@ Tools below load by group.
 - \`port_lease_renew\`: \`leaseId\`, \`expectedRevision\`.
 - \`port_lease_release\`
 - \`session_message_send\`: \`recipientSessionId\`, \`subject\`, \`body\`.
-- \`session_inbox_check\`: your unread messages.
+- \`session_inbox_check\`: unread messages.
 - \`session_inbox_ack\`: after handling one.
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
 - \`board_task_list\`: tasks by \`path\`, \`state\` or \`labels\`.
 - \`board_task_show\`
 - \`board_task_claim\`: hold \`taskId\`, or the oldest ready task under
-  \`path\`. Keep the returned \`claimToken\` private; a retry cannot return it.
+  \`path\`. Keep the \`claimToken\` private; a retry cannot return it.
 - \`board_task_renew\`: extend the lease.
 - \`board_task_release\`
 - \`board_task_complete\`
@@ -56,9 +57,9 @@ Tools below load by group.
 - \`routine_show\`
 - \`routine_runs\`
 - \`secret_request\`: ask your user for a secret: \`name\`, \`commandId\`.
-- \`secret_reference\`: one-use handle on a secret, by \`name\`.
+- \`secret_reference\`: one-use handle, by \`name\`.
 - \`secret_http\`: one HTTPS call with it: \`reference\`, \`method\`, \`url\`,
-  \`commandId\`. Never write a secret value anywhere.
+  \`commandId\`. Never write a secret value.
 - \`inbox_post\`: show your user a text: \`title\`, \`markdown\`.
 - \`pr_link\`: link your pull request by \`url\`.
 - \`pr_status\`: your pull requests' state.

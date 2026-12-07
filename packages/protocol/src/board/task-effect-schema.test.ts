@@ -255,10 +255,12 @@ describe("board task requests", () => {
     ).toBe(false);
   });
 
-  it("lists the tasks a Session or a Project's Sessions hold, alone or together", () => {
+  it("lists the tasks a Session or a Project's Sessions hold, or a Project's Workspaces keep, alone or together", () => {
     [
       { sessionId: "session_01" },
       { projectId: "project_01" },
+      { inProjectId: "project_01" },
+      { inProjectId: "project_01", state: "ready" },
       { projectId: "project_01", sessionId: "session_01" },
       { projectId: "project_01", workspaceId: "workspace_01" },
     ].forEach((filter) => {
@@ -269,6 +271,7 @@ describe("board task requests", () => {
       { path: "dev" },
       { sessionId: "" },
       { projectId: "p".repeat(129) },
+      { inProjectId: "" },
       { sessionId: "session_01", sessionIds: ["session_02"] },
     ].forEach((filter) => {
       expect(accepts(boardTaskListParametersSchema, filter)).toBe(false);

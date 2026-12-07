@@ -10,17 +10,26 @@ import {
   ROUTINE_AGGREGATE_TYPE,
   SESSION_GOAL_TARGET_TYPE,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { CallerOperations } from "../runtime/node-api/request/index.js";
+
+import { createBoardTask } from "./testing/board-session.js";
 import {
+  driver,
   errorOf,
   launched,
   sessionOf,
   setGuards,
   startedChild,
 } from "./testing/orchestrator.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+import {
+  registerOtherProject,
+  registerOtherWorkspace,
+  sessionPrincipalFixture,
+} from "./testing/session-principal.js";
 
 type Node = Effect.Success<typeof sessionPrincipalFixture>;
 type Request = Parameters<Node["operator"]>[0];
@@ -927,6 +936,411 @@ describe("an orchestrator Session's child queue", () => {
             (payload) => errorOf(fixture.asSession(lead.credential, payload)),
           ),
         ).toEqual(Array.from({ length: 4 }).fill("role_denied"));
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A Session the operator created on `connectionId` with `role`, running, with its credential. */
+const launchedOn = (
+  node: Node,
+  input: {
+    readonly commandId: string;
+    readonly connectionId: string;
+    readonly role: "orchestrator" | "worker";
+  },
+) =>
+  Effect.gen(function* () {
+    const { session } = yield* call(node, {
+      method: "session.create",
+      parameters: {
+        commandId: input.commandId,
+        connectionId: input.connectionId,
+        expectedRevision: "0",
+        ...(input.role === "orchestrator"
+          ? { labels: { owner: input.commandId } }
+          : {}),
+        role: input.role,
+        workspaceId: node.workspaceId,
+      },
+    });
+    node.run(session.id);
+    return { ...(yield* node.launch(session.id)), sessionId: session.id };
+  });
+
+const liveBlock = (
+  id: string,
+  body: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => ({
+  body,
+  id,
+  keeper: "node",
+  purpose: `The live block ${id}.`,
+  type: "live",
+});
+
+/** A Page with goal and inbox bindings, a metric fresh for an hour from the clock's start and one never measured. */
+const PAGE_BLOCKS = [
+  liveBlock("blk_goals", { operation: "goal.list", view: "goal" }),
+  liveBlock("blk_old_goal", { operation: "goal.show", view: "goal" }),
+  liveBlock("blk_inbox", { operation: "inbox.list", view: "inbox" }),
+  {
+    body: {
+      freshness: "PT1H",
+      measuredAt: "1970-01-01T00:00:00.000Z",
+      unit: "min",
+      value: 12,
+    },
+    id: "blk_ci",
+    keeper: "node",
+    purpose: "How long CI takes.",
+    type: "metric",
+  },
+  {
+    body: { freshness: "P1D" },
+    id: "blk_never",
+    keeper: "node",
+    purpose: "A metric nobody measured yet.",
+    type: "metric",
+  },
+];
+
+type Shown = Extract<
+  Effect.Success<ReturnType<Node["operator"]>>,
+  { readonly method: "project.page.show" }
+>;
+
+/** The Sessions whose goals a live goal block shows, sorted. */
+const goalRows = (shown: Shown, blockId: string): readonly string[] => {
+  const live = shown.live[blockId];
+  return live !== undefined &&
+    "result" in live &&
+    live.result.method === "goal.list"
+    ? live.result.items.map(({ sessionId }) => sessionId).toSorted()
+    : [];
+};
+
+const shownOf = (payload: unknown): Shown => {
+  const value = payload as { readonly ok: boolean; readonly result: Shown };
+  return value.result;
+};
+
+describe("Project Page live blocks and goal.list (K2)", () => {
+  it.effect(
+    "evaluates each live block as its reader, reads a metric stale past its freshness and refuses a binding to another Project",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const connectionId = yield* node.connection(4, {
+          executor: "claude-code",
+        });
+        const worker = yield* launchedOn(node, {
+          commandId: "command_worker",
+          connectionId,
+          role: "worker",
+        });
+        const peer = yield* launchedOn(node, {
+          commandId: "command_peer",
+          connectionId,
+          role: "worker",
+        });
+        yield* Effect.forEach([worker, peer], ({ sessionId }) =>
+          call(node, {
+            method: "goal.set",
+            parameters: {
+              commandId: `command_goal_${sessionId}`,
+              dod: [{ text: "Tests pass." }],
+              sessionId,
+              text: `Ship the slice of ${sessionId}.`,
+            },
+          }),
+        );
+        const projectId = node.projectId;
+        const created = yield* call(node, {
+          method: "project.page.create",
+          parameters: {
+            blocks: PAGE_BLOCKS as never,
+            commandId: "command_page",
+            projectId,
+            purpose: "What the agents work toward.",
+            slug: "goals",
+            title: "Goals",
+          },
+        });
+        const show = { projectId, slug: "goals" } as const;
+        const asPerson = yield* call(node, {
+          method: "project.page.show",
+          parameters: show,
+        });
+        const everyone = [worker.sessionId, peer.sessionId].toSorted();
+        expect(goalRows(asPerson, "blk_goals")).toEqual(everyone);
+        expect(goalRows(asPerson, "blk_old_goal")).toEqual(everyone);
+        expect(asPerson.live.blk_inbox).toMatchObject({
+          result: { method: "inbox.list" },
+        });
+        expect(asPerson.metrics).toEqual({
+          ["blk_ci"]: { stale: false },
+          ["blk_never"]: { stale: true },
+        });
+
+        // Acceptance 1: a worker reader sees its own rows alone.
+        const asWorker = shownOf(
+          yield* node.asSession(worker.credential, {
+            method: "project.page.show",
+            parameters: show,
+          }),
+        );
+        expect(goalRows(asWorker, "blk_goals")).toEqual([worker.sessionId]);
+        expect(asWorker.live.blk_inbox).toEqual({ refused: "role_denied" });
+        expect(
+          yield* node.asSession(worker.credential, {
+            method: "goal.list",
+            parameters: { projectId },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            items: [
+              { dod: { done: 0, total: 1 }, sessionId: worker.sessionId },
+            ],
+          },
+        });
+
+        // Acceptance 2: past its freshness under the test clock, the metric reads stale.
+        yield* TestClock.adjust("61 minutes");
+        const later = yield* call(node, {
+          method: "project.page.show",
+          parameters: show,
+        });
+        expect(later.metrics.blk_ci).toEqual({ stale: true });
+
+        // Acceptance 3: the Node refuses a binding that names another Project.
+        const other = yield* registerOtherProject(node.database);
+        const foreign = {
+          method: "project.page.patch",
+          parameters: {
+            commandId: "command_foreign",
+            expectedStructureRevision: created.page.structureRevision,
+            ops: [
+              {
+                block: liveBlock("blk_foreign", {
+                  operation: "session.list",
+                  params: { projectId: other },
+                  view: "sessions",
+                }),
+                op: "block.add",
+              },
+            ],
+            pageId: created.page.id,
+            projectId,
+          },
+        } as const;
+        expect(yield* errorOf(node.operator(foreign as never))).toBe(
+          "frame_invalid",
+        );
+        expect(
+          yield* errorOf(
+            node.asSession(worker.credential, {
+              method: "goal.list",
+              parameters: { projectId: other },
+            }),
+          ),
+        ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A Page of the fixture's Project the operator creates with `blocks`. */
+const pageWith = (
+  node: Node,
+  slug: string,
+  blocks: readonly Readonly<Record<string, unknown>>[],
+) =>
+  call(node, {
+    method: "project.page.create",
+    parameters: {
+      blocks: blocks as never,
+      commandId: `command_page_${slug}`,
+      projectId: node.projectId,
+      purpose: `The ${slug} page.`,
+      slug,
+      title: slug,
+    },
+  });
+
+const showAsPerson = (node: Node, slug: string) =>
+  call(node, {
+    method: "project.page.show",
+    parameters: { projectId: node.projectId, slug },
+  });
+
+/** The ids of a board block's tasks, or its refusal. */
+const boardIds = (shown: Shown, blockId: string) => {
+  const live = shown.live[blockId];
+  if (live === undefined || "refused" in live) return live;
+  return live.result.method === "board.task.list"
+    ? live.result.items.map(({ id }) => id)
+    : [];
+};
+
+describe("Project Page live blocks through the Node's own handlers (K2)", () => {
+  it.effect(
+    "shows every open task of the Project's Workspaces on a board block, none of another Project's, and a worker its own Workspace's",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const open = yield* createBoardTask(node, "command_task_open");
+        const ready = yield* createBoardTask(node, "command_task_ready");
+        const elsewhere = yield* call(node, {
+          method: "board.task.create",
+          parameters: {
+            commandId: "command_task_elsewhere",
+            path: "dev",
+            text: "Another Project's task.",
+            workspaceId: yield* registerOtherWorkspace(node.database),
+          },
+        });
+        yield* pageWith(node, "work", [
+          liveBlock("blk_board", {
+            operation: "board.task.list",
+            view: "board",
+          }),
+          liveBlock("blk_routines", {
+            operation: "routine.list",
+            view: "routines",
+          }),
+        ]);
+        const asPerson = yield* showAsPerson(node, "work");
+        expect(boardIds(asPerson, "blk_board")).toEqual([open.id, ready.id]);
+        expect(boardIds(asPerson, "blk_board")).not.toContain(
+          elsewhere.task.id,
+        );
+        expect(asPerson.live.blk_routines).toEqual({
+          result: { items: [], method: "routine.list" },
+        });
+
+        const connectionId = yield* node.connection(2, {
+          executor: "claude-code",
+        });
+        const worker = yield* launchedOn(node, {
+          commandId: "command_board_worker",
+          connectionId,
+          role: "worker",
+        });
+        const asWorker = shownOf(
+          yield* node.asSession(worker.credential, {
+            method: "project.page.show",
+            parameters: { projectId: node.projectId, slug: "work" },
+          }),
+        );
+        expect(boardIds(asWorker, "blk_board")).toEqual([open.id, ready.id]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a create that binds another Project, and answers a read the Node refuses at show time with its code",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const other = yield* registerOtherProject(node.database);
+        expect(
+          yield* errorOf(
+            pageWith(node, "foreign", [
+              liveBlock("blk_foreign", {
+                operation: "routine.list",
+                params: { projectId: other },
+                view: "routines",
+              }),
+            ]),
+          ),
+        ).toBe("frame_invalid");
+        yield* pageWith(node, "refusals", [
+          liveBlock("blk_state", {
+            operation: "goal.list",
+            params: { state: "asleep" },
+            view: "goal",
+          }),
+          liveBlock("blk_pulls", {
+            operation: "pr.status",
+            view: "pull-requests",
+          }),
+          liveBlock("blk_inbox", { operation: "inbox.list", view: "inbox" }),
+        ]);
+        const shown = yield* showAsPerson(node, "refusals");
+        expect(shown.live).toMatchObject({
+          ["blk_inbox"]: { result: { method: "inbox.list" } },
+          ["blk_pulls"]: { refused: "command_not_implemented" },
+          ["blk_state"]: { refused: "frame_invalid" },
+        });
+
+        // A paired reader's live blocks read within its role's operations.
+        const paired = yield* showAsPerson(node, "refusals").pipe(
+          Effect.provideService(
+            CallerOperations,
+            Option.some(new Set(["project.page.show", "goal.list"])),
+          ),
+        );
+        expect(paired.live.blk_inbox).toEqual({ refused: "role_denied" });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets an orchestrator list its own goal and its child's with its own credential, not a peer's or another Project's",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const connectionId = yield* node.connection(4, {
+          executor: "claude-code",
+        });
+        const lead = yield* launchedOn(node, {
+          commandId: "command_lead",
+          connectionId,
+          role: "orchestrator",
+        });
+        const peer = yield* launchedOn(node, {
+          commandId: "command_peer",
+          connectionId,
+          role: "worker",
+        });
+        const child = yield* driver(node, lead).create("command_child", {
+          connectionId,
+        });
+        yield* Effect.forEach(
+          [lead.sessionId, peer.sessionId, child.id],
+          (sessionId) =>
+            call(node, {
+              method: "goal.set",
+              parameters: {
+                commandId: `command_goal_${sessionId}`,
+                sessionId,
+                text: `The goal of ${sessionId}.`,
+              },
+            }),
+        );
+        const listed = yield* node.asSession(lead.credential, {
+          method: "goal.list",
+          parameters: { projectId: node.projectId },
+        });
+        expect(
+          (
+            listed as {
+              readonly result: {
+                readonly items: readonly { readonly sessionId: string }[];
+              };
+            }
+          ).result.items
+            .map(({ sessionId }) => sessionId)
+            .toSorted(),
+        ).toEqual([child.id, lead.sessionId].toSorted());
+        expect(
+          yield* errorOf(
+            node.asSession(lead.credential, {
+              method: "goal.list",
+              parameters: {
+                projectId: yield* registerOtherProject(node.database),
+              },
+            }),
+          ),
+        ).toBe("role_denied");
       }).pipe(Effect.scoped),
   );
 });

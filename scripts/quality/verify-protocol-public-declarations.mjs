@@ -35,9 +35,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * Finishing a Claude Code sign-in with a pasted code (`connection.login.complete`
  * and its result) and the sign-in owner kind, which every Claude Code
  * authorization result names, bring it to 2,273,854 B.
+ * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
+ * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
+ * reads' results (KNOWLEDGE K2), bring it to 2,298,140 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_273_854 + 8 * 1024;
+const maximumGraphBytes = 2_298_140 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

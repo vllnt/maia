@@ -1281,6 +1281,7 @@ describe("the tools the Node shows a Session", () => {
           "board",
           "browser",
           "fork",
+          "goals",
           "inbox",
           "mailbox",
           "pages",

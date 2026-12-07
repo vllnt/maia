@@ -15,6 +15,9 @@ const LINKS = `links(parent, child) AS (
     UNION ALL SELECT parent_session_id, child_session_id FROM session_delegations
   )`;
 
+/** The Sessions directly under a Session, through any parent link; one `?`, the parent's ID. */
+export const CHILD_SESSIONS_SQL = `WITH ${LINKS} SELECT child FROM links WHERE parent = ?`;
+
 /**
  * A goal's Session and every Session under it, through any parent link; one
  * `?`, the holder's ID. The lineage depth bounds the links, and `UNION` stops

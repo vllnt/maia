@@ -531,7 +531,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * the lists-once budgets rise to the measured 42,394 B (a worker's five
  * Page tools) and 64,464 B (an orchestrator's eight). Of those,
  * `project_page_patch` alone passes 1.2 KiB: it names who may change
- * which block, the rule a Session needs before it writes.
+ * which block, the rule a Session needs before it writes. KNOWLEDGE K2's
+ * `goal_list` sits in the on-demand `goals` group, so no starting list
+ * grows; it adds its measured 752 B to both. `board_task_list`'s
+ * `inProjectId` adds 147 B more: 43,293 B and 65,363 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -564,13 +567,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    42_394,
+    43_293,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    64_464,
+    65_363,
   ],
 ];
 

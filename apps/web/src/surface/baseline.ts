@@ -69,6 +69,7 @@ export const SURFACE_BASELINE: Partial<
   ["execution.worktree.remove.plan"]: "SP-R39",
   ["execution.worktree.status"]: "SP-W31",
   ["goal.clear"]: "SP-W27",
+  ["goal.list"]: "SP-W27",
   ["goal.mark"]: "SP-W27",
   ["hold.list"]: "SP-W32",
   ["hold.place.confirm"]: "SP-R18",
