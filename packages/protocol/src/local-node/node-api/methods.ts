@@ -94,6 +94,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "execution.worktree.remove.plan",
   "execution.worktree.status",
   "goal.clear",
+  "goal.list",
   "goal.mark",
   "goal.set",
   "goal.show",

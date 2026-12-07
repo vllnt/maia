@@ -109,12 +109,14 @@ import {
   admitRequest,
   type AdmittedRequest,
   answeredIn,
+  CallerOperations,
   invalidFrame,
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
   type OperationAnswer,
+  OPERATOR_CALLER,
   type PairingCredentialRequestExecutor,
   type ParsedRequest,
   protocolIncompatibleResponse,
@@ -702,11 +704,9 @@ const executeAuthenticated = (
   request: ParsedRequest,
 ) => {
   if (authentication.kind === "operator")
-    return context.input.executeRequest(
-      request,
-      authentication.token,
-      authentication.credential,
-    );
+    return context.input
+      .executeRequest(request, authentication.token, authentication.credential)
+      .pipe(Effect.provideService(CallerOperations, OPERATOR_CALLER));
   if (authentication.kind === "coordinator")
     return executeCoordinator(context, authentication.token, request);
   if (authentication.kind === "pairing") {

@@ -35,8 +35,10 @@ const live = (
 
 /**
  * The Home every Project starts with: what the Project is for, then what
- * needs a person and what is running. Migration v124 writes the same layout
- * for the Projects that existed before it; a test keeps the two equal.
+ * needs a person and what is running. Migration v124 wrote the same layout
+ * for the Projects that existed before it, with `blk_goal` bound to
+ * `goal.show`, which a show evaluates as `goal.list`; a test keeps the two
+ * equal but for that binding.
  */
 export const DEFAULT_HOME: PageSnapshot = {
   blocks: [
@@ -62,7 +64,7 @@ export const DEFAULT_HOME: PageSnapshot = {
     ),
     live(
       "blk_goal",
-      { operation: "goal.show", view: "goal" },
+      { operation: "goal.list", view: "goal" },
       "The goal and how close it is to done.",
     ),
     live(

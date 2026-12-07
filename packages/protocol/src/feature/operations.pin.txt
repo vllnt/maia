@@ -87,6 +87,7 @@ execution.worktree.remove.apply
 execution.worktree.remove.plan
 execution.worktree.status
 goal.clear
+goal.list
 goal.mark
 goal.set
 goal.show

@@ -1,6 +1,7 @@
 export { type GoalCliDependencies, makeGoalCliClient } from "./client.js";
 export {
   runGoalClear,
+  runGoalList,
   runGoalMark,
   runGoalSet,
   runGoalShow,

@@ -17,6 +17,7 @@ export {
   makeGoalDatabaseOperations,
 } from "./database-operations.js";
 export { type GoalDelivery, goalDeliveryFor } from "./delivery.js";
+export type { GoalListReader } from "./list.js";
 export { createGoalCommandId, setGoalInCreate } from "./mutations.js";
 export {
   isPerson,
