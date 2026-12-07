@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
 import { nodeClientOf, stopSession } from "../node.ts";
@@ -215,6 +216,7 @@ test.describe(
       const { session: local } = await client.createSession(
         {
           commandId: `command_local_health_${key}`,
+          executor: EXECUTOR_IDS.codex,
           expectedRevision: "0",
           title: "Local Session",
           workspaceId: stack.seeded.workspaces.web,
