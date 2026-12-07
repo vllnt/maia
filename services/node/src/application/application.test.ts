@@ -76,6 +76,32 @@ const createManager = (
 
 describe("a manager Session's worktree", () => {
   it.effect(
+    "discards the provisioned worktree when MCP selection is refused",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        const code = yield* errorOf(
+          fixture.operator({
+            method: "session.create",
+            parameters: {
+              commandId: "command_unknown_mcp",
+              connectionId,
+              expectedRevision: "0",
+              mcpServers: ["missing"],
+              role: "worker",
+              workspaceId: fixture.workspaceId,
+              worktree: CODING_WORKTREE,
+            },
+          }),
+        );
+        expect(code).toBe("configuration_invalid");
+        expect(fixture.worktrees.created).toHaveLength(1);
+        expect(fixture.worktrees.discarded).toEqual([fixture.workspaceId]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "is not provisioned for a manager create the taken slot refuses",
     () =>
       Effect.gen(function* () {
@@ -1036,6 +1062,7 @@ describe("a Session principal's Project list", () => {
             readLineage: unused,
             readRoutines: unused,
             readSubtree: unused,
+            readToolSelection: unused,
             searchProjectKnowledge: unused,
             searchSessions: unused,
             secretRecords: {} as never,
@@ -1112,6 +1139,7 @@ const fakeServices = (
   readLineage: unused,
   readRoutines: unused,
   readSubtree: unused,
+  readToolSelection: unused,
   searchProjectKnowledge: unused,
   searchSessions: unused,
   secretRecords: {} as never,

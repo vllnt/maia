@@ -41,6 +41,7 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
+import { migrationOneHundredFortySql } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -212,7 +213,8 @@ const writerRelationsSql =
   migrationOneHundredTwentyFourSql +
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
-  migrationOneHundredThirtySixSql;
+  migrationOneHundredThirtySixSql +
+  migrationOneHundredFortySql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -223,11 +225,10 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DROP TABLE project_pages;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
-// Restore the historical shape so the real startup migrations remain under test.
-const restoreSessionTables = (path: string) =>
-  executeFixtureSql(
-    path,
-    `
+const restoreSessionTablesSql = `
+    DROP TABLE session_tool_selections;
+    DROP TABLE mcp_server_previews;
+    DROP TABLE mcp_servers;
     DROP TABLE session_synced_skills; ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
     DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
@@ -252,8 +253,10 @@ const restoreSessionTables = (path: string) =>
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
     ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
-  `,
-  );
+  `;
 
+// Restore the historical shape so the real startup migrations remain under test.
 export const restoreLegacySessionFixture = (path: string) =>
-  downgradeLegacyJournal(path).pipe(Effect.andThen(restoreSessionTables(path)));
+  downgradeLegacyJournal(path).pipe(
+    Effect.andThen(executeFixtureSql(path, restoreSessionTablesSql)),
+  );

@@ -499,6 +499,13 @@ const secretRequests = (
     : { secretStore: input.services.secrets }),
 });
 
+/** A Session's lineage, subtree and tool selection, as the Node reads them. */
+const lineageReads = (database: NodeDatabaseResource) => ({
+  readLineage: database.readSessionLineage,
+  readSubtree: database.readSessionSubtree,
+  readToolSelection: database.readSessionToolSelection,
+});
+
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   ...optionalGithub(input.services),
   approvals: input.database.approvals,
@@ -517,9 +524,8 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   pages: input.database,
   portLeases: input.portLeases,
   ...successorProposals(input),
-  readLineage: input.database.readSessionLineage,
+  ...lineageReads(input.database),
   readRoutines: input.database.executeRoutineRequest,
-  readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   searchSessions: input.database.searchSessions,
   ...secretRequests(input),

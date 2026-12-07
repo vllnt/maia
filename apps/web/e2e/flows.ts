@@ -237,11 +237,12 @@ export const FLOWS: readonly Flow[] = [
       "connection.detect",
       "connection.list",
       "connection.models.list",
+      "mcp.servers.list",
       "node.remote.list",
     ],
     routeKinds: ["new-session", "new-loose"],
     title:
-      "New Session's picker: executor, model, effort, permission, run in, worktree",
+      "New Session's picker: executor, model, effort, permission, run in, worktree, tools and MCP servers",
     userFlow: "F3",
   }),
   shell({
@@ -480,6 +481,18 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace", "project", "settings"],
     title:
       "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "github-projects",
+    operations: [
+      "project.discover",
+      "project.register",
+      "source-control.repositories.list",
+    ],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "New Project from GitHub: search the repositories gh reaches, one press adds the checkout on this machine",
     userFlow: "F5",
   }),
   shell({

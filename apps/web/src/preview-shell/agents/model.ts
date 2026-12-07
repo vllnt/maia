@@ -13,7 +13,11 @@ export type AgentSetup = {
   /** The protocol executor (harness) id. */
   readonly executor: string;
   readonly instruction: string;
+  /** The registered MCP servers its Sessions start with, by name: Claude Code and Codex alone. */
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
+  /** The tool groups its Sessions start with; absent or empty leaves the Node's own set. */
+  readonly tools?: readonly string[];
 };
 
 export type AgentDetail = AgentSetup & {

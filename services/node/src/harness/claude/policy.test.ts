@@ -405,3 +405,22 @@ describe("Claude worker guard with the Node's read denials", () => {
     expect(guarded("Read", read("..canary"))).toEqual({ allowed: true });
   });
 });
+
+const decideMcp = (tool: string) =>
+  guardToolUse({
+    mcpServerTools: ["mcp__maia_mcp_echo__"],
+    realpath: (path) => links.get(path),
+    tool,
+    toolInput: {},
+    worktree,
+  }).allowed;
+
+describe("Claude selected MCP server tools", () => {
+  it("allows the tools of a selected server by its prefix, and no other server's", () => {
+    expect([
+      decideMcp("mcp__maia_mcp_echo__say"),
+      decideMcp("mcp__maia_mcp_echoes__say"),
+      decideMcp("mcp__personal__say"),
+    ]).toEqual([true, false, false]);
+  });
+});

@@ -6,7 +6,7 @@
 
 import { agentsOf, type Route } from "../frame";
 import { SECTIONS } from "../settings";
-import { type CommandId, commandOf } from "../topbar";
+import { type CommandId, commandOf, TOOL_IDS } from "../topbar";
 
 import { hasFilters, parseQuery, passes, type SessionFacets } from "./filters";
 
@@ -331,6 +331,19 @@ const viewItems = [
     id: "action:toggle-session",
     keywords: ["show", "hide", "branch", "lineage", "node", "pull request"],
   }),
+  commandItem({
+    command: "toggle-maximize",
+    id: "action:toggle-maximize",
+    keywords: ["full", "expand", "restore", "panel"],
+  }),
+  // The Tools menu's tools; Device waits for its pane.
+  ...TOOL_IDS.filter((id) => id !== "tool-device").map((command) =>
+    commandItem({
+      command,
+      id: `action:${command}`,
+      keywords: ["open", "pane", "tool"],
+    }),
+  ),
   item({
     id: "action:customise",
     keywords: ["customize", "appearance", "layout", "sidebar", "widgets"],

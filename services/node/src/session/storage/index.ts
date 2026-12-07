@@ -80,6 +80,13 @@ export {
 export { readSessionRestartHandoff } from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";
 export {
+  makeToolSelectionDatabaseOperations,
+  readToolSelection,
+  type SessionToolSelection,
+  successorToolSelection,
+  type ToolSelectionDatabaseOperations,
+} from "./tool-selection/index.js";
+export {
   type ArchiveSessionInput,
   type InjectedSkill,
   makeSessionWorktreeStore,

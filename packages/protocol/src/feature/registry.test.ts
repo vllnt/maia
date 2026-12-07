@@ -123,6 +123,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "session-tool",
       "browser",
       "source-control",
+      "mcp-servers",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -252,6 +253,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.command.confirm",
       "browser.navigate",
       "browser.act",
+      "mcp.servers.change.confirm",
     ],
   );
 });
@@ -666,6 +668,8 @@ test("pins the exact set of methods the private-network listener never serves", 
     [
       "connection.gateway.create",
       "connection.github.create",
+      "mcp.servers.change.confirm",
+      "mcp.servers.change.preview",
       "node.pairing.confirm",
       "node.pairing.preview",
       "node.pairing.show",
@@ -862,6 +866,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "interaction.list",
       "interaction.respond",
       "interaction.show",
+      "mcp.servers.list",
       "migration.plan.check",
       "node.pairing.show",
       "node.reach.show",
@@ -989,6 +994,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "skills.sync.confirm",
       "skills.sync.preview",
       "skills.sync.show",
+      "source-control.repositories.list",
       "source-control.status",
       "team-workspace.bootstrap.apply",
       "team-workspace.bootstrap.preview",

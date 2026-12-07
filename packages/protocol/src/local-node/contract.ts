@@ -308,6 +308,10 @@ import type {
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
 import type {
+  McpServersRequestPayload,
+  McpServersResultPayload,
+} from "../mcp-servers/index.js";
+import type {
   MigrationPlanCheckParameters,
   MigrationPlanCheckResult,
 } from "../migration/index.js";
@@ -608,7 +612,10 @@ import type {
   SkillsSyncShowParameters,
   SkillsSyncShowResult,
 } from "../skills-sync/index.js";
-import type { SourceControlStatusResult } from "../source-control/index.js";
+import type {
+  SourceControlRepositoriesListParameters as RepositoriesList,
+  SourceControlResult,
+} from "../source-control/index.js";
 import type {
   TeamWorkspaceBootstrapApplyParameters,
   TeamWorkspaceBootstrapApplyResult,
@@ -693,11 +700,6 @@ import {
   localNodeSuccessResultEffectSchema,
   localNodeTokenEffectSchema,
   monitorBootstrapCreateResultEffectSchema,
-  nodeApiAuthenticationEffectSchema,
-  nodeApiConnectionDescriptorEffectSchema,
-  nodeApiEndpointEffectSchema,
-  nodeApiLoopbackEndpointEffectSchema,
-  nodeApiReadyRecordEffectSchema,
   receiptListParametersEffectSchema,
 } from "./effect-schema.js";
 import {
@@ -1307,6 +1309,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
   | LocalNodeRequest<"skills.sync.show", SkillsSyncShowParameters>
+  | LocalNodeRequest<"source-control.repositories.list", RepositoriesList>
   | LocalNodeRequest<"source-control.status", Record<string, never>>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
@@ -1441,7 +1444,8 @@ export type LocalNodeRequestPayload =
       WorkspaceRepositoryAttachParameters
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
-  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
+  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
+  | McpServersRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1627,6 +1631,7 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult
@@ -1731,7 +1736,7 @@ export type LocalNodeSuccessResult =
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult
-  | SourceControlStatusResult
+  | SourceControlResult
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult
@@ -1794,37 +1799,6 @@ const localNodeResponseEnvelopeSchemaExact: typeof localNodeResponseEnvelopeSche
   localNodeResponseEnvelopeSchemaFacade;
 export const localNodeResponseEnvelopeSchema: RuntimeSchema<LocalNodeResponseEnvelope> =
   localNodeResponseEnvelopeSchemaExact;
-
-export const nodeApiAuthenticationSchema = makeEffectRuntimeSchema(
-  nodeApiAuthenticationEffectSchema,
-);
-export type NodeApiAuthentication = InferRuntimeSchema<
-  typeof nodeApiAuthenticationSchema
->;
-
-export const nodeApiEndpointSchema = makeEffectRuntimeSchema(
-  nodeApiEndpointEffectSchema,
-);
-export type NodeApiEndpoint = InferRuntimeSchema<typeof nodeApiEndpointSchema>;
-
-/** The endpoint of a Session, which reaches its Node on loopback alone. */
-export const nodeApiLoopbackEndpointSchema = makeEffectRuntimeSchema(
-  nodeApiLoopbackEndpointEffectSchema,
-);
-
-export const nodeApiReadyRecordSchema = makeEffectRuntimeSchema(
-  nodeApiReadyRecordEffectSchema,
-);
-export type NodeApiReadyRecord = InferRuntimeSchema<
-  typeof nodeApiReadyRecordSchema
->;
-
-export const nodeApiConnectionDescriptorSchema = makeEffectRuntimeSchema(
-  nodeApiConnectionDescriptorEffectSchema,
-);
-export type NodeApiConnectionDescriptor = InferRuntimeSchema<
-  typeof nodeApiConnectionDescriptorSchema
->;
 
 export type NodeApiHttpRequest = LocalNodeRequestEnvelope;
 export const nodeApiHttpRequestSchema: RuntimeSchema<NodeApiHttpRequest> =

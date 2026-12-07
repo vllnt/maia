@@ -62,6 +62,7 @@
     "inbox.settle": ["shell-data/commands.ts"],
     "inbox.show": ["shell-data/commands.ts"],
     "inbox.snooze": ["shell-data/commands.ts"],
+    "mcp.servers.list": ["shell-data/read.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
@@ -187,6 +188,7 @@
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],
+    "source-control.repositories.list": ["shell-data/new-project/commands.ts"],
     "source-control.status": ["shell-data/source-control/live.tsx"],
     "terminal.controller.acquire": ["shell-data/terminal/programs.ts"],
     "terminal.controller.release": ["shell-data/terminal/programs.ts"],

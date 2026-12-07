@@ -295,11 +295,12 @@ describe("pickerSections in a new Session", () => {
     phase: "new",
   });
 
-  it("lists Executor, Model and Effort in that order", () => {
+  it("lists Executor, Model, Effort and Tools in that order", () => {
     expect(sections.map((candidate) => candidate.id)).toEqual([
       "executor",
       "model",
       "effort",
+      "tools",
     ]);
   });
 
@@ -347,6 +348,7 @@ describe("pickerSections in a new Session", () => {
     expect(next.map((candidate) => candidate.id)).toEqual([
       "executor",
       "effort",
+      "tools",
     ]);
   });
 
@@ -356,7 +358,10 @@ describe("pickerSections in a new Session", () => {
       options: OPTIONS,
       phase: "new",
     });
-    expect(next.map((candidate) => candidate.id)).toEqual(["executor"]);
+    expect(next.map((candidate) => candidate.id)).toEqual([
+      "executor",
+      "tools",
+    ]);
   });
 
   it("keeps a current model outside the list visible and checked", () => {
@@ -1317,5 +1322,116 @@ describe("a vendor executor's models (a CLI default and any model id)", () => {
     expect(
       startedModel(VENDOR, "opus")?.switches?.items.map(({ value }) => value),
     ).toEqual(["sonnet", "haiku"]);
+  });
+});
+
+describe("the tool set a new Session starts with", () => {
+  const CODEX = "codex-cli";
+  const vendorOffer: PickerOffer = {
+    executors: [
+      ...OFFER.executors,
+      {
+        efforts: [],
+        glyph: "beta",
+        id: CODEX,
+        label: "Codex",
+        models: [],
+        permissions: ["default", "plan"],
+      },
+    ],
+    mcpServers: ["echo", "docs"],
+  };
+  const sections = (choice: Parameters<typeof choose>[0]) =>
+    pickerSections({ choice, options: vendorOffer, phase: "new" });
+  const pick = (
+    choice: Parameters<typeof choose>[0],
+    kind: "mcp" | "tools",
+    value: string,
+  ) => choose(choice, vendorOffer, { kind, value });
+
+  it("offers every tool group but core, and MCP servers for a vendor CLI alone", () => {
+    const tools = sections(NEW_CHOICE).find(({ id }) => id === "tools");
+    expect(tools?.items.map(({ value }) => value)).not.toContain("core");
+    expect(tools?.items.map(({ value }) => value)).toContain("board");
+    expect(sections(NEW_CHOICE).some(({ id }) => id === "mcp")).toBe(false);
+    const vendor = { executor: CODEX };
+    expect(
+      sections(vendor)
+        .find(({ id }) => id === "mcp")
+        ?.items.map(({ value }) => value),
+    ).toEqual(["echo", "docs"]);
+    expect(
+      pickerSections({
+        choice: vendor,
+        options: { executors: vendorOffer.executors },
+        phase: "new",
+      }).some(({ id }) => id === "mcp"),
+    ).toBe(false);
+  });
+
+  it("shows neither set on a started Session", () => {
+    expect(
+      pickerSections({
+        choice: { executor: CODEX },
+        options: vendorOffer,
+        phase: "started",
+      }).filter(({ id }) => id === "mcp" || id === "tools"),
+    ).toEqual([]);
+  });
+
+  it("drops selected MCP servers on leaving the sandbox and disables their picks under host authority", () => {
+    const host = choose(
+      { executor: CODEX, mcpServers: ["echo"] },
+      vendorOffer,
+      { kind: "permission", value: "plan" },
+    );
+    expect(host).toEqual({ executor: CODEX, permission: "plan" });
+    const mcp = sections(host).find(({ id }) => id === "mcp");
+    expect(mcp?.note).toBe("MCP servers need the Maia sandbox");
+    expect(mcp?.items.every(({ disabled }) => disabled)).toBe(true);
+    expect(
+      sessionCreateFieldsOf({ ...host, mcpServers: ["echo"] }, vendorOffer),
+    ).toEqual({ executor: CODEX, hostAuthority: true, permission: "plan" });
+    expect(
+      sessionCreateFieldsOf(
+        { ...host, checkout: "worktree", mcpServers: ["echo"] },
+        vendorOffer,
+      ).mcpServers,
+    ).toEqual(["echo"]);
+  });
+
+  it("toggles each value, and an empty set leaves the choice", () => {
+    const one = pick({ executor: CODEX }, "tools", "board");
+    const two = pick(pick(one, "tools", "mailbox"), "mcp", "echo");
+    expect(two).toEqual({
+      executor: CODEX,
+      mcpServers: ["echo"],
+      tools: ["board", "mailbox"],
+    });
+    expect(
+      sections(two)
+        .find(({ id }) => id === "tools")
+        ?.items.filter(({ checked }) => checked)
+        .map(({ value }) => value),
+    ).toEqual(["board", "mailbox"]);
+    expect(pick(one, "tools", "board")).toEqual({ executor: CODEX });
+  });
+
+  it("sends the set to session.create, and MCP servers only to a vendor CLI the Node still lists them for", () => {
+    expect(
+      sessionCreateFieldsOf(
+        { executor: CODEX, mcpServers: ["echo", "gone"], tools: ["board"] },
+        vendorOffer,
+      ),
+    ).toEqual({ executor: CODEX, mcpServers: ["echo"], tools: ["board"] });
+    expect(
+      sessionCreateFieldsOf(
+        { ...NEW_CHOICE, mcpServers: ["echo"], tools: ["board"] },
+        vendorOffer,
+      ),
+    ).toEqual({
+      ...sessionCreateFieldsOf(NEW_CHOICE, OFFER),
+      tools: ["board"],
+    });
   });
 });

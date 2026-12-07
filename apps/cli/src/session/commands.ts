@@ -122,6 +122,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--goal",
   "--harness",
   "--label",
+  "--mcp",
   "--model",
   "--name",
   "--permission",
@@ -130,6 +131,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--agent-definition-digest",
   "--role",
   "--title",
+  "--tools",
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
@@ -348,6 +350,7 @@ const readSessionSelection = (
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
     ...readLabels(options.get("--label")),
+    ...readToolSelection(options),
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
@@ -355,6 +358,36 @@ const readSessionSelection = (
     workspaceId,
   };
   return { ...selection, ...readWorktreeOptions(options) };
+};
+
+/** The tool groups `--tools` names, checked against `session.create`'s own schema before any request. */
+const readToolGroups = (value: string): CreateSessionInput["tools"] => {
+  const checked = sessionCreateParametersSchema.safeParse({
+    commandId: "command_cli",
+    expectedRevision: "0",
+    tools: value.split(","),
+    workspaceId: "workspace_cli",
+  });
+  if (!checked.success || checked.data.tools === undefined)
+    throw new CliArgumentError(
+      "Option '--tools' takes distinct tool group IDs, comma-separated, such as 'board,mailbox'.",
+    );
+  return checked.data.tools;
+};
+
+/**
+ * The groups and servers a Session starts with, each comma-separated, such
+ * as `--tools board,mailbox --mcp docs`; the Node checks each server name.
+ */
+const readToolSelection = (
+  options: ParsedOptions["options"],
+): Pick<CreateSessionInput, "mcpServers" | "tools"> => {
+  const tools = options.get("--tools");
+  const servers = options.get("--mcp");
+  return {
+    ...(servers === undefined ? {} : { mcpServers: servers.split(",") }),
+    ...(tools === undefined ? {} : { tools: readToolGroups(tools) }),
+  };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */

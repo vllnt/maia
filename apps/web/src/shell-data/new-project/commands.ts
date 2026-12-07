@@ -61,6 +61,20 @@ export const addProject = (input: {
     ),
   );
 
+/**
+ * The GitHub repositories the host's signed-in `gh` reaches
+ * (`source-control.repositories.list`): the account's own without text,
+ * and the ones whose name holds `query` with it.
+ */
+export const listGithubRepositories = (query: string) =>
+  readNode((client, options) =>
+    client.call(
+      "source-control.repositories.list",
+      query === "" ? {} : { query },
+      options,
+    ),
+  );
+
 /** The Git repositories the Node finds on its machine that are no Project yet (`project.discover`). */
 export const discoverRepositories = readNode((client, options) =>
   client.call("project.discover", {}, options),

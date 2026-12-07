@@ -37,7 +37,10 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { readSourceControlStatus } from "../github/host/index.js";
+import {
+  listSourceControlRepositories,
+  readSourceControlStatus,
+} from "../github/host/index.js";
 import {
   executeGithubRequest,
   type GithubRequestServices,
@@ -59,6 +62,7 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMcpServersRequest } from "../mcp-servers/index.js";
 import { executeMigrationRequest } from "../migration/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
@@ -941,6 +945,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  mcpServers: (services, request, context) =>
+    executeMcpServersRequest(services, request, context.invocationCredential),
   migration: (services, request) =>
     executeMigrationRequest(
       {
@@ -1065,10 +1071,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
-  sourceControl: ({ githubHost }) =>
-    githubHost === undefined
-      ? unavailable("Source-control reads are unavailable on this Node.")
-      : readSourceControlStatus(githubHost),
+  sourceControl: ({ githubHost }, request) => {
+    if (githubHost === undefined)
+      return unavailable("Source-control reads are unavailable on this Node.");
+    return request.method === "source-control.status"
+      ? readSourceControlStatus(githubHost)
+      : listSourceControlRepositories(githubHost, request.parameters);
+  },
   teamWorkspace: (services, request) =>
     executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,

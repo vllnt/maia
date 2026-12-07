@@ -1,11 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  type McpServerSpec,
+  SESSION_EFFORT_LEVELS,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { activeServersNamed } from "../../mcp-servers/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionEffort } from "./executor/index.js";
+import { readToolSelection } from "./tool-selection/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -41,6 +47,8 @@ export type SessionRuntimeActivation = {
     /** The instruction of the Agent revision the Session started from. */
     readonly instruction?: string;
     readonly kind: string;
+    /** The selected MCP servers still active in the Node's registry, read at each launch. */
+    readonly mcpServers?: readonly McpServerSpec[];
     /** The model a gateway Session fixed at creation. */
     readonly model?: string;
   };
@@ -345,6 +353,34 @@ const withAgentInstruction = (
       };
 };
 
+/**
+ * Adds the MCP servers the Session selected that the registry still holds
+ * active; this launch drops one removed since creation.
+ */
+const withMcpServers = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation => {
+  if (activation.executor === undefined) return activation;
+  const names = readToolSelection(database, activation.sessionId)?.mcpServers;
+  if (names === undefined || names.length === 0) return activation;
+  return {
+    ...activation,
+    executor: {
+      ...activation.executor,
+      mcpServers: activeServersNamed(database, names).map(
+        ({ name, transport }) => ({ name, transport }),
+      ),
+    },
+  };
+};
+
+const withExecutorInputs = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation =>
+  withMcpServers(database, withAgentInstruction(database, activation));
+
 export const readSessionActivation = (
   database: DatabaseSync,
   sessionId: string,
@@ -354,7 +390,7 @@ export const readSessionActivation = (
     .get(sessionId);
   return row === undefined
     ? undefined
-    : withAgentInstruction(database, activationFromRow(row));
+    : withExecutorInputs(database, activationFromRow(row));
 };
 
 /** A stop fences sends and launches even before the Session has an activation. */
@@ -386,7 +422,7 @@ export const listSessionActivations = (
        ORDER BY activation.created_at LIMIT ?`,
     )
     .all(status, limit)
-    .map((row) => withAgentInstruction(database, activationFromRow(row)));
+    .map((row) => withExecutorInputs(database, activationFromRow(row)));
 
 /**
  * The value every write of an activation row gives `updated_at`: the record

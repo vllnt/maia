@@ -32,6 +32,8 @@ import {
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "mcp.servers.change.confirm",
+  "mcp.servers.change.preview",
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.principal.confirm",
@@ -50,6 +52,7 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
 const LEAVES_WITH_SUBCOMMANDS = [
   "agent",
   "login",
+  "mcp",
   "node pair",
   "session turn queue",
 ] as const;
@@ -124,6 +127,7 @@ const LEAF_VERBS = new Set([
   "plan",
   "post",
   "promote",
+  "propose",
   "queue",
   "read",
   "reconcile",
@@ -667,4 +671,26 @@ void test("the grammar lint reads exactly the usages of the tree and finds none 
   const linted = runGrammarLint();
   assert.equal(linted.status, 0, linted.stderr);
   assert.equal(linted.stderr, "");
+});
+
+void test("each MCP server change goes through a preview and a confirmation, and the list reads only", () => {
+  assert.deepEqual(
+    TREE_FRAGMENTS.flatMap(({ leaves }) => leaves)
+      .filter(([usage]) => usage.startsWith("mcp server "))
+      .map(([usage, , operations]) => [
+        usage.split(" ").slice(0, 3).join(" "),
+        operations,
+      ]),
+    [
+      ["mcp server list", "mcp.servers.list"],
+      [
+        "mcp server add",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+      [
+        "mcp server remove",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+    ],
+  );
 });

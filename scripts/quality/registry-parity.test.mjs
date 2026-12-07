@@ -341,6 +341,12 @@ void test("parses protocol and help family contracts without executing a node", 
     ),
     ["node.status", "turn.interrupt"],
   );
+  assert.deepEqual(
+    parseContractMethods(
+      'export type FeaturePayload =\n  | {\n      readonly method: "mcp.servers.list";\n      readonly parameters: List;\n    };\n',
+    ),
+    ["mcp.servers.list"],
+  );
 });
 
 const TREE_FRAGMENT_FIXTURE = `export const NODE_TREE: TreeFragment = {

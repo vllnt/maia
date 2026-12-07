@@ -108,6 +108,17 @@ export const createRepository = async (
   return repository;
 };
 
+/** A repository under `code` whose origin is `origin`, as a clone of it would be. */
+export const createCheckout = async (
+  root: string,
+  name: string,
+  origin: string,
+): Promise<string> => {
+  const repository = await createRepository(root, name, "code");
+  await gitIn(repository, root)("remote", "add", "origin", origin);
+  return repository;
+};
+
 /** Registers a Project and returns its id and the id of its first Workspace. */
 const registerProject = async (
   { client, root }: SeedContext & { readonly root: string },
