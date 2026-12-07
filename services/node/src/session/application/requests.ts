@@ -340,12 +340,8 @@ const requireFreeManagerSlot = (
         workspaceId: input.parameters.workspaceId,
       });
 
-/**
- * When the create transaction loses the manager slot to a racing create, the
- * checkout this attempt provisioned has no Session to own or prune it, so the
- * worktree owner removes it.
- */
-const discardWorktreeOfLostManagerSlot =
+/** Discards an unowned checkout after a refused selection or lost manager slot. */
+const discardRefusedWorktree =
   (
     services: SessionRequestServices,
     worktree: CreateSessionWorktree | undefined,
@@ -355,7 +351,8 @@ const discardWorktreeOfLostManagerSlot =
   ): Effect.Effect<TResult, NodeRuntimeError> =>
     create.pipe(
       Effect.tapError((error) =>
-        error.code === MANAGER_EXISTS_ERROR_CODE &&
+        (error.code === MANAGER_EXISTS_ERROR_CODE ||
+          error.code === "configuration_invalid") &&
         worktree !== undefined &&
         services.worktrees !== undefined
           ? services.worktrees.discard(worktree.workspaceId)
@@ -404,7 +401,7 @@ const requestedWorktree = (
       ).pipe(Effect.map(Option.some));
 };
 
-/** Provisions the checkout, then creates the Session; a lost manager slot discards the checkout. */
+/** Provisions the checkout, then creates the Session; a refused selection or lost manager slot discards the unowned checkout. */
 const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
   services: SessionRequestServices,
   input: CreateInput,
@@ -417,7 +414,7 @@ const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
       ...input,
       ...(worktree === undefined ? {} : { worktree }),
     })
-    .pipe(discardWorktreeOfLostManagerSlot(services, worktree));
+    .pipe(discardRefusedWorktree(services, worktree));
 });
 
 /** The Session, created after the coding worktree its caller asks for. */
