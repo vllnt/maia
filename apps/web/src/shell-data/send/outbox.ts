@@ -9,7 +9,7 @@ import {
   queueMessage,
 } from "../../composer";
 import {
-  type Connection,
+  Connection,
   readNode,
   type WriteFailure,
   writeNode,
@@ -85,12 +85,16 @@ export type Delivery =
   | "steered"
   | { readonly delivery: "resuming"; readonly turnId: string };
 
-/** The Session's revision now: a retry may follow a change the snapshot has not read yet. */
+/** Reads the Session again before a steer or retry that needs the current revision. */
 const revisionNow = (sessionId: string) =>
-  readNode((client, options) =>
-    client.showSession({ sessionId }, options),
-  ).pipe(
-    Effect.map(({ session }) => session.revision),
+  Effect.gen(function* () {
+    const { forgetReadsOf } = yield* Connection;
+    yield* forgetReadsOf("session.show");
+    const { session } = yield* readNode((client, options) =>
+      client.showSession({ sessionId }, options),
+    );
+    return session.revision;
+  }).pipe(
     Effect.mapError((): WriteFailure => ({
       text: "The Node did not say where the Session stands.",
     })),
@@ -199,9 +203,11 @@ export const deliver = (
 ) =>
   keepingCommand((commandId, retry) =>
     Effect.gen(function* () {
-      const revision = retry
-        ? yield* revisionNow(session.id)
-        : session.revision;
+      // Queuing a message can advance the revision before the page catches up.
+      const revision =
+        retry || mode === "steer"
+          ? yield* revisionNow(session.id)
+          : session.revision;
       const message = {
         attachments,
         commandId,

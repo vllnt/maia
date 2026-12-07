@@ -160,7 +160,7 @@ test.describe(
       const methods = calledMethods(page);
       const sessionId = await startSession(
         page,
-        ownWords("Wait: tidy the tree"),
+        ownWords("Hold: tidy the tree"),
       );
       const stack = await stackOf();
       const client = await nodeClientOf(stack.node.root);
@@ -176,7 +176,8 @@ test.describe(
 
       await page.getByRole("button", { exact: true, name: "Pause" }).click();
       const confirm = page.getByRole("group", { name: "Pause this Session" });
-      await expect(confirm).toContainText("1 open turn stops");
+      // The running turn and both native goal commands are open.
+      await expect(confirm).toContainText("3 open turns stop");
       // The one confirm is in the page: no dialog opens over it.
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await confirm.getByRole("button", { name: "Pause Session" }).click();

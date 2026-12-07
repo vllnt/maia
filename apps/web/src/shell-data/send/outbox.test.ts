@@ -371,7 +371,7 @@ describe("deliver", () => {
     });
   });
 
-  it("steers the running turn with no confirm step for the person: preview, then confirm at once", async () => {
+  it("reads the current Session revision and steers the running turn without a prompt", async () => {
     const node = makeNode({ running: true });
     const result = await runOn(
       node,
@@ -379,13 +379,17 @@ describe("deliver", () => {
     );
     expect(result).toMatchObject({ success: "steered" });
     expect(node.methods()).toEqual([
+      "session.show",
       "turn.queue.list",
       "turn.steer.preview",
       "turn.steer.confirm",
     ]);
     const [preview] = node.sent("turn.steer.preview");
     const [confirm] = node.sent("turn.steer.confirm");
-    expect(preview?.turnId).toBe("turn_live");
+    expect(preview).toMatchObject({
+      expectedRevision: "9",
+      turnId: "turn_live",
+    });
     expect(confirm?.commandId).toBe(preview?.commandId);
   });
 
@@ -422,7 +426,11 @@ describe("deliver", () => {
     ).toMatchObject({
       success: "started",
     });
-    expect(node.methods()).toEqual(["turn.queue.list", "turn.send"]);
+    expect(node.methods()).toEqual([
+      "session.show",
+      "turn.queue.list",
+      "turn.send",
+    ]);
   });
 
   it("says a steer with files started a turn when nothing runs, and sends it now when one does", async () => {
@@ -442,7 +450,11 @@ describe("deliver", () => {
       busy,
       deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
     );
-    expect(busy.methods()).toEqual(["turn.queue.list", "turn.send"]);
+    expect(busy.methods()).toEqual([
+      "session.show",
+      "turn.queue.list",
+      "turn.send",
+    ]);
     expect(busy.sent("turn.send")[0]).toMatchObject({ delivery: "now" });
   });
 });
