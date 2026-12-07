@@ -2,6 +2,8 @@
 
 import { createContext, type ReactNode, use, useId } from "react";
 
+import { cn } from "@vllnt/ui";
+
 /** A Node a person can pick: its key, its name, and whether it can serve now. */
 export type NodeOption = {
   readonly key: string;
@@ -57,6 +59,8 @@ export const POLLED_NOTE =
 const SELECT =
   "h-9 w-full max-w-full rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] dark:[color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(var(--shell-text-secondary))]";
 
+const INLINE_SELECT = cn(SELECT, "h-7 w-auto max-w-[14rem] max-md:h-9");
+
 const NOTE =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 
@@ -70,23 +74,34 @@ const optionText = ({ label, reachable }: NodeOption) =>
 /**
  * The Node field: a native select of the host's Nodes, and the polling note
  * while the current Node sends no live changes. Picking a Node opens the
- * page `landing` names on it.
+ * page `landing` names on it. `inline` sets the label beside a narrow
+ * select, for a page's header.
  */
 export const NodeField = ({
+  inline = false,
+  label,
   landing,
   view,
 }: {
+  readonly inline?: boolean;
+  readonly label: string;
   readonly landing: NodeLanding;
   readonly view: NodeSwitchView;
 }) => {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
+    <div
+      className={
+        inline
+          ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+          : "flex flex-col gap-1"
+      }
+    >
       <label className={NOTE} htmlFor={id}>
-        Node
+        {label}
       </label>
       <select
-        className={SELECT}
+        className={inline ? INLINE_SELECT : SELECT}
         id={id}
         onChange={(event) => {
           view.onSelect(event.target.value, landing);
@@ -100,20 +115,26 @@ export const NodeField = ({
         ))}
       </select>
       {view.listFailure === undefined ? null : (
-        <p className={NOTE}>{view.listFailure}</p>
+        <p className={cn(NOTE, inline && "basis-full")}>{view.listFailure}</p>
       )}
-      {view.current.live ? null : <p className={NOTE}>{POLLED_NOTE}</p>}
+      {view.current.live ? null : (
+        // Inline, a note takes its own line, so the header keeps its place.
+        <p className={cn(NOTE, inline && "basis-full")}>{POLLED_NOTE}</p>
+      )}
     </div>
   );
 };
 
-/** The rail's Node switcher, above the Projects; nothing where the host reaches one Node. */
-export const NodeSwitcher = () => {
+/**
+ * The machine the window reads, in Workspace Home's header and on the page
+ * a Node that does not answer leaves (the frame's failure panel). The
+ * sidebar holds Workspace and Project navigation alone, so the choice lives
+ * here; nothing where the host reaches one Node.
+ */
+export const PageNode = () => {
   const view = useNodeSwitch();
   return view === undefined ? null : (
-    <div className="px-1 pb-1 pt-2">
-      <NodeField landing="workspace" view={view} />
-    </div>
+    <NodeField inline label="Machine" landing="workspace" view={view} />
   );
 };
 
@@ -126,7 +147,7 @@ export const NewSessionNode = () => {
   if (view === undefined) return null;
   return (
     <div className="mt-4 flex max-w-md flex-col gap-2">
-      <NodeField landing="new-session" view={view} />
+      <NodeField label="Run on" landing="new-session" view={view} />
       {view.placementFailure === undefined ? null : (
         <p className={NOTE}>{view.placementFailure}</p>
       )}
