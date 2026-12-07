@@ -198,6 +198,7 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
   };
   const show = (
     usage: typeof tokenUsage & {
+      cacheWriteTokens?: number;
       contextTokens?: number;
       contextWindow?: number;
       modelCallCount?: number;

@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
+  grantTestConnection,
+  seedTestConnection,
+} from "../../../testing/connection-access.js";
+import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
 } from "../../../testing/database.js";
@@ -716,24 +720,20 @@ describe("durable session turns", () => {
   });
 
   it("keeps a completed turn's executor, account, model and reported cost, and only a model and cost the protocol carries", () => {
-    database.exec("PRAGMA foreign_keys = OFF");
-    database
-      .prepare(
-        `INSERT INTO connections(connection_id, name, executor,
-           config_root_kind, config_root_path, state, max_concurrent_sessions,
-           revision, created_at, updated_at)
-         VALUES ('connection_usage', 'usage', 'claude-code', 'system-default',
-           NULL, 'enabled', 8, 1, ?, ?)`,
-      )
-      .run(sessionTestRecordedAt, sessionTestRecordedAt);
+    const connectionId = seedTestConnection(database, "usage", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, connectionId, {
+      id: "project_01",
+      kind: "project",
+    });
     database
       .prepare(
         `INSERT INTO session_executor_bindings(session_id, executor,
            connection_id, model, created_at)
-         VALUES (?, 'claude-code', 'connection_usage', 'claude-chosen', ?)`,
+         VALUES (?, 'claude-code', ?, 'claude-chosen', ?)`,
       )
-      .run(sessionId, sessionTestRecordedAt);
-    database.exec("PRAGMA foreign_keys = ON");
+      .run(sessionId, connectionId, sessionTestRecordedAt);
     const run = (commandId: string, revision: string, at: number) => {
       const sent = send(database, {
         commandId,
