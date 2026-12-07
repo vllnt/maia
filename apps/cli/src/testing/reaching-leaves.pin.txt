@@ -199,6 +199,7 @@ session interaction show
 session list
 session move
 session observe
+session open
 session pause
 session pin
 session placement show

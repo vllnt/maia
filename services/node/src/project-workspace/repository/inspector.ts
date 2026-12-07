@@ -68,6 +68,8 @@ export type RevalidatableRepositoryIdentity = Pick<
   InspectedRepository,
   | "gitCommonDirectory"
   | "gitCommonDirectoryIdentity"
+  | "gitDirectory"
+  | "gitDirectoryIdentity"
   | "rootIdentity"
   | "rootPath"
 >;
@@ -683,20 +685,31 @@ const requireRepositoryIdentity = Effect.fn(
 });
 
 const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
-  function* (repository: RevalidatableRepositoryIdentity) {
+  function* ({
+    gitCommonDirectory,
+    gitCommonDirectoryIdentity,
+    gitDirectory,
+    gitDirectoryIdentity,
+    rootIdentity,
+    rootPath,
+  }: RevalidatableRepositoryIdentity) {
+    yield* requireRepositoryIdentity(rootPath, rootIdentity, {
+      changed: "The repository root changed before use.",
+      missing: "The Project's folder is missing: it was moved or deleted.",
+    });
     yield* requireRepositoryIdentity(
-      repository.rootPath,
-      repository.rootIdentity,
-      {
-        changed: "The repository root changed before use.",
-        missing: "The Project's folder is missing: it was moved or deleted.",
-      },
-    );
-    yield* requireRepositoryIdentity(
-      repository.gitCommonDirectory,
-      repository.gitCommonDirectoryIdentity,
+      gitCommonDirectory,
+      gitCommonDirectoryIdentity,
       { changed: "The Git common directory changed before use." },
     );
+    if (
+      gitDirectory !== undefined &&
+      gitDirectoryIdentity !== undefined &&
+      gitDirectory !== gitCommonDirectory
+    )
+      yield* requireRepositoryIdentity(gitDirectory, gitDirectoryIdentity, {
+        changed: "The worktree's Git directory changed before use.",
+      });
   },
 );
 

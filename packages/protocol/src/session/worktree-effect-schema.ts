@@ -117,6 +117,24 @@ export const sessionWorktreeCreatedEffectSchema = Schema.Struct({
   branch: sessionBranchEffectSchema,
 });
 
+export const shownWorktreeEffectSchema = Schema.Struct({
+  ...sessionWorktreeEffectSchema.fields,
+  path: Schema.optional(
+    sessionStartDirectoryEffectSchema.check(Schema.isPattern(/^\//u)),
+  ),
+}).check(
+  Schema.makeFilter(
+    ({ path, state }) => path === undefined || state !== "removed",
+    { expected: "a path only for a retained worktree" },
+  ),
+);
+
+export const sessionShowParametersEffectSchema = Schema.Struct({
+  /** Ask for the absolute path of the Session's live worktree on its Node. */
+  includeWorktreePath: Schema.optional(Schema.Literal(true)),
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 const diffPathEffectSchema = Schema.String.check(
   Schema.makeFilter(
     (value) =>

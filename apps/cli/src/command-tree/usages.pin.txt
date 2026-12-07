@@ -275,6 +275,7 @@ session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<s
 session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
 session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 session observe [<session-id>...] [--stall-after <duration>]
+session open <session-id>
 session pause (<session-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session pin <session-id> --expected-revision <revision> [--off] [--command-id <id>]
 session placement show --harness <executor-id>

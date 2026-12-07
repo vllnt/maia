@@ -689,10 +689,11 @@ jobs:
           BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
           wait "$BROWSERS"
-      - name: Run the start-Session, Machines and model picker E2E
+      - name: Run the start-Session, Session tab, Machines and model picker E2E
         run: >-
           pnpm --filter @maiaos/web exec playwright test
           e2e/shell/start-session.spec.ts
+          e2e/shell/session-tab.spec.ts
           e2e/shell/nodes.spec.ts
           e2e/shell/model-picker.spec.ts
           e2e/shell/models.spec.ts

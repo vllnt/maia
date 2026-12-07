@@ -1,4 +1,9 @@
-import type { Session, SessionShowResult } from "@maiaos/protocol";
+import {
+  type Session,
+  type SessionShowParameters,
+  type SessionShowResult,
+  sessionShowResultSchema,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -68,3 +73,36 @@ export const showSessionHolding = (
         remoteChildren.length === 0 ? held : { ...held, remoteChildren },
     ),
   );
+
+type SessionShowServices = {
+  readonly database: Parameters<typeof showSessionHolding>[0];
+  readonly readWorktreePath?: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+};
+
+/** The operator's Session read can opt in to the path of a verified worktree. */
+export const showSessionWithWorktree = (
+  { database, readWorktreePath }: SessionShowServices,
+  parameters: SessionShowParameters,
+) =>
+  Effect.gen(function* () {
+    const result = yield* showSessionHolding(database, parameters);
+    const { workspaceId, worktree } = result.session;
+    if (
+      parameters.includeWorktreePath !== true ||
+      readWorktreePath === undefined ||
+      worktree === undefined ||
+      worktree.state === "removed"
+    )
+      return result;
+    const path = yield* readWorktreePath(workspaceId);
+    if (path === undefined) return result;
+    const withPath = {
+      ...result,
+      session: { ...result.session, worktree: { ...worktree, path } },
+    };
+    return sessionShowResultSchema.safeParse(withPath).success
+      ? withPath
+      : result;
+  });

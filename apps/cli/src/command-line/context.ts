@@ -467,7 +467,10 @@ export type CliDependencies = Partial<
   readonly showRun: (
     runId: string,
   ) => CliNodeEffect<OrchestrationRunShowResult>;
-  readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
+  readonly showSession: (
+    sessionId: string,
+    includeWorktreePath?: true,
+  ) => CliNodeEffect<SessionShowResult>;
   readonly showTask: (input: {
     readonly runId: string;
     readonly taskId: string;

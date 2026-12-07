@@ -144,6 +144,22 @@ describe("coordinator tool registry", () => {
     );
   });
 
+  it("keeps the operator-only worktree path option out of MCP tool inputs", () => {
+    [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ].forEach((tools) => {
+      const show = tools.find(({ operation }) => operation === "session.show");
+      expect(show?.inputSchema.properties).toEqual({
+        sessionId: expect.objectContaining({ type: "string" }),
+      });
+      expect(show?.inputSchema.required).toEqual(["sessionId"]);
+    });
+    expect(
+      operationParametersJsonSchemas()["session.show"]?.properties,
+    ).toHaveProperty("includeWorktreePath");
+  });
+
   it("offers optional host health to the coordinator and Session tools", () => {
     const definitions = [
       coordinatorToolDefinitions(),
