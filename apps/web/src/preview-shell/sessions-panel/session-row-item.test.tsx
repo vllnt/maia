@@ -53,6 +53,12 @@ describe("a Session row's goal and sub-agents", () => {
 });
 
 describe("SessionRowItem", () => {
+  it("keeps the row's hover fill while the pointer is on its actions beside it", () => {
+    expect(markup({}, false)).toContain(
+      "group-hover/row:bg-[oklch(var(--shell-row-hover))]",
+    );
+  });
+
   it("says the status in words under the title", () => {
     const html = markup({}, false);
     expect(html).toContain("Fix the sync");

@@ -1,6 +1,8 @@
 import { cn } from "@vllnt/ui";
 import type { ReactNode } from "react";
 
+import { TOUCH_TARGET } from "../../rows";
+
 export const FOCUS =
   "outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]";
 export const META =
@@ -21,8 +23,10 @@ export const PRIMARY = cn(
   BUTTON,
   "border-transparent bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-canvas))] hover:bg-[oklch(var(--shell-text-soft))]",
 );
+/** A row's icon button, such as a file's Remove: 44 px on a touch screen (UI-AUDIT 26). */
 export const ICON_BUTTON = cn(
   "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[0.375rem] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))]",
+  TOUCH_TARGET,
   FOCUS,
 );
 
