@@ -418,7 +418,7 @@ export const BOARD_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "List your Workspace's board tasks, oldest first: workspaceId, sessionId (the tasks that Session holds) or projectId (the tasks its Sessions hold), optional path (with the paths below it), state, labels, limit (at most 100) and afterCursor from the last nextCursor.",
+          "List your Workspace's board tasks, oldest first: workspaceId, sessionId (the tasks that Session holds) projectId (the tasks its Sessions hold) or inProjectId (every task of its Workspaces), optional path (with the paths below it), state, labels, limit (at most 100) and afterCursor from the last nextCursor.",
         group: "board",
         readOnly: true,
       },

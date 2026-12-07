@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import type { InvocationContextShowResult } from "@maiaos/protocol";
 import { Effect, FileSystem, type Semaphore } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -48,8 +48,9 @@ export const makeProjectLinksDatabaseOperations = (
 };
 
 export type ProjectLinksRequestServices = {
+  /** The caller as the Node transport authenticated it. */
+  readonly client: Effect.Effect<InvocationContextShowResult, NodeRuntimeError>;
   readonly database: ProjectLinksDatabaseOperations;
-  readonly profile: string;
 };
 
 const operatorRequired = () =>
@@ -64,9 +65,13 @@ const folderUnreadable = () =>
     "The folder is missing, is not a folder, or this Node may not read it.",
   );
 
-/** The folder a change links, when it links one. */
-const linkedFolder = (request: ProjectLinksRequest): string | undefined => {
-  if (request.method === "project.links.list") return undefined;
+/**
+ * The folder a preview links, when it links one. Confirm does not look
+ * again: a retry of a confirmed link must get its receipt even after the
+ * folder went, and a link to a folder that went grants nothing.
+ */
+const previewedFolder = (request: ProjectLinksRequest): string | undefined => {
+  if (request.method !== "project.links.change.preview") return undefined;
   const { change } = request.parameters;
   return change.kind === "link" && change.target.kind === "folder"
     ? change.target.path
@@ -110,10 +115,10 @@ export const executeProjectLinksRequest = Effect.fn(
 > {
   if (invocationCredential !== undefined)
     return yield* Effect.fail(operatorRequired());
-  const client = yield* showAuthenticatedClientContext(services.profile);
+  const client = yield* services.client;
   if (client.attachmentUsed || client.principal.kind !== "client")
     return yield* Effect.fail(operatorRequired());
-  const folder = linkedFolder(request);
+  const folder = previewedFolder(request);
   if (folder !== undefined) yield* requireReadableFolder(folder);
   return yield* services.database.executeProjectLinksRequest(
     client.actorId,

@@ -76,6 +76,9 @@ import {
 import {
   sessionEventWithPayloadEffectSchema,
   sessionTurnEventEffectSchema,
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
 } from "./turn-event-effect-schema.js";
 import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
@@ -303,6 +306,8 @@ export const sessionEffectSchema = Schema.Struct({
   title: Schema.optional(sessionTitleEffectSchema),
   /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
   tools: Schema.optional(sessionToolSelectionEffectSchema),
+  /** The provider refused a turn after reaching its usage limit. */
+  usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
@@ -459,6 +464,14 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ pinned: Schema.Boolean }),
 );
 
+const sessionUsageLimitChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.usage-limit.changed",
+    Schema.Struct({
+      usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
+    }),
+  );
+
 /**
  * A person restored an archived Session; `worktree` says its coding worktree
  * became active again.
@@ -489,6 +502,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionRenamedEventEffectSchema,
   sessionSettingsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUsageLimitChangedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
@@ -1570,6 +1584,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionPinParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.usage-limit.set"),
+    parameters: sessionUsageLimitSetParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
     parameters: sessionForkPreviewParametersEffectSchema,
   }),
@@ -1622,6 +1640,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionRenameResultEffectSchema,
   sessionSettingsSetResultEffectSchema,
   sessionPinResultEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,

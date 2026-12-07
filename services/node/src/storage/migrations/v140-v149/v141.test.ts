@@ -1,83 +1,37 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  readPragmaNumber,
+} from "../../schema/index.js";
 
-/** This migration's number; the schema it upgrades is one below. */
-const VERSION = 141;
-const now = "2026-12-07T10:00:00.000Z";
-
-const migrated = (version: number): DatabaseSync => {
+it("adds an empty recovery schedule and retry lineage to an existing Node schema", () => {
   const database = new DatabaseSync(":memory:");
-  configureDatabase(database);
-  applyMigrations(database, version, now);
-  return database;
-};
-
-type Row = {
-  readonly containerId?: string;
-  readonly kind?: string;
-  readonly linkId?: string;
-  readonly projectId?: string;
-  readonly targetJson?: string;
-  readonly targetKey?: string;
-};
-
-const insertLink = (database: DatabaseSync, row: Row = {}) =>
-  database
-    .prepare(
-      `INSERT INTO project_links(link_id, container_id, project_id, kind, target_key,
-         target_json, actor_id, state, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'actor_local_user', 'active', 1, ?, ?)`,
-    )
-    .run(
-      row.linkId ?? `link_${"a".repeat(32)}`,
-      row.containerId ?? "container_main",
-      row.projectId ?? "project_remote01",
-      row.kind ?? "folder",
-      row.targetKey ?? "/srv/work",
-      row.targetJson ?? '{"kind":"folder","path":"/srv/work"}',
-      now,
-      now,
-    );
-
-describe(`migration ${String(VERSION)} Project links`, () => {
-  it("adds the empty link and preview tables to the previous store", () => {
-    const database = migrated(VERSION - 1);
-    applyMigrations(database, VERSION, now);
+  const at = "2026-01-01T00:00:00.000Z";
+  try {
+    configureDatabase(database);
+    applyMigrations(database, 140, at);
+    applyMigrations(database, 141, at);
+    applyMigrations(database, 141, at);
+    expect(readPragmaNumber(database, "PRAGMA user_version")).toBe(141);
     expect(
-      database.prepare("SELECT count(*) AS n FROM project_links").get(),
-    ).toEqual({ n: 0 });
+      database.prepare("SELECT * FROM session_usage_limits").all(),
+    ).toEqual([]);
     expect(
-      database.prepare("SELECT count(*) AS n FROM project_link_previews").get(),
-    ).toEqual({ n: 0 });
-  });
-
-  it("holds a link for a Project this Node does not register", () => {
-    const database = migrated(VERSION);
-    expect(() => insertLink(database)).not.toThrow();
-  });
-
-  it("refuses malformed IDs, a kind its target does not carry, and a second row per target", () => {
-    const database = migrated(VERSION);
-    insertLink(database);
-    [
-      { linkId: `link_${"b".repeat(32)}` },
-      { linkId: "link_short", targetKey: "/srv/a" },
-      { linkId: `link_${"G".repeat(32)}`, targetKey: "/srv/b" },
-      { containerId: "workspace_1", targetKey: "/srv/c" },
-      { projectId: "repo_1", targetKey: "/srv/d" },
-      { projectId: "project_*", targetKey: "/srv/e" },
-      { kind: "repo", targetKey: "/srv/f" },
-      { kind: "url", targetKey: "/srv/g" },
-    ].forEach((row, index) => {
-      expect(() =>
-        insertLink(database, {
-          linkId: `link_${String(index).padStart(32, "c")}`,
-          ...row,
-        }),
-      ).toThrow();
-    });
-  });
+      database
+        .prepare(
+          "SELECT name, dflt_value AS defaultValue FROM pragma_table_info('session_turns') WHERE name LIKE 'usage_limit_retry_%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual([
+      { defaultValue: "0", name: "usage_limit_retry_count" },
+      { defaultValue: "0", name: "usage_limit_retry_snoozed" },
+    ]);
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
+    database.close();
+  }
 });

@@ -5,6 +5,7 @@ import {
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
+import { metricStates } from "./metrics.js";
 import type {
   ProjectPageRequestOf,
   ProjectPageResult,
@@ -64,6 +65,7 @@ const shownRow = (
   return row;
 };
 
+/** The Page and its metrics' freshness at the Node's clock; the caller's reader evaluates its `live` blocks. */
 export const showPage = (
   context: ProjectPageStoreContext,
   parameters: ProjectPageRequestOf<"project.page.show">,
@@ -71,7 +73,9 @@ export const showPage = (
   requireReach(context, parameters.projectId);
   const page = currentPageOf(context, shownRow(context, parameters));
   return {
+    live: {},
     method: "project.page.show",
+    metrics: metricStates(page, context.now),
     page,
     schema: PROJECT_PAGE_SCHEMA_VERSION,
     summary: summaryOf(page),

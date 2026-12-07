@@ -72,6 +72,7 @@ executors detect
 executors list
 executors show
 goal clear
+goal list
 goal mark
 goal set
 goal show
@@ -286,6 +287,7 @@ session turn show
 session turn steer
 session turn wait
 session unarchive
+session usage-limit set
 session wait
 setup
 source-control status

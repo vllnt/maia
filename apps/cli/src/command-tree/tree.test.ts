@@ -204,6 +204,7 @@ const SCOPE_FLAGS = new Set([
   "--all-nodes",
   "--connection",
   "--container",
+  "--in-project",
   "--instance",
   "--project",
   "--routine",

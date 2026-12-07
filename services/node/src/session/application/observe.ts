@@ -39,6 +39,7 @@ export type SessionAttentionFacts = {
   /** A Run ledger dispatch on the Session waits for settlement: its turns ended. */
   readonly settledUnreviewed: boolean;
   readonly state: Session["state"];
+  readonly usageLimitSnoozed?: boolean;
 };
 
 export type SessionObserveServices = {
@@ -171,6 +172,7 @@ export const sessionAttention = (
   facts: SessionAttentionFacts | undefined,
   health?: RuntimeView["health"],
 ): SessionAttention | undefined => {
+  if (facts?.usageLimitSnoozed === true) return undefined;
   if (facts?.state === "failed") return "failed";
   if (facts?.state === "waiting-approval" || facts?.pendingApproval === true)
     return "approval_pending";

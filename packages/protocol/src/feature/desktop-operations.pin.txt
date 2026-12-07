@@ -133,6 +133,7 @@ session.stop
 session.switch.confirm
 session.switch.preview
 session.unarchive
+session.usage-limit.set
 skills.sync.preview
 skills.sync.show
 source-control.repositories.list

@@ -9,6 +9,7 @@ import type { PreviewProofs } from "../session/preview-proof/index.js";
 
 const GOAL_METHODS = [
   "goal.clear",
+  "goal.list",
   "goal.mark",
   "goal.set",
   "goal.show",
@@ -28,7 +29,7 @@ export type GoalPauseRequest = Extract<
 >;
 export type GoalMutationRequest = Exclude<
   GoalRequest,
-  GoalPauseRequest | { readonly method: "goal.show" }
+  GoalPauseRequest | { readonly method: "goal.list" | "goal.show" }
 >;
 export type GoalResult = Extract<
   LocalNodeSuccessResult,

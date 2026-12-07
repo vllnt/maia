@@ -99,7 +99,9 @@ export const HOME: ProjectPage = {
 };
 
 export const SHOWN: ProjectPageShowResult = {
+  live: { ["blk_sessions"]: { refused: "role_denied" } },
   method: "project.page.show",
+  metrics: { ["blk_coverage"]: { stale: false } },
   page: HOME,
   schema: "maia.page/v1",
   summary: "The Home page of the Project.",

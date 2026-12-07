@@ -61,6 +61,100 @@ const createdAnswer: ScriptedAnswer = {
   result: { delivery: "new", method: "session.create", receipt, session },
 };
 
+void test("session usage-limit sets the requested schedule and session show presents it", async () => {
+  const method = "session.usage-limit.set";
+  const usageLimit = {
+    replayable: true,
+    resetAt: "2026-08-10T14:00:00.000Z",
+    snoozed: true,
+    turnId: "turn_limited",
+  };
+  const requests: unknown[] = [];
+  const cli = makeTestCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          scriptedTransport(
+            (request) => ({
+              ok: true,
+              result:
+                typeof request === "object" &&
+                request !== null &&
+                "method" in request &&
+                request.method === method
+                  ? {
+                      delivery: "new",
+                      method,
+                      receipt: { ...receipt, aggregateRevision: "2", method },
+                      session: { id: session.id, revision: "2", usageLimit },
+                    }
+                  : {
+                      method: "session.show",
+                      session: { ...session, revision: "2", usageLimit },
+                    },
+            }),
+            requests,
+          ),
+        ),
+      ),
+      NO_REMOTE_NODES,
+    ),
+  );
+  const update = makeIo();
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "usage-limit",
+        "set",
+        session.id,
+        "snooze",
+        "--expected-revision",
+        "1",
+        "--command-id",
+        receipt.commandId,
+      ],
+      "0.0.0",
+      update.io,
+    ),
+    0,
+    update.stderr.join(""),
+  );
+  assert.deepEqual(requests[0], {
+    method,
+    parameters: {
+      action: "snooze",
+      commandId: receipt.commandId,
+      expectedRevision: "1",
+      sessionId: session.id,
+    },
+  });
+  await Promise.all(
+    [false, true].map(async (json) => {
+      const show = makeIo();
+      assert.equal(
+        await cli(
+          [...(json ? ["--json"] : []), "session", "show", session.id],
+          "0.0.0",
+          show.io,
+        ),
+        0,
+        show.stderr.join(""),
+      );
+      const output = show.stdout.join("");
+      if (json)
+        assert.deepEqual(
+          JSON.parse(output).result.result.session.usageLimit,
+          usageLimit,
+        );
+      else {
+        assert.match(output, /Usage limit reached/u);
+        assert.ok(output.includes(usageLimit.resetAt));
+      }
+    }),
+  );
+});
+
 /** `session create` against a Node that answers every request with `answer`. */
 const runCreate = async (
   extra: readonly string[],

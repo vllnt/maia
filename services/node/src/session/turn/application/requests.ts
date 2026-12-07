@@ -145,6 +145,7 @@ export type ResumeForSend = (
   options: {
     readonly actorId: string;
     readonly requireHarness: Effect.Effect<unknown, NodeRuntimeError>;
+    readonly usageLimitTurnId?: string;
   },
 ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 
@@ -283,6 +284,7 @@ type Sender = {
   readonly runsCommand?: boolean;
   /** `false` for a turn that does no work toward the goal: the Node's mirror of a person's goal change. */
   readonly spendsGoalBudget?: false;
+  readonly usageLimitTurnId?: string;
 };
 
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
@@ -365,8 +367,10 @@ const checkTurnLine = Effect.fn("Turn.checkText")(function* (
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: SendRequest,
-  actorId: string = LOCAL_USER_ACTOR_ID,
+  actor:
+    Pick<Sender, "actorId" | "usageLimitTurnId"> | string = LOCAL_USER_ACTOR_ID,
 ): Effect.fn.Return<TurnSendResult, NodeRuntimeError> {
+  const sender = typeof actor === "string" ? { actorId: actor } : actor;
   const { delivery, input, sessionId } = request.parameters;
   const text = yield* checkTurnLine(
     services,
@@ -381,8 +385,11 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
     parameters: { ...request.parameters, input: { ...input, text } },
   };
   return delivery === "now"
-    ? yield* sendNowRequest(services, checked, actorId)
-    : yield* queueTurnRequest(services, checked, actorId);
+    ? yield* sendNowRequest(services, checked, sender.actorId)
+    : yield* queueCheckedTurn(services, checked, {
+        ...sender,
+        interruptRunning: false,
+      });
 });
 
 /** The Session states a stop ends; a stopped or archived Session has nothing to end. */
@@ -452,7 +459,7 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 const admitSend = Effect.fn("Turn.admitSend")(function* (
   services: TurnRequestServices,
   request: CheckedSendRequest,
-  actorId: string,
+  { actorId, usageLimitTurnId }: Pick<Sender, "actorId" | "usageLimitTurnId">,
 ) {
   const { sessionId } = request.parameters;
   const resumeStopRevision =
@@ -461,12 +468,14 @@ const admitSend = Effect.fn("Turn.admitSend")(function* (
       : yield* services.resumeForSend(request.parameters, {
           actorId,
           requireHarness: selectTurnRuntime(services, sessionId),
+          ...(usageLimitTurnId === undefined ? {} : { usageLimitTurnId }),
         });
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
   yield* services.database.checkTurnSend?.(
     request.parameters,
     resumeStopRevision,
+    usageLimitTurnId,
   ) ?? Effect.void;
   return { resumeStopRevision, runtime };
 });
@@ -497,7 +506,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   const { resumeStopRevision, runtime } = yield* admitSend(
     services,
     request,
-    actorId,
+    sender,
   );
   if (spendsGoalBudget !== false)
     yield* admitGoalBudget(services, sessionId, actorId);

@@ -1,5 +1,6 @@
 export { type ProjectPageClient } from "./project-page.js";
 export {
+  MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,
   MAX_PROJECT_PAGE_EDITORS,
   MAX_PROJECT_PAGE_HISTORY_PAGE,
@@ -57,6 +58,8 @@ export {
   projectPageListParametersSchema,
   type ProjectPageListResult,
   projectPageListResultSchema,
+  type ProjectPageLive,
+  type ProjectPageMetricState,
   type ProjectPageMoved,
   projectPageMovedSchema,
   type ProjectPageMoveParameters,

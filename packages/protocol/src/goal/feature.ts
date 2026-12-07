@@ -98,6 +98,41 @@ export const GOAL_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "showGoal" },
   },
   {
+    method: "goal.list",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request goal.list yet; Sessions reach it as a Session tool.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "List the goals of your Project you may read: your own and, for an orchestrator, its children's. Each row has the sessionId, state, the start of the text, version, revision, budget and dod {done, total}. projectId is your Project; optional state and limit.",
+        group: "goals",
+        readOnly: true,
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listGoals" },
+  },
+  {
     method: "goal.update",
     nodeHandler: "goal",
     policy: {

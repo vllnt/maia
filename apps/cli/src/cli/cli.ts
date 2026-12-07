@@ -920,6 +920,7 @@ const makeDefaultCliDependencies = (
         "resumeSession",
         "runSessions",
         "sendAttachedSessionMessage",
+        "setSessionUsageLimit",
         "showExecutionRelocation",
         "showSession",
         "waitSession",
@@ -1179,6 +1180,7 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "clearGoal",
+        "listGoals",
         "markGoal",
         "setGoal",
         "showGoal",

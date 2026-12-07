@@ -300,6 +300,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["session.spawn-caps.show", "pending"],
   ["session.spawn.record", "pending"],
   ["session.unarchive", "pending"],
+  ["session.usage-limit.set", "pending"],
   ["session.wait", "pending"],
   ["source-control.status", "pending"],
   ["source-control.repositories.list", "pending"],

@@ -1,9 +1,10 @@
 import { homedir } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type {
-  LocalNodeRequestPayload,
-  LocalNodeSuccessResult,
+import {
+  type LocalNodeRequestPayload,
+  type LocalNodeSuccessResult,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   MAIA_FEATURE_OPERATIONS,
@@ -71,7 +72,10 @@ import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
 import { executeProjectLinksRequest } from "../project-links/index.js";
-import { executeProjectPageRequest } from "../project-page/index.js";
+import {
+  executeProjectPageRequest,
+  withLiveBlocks,
+} from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -95,6 +99,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  callerAdmits,
+  CallerOperations,
+} from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
@@ -265,7 +273,7 @@ const sessionWake =
     services: ControlServices,
     inspector: RepositoryInspector["Service"],
   ): SessionWake =>
-  (request, actorId) => {
+  (request, actorId, usageLimitTurnId) => {
     const sessions = sessionRequestServices(services, inspector);
     return request.method === "session.resume"
       ? requireResumable(services, request.parameters.sessionId).pipe(
@@ -273,7 +281,9 @@ const sessionWake =
             resumeSessionRequest(
               { ...sessions, inferResumeParent: true },
               request,
-              actorId,
+              usageLimitTurnId === undefined
+                ? actorId
+                : { actorId, usageLimitTurnId },
             ),
           ),
           Effect.asVoid,
@@ -989,7 +999,10 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   projectLinks: (services, request, context) =>
     executeProjectLinksRequest(
-      { database: services.database, profile: services.profile },
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
       request,
       context.invocationCredential,
     ).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -1003,6 +1016,24 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       },
       request,
       context.invocationCredential,
+    ).pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            Effect.flatMap(CallerOperations, (gate) =>
+              callerAdmits(gate, bound.method)
+                ? executeFeatureControlRequest(services, bound, context)
+                : Effect.fail(
+                    makeNodeRuntimeError(
+                      SESSION_ROLE_DENIED_ERROR_CODE,
+                      gate.kind === "unset"
+                        ? `The Node does not know the caller's gate, so it refuses ${bound.method}.`
+                        : `The caller's pairing role does not allow ${bound.method}.`,
+                    ),
+                  ),
+            ),
+        }),
+      ),
     ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
