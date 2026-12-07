@@ -91,15 +91,7 @@ export const RELAY_UNAVAILABLE: Unavailable = {
   // With node.grant.issue.
   operation: "node.forward",
   reason:
-    "This Node can't relay a request to another machine yet, so its Sessions, load and sign-ins don't show here.",
-};
-
-/** Another machine's live CPU, memory and disk: a stream through this Node to that one. */
-export const REMOTE_USAGE_UNAVAILABLE: Unavailable = {
-  // Through this Node's relay.
-  operation: "node.host.watch",
-  reason:
-    "Another machine's CPU, memory and disk need a live stream from its Node through this one. This page shows none rather than a guess.",
+    "This Node can't relay a request to another machine yet, so its Sessions and sign-ins don't show here.",
 };
 
 /** CPU and memory per running Session: no reading exists yet. */

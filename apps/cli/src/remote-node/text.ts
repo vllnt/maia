@@ -149,8 +149,10 @@ const LIST_HEADERS = [
   "HEALTH",
   "TREES",
   "READING",
+  "PRESSURE",
   "SESSIONS",
   "LOAD/CPU",
+  "CORES",
   "MEM FREE",
   "DISK FREE",
   "OBSERVED",
@@ -160,16 +162,33 @@ const LIST_HEADERS = [
 const percent = (value: number | undefined): string =>
   value === undefined ? "-" : `${value.toFixed(0)}%`;
 
+const storageCell = (share?: number, free?: number, total?: number): string =>
+  free === undefined && total === undefined
+    ? percent(share)
+    : `${percent(share)} (${free?.toFixed(1) ?? "-"}/${total?.toFixed(1) ?? "-"} GiB)`;
+
 /** What a Node measured of itself; `unknown` and dashes for a Node that gave no reading. */
 const readingCells = (reading: NodeReading): readonly string[] =>
   reading.state === "unknown"
-    ? ["unknown", "-", "-", "-", "-", "-"]
+    ? ["unknown", "-", "-", "-", "-", "-", "-", "-"]
     : [
         reading.state,
+        reading.pressure === undefined
+          ? "unknown"
+          : [reading.pressure.level, ...reading.pressure.resources].join(" "),
         String(reading.activeSessions ?? "-"),
         reading.loadPerCpu?.toFixed(2) ?? "-",
-        percent(reading.memoryAvailablePercent),
-        percent(reading.diskFreePercent),
+        String(reading.cpuCores ?? "-"),
+        storageCell(
+          reading.memoryAvailablePercent,
+          reading.memoryAvailableGib,
+          reading.memoryTotalGib,
+        ),
+        storageCell(
+          reading.diskFreePercent,
+          reading.diskFreeGib,
+          reading.diskTotalGib,
+        ),
         reading.observedAt,
       ];
 

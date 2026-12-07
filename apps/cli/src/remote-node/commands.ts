@@ -496,7 +496,7 @@ const readingThrough = (
   silent = "this machine's Node did not answer",
 ) =>
   Effect.gen(function* () {
-    const status = yield* readStatus();
+    const status = yield* readStatus(true);
     const sessions = yield* listSessions(ACTIVE_SESSIONS_QUERY);
     return readingOf({
       ...(sessions.ok ? { activeSessions: sessions.value.items.length } : {}),

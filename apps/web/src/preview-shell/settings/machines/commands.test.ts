@@ -7,7 +7,6 @@ import {
   PAUSE,
   PORTS_UNAVAILABLE,
   REGISTER_UNAVAILABLE,
-  REMOTE_USAGE_UNAVAILABLE,
   removeUnavailable,
   SESSION_USAGE_UNAVAILABLE,
 } from "./commands";
@@ -41,11 +40,9 @@ describe("unavailable machine actions", () => {
   });
 
   it("keeps the Node's operation names out of the words the empty states show", () => {
-    const reasons = [
-      REMOTE_USAGE_UNAVAILABLE,
-      SESSION_USAGE_UNAVAILABLE,
-      PORTS_UNAVAILABLE,
-    ].map(({ reason }) => reason);
+    const reasons = [SESSION_USAGE_UNAVAILABLE, PORTS_UNAVAILABLE].map(
+      ({ reason }) => reason,
+    );
     expect(reasons.join(" ")).not.toMatch(/\b[a-z]+\.[a-z]+\.[a-z]+\b/u);
     expect(PORTS_UNAVAILABLE.reason).toContain("ports apps listen on");
     expect(PORTS_UNAVAILABLE.operation).toBe("port.listen.list");

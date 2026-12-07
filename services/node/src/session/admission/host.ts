@@ -19,12 +19,14 @@ export type HostCapacityFacts = {
 };
 
 /**
- * What the host read: the three readings, and the size of the state disk that
- * turns `min_disk_free_gib` into a share of it. The size stays in the Node; on a
- * host that gives none the percentage alone decides.
+ * The host readings and sizes. Admission uses the state disk size to turn
+ * `min_disk_free_gib` into a percentage when the host reports it.
  */
 export type HostCapacityReading = HostCapacityFacts & {
+  readonly cpuCores?: number;
   readonly diskTotalBytes?: number;
+  readonly memoryAvailableBytes?: number;
+  readonly memoryTotalBytes?: number;
 };
 
 /** The readings of a host reading, without the disk's size, for an answer a client reads. */
@@ -64,21 +66,33 @@ export const memoryAvailablePercent = (
     ? (available * 100) / total
     : Number.NaN;
 
-export const linuxMemoryAvailablePercent = (text: string): number =>
-  memoryAvailablePercent(
-    Number(/^MemTotal:\s+(\d+)\s+kB$/mu.exec(text)?.[1]),
-    Number(/^MemAvailable:\s+(\d+)\s+kB$/mu.exec(text)?.[1]),
+const memoryReading = (total: number, available: number) => ({
+  memoryAvailableBytes: available,
+  memoryAvailablePercent: memoryAvailablePercent(total, available),
+  memoryTotalBytes: total,
+});
+
+const linuxMemoryReading = (text: string) =>
+  memoryReading(
+    Number(/^MemTotal:\s+(\d+)\s+kB$/mu.exec(text)?.[1]) * 1024,
+    Number(/^MemAvailable:\s+(\d+)\s+kB$/mu.exec(text)?.[1]) * 1024,
   );
+
+export const linuxMemoryAvailablePercent = (text: string): number =>
+  linuxMemoryReading(text).memoryAvailablePercent;
 
 const readLoad = Effect.try({
   catch: () => new HostCapacityUnavailable({ resource: "cpu" }),
-  try: () => (loadavg()[0] ?? Number.NaN) / cpus().length,
+  try: () => {
+    const cpuCores = cpus().length;
+    return { cpuCores, loadPerCpu: (loadavg()[0] ?? Number.NaN) / cpuCores };
+  },
 });
 
 const readMemory = (fs: FileSystem.FileSystem) => {
   if (platform === "linux")
     return fs.readFileString("/proc/meminfo").pipe(
-      Effect.map(linuxMemoryAvailablePercent),
+      Effect.map(linuxMemoryReading),
       Effect.mapError(
         () => new HostCapacityUnavailable({ resource: "memory" }),
       ),
@@ -86,7 +100,7 @@ const readMemory = (fs: FileSystem.FileSystem) => {
   if (platform === "darwin")
     return Effect.try({
       catch: () => new HostCapacityUnavailable({ resource: "memory" }),
-      try: () => memoryAvailablePercent(totalmem(), availableMemory()),
+      try: () => memoryReading(totalmem(), availableMemory()),
     });
   return Effect.fail(new HostCapacityUnavailable({ resource: "memory" }));
 };
@@ -96,6 +110,22 @@ const readDisk = (stateDirectory: string) =>
     catch: () => new HostCapacityUnavailable({ resource: "disk" }),
     try: () => statfs(stateDirectory, { bigint: true }),
   }).pipe(Effect.map(diskReading));
+
+/** Status can report the other sensors even if one read fails. */
+export const observeHostCapacity = (stateDirectory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const [cpu, memory, disk] = yield* Effect.all([
+      readLoad.pipe(Effect.orElseSucceed(() => ({ loadPerCpu: Number.NaN }))),
+      readMemory(fs).pipe(
+        Effect.orElseSucceed(() => ({ memoryAvailablePercent: Number.NaN })),
+      ),
+      readDisk(stateDirectory).pipe(
+        Effect.orElseSucceed(() => ({ diskFreePercent: Number.NaN })),
+      ),
+    ]);
+    return { ...cpu, ...memory, ...disk } satisfies HostCapacityReading;
+  });
 
 /** Linux MemAvailable; Darwin uses Node's memory available to the process. */
 export class HostCapacity extends Context.Service<
@@ -111,10 +141,10 @@ export class HostCapacity extends Context.Service<
         const fs = yield* FileSystem.FileSystem;
         return HostCapacity.of({
           read: Effect.gen(function* () {
-            const loadPerCpu = yield* readLoad;
-            const memoryAvailablePercent = yield* readMemory(fs);
+            const cpu = yield* readLoad;
+            const memory = yield* readMemory(fs);
             const disk = yield* readDisk(stateDirectory);
-            return { ...disk, loadPerCpu, memoryAvailablePercent };
+            return { ...cpu, ...memory, ...disk };
           }),
         });
       }),

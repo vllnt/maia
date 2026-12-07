@@ -409,14 +409,17 @@ effectIt.live(
           lifecycle: "ready",
           profile: PROFILE,
         });
+        expect(connection.status.hostHealth).toBeUndefined();
         expect(
           yield* sdkCall("Node API status", (signal) =>
             connection.client.status({
+              hostHealth: true,
               messageId: "http_disconnect_proof_status",
               signal,
             }),
           ),
         ).toMatchObject({
+          hostHealth: { observedAt: expect.any(String) },
           instanceId: node.ready.instanceId,
           lifecycle: "ready",
           profile: PROFILE,

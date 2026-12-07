@@ -111,7 +111,7 @@ describe("titleOf", () => {
 describe("bellRowsOf", () => {
   it("carries the Inbox counter and sends every row to the Inbox page", () => {
     const items = inboxMockOf("maia-labs");
-    const rows = bellRowsOf("maia-labs", items, rosterOf("maia-labs"));
+    const rows = bellRowsOf("maia-labs", items);
     expect(rows.filter(({ read }) => !read)).toHaveLength(inboxBadgeOf(items));
     expect(rows.every(({ href }) => href === inboxPath("maia-labs"))).toBe(
       true,
@@ -121,7 +121,7 @@ describe("bellRowsOf", () => {
   it("names each actor from the Workspace's roster", () => {
     const roster = rosterOf("maia-labs");
     const titles = new Map(
-      bellRowsOf("maia-labs", inboxMockOf("maia-labs"), roster).map(
+      bellRowsOf("maia-labs", inboxMockOf("maia-labs"), { roster }).map(
         ({ id, title }) => [id, title] as const,
       ),
     );
@@ -135,6 +135,37 @@ describe("bellRowsOf", () => {
     expect(expected).toEqual(
       expected.map(([id]) => [id, titles.get(id ?? "")]),
     );
+  });
+
+  it("orders machine pressure and Inbox rows by when they arrived", () => {
+    const workspaceId = "maia-labs";
+    const items = inboxMockOf(workspaceId).filter(
+      (item) => item.state === "open",
+    );
+    const times = items.map((item) => Date.parse(item.at));
+    const earlier = Math.min(...times) - 1;
+    const later = Math.max(...times) + 1;
+    const notifications = bellRowsOf(workspaceId, items, {
+      fleet: {
+        hosts: [],
+        now: later,
+        transitions: [
+          { at: later, id: "remote:node-b", name: "node-b" },
+          {
+            at: earlier,
+            id: "remote:node-b",
+            name: "node-b",
+            overload: { level: "overloaded", resources: ["disk"] },
+          },
+        ],
+      },
+    });
+    expect(notifications[0]?.title).toBe("node-b recovered");
+    expect(notifications.slice(1, -1)).toHaveLength(items.length);
+    expect(notifications.at(-1)).toMatchObject({
+      detail: "disk",
+      title: "node-b is overloaded",
+    });
   });
 });
 

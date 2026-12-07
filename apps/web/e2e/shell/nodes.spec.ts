@@ -2,7 +2,17 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { stopSession } from "../node.ts";
 
-import { composer, inProject, openRail, sidebar, stackOf } from "./shell.ts";
+import {
+  composer,
+  expectNoHorizontalOverflow,
+  expectQuiet,
+  inProject,
+  openRail,
+  sidebar,
+  stackOf,
+  urlOf,
+  watchPage,
+} from "./shell.ts";
 import { openAsShell, sentOf } from "./shell-host.ts";
 
 /**
@@ -37,6 +47,93 @@ test.describe(
   "a shell that reaches more than one Node",
   { tag: "@flow:node-switch" },
   () => {
+    test("shows remote host pressure and reports overload and recovery once", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const sample = {
+        cpuCores: 8,
+        diskFreeGib: 12,
+        diskFreePercent: 12,
+        diskTotalGib: 100,
+        loadPerCpu: 1.25,
+        memoryAvailableGib: 20,
+        memoryAvailablePercent: 62.5,
+        memoryTotalGib: 32,
+        observedAt: new Date().toISOString(),
+      };
+      const fields = {
+        hostHealth: {
+          ...sample,
+          pressure: { level: "overloaded", resources: ["cpu"] as string[] },
+        },
+      };
+      await openAsShell(page, await urlOf("/settings/machines"), {
+        remoteHealth: () => fields.hostHealth,
+        silentHealth: true,
+      });
+
+      await expect
+        .poll(() => sentOf(page))
+        .toContainEqual({
+          method: "node.status",
+          target: "remote:node-c",
+        });
+      const notice = page
+        .getByRole("status")
+        .filter({ hasText: "node-b is overloaded" });
+      await expect(notice).toContainText("node-b is overloaded · CPU", {
+        timeout: 4500,
+      });
+      const remoteReading = page.getByRole("listitem").filter({
+        has: page.getByRole("link", { exact: true, name: "node-b" }),
+      });
+      await expect(remoteReading.getByRole("group")).toHaveAccessibleName(
+        "CPU 1.25 load/core, RAM 37.5%, Disk 88%",
+      );
+      const offlineReading = page.getByRole("listitem").filter({
+        has: page.getByRole("link", { exact: true, name: "node-c" }),
+      });
+      await expect(offlineReading.getByRole("group")).toHaveAccessibleName(
+        "CPU unknown, RAM unknown, Disk unknown",
+      );
+      await expectNoHorizontalOverflow(page);
+
+      await page
+        .getByRole("button", { name: /^Inbox(, \d+ unread)?$/u })
+        .click();
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      const overload = inbox.getByText("node-b is overloaded", { exact: true });
+      await expect(overload).toHaveCount(1);
+      const reads = async () => {
+        const requests = await sentOf(page);
+        return requests.filter(
+          ({ method, target }) =>
+            method === "node.status" && target === "remote:node-b",
+        ).length;
+      };
+      const before = await reads();
+      await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before);
+      await expect(overload).toHaveCount(1);
+
+      fields.hostHealth = {
+        ...sample,
+        loadPerCpu: 0.25,
+        observedAt: new Date().toISOString(),
+        pressure: { level: "ok", resources: [] },
+      };
+      await expect(
+        inbox.getByText("node-b recovered", { exact: true }),
+      ).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await expect(overload).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(inbox).toHaveCount(0);
+      await expect(notice).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
     test("switches the page to Node B, reads its Sessions through it and says it polls", async ({
       page,
     }) => {
