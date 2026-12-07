@@ -1,5 +1,7 @@
+import { cn } from "@vllnt/ui";
 import { Gauge, X } from "lucide-react";
 
+import { TONE_TEXT, WARNING_SURFACE } from "../../settings";
 import { useDismissDisk, useFleetHealth } from "../../settings/machines";
 
 /** The disk of the Node that supplied this conversation. Dismissal lasts for its current incident. */
@@ -14,12 +16,17 @@ export const DiskPressure = ({ nodeKey }: { readonly nodeKey: string }) => {
     incident.dismissed
   )
     return null;
-  const free = host.health?.diskFreeGib;
+  const free = host.health.diskFreeGib;
   return (
-    <div className="mb-[var(--shell-composer-gap)] flex items-center gap-2 rounded-[var(--radius-control)] border border-[oklch(var(--status-needs-you)/0.6)] bg-[oklch(var(--status-needs-you)/0.12)] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))]">
+    <div
+      className={cn(
+        "mb-[var(--shell-composer-gap)] flex items-center gap-2 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))]",
+        WARNING_SURFACE,
+      )}
+    >
       <Gauge
         aria-hidden="true"
-        className="size-4 shrink-0 text-[oklch(var(--status-needs-you))]"
+        className={cn("size-4 shrink-0", TONE_TEXT["needs-you"])}
       />
       <p className="min-w-0 flex-1 break-words py-1" role="status">
         {host.name}{" "}
