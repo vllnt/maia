@@ -181,6 +181,7 @@ import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
+  migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 
@@ -1057,6 +1058,12 @@ const migrations: readonly Migration[] = [
     name: "routine-target-session",
     sql: migrationOneHundredFortyTwoSql,
     version: 142,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyThreeSql),
+    name: "session-default-effort",
+    sql: migrationOneHundredFortyThreeSql,
+    version: 143,
   },
   {
     checksum: migrationChecksum(migrationOneHundredFortyFourSql),

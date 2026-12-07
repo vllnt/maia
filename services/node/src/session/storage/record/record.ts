@@ -35,11 +35,15 @@ import {
   worktreeFromJson,
 } from "./worktree-projection.js";
 
-const executorProjection = (
-  value: null | string,
-): Pick<StoredSession, "executor"> => {
-  const executor = executorFromJson(value);
-  return executor === undefined ? {} : { executor };
+const executorProjection = ({
+  executorEffortDefault,
+  executorJson,
+}: SessionRow): Pick<StoredSession, "executor" | "useDefaultEffort"> => {
+  const executor = executorFromJson(executorJson);
+  return {
+    ...(executor === undefined ? {} : { executor }),
+    ...(executorEffortDefault === 1n ? { useDefaultEffort: true } : {}),
+  };
 };
 
 const worktreeProjection = (
@@ -123,6 +127,7 @@ const sessionRowSchema = Schema.Struct({
   containment: Schema.NullOr(Schema.Literal("none")),
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
+  executorEffortDefault: Schema.BigInt,
   executorJson: Schema.NullOr(Schema.String),
   failureJson: Schema.NullOr(Schema.String),
   id: Schema.String,
@@ -173,6 +178,7 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.permission_mode AS permission,
   (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
     WHERE session_id = sessions.session_id) AS definitionRefJson,
+  sessions.executor_effort_default AS executorEffortDefault,
   ${sessionExecutorJsonColumn},
   ${sessionWorktreeJsonColumn},
   (SELECT json_object('code', failure_code, 'message', failure_message)
@@ -349,7 +355,7 @@ export const sessionFromRow = (
     ...identity,
     ...hostProjection(row),
     ...definitionProjection(row.definitionRefJson),
-    ...executorProjection(row.executorJson),
+    ...executorProjection(row),
     ...activityProjection(row, onUnreadable),
     ...parentProjection(row.parentSessionId),
     ...creatorChoices(row),

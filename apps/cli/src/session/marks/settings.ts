@@ -5,6 +5,7 @@ import {
   type SessionCreateParameters,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import {
   cell,
@@ -18,6 +19,9 @@ import {
   requirePositionals,
 } from "../../command-line/input/index.js";
 import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+
+/** The wire value that restores the model default. */
+const defaultEffort = Option.getOrNull(Option.none());
 
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
@@ -44,7 +48,9 @@ const readSettings = (tokens: readonly string[]) => {
     new Set(["--command-id", "--effort", "--expected-revision", "--model"]),
   );
   requirePositionals(parsed.positionals, 1);
-  const effort = readEffort(parsed.options.get("--effort"));
+  const requested = parsed.options.get("--effort");
+  const effort =
+    requested === "default" ? defaultEffort : readEffort(requested);
   const model = parsed.options.get("--model");
   if (effort === undefined && model === undefined)
     throw new CliArgumentError("Name '--model', '--effort' or both.");

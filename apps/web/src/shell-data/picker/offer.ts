@@ -13,9 +13,11 @@ import {
 import type {
   ConnectionDetectResult,
   ConnectionListResult,
+  ConnectionModelsListResult,
   RemoteNodeListResult,
 } from "@maiaos/sdk";
 
+import type { PickerModelFacts } from "../../preview-shell";
 import type {
   PickerExecutorOffer,
   PickerMachineOffer,
@@ -28,14 +30,16 @@ import { GATEWAY_EXECUTOR, glyphOf } from "..";
 type ConnectionRecord = ConnectionListResult["items"][number];
 type Detected = ConnectionDetectResult["executors"][number];
 type RemoteRecord = RemoteNodeListResult["nodes"][number];
+/** One model as a Connection lists it. */
+export type ListedModel = ConnectionModelsListResult["models"][number];
 
 /** Everything the Node says that the picker offers, read in one go. */
 export type PickerSources = {
   readonly connections: readonly ConnectionRecord[];
   /** `connection.detect`; absent when the Node refused or lacks it. */
   readonly detected?: ConnectionDetectResult;
-  /** The model ids each Connection listed (`connection.models.list`), by Connection id. */
-  readonly models: ReadonlyMap<string, readonly string[]>;
+  /** The models each Connection listed (`connection.models.list`), by Connection id. */
+  readonly models: ReadonlyMap<string, readonly ListedModel[]>;
   /** The clock at the read, in milliseconds. */
   readonly now: number;
   /** `node.remote.list`; absent when the Node refused or lacks it. */
@@ -105,6 +109,38 @@ const standingOf = (
   };
 };
 
+/** The Node's name for a model and the efforts it takes, when it says any. */
+const factsOf = ({
+  defaultEffort,
+  displayName,
+  efforts,
+}: ListedModel): PickerModelFacts | undefined =>
+  displayName === undefined && efforts === undefined
+    ? undefined
+    : {
+        ...(defaultEffort === undefined ? {} : { defaultEffort }),
+        ...(efforts === undefined ? {} : { efforts }),
+        ...(displayName === undefined ? {} : { name: displayName }),
+      };
+
+/**
+ * The listed models' ids, each once in the order listed, and what the Node
+ * says of them (the first list that names a model wins).
+ */
+const modelsOffer = (
+  listed: readonly ListedModel[],
+): Pick<PickerExecutorOffer, "modelFacts" | "models"> => {
+  const facts = new Map<string, PickerModelFacts>();
+  listed.forEach((model) => {
+    const known = factsOf(model);
+    if (known !== undefined && !facts.has(model.id)) facts.set(model.id, known);
+  });
+  return {
+    ...(facts.size === 0 ? {} : { modelFacts: facts }),
+    models: [...new Set(listed.map(({ id }) => id))],
+  };
+};
+
 const vendorOffer = (
   id: string,
   sources: PickerSources,
@@ -122,10 +158,11 @@ const vendorOffer = (
     glyph: glyphOf(id),
     id,
     label: executorNameOf(id),
-    models:
+    ...modelsOffer(
       connection === undefined
         ? []
         : (sources.models.get(connection.connectionId) ?? []),
+    ),
     permissions: sessionPermissionModes(id),
     ...(connection === undefined
       ? {}
@@ -138,11 +175,10 @@ const vendorOffer = (
 const gatewayModels = (
   gateways: readonly ConnectionRecord[],
   models: PickerSources["models"],
-) => [
-  ...new Set(
+) =>
+  modelsOffer(
     gateways.flatMap(({ connectionId }) => models.get(connectionId) ?? []),
-  ),
-];
+  );
 
 /** The AI gateway accounts as one executor: their listed models, each once, run through the first usable account. */
 const gatewayOffer = (
@@ -165,7 +201,7 @@ const gatewayOffer = (
     glyph: glyphOf(GATEWAY_EXECUTOR),
     id: GATEWAY_EXECUTOR,
     label: "AI gateway",
-    models: gatewayModels(gateways, sources.models),
+    ...gatewayModels(gateways, sources.models),
     ...(blocked === undefined ? {} : { unavailable: blocked }),
   };
 };
@@ -261,6 +297,12 @@ export const pickerOfferOf = (sources: PickerSources): PickerOffer => {
   ];
   const machines = machinesOf(sources, executors);
   return {
+    accountModels: new Map(
+      sources.connections.map(({ connectionId }) => [
+        connectionId,
+        modelsOffer(sources.models.get(connectionId) ?? []),
+      ]),
+    ),
     executors,
     ...(machines === undefined ? {} : { machines }),
     worktrees: true,

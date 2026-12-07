@@ -62,7 +62,6 @@ import {
   migrationOneHundredTwentyEightSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySixSql } from "../../storage/migrations/v130-v139/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
@@ -71,6 +70,7 @@ import {
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionExecutorSettingsSql,
   addSessionStatusColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
@@ -542,7 +542,7 @@ describe("session activation application recovery", () => {
               migrationOneHundredOneSql +
               sessionWakeOnChildSettleColumnSql +
               migrationOneHundredTwentyEightSql +
-              migrationOneHundredThirtySixSql +
+              addSessionExecutorSettingsSql +
               migrationOneHundredFortySql +
               migrationOneHundredFortyOneSql +
               migrationOneHundredFortyFourSql,

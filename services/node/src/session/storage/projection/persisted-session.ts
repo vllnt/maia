@@ -51,7 +51,8 @@ export type PersistedSessionIdentity =
   | { readonly profile: "codex"; readonly runtime: "codex" }
   | { readonly profile: "pi-rpc"; readonly runtime: typeof EXECUTOR_IDS.pi };
 
-export type StoredSession = Session & PersistedSessionIdentity;
+export type StoredSession = Session &
+  PersistedSessionIdentity & { readonly useDefaultEffort?: true };
 
 export const projectPersistedSession = (value: unknown): Session => {
   const current = sessionSchema.safeParse(value);

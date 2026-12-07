@@ -21,6 +21,9 @@ import {
   unarchiveCurrent,
 } from "./session-commands";
 
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
+
 const TARGET: SessionTarget = { revision: "4", sessionId: "session_one" };
 
 /** Runs a command against a Node that refuses it with its own text, and returns the request and the failure text. */
@@ -149,6 +152,18 @@ describe("Session commands", () => {
       fields: { effort: "xhigh" },
       method: "session.settings.set",
       name: "sets the next turn's effort alone",
+    },
+    {
+      command: () =>
+        Effect.asVoid(
+          settingsCurrent("session_one", {
+            effort: defaultEffort,
+            model: "plain",
+          }),
+        ),
+      fields: { effort: defaultEffort, model: "plain" },
+      method: "session.settings.set",
+      name: "restores default effort with a model change",
     },
   ] as const)(
     "$name at the revision the Node holds now and says why the Node refused",

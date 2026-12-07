@@ -111,10 +111,13 @@ describe("ConversationView composer and picker", () => {
     );
   });
 
-  it("names the machine, the executor, the model and the effort in the picker", () => {
+  it("names the model and the effort in a chip beside Send, with the harness for a screen reader", () => {
     const html = markup(PANTRY);
     expect(html).toContain(
-      "Runs on studio-mac · Claude Code · Model L · Medium",
+      'aria-label="Model L · Medium, Claude Code. Change model and effort"',
+    );
+    expect(html).toMatch(
+      /Change model and effort"[\s\S]*aria-label="Send message"/u,
     );
   });
 
@@ -128,7 +131,7 @@ describe("ConversationView composer and picker", () => {
 
   it("leads a new chat's picker with Auto and shows no header chip", () => {
     const html = markup({ kind: "new", projectId: "pantry" });
-    expect(html).toContain("Runs on Auto · Claude Code · Model L · Medium");
+    expect(html).toContain('title="Auto · Claude Code · Model L · Medium');
     expect(html).not.toContain("Machine menu");
   });
 
@@ -155,7 +158,7 @@ describe("ConversationView composer and picker", () => {
   it("shows the picker as text when no options exist", () => {
     const html = markup(PANTRY, { pickerOptions: undefined });
     expect(html).toContain('aria-label="Runs on');
-    expect(html).not.toContain("Change machine, executor, model or effort");
+    expect(html).not.toContain("Change model and effort");
   });
 });
 
@@ -716,6 +719,30 @@ const sendLine = (line: string, harness = harnessWith(), draft = line) => {
 };
 
 describe("A typed or picked executor command", () => {
+  it("holds a draft and executor commands until a settings write settles", () => {
+    const { started, tools } = harnessWith();
+    const sent: string[] = [];
+    let pending = true;
+    const props = {
+      draft: "hello",
+      harness: tools,
+      isSendHeld: () => pending,
+      onSend: (text: string) => {
+        sent.push(text);
+      },
+    } as ConversationViewProps;
+    const send = sendOf(props, { command: true, panel: true });
+
+    send("hello");
+    send("/compact");
+    expect(sent).toEqual([]);
+    expect(started).toEqual([]);
+
+    pending = false;
+    send("hello");
+    expect(sent).toEqual(["hello"]);
+  });
+
   it("never sends a typed /compact as a message: it goes to its preview and the draft settles once the Node took it", () => {
     const { drafts, sent, started } = sendLine("/compact keep the tests");
     expect(sent).toEqual([]);

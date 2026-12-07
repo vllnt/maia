@@ -45,6 +45,7 @@ import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
+  migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
@@ -114,9 +115,16 @@ export const dropSessionWakeOptInSql =
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
 
-/** Removes migration 136's executor settings, for fixtures that restore an older shape. */
-export const dropSessionExecutorSettingsSql =
-  "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
+/** Gives current Session code its settings columns when seeding a legacy store. */
+export const addSessionExecutorSettingsSql =
+  migrationOneHundredThirtySixSql + migrationOneHundredFortyThreeSql;
+
+/** Restores the Session settings shape before migrations 136 and 143. */
+export const dropSessionExecutorSettingsSql = `
+ALTER TABLE sessions DROP COLUMN executor_effort_default;
+ALTER TABLE sessions DROP COLUMN executor_model;
+ALTER TABLE sessions DROP COLUMN executor_effort;
+`;
 
 /** Removes migration 141's usage-limit state and turn retry lineage. */
 export const dropSessionUsageLimitSql = `DROP TABLE session_usage_limits;
@@ -230,7 +238,7 @@ const writerRelationsSql =
   migrationOneHundredTwentyFourSql +
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
-  migrationOneHundredThirtySixSql +
+  addSessionExecutorSettingsSql +
   migrationOneHundredFortySql +
   migrationOneHundredFortyOneSql +
   migrationOneHundredFortyFourSql;
