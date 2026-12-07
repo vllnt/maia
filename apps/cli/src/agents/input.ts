@@ -27,8 +27,10 @@ const SPEC_OPTIONS = [
   "--home-session",
   "--instruction",
   "--manager",
+  "--mcp",
   "--model",
   "--name",
+  "--tools",
 ] as const;
 
 /** The options each action takes; a revision replaces the whole spec, as a creation sets it. */
@@ -42,7 +44,7 @@ export const AGENT_OPTIONS = {
 } as const;
 
 const INVALID_SPEC =
-  "The Agent definition is invalid: check '--harness' (claude-code, codex-cli, maia-agent or pi), '--effort' (a vendor harness, at a level it supports), and '--model' (needs '--connection').";
+  "The Agent definition is invalid: check '--harness' (claude-code, codex-cli, maia-agent or pi), '--effort' (a vendor harness, at a level it supports), '--model' (needs '--connection'), '--tools' (distinct Session tool groups, comma-separated) and '--mcp' (distinct server names, comma-separated; needs claude-code or codex-cli).";
 
 const required = (options: ReadonlyMap<string, string>, name: string) => {
   const value = options.get(name);
@@ -54,6 +56,10 @@ const required = (options: ReadonlyMap<string, string>, name: string) => {
 const present = (key: string, value: string | undefined) =>
   value === undefined ? {} : { [key]: value };
 
+/** A comma-separated list option, such as `--tools board,mailbox`. */
+const presentList = (key: string, value: string | undefined) =>
+  value === undefined ? {} : { [key]: value.split(",") };
+
 /** The whole spec a creation or revision sets; the protocol schema is its one validator. */
 const readSpec = (options: ReadonlyMap<string, string>): AgentSpec => {
   const spec = agentSpecSchema.safeParse({
@@ -64,9 +70,11 @@ const readSpec = (options: ReadonlyMap<string, string>): AgentSpec => {
     ...present("homeSessionId", options.get("--home-session")),
     instruction: required(options, "--instruction"),
     ...present("managerAgentId", options.get("--manager")),
+    ...presentList("mcpServers", options.get("--mcp")),
     ...present("model", options.get("--model")),
     name: required(options, "--name"),
     placement: "local",
+    ...presentList("tools", options.get("--tools")),
   });
   if (!spec.success) throw new CliArgumentError(INVALID_SPEC);
   return spec.data;

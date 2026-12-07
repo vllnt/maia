@@ -1,3 +1,4 @@
+import { isVendorExecutorId } from "@maiaos/protocol";
 import {
   type AgentChange,
   type AgentRecord,
@@ -58,13 +59,17 @@ const specOf = (
     ...(draft.effort === undefined ? {} : { effort: draft.effort }),
     harness: draft.executor,
     instruction: draft.instruction.trim(),
+    ...(draft.mcpServers === undefined || !isVendorExecutorId(draft.executor)
+      ? {}
+      : { mcpServers: draft.mcpServers }),
     name: draft.name.trim(),
     placement: "local",
+    ...(draft.tools === undefined ? {} : { tools: draft.tools }),
   });
   return parsed.success
     ? Effect.succeed(parsed.data)
     : Effect.fail<WriteFailure>({
-        text: "The Node does not take that executor and effort for an Agent. Pick another.",
+        text: "The Node does not take that executor, effort and tool set for an Agent. Pick another.",
       });
 };
 

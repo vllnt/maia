@@ -29,8 +29,10 @@ import {
   SESSION_LIST_GOAL_PREVIEW_LENGTH,
 } from "../goal/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
+import { mcpServerNamesEffectSchema } from "../mcp-servers/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { sessionToolSelectionEffectSchema } from "../session-tool/effect-schema.js";
 import { sessionSyncedSkillsEffectSchema } from "../skills-sync/effect-schema.js";
 import {
   turnInputTextEffectSchema,
@@ -262,6 +264,8 @@ export const sessionEffectSchema = Schema.Struct({
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** How `latestTurnId` ended or is going; present on `session.list` and `session.show`. */
   latestTurnState: Schema.optional(turnStateEffectSchema),
+  /** The MCP servers the Session started with, fixed at creation; absent when it chose none. */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   /** The Session that spawned or created this one, fixed at creation; absent for a top-level Session. */
   parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
@@ -297,6 +301,8 @@ export const sessionEffectSchema = Schema.Struct({
   syncedSkills: Schema.optional(sessionSyncedSkillsEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
+  /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
@@ -565,10 +571,22 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   goal: Schema.optional(goalSpecEffectSchema),
   hostAuthority: Schema.optional(Schema.Literal(true)),
   labels: Schema.optional(sessionLabelsEffectSchema),
+  /**
+   * The registered MCP servers the Session starts with, by name, in place
+   * of its Agent's; for a Claude Code or Codex Session without host
+   * authority alone.
+   */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   permission: Schema.optional(sessionPermissionEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
   title: Schema.optional(sessionTitleEffectSchema),
+  /**
+   * The tool groups the Session starts with, in place of its Agent's: the
+   * ones its facts offer, plus `core`. Claude Code may still load the rest;
+   * any other executor holds these alone.
+   */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
   /**
    * Parent wakes (SELF-3): each time a turn of one of its children ends
    * (completed, failed, interrupted or outcome unknown), the Node queues one

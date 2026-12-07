@@ -65,6 +65,7 @@ export const LiveAgents = ({
   return (
     <WorkspaceAgents
       executors={agentExecutorsOf(data)}
+      mcpServers={data.pickerOptions?.mcpServers ?? []}
       projects={useProjects()}
       workspaceId={workspaceId}
     />

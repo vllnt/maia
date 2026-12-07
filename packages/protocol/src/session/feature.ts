@@ -28,7 +28,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") for the account with the most usage left, or connectionId for one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree it only reads the Workspace; with worktree.baseRef (branch, tag or commit) it codes in a new worktree on branch maia/<workspace-id>. Reuse a unique commandId to retry. Without title it takes its first turn\'s first line. goal sets its first goal. The result\'s session.id is the sessionId the other Session tools take.',
+          'Start a Session. Set executor to use its account with most usage left, or connectionId to pick one. Gateways also need executor. Set expectedRevision to "0". Reuse commandId on retry. Set worktree.baseRef for a new worktree. tools and mcpServers override Agent defaults. Other tools take the returned session.id.',
         destructive: false,
         readOnly: false,
       },

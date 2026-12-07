@@ -217,6 +217,34 @@ void test("session create sends no role and no wake by default, so the Node pick
   assert.deepEqual(both.requests, []);
 });
 
+void test("session create sends the tool groups and MCP servers it names, comma-separated, and refuses an unknown group before the Node", async () => {
+  const chosen = await runCreate([
+    "--harness",
+    "codex-cli",
+    "--tools",
+    "board,mailbox",
+    "--mcp",
+    "echo",
+  ]);
+  assert.equal(chosen.code, 0);
+  assert.deepEqual(chosen.requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        executor: "codex-cli",
+        expectedRevision: "0",
+        mcpServers: ["echo"],
+        tools: ["board", "mailbox"],
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const unknown = await runCreate(["--harness", "codex-cli", "--tools", "all"]);
+  assert.notEqual(unknown.code, 0);
+  assert.deepEqual(unknown.requests, []);
+});
+
 void test("session create refuses unsafe host-authority combinations before the Node", async () => {
   const refusals = [
     ["--harness", "claude-code", "--permission", "plan"],

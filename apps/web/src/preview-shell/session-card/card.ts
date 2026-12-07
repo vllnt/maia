@@ -22,6 +22,8 @@ export type SessionCard = {
   readonly activity?: string;
   /** The harness's name, from the Session's executor. */
   readonly harness?: string;
+  /** The MCP servers the Session started with, comma-separated; absent when it chose none. */
+  readonly mcpServers?: string;
   /** The model the Session's executor names; absent when it names none. */
   readonly model?: string;
   /** The Node the Session runs on, as the page names it. */
@@ -30,6 +32,8 @@ export type SessionCard = {
   readonly pullRequests: readonly CardPullRequest[];
   readonly status: string;
   readonly title: string;
+  /** The tool groups the Session started with, comma-separated; absent when it took the Node's own. */
+  readonly tools?: string;
 };
 
 /** The Session's status in one or two words. */
@@ -69,6 +73,8 @@ export const cardPullRequestOf = (pr: PrBadge): CardPullRequest => {
 
 /** What the page knows of a Session beside its row. */
 export type CardSources = {
+  /** The MCP servers the Session started with, from its picker. */
+  readonly mcpServers?: readonly string[];
   /** The model of the Session's executor, from its picker; empty names none. */
   readonly model?: string;
   /** The Node the page reads, as its host names it. */
@@ -79,6 +85,33 @@ export type CardSources = {
     SessionRow,
     "executorId" | "status" | "title" | "when"
   >;
+  /** The tool groups the Session started with, from its picker. */
+  readonly tools?: readonly string[];
+};
+
+/** A list as one line; an explicit empty choice differs from Node defaults. */
+const listed = (
+  names: readonly string[] | undefined,
+  empty: string,
+): string | undefined => {
+  if (names === undefined) return undefined;
+  return names.length === 0 ? empty : names.join(", ");
+};
+
+/** The card's tool set lines: the groups and servers the Session started with, each absent when it chose none. */
+const toolSetLines = ({
+  mcpServers,
+  tools,
+}: Pick<CardSources, "mcpServers" | "tools">): Pick<
+  SessionCard,
+  "mcpServers" | "tools"
+> => {
+  const servers = listed(mcpServers, "None");
+  const groups = listed(tools, "Core only");
+  return {
+    ...(servers === undefined ? {} : { mcpServers: servers }),
+    ...(groups === undefined ? {} : { tools: groups }),
+  };
 };
 
 const present = (text?: string): string | undefined => {
@@ -88,11 +121,13 @@ const present = (text?: string): string | undefined => {
 
 /** The card of a Session: each line from what the page read, none made up. */
 export const sessionCardOf = ({
+  mcpServers,
   model,
   node,
   project,
   pullRequests = [],
   session,
+  tools,
 }: CardSources): SessionCard => {
   const activity = present(session.when);
   const harness =
@@ -111,6 +146,7 @@ export const sessionCardOf = ({
     pullRequests: pullRequests.map(cardPullRequestOf),
     status: cardStatusOf(session.status),
     title: session.title,
+    ...toolSetLines({ mcpServers, tools }),
   };
 };
 

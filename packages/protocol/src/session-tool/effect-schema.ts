@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { mcpServerNamesEffectSchema } from "../mcp-servers/effect-schema.js";
+
 import { SESSION_TOOL_GROUP_IDS } from "./groups.js";
 
 const group = Schema.Literals(SESSION_TOOL_GROUP_IDS);
@@ -25,6 +27,8 @@ export const sessionToolsShowParametersEffectSchema = Schema.Struct({
  */
 export const sessionToolsShowResultEffectSchema = Schema.Struct({
   loaded: groups,
+  /** The registered MCP servers the Session started with, by name; their tools come from its executor's own list. */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   method: Schema.Literal("session.tools.show"),
   offered: Schema.Array(
     Schema.Struct({
@@ -41,3 +45,15 @@ export const sessionToolsRequestPayloadEffectSchema = Schema.Struct({
   method: Schema.Literal("session.tools.show"),
   parameters: sessionToolsShowParametersEffectSchema,
 });
+
+/**
+ * The groups an Agent or a Session selects: distinct group IDs. A Session
+ * with a selection starts with the selected groups its facts offer, plus
+ * `core`, which it always holds.
+ */
+export const sessionToolSelectionEffectSchema = Schema.Array(group).check(
+  Schema.isMaxLength(SESSION_TOOL_GROUP_IDS.length),
+  Schema.makeFilter((groups) => new Set(groups).size === groups.length, {
+    expected: "distinct tool groups",
+  }),
+);

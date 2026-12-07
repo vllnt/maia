@@ -136,6 +136,26 @@ describe("shellDataOf", () => {
     ).toBeUndefined();
   });
 
+  it("names each Session's tool groups and MCP servers in its picker, and none it did not choose", () => {
+    const chosen = entryOf({
+      id: "session_set",
+      mcpServers: ["echo"],
+      projectId: "project_web",
+      status: "idle",
+      tools: ["board"],
+    });
+    const data = shellDataOf(
+      { ...live, byProject: new Map([["project_web", [chosen, home]]]) },
+      DEFAULT_WORKSPACE_ID,
+    );
+    expect(data.pickers?.session_set).toMatchObject({
+      mcpServers: ["echo"],
+      tools: ["board"],
+    });
+    expect(data.pickers?.session_home).not.toHaveProperty("tools");
+    expect(data.pickers?.session_home).not.toHaveProperty("mcpServers");
+  });
+
   it("gives a Project's chat its manager's turn, picker and children", () => {
     const data = shellDataOf(live, DEFAULT_WORKSPACE_ID, [
       {

@@ -46,7 +46,10 @@ first result instead of acting twice. `maia help` lists every command, `maia hel
 the accounts.
 
 `maia mcp` serves the same operations as MCP tools over stdio, and `maia agent`
-runs Maia's own coding agent.
+runs Maia's own coding agent. `maia mcp server add|list|remove` keeps the
+Node's registry of MCP servers, which `maia session create --mcp` and
+`maia agents create --mcp` give a Claude Code or Codex Session; `--tools`
+picks the Maia tool groups it starts with.
 
 ## Status
 
