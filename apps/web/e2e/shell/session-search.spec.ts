@@ -16,6 +16,13 @@ import {
 import { openAsShell, sentOf } from "./shell-host.ts";
 
 /**
+ * The page's own list read on Node B, which the page sends once it shows
+ * Node B; finding the hit's path reads `session.show` there before.
+ */
+const listOnB = ({ method, target }: { method: string; target: string }) =>
+  target === "remote:node-b" && method === "session.list";
+
+/**
  * The sidebar's search finds a Session by its messages: a word that a message
  * holds and no title does lists the Session under "In messages", and Enter
  * opens it. The seed's main Session of the Web Project carries the title "Web
@@ -94,13 +101,17 @@ test.describe(
       expect(new Set(searched.map(({ target }) => target))).toStrictEqual(
         new Set(["local", "remote:node-b", "remote:node-c"]),
       );
+      const readsBefore = sent.filter(listOnB).length;
       await elsewhere.click();
       const main = idOf(await seededOf(), "main");
       await expect(page).toHaveURL(new RegExp(`/s/${main}$`, "u"));
-      await openRail(page);
-      await expect(
-        sidebar(page).getByLabel("Node", { exact: true }),
-      ).toHaveValue("remote:node-b");
+      // The page now shows the Node the hit came from: it lists its Sessions there.
+      await expect
+        .poll(async () => {
+          const after = await sentOf(page);
+          return after.filter(listOnB).length;
+        })
+        .toBeGreaterThan(readsBefore);
       expectQuiet(watched);
     });
   },
