@@ -160,7 +160,9 @@ const listed = {
   projectId: "project_01",
 };
 const shown = {
+  live: {},
   method: "project.page.show",
+  metrics: {},
   page: page("1"),
   schema: "maia.page/v1",
   summary: "Home page of this Project: The Project at a glance.",

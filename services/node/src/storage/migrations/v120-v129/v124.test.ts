@@ -41,6 +41,16 @@ const insertProject = (database: DatabaseSync, projectId: string): void => {
     .run(projectId, now, now);
 };
 
+/** The Home v124 wrote: today's, with the goal block still bound to `goal.show` (K2 left stored Homes as they are). */
+const V124_HOME = {
+  ...DEFAULT_HOME,
+  blocks: DEFAULT_HOME.blocks.map((block) =>
+    block.id === "blk_goal" && block.type === "live"
+      ? { ...block, body: { ...block.body, operation: "goal.show" } }
+      : block,
+  ),
+};
+
 describe(`migration ${String(VERSION)} Project Pages`, () => {
   it("had no Page tables before it", () => {
     const database = openAt(VERSION - 1);
@@ -83,7 +93,7 @@ describe(`migration ${String(VERSION)} Project Pages`, () => {
       expect(JSON.parse(String(page.actor))).toEqual({
         principal: { id: "node", kind: "node" },
       });
-      expect(JSON.parse(String(page.snapshot))).toEqual(DEFAULT_HOME);
+      expect(JSON.parse(String(page.snapshot))).toEqual(V124_HOME);
     });
     database.close();
   });

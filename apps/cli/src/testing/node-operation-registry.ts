@@ -94,6 +94,7 @@ const inventoryRows = [
   [1, "pr.watch", "watchPullRequest"],
   [1, "goal.set", "setGoal"],
   [1, "goal.show", "showGoal"],
+  [1, "goal.list", "listGoals"],
   [1, "goal.update", "updateGoal"],
   [1, "goal.clear", "clearGoal"],
   [1, "goal.mark", "markGoal"],

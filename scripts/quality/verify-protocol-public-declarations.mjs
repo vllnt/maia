@@ -40,11 +40,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * The MCP server registry scope and the per-Session tool and server
  * selection on Agents and `session.create` (T3 row 24) bring it to
  * 2,302,127 B.
- * The Session usage-limit state, event and command increase the reachable
- * declarations to 2,317,936 B.
+ * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
+ * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
+ * reads' results (KNOWLEDGE K2), on top of it, bring it to 2,327,281 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_317_936 + 8 * 1024;
+const maximumGraphBytes = 2_327_281 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

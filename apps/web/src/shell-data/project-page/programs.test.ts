@@ -13,6 +13,7 @@ import { HISTORY_SIZE, readProjectPage } from "./programs";
 
 const PROJECT = `project_${"a".repeat(32)}`;
 const AT = "2026-12-05T10:00:00.000Z";
+const GOALS_BLOCK = "blk_goals";
 const LATER = "2026-12-05T10:15:00.000Z";
 const AGENT = {
   agent: "Triage",
@@ -29,6 +30,14 @@ const HOME = {
       purpose: "What the Project is for.",
       revision: "2",
       type: "markdown",
+    },
+    {
+      body: { operation: "goal.list", view: "goal" },
+      id: GOALS_BLOCK,
+      keeper: "node",
+      purpose: "The Project's goals.",
+      revision: "1",
+      type: "live",
     },
   ],
   createdAt: AT,
@@ -75,7 +84,9 @@ const parametersOf = (sent: Sent): unknown =>
 const pageNode = (sent: Sent) =>
   methodOf(sent) === "project.page.show"
     ? succeeded(sent, {
+        live: { [GOALS_BLOCK]: { refused: "role_denied" } },
         method: "project.page.show",
+        metrics: {},
         page: HOME,
         schema: "maia.page/v1",
         summary: "The Home page of the Project.",
@@ -98,7 +109,7 @@ const runOn = async (answer: (sent: Sent) => Response) => {
 };
 
 describe("readProjectPage", () => {
-  it("reads the Home by its slug and its latest revisions by the Project's id", async () => {
+  it("reads the Home by its slug, with what the Node read for its live blocks, and its latest revisions by the Project's id", async () => {
     const { exit, sent } = await runOn(pageNode);
     expect(sent.map((each) => [methodOf(each), parametersOf(each)])).toEqual(
       expect.arrayContaining([
@@ -114,6 +125,10 @@ describe("readProjectPage", () => {
     expect(exit.value.page.revision).toBe("2");
     expect(exit.value.history.map(({ revision }) => revision)).toEqual(["2"]);
     expect(exit.value.olderRevisions).toBe(true);
+    expect(exit.value.live).toEqual({
+      [GOALS_BLOCK]: { refused: "role_denied" },
+    });
+    expect(exit.value.metrics).toEqual({});
   });
 
   it("fails as a whole when the Node refuses either read, so no page shows beside another's history", async () => {

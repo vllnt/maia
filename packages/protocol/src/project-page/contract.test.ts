@@ -24,6 +24,7 @@ import {
   projectPagePatchResultSchema,
   projectPageSchema,
   projectPageShowParametersSchema,
+  projectPageShowResultSchema,
 } from "./contract.js";
 import * as pageEffectSchemas from "./effect-schema.js";
 import { PROJECT_PAGE_FEATURE_OPERATIONS } from "./feature.js";
@@ -179,14 +180,25 @@ describe("project page documents", () => {
     ).toBe(true);
   });
 
-  it("refuses a binding that names a scope, a write or an unknown read", () => {
-    const binding = (body: unknown) =>
-      accepts(projectPageBlockDefinitionSchema, { ...live, body });
+  it("refuses a binding that names a Workspace or Session, a write or an unknown read", () => {
     const { revision: _revision, ...definition } = live;
+    const binding = (body: unknown) =>
+      accepts(projectPageBlockDefinitionSchema, { ...definition, body });
     expect(accepts(projectPageBlockDefinitionSchema, definition)).toBe(true);
+    // A Project the schema admits; the Node refuses one other than the Page's.
     expect(binding({ ...live.body, params: { projectId: "project_02" } })).toBe(
+      true,
+    );
+    expect(
+      binding({ ...live.body, params: { workspaceId: "workspace_02" } }),
+    ).toBe(false);
+    expect(binding({ ...live.body, params: { sessionId: "session_02" } })).toBe(
       false,
     );
+    expect(
+      binding({ operation: "board.task.list", view: "board" }) &&
+        binding({ operation: "goal.list", view: "goal" }),
+    ).toBe(true);
     expect(binding({ ...live.body, operation: "session.stop" })).toBe(false);
     expect(binding({ ...live.body, view: "html" })).toBe(false);
   });
@@ -403,6 +415,43 @@ describe("project page requests", () => {
 });
 
 describe("project page results", () => {
+  it("carries each live block's result or refusal and each fresh metric's state, by block id", () => {
+    const shown = {
+      live: {
+        ["blk_waiting"]: { result: { items: [], method: "inbox.list" } },
+      },
+      method: "project.page.show",
+      metrics: { ["blk_issues"]: { stale: true } },
+      page,
+      schema: "maia.page/v1",
+      summary: "Release: what ships next.",
+    };
+    expect(projectPageShowResultSchema.parse(shown)).toEqual(shown);
+    const refused = {
+      ...shown,
+      live: { ["blk_waiting"]: { refused: "role_denied" } },
+    };
+    expect(projectPageShowResultSchema.parse(refused)).toEqual(refused);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        live: { ["blk_intro"]: { refused: "role_denied" } },
+      }),
+    ).toBe(false);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        metrics: { ["blk_waiting"]: { stale: false } },
+      }),
+    ).toBe(false);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        live: { ["blk_waiting"]: { refused: "Role Denied" } },
+      }),
+    ).toBe(false);
+  });
+
   it("binds a move to its receipt and the moved Page", () => {
     const { blocks: _blocks, ...summary } = page;
     const moved = {
@@ -495,18 +544,22 @@ describe("project page results", () => {
 });
 
 describe("project page policy", () => {
-  it("binds only reads", () => {
-    const risks = PAGE_BINDABLE_READS.map(
-      (method) =>
-        [
-          method,
-          MAIA_FEATURE_OPERATIONS.find(
-            (operation) => operation.method === method,
-          )?.policy.risk,
-        ] as const,
-    );
-    expect(risks).toEqual(
-      PAGE_BINDABLE_READS.map((method) => [method, "read"]),
+  it("binds only reads a paired reader may call, none operator-only", () => {
+    const policies = PAGE_BINDABLE_READS.map((method) => {
+      const operation = MAIA_FEATURE_OPERATIONS.find(
+        (candidate) => candidate.method === method,
+      );
+      return [
+        method,
+        operation?.policy.risk,
+        operation?.projections.paired,
+        operation !== undefined &&
+          "operatorOnly" in operation.projections &&
+          operation.projections.operatorOnly,
+      ] as const;
+    });
+    expect(policies).toEqual(
+      PAGE_BINDABLE_READS.map((method) => [method, "read", true, false]),
     );
   });
 
@@ -586,9 +639,12 @@ describe("project page schemas hold no unbounded field", () => {
   });
 
   it("gives every string a maximum length and every array a maximum count", () => {
-    const findings = schemas.flatMap(([name, schema]) =>
-      unbounded(inputSchemaFor(schema as Schema.Top), name),
-    );
+    // A bound read's result is that read's own schema, which its module bounds.
+    const findings = schemas
+      .flatMap(([name, schema]) =>
+        unbounded(inputSchemaFor(schema as Schema.Top), name),
+      )
+      .filter((finding) => !finding.includes(".live.additionalProperties."));
     expect(findings).toEqual([]);
   });
 });

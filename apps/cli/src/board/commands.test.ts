@@ -517,7 +517,7 @@ void test("board tasks list --session and --project list held tasks, alone and t
       assert.deepEqual(yield* Ref.get(unscoped.requests), []);
       assert.match(
         (yield* Ref.get(unscoped.stderr)).join(""),
-        /Name the tasks to list with --workspace, --session or --project\./u,
+        /Name the tasks to list with --workspace, --session, --project or --in-project\./u,
       );
       const other = yield* fixture({
         ok: true,

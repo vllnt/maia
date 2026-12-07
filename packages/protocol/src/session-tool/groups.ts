@@ -25,7 +25,8 @@ export const SESSION_TOOL_GROUPS = {
       "Propose a fork or a switch of this Session or a child; a person confirms it.",
   },
   goals: {
-    summary: "Your child Sessions' goals: set, show, mark, move and clear.",
+    summary:
+      "Goals: list yours; set, show, mark, move and clear your child Sessions'.",
   },
   inbox: {
     summary: "Show your user a text they must read, in their inbox.",

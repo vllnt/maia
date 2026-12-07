@@ -61,6 +61,7 @@ executors detect
 executors list
 executors show
 goal clear
+goal list
 goal mark
 goal set
 goal show

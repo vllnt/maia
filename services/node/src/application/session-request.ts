@@ -53,6 +53,7 @@ import type { ProjectKnowledgeSearchResult } from "../project-knowledge/index.js
 import {
   isProjectPageRequest,
   type ProjectPageDatabaseOperations,
+  withLiveBlocks,
 } from "../project-page/index.js";
 import type { RoutineRequest, RoutineResult } from "../routine/index.js";
 import {
@@ -153,8 +154,11 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
   /** The Session's own pull requests; absent where the Node keeps no GitHub state. */
   readonly github?: GithubRequestServices;
-  /** The goals of the principal's own children, changed as the parent (X2b). */
-  readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
+  /** The goals of the principal's own children, changed as the parent (X2b), and the Project's goals it may list. */
+  readonly goals: Pick<
+    GoalDatabaseOperations,
+    "executeGoalRequest" | "listSessionGoals"
+  >;
   readonly mailbox: SessionMailboxDatabaseOperations;
   /** Wakes a message's recipient; absent where the Node queues no wake. */
   readonly notifyMessageRecipient?: NotifyMessageRecipient;
@@ -581,7 +585,7 @@ const searchOwnProjectSessions = (
 const executeChildGoal = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
-  request: GoalRequest,
+  request: Exclude<GoalRequest, { readonly method: "goal.list" }>,
 ) =>
   services.showSession(request.parameters.sessionId).pipe(
     Effect.catchIf(
@@ -614,7 +618,7 @@ const readOrSuperviseChild = (
   principal: SessionPrincipal,
   request: SessionControlRequest,
 ) => {
-  if (isGoalRequest(request))
+  if (isGoalRequest(request) && request.method !== "goal.list")
     return executeChildGoal(services, principal, request);
   if (isApprovalRequest(request))
     return superviseChildApproval(services, principal, request);
@@ -943,7 +947,9 @@ const readOwnRoutines = (
 /**
  * The Pages of the Session's own Project. The store refuses another Project
  * with `role_denied` and decides from the Session's role and the Node's
- * record of its Agent which blocks it changes.
+ * record of its Agent which blocks it changes. A shown Page's `live` blocks
+ * read as this Session would call each read: a read its role lacks is
+ * `role_denied`, and every other runs through the same scoping.
  */
 const executeOwnPages = (
   services: SessionPrincipalServices,
@@ -952,17 +958,50 @@ const executeOwnPages = (
     SessionPrincipalServices["pages"]["executeSessionPageRequest"]
   >[1],
 ) =>
-  services.pages.executeSessionPageRequest(
-    {
-      actorId: sessionActorId(principal),
-      projectId: principal.projectId,
-      role: principal.role,
-      sessionId: principal.sessionId,
-    },
-    request,
-  );
+  services.pages
+    .executeSessionPageRequest(
+      {
+        actorId: sessionActorId(principal),
+        projectId: principal.projectId,
+        role: principal.role,
+        sessionId: principal.sessionId,
+      },
+      request,
+    )
+    .pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            SESSION_ROLE_OPERATIONS[principal.role].includes(bound.method)
+              ? executeSessionPrincipalRequest(services, principal, bound)
+              : roleDenied(principal, `does not allow ${bound.method}.`),
+          sessionId: principal.sessionId,
+        }),
+      ),
+    );
 
-/** A read of the Session's own Project: its guards, knowledge or routines. */
+/**
+ * The goals of the Session's own Project it may read: its own and, for an
+ * orchestrator, its children's. Another Project is `role_denied`.
+ */
+const listOwnGoals = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<SessionControlRequest, { readonly method: "goal.list" }>,
+) =>
+  principal.projectId.length > 0 &&
+  request.parameters.projectId === principal.projectId
+    ? services.goals.listSessionGoals(
+        {
+          kind: "session",
+          role: principal.role,
+          sessionId: principal.sessionId,
+        },
+        request.parameters,
+      )
+    : roleDenied(principal, "lists its own Project's goals only.");
+
+/** A read of the Session's own Project: its guards, knowledge, goals or routines. */
 const readOwnProject = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -974,6 +1013,8 @@ const readOwnProject = (
     return searchOwnProjectKnowledge(services, principal, request);
   if (request.method === "session.search")
     return searchOwnProjectSessions(services, principal, request);
+  if (request.method === "goal.list")
+    return listOwnGoals(services, principal, request);
   return isRoutineReadRequest(request)
     ? readOwnRoutines(services, principal, request)
     : undefined;

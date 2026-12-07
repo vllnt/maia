@@ -9,6 +9,7 @@ import {
 } from "../runtime-schema/index.js";
 
 import {
+  MAX_PROJECT_PAGE_BINDING_ROWS as maximumBindingRows,
   MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
   MAX_PROJECT_PAGE_EDITORS as maximumEditors,
   MAX_PROJECT_PAGE_MARKDOWN_BYTES as maximumMarkdownBytes,
@@ -50,6 +51,8 @@ import {
   projectPageHistoryResultEffectSchema,
   projectPageListParametersEffectSchema,
   projectPageListResultEffectSchema,
+  projectPageLiveEffectSchema,
+  projectPageMetricStateEffectSchema,
   projectPageMovedEffectSchema,
   projectPageMoveParametersEffectSchema,
   projectPageMoveResultEffectSchema,
@@ -190,8 +193,23 @@ export const projectPageShowParametersSchema = make(
 export type ProjectPageShowParameters = InferRuntimeSchema<
   typeof projectPageShowParametersSchema
 >;
+/**
+ * One `live` block as the Node evaluated it for the reader: the bound read's
+ * result, or the Node error code that refused it.
+ */
+export const projectPageLiveSchema = make(projectPageLiveEffectSchema);
+export type ProjectPageLive = InferRuntimeSchema<typeof projectPageLiveSchema>;
+/** Whether a metric that declares `freshness` reads as stale now. */
+export const projectPageMetricStateSchema = make(
+  projectPageMetricStateEffectSchema,
+);
+export type ProjectPageMetricState = InferRuntimeSchema<
+  typeof projectPageMetricStateSchema
+>;
 export type ProjectPageShowResult = {
+  readonly live: Readonly<Record<string, ProjectPageLive>>;
   readonly method: "project.page.show";
+  readonly metrics: Readonly<Record<string, ProjectPageMetricState>>;
   readonly page: ProjectPage;
   readonly schema: "maia.page/v1";
   readonly summary: string;
@@ -338,6 +356,8 @@ export const projectPageJsonSchema = (): Readonly<Record<string, unknown>> => ({
 export const MAX_PROJECT_PAGES: number = maximumPages;
 export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
 export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+/** The rows one `live` block's bound read returns at most. */
+export const MAX_PROJECT_PAGE_BINDING_ROWS: number = maximumBindingRows;
 export const MAX_PROJECT_PAGE_EDITORS: number = maximumEditors;
 export const MAX_PROJECT_PAGE_HISTORY_PAGE: number = maximumHistoryPage;
 export const MAX_PROJECT_PAGE_MARKDOWN_BYTES: number = maximumMarkdownBytes;
@@ -345,6 +365,8 @@ export const MAX_PROJECT_PAGE_PATCH_OPS: number = maximumPatchOps;
 /** The Sessions an actor's parent chain names, nearest parent first. */
 export const MAX_PROJECT_PAGE_PARENT_CHAIN: number = maximumParentChain;
 export const PAGE_BINDABLE_READS: readonly [
+  "board.task.list",
+  "goal.list",
   "goal.show",
   "inbox.list",
   "pr.status",
@@ -362,6 +384,7 @@ export const PROJECT_PAGE_BLOCK_TYPES: readonly [
 ] = blockTypes;
 export const PROJECT_PAGE_HOME_SLUG: "home" = homeSlug;
 export const PROJECT_PAGE_LIVE_VIEWS: readonly [
+  "board",
   "goal",
   "inbox",
   "pull-requests",
