@@ -1,4 +1,5 @@
 export {
+  launchStartDirectory,
   reconcileSessionActivations,
   scheduleNewSessionActivation,
   type SessionActivationServices,

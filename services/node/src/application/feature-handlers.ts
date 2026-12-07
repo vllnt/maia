@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
+  EXECUTOR_IDS,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -108,6 +109,7 @@ import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  launchStartDirectory,
   resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
@@ -205,6 +207,69 @@ const sessionFilesOf = (services: ControlServices) => ({
     : { syncedSkills: services.skillsSync.sessionSkills }),
 });
 
+const sessionLaunchDirectory = Effect.fn("Session.settingsLaunchDirectory")(
+  function* (
+    database: ControlServices["database"],
+    inspector: RepositoryInspector["Service"],
+    sessionId: string,
+  ) {
+    const activation = yield* database.readSessionActivation(sessionId);
+    if (activation === undefined) return;
+    const start = yield* launchStartDirectory({ inspector }, activation);
+    return start?.path ?? activation.workingDirectory;
+  },
+);
+
+const openedSessionModel = Effect.fn("Session.settingsOpenedModel")(function* (
+  services: ControlServices,
+  sessionId: string,
+) {
+  if (services.executors === undefined) return;
+  const runtime = yield* services.executors.runtime(EXECUTOR_IDS.codex);
+  if (runtime.openedModelOf === undefined) return;
+  const opened = yield* runtime.openedModelOf(sessionId);
+  if (opened === undefined) return;
+  if (opened.model === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The running Session did not report its model. Select a model or an explicit effort.",
+      ),
+    );
+  return opened.model;
+});
+
+const sessionModelDefaultsOf = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+) => {
+  const verify = services.connectionUsage?.verifyModelDefault;
+  return verify === undefined
+    ? {}
+    : {
+        verifyModelDefault: (
+          connectionId: string,
+          model: string | undefined,
+          sessionId: string,
+        ) =>
+          Effect.gen(function* () {
+            const connection =
+              yield* services.database.readConnection(connectionId);
+            const effectiveModel =
+              model ?? (yield* openedSessionModel(services, sessionId));
+            const cwd =
+              effectiveModel === undefined
+                ? yield* sessionLaunchDirectory(
+                    services.database,
+                    inspector,
+                    sessionId,
+                  )
+                : undefined;
+            yield* verify(connection, effectiveModel, cwd);
+          }),
+      };
+};
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -232,6 +297,7 @@ export const sessionRequestServices = (
     : { providerPools: services.providerPools }),
   queueWake: (sessionId) => queueSelfWake(services, sessionId),
   ...sessionFilesOf(services),
+  ...sessionModelDefaultsOf(services, inspector),
 });
 
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];

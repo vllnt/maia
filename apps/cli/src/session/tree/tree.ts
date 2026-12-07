@@ -334,7 +334,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]",
+      "session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]",
       1,
       "session.settings.set",
       "Set the model or effort of a Session's next turn.",

@@ -58,7 +58,7 @@ type Edit<TResult> = {
   /** The Session after the edit, before its revision and time move. */
   readonly change: (current: StoredSession) => StoredSession;
   readonly column:
-    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')"
+    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?"
     | "pinned_at = NULLIF(?, '')"
     | "title = ?";
   readonly event: {
@@ -70,7 +70,7 @@ type Edit<TResult> = {
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
   readonly parse: (value: unknown) => TResult;
-  readonly values: (next: StoredSession) => readonly string[];
+  readonly values: (next: StoredSession) => readonly (number | string)[];
 };
 
 type Target = {
@@ -272,15 +272,34 @@ const changedExecutor = (
       `Session ${id} ${executor === undefined ? "has no vendor executor" : `runs ${executor.kind}`}, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.`,
     );
   const levels = sessionEffortLevels(executor.kind);
-  if (effort !== undefined && !levels.includes(effort))
+  if (typeof effort === "string" && !levels.includes(effort))
     throw makeNodeRuntimeError(
       "configuration_invalid",
       `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,
     );
+  const { effort: previous, ...rest } = executor;
   return {
-    ...executor,
-    ...(effort === undefined ? {} : { effort }),
+    ...rest,
+    ...(effort === undefined && previous !== undefined
+      ? { effort: previous }
+      : {}),
+    ...(typeof effort === "string" ? { effort } : {}),
     ...(model === undefined ? {} : { model }),
+  };
+};
+
+const applySettings = (
+  current: StoredSession,
+  parameters: SessionSettingsSetParameters,
+): StoredSession => {
+  const { useDefaultEffort, ...session } = current;
+  return {
+    ...session,
+    executor: changedExecutor(current, parameters),
+    ...(parameters.effort === null ||
+    (parameters.effort === undefined && useDefaultEffort === true)
+      ? { useDefaultEffort: true }
+      : {}),
   };
 };
 
@@ -288,11 +307,9 @@ const changedExecutor = (
 const settingsEdit = (
   parameters: SessionSettingsSetParameters,
 ): Edit<SessionSettingsSetResult> => ({
-  change: (current) => ({
-    ...current,
-    executor: changedExecutor(current, parameters),
-  }),
-  column: "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')",
+  change: (current) => applySettings(current, parameters),
+  column:
+    "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?",
   event: {
     data: {
       ...(parameters.effort === undefined ? {} : { effort: parameters.effort }),
@@ -303,7 +320,11 @@ const settingsEdit = (
   method: "session.settings.set",
   noun: "settings change",
   parse: (value) => sessionSettingsSetResultSchema.parse(value),
-  values: ({ executor }) => [executor?.model ?? "", executor?.effort ?? ""],
+  values: ({ executor, useDefaultEffort }) => [
+    executor?.model ?? "",
+    executor?.effort ?? "",
+    useDefaultEffort === true ? 1 : 0,
+  ],
 });
 
 /**

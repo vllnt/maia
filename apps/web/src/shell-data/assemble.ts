@@ -148,8 +148,12 @@ const pickerOf = ({ session }: SessionEntry): Picker => ({
   effort: session.executor?.effort ?? "",
   ...(session.executor === undefined
     ? {}
-    : { executor: session.executor.kind }),
+    : {
+        connectionId: session.executor.connectionId,
+        executor: session.executor.kind,
+      }),
   model: session.executor?.model ?? "",
+  revision: session.revision,
   ...(session.permission === undefined
     ? {}
     : { permission: session.permission }),

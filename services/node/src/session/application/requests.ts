@@ -86,6 +86,10 @@ import {
   sessionListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import {
+  type SessionSettingsServices,
+  setSessionSettingsRequest,
+} from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
   isSameBinding,
@@ -132,7 +136,7 @@ type SessionRequest = Extract<
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-export type SessionRequestServices = {
+export type SessionRequestServices = SessionSettingsServices & {
   /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
   readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
@@ -1842,16 +1846,6 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
-const setSessionSettingsRequest = (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.settings.set" }>,
-) =>
-  services.database.setSessionSettings({
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
-    requestDigest: sessionSettingsSetRequestDigest(request.parameters),
-  });
-
 /** An edit of the Session's own row: its pin, its title, its model and effort. */
 const editSessionRequest = (
   services: SessionRequestServices,
@@ -1872,7 +1866,10 @@ const editSessionRequest = (
     case "session.rename":
       return renameSessionRequest(services, request);
     case "session.settings.set":
-      return setSessionSettingsRequest(services, request);
+      return setSessionSettingsRequest(services, request.parameters, {
+        actorId: LOCAL_USER_ACTOR_ID,
+        requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+      });
     case "session.usage-limit.set":
       return services.database.setSessionUsageLimit(request.parameters);
   }

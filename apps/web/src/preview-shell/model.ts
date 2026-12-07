@@ -222,7 +222,8 @@ export type SwitchTarget =
  * turn (`session.settings.set`): a model, an effort level, or both.
  */
 export type SettingsChange = {
-  readonly effort?: string;
+  readonly effort?: null | string;
+  readonly expectedRevision?: string;
   readonly model?: string;
 };
 
@@ -237,6 +238,8 @@ export type Picker = {
     readonly effort?: boolean;
     readonly model?: boolean;
   };
+  /** The running Session's bound account, whose models it can use. */
+  readonly connectionId?: string;
   /** `none` when the Node runs the Session with host authority, outside the Maia sandbox; absent keeps the sandbox. */
   readonly containment?: "none";
   readonly effort: string;
@@ -247,8 +250,21 @@ export type Picker = {
   readonly model: string;
   /** The vendor permission mode the Node fixed for a host-authority Session; absent is the vendor default. */
   readonly permission?: string;
+  /** The Session revision that supplied this model and effort. */
+  readonly revision?: string;
   /** The tool groups the Session started with; absent when it took the Node's own. */
   readonly tools?: readonly string[];
+};
+
+/**
+ * What the Node says of one listed model (`connection.models.list`): the
+ * name the picker shows in place of its id, and the effort levels it takes,
+ * with the one it runs when a Session names none.
+ */
+export type PickerModelFacts = {
+  readonly defaultEffort?: string;
+  readonly efforts?: readonly string[];
+  readonly name?: string;
 };
 
 /** One executor the picker offers, named by its protocol id. */
@@ -266,7 +282,9 @@ export type PickerExecutor = {
   readonly id: string;
   /** The friendly name: `Claude Code`. */
   readonly label: string;
-  /** The model names the executor offers; empty hides the Model section. */
+  /** What the Node says of each listed model, by id; a model it says nothing of shows its id. */
+  readonly modelFacts?: ReadonlyMap<string, PickerModelFacts>;
+  /** The model ids the executor offers; empty hides the Model section. */
   readonly models: readonly string[];
 };
 

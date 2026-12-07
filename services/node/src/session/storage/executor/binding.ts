@@ -40,6 +40,9 @@ const decodeExecutor = Schema.decodeUnknownSync(executorSchema, {
   onExcessProperty: "error",
 });
 
+const effectiveEffortSql = `CASE WHEN sessions.executor_effort_default = 1 THEN NULL
+  ELSE COALESCE(sessions.executor_effort, session_executor_bindings.effort) END`;
+
 /**
  * SQL expression returning the binding as JSON, or NULL for Pi Sessions. The
  * model and effort are the ones the next turn takes: a value set on the
@@ -47,7 +50,7 @@ const decodeExecutor = Schema.decodeUnknownSync(executorSchema, {
  */
 export const sessionExecutorJsonColumn = `(SELECT json_patch('{}', json_object(
       'connectionId', connection_id,
-      'effort', COALESCE(sessions.executor_effort, effort),
+      'effort', ${effectiveEffortSql},
       'kind', executor,
       'model', COALESCE(sessions.executor_model, model)))
     FROM session_executor_bindings WHERE session_id = sessions.session_id) AS executorJson`;
@@ -172,7 +175,7 @@ const lastExecutor = (
     .prepare(
       `SELECT json_patch('{}', json_object(
            'connectionId', session_executor_bindings.connection_id,
-           'effort', COALESCE(sessions.executor_effort, session_executor_bindings.effort),
+           'effort', ${effectiveEffortSql},
            'kind', session_executor_bindings.executor,
            'model', COALESCE(sessions.executor_model, session_executor_bindings.model))) AS executorJson
        FROM session_executor_bindings

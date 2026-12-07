@@ -6,6 +6,7 @@ import {
   type RefObject,
   useEffect,
   useRef,
+  useState,
 } from "react";
 
 import { parseSessionCommandLine } from "@maiaos/protocol";
@@ -63,8 +64,12 @@ import {
   phaseOf,
   type PickerChange,
   type PickerChoice,
+  type PickerColumn,
+  pickerColumnOf,
   pickerSections,
   SessionPicker,
+  StartProblem,
+  startProblemOf,
   summaryOf,
 } from "./picker";
 import type { QueueActions, QueuedRow } from "./queue";
@@ -99,6 +104,8 @@ export type ConversationViewProps = {
   readonly headerStart?: ReactNode;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
   readonly hrefOf?: (sessionId: string) => string;
+  /** Holds a send while the Node saves the Session's next-turn settings. */
+  readonly isSendHeld?: () => boolean;
   /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
   readonly mentions?: MentionSource;
   /** Called with the answer to a question card; absent shows the question as text. */
@@ -136,10 +143,10 @@ export type ConversationViewProps = {
   /**
    * Sends a model or effort a started Session's picker changed in place
    * (`session.settings.set`, where `subject.picker.changeable` allows it);
-   * `onFailed` puts the picker back on what the Node holds. Absent keeps the
+   * `onSettled` releases the next choice after the write. Absent keeps the
    * change in the picker.
    */
-  readonly onSettings?: (change: SettingsChange, onFailed: () => void) => void;
+  readonly onSettings?: (change: SettingsChange, onSettled: () => void) => void;
   readonly onStop?: () => void;
   readonly onStopSession?: (sessionId: string) => void;
   /** "New Session with…" in a started Session's picker: the Node carries this conversation to that executor or model (`session.switch`); absent hides the action. */
@@ -321,11 +328,24 @@ const Top = ({
   );
 };
 
-/** Steps a picker field with its Alt chord from the composer, without opening the picker. */
+/**
+ * A picker chord from the composer: Alt M and Alt E open the picker at the
+ * model or effort column, and the other Alt chords step their field
+ * without opening it.
+ */
 const stepFieldOn =
-  ({ choice, onChoose, pickerOptions, subject }: ConversationViewProps) =>
+  (
+    { choice, onChoose, pickerOptions, subject }: ConversationViewProps,
+    onOpen: (column: PickerColumn) => void,
+  ) =>
   (event: KeyboardEvent<HTMLElement>) => {
     if (pickerOptions === undefined) return;
+    const column = pickerColumnOf(event);
+    if (column !== undefined) {
+      event.preventDefault();
+      onOpen(column);
+      return;
+    }
     const change = fieldStepOf(
       event,
       pickerSections({
@@ -342,13 +362,14 @@ const stepFieldOn =
 
 /** Mod+Enter's start in the background: plain text alone, unless Send holds it; a command runs as Enter runs it. */
 export const inBackgroundOf = (
-  { harness, onSendInBackground }: ConversationViewProps,
+  { harness, isSendHeld, onSendInBackground }: ConversationViewProps,
   reach: Reach,
   send: (text: string) => void,
 ) =>
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
+        if (isSendHeld?.() === true) return;
         const outcome = resolveCommand(text, reach, composerListOf(harness));
         if (outcome.kind === "text" && !holdsFor(harness, outcome, text))
           onSendInBackground(text);
@@ -366,6 +387,7 @@ export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
     const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
+    if (props.isSendHeld?.() === true) return;
     const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
@@ -422,10 +444,72 @@ const FootChips = ({
   </ChipRow>
 );
 
+/** Why a new Session cannot start on the picker's choice; none for a started Session or no offer. */
+const startProblemFor = ({
+  choice,
+  pickerOptions,
+  subject,
+}: ConversationViewProps) =>
+  phaseOf(subject.kind) === "new" && pickerOptions !== undefined
+    ? startProblemOf(choice, pickerOptions)
+    : undefined;
+
+/** The chip beside Send and the picker it opens, at the column `at` names. */
+const FootPicker = ({
+  at,
+  choice,
+  onAt,
+  onChoose,
+  onSwitch,
+  pickerOptions,
+  subject,
+}: ConversationViewProps & {
+  readonly at?: PickerColumn;
+  readonly onAt: (column?: PickerColumn) => void;
+}) => (
+  <SessionPicker
+    {...(at === undefined ? {} : { at })}
+    changeable={subject.picker.changeable}
+    choice={choice}
+    onAt={onAt}
+    onChange={onChoose}
+    {...(onSwitch === undefined ? {} : { onSwitch })}
+    options={pickerOptions}
+    phase={phaseOf(subject.kind)}
+  />
+);
+
+/** Closes an open picker when the Session or settings shown in it change. */
+const usePickerOpening = (subject: ConversationSubject) => {
+  const pickerTarget =
+    phaseOf(subject.kind) === "started"
+      ? JSON.stringify([
+          subject.key,
+          subject.picker.connectionId,
+          subject.picker.executor,
+          subject.picker.model,
+          subject.picker.effort,
+        ])
+      : subject.key;
+  const [opening, setOpening] = useState<{
+    readonly column: PickerColumn;
+    readonly target: string;
+  }>();
+  const current = opening?.target === pickerTarget ? opening : undefined;
+  if (opening !== undefined && current === undefined) setOpening(undefined);
+  const pickerAt = current?.column;
+  const setPickerAt = (column?: PickerColumn) => {
+    setOpening(
+      column === undefined ? undefined : { column, target: pickerTarget },
+    );
+  };
+  return { pickerAt, setPickerAt };
+};
+
 const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
-  const { attach, choice, control, draft, harness, mentions, onChoose } = props;
-  const { onDraftChange, onStop, onSwitch } = props;
-  const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
+  const { attach, control, draft, harness, mentions } = props;
+  const { onDraftChange, onStop } = props;
+  const { onTargetChange, onToggleMode, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
   const send = sendOf(props, reach);
@@ -435,6 +519,8 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   const outcome = resolveCommand(line, reach, list);
   const holds = holdsFor(harness, outcome, line);
   const waitHint = waitHintOf(harness, outcome, line);
+  const { pickerAt, setPickerAt } = usePickerOpening(subject);
+  const problem = startProblemFor(props);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       <FootChips {...props} onJump={onJump} />
@@ -446,7 +532,7 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         {...(list === undefined ? {} : { harness: list })}
         mentions={mentions}
-        onChord={stepFieldOn(props)}
+        onChord={stepFieldOn(props, setPickerAt)}
         onDraftChange={onDraftChange}
         onLeave={onLeave}
         onSend={send}
@@ -454,6 +540,13 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
           ? {}
           : { onSendInBackground: inBackground })}
         onStop={onStop}
+        picker={
+          <FootPicker
+            {...props}
+            {...(pickerAt === undefined ? {} : { at: pickerAt })}
+            onAt={setPickerAt}
+          />
+        }
         {...(queueActions === undefined ? {} : { queueActions })}
         {...(onToggleMode === undefined ? {} : { onToggleMode })}
         queued={queued ?? subject.queue}
@@ -475,16 +568,11 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
         turn={subject.turn}
         {...(waitHint === undefined ? {} : { waitHint })}
       />
-      <div className="mt-[var(--shell-composer-gap)]">
-        <SessionPicker
-          changeable={subject.picker.changeable}
-          choice={choice}
-          onChange={onChoose}
-          {...(onSwitch === undefined ? {} : { onSwitch })}
-          options={pickerOptions}
-          phase={phaseOf(subject.kind)}
-        />
-      </div>
+      {problem === undefined ? null : (
+        <div className="mt-[var(--shell-composer-gap)]">
+          <StartProblem problem={problem} />
+        </div>
+      )}
     </footer>
   );
 };

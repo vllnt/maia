@@ -2,6 +2,7 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
+  type Session,
   type Turn,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -252,6 +253,21 @@ const activationCallbacks = (
   onUnavailable: makeActivationUnavailableCallback(services, activation),
 });
 
+const turnSettingsOf = ({
+  executor,
+  useDefaultEffort,
+}: {
+  readonly executor?: Session["executor"];
+  readonly useDefaultEffort?: true;
+}) =>
+  executor === undefined
+    ? undefined
+    : {
+        ...(executor.effort === undefined ? {} : { effort: executor.effort }),
+        ...(executor.model === undefined ? {} : { model: executor.model }),
+        ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
+      };
+
 const makePiTurnOperations = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
@@ -269,18 +285,9 @@ const makePiTurnOperations = (
   onStarted: (input) =>
     services.database.markTurnRunning(input).pipe(Effect.asVoid),
   readAttachments: (turnId) => services.database.readTurnAttachments(turnId),
-  readSettings: services.database.showSession(activation.sessionId).pipe(
-    Effect.map(({ session: { executor } }) =>
-      executor === undefined
-        ? undefined
-        : {
-            ...(executor.effort === undefined
-              ? {}
-              : { effort: executor.effort }),
-            ...(executor.model === undefined ? {} : { model: executor.model }),
-          },
-    ),
-  ),
+  readSettings: services.database
+    .readSessionRuntimeSettings(activation.sessionId)
+    .pipe(Effect.map(turnSettingsOf)),
 });
 
 const activationCommand =
@@ -591,11 +598,11 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
  * queue still fails, so the start can retry.
  */
 const isRepositoryCheckout = (
-  services: SessionActivationServices,
+  { inspector }: Pick<SessionActivationServices, "inspector">,
   activation: SessionRuntimeActivation,
   path: string,
 ) =>
-  services.inspector
+  inspector
     .inspect({
       owner: {
         commandId: activation.commandId,
@@ -624,9 +631,9 @@ const isRepositoryCheckout = (
  * start in another checkout of its repository, such as a Git worktree kept
  * outside the root (SELF-FU4).
  */
-const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
+export const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
   function* (
-    services: SessionActivationServices,
+    services: Pick<SessionActivationServices, "inspector">,
     activation: SessionRuntimeActivation,
   ) {
     const requested = activation.startDirectory;

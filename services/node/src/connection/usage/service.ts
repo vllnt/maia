@@ -15,10 +15,13 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   CODEX_MODEL_LIST_REQUEST,
+  codexConfigBudget,
   codexModelsFromResponse,
   type CodexSessionChannel,
   codexUsageFromResponses,
+  configuredCodexModel,
   openCodexReadChannel,
+  readCodexModelDefault,
 } from "../../harness/codex/index.js";
 import {
   makeNodeRuntimeError,
@@ -58,6 +61,11 @@ export type ConnectionUsageService = {
     connection: Connection,
     flow: ConnectionLoginStartParameters["flow"],
   ) => Effect.Effect<ConnectionLogin, NodeRuntimeError>;
+  readonly verifyModelDefault?: (
+    connection: Connection,
+    model: string | undefined,
+    cwd: string | undefined,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /**
    * Holds the account's sign-in lock for the whole effect: a start or a
    * completion runs inside it, from its replay check to its journal write.
@@ -333,6 +341,49 @@ const listModels = (
         ),
       );
 
+const codexDefaultModelOf = (
+  channel: CodexSessionChannel,
+  cwd: string | undefined,
+) =>
+  channel
+    .request({
+      budget: codexConfigBudget,
+      method: "config/read",
+      params: cwd === undefined ? {} : { cwd },
+    })
+    .pipe(Effect.map(configuredCodexModel));
+
+const verifyModelDefault = (
+  dependencies: ConnectionUsageDependencies,
+  connection: Connection,
+  { cwd, model }: { cwd?: string; model?: string },
+) =>
+  Effect.gen(function* () {
+    if (connection.executor !== EXECUTOR_IDS.codex)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "This account does not report its model default effort. Select an explicit effort.",
+        ),
+      );
+    const channel = yield* openCodexChannel(dependencies, connection);
+    const effectiveModel = model ?? (yield* codexDefaultModelOf(channel, cwd));
+    yield* readCodexModelDefault(channel, effectiveModel);
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: PROBE_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "transport_failed",
+            "The executor did not confirm the model's default effort in time.",
+            true,
+          ),
+        ),
+    }),
+  );
+
 /** The Node's operations check each flow against its account before they reach here. */
 export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
   function* (
@@ -354,6 +405,11 @@ export const makeConnectionUsageService = Effect.fn("ConnectionUsage.make")(
       listModels: (connection) => listModels(dependencies, connection),
       refresh: (connection) => refresh(dependencies, connection),
       startLogin: startLoginWith(dependencies, claude),
+      verifyModelDefault: (connection, model, cwd) =>
+        verifyModelDefault(dependencies, connection, {
+          ...(cwd === undefined ? {} : { cwd }),
+          ...(model === undefined ? {} : { model }),
+        }),
       withLoginLock: (connectionId, effect) =>
         claude.serialize(connectionId, effect),
     };
