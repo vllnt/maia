@@ -1,5 +1,11 @@
 import { WITHDRAWN_TURN } from "../../activity/index.js";
 
+/** Suppresses an ordinary Session attention flag until the provider reset. */
+export const usageLimitSnoozedSql = (sessionId: string): string => `EXISTS (
+  SELECT 1 FROM session_usage_limits l WHERE l.session_id = ${sessionId}
+    AND l.snoozed = 1 AND (l.reset_at IS NULL OR l.reset_at > ?)
+)`;
+
 /**
  * The durable halves of a Session's attention value as SQL predicates over
  * one Session ID column; every `?` binds the current time.

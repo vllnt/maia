@@ -143,6 +143,8 @@ export class NodeRuntimeError extends Error {
   readonly retryable: boolean;
   /** What is full, on a `saturated` refusal that knows. */
   readonly saturation?: SaturationKind;
+  /** A harness identified a provider usage limit for this turn. */
+  readonly usageLimit?: ProviderUsageLimit;
 
   constructor(options: {
     readonly code: NodeRuntimeErrorCode;
@@ -153,6 +155,7 @@ export class NodeRuntimeError extends Error {
     readonly resource?: SaturatedResource;
     readonly retryable: boolean;
     readonly saturation?: SaturationKind;
+    readonly usageLimit?: ProviderUsageLimit;
   }) {
     super(options.message);
     this.name = "NodeRuntimeError";
@@ -163,8 +166,29 @@ export class NodeRuntimeError extends Error {
     if (options.resource !== undefined) this.resource = options.resource;
     this.retryable = options.retryable;
     if (options.saturation !== undefined) this.saturation = options.saturation;
+    if (options.usageLimit !== undefined) this.usageLimit = options.usageLimit;
   }
 }
+
+export type ProviderUsageLimit = {
+  readonly replayable: boolean;
+  readonly resetAt?: string;
+};
+
+export const makeProviderUsageLimitError = (
+  provider: "claude" | "codex",
+  usageLimit: ProviderUsageLimit,
+): NodeRuntimeError =>
+  new NodeRuntimeError({
+    code: "saturated",
+    message:
+      provider === "claude"
+        ? "The Claude account reached its usage limit."
+        : "The Codex account reached its usage limit.",
+    retryable: true,
+    saturation: "account",
+    usageLimit,
+  });
 
 const boundedMessage = (message: string): string => {
   const encoded = Buffer.from(message, "utf8");

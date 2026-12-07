@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -61,6 +61,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("container.show", DesktopRisk::Read),
     ("context.show", DesktopRisk::Read),
     ("discovery.sessions.list", DesktopRisk::Read),
+    ("editor.list", DesktopRisk::Read),
+    ("editor.open", DesktopRisk::Reversible),
     ("goal.clear", DesktopRisk::Reversible),
     ("goal.set", DesktopRisk::Reversible),
     ("goal.show", DesktopRisk::Read),
@@ -168,6 +170,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
     ("session.unarchive", DesktopRisk::Reversible),
+    ("session.usage-limit.set", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
     ("source-control.repositories.list", DesktopRisk::Read),
@@ -559,6 +562,7 @@ pub(crate) mod tests {
             "session.unarchive",
             "session.rename",
             "session.settings.set",
+            "session.usage-limit.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",

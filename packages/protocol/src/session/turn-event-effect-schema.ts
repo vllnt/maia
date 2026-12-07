@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   failureDetailEffectSchema,
@@ -12,6 +13,39 @@ import { SESSION_EVENT_SCHEMA_VERSION } from "./version.js";
 
 const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/u),
+);
+
+export const sessionUsageLimitEffectSchema = Schema.Struct({
+  replayable: Schema.Boolean,
+  resetAt: Schema.optional(recordedAtEffectSchema),
+  snoozed: Schema.Boolean,
+  turnId: protocolIdentifierEffectSchema,
+});
+
+export const sessionUsageLimitSetParametersEffectSchema = Schema.Struct({
+  action: Schema.Literals(["at-reset", "resume-now", "snooze"]),
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+export const sessionUsageLimitSetResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.usage-limit.set"),
+  receipt: commandReceiptEffectSchema,
+  session: Schema.Struct({
+    id: protocolIdentifierEffectSchema,
+    revision: aggregateRevisionEffectSchema,
+    usageLimit: sessionUsageLimitEffectSchema,
+  }),
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its usage-limit receipt" },
+  ),
 );
 
 const sessionTurnEventBaseFields = {
@@ -94,6 +128,7 @@ const turnFailedEventEffectSchema = Schema.Struct({
       "turn_rejected",
     ]),
     state: Schema.Literals(["failed", "outcome-unknown"]),
+    usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   }),
 });
 

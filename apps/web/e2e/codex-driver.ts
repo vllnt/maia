@@ -155,8 +155,9 @@ const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threa
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 /** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
 const TURN_ITEMS = 2;
+let limitReset = 0;
 const answers = {
-  "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
+  "account/rateLimits/read": () => ({ rateLimits: { primary: Date.now() < limitReset * 1000 ? { usedPercent: 100, resetsAt: limitReset } : null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
   "config/read": () => ({ config: {}, origins: {} }),
   initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/${CODEX_DRIVER_VERSION} (test)" }),
@@ -278,6 +279,12 @@ const run = (turnId, { threadId, ...params }) => {
   usage(threadId, turnId, words);
   if (typeof params.model === "string") save(threadId, { ...stateOf(threadId), model: params.model });
   const model = stateOf(threadId).model ?? launchModel;
+  if (words.startsWith("Limit:") && (limitReset === 0 || Date.now() < limitReset * 1000)) {
+    if (limitReset === 0) limitReset = Math.floor(Date.now() / 1000) + 30;
+    const error = { codexErrorInfo: "usageLimitExceeded" };
+    send({ method: "turn/completed", params: { threadId, turn: { error, id: turnId, status: "failed" } } });
+    return;
+  }
   if (model?.startsWith("unserved-")) {
     const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + model };
     send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });

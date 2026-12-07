@@ -44,6 +44,7 @@ import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139
 import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
+  migrationOneHundredFortyTwoSql,
 } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
@@ -115,14 +116,19 @@ export const dropSessionPinnedAtSql =
 
 /** Gives current Session code its settings columns when seeding a legacy store. */
 export const addSessionExecutorSettingsSql =
-  migrationOneHundredThirtySixSql + migrationOneHundredFortyOneSql;
+  migrationOneHundredThirtySixSql + migrationOneHundredFortyTwoSql;
 
-/** Restores the Session settings shape before migrations 136 and 141. */
+/** Restores the Session settings shape before migrations 136 and 142. */
 export const dropSessionExecutorSettingsSql = `
 ALTER TABLE sessions DROP COLUMN executor_effort_default;
 ALTER TABLE sessions DROP COLUMN executor_model;
 ALTER TABLE sessions DROP COLUMN executor_effort;
 `;
+
+/** Removes migration 141's usage-limit state and turn retry lineage. */
+export const dropSessionUsageLimitSql = `DROP TABLE session_usage_limits;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_snoozed;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_count;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -224,7 +230,8 @@ const writerRelationsSql =
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
   addSessionExecutorSettingsSql +
-  migrationOneHundredFortySql;
+  migrationOneHundredFortySql +
+  migrationOneHundredFortyOneSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -236,6 +243,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropSessionUsageLimitSql}
     DROP TABLE session_tool_selections;
     DROP TABLE mcp_server_previews;
     DROP TABLE mcp_servers;

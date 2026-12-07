@@ -407,9 +407,10 @@ const superviseScheduler = (
 
 const turnFailure = (
   error: NodeRuntimeError,
-): Pick<TurnFailure, "failure" | "reason" | "state"> => ({
+): Pick<TurnFailure, "failure" | "reason" | "state" | "usageLimit"> => ({
   ...turnFailureState(error),
   failure: failureDetailOf(error),
+  ...(error.usageLimit === undefined ? {} : { usageLimit: error.usageLimit }),
 });
 
 const failTurn = (

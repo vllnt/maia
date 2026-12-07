@@ -179,6 +179,7 @@ import {
 import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
+  migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -830,6 +831,13 @@ type Migration = {
 
 const migrationChecksum = (sql: string): string =>
   createHash("sha256").update(sql).digest("hex");
+
+const migration = (version: number, name: string, sql: string): Migration => ({
+  checksum: migrationChecksum(sql),
+  name,
+  sql,
+  version,
+});
 
 const migrations: readonly Migration[] = [
   {
@@ -1645,42 +1653,25 @@ const migrations: readonly Migration[] = [
     sql: migrationOneHundredThirtyFiveSql,
     version: 135,
   },
-  {
-    checksum: migrationChecksum(migrationOneHundredThirtySixSql),
-    name: "session-executor-settings",
-    sql: migrationOneHundredThirtySixSql,
-    version: 136,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredThirtySevenSql),
-    name: "session-messages-across-workspaces",
-    sql: migrationOneHundredThirtySevenSql,
-    version: 137,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredThirtyEightSql),
-    name: "inbox-must-read",
-    sql: migrationOneHundredThirtyEightSql,
-    version: 138,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredThirtyNineSql),
-    name: "claude-code-login-owner",
-    sql: migrationOneHundredThirtyNineSql,
-    version: 139,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredFortySql),
-    name: "mcp-servers-and-session-tool-selections",
-    sql: migrationOneHundredFortySql,
-    version: 140,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredFortyOneSql),
-    name: "session-default-effort",
-    sql: migrationOneHundredFortyOneSql,
-    version: 141,
-  },
+  migration(136, "session-executor-settings", migrationOneHundredThirtySixSql),
+  migration(
+    137,
+    "session-messages-across-workspaces",
+    migrationOneHundredThirtySevenSql,
+  ),
+  migration(138, "inbox-must-read", migrationOneHundredThirtyEightSql),
+  migration(139, "claude-code-login-owner", migrationOneHundredThirtyNineSql),
+  migration(
+    140,
+    "mcp-servers-and-session-tool-selections",
+    migrationOneHundredFortySql,
+  ),
+  migration(
+    141,
+    "session-usage-limit-recovery",
+    migrationOneHundredFortyOneSql,
+  ),
+  migration(142, "session-default-effort", migrationOneHundredFortyTwoSql),
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;

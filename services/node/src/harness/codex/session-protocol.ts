@@ -427,7 +427,8 @@ export const codexLimitResetAt = (result: unknown): string | undefined => {
       : [],
   );
   if (resets.length === 0) return undefined;
-  return new Date(Math.max(...resets) * 1000).toISOString();
+  const reset = new Date(Math.max(...resets) * 1000);
+  return Number.isFinite(reset.getTime()) ? reset.toISOString() : undefined;
 };
 
 const itemTypeSchema = Schema.Struct({

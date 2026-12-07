@@ -86,6 +86,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   ["approval", ["requested", "resolved"]],
   ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
+  ["editor", ["opened"]],
   [
     "connection",
     [
@@ -253,6 +254,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "child.reconciled",
       "activity.changed",
       "status.changed",
+      "usage-limit.changed",
       // A Session's claim on a native session (D-426), with strict payloads.
       "attached",
       "detached",

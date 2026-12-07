@@ -7,6 +7,7 @@ import {
   SESSION_PERMISSION_MODES,
   type SessionStatus,
   sessionStatusSchema,
+  sessionUsageLimitSchema,
 } from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
@@ -74,6 +75,10 @@ const definitionProjection = (
           JSON.parse(value),
         ),
       };
+
+const decodeUsageLimit = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Unknown),
+);
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
@@ -144,6 +149,7 @@ const sessionRowSchema = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   toolsJson: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
+  usageLimitJson: Schema.NullOr(Schema.String),
   wakeOnChildSettle: Schema.BigInt,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
@@ -195,6 +201,10 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.labels_json AS labelsJson,
   sessions.wake_on_child_settle AS wakeOnChildSettle,
   sessions.archived_at AS archivedAt, sessions.pinned_at AS pinnedAt,
+  (SELECT json_patch(json_object('replayable', json(CASE replayable WHEN 1 THEN 'true' ELSE 'false' END),
+      'snoozed', json(CASE snoozed WHEN 1 THEN 'true' ELSE 'false' END), 'turnId', turn_id),
+      json_object('resetAt', reset_at)) FROM session_usage_limits
+    WHERE session_id = sessions.session_id) AS usageLimitJson,
   (SELECT tools_json FROM session_tool_selections
     WHERE session_id = sessions.session_id) AS toolsJson,
   (SELECT mcp_servers_json FROM session_tool_selections
@@ -311,6 +321,19 @@ const marks = (
   ...(row.pinnedAt === null ? {} : { pinnedAt: row.pinnedAt }),
 });
 
+const usageLimitProjection = (json: null | string) =>
+  json === null
+    ? {}
+    : { usageLimit: sessionUsageLimitSchema.parse(decodeUsageLimit(json)) };
+
+const activityProjection = (
+  row: SessionRow,
+  onUnreadable?: UnreadableFailureSink,
+) => ({
+  ...failureProjection(row, onUnreadable),
+  ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
+});
+
 export const sessionFromRow = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
@@ -333,11 +356,11 @@ export const sessionFromRow = (
     ...hostProjection(row),
     ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row),
-    ...failureProjection(row, onUnreadable),
-    ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
+    ...activityProjection(row, onUnreadable),
     ...parentProjection(row.parentSessionId),
     ...creatorChoices(row),
     ...marks(row),
+    ...usageLimitProjection(row.usageLimitJson),
     ...worktreeProjection(row.worktreeJson),
   };
 };

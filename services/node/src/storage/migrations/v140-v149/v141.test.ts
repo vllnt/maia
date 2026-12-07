@@ -1,41 +1,37 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  readPragmaNumber,
+} from "../../schema/index.js";
 
-describe("migration 141 default Session effort", () => {
-  it("preserves existing settings and constrains the explicit default marker", () => {
-    const database = new DatabaseSync(":memory:");
+it("adds an empty recovery schedule and retry lineage to an existing Node schema", () => {
+  const database = new DatabaseSync(":memory:");
+  const at = "2026-01-01T00:00:00.000Z";
+  try {
     configureDatabase(database);
-    const now = "2026-12-07T12:00:00.000Z";
-    applyMigrations(database, 140, now);
-    database.exec("PRAGMA foreign_keys = OFF");
-    database
-      .prepare(
-        `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
-      runtime, profile, state, revision, created_at, updated_at, executor_effort)
-      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?, 'high')`,
-      )
-      .run(now, now);
-    applyMigrations(database, 141, now);
+    applyMigrations(database, 140, at);
+    applyMigrations(database, 141, at);
+    applyMigrations(database, 141, at);
+    expect(readPragmaNumber(database, "PRAGMA user_version")).toBe(141);
+    expect(
+      database.prepare("SELECT * FROM session_usage_limits").all(),
+    ).toEqual([]);
     expect(
       database
         .prepare(
-          "SELECT executor_effort AS effort, executor_effort_default AS usesDefault FROM sessions",
+          "SELECT name, dflt_value AS defaultValue FROM pragma_table_info('session_turns') WHERE name LIKE 'usage_limit_retry_%' ORDER BY name",
         )
-        .get(),
-    ).toEqual({ effort: "high", usesDefault: 0 });
-    database.exec("UPDATE sessions SET executor_effort_default = 1");
-    expect(() => {
-      database.exec("UPDATE sessions SET executor_effort_default = 2");
-    }).toThrow(/CHECK constraint/u);
-    applyMigrations(database, 141, now);
-    expect(
-      database
-        .prepare("SELECT executor_effort_default AS usesDefault FROM sessions")
-        .get(),
-    ).toEqual({ usesDefault: 1 });
+        .all(),
+    ).toEqual([
+      { defaultValue: "0", name: "usage_limit_retry_count" },
+      { defaultValue: "0", name: "usage_limit_retry_snoozed" },
+    ]);
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
     database.close();
-  });
+  }
 });

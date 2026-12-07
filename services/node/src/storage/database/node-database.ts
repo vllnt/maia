@@ -126,6 +126,10 @@ import {
   makeDriftDatabaseOperations,
 } from "../../drift/index.js";
 import {
+  type EditorDatabaseOperations,
+  makeEditorDatabaseOperations,
+} from "../../editor/index.js";
+import {
   type EventJournalSnapshot,
   type EventPrunerStore,
   guardJournal,
@@ -349,6 +353,7 @@ import {
   prepareTurnInterrupt,
   type PromotedTurn,
   promoteQueuedTurn,
+  readDueUsageLimitTurns,
   readForkTurn,
   readRerunTurn,
   readSessionAttachment,
@@ -363,8 +368,6 @@ import {
   setTurnSignal,
   showTurn,
   type TurnAttachmentContent,
-  type TurnFailureReason,
-  type TurnFailureState,
   type TurnInterruptClaim,
   type TurnInterruptCommand,
   type TurnInterruptParameters,
@@ -372,6 +375,7 @@ import {
   type TurnInterruptRuntimeSettlement,
   turnSendRequestDigest,
 } from "../../session/turn/storage/index.js";
+import { deferUsageLimit } from "../../session/usage-limit/index.js";
 import {
   makeSessionCredentialDatabaseOperations,
   type SessionCredentialDatabaseOperations,
@@ -521,6 +525,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   McpServersDatabaseOperations &
+  EditorDatabaseOperations &
   ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
@@ -621,6 +626,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       parameters: TurnSendParameters,
       /** The stop revision at which the send woke the Session. */
       resumeStopRevision?: string,
+      usageLimitTurnId?: string,
     ) => Effect.Effect<void, NodeRuntimeError>;
     readonly claimLiveTerminalMutationDispatch: (
       input: LiveTerminalMutationIdentity & {
@@ -676,6 +682,13 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly platform: TerminalPlatform;
       readonly requestDigest: string;
     }) => Effect.Effect<TerminalCreateResult, NodeRuntimeError>;
+    readonly deferUsageLimit: (
+      input: Parameters<typeof deferUsageLimit>[1],
+    ) => Effect.Effect<void, NodeRuntimeError>;
+    readonly dueUsageLimitTurns: Effect.Effect<
+      ReturnType<typeof readDueUsageLimitTurns>,
+      NodeRuntimeError
+    >;
     readonly editTurn: (
       input: Parameters<typeof editQueuedTurn>[1],
     ) => Effect.Effect<TurnQueueEditResult, NodeRuntimeError>;
@@ -702,12 +715,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly sessionId: string;
       readonly stopRevision?: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
-    readonly failTurn: (input: {
-      readonly failure?: FailureDetail;
-      readonly reason: TurnFailureReason;
-      readonly state: TurnFailureState;
-      readonly turnId: string;
-    }) => Effect.Effect<Turn, NodeRuntimeError>;
+    readonly failTurn: (
+      input: Parameters<typeof failTurn>[1],
+    ) => Effect.Effect<Turn, NodeRuntimeError>;
     readonly fenceTurnInterruptUnknown: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
@@ -2049,12 +2059,16 @@ const makeTurnSendCheck =
     database: DatabaseSync,
     semaphore: Semaphore.Semaphore,
   ): NodeDatabaseResource["checkTurnSend"] =>
-  (parameters, resumeStopRevision) =>
+  (parameters, resumeStopRevision, usageLimitTurnId) =>
     withSessionWrite(
       semaphore,
       "The Maia turn could not be checked.",
       (recordedAt) => {
-        checkTurnSend(database, { parameters, resumeStopRevision }, recordedAt);
+        checkTurnSend(
+          database,
+          { parameters, resumeStopRevision, usageLimitTurnId },
+          recordedAt,
+        );
       },
     );
 
@@ -2794,6 +2808,19 @@ const makeSessionStorageOperations = (
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
 ) => ({
+  deferUsageLimit: (input: Parameters<typeof deferUsageLimit>[1]) =>
+    withSessionWrite(
+      semaphore,
+      "The Session usage limit could not be rescheduled.",
+      (now) => {
+        deferUsageLimit(database, input, now);
+      },
+    ),
+  dueUsageLimitTurns: Effect.flatMap(DateTime.now, (now) =>
+    wrapSessionRead(() =>
+      readDueUsageLimitTurns(database, DateTime.formatIso(now)),
+    ),
+  ),
   ...makeSessionOperations(database, semaphore, settings),
   ...makeSessionLifecycleDatabaseOperations(
     database,
@@ -2853,6 +2880,7 @@ const makeProjectPolicyOperations = (
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeEditorDatabaseOperations(database, semaphore),
   ...makeToolSelectionDatabaseOperations(database),
 });
 

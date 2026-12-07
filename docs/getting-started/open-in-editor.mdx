@@ -1,0 +1,51 @@
+---
+title: Open a Session in your editor
+description: Open a Session's worktree, a Project's folder or one changed file in an editor on the Node's machine, from the CLI or the web app.
+---
+
+The Node opens a Session's worktree, a Project's folder, or one file in either, in an editor on its own machine. It is for a person who sits at that machine: the Node answers these requests on its loopback address alone, for the operator, and an agent never opens an editor. Open in editor is a source candidate: built and tested, but not release-qualified.
+
+## Which editors the Node offers
+
+The Node lists two kinds of editor:
+
+- **Detected** (macOS): the applications the system names as editors of source code, with its default one. The Node builds in no list of products; it asks the system.
+- **Configured**: the editor `config.toml` names, on every platform. Linux offers this one alone.
+
+```toml
+[node]
+editor_command = "my-editor"
+editor_arguments = "--goto {path}:{line}"
+```
+
+`editor_command` is a command on the Node's `PATH` or an absolute path. `editor_arguments` holds the words passed with a file, split on spaces, never read by a shell; `{path}` becomes the file and `{line}` the line, or 1 when the request names none. Unset, the Node passes the path alone, and a folder always opens with its path alone. A configured editor is the default whenever the Node finds it; otherwise the system's default editor is. A detected editor opens the folder or file with no line.
+
+```sh
+maia editor list
+```
+
+`editor list` prints each editor's ID, label, where it comes from and whether the Node finds it, the default marked.
+
+## Open from the CLI
+
+Name the Session or the Project whose folder opens, and a file in it with an optional line:
+
+```sh
+maia editor open --session session_0123
+maia editor open src/app.ts:12 --session session_0123
+maia editor open README.md --project project_0123 --editor configured
+```
+
+The path is relative to the Session's worktree (or its checkout, for a Session with no worktree of its own) or the Project's folder. The Node refuses a path that leaves the folder, by `..` or by a link that leads outside it, and a file that does not exist. Each open is a command with its own ID and receipt; `--command-id` repeats one, and a retry with the same ID replays the first answer without opening the editor again. Add `--json` for the full answer.
+
+## Open from the web app
+
+- A Session's header holds **Open in editor**: it opens the worktree in the editor you picked last in this browser, or the Node's default. The arrow beside it lists the editors and opens the worktree in the one you pick, which the browser then remembers. A refusal shows the Node's words beside the button.
+- Each changed file in the Changes pane has an open button, which opens that file at its first change.
+- `⌘⇧O` (`Ctrl+Shift+O` elsewhere) opens the Session you are looking at, as the header's button does; the launcher (`⌘K`) lists it as **Open the Session in an editor**.
+
+The editor you picked last is a preference of this browser alone; the Node keeps none. When that editor fails to open, the page tries once more in the Node's default and forgets it if that works.
+
+## Before you open a Session
+
+A Session's worktree holds what its agent wrote. Some editors run tasks or extensions a folder asks for when it opens; check your editor's trust settings before you open the worktree of a Session you have not read.

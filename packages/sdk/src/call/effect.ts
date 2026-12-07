@@ -1,5 +1,6 @@
 import {
   BROWSER_AGGREGATE_TYPE,
+  EDITOR_AGGREGATE_TYPE,
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
@@ -48,7 +49,8 @@ const namedTargetId = (type: string, parameters: unknown): unknown => {
  * the child a record names, or, when it belongs to another operation, the
  * resource the result carries. A `browser` receipt targets the Session the
  * request named, or the one the Node answered for when a Session's own
- * credential named none.
+ * credential named none. An `editor` receipt targets the Session or the
+ * Project whose folder the request opened.
  */
 const expectedTargetId = (input: {
   readonly method: string;
@@ -60,6 +62,8 @@ const expectedTargetId = (input: {
   const { method, parameters, receipt, result, type } = input;
   if (type === BROWSER_AGGREGATE_TYPE)
     return field(parameters, "sessionId") ?? field(result, "sessionId");
+  if (type === EDITOR_AGGREGATE_TYPE)
+    return field(parameters, "sessionId") ?? field(parameters, "projectId");
   return field(receipt, "method") === method
     ? (field(parameters, `${type}Id`) ?? namedTargetId(type, parameters))
     : field(field(result, type), "id");

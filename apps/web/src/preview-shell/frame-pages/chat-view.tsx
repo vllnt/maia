@@ -17,6 +17,7 @@ import {
   useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
+import { OpenInEditorButton } from "../editor";
 import {
   type CentreChat,
   centreChatOf,
@@ -361,7 +362,13 @@ const headerEndOf = (
 ) => (
   <>
     {chat.show.kind === "session" ? (
-      <SessionGitChips sessionId={chat.show.sessionId} />
+      <>
+        <SessionGitChips sessionId={chat.show.sessionId} />
+        <OpenInEditorButton
+          key={chat.show.sessionId}
+          sessionId={chat.show.sessionId}
+        />
+      </>
     ) : null}
     {panelOpen ? null : (
       <ShowPanel
@@ -384,12 +391,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   );
   const sessionHeader = useSessionHeader(chat, route);
   const settings = useSettingsOf(chat, route);
+  const usageLimit = useShellSource()?.sessions?.usageLimit;
   // Every chat a Session holds shows its chips: a Session's page, an Agent's chat and the Project chat.
-  const chips = useSessionChips(
+  const sessionId =
     chat === undefined
       ? undefined
-      : conversationSessionOf(conversationDataOf(data), chat.show),
-  );
+      : conversationSessionOf(conversationDataOf(data), chat.show);
+  const chips = useSessionChips(sessionId);
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -427,6 +435,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
           if (href !== undefined) navigate(href);
         }}
         {...nodeActions}
+        {...(sessionId === undefined || usageLimit === undefined
+          ? {}
+          : ({
+              onUsageLimit: (turnId, action, onFailed) => {
+                usageLimit({ action, sessionId, turnId }, onFailed);
+              },
+            } satisfies Pick<ConversationProps, "onUsageLimit">))}
         show={chat.show}
         {...projectSwitchOf(data, route, (href) => {
           navigate(href);

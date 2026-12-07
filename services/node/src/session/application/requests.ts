@@ -129,6 +129,7 @@ type SessionRequest = Extract<
       | "session.switch.confirm"
       | "session.switch.preview"
       | "session.unarchive"
+      | "session.usage-limit.set"
       | "session.wait";
   }
 >;
@@ -1559,11 +1560,7 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "stopped",
 ]);
 
-/**
- * Joins stale teardown while the Session is resumable at the expected
- * revision. Recovering may have a launch to cancel. Activation selection and
- * the guard keep replays and concurrent resumes from ending a newer runtime.
- */
+/** Drain the old runtime at the expected Session revision. */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
   sessionId: string,
@@ -1591,10 +1588,10 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
-/** Who resumes, and the digest of the request the receipt answers. */
 type ResumeCommand = {
   readonly actorId: string;
   readonly requestDigest: string;
+  readonly usageLimitTurnId?: string;
 };
 
 const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
@@ -1638,22 +1635,17 @@ const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
 const commitResume = Effect.fn("Session.commitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  {
-    actorId,
-    fresh,
-    requestDigest,
-  }: ResumeCommand & { readonly fresh: boolean },
+  { fresh, ...command }: ResumeCommand & { readonly fresh: boolean },
 ) {
   const provider = fresh
     ? yield* initialResumeProvider(services, request.parameters.sessionId)
     : undefined;
   return yield* services.database
     .resumeSession({
-      actorId,
+      ...command,
       ...(provider === undefined ? {} : { provider }),
       ...(services.inferResumeParent ? { inferParent: true } : {}),
       parameters: request.parameters,
-      requestDigest,
       resumableExecutors:
         services.executors?.registrations
           .filter(({ capabilities }) => capabilities.resume)
@@ -1667,18 +1659,19 @@ const commitResume = Effect.fn("Session.commitResume")(function* (
 export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  actorId: string = LOCAL_USER_ACTOR_ID,
+  actor: Omit<ResumeCommand, "requestDigest"> | string = LOCAL_USER_ACTOR_ID,
 ) {
+  const identity = typeof actor === "string" ? { actorId: actor } : actor;
   yield* requireHostAuthorityAllowed(
     services,
     request.parameters.sessionId,
-    actorId,
+    identity.actorId,
   );
   const requestDigest = sessionLifecycleRequestDigest(
     "session.resume",
     request.parameters,
   );
-  const command = { actorId, requestDigest };
+  const command = { ...identity, requestDigest };
   const fresh = yield* drainFreshResume(services, request, command);
   const result = yield* commitResume(services, request, { ...command, fresh });
   if (result.delivery === "new")
@@ -1733,7 +1726,8 @@ type SessionReadRequest = Extract<
       | "session.observe"
       | "session.placement.show"
       | "session.search"
-      | "session.show";
+      | "session.show"
+      | "session.wait";
   }
 >;
 
@@ -1748,7 +1742,8 @@ const isSessionReadRequest = (
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
   request.method === "session.search" ||
-  request.method === "session.show";
+  request.method === "session.show" ||
+  request.method === "session.wait";
 
 /** The services a Session read joins with the Node's attention ledger. */
 const withAttention = (services: SessionRequestServices) => ({
@@ -1807,6 +1802,8 @@ const executeSessionRead = (
       return services.database.searchSessions(request.parameters);
     case "session.show":
       return showSessionHolding(services.database, request.parameters);
+    case "session.wait":
+      return waitSessionHolding(services.database, request.parameters);
   }
 };
 
@@ -1856,7 +1853,10 @@ const editSessionRequest = (
     SessionRequest,
     {
       readonly method:
-        "session.pin" | "session.rename" | "session.settings.set";
+        | "session.pin"
+        | "session.rename"
+        | "session.settings.set"
+        | "session.usage-limit.set";
     }
   >,
 ): Effect.Effect<SessionResult, NodeRuntimeError> => {
@@ -1870,6 +1870,8 @@ const editSessionRequest = (
         actorId: LOCAL_USER_ACTOR_ID,
         requestDigest: sessionSettingsSetRequestDigest(request.parameters),
       });
+    case "session.usage-limit.set":
+      return services.database.setSessionUsageLimit(request.parameters);
   }
 };
 
@@ -1878,8 +1880,6 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
     services: SessionRequestServices,
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
-    if (request.method === "session.wait")
-      return yield* waitSessionHolding(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
     if (isPreviewedRequest(request))
@@ -1892,6 +1892,7 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       case "session.pin":
       case "session.rename":
       case "session.settings.set":
+      case "session.usage-limit.set":
         return yield* editSessionRequest(services, request);
       case "session.unarchive":
         return yield* unarchiveSessionRequest(services, request);

@@ -284,6 +284,18 @@ const NODE_KEYS: readonly {
     refused: ["0", "65", "1.5", '"2"'],
   },
   {
+    accepted: ['"--goto {path}:{line}"', "--goto {path}:{line}"],
+    key: "editor_arguments",
+    property: "editorArguments",
+    refused: ['"--goto {line}"', '""', "5"],
+  },
+  {
+    accepted: ['"my-editor"', "my-editor"],
+    key: "editor_command",
+    property: "editorCommand",
+    refused: ['"my editor"', '"bin/edit"', '""', "5"],
+  },
+  {
     accepted: ['"off"', "off"],
     key: "headless_approvals",
     property: "headlessApprovals",
@@ -389,13 +401,15 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the seventeen keys, fifteen of them once environment variables", () => {
+void test("the node table holds the nineteen keys, fifteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
       "auto_resume_limit",
       "compile_cache",
       "default_account_sessions",
+      "editor_arguments",
+      "editor_command",
       "headless_approvals",
       "headroom_enabled",
       "host_authority",
@@ -414,7 +428,13 @@ void test("the node table holds the seventeen keys, fifteen of them once environ
   );
   assert.deepEqual(
     NODE_KEYS.map(({ property }) => property).toSorted(),
-    [...Object.keys(NODE_DEFAULTS), "panelOrigin", "secretStore"].toSorted(),
+    [
+      ...Object.keys(NODE_DEFAULTS),
+      "editorArguments",
+      "editorCommand",
+      "panelOrigin",
+      "secretStore",
+    ].toSorted(),
   );
 });
 

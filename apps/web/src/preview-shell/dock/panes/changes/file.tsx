@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 
 import { cn } from "@vllnt/ui";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, SquareArrowOutUpRight } from "lucide-react";
 
 import type { ChangedFile } from "../..";
 import {
@@ -18,7 +18,7 @@ import {
   ROW_TEXT,
 } from "../styles";
 
-import { FOLD_LINES, lineCountOf, splitPath } from "./diff";
+import { firstLineOf, FOLD_LINES, lineCountOf, splitPath } from "./diff";
 import { HunkBlock, hunksOf, type Review } from "./lines";
 
 export const ADDED = "text-[oklch(var(--status-done))]";
@@ -88,21 +88,56 @@ const missingOf = (file: ChangedFile) => {
 };
 
 /** The sticky header that folds a file. */
+/** Opens one file of the worktree at a line in an editor on the Node's machine. */
+export type OpenFile = (path: string, line?: number) => void;
+
+/** Opens the file, at its first change, in an editor; a deleted file has nothing to open. */
+const OpenFileButton = ({
+  file,
+  onOpen,
+}: {
+  readonly file: ChangedFile;
+  readonly onOpen: OpenFile;
+}) =>
+  file.status === "deleted" ? null : (
+    <button
+      aria-label={`Open ${file.path} in editor`}
+      className={cn(
+        FOCUS_RING,
+        HOVER,
+        "grid h-[30px] w-8 shrink-0 place-items-center text-[oklch(var(--shell-text-muted))]",
+      )}
+      onClick={() => {
+        onOpen(file.path, firstLineOf(file));
+      }}
+      title="Open in editor"
+      type="button"
+    >
+      <SquareArrowOutUpRight
+        aria-hidden="true"
+        className="h-3 w-3"
+        strokeWidth={1.75}
+      />
+    </button>
+  );
+
 const FileHeader = ({
   bodyId,
   file,
   folded,
+  onOpen,
   onToggle,
 }: {
   readonly bodyId: string;
   readonly file: ChangedFile;
   readonly folded: boolean;
+  readonly onOpen?: OpenFile;
   readonly onToggle: () => void;
 }) => (
   <h3
     className={cn(
       DIVIDER,
-      "sticky top-0 z-[1] border-b bg-[oklch(var(--shell-canvas))]",
+      "sticky top-0 z-[1] flex border-b bg-[oklch(var(--shell-canvas))]",
     )}
   >
     <button
@@ -112,7 +147,7 @@ const FileHeader = ({
         FOCUS_RING,
         HOVER,
         PAD_X,
-        "flex h-[30px] w-full min-w-0 items-center gap-x-2 text-left",
+        "flex h-[30px] min-w-0 flex-1 items-center gap-x-2 text-left",
       )}
       onClick={onToggle}
       type="button"
@@ -134,6 +169,9 @@ const FileHeader = ({
       </span>
       <Counts file={file} />
     </button>
+    {onOpen === undefined ? null : (
+      <OpenFileButton file={file} onOpen={onOpen} />
+    )}
   </h3>
 );
 
@@ -202,11 +240,13 @@ const FileBody = ({
 export const FileDiff = ({
   file,
   folded,
+  onOpen,
   onToggle,
   review,
 }: {
   readonly file: ChangedFile;
   readonly folded: boolean;
+  readonly onOpen?: OpenFile;
   readonly onToggle: () => void;
   readonly review?: Review;
 }) => {
@@ -221,6 +261,7 @@ export const FileDiff = ({
         bodyId={bodyId}
         file={file}
         folded={folded}
+        {...(onOpen === undefined ? {} : { onOpen })}
         onToggle={onToggle}
       />
       <div id={bodyId}>

@@ -43,9 +43,11 @@ const maximumDeclarationBytes = 256 * 1024;
  * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
  * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
  * reads' results (KNOWLEDGE K2), on top of it, bring it to 2,327,281 B.
+ * Open in editor (WORKBENCH E1: `editor.list` and `editor.open`) brings it
+ * to 2,335,949 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_327_281 + 8 * 1024;
+const maximumGraphBytes = 2_335_949 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -166,17 +168,19 @@ const maximumGraphBytes = 2_327_281 + 8 * 1024;
  * on the package entry, measured (256 and 221).
  * The MCP server registry scope (entry, contract and descriptor) adds
  * three more to both, measured (259 and 224).
+ * The editor scope (entry, contract, policy and descriptor) adds four more
+ * to both, measured (263 and 228).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 259,
+      ["."]: 263,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 224,
+      ["./feature-registry"]: 228,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

@@ -20,6 +20,7 @@ export type ShortcutAction =
   | "launcher"
   | "new-session"
   | "new-session-pick"
+  | "open-in-editor"
   | "shortcuts"
   | "toggle-bottom"
   | "toggle-maximize"
@@ -47,6 +48,7 @@ export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
   "launcher",
   "new-session",
   "new-session-pick",
+  "open-in-editor",
   "shortcuts",
   "toggle-bottom",
   "toggle-maximize",

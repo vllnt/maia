@@ -26,7 +26,14 @@ import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
 import type { ComposerAttach } from "./attachments";
-import { type ChipJump, ChipRow, StateChips, stateChipsOf } from "./chips";
+import {
+  type ChipJump,
+  ChipRow,
+  StateChips,
+  stateChipsOf,
+  type UsageLimitAction,
+  UsageLimitBanner,
+} from "./chips";
 import {
   CommandConfirm,
   type CommandName,
@@ -148,6 +155,7 @@ export type ConversationViewProps = {
   readonly onTargetChange?: (projectId: string) => void;
   /** Switches what Enter does while a turn runs (queue or steer); absent shows no switch. */
   readonly onToggleMode?: () => void;
+  readonly onUsageLimit?: UsageLimitAction;
   /** The executors, models and efforts the picker offers; absent shows the selection as text. */
   readonly pickerOptions?: PickerOptions;
   /** The people and Agents here now, for the strip in a Project chat or Session header; absent shows no strip. */
@@ -410,10 +418,24 @@ type FootProps = ConversationViewProps & {
 const FootChips = ({
   chips,
   onJump,
+  onUsageLimit,
   queued,
   subject,
-}: Pick<FootProps, "chips" | "onJump" | "queued" | "subject">) => (
-  <ChipRow>
+}: Pick<
+  FootProps,
+  "chips" | "onJump" | "onUsageLimit" | "queued" | "subject"
+>) => (
+  <ChipRow
+    notice={
+      subject.usageLimit === undefined ? null : (
+        <UsageLimitBanner
+          key={subject.usageLimit.turnId}
+          limit={subject.usageLimit}
+          {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
+        />
+      )
+    }
+  >
     {chips}
     <StateChips
       chips={stateChipsOf(subject.turn, (queued ?? subject.queue).length)}

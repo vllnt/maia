@@ -62,7 +62,10 @@ import {
   migrationOneHundredTwentyEightSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredFortySql } from "../../storage/migrations/v140-v149/index.js";
+import {
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../../storage/migrations/v140-v149/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -79,6 +82,7 @@ import {
   dropSessionStartDirectoryColumnSql,
   dropSessionStatusSql,
   dropSessionTitleColumnSql,
+  dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
 } from "../../testing/legacy-session.js";
 import {
@@ -537,7 +541,8 @@ describe("session activation application recovery", () => {
               sessionWakeOnChildSettleColumnSql +
               migrationOneHundredTwentyEightSql +
               addSessionExecutorSettingsSql +
-              migrationOneHundredFortySql,
+              migrationOneHundredFortySql +
+              migrationOneHundredFortyOneSql,
           );
         } finally {
           fixtureSchema.close();
@@ -572,6 +577,7 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      ${dropSessionUsageLimitSql}
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;

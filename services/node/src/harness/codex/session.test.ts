@@ -559,23 +559,52 @@ describe("Codex app-server Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
-  it("records a vendor usage limit on the account and fails the turn", async () => {
-    const { harness, value } = await withConversation("limit", (conversation) =>
+  it.each(["limit", "terminal-limit"])(
+    "records a usage limit from the app-server contract (%s)",
+    async (mode) => {
+      const { harness, value } = await withConversation(mode, (conversation) =>
+        conversation
+          .prompt({
+            message: "work",
+            requestId: "codex.turn.2",
+            turnId: "turn_2",
+          })
+          .pipe(Effect.flatMap(failureOf)),
+      );
+      expect(value).toMatchObject({
+        code: "saturated",
+        usageLimit: {
+          replayable: true,
+          resetAt: new Date(1_791_046_697 * 1000).toISOString(),
+        },
+      });
+      expect(harness.limits).toEqual([
+        {
+          connectionId: "connection_01",
+          limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["unauthorized", "authentication_failed"],
+    ["network-failure", "connection_failed"],
+    ["limit-then-network", "connection_failed"],
+    ["unknown-model", "model_rejected"],
+  ])("does not treat %s as a usage limit", async (mode, code) => {
+    const { harness, value } = await withConversation(mode, (conversation) =>
       conversation
         .prompt({
           message: "work",
-          requestId: "codex.turn.2",
-          turnId: "turn_2",
+          requestId: "codex.turn.negative",
+          turnId: "turn_1",
         })
-        .pipe(Effect.flatMap(settledCode)),
+        .pipe(Effect.flatMap(failureOf)),
     );
-    expect(value).toBe("saturated");
-    expect(harness.limits).toEqual([
-      {
-        connectionId: "connection_01",
-        limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
-      },
-    ]);
+    expect(value.failure?.code).toBe(code);
+    expect(value.usageLimit).toBeUndefined();
+    expect(harness.limits).toEqual([]);
   });
 
   it("fails a turn Codex refused with a reason that never repeats the provider's text", async () => {

@@ -29,6 +29,7 @@ import {
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import { executeEditorRequest } from "../editor/index.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
@@ -338,7 +339,7 @@ const sessionWake =
     services: ControlServices,
     inspector: RepositoryInspector["Service"],
   ): SessionWake =>
-  (request, actorId) => {
+  (request, actorId, usageLimitTurnId) => {
     const sessions = sessionRequestServices(services, inspector);
     return request.method === "session.resume"
       ? requireResumable(services, request.parameters.sessionId).pipe(
@@ -346,7 +347,9 @@ const sessionWake =
             resumeSessionRequest(
               { ...sessions, inferResumeParent: true },
               request,
-              actorId,
+              usageLimitTurnId === undefined
+                ? actorId
+                : { actorId, usageLimitTurnId },
             ),
           ),
           Effect.asVoid,
@@ -972,6 +975,16 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
   discovery: executeDiscoveryControlRequest,
+  editor: (services, request, context) =>
+    executeEditorRequest(
+      {
+        database: services.database,
+        platform: process.platform,
+        profile: services.profile,
+      },
+      request,
+      context.invocationCredential,
+    ),
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
   execution: executeExecutionControlRequest,
