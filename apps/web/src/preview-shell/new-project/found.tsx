@@ -46,7 +46,10 @@ const FoundRow = ({
         <span className={cn("block truncate", ROW_TEXT, PRIMARY)}>
           {repository.name}
         </span>
-        <span className={cn("block truncate font-mono", META_TEXT, MUTED)}>
+        <span
+          className={cn("block truncate font-mono", META_TEXT, MUTED)}
+          title={placeOf(repository)}
+        >
           {placeOf(repository)}
         </span>
       </span>
@@ -230,8 +233,16 @@ export const FoundRepositories = ({
   onAdded,
 }: {
   readonly onAdded: (result: AddedMany) => void;
+}) => <FoundRepositoriesOf find={useProjectFind()} onAdded={onAdded} />;
+
+/** The found repositories over a discovery the caller reads, so one read can serve the sheet's other lists. */
+export const FoundRepositoriesOf = ({
+  find,
+  onAdded,
+}: {
+  readonly find: ProjectFind;
+  readonly onAdded: (result: AddedMany) => void;
 }) => {
-  const find = useProjectFind();
   const [result, setResult] = useState<AddedMany>();
   return (
     <>

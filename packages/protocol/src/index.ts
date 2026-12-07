@@ -1990,6 +1990,7 @@ export {
   SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_MODEL_PASSING,
   SESSION_PERMISSION_MODES,
+  SESSION_RESUME_REFUSED_ERROR_CODES,
   SESSION_SCHEMA_VERSION,
   SESSION_SETTINGS_IN_PLACE,
   SESSION_SPAWN_CAP_BOUNDS,
@@ -2256,7 +2257,13 @@ export {
   skillsSyncShowResultSchema,
 } from "./skills-sync/index.js";
 export {
+  sourceControlCheckoutKey,
   type SourceControlProvider,
+  type SourceControlRepositoriesListParameters,
+  sourceControlRepositoriesListParametersSchema,
+  type SourceControlRepositoriesListResult,
+  sourceControlRepositoriesListResultSchema,
+  type SourceControlRepository,
   type SourceControlState,
   type SourceControlStatusParameters,
   sourceControlStatusParametersSchema,

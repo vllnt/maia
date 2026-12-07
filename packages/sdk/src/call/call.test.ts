@@ -963,6 +963,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "browser.screenshot",
     "browser.close",
     "source-control.status",
+    "source-control.repositories.list",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

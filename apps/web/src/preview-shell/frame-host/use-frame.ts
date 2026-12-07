@@ -146,7 +146,10 @@ export const useFrontSheet = (now: SheetsOpen) => {
 type ToggleParts = {
   /** The page has the right panel (`hasProjectPanel`); without it the panel stays shut. */
   readonly allowPanel: boolean;
-  readonly dock: Pick<DockApi, "isOpen" | "setCollapsed" | "toggle">;
+  readonly dock: Pick<
+    DockApi,
+    "close" | "isOpen" | "layout" | "open" | "setCollapsed" | "toggle"
+  >;
   readonly mode: FrameMode;
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly row: Pick<PaneGroup, "collapsed" | "toggle">;
@@ -170,6 +173,20 @@ const flipPanel = ({
   }
 };
 
+/** Closes the Session tab while it shows, else opens it in its dock: the right one (the drawer below desktop width) on a page that has it. */
+const sessionToggleOf =
+  ({ allowPanel, dock, mode, overlay }: ToggleParts, panelOpen: boolean) =>
+  () => {
+    const right = !dock.layout.bottom.panes.includes("session");
+    const shown = right ? panelOpen : dock.isOpen("bottom");
+    const active = dock.layout[right ? "right" : "bottom"].active;
+    if (shown && active === "session") dock.close("session");
+    else if (!right || allowPanel) {
+      dock.open("session");
+      if (right && mode !== "desktop") overlay.setOverlay("panel-drawer");
+    }
+  };
+
 /** The right panel shows when the page has one and its dock (a drawer below desktop width) is open. */
 const panelOpenOf = ({
   allowPanel,
@@ -182,17 +199,13 @@ const panelOpenOf = ({
   (mode === "desktop" || overlay.overlay === "panel-drawer");
 
 /**
- * The frame's three toggles. The rail is a pane (a drawer on phones); the
- * docks keep their own open state, and below desktop width the right dock
- * shows in a drawer, open while both the drawer and the dock are open.
+ * The frame's toggles: the rail, both docks and the Session tab. The rail
+ * is a pane (a drawer on phones); the docks keep their own open state, and
+ * below desktop width the right dock shows in a drawer, open while both the
+ * drawer and the dock are open.
  */
-export const togglesOf = ({
-  allowPanel,
-  dock,
-  mode,
-  overlay,
-  row,
-}: ToggleParts) => {
+export const togglesOf = (parts: ToggleParts) => {
+  const { allowPanel, dock, mode, overlay, row } = parts;
   const { setOverlay } = overlay;
   const panelOpen = panelOpenOf({ allowPanel, dock, mode, overlay });
   const railOpen =
@@ -213,6 +226,7 @@ export const togglesOf = ({
       if (mode === "mobile") setOverlay(railOpen ? undefined : "rail-drawer");
       else row.toggle("rail");
     },
+    toggleSession: sessionToggleOf(parts, panelOpen),
   };
 };
 

@@ -313,6 +313,7 @@ const useFrame = () => {
     panelOpen: toggles.panelOpen,
     route,
     togglePanel: toggles.togglePanel,
+    toggleSession: toggles.toggleSession,
   };
   const actions = useFrameActions({ launcher, overlay, store, toggles });
   const sidebarContext = sidebarContextOf(segments);

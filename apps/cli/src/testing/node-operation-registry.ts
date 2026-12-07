@@ -197,6 +197,7 @@ const inventoryRows = [
   [1, "browser.screenshot", "call"],
   [1, "browser.close", "call"],
   [1, "source-control.status", "call"],
+  [1, "source-control.repositories.list", "call"],
   [1, "port.lease.acquire", "acquirePortLease"],
   [1, "port.lease.renew", "renewPortLease"],
   [1, "port.lease.release", "releasePortLease"],

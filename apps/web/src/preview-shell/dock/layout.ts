@@ -18,6 +18,7 @@ export type PaneKind =
   | "logs"
   | "page"
   | "pullRequest"
+  | "session"
   | "settings"
   | "terminal"
   | "usage";
@@ -30,6 +31,7 @@ export const PANE_KINDS: readonly PaneKind[] = [
   "github",
   "settings",
   "usage",
+  "session",
   "terminal",
   "files",
   "changes",
@@ -54,6 +56,7 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
   logs: "bottom",
   page: "right",
   pullRequest: "right",
+  session: "right",
   settings: "right",
   terminal: "bottom",
   usage: "right",

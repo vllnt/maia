@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 171] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -152,6 +152,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 171] = [
     ("session.events.list", DesktopRisk::Read),
     ("session.fork.confirm", DesktopRisk::Consequential),
     ("session.fork.preview", DesktopRisk::Reversible),
+    ("session.git.status", DesktopRisk::Read),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
@@ -169,6 +170,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 171] = [
     ("session.unarchive", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
+    ("source-control.repositories.list", DesktopRisk::Read),
     ("source-control.status", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
@@ -469,6 +471,7 @@ pub(crate) mod tests {
             "session.placement.show",
             "session.search",
             "skills.sync.show",
+            "source-control.repositories.list",
             "source-control.status",
             "webhooks.list",
         ] {

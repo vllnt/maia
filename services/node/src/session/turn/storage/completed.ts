@@ -24,6 +24,15 @@ const completedTurnSchema = Schema.Struct({
 });
 const decodeCompletedTurn = Schema.decodeUnknownSync(completedTurnSchema);
 
+type CompletedTurnsInput = {
+  readonly asOf: string;
+  /** Excludes turns completed at or after a runtime's start, including timestamp ties. */
+  readonly beforeSessionRevision?: string;
+  readonly end?: TurnListEnd;
+  readonly limit: number;
+  readonly sessionId: string;
+};
+
 /**
  * A Session's newest completed turns, oldest first, as of `asOf` and, when
  * `end` names a turn of the Session, no later than it (or before it), so a
@@ -32,14 +41,9 @@ const decodeCompletedTurn = Schema.decodeUnknownSync(completedTurnSchema);
  */
 export const listCompletedTurns = (
   database: DatabaseSync,
-  input: {
-    readonly asOf: string;
-    readonly end?: TurnListEnd;
-    readonly limit: number;
-    readonly sessionId: string;
-  },
+  input: CompletedTurnsInput,
 ): readonly (typeof completedTurnSchema.Type)[] => {
-  const { asOf, end, limit, sessionId } = input;
+  const { asOf, beforeSessionRevision, end, limit, sessionId } = input;
   const endTurnId = end === undefined ? [] : [turnOf(end), sessionId];
   return database
     .prepare(
@@ -47,9 +51,16 @@ export const listCompletedTurns = (
         ${HANDOFF_FROM_SQL} AS handoffFrom
       FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
       WHERE t.session_id = ? AND t.state = 'completed' AND t.updated_at <= ?
+      ${beforeSessionRevision === undefined ? "" : "AND t.session_revision < ?"}
       ${endClause(end)} ORDER BY t.sequence DESC LIMIT ?`,
     )
-    .all(sessionId, asOf, ...endTurnId, limit)
+    .all(
+      sessionId,
+      asOf,
+      ...(beforeSessionRevision === undefined ? [] : [beforeSessionRevision]),
+      ...endTurnId,
+      limit,
+    )
     .map((row) => decodeCompletedTurn(row))
     .toReversed();
 };

@@ -301,6 +301,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-resume-on-send",
+    operations: ["turn.send"],
+    routeKinds: ["session"],
+    title: "A message to a stopped Session resumes it and runs, with no error",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-question",
     operations: ["approval.show"],
     routeKinds: ["session", "project"],
@@ -421,6 +428,22 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-tab",
+    operations: [
+      "pr.status",
+      "session.create",
+      "session.diff",
+      "session.git.status",
+      "session.list",
+      "session.placement.show",
+      "session.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, and Mod+Shift+S or the launcher toggles it",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-card",
     operations: ["pr.status", "session.create", "session.list"],
     routeKinds: ["project"],
@@ -457,6 +480,18 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace", "project", "settings"],
     title:
       "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "github-projects",
+    operations: [
+      "project.discover",
+      "project.register",
+      "source-control.repositories.list",
+    ],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "New Project from GitHub: search the repositories gh reaches, one press adds the checkout on this machine",
     userFlow: "F5",
   }),
   shell({

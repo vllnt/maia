@@ -280,9 +280,12 @@ import {
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
   makeSessionWorktreeStore,
+  queueSessionRestart,
   readPlacement,
   readSessionActivation,
   readSessionDefaults,
+  readSessionRestartHandoff,
+  readSessionStopRevision,
   recordSyncedSkills,
   requireSuccessorStart,
   searchSessions,
@@ -608,6 +611,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     /** Fails with the refusal `sendTurn` would give, writing nothing; see `checkTurnSend`. */
     readonly checkTurnSend: (
       parameters: TurnSendParameters,
+      /** The stop revision at which the send woke the Session. */
+      resumeStopRevision?: string,
     ) => Effect.Effect<void, NodeRuntimeError>;
     readonly claimLiveTerminalMutationDispatch: (
       input: LiveTerminalMutationIdentity & {
@@ -803,6 +808,12 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly promoteTurn: (
       input: Parameters<typeof promoteQueuedTurn>[1],
     ) => Effect.Effect<PromotedTurn, NodeRuntimeError>;
+    readonly queueSessionRestart: (
+      activation: Pick<
+        SessionRuntimeActivation,
+        "sessionId" | "stopRevision" | "updatedAt"
+      >,
+    ) => Effect.Effect<boolean, NodeRuntimeError>;
     readonly readCodexIntegrationPlan: (
       planId: string,
     ) => Effect.Effect<
@@ -859,6 +870,12 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionIdentity: (
       sessionId: string,
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
+    readonly readSessionRestartHandoff: (
+      input: Parameters<typeof readSessionRestartHandoff>[1],
+    ) => Effect.Effect<
+      ReturnType<typeof readSessionRestartHandoff>,
+      NodeRuntimeError
+    >;
     /** The Session's current stop revision; an activation attempt holds the one it read. */
     readonly readSessionStopRevision: (
       sessionId: string,
@@ -959,6 +976,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly interruptRunning?: boolean;
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
+      /** The send's wake proof, fenced by this stop revision. */
+      readonly resumeStopRevision?: string;
       /** A declared command line: a successor keeps its source's turns for the next message. */
       readonly runsCommand?: boolean;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
@@ -1367,7 +1386,9 @@ type SessionActivationOperations = Pick<
   | "failSessionActivation"
   | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
+  | "queueSessionRestart"
   | "readSessionHarnessVersion"
+  | "readSessionRestartHandoff"
   | "readSessionStopRevision"
   | "readSessionWorkingDirectory"
   | "recordSyncedSkills"
@@ -1378,6 +1399,7 @@ type SessionActivationMutationOperations = Omit<
   SessionActivationOperations,
   | "listSessionActivations"
   | "readSessionHarnessVersion"
+  | "readSessionRestartHandoff"
   | "readSessionStopRevision"
   | "readSessionWorkingDirectory"
 >;
@@ -1387,7 +1409,9 @@ const makeSessionActivationClaimOperations = (
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionActivationMutationOperations,
-  "claimQueuedSessionActivation" | "claimReadySessionRecovery"
+  | "claimQueuedSessionActivation"
+  | "claimReadySessionRecovery"
+  | "queueSessionRestart"
 > => ({
   claimQueuedSessionActivation: (sessionId) =>
     withSessionWrite(
@@ -1402,6 +1426,12 @@ const makeSessionActivationClaimOperations = (
       "The session recovery could not be claimed.",
       (recordedAt) =>
         claimReadySessionRecovery(database, sessionId, recordedAt),
+    ),
+  queueSessionRestart: (activation) =>
+    withSessionWrite(
+      semaphore,
+      "The Session restart could not be queued.",
+      (recordedAt) => queueSessionRestart(database, activation, recordedAt),
     ),
 });
 
@@ -1509,10 +1539,16 @@ const makeSessionActivationOperations = (
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.executableVersion,
     ),
-  readSessionStopRevision: (sessionId) =>
-    wrapSessionRead(
-      () => readSessionActivation(database, sessionId)?.stopRevision,
+  readSessionRestartHandoff: (input) =>
+    wrapSessionRead(() =>
+      readSessionRestartHandoff(
+        database,
+        input,
+        (turnId) => showTurn(database, turnId).turn,
+      ),
     ),
+  readSessionStopRevision: (sessionId) =>
+    wrapSessionRead(() => readSessionStopRevision(database, sessionId)),
   readSessionWorkingDirectory: (sessionId) =>
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.workingDirectory,
@@ -1985,12 +2021,12 @@ const makeTurnSendCheck =
     database: DatabaseSync,
     semaphore: Semaphore.Semaphore,
   ): NodeDatabaseResource["checkTurnSend"] =>
-  (parameters) =>
+  (parameters, resumeStopRevision) =>
     withSessionWrite(
       semaphore,
       "The Maia turn could not be checked.",
       (recordedAt) => {
-        checkTurnSend(database, parameters, recordedAt);
+        checkTurnSend(database, { parameters, resumeStopRevision }, recordedAt);
       },
     );
 

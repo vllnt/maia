@@ -136,6 +136,7 @@ project page move
 project page patch
 project page restore
 project page show
+project propose
 project register
 project show
 provider pool list

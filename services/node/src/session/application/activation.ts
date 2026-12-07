@@ -2,6 +2,7 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
+  type Turn,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -46,6 +47,7 @@ import {
 } from "../../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../handoff/index.js";
 import {
   type HostAuthoritySetting,
   requireHostAuthorityEnabled,
@@ -222,6 +224,21 @@ const makeActivationExhaustedCallback =
       message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
     });
 
+/** The adapter proved its failed resume closed; restart this recovery cycle. */
+const makeResumeUnavailableCallback = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): Effect.Effect<void, NodeRuntimeError> =>
+  services.database
+    .queueSessionRestart(activation)
+    .pipe(
+      Effect.flatMap((queued) =>
+        queued
+          ? scheduleNewSessionActivation(services, activation.sessionId)
+          : Effect.void,
+      ),
+    );
+
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
   services: SessionActivationServices,
@@ -230,6 +247,7 @@ const activationCallbacks = (
   onExhausted: makeActivationExhaustedCallback(services, activation),
   onFailed: makeActivationFailureCallback(services, activation),
   onRecovering: makeActivationRecoveringCallback(services, activation),
+  onResumeUnavailable: makeResumeUnavailableCallback(services, activation),
   onStarted: makeActivationStartedCallback(services, activation),
   onUnavailable: makeActivationUnavailableCallback(services, activation),
 });
@@ -264,6 +282,56 @@ const makePiTurnOperations = (
     ),
   ),
 });
+
+const activationCommand =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (text: string) =>
+    isDeclaredCommandLine(services.executors, activation.executor?.kind, text);
+
+/** Until an ordinary turn starts, a fresh runtime receives bounded history; storage keeps the user's text. */
+const restartTurn = Effect.fn("Session.restartTurn")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  turn: Turn | undefined,
+) {
+  if (turn === undefined) return turn;
+  const isDeclaredCommand = activationCommand(services, activation);
+  if (isDeclaredCommand(turn.input.text)) return turn;
+  const handoff = yield* services.database.readSessionRestartHandoff({
+    isDeclaredCommand,
+    sessionId: activation.sessionId,
+  });
+  if (handoff === undefined) return turn;
+  const history = yield* services.database.listCompletedTurns({
+    ...handoff,
+    end: { beforeTurnId: turn.id },
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId: activation.sessionId,
+  });
+  return {
+    ...turn,
+    input: {
+      ...turn.input,
+      text: forkHandoff(activation.sessionId, history, turn.input.text),
+    },
+  };
+});
+
+const makeActivationTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): PiManagedTurnOperations => {
+  const turns = makePiTurnOperations(services, activation);
+  return {
+    ...turns,
+    claimNext: (refuseWhen) =>
+      turns
+        .claimNext(refuseWhen)
+        .pipe(
+          Effect.flatMap((turn) => restartTurn(services, activation, turn)),
+        ),
+  } satisfies PiManagedTurnOperations;
+};
 
 const revalidateActivationRepository = (
   services: SessionActivationServices,
@@ -397,7 +465,10 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     sessionId: activation.sessionId,
     stillWanted: launchStillWanted(services, activation),
     turnContext: makeProjectTurnContext(services, activation.sessionId),
-    turns: makePiTurnOperations(services, activation),
+    turns:
+      pi.restoresHistory === true
+        ? makePiTurnOperations(services, activation)
+        : makeActivationTurnOperations(services, activation),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
   });
@@ -731,7 +802,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),
       stillWanted: launchStillWanted(services, activation),
-      turns: makePiTurnOperations(services, activation),
+      turns: makeActivationTurnOperations(services, activation),
       workingDirectory: activation.workingDirectory,
       workspaceId: activation.workspaceId,
     });
