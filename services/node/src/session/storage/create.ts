@@ -67,7 +67,7 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
-import { persistToolSelection } from "./tool-selection.js";
+import { persistToolSelection } from "./tool-selection/index.js";
 
 /** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
 export { readSessionDefaults } from "./executor/index.js";

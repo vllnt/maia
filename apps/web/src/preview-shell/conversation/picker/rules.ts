@@ -746,6 +746,7 @@ const setSection = (
   id: "mcp" | "tools",
   input: {
     readonly chosen?: readonly string[];
+    readonly disabled?: boolean;
     readonly label: string;
     readonly note: string;
     readonly values: readonly string[];
@@ -756,7 +757,7 @@ const setSection = (
     id,
     items: input.values.map((value) => ({
       checked: chosen.has(value),
-      disabled: false,
+      disabled: input.disabled ?? false,
       label: value,
       value,
     })),
@@ -770,19 +771,25 @@ const mcpSection = (
   options: PickerOffer,
   choice: PickerChoice,
   phase: PickerPhase,
-): PickerSection | undefined =>
-  phase === "started" ||
-  !isVendorExecutorId(choice.executor) ||
-  (options.mcpServers ?? []).length === 0
+): PickerSection | undefined => {
+  const host =
+    choice.permission !== undefined && choice.checkout !== "worktree";
+  return phase === "started" ||
+    !isVendorExecutorId(choice.executor) ||
+    (options.mcpServers ?? []).length === 0
     ? undefined
     : setSection("mcp", {
+        disabled: host,
         ...(choice.mcpServers === undefined
           ? {}
           : { chosen: choice.mcpServers }),
         label: "MCP servers",
-        note: "Claude Code and Codex only",
+        note: host
+          ? "MCP servers need the Maia sandbox"
+          : "Claude Code and Codex only",
         values: options.mcpServers ?? [],
       });
+};
 
 /** The tool groups a new Session starts with. */
 const toolsSection = (
@@ -1029,7 +1036,10 @@ const withFanOut = (choice: PickerChoice, id: string): PickerChoice => {
 };
 
 const withPermission = (choice: PickerChoice, value: string): PickerChoice => {
-  if (value !== SANDBOX) return { ...choice, permission: value };
+  if (value !== SANDBOX) {
+    const { mcpServers: _dropped, ...rest } = choice;
+    return { ...rest, permission: value };
+  }
   const { permission: _dropped, ...rest } = choice;
   return rest;
 };
@@ -1151,13 +1161,15 @@ const isToolGroup = (value: string): value is SessionToolGroup =>
 const toolSetOf = (
   choice: PickerChoice,
   options: PickerOffer,
+  hostAuthority: boolean,
 ): Pick<SessionCreateFields, "mcpServers" | "tools"> => {
   const tools = (choice.tools ?? []).filter(isToolGroup);
-  const servers = isVendorExecutorId(choice.executor)
-    ? (choice.mcpServers ?? []).filter((name) =>
-        (options.mcpServers ?? []).includes(name),
-      )
-    : [];
+  const servers =
+    !hostAuthority && isVendorExecutorId(choice.executor)
+      ? (choice.mcpServers ?? []).filter((name) =>
+          (options.mcpServers ?? []).includes(name),
+        )
+      : [];
   return {
     ...(servers.length === 0 ? {} : { mcpServers: servers }),
     ...(tools.length === 0 ? {} : { tools }),
@@ -1178,6 +1190,10 @@ export const sessionCreateFieldsOf = (
   const executor = executorIn(options, choice.executor);
   const connectionId = executor?.connectionId;
   const effort = definedBy(choice.effort, executor?.efforts, isEffort);
+  const placement = placementOf(
+    choice,
+    definedBy(choice.permission, executor?.permissions, isPermission),
+  );
   return {
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(effort === undefined ? {} : { effort }),
@@ -1187,10 +1203,7 @@ export const sessionCreateFieldsOf = (
     ...(choice.model === undefined || connectionId === undefined
       ? {}
       : { model: choice.model }),
-    ...placementOf(
-      choice,
-      definedBy(choice.permission, executor?.permissions, isPermission),
-    ),
-    ...toolSetOf(choice, options),
+    ...placement,
+    ...toolSetOf(choice, options, placement.hostAuthority === true),
   };
 };

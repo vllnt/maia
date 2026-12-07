@@ -70,6 +70,20 @@ describe("a Session's card", () => {
     });
   });
 
+  it("names the tool groups and MCP servers the Session started with, and none it did not choose", () => {
+    expect(
+      sessionCardOf({
+        mcpServers: ["echo"],
+        session,
+        tools: ["board", "mailbox"],
+      }),
+    ).toMatchObject({ mcpServers: "echo", tools: "board, mailbox" });
+    const card = sessionCardOf({ mcpServers: [], session, tools: [] });
+    expect(card).toMatchObject({ mcpServers: "None", tools: "Core only" });
+    expect(sessionCardOf({ session })).not.toHaveProperty("tools");
+    expect(sessionCardOf({ session })).not.toHaveProperty("mcpServers");
+  });
+
   it("leaves out each line the page did not read, and never fills one in", () => {
     expect(
       sessionCardOf({

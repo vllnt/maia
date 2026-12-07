@@ -82,7 +82,7 @@ export {
   type SessionToolSelection,
   successorToolSelection,
   type ToolSelectionDatabaseOperations,
-} from "./tool-selection.js";
+} from "./tool-selection/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

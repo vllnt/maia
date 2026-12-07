@@ -236,9 +236,13 @@ export type Picker = {
   readonly effort: string;
   /** The executor id; absent shows the first executor of the options. */
   readonly executor?: string;
+  /** The MCP servers the Session started with; absent when it chose none. */
+  readonly mcpServers?: readonly string[];
   readonly model: string;
   /** The vendor permission mode the Node fixed for a host-authority Session; absent is the vendor default. */
   readonly permission?: string;
+  /** The tool groups the Session started with; absent when it took the Node's own. */
+  readonly tools?: readonly string[];
 };
 
 /** One executor the picker offers, named by its protocol id. */

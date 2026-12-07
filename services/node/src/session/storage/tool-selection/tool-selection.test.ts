@@ -2,25 +2,30 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { seedTestAgent } from "../../testing/agent.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { seedTestAgent } from "../../../testing/agent.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
-
-import { readSessionActivation, startSession } from "./activation.js";
-import { createSession } from "./create.js";
+} from "../../../testing/database.js";
 import {
+  createSession,
+  readSessionActivation,
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "./record/index.js";
-import { readToolSelection } from "./tool-selection.js";
+  startSession,
+} from "../index.js";
+
+import {
+  readToolSelection,
+  successorToolSelection,
+  toolSelectionOfRow,
+} from "./tool-selection.js";
 
 const actorId = "actor_local_user";
 const agentId = `agent_${"a".repeat(32)}`;
@@ -136,6 +141,45 @@ describe("a Session's tool selection", () => {
     });
   });
 
+  it("replays the same selection but refuses a changed set under the same command ID", () => {
+    const parameters = {
+      commandId: "command_selection_replay",
+      connectionId: codex,
+      expectedRevision: "0",
+      mcpServers: ["echo"],
+      tools: ["board"],
+      workspaceId: "workspace_01",
+    } as const;
+    const input = {
+      actorId,
+      parameters,
+      requestDigest: sessionCreateRequestDigest(parameters),
+    };
+    const created = createSession(database, input, sessionTestRecordedAt);
+    expect(createSession(database, input, sessionTestRecordedAt)).toEqual({
+      ...created,
+      delivery: "duplicate",
+    });
+    ([{ tools: [] }, { mcpServers: [] }] as const).forEach((selection) => {
+      const changed = { ...parameters, ...selection };
+      expect(() =>
+        createSession(
+          database,
+          {
+            actorId,
+            parameters: changed,
+            requestDigest: sessionCreateRequestDigest(changed),
+          },
+          sessionTestRecordedAt,
+        ),
+      ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    });
+    expect(readToolSelection(database, created.session.id)).toEqual({
+      mcpServers: ["echo"],
+      tools: ["board"],
+    });
+  });
+
   it("refuses an unregistered or removed server, and stores nothing", () => {
     expect(
       refused(() =>
@@ -208,5 +252,30 @@ describe("a Session's tool selection", () => {
       )
       .run("docs");
     expect(servers()).toEqual(["echo"]);
+  });
+});
+
+const row = (json: string): unknown => JSON.parse(json);
+
+describe("the selection a stored row and a successor carry", () => {
+  it("reads a row's two columns, a null column naming none, and refuses an unknown group", () => {
+    expect(
+      toolSelectionOfRow(
+        row('{"mcpServersJson":"[\\"echo\\"]","toolsJson":null}'),
+      ),
+    ).toEqual({ mcpServers: ["echo"] });
+    expect(() =>
+      toolSelectionOfRow(
+        row('{"mcpServersJson":null,"toolsJson":"[\\"teleport\\"]"}'),
+      ),
+    ).toThrow();
+  });
+
+  it("keeps the groups on any successor and the servers on a Claude Code or Codex one", () => {
+    const selection = { mcpServers: ["echo"], tools: ["board"] } as const;
+    expect(successorToolSelection(selection, "codex-cli")).toEqual(selection);
+    expect(successorToolSelection(selection, "pi")).toEqual({
+      tools: ["board"],
+    });
   });
 });

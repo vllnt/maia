@@ -9,12 +9,12 @@ import {
 } from "@maiaos/protocol";
 import { type Effect, Schema } from "effect";
 
-import { activeServersNamed } from "../../mcp-servers/index.js";
+import { activeServersNamed } from "../../../mcp-servers/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { wrapStoreRead } from "../../storage/journal/index.js";
+} from "../../../runtime/errors/index.js";
+import { wrapStoreRead } from "../../../storage/journal/index.js";
 
 /** The tool groups and MCP servers a Session starts with; a missing field keeps today's default. */
 export type SessionToolSelection = {
@@ -147,6 +147,16 @@ const selectionRowSchema = Schema.Struct({
   toolsJson: namesJson(Schema.Literals(SESSION_TOOL_GROUP_IDS)),
 });
 
+/** The selection in a stored row's two JSON columns; a null column names none. A malformed column fails closed. */
+export const toolSelectionOfRow = (row: unknown): SessionToolSelection => {
+  const { mcpServersJson, toolsJson } =
+    Schema.decodeUnknownSync(selectionRowSchema)(row);
+  return {
+    ...(mcpServersJson === null ? {} : { mcpServers: mcpServersJson }),
+    ...(toolsJson === null ? {} : { tools: toolsJson }),
+  };
+};
+
 /** The selection a Session's create stored; none when it took the defaults. A malformed row fails closed. */
 export const readToolSelection = (
   database: DatabaseSync,
@@ -157,13 +167,7 @@ export const readToolSelection = (
       "SELECT tools_json AS toolsJson, mcp_servers_json AS mcpServersJson FROM session_tool_selections WHERE session_id = ?",
     )
     .get(sessionId);
-  if (row === undefined) return undefined;
-  const { mcpServersJson, toolsJson } =
-    Schema.decodeUnknownSync(selectionRowSchema)(row);
-  return {
-    ...(mcpServersJson === null ? {} : { mcpServers: mcpServersJson }),
-    ...(toolsJson === null ? {} : { tools: toolsJson }),
-  };
+  return row === undefined ? undefined : toolSelectionOfRow(row);
 };
 
 export type ToolSelectionDatabaseOperations = {

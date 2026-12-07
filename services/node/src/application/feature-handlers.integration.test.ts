@@ -1320,6 +1320,21 @@ describe("the tools the Node shows a Session", () => {
           },
         });
         const sessionId = sessionOf({ result: created }).id;
+        const details = yield* fixture.operator({
+          method: "session.show",
+          parameters: { sessionId },
+        });
+        expect(sessionOf({ result: details })).toMatchObject({
+          mcpServers: ["echo"],
+          tools: ["board"],
+        });
+        const listed = yield* fixture.operator({
+          method: "session.list",
+          parameters: { projectId: fixture.projectId },
+        });
+        expect(listed).toMatchObject({
+          items: [{ id: sessionId, mcpServers: ["echo"], tools: ["board"] }],
+        });
         fixture.run(sessionId);
         const shown = yield* tools(fixture, yield* fixture.launch(sessionId));
         expect(shown.loaded).toEqual(["board", "core"]);

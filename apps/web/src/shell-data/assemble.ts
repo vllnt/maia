@@ -153,6 +153,10 @@ const pickerOf = ({ session }: SessionEntry): Picker => ({
   ...(session.permission === undefined
     ? {}
     : { permission: session.permission }),
+  ...(session.mcpServers === undefined
+    ? {}
+    : { mcpServers: session.mcpServers }),
+  ...(session.tools === undefined ? {} : { tools: session.tools }),
 });
 
 const allEntries = (live: LiveSnapshot): readonly SessionEntry[] =>

@@ -43,6 +43,23 @@ describe("Session request digests", () => {
     );
   });
 
+  it("binds the selected tool groups and MCP servers, including an explicit empty set", () => {
+    const selections = [
+      {},
+      { tools: [] },
+      { tools: ["board"] },
+      { tools: ["mailbox"] },
+      { mcpServers: [] },
+      { mcpServers: ["echo"] },
+      { mcpServers: ["docs"] },
+      { mcpServers: ["echo"], tools: ["board"] },
+    ] as const;
+    const digests = selections.map((selection) =>
+      sessionCreateRequestDigest({ ...create, ...selection }),
+    );
+    expect(new Set(digests).size).toBe(selections.length);
+  });
+
   it("binds a coding Session creation to its base ref", () => {
     const coding = sessionCreateRequestDigest({
       ...create,

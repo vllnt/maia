@@ -1330,7 +1330,14 @@ describe("the tool set a new Session starts with", () => {
   const vendorOffer: PickerOffer = {
     executors: [
       ...OFFER.executors,
-      { efforts: [], glyph: "beta", id: CODEX, label: "Codex", models: [] },
+      {
+        efforts: [],
+        glyph: "beta",
+        id: CODEX,
+        label: "Codex",
+        models: [],
+        permissions: ["default", "plan"],
+      },
     ],
     mcpServers: ["echo", "docs"],
   };
@@ -1370,6 +1377,27 @@ describe("the tool set a new Session starts with", () => {
         phase: "started",
       }).filter(({ id }) => id === "mcp" || id === "tools"),
     ).toEqual([]);
+  });
+
+  it("drops selected MCP servers on leaving the sandbox and disables their picks under host authority", () => {
+    const host = choose(
+      { executor: CODEX, mcpServers: ["echo"] },
+      vendorOffer,
+      { kind: "permission", value: "plan" },
+    );
+    expect(host).toEqual({ executor: CODEX, permission: "plan" });
+    const mcp = sections(host).find(({ id }) => id === "mcp");
+    expect(mcp?.note).toBe("MCP servers need the Maia sandbox");
+    expect(mcp?.items.every(({ disabled }) => disabled)).toBe(true);
+    expect(
+      sessionCreateFieldsOf({ ...host, mcpServers: ["echo"] }, vendorOffer),
+    ).toEqual({ executor: CODEX, hostAuthority: true, permission: "plan" });
+    expect(
+      sessionCreateFieldsOf(
+        { ...host, checkout: "worktree", mcpServers: ["echo"] },
+        vendorOffer,
+      ).mcpServers,
+    ).toEqual(["echo"]);
   });
 
   it("toggles each value, and an empty set leaves the choice", () => {

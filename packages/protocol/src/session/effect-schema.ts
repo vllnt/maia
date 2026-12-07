@@ -264,6 +264,8 @@ export const sessionEffectSchema = Schema.Struct({
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** How `latestTurnId` ended or is going; present on `session.list` and `session.show`. */
   latestTurnState: Schema.optional(turnStateEffectSchema),
+  /** The MCP servers the Session started with, fixed at creation; absent when it chose none. */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   /** The Session that spawned or created this one, fixed at creation; absent for a top-level Session. */
   parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
@@ -299,6 +301,8 @@ export const sessionEffectSchema = Schema.Struct({
   syncedSkills: Schema.optional(sessionSyncedSkillsEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
+  /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
