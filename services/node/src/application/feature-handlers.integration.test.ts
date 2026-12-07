@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1631,6 +1631,137 @@ describe("the tools the Node shows a Session", () => {
           fixture.operator({ method: "session.tools.show", parameters: {} }),
         ).pipe(Effect.map(({ code }) => code)),
       ).toBe("command_not_implemented");
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** Links `target` to the fixture's Project: preview, then confirmation of that preview. */
+const linkTarget = (
+  fixture: Fixture,
+  commandId: string,
+  target:
+    | {
+        readonly host: string;
+        readonly kind: "repo";
+        readonly repository: string;
+      }
+    | { readonly kind: "folder"; readonly path: string },
+) =>
+  Effect.gen(function* () {
+    const { containerId } = Schema.decodeUnknownSync(
+      Schema.Struct({ containerId: Schema.String }),
+    )(
+      fixture.raw
+        .prepare(
+          "SELECT container_id AS containerId FROM projects WHERE project_id = ?",
+        )
+        .get(fixture.projectId),
+    );
+    const scope = { containerId, projectId: fixture.projectId };
+    const change = { kind: "link" as const, target };
+    const minted = yield* fixture.operator({
+      method: "project.links.change.preview",
+      parameters: { ...scope, change, commandId },
+    });
+    if (minted.method !== "project.links.change.preview")
+      return yield* Effect.die("Expected a Project link preview.");
+    yield* fixture.operator({
+      method: "project.links.change.confirm",
+      parameters: {
+        ...scope,
+        change,
+        commandId,
+        inputDigest: minted.inputDigest,
+        proof: minted.proof,
+      },
+    });
+    return scope;
+  });
+
+describe("Project links on the Node's own machine", () => {
+  it.effect("links a readable folder and a repository, and lists both", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const folder = mkdtempSync(join(tmpdir(), "maia-link-"));
+      const scope = yield* linkTarget(fixture, "command_folder", {
+        kind: "folder",
+        path: folder,
+      });
+      yield* linkTarget(fixture, "command_repo", {
+        host: "github.com",
+        kind: "repo",
+        repository: "example-org/app",
+      });
+      const listed = yield* fixture.operator({
+        method: "project.links.list",
+        parameters: scope,
+      });
+      expect(
+        listed.method === "project.links.list"
+          ? listed.items
+              .map(({ target }) => target)
+              .toSorted((left, right) => left.kind.localeCompare(right.kind))
+          : [],
+      ).toEqual([
+        { kind: "folder", path: folder },
+        { host: "github.com", kind: "repo", repository: "example-org/app" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a folder that is missing or is a file, before any preview",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const root = mkdtempSync(join(tmpdir(), "maia-link-"));
+        const file = join(root, "notes.txt");
+        writeFileSync(file, "x");
+        const codes = yield* Effect.forEach(
+          [join(root, "missing"), file],
+          (path, index) =>
+            errorOf(
+              linkTarget(fixture, `command_bad_${String(index)}`, {
+                kind: "folder",
+                path,
+              }),
+            ),
+        );
+        expect(codes).toEqual(["path_invalid", "path_invalid"]);
+        expect(
+          fixture.raw
+            .prepare("SELECT COUNT(*) AS n FROM project_link_previews")
+            .get(),
+        ).toEqual({ n: 0 });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a Session's credential: a person links", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+      const scope = {
+        containerId: "container_x",
+        projectId: fixture.projectId,
+      };
+      const codes = yield* Effect.forEach(
+        [
+          { method: "project.links.list", parameters: scope },
+          {
+            method: "project.links.change.preview",
+            parameters: {
+              ...scope,
+              change: {
+                kind: "link",
+                target: { kind: "folder", path: "/srv" },
+              },
+              commandId: "command_agent_link",
+            },
+          },
+        ] as const,
+        (request) => errorOf(fixture.asSession(agent.credential, request)),
+      );
+      expect(codes).toEqual(["role_denied", "role_denied"]);
     }).pipe(Effect.scoped),
   );
 });

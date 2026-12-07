@@ -203,6 +203,10 @@ import {
   type ProjectKnowledgeDatabaseOperations,
 } from "../../project-knowledge/index.js";
 import {
+  makeProjectLinksDatabaseOperations,
+  type ProjectLinksDatabaseOperations,
+} from "../../project-links/index.js";
+import {
   makeProjectPageDatabaseOperations,
   type ProjectPageDatabaseOperations,
 } from "../../project-page/index.js";
@@ -521,6 +525,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   McpServersDatabaseOperations &
+  ProjectLinksDatabaseOperations &
   ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
@@ -2831,6 +2836,7 @@ const makeProjectPolicyOperations = (
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeProjectLinksDatabaseOperations(database, semaphore),
   ...makeToolSelectionDatabaseOperations(database),
 });
 

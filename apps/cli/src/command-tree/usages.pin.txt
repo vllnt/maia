@@ -184,6 +184,8 @@ project instructions show --project <project-id>
 project knowledge add <project-id> <path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
 project knowledge list --project <project-id>
 project knowledge rm <project-id> <knowledge-path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
+project link (--project <project-id> --container <container-id> (--repo <host>/<owner>/<name> | --folder <absolute-path> [--label <text>]) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project links list --project <project-id> --container <container-id>
 project list [--limit <1..100>] [--after <cursor>]
 project page archive --project <project-id> [--file <path>] [--command-id <id>]
 project page create --project <project-id> [--file <path>] [--command-id <id>]
@@ -197,6 +199,7 @@ project propose [--query <text>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project show <project-id>
+project unlink (--project <project-id> --container <container-id> <link-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 provider pool list
 receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 receipt show <command-id>

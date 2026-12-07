@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -116,6 +116,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 173] = [
     ("project.knowledge.list", DesktopRisk::Read),
     ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
+    ("project.links.change.confirm", DesktopRisk::Consequential),
+    ("project.links.change.preview", DesktopRisk::Reversible),
+    ("project.links.list", DesktopRisk::Read),
     ("project.list", DesktopRisk::Read),
     ("project.page.history", DesktopRisk::Read),
     ("project.page.show", DesktopRisk::Read),
@@ -332,6 +335,7 @@ pub(crate) mod tests {
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
+                "project.links.change.confirm",
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
@@ -388,6 +392,7 @@ pub(crate) mod tests {
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
+                "project.links.change.confirm",
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",

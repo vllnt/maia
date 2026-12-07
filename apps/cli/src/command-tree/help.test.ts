@@ -201,8 +201,10 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * 6 Dec: +2 KiB for the `mcp server` group's three leaves and the
  * `--tools` and `--mcp` options of `session create` and `agents create`
  * and `revise`, beside those leaves (CONNECTORS).
+ * 7 Dec: +1 KiB for `project link`, `project unlink` and the `project
+ * links` group (PROJECT-LINKS; tree help 140,668 B).
  */
-const TREE_HELP_BUDGET_BYTES = 137 * 1024;
+const TREE_HELP_BUDGET_BYTES = 138 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

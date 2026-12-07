@@ -40,6 +40,8 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "node.principal.preview",
   "node.reach.confirm",
   "node.reach.preview",
+  "project.links.change.confirm",
+  "project.links.change.preview",
   "skills.sync.confirm",
   "skills.sync.preview",
   "webhooks.change.confirm",

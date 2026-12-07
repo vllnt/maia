@@ -127,6 +127,7 @@ import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
+import type { ProjectLinksCliDependencies } from "../project-links/index.js";
 import type { ProjectPageCliDependencies } from "../project-page/index.js";
 import type {
   AttachRepositoryInput,
@@ -222,6 +223,7 @@ export type CliDependencies = Partial<
     SecretCliDependencies &
     SkillsSyncCliDependencies &
     McpServersCliDependencies &
+    ProjectLinksCliDependencies &
     WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

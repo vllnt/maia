@@ -128,6 +128,8 @@ project instructions show
 project knowledge add
 project knowledge list
 project knowledge rm
+project link
+project links list
 project list
 project page archive
 project page create
@@ -140,6 +142,7 @@ project page show
 project propose
 project register
 project show
+project unlink
 provider pool list
 receipt list
 receipt show
