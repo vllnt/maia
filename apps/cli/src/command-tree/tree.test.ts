@@ -127,6 +127,7 @@ const LEAF_VERBS = new Set([
   "plan",
   "post",
   "promote",
+  "propose",
   "queue",
   "read",
   "reconcile",

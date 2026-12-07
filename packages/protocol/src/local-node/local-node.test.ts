@@ -3,13 +3,15 @@ import { describe, expect, it } from "vitest";
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
 
 import {
-  nodeApiConnectionDescriptorSchema,
-  nodeApiEndpointSchema,
   nodeApiHttpRequestSchema,
   nodeApiHttpResponseSchema,
+} from "./contract.js";
+import {
+  nodeApiConnectionDescriptorSchema,
+  nodeApiEndpointSchema,
   nodeApiLoopbackEndpointSchema,
   nodeApiReadyRecordSchema,
-} from "./contract.js";
+} from "./endpoint.js";
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,

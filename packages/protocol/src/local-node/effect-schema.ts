@@ -214,7 +214,7 @@ import {
 } from "../skills-sync/effect-schema.js";
 import {
   sourceControlRequestEffectSchema,
-  sourceControlStatusResultEffectSchema,
+  sourceControlResultEffectSchema,
 } from "../source-control/effect-schema.js";
 import {
   teamWorkspaceRequestEffectSchema,
@@ -743,7 +743,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof mcpServersResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
-  typeof sourceControlStatusResultEffectSchema,
+  typeof sourceControlResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
@@ -811,7 +811,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     mcpServersResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
-    sourceControlStatusResultEffectSchema,
+    sourceControlResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,

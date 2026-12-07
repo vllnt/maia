@@ -484,6 +484,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "github-projects",
+    operations: [
+      "project.discover",
+      "project.register",
+      "source-control.repositories.list",
+    ],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "New Project from GitHub: search the repositories gh reaches, one press adds the checkout on this machine",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-home",
     operations: [
       "agents.list",

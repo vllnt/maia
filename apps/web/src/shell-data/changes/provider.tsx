@@ -40,7 +40,11 @@ import { useLiveAgentChange } from "../agents";
 import { useLiveCliChange } from "../cli-change";
 import { useLiveCliSignIn } from "../cli-sign-in";
 import { liveGatewayAddOf } from "../gateway-add";
-import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
+import {
+  useLiveGithubSearch,
+  useLiveProjectAdd,
+  useLiveProjectFind,
+} from "../new-project";
 import {
   useLiveGithubAccess,
   useLiveGithubList,
@@ -100,7 +104,13 @@ const ShellReaders = ({
   <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
     <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
       <ProjectAddProvider
-        {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
+        {...(live
+          ? {
+              find: useLiveProjectFind,
+              github: useLiveGithubSearch,
+              hook: useLiveProjectAdd,
+            }
+          : {})}
       >
         <SecretEntryProvider
           {...(secretEntry ? { hook: useLiveSecretEntry } : {})}

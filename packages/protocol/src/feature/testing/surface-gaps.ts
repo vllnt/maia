@@ -301,6 +301,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["session.unarchive", "pending"],
   ["session.wait", "pending"],
   ["source-control.status", "pending"],
+  ["source-control.repositories.list", "pending"],
   ["terminal.controller.acquire", "pending"],
   ["terminal.controller.release", "pending"],
   ["terminal.controller.request", "pending"],

@@ -7,6 +7,9 @@ import {
 } from "../local-node/index.js";
 
 import {
+  sourceControlCheckoutKey,
+  sourceControlRepositoriesListParametersSchema,
+  sourceControlRepositoriesListResultSchema,
   sourceControlStatusParametersSchema,
   sourceControlStatusResultSchema,
 } from "./contract.js";
@@ -137,5 +140,107 @@ describe("source-control.status", () => {
         result(Array.from({ length: 17 }, () => ready)),
       ).success,
     ).toBe(false);
+  });
+});
+
+const repository = {
+  description: "An example repository.",
+  host: "github.com",
+  name: "example-org/example-repo",
+  private: true,
+  pushedAt: "2026-12-04T09:30:00Z",
+} as const;
+
+const listed = (
+  repositories: readonly object[],
+  state = "ready",
+): Record<string, unknown> => ({
+  limited: false,
+  method: "source-control.repositories.list",
+  provider: "github",
+  repositories,
+  state,
+});
+
+describe("source-control.repositories.list", () => {
+  it("is a read the CLI, Desktop and paired clients reach, never an agent or voice", () => {
+    const entry = MAIA_FEATURE_OPERATIONS.find(
+      ({ method }) => method === "source-control.repositories.list",
+    );
+    expect(entry?.policy.risk).toBe("read");
+    expect(entry?.policy.receipt).toBe("none");
+    expect(entry?.sdk).toEqual({ client: "local-node", operation: "call" });
+    expect(entry?.projections.cli).toBe(true);
+    expect(entry?.projections.voice).toBe(false);
+    expect(entry?.projections.agent.access).toBe("unsupported");
+  });
+
+  it("takes optional search text of at most 256 bytes and nothing else", () => {
+    const accepted = [{}, { query: "maia" }, { query: "example-org/ex" }];
+    const refused = [
+      { query: "" },
+      { query: "x".repeat(257) },
+      { query: "a\nb" },
+      { owner: "example-org" },
+    ];
+    expect(
+      accepted.map(
+        (parameters) =>
+          sourceControlRepositoriesListParametersSchema.safeParse(parameters)
+            .success &&
+          localNodeRequestPayloadSchema.safeParse({
+            method: "source-control.repositories.list",
+            parameters,
+          }).success,
+      ),
+    ).toEqual(accepted.map(() => true));
+    expect(
+      refused.map(
+        (parameters) =>
+          sourceControlRepositoriesListParametersSchema.safeParse(parameters)
+            .success,
+      ),
+    ).toEqual(refused.map(() => false));
+  });
+
+  it("answers repositories when ready and an empty list with the reason otherwise", () => {
+    const answers = [
+      listed([repository]),
+      listed([{ host: "github.com", name: "a/b", private: false }]),
+      listed([], "signed_out"),
+      listed([], "rate_limited"),
+      listed([], "host_authority_off"),
+    ];
+    expect(
+      answers.map(
+        (answer) =>
+          sourceControlRepositoriesListResultSchema.safeParse(answer).success &&
+          localNodeSuccessResultSchema.safeParse(answer).success,
+      ),
+    ).toEqual(answers.map(() => true));
+  });
+
+  it("refuses repositories beside a failure, a credential, a malformed name and an unbounded list", () => {
+    const refused = [
+      listed([repository], "signed_out"),
+      listed([{ ...repository, token: "redacted" }]),
+      listed([{ ...repository, name: "https://example.com/a/b" }]),
+      listed([{ ...repository, name: "a/b/c" }]),
+      listed([{ ...repository, pushedAt: "yesterday" }]),
+      listed([], "connected"),
+      listed(Array.from({ length: 51 }, () => repository)),
+    ];
+    expect(
+      refused.map(
+        (answer) =>
+          sourceControlRepositoriesListResultSchema.safeParse(answer).success,
+      ),
+    ).toEqual(refused.map(() => false));
+  });
+
+  it("keys a checkout and a listed repository alike, whatever their case", () => {
+    expect(sourceControlCheckoutKey("github.com", "Example-Org/Repo")).toBe(
+      sourceControlCheckoutKey("GitHub.com", "example-org/repo"),
+    );
   });
 });

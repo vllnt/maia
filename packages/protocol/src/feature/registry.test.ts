@@ -993,6 +993,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "skills.sync.confirm",
       "skills.sync.preview",
       "skills.sync.show",
+      "source-control.repositories.list",
       "source-control.status",
       "team-workspace.bootstrap.apply",
       "team-workspace.bootstrap.preview",
