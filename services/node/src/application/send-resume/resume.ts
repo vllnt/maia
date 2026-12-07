@@ -32,6 +32,7 @@ export type SessionWakeRequest = Extract<
 export type SessionWake = (
   request: SessionWakeRequest,
   actorId: string,
+  usageLimitTurnId?: string,
 ) => Effect.Effect<void, NodeRuntimeError>;
 
 type WakeDatabase = Pick<
@@ -151,7 +152,7 @@ const harnessRefusal = (error: NodeRuntimeError): NodeRuntimeError =>
  */
 export const sendResume =
   (database: WakeDatabase, wake: SessionWake): ResumeForSend =>
-  (parameters, { actorId, requireHarness }) =>
+  (parameters, { actorId, requireHarness, usageLimitTurnId }) =>
     Effect.gen(function* () {
       const { session } = yield* database.showSession(parameters.sessionId);
       const stopRevision =
@@ -166,6 +167,9 @@ export const sendResume =
       if (session.archivedAt !== undefined)
         return yield* Effect.fail(archivedRefusal());
       yield* requireHarness.pipe(Effect.mapError(harnessRefusal));
-      yield* wake(derivedWake(method, parameters), actorId);
+      const request = derivedWake(method, parameters);
+      yield* usageLimitTurnId === undefined
+        ? wake(request, actorId)
+        : wake(request, actorId, usageLimitTurnId);
       return stopRevision;
     }).pipe(Effect.withSpan("Turn.resumeForSend"));

@@ -9,6 +9,7 @@ import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeProviderUsageLimitError,
   makeSaturatedError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -36,7 +37,9 @@ import {
   claudeSignal,
   isPromptReplay,
   rejectedUntil,
+  startedTool,
   turnOutcome,
+  usageLimitSignal,
 } from "./messages.js";
 import {
   editPathChain,
@@ -215,10 +218,13 @@ type ActiveTurn = {
   /** The turn's latest main-thread model call, the context in use. */
   lastCall?: ClaudeModelCall;
   limited: boolean;
+  replayable: boolean;
   /** Absent on a loop Claude started itself until a Maia turn adopts it. */
   requestId?: string;
+  resetAt?: string;
   /** Set on a loop Claude started itself, which a wake turn adopts by it. */
   readonly selfStarted?: string;
+  terminalLimit?: boolean;
   /** The Maia turn, which an approval request names; a loop Claude started gets it from the turn that adopts it. */
   turnId?: string;
 };
@@ -319,7 +325,15 @@ const allowedWith = (updatedInput?: Readonly<Record<string, unknown>>) => ({
   },
 });
 
-const turnFailure = (reason: "error" | "interrupted" | "limited") => {
+const turnFailure = (
+  reason: "error" | "interrupted" | "limited",
+  active: ActiveTurn,
+) => {
+  if (reason === "limited" && active.limited)
+    return makeProviderUsageLimitError("claude", {
+      replayable: active.replayable,
+      ...(active.resetAt === undefined ? {} : { resetAt: active.resetAt }),
+    });
   if (reason === "limited")
     return makeSaturatedError(
       "account",
@@ -390,7 +404,14 @@ export class ClaudeTurns {
     const active = this.#active;
     this.#active = undefined;
     if (active !== undefined)
-      Deferred.doneUnsafe(active.deferred, Effect.fail(error));
+      Deferred.doneUnsafe(
+        active.deferred,
+        Effect.fail(
+          active.terminalLimit && !active.interrupted
+            ? turnFailure("limited", active)
+            : error,
+        ),
+      );
     Deferred.doneUnsafe(this.failure, Effect.fail(error));
   }
 
@@ -577,6 +598,7 @@ export class ClaudeTurns {
   steer(requestId: string, text: string): boolean {
     const active = this.#active;
     if (active?.requestId !== requestId || active.interrupted) return false;
+    active.replayable = false;
     active.awaitedEchoes = this.push(text);
     return true;
   }
@@ -617,14 +639,34 @@ export class ClaudeTurns {
     this.reportSignal(message);
     if (isPromptReplay(message)) this.#echoed += 1;
     if (this.#active === undefined) this.noteSelfStart(message);
-    if (message.type === "rate_limit_event") {
-      const limitedUntil = rejectedUntil(message);
-      if (limitedUntil === undefined) return;
-      this.limitedUntil = limitedUntil;
-      if (this.#active !== undefined) this.#active.limited = true;
-      return;
-    }
+    const active = this.#active;
+    const resetAt =
+      message.type === "rate_limit_event" ? rejectedUntil(message) : undefined;
+    if (active !== undefined && !this.echoOwed(active))
+      this.observeUsageLimit(active, message, resetAt);
     if (message.type === "result") this.settle(message);
+  }
+
+  private observeUsageLimit(
+    active: ActiveTurn,
+    message: SDKMessage,
+    resetAt?: string,
+  ): void {
+    if (startedTool(message)) active.replayable = false;
+    const signal = usageLimitSignal(message);
+    if (signal === undefined) return;
+    active.limited = signal !== "cleared";
+    if (signal === "cleared") {
+      active.terminalLimit = false;
+      delete active.resetAt;
+      this.limitedUntil = undefined;
+    } else if (signal === "terminal") {
+      active.terminalLimit = true;
+      if (resetAt !== undefined) {
+        active.resetAt = resetAt;
+        this.limitedUntil = resetAt;
+      }
+    }
   }
 
   /**
@@ -647,6 +689,7 @@ export class ClaudeTurns {
       deferred: Deferred.makeUnsafe(),
       interrupted: false,
       limited: false,
+      replayable: false,
       selfStarted: key,
     };
     this.#active = loop;
@@ -698,6 +741,7 @@ export class ClaudeTurns {
     const adopted = this.adopt(input);
     if (adopted !== undefined) return adopted;
     if (this.#active !== undefined) return;
+    this.limitedUntil = undefined;
     this.#endedTasks = [];
     const deferred = Deferred.makeUnsafe<
       ConversationSettlement,
@@ -709,14 +753,19 @@ export class ClaudeTurns {
       deferred,
       interrupted: false,
       limited: false,
+      replayable: !text.startsWith("/"),
       requestId,
       turnId,
     };
-    this.push(text, {
-      ...(attachments === undefined ? {} : { attachments }),
-      turnId,
-    });
+    this.push(text, this.promptOptions(turnId, attachments));
     return deferred;
+  }
+
+  private promptOptions(
+    turnId: string,
+    attachments?: readonly ConversationAttachment[],
+  ) {
+    return { ...(attachments === undefined ? {} : { attachments }), turnId };
   }
 
   /** Gives a wake turn the loop Claude started itself that it names, running or ended. */
@@ -756,7 +805,7 @@ export class ClaudeTurns {
             responseText: outcome.text,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
           })
-        : Effect.fail(turnFailure(outcome.reason)),
+        : Effect.fail(turnFailure(outcome.reason, active)),
     );
   }
 }

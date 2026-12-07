@@ -437,6 +437,7 @@ const inventoryRows = [
   [1, "session.rename", "call"],
   [1, "session.settings.set", "call"],
   [1, "session.pin", "call"],
+  [1, "session.usage-limit.set", "setSessionUsageLimit"],
   [1, "session.unarchive", "call"],
   [1, "session.search", "call"],
   [1, "session.git.status", "call"],

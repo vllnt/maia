@@ -58,6 +58,7 @@ export {
   showSession,
   startSession,
   statementWithBigInts,
+  usageLimitSnoozedSql,
 } from "./storage/index.js";
 export {
   admitGoalBudget,

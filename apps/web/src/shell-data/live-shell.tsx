@@ -88,6 +88,7 @@ import {
   pinCurrent,
   renameCurrent,
   settingsCurrent,
+  setUsageLimit,
   unarchiveCurrent,
 } from "../threads";
 
@@ -689,6 +690,9 @@ const sessionEditsOf = (
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
+  },
+  usageLimit: ({ action, sessionId, turnId }, onFailed) => {
+    run(setUsageLimit(sessionId, turnId, action), onFailed);
   },
 });
 

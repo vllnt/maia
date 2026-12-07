@@ -7,6 +7,7 @@ export {
   renameCurrent,
   renameSession,
   settingsCurrent,
+  setUsageLimit,
   stopSession,
   unarchiveCurrent,
 } from "./session-commands";

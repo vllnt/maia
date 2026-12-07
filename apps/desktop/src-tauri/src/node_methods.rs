@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 175] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -170,6 +170,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 175] = [
     ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
     ("session.unarchive", DesktopRisk::Reversible),
+    ("session.usage-limit.set", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
     ("source-control.repositories.list", DesktopRisk::Read),
@@ -561,6 +562,7 @@ pub(crate) mod tests {
             "session.unarchive",
             "session.rename",
             "session.settings.set",
+            "session.usage-limit.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",

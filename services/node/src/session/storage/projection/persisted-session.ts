@@ -104,9 +104,11 @@ const stateReason = (
 const marksOf = ({
   archivedAt,
   pinnedAt,
-}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt"> => ({
+  usageLimit,
+}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt" | "usageLimit"> => ({
   ...(archivedAt === undefined ? {} : { archivedAt }),
   ...(pinnedAt === undefined ? {} : { pinnedAt }),
+  ...(usageLimit === undefined ? {} : { usageLimit }),
 });
 
 /** The tool groups and MCP servers the Session started with, as a spread. */
