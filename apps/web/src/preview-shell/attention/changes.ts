@@ -1,6 +1,6 @@
 /**
- * What changed in the Sessions since a person last looked: the one diff the
- * "While you were away" recap and the OS notifications both read. A mark
+ * What changed in the Sessions since a person last looked for the
+ * "While you were away" recap. A mark
  * keeps the two fields a change shows in, the status and the time of the
  * Session's last change; a person's last look is the marks as they stood.
  */

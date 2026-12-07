@@ -1,11 +1,16 @@
-import { Effect, Layer, Option, Ref, Stream } from "effect";
+import { Effect, Layer, Ref, Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { describe, expect, it } from "vitest";
 
 import { writeKey } from "../../browser-store";
 
-import { type Seen, type Watched, watchedOf } from "./changes";
-import { NOTICE_LIMIT, notifyChanges } from "./notices";
+import { hostAttentionOf, sessionAttentionOf } from "./items";
+import {
+  attentionCountOf,
+  type AttentionSnapshot,
+  NOTICE_LIMIT,
+  notifyChanges,
+} from "./notices";
 import {
   closeOffer,
   type Notice,
@@ -17,35 +22,30 @@ import {
   setNotifyOn,
 } from "./notifier";
 
-import type { SessionRow } from "..";
+import type { NodeInboxEntry } from "..";
 
-const row = (id: string, status: SessionRow["status"]): SessionRow => ({
-  age: "1m",
-  executor: "alpha",
-  id,
-  result: "",
-  status,
-  statusLine: "",
-  title: `Session ${id}`,
-  updatedAt: "2026-11-26T10:00:00.000Z",
-  when: "1m ago",
-});
-
-const watched = (statuses: readonly SessionRow["status"][]) =>
-  watchedOf(
+const AT = "2026-11-26T10:00:00.000Z";
+const session = (kind: NodeInboxEntry["kind"], id: string, revision = "1") => {
+  const item = sessionAttentionOf(
+    { at: AT, id, kind, revision },
     {
-      projects: [
-        {
-          avatar: { initial: "P", tone: 1 },
-          id: "p1",
-          name: "Pantry",
-          sessions: statuses.map((status, index) => row(String(index), status)),
-          unread: 0,
-        },
-      ],
+      href: `/s/${id}`,
+      title: `Session ${id}`,
     },
-    "w1",
   );
+  if (item === undefined) throw new Error("The test needs an attention item.");
+  return item;
+};
+const sessions = (...items: ReturnType<typeof session>[]) => ({
+  items,
+  nodeKey: "local",
+});
+const disk = hostAttentionOf({
+  at: Date.parse(AT),
+  id: "remote:build",
+  name: "Build",
+  pressure: { level: "warn", resources: ["disk"] },
+});
 
 type Browser = {
   readonly asked: { count: number };
@@ -62,6 +62,7 @@ const browserOf = (
   const asked = { count: 0 };
   const layer = Layer.succeed(Notifier, {
     away: Effect.succeed(away),
+    hidden: Effect.succeed(away),
     permission: Effect.succeed(permission),
     request: Effect.sync(() => {
       asked.count += 1;
@@ -78,76 +79,105 @@ const browserOf = (
   return { asked, layer, shown };
 };
 
-/** Records the Session each opened notice names. */
-const recordIn = (opened: string[]) => (each: Watched) => {
-  opened.push(each.session.id);
-};
-
-/** Runs two snapshots through the notices, with notifications turned on or off in the store. */
-const twoSnapshots = (
+const tell = (
   browser: ReturnType<typeof browserOf>,
-  steps: {
-    readonly first: readonly Watched[];
-    readonly next: readonly Watched[];
-  },
+  snapshots: readonly AttentionSnapshot[],
   on = true,
 ) => {
   const opened: string[] = [];
-  Effect.runSync(
+  run(
+    browser,
     Effect.gen(function* () {
       if (on) yield* writeKey(NOTIFY_KEY, "on");
-      const last = yield* Ref.make<Option.Option<Seen>>(Option.none());
-      yield* notifyChanges(last, steps.first, recordIn(opened));
-      yield* notifyChanges(last, steps.next, recordIn(opened));
-    }).pipe(
-      Effect.provide(Layer.merge(browser.layer, KeyValueStore.layerMemory)),
-    ),
+      const last = yield* Ref.make<AttentionSnapshot>({ hosts: [] });
+      yield* Effect.forEach(
+        snapshots,
+        (snapshot) =>
+          notifyChanges(last, snapshot, (item, origin) => {
+            opened.push(
+              origin === undefined ? item.href : `${origin}:${item.href}`,
+            );
+          }),
+        { discard: true },
+      );
+    }),
   );
   return opened;
 };
 
-describe("OS notifications on what changed", () => {
-  const steps = {
-    first: watched(["running", "running", "running", "idle"]),
-    next: watched(["needs-you", "failed", "done", "running"]),
+describe("browser attention", () => {
+  const first = { hosts: [], sessions: sessions() };
+  const next = {
+    hosts: [disk],
+    sessions: sessions(
+      session("approval", "approve"),
+      session("question", "question"),
+    ),
+  };
+  const final = {
+    hosts: [disk],
+    sessions: sessions(
+      session("failed_turn", "failed"),
+      session("finished_session", "done"),
+    ),
   };
 
-  it("tells a move into NEEDS YOU, a failure and an end, and a click opens that Session", () => {
+  it("uses the same items for the badge and notices, and does not repeat a held item", () => {
     const browser = browserOf("granted", true);
-    const opened = twoSnapshots(browser, steps);
-    expect(browser.shown.map(([{ body, tag }]) => [tag, body])).toEqual([
-      ["maia-session-0", "Waits on you"],
-      ["maia-session-1", "Failed"],
-      ["maia-session-2", "Finished"],
+    const opened = tell(browser, [first, next, next, final, final]);
+    expect(attentionCountOf(next)).toBe(3);
+    expect(browser.shown.map(([{ body }]) => body)).toEqual([
+      "disk",
+      "Asks for your approval",
+      "Asked you a question",
+      "failed",
+      "Finished",
     ]);
-    browser.shown[1]?.[1]();
-    expect(opened).toEqual(["1"]);
+    browser.shown[0]?.[1]();
+    browser.shown[2]?.[1]();
+    expect(opened).toEqual(["/preview/settings/machines", "local:/s/question"]);
   });
 
-  it("tells nothing on the first snapshot, in sight, without permission or turned off", () => {
-    const quiet = [
-      browserOf("granted", false),
-      browserOf("denied", true),
-      browserOf("default", true),
-    ];
-    quiet.forEach((browser) => {
-      twoSnapshots(browser, steps);
-      expect(browser.shown).toEqual([]);
-    });
-    const off = browserOf("granted", true);
-    twoSnapshots(off, steps, false);
-    expect(off.shown).toEqual([]);
-    const first = browserOf("granted", true);
-    twoSnapshots(first, { first: steps.next, next: steps.next });
-    expect(first.shown).toEqual([]);
-  });
-
-  it("caps a burst", () => {
+  it("baselines a new connection and leaves the prior baseline during a missed read", () => {
     const browser = browserOf("granted", true);
-    twoSnapshots(browser, {
-      first: watched(["running", "running", "running", "running", "running"]),
-      next: watched(["failed", "failed", "failed", "failed", "failed"]),
-    });
+    tell(browser, [
+      { ...next, hosts: [] },
+      { hosts: [] },
+      { ...next, hosts: [] },
+      { hosts: [], sessions: { ...final.sessions, nodeKey: "remote:build" } },
+    ]);
+    expect(browser.shown).toEqual([]);
+  });
+
+  it("starts a new Inbox baseline after sign-out", () => {
+    const browser = browserOf("granted", true);
+    tell(browser, [
+      first,
+      { hosts: [], signedOut: true },
+      { ...next, hosts: [] },
+    ]);
+    expect(browser.shown).toEqual([]);
+  });
+
+  it("stays quiet in sight, without permission or when turned off", () => {
+    const quiet = [browserOf("granted", false), browserOf("denied", true)];
+    expect(
+      quiet.map((browser) => {
+        tell(browser, [first, next]);
+        return browser.shown;
+      }),
+    ).toEqual([[], []]);
+    const off = browserOf("granted", true);
+    tell(off, [first, next], false);
+    expect(off.shown).toEqual([]);
+  });
+
+  it("caps a burst of Node notices", () => {
+    const browser = browserOf("granted", true);
+    const items = Array.from({ length: NOTICE_LIMIT + 2 }, (_, index) =>
+      session("failed_turn", String(index)),
+    );
+    tell(browser, [first, { hosts: [], sessions: sessions(...items) }]);
     expect(browser.shown).toHaveLength(NOTICE_LIMIT);
   });
 });
@@ -164,6 +194,12 @@ const run = <TValue>(
   );
 
 describe("the notification choice in this browser", () => {
+  it("does not ask again when the browser leaves permission undecided", () => {
+    const browser = browserOf("default", true);
+    run(browser, Effect.andThen(setNotifyOn(true), setNotifyOn(true)));
+    expect(browser.asked.count).toBe(1);
+  });
+
   it("asks the browser once from the person's click, and stays off when it refuses", () => {
     const allowed = browserOf("default", true, "granted");
     expect(

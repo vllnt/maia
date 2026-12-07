@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
 import { usePlacementRefusal } from "../chat-tools";
+import { useShellSource } from "../frame";
 
 import type { Answer } from "./answer";
 import {
@@ -16,6 +17,7 @@ import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
 } from "./lookup";
@@ -741,6 +743,11 @@ export const Conversation = ({
   ...rest
 }: ConversationProps) => {
   const subject = subjectOf(data, show);
+  const source = useShellSource();
+  const nodeKey =
+    conversationSessionOf(data, show) === undefined
+      ? undefined
+      : source?.nodeKey;
   if (subject === undefined)
     return (
       <section
@@ -764,6 +771,7 @@ export const Conversation = ({
       data={data}
       drafts={drafts}
       key={subject.key}
+      {...(nodeKey === undefined ? {} : { nodeKey })}
       onPickerChange={onPickerChange}
       onSend={onSend}
       subject={subject}

@@ -24,6 +24,7 @@ import {
   FAULT_MESSAGES,
   followChanges,
   followSession,
+  LOCAL_SHELL_NODE,
   type WriteFailure,
 } from "../connection";
 import {
@@ -57,6 +58,7 @@ import {
   type StartedSession,
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
+import { backgroundNotificationWake } from "../preview-shell/attention";
 import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
@@ -96,6 +98,7 @@ import {
 
 import {
   agentEntriesOf,
+  attentionOf,
   type LiveSnapshot,
   type LiveTranscript,
   routineEntriesOf,
@@ -165,6 +168,10 @@ const EVERY_CHANGE = followChanges({}, SNAPSHOT_EVERY);
 
 /** The snapshot also reads again when the window regains focus; the stream reaches for the window once a read runs, never before. */
 const SNAPSHOT_WAKE = Stream.merge(windowFocus, EVERY_CHANGE.wake);
+const POLLED_SNAPSHOT_WAKE = Stream.merge(
+  SNAPSHOT_WAKE,
+  backgroundNotificationWake("30 seconds"),
+);
 
 /** How long the shell waits before it reads the open conversation's transcript again, while its stream is down. */
 const TRANSCRIPT_EVERY = "3 seconds";
@@ -244,6 +251,8 @@ const useLiveReads = (
   route: Route | undefined,
 ) => {
   const signedIn = signIn === "signed-in";
+  const node = useHost().nodes?.current;
+  const polled = node?.live === false;
   const cache = useMemo(() => makeReadCache(), []);
   const snapshotProgram = useMemo(
     () => snapshotOf(cache, signedIn),
@@ -251,10 +260,10 @@ const useLiveReads = (
   );
   const snapshot = useFollowed(snapshotProgram, "offline", {
     ...EVERY_CHANGE,
-    wake: SNAPSHOT_WAKE,
+    wake: polled ? POLLED_SNAPSHOT_WAKE : SNAPSHOT_WAKE,
   });
   const listed =
-    snapshot.state.status === "ready"
+    signedIn && snapshot.state.status === "ready"
       ? Option.getOrUndefined(snapshot.state.value)
       : undefined;
   const opened = useOpened(route, listed);
@@ -298,6 +307,7 @@ const useLiveReads = (
       ? {}
       : { failure: { retry: refresh, text: FAULT_MESSAGES[fault] } }),
     live,
+    nodeKey: node?.key ?? LOCAL_SHELL_NODE.key,
     refresh,
     status: statusOf(signIn, live !== undefined, fault),
     transcripts,
@@ -495,6 +505,7 @@ type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
   readonly live: LiveSnapshot;
+  readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
   readonly refresh: () => void;
@@ -724,6 +735,7 @@ const sourceOf = ({
   command,
   fork,
   live,
+  nodeKey,
   offer,
   refresh,
   replace,
@@ -733,7 +745,9 @@ const sourceOf = ({
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
   const run = runTelling({ command, refresh });
+  const attention = attentionOf(live);
   return {
+    ...(attention === undefined ? {} : { attention }),
     archive: (sessionId, onFailed, onDone) => {
       run(archiveCurrent(sessionId), onFailed, onDone);
     },
@@ -762,6 +776,7 @@ const sourceOf = ({
         run(snoozeInbox(item, until), onFailed);
       },
     },
+    nodeKey,
     now: new Date(live.readAt).toISOString(),
     queue: queuePortOf({ command, refresh }),
     refresh,
@@ -990,14 +1005,17 @@ const LiveSource = memo(function LiveSource({
   const signIn = useSignInState();
   const segments = useShellSegments();
   const route = routeOfSegments(segments);
-  const { failure, live, refresh, status, transcripts, unreachable } =
-    useLiveReads(signIn, route);
-  const thread = useGoalThread(live, goalIdOf(useShellPath()));
+  const {
+    failure,
+    live: ready,
+    status,
+    ...sourceReads
+  } = useLiveReads(signIn, route);
+  const thread = useGoalThread(ready, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const { command, fork } = useCommands();
   const started = useStarted();
-  const ready = status === "ready" ? live : undefined;
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const goals =
     ready === undefined
@@ -1005,9 +1023,9 @@ const LiveSource = memo(function LiveSource({
       : goalSourceOf({
           command,
           live: ready,
-          refresh,
+          refresh: sourceReads.refresh,
           ...(thread === undefined ? {} : { thread }),
-          transcripts,
+          transcripts: sourceReads.transcripts,
         });
   const agents = ready === undefined ? [] : agentEntriesOf(ready, workspaceId);
   const routines =
@@ -1020,30 +1038,27 @@ const LiveSource = memo(function LiveSource({
           ...(goals === undefined ? {} : { goals }),
           now: new Date(ready.readAt).toISOString(),
           routines,
-          usage: usageLevelsOf(ready),
-          ...(reading === undefined
-            ? {}
-            : {
-                settings: settingsOf(reading, ready, {
+          settings:
+            reading === undefined
+              ? undefined
+              : settingsOf(reading, ready, {
                   counts: {
                     agents: agents.length,
                     routines: routines.routines.length,
                   },
                   workspaceId,
                 }),
-              }),
           source: sourceWithFiles({
+            ...sourceReads,
             command,
             fork,
             live: ready,
             ...(offer === undefined ? {} : { offer }),
-            refresh,
             replace,
             started,
-            transcripts,
-            unreachable,
           }),
           status,
+          usage: usageLevelsOf(ready),
         };
   // Each read builds new sources; `memo` keeps the shell's renders from rendering this again.
   useEffect(() => {
@@ -1096,7 +1111,12 @@ export const LiveShellProvider = ({
   const signedOut =
     parts.status === "starting" || parts.status === "signed-out";
   return (
-    <FleetHealthProvider value={signedOut ? EMPTY_FLEET : fleet}>
+    <FleetHealthProvider
+      dismissDisk={(id, at) => {
+        updateFleet({ at, id, kind: "dismiss-disk" });
+      }}
+      value={signedOut ? EMPTY_FLEET : fleet}
+    >
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />

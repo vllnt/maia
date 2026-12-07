@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { stopSession } from "../node.ts";
+import { nodeClientOf, stopSession } from "../node.ts";
 
 import {
   composer,
@@ -32,6 +32,12 @@ const newSession = (page: Page) =>
   page.getByRole("region", { name: "New Session" });
 
 const POLLED = /This Node sends no live changes here/u;
+
+const diskWarning = () => ({
+  diskFreeGib: 4.6,
+  observedAt: new Date().toISOString(),
+  pressure: { level: "warn", resources: ["disk"] },
+});
 
 /** The Sessions this file's tests started, which each test stops when it ends. */
 const started: string[] = [];
@@ -177,10 +183,62 @@ test.describe(
       ).not.toHaveLength(0);
     });
 
-    test("starts a Session on the Node picked in New Session", async ({
+    test("starts on the selected Node and shows only its disk warning in the composer", async ({
       page,
     }) => {
-      await openAsShell(page, await inProject("web", "/new"));
+      const watched = watchPage(page);
+      await page.addInitScript(() => {
+        const notices: string[] = [];
+        Object.defineProperty(window, "__diskNotices", { value: notices });
+        Object.defineProperty(document, "hasFocus", { value: () => false });
+        class TestNotification {
+          static permission = "default";
+          static requestPermission() {
+            TestNotification.permission = "granted";
+            return Promise.resolve("granted");
+          }
+          constructor(title: string) {
+            notices.push(title);
+          }
+          addEventListener() {
+            /* A notice is not clicked in this test. */
+          }
+        }
+        Object.defineProperty(window, "Notification", {
+          value: TestNotification,
+        });
+      });
+      let reading = diskWarning();
+      const stack = await stackOf();
+      const client = await nodeClientOf(stack.node.root);
+      const key = test.info().project.name;
+      const { session: local } = await client.createSession(
+        {
+          commandId: `command_local_health_${key}`,
+          expectedRevision: "0",
+          title: "Local Session",
+          workspaceId: stack.seeded.workspaces.web,
+        },
+        { messageId: `request_local_health_${key}` },
+      );
+      started.push(local.id);
+      await openAsShell(page, await inProject("web", `/s/${local.id}`), {
+        remoteHealth: () => reading,
+      });
+      const dismiss = page.getByRole("button", {
+        name: "Dismiss disk space notice",
+      });
+      const warn = page.getByRole("status").filter({
+        hasText: "node-b is almost out of disk space · 4.6 GiB free",
+      });
+      await expect(
+        page
+          .getByText("node-b is almost out of disk space", { exact: false })
+          .first(),
+      ).toBeVisible();
+      await expect(composer(page)).toBeVisible();
+      await expect(dismiss).toHaveCount(0);
+      await page.goto(await inProject("web", "/new"));
       const field = newSession(page).getByLabel("Node", { exact: true });
       await expect(field).toHaveValue("local");
       await field.selectOption("remote:node-b");
@@ -204,6 +262,41 @@ test.describe(
       });
       const sessionId = new URL(page.url()).pathname.split("/").at(-1);
       if (sessionId !== undefined) started.push(sessionId);
+      await expect(warn).toBeVisible();
+      await expect(page).toHaveTitle(/^\(\d+\) /u);
+      await expectNoHorizontalOverflow(page);
+      await dismiss.click();
+      await expect(warn).toHaveCount(0);
+      await page
+        .getByRole("button", { name: /^Inbox(, \d+ unread)?$/u })
+        .click();
+      const inbox = page.getByRole("dialog", { name: "Inbox" });
+      await expect(
+        inbox.getByText("node-b is almost out of disk space", { exact: true }),
+      ).toHaveCount(1);
+      await expect
+        .poll(() => page.evaluate(() => Notification.permission))
+        .toBe("default");
+      await inbox.getByRole("button", { name: "Turn on" }).click();
+      await expect
+        .poll(() => page.evaluate(() => Notification.permission))
+        .toBe("granted");
+      await page.keyboard.press("Escape");
+      reading = {
+        ...diskWarning(),
+        diskFreeGib: 3.9,
+        pressure: { level: "overloaded", resources: ["disk"] },
+      };
+      await expect(
+        page.getByText("node-b is low on disk space · 3.9 GiB free", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => Reflect.get(window, "__diskNotices") as unknown),
+        )
+        .toContain("node-b is overloaded");
       const sent = await sentOf(page);
       const writes = sent.filter(({ method }) =>
         ["session.create", "session.start", "turn.send"].includes(method),
@@ -216,6 +309,7 @@ test.describe(
       expect(new Set(writes.map(({ target }) => target))).toStrictEqual(
         new Set(["remote:node-b"]),
       );
+      expectQuiet(watched);
     });
 
     test("shows a Node the shell cannot reach as offline, and switches back", async ({

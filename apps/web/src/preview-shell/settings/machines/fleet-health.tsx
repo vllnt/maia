@@ -19,31 +19,64 @@ export type HealthTransition = {
   readonly at: number;
   readonly id: string;
   readonly name: string;
-  readonly overload?: HostPressure;
+  readonly pressure?: HostPressure;
+};
+
+export type DiskIncident = {
+  readonly at: number;
+  readonly dismissed: boolean;
+  readonly level: "overloaded" | "warn";
 };
 
 export type FleetHealth = {
+  readonly active: ReadonlyMap<string, HealthTransition>;
+  readonly diskIncidents: ReadonlyMap<string, DiskIncident>;
   readonly hosts: readonly FleetHost[];
   readonly now: number;
   readonly transitions: readonly HealthTransition[];
 };
 
 const Fleet = createContext<FleetHealth | undefined>(undefined);
+const DismissDisk = createContext<((id: string, at: number) => void) | null>(
+  null,
+);
 
 export const FleetHealthProvider = ({
   children,
+  dismissDisk,
   value,
 }: {
   readonly children: ReactNode;
+  readonly dismissDisk: (id: string, at: number) => void;
   readonly value: FleetHealth;
-}) => <Fleet value={value}>{children}</Fleet>;
+}) => (
+  <Fleet value={value}>
+    <DismissDisk value={dismissDisk}>{children}</DismissDisk>
+  </Fleet>
+);
 
 export const useFleetHealth = () => use(Fleet);
+export const useDismissDisk = () => use(DismissDisk);
 
 const RESOURCE = { cpu: "CPU", disk: "disk", memory: "RAM" } as const;
 
 export const pressureResources = ({ resources }: HostPressure) =>
   resources.map((resource) => RESOURCE[resource]).join(", ");
+
+export const healthTransitionId = ({ at, id, pressure }: HealthTransition) =>
+  `host-pressure:${id}:${String(at)}:${pressure?.level ?? "recovered"}`;
+
+export const healthTransitionTitle = ({
+  name,
+  pressure,
+}: Pick<HealthTransition, "name" | "pressure">) =>
+  pressure?.level === "warn"
+    ? pressure.resources.includes("disk")
+      ? `${name} is almost out of disk space`
+      : `${name} is under pressure`
+    : pressure?.level === "overloaded"
+      ? `${name} is overloaded`
+      : `${name} recovered`;
 
 export const HostPressureNotice = () => {
   const attention =
@@ -66,8 +99,10 @@ export const HostPressureNotice = () => {
       <ul className="min-w-0 break-words">
         {attention.map(({ id, name, pressure }) => (
           <li key={id}>
-            <strong>{name}</strong> is {pressure.level} ·{" "}
-            {pressureResources(pressure)}
+            {pressure.level === "busy"
+              ? `${name} is busy`
+              : healthTransitionTitle({ name, pressure })}{" "}
+            · {pressureResources(pressure)}
           </li>
         ))}
       </ul>

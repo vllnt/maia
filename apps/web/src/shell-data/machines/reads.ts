@@ -53,7 +53,7 @@ export type MachinesReading = {
 };
 
 export const readHostStatus = readNode((client, options) =>
-  client.status({ ...options, hostHealth: true }),
+  client.status({ ...options, hostHealth: "pressure" }),
 );
 
 const readStatus = Effect.all({

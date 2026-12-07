@@ -133,10 +133,11 @@ describe("SSH stdio bridge against a real Node", () => {
           .pipe(Effect.flip);
         expect(refused).toMatchObject({ remoteError: { code: "role_denied" } });
         const status = yield* bridge.coordinator.status({
-          hostHealth: true,
+          hostHealth: "pressure",
           messageId: "bridge_coordinator_health",
         });
         expect(status.hostHealth).toMatchObject({
+          diskPressure: expect.stringMatching(/^(ok|overloaded|warn)$/u),
           observedAt: expect.any(String),
         });
         const leases = yield* bridge.coordinator.listPortLeases(

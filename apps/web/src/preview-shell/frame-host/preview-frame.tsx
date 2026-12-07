@@ -512,7 +512,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
         />
       </div>
       <Overlays frame={frame} />
-      <AttentionHost go={actions.go} store={store} />
+      <AttentionHost go={actions.go} />
       <Suspense fallback={null}>
         <ProjectPanelSync
           {...(store.route === undefined ? {} : { route: store.route })}
