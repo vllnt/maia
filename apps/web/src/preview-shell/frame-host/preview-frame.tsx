@@ -53,7 +53,7 @@ import {
 } from "../frame-pages";
 import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
-import { AboutDialog, newSessionKeysOf } from "../topbar";
+import { AboutDialog, type CommandId, newSessionKeysOf } from "../topbar";
 
 import { ProjectPanelSync } from "./project-panel";
 import {
@@ -170,6 +170,8 @@ type RowProps = {
   readonly centre: ReactNode;
   readonly mode: FrameMode;
   readonly row: PaneGroup;
+  /** The frame's command runner, for the right dock's Tools menu. */
+  readonly run: (id: CommandId) => void;
   readonly sidebar: SidebarProps;
   readonly store: PreviewStore;
 };
@@ -187,7 +189,15 @@ const SHUT_PANEL = { panel: 0 } as const;
  * its place when the server's desktop render gives way to the phone layout
  * after hydration.
  */
-const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
+const Row = ({
+  allowPanel,
+  centre,
+  mode,
+  row,
+  run,
+  sidebar,
+  store,
+}: RowProps) => {
   const dock = useDock();
   const phone = mode === "mobile";
   const maximized = allowPanel && dock.layout.maximized === "right";
@@ -225,7 +235,11 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
       )}
       <Pane group={row} id="centre">
         <CentreCard closedLeft={row.collapsed("rail")} flat={phone}>
-          {maximized ? <FrameDock dock="right" store={store} /> : centre}
+          {maximized ? (
+            <FrameDock dock="right" run={run} store={store} />
+          ) : (
+            centre
+          )}
         </CentreCard>
       </Pane>
       {withPanel ? (
@@ -235,7 +249,7 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
         <Pane group={row} id="panel">
           {withPanel ? (
             <PanelCard>
-              <FramePanel dock="right" store={store} />
+              <FramePanel dock="right" run={run} store={store} />
             </PanelCard>
           ) : null}
         </Pane>
@@ -347,7 +361,7 @@ const ShutOnAddress = ({ onShut }: { readonly onShut: () => void }) => {
 
 /** The rail and the panel as drawers below their breakpoints. */
 const Drawers = ({ frame }: { readonly frame: Frame }) => {
-  const { mode, overlay, sheets, sidebar, store, toggles } = frame;
+  const { actions, mode, overlay, sheets, sidebar, store, toggles } = frame;
   const panelShown = toggles.panelOpen && !sheets.panel.hidden;
   return (
     <>
@@ -389,6 +403,7 @@ const Drawers = ({ frame }: { readonly frame: Frame }) => {
             onOpenElsewhere={() => {
               toggles.togglePanel();
             }}
+            run={actions.runCommand}
             store={store}
             {...(sheets.panel.onSwitch === undefined
               ? {}
@@ -489,6 +504,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
           centre={centre}
           mode={mode}
           row={row}
+          run={actions.runCommand}
           sidebar={sidebar}
           store={store}
         />

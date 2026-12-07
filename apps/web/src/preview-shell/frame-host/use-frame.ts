@@ -8,7 +8,12 @@ import {
 } from "react";
 
 import type { SendOptions } from "../conversation";
-import type { DockApi } from "../dock";
+import {
+  type DockApi,
+  type DockLayout,
+  HOME_DOCK,
+  type PaneKind,
+} from "../dock";
 import {
   type FrameMode,
   frameModeOf,
@@ -148,7 +153,13 @@ type ToggleParts = {
   readonly allowPanel: boolean;
   readonly dock: Pick<
     DockApi,
-    "close" | "isOpen" | "layout" | "open" | "setCollapsed" | "toggle"
+    | "close"
+    | "isOpen"
+    | "layout"
+    | "open"
+    | "setCollapsed"
+    | "toggle"
+    | "toggleMaximized"
   >;
   readonly mode: FrameMode;
   readonly overlay: ReturnType<typeof useOverlay>;
@@ -187,6 +198,29 @@ const sessionToggleOf =
     }
   };
 
+/** The dock a pane sits in, else the one it opens in. */
+const dockOfPane = (layout: DockLayout, pane: PaneKind) => {
+  if (layout.right.panes.includes(pane)) return "right";
+  if (layout.bottom.panes.includes(pane)) return "bottom";
+  return HOME_DOCK[pane];
+};
+
+/**
+ * Opens or focuses a tool's pane where it sits (the Tools menu and its
+ * keys). Below desktop width a right pane shows in the drawer, and a bottom
+ * pane shuts the drawer that would cover it. A page without the right panel
+ * opens no right pane.
+ */
+const toolOpenerOf =
+  ({ allowPanel, dock, mode, overlay }: ToggleParts) =>
+  (pane: PaneKind) => {
+    const right = dockOfPane(dock.layout, pane) === "right";
+    if (right && !allowPanel) return;
+    dock.open(pane);
+    if (mode !== "desktop")
+      overlay.setOverlay(right ? "panel-drawer" : undefined);
+  };
+
 /** The right panel shows when the page has one and its dock (a drawer below desktop width) is open. */
 const panelOpenOf = ({
   allowPanel,
@@ -199,7 +233,8 @@ const panelOpenOf = ({
   (mode === "desktop" || overlay.overlay === "panel-drawer");
 
 /**
- * The frame's toggles: the rail, both docks and the Session tab. The rail
+ * The frame's toggles: the rail, both docks, maximizing the right one, the
+ * Session tab and the tools' panes. The rail
  * is a pane (a drawer on phones); the docks keep their own open state, and
  * below desktop width the right dock shows in a drawer, open while both the
  * drawer and the dock are open.
@@ -214,10 +249,15 @@ export const togglesOf = (parts: ToggleParts) => {
       : !row.collapsed("rail");
   return {
     bottomOpen: dock.isOpen("bottom"),
+    openTool: toolOpenerOf(parts),
     panelOpen,
     railOpen,
     toggleBottom: () => {
       dock.toggle("bottom");
+    },
+    // The right dock fills the centre; a phone has no room beside it to give back.
+    toggleMaximize: () => {
+      if (allowPanel && mode !== "mobile") dock.toggleMaximized("right");
     },
     togglePanel: () => {
       if (allowPanel) flipPanel({ dock, mode, panelOpen, setOverlay });

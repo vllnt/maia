@@ -44,6 +44,9 @@ const parts = ({
       toggle: (dock) => {
         calls.push(["toggle", dock]);
       },
+      toggleMaximized: (dock) => {
+        calls.push(["toggleMaximized", dock]);
+      },
     },
     mode,
     overlay: {
@@ -167,6 +170,59 @@ describe("togglesOf", () => {
     });
     toggles.toggleSession();
     expect(calls).toEqual([]);
+  });
+
+  it("opens a tool's pane where it sits, as the drawer below desktop width", () => {
+    const desktop = parts({ mode: "desktop", rightOpen: false });
+    desktop.toggles.openTool("browser");
+    desktop.toggles.openTool("terminal");
+    expect(desktop.calls).toEqual([
+      ["open", "browser"],
+      ["open", "terminal"],
+    ]);
+    const tablet = parts({ mode: "tablet", rightOpen: false });
+    tablet.toggles.openTool("linkedPullRequests");
+    expect(tablet.calls).toEqual([
+      ["open", "linkedPullRequests"],
+      ["setOverlay", "panel-drawer"],
+    ]);
+    // A bottom pane shuts the drawer that would cover it.
+    const phone = parts({
+      mode: "mobile",
+      overlay: "panel-drawer",
+      rightOpen: true,
+    });
+    phone.toggles.openTool("terminal");
+    expect(phone.calls).toEqual([
+      ["open", "terminal"],
+      ["setOverlay", undefined],
+    ]);
+  });
+
+  it("opens a tool where a person moved it, and no right pane on a page without the panel", () => {
+    const moved = parts({
+      allowPanel: false,
+      layout: {
+        ...DEFAULT_LAYOUT,
+        bottom: { active: "files", collapsed: false, panes: ["files"] },
+      },
+      mode: "desktop",
+      rightOpen: false,
+    });
+    moved.toggles.openTool("files");
+    moved.toggles.openTool("browser");
+    expect(moved.calls).toEqual([["open", "files"]]);
+  });
+
+  it("maximizes the right dock beside the page, never on a phone or a page without it", () => {
+    const desktop = parts({ mode: "desktop", rightOpen: true });
+    desktop.toggles.toggleMaximize();
+    expect(desktop.calls).toEqual([["toggleMaximized", "right"]]);
+    const phone = parts({ mode: "mobile", rightOpen: true });
+    phone.toggles.toggleMaximize();
+    const none = parts({ allowPanel: false, mode: "desktop", rightOpen: true });
+    none.toggles.toggleMaximize();
+    expect([...phone.calls, ...none.calls]).toEqual([]);
   });
 
   it("opens the rail as a drawer on phones", () => {
