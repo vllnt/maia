@@ -97,7 +97,7 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
     cancelTurn: unexpected,
     checkTurnSend: (parameters) =>
       read(() => {
-        checkTurnSend(database, parameters, AT);
+        checkTurnSend(database, { parameters }, AT);
       }),
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,
@@ -707,10 +707,12 @@ describe("parent wake (SELF-3)", () => {
             checkTurnSend(
               database,
               {
-                commandId: "command_probe_limited",
-                expectedRevision: readSession(database, probed).revision,
-                input: { text: "wake", type: "text" },
-                sessionId: probed,
+                parameters: {
+                  commandId: "command_probe_limited",
+                  expectedRevision: readSession(database, probed).revision,
+                  input: { text: "wake", type: "text" },
+                  sessionId: probed,
+                },
               },
               AT,
             );

@@ -9,6 +9,7 @@ import {
   journalHead,
   listAggregateEventsPage,
   listKindEventsBetween,
+  readLatestAggregateEvent,
 } from "./index.js";
 import { pruneOldest } from "./retention/index.js";
 
@@ -33,6 +34,30 @@ const journalWithEvents = (count: number): DatabaseSync => {
 };
 
 const identity = { aggregateId: "a", aggregateType: "session" };
+
+it("reads the latest matching retained aggregate event, and none when no match remains", () => {
+  const database = journalWithEvents(5);
+  const input = { ...identity, eventType: "session.created" };
+  appendEvent(database, {
+    aggregateId: "a",
+    aggregateSequence: 6n,
+    aggregateType: "session",
+    kind: "session.renamed",
+    payloadJson: "{}",
+    recordedAt: at(5),
+    version: 1,
+  });
+  expect(readLatestAggregateEvent(database, input)).toMatchObject({
+    aggregateSequence: "5",
+    eventType: "session.created",
+    recordedAt: at(4),
+  });
+  expect(
+    readLatestAggregateEvent(database, { ...input, aggregateId: "other" }),
+  ).toBeUndefined();
+  pruneBefore(database, 100);
+  expect(readLatestAggregateEvent(database, input)).toBeUndefined();
+});
 const hole = (database: DatabaseSync, after: string) =>
   listAggregateEventsPage(database, {
     ...identity,

@@ -302,6 +302,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-resume-on-send",
+    operations: ["turn.send"],
+    routeKinds: ["session"],
+    title: "A message to a stopped Session resumes it and runs, with no error",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-question",
     operations: ["approval.show"],
     routeKinds: ["session", "project"],

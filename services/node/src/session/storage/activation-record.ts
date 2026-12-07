@@ -393,6 +393,24 @@ export const readSessionActivation = (
     : withExecutorInputs(database, activationFromRow(row));
 };
 
+/** A stop fences sends and launches even before the Session has an activation. */
+export const readSessionStopRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT CAST(COALESCE(stop_revision, 0) AS TEXT) AS stopRevision
+       FROM sessions WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(Schema.Struct({ stopRevision: Schema.String }))(
+        row,
+      ).stopRevision;
+};
+
 export const listSessionActivations = (
   database: DatabaseSync,
   status: Exclude<SessionActivationStatus, "failed" | "stopped">,

@@ -228,7 +228,8 @@ const sendAtRevision = (
  * the running turn instead: the executor adds it to that turn when it can
  * steer, otherwise the Node interrupts that turn and runs the message next;
  * `path` and `sourceTurnId` in the result say which. On an idle Session both
- * modes start the turn at once. With `--wait` it then waits for that turn and
+ * modes start the turn at once. A stopped or failed Session resumes first, and
+ * an idle one starts, in the same Node operation. With `--wait` it then waits for that turn and
  * exits by its outcome, as `session turn wait` does. `--attach <path>` sends image files
  * with it. The Session's limits gate each file first, and a refused file stops
  * the send before any byte goes out. Without `--expected-revision` it reads

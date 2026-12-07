@@ -6,7 +6,9 @@ export {
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
   listSessionActivations,
+  queueSessionRestart,
   readSessionActivation,
+  readSessionStopRevision,
   recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
@@ -75,6 +77,7 @@ export {
   showSession,
   statementWithBigInts,
 } from "./record/index.js";
+export { readSessionRestartHandoff } from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";
 export {
   makeToolSelectionDatabaseOperations,

@@ -19,9 +19,11 @@ import { CLAUDE_CODE_COMMANDS } from "../../harness/claude/index.js";
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
 import type {
   ActivationPreparation,
+  ExecutorRegistry,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../../harness/conversation/index.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
   makePortLeaseService,
@@ -278,14 +280,22 @@ export type FixtureGithub = Required<
   Pick<ControlServices, "codeHostListing" | "githubHost">
 >;
 
+type ProvidedServices = Pick<
+  ControlServices,
+  | "executors"
+  | "headroom"
+  | "memoryHeadroom"
+  | "pi"
+  | "portLeases"
+  | "secrets"
+  | "sessionWorktrees"
+> &
+  Partial<FixtureGithub>;
+
 const controlServices = (
   database: NodeDatabaseResource,
   root: string,
-  provided: Pick<
-    ControlServices,
-    "executors" | "headroom" | "portLeases" | "secrets" | "sessionWorktrees"
-  > &
-    Partial<FixtureGithub>,
+  provided: ProvidedServices,
 ): ControlServices => ({
   ...provided,
   get codex(): never {
@@ -312,8 +322,12 @@ const controlServices = (
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
 /** What a test may set on the fixture: the vendor version a launch reports, the host's GitHub reads, and the Node's secret store (a memory store that holds every scope when absent). */
 type FixtureOptions = {
+  readonly beforeHistoryRead?: Effect.Effect<void, NodeRuntimeError>;
   readonly executableVersion?: string;
+  readonly executors?: ExecutorRegistry;
   readonly github?: FixtureGithub;
+  readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
+  readonly pi?: PiManagedRuntimeService;
   readonly secrets?: SecretStoreService;
 };
 
@@ -335,10 +349,14 @@ const makeFakeServices = (input: FakeServicesInput) => {
   );
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const secrets = input.secrets ?? makeMemorySecretStore();
-  const services = controlServices(input.database, input.root, {
+  const services = controlServices(historyDatabase(input), input.root, {
     ...githubServices(input),
-    executors,
+    executors: input.executors ?? executors,
     headroom: input.headroom,
+    ...(input.memoryHeadroom === undefined
+      ? {}
+      : { memoryHeadroom: input.memoryHeadroom }),
+    ...(input.pi === undefined ? {} : { pi: input.pi }),
     portLeases: input.portLeases,
     secrets,
     sessionWorktrees: worktrees.service,
@@ -354,6 +372,14 @@ const makeFakeServices = (input: FakeServicesInput) => {
     },
   };
 };
+
+const historyDatabase = (input: FakeServicesInput): NodeDatabaseResource => ({
+  ...input.database,
+  listCompletedTurns: (parameters) =>
+    (input.beforeHistoryRead ?? Effect.void).pipe(
+      Effect.andThen(input.database.listCompletedTurns(parameters)),
+    ),
+});
 
 const status = localNodeStatusResultSchema.parse({
   instanceId: "instance_s18",

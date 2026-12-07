@@ -9,6 +9,29 @@ import {
   type SessionActivationFailureReason,
 } from "./activation-record.js";
 
+/** A positively closed native resume becomes a fresh, history-backed launch. */
+export const markActivationRestartQueued = (input: {
+  readonly database: DatabaseSync;
+  readonly recordedAt: string;
+  readonly revision: bigint;
+  readonly sessionId: string;
+}): void => {
+  input.database
+    .prepare(
+      `UPDATE session_runtime_activations SET status = 'queued',
+     runtime_thread_id = NULL, runtime_session_id = NULL, executable_version = NULL,
+     failure_reason = NULL, failure_code = NULL, failure_message = NULL,
+     updated_at = ${risingUpdatedAtSql} WHERE session_id = ?`,
+    )
+    .run(input.recordedAt, input.sessionId);
+  input.database
+    .prepare(
+      "UPDATE sessions SET state = 'starting', revision = ?, updated_at = ? WHERE session_id = ?",
+    )
+    .run(input.revision, input.recordedAt, input.sessionId);
+  markSessionActivity(input.database, input.sessionId, input.recordedAt);
+};
+
 export const markActivationReady = (input: {
   readonly database: DatabaseSync;
   readonly executableVersion: string;
