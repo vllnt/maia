@@ -149,18 +149,24 @@ const MenuRows = ({ rows }: { readonly rows: readonly ToolsMenuRow[] }) =>
     >
       <span className="flex-1">{row.label}</span>
       {row.shortcut === "" ? null : (
-        <DropdownMenuShortcut>{row.shortcut}</DropdownMenuShortcut>
+        <DropdownMenuShortcut className="ml-6">
+          {row.shortcut}
+        </DropdownMenuShortcut>
       )}
     </DropdownMenuItem>
   ));
 
-/** The right dock's Tools menu: each tool opens or focuses its pane; then maximize and the two panels. */
+/**
+ * The right dock's Tools menu: each tool opens or focuses its pane; then
+ * maximize and the two panels. A phone keeps its header's room for the tabs:
+ * "+" opens every pane there, as Maximize hides there too.
+ */
 const ToolsMenu = ({ rows }: { readonly rows: ToolsMenuRows }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button
         aria-label="Tools"
-        className={ICON_BUTTON}
+        className={cn(ICON_BUTTON, "max-md:hidden")}
         size="icon"
         type="button"
         variant="ghost"
