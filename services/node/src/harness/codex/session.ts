@@ -389,11 +389,7 @@ const completionFailure = (
     : codexFailureDetail(completion.error, state.model);
 
 const codexUsageLimitFailure = (replayable: boolean) =>
-  Effect.fail(
-    makeProviderUsageLimitError("The Codex account reached its usage limit.", {
-      replayable,
-    }),
-  );
+  Effect.fail(makeProviderUsageLimitError("codex", { replayable }));
 
 const settleFromCompletion = (
   state: TurnState,
@@ -701,7 +697,7 @@ const enrichUsageLimit = (context: PromptContext, error: NodeRuntimeError) => {
       Effect.fail(
         resetAt === undefined
           ? error
-          : makeProviderUsageLimitError(error.message, {
+          : makeProviderUsageLimitError("codex", {
               ...usageLimit,
               resetAt,
             }),

@@ -330,13 +330,10 @@ const turnFailure = (
   active: ActiveTurn,
 ) => {
   if (reason === "limited" && active.limited)
-    return makeProviderUsageLimitError(
-      "The Claude account reached its usage limit.",
-      {
-        replayable: active.replayable,
-        ...(active.resetAt === undefined ? {} : { resetAt: active.resetAt }),
-      },
-    );
+    return makeProviderUsageLimitError("claude", {
+      replayable: active.replayable,
+      ...(active.resetAt === undefined ? {} : { resetAt: active.resetAt }),
+    });
   if (reason === "limited")
     return makeSaturatedError(
       "account",

@@ -176,12 +176,15 @@ export type ProviderUsageLimit = {
 };
 
 export const makeProviderUsageLimitError = (
-  message: string,
+  provider: "claude" | "codex",
   usageLimit: ProviderUsageLimit,
 ): NodeRuntimeError =>
   new NodeRuntimeError({
     code: "saturated",
-    message,
+    message:
+      provider === "claude"
+        ? "The Claude account reached its usage limit."
+        : "The Codex account reached its usage limit.",
     retryable: true,
     saturation: "account",
     usageLimit,
