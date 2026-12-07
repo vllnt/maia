@@ -149,16 +149,15 @@ const marksOf = ({
 
 const usageLimitOf = (
   limit: SessionEntry["session"]["usageLimit"],
-  now: number,
 ): Pick<SessionRow, "usageLimit"> =>
   limit === undefined
     ? {}
     : {
         usageLimit: {
-          ...limit,
-          snoozed:
-            limit.snoozed &&
-            (limit.resetAt === undefined || Date.parse(limit.resetAt) > now),
+          canResume: limit.replayable,
+          ...(limit.resetAt === undefined ? {} : { resetAt: limit.resetAt }),
+          snoozed: limit.snoozed,
+          turnId: limit.turnId,
         },
       };
 
@@ -193,7 +192,7 @@ export const sessionRowOf = (
     statusLine: statusLineOf(entry),
     title: titleOf(entry),
     updatedAt: session.updatedAt,
-    ...usageLimitOf(session.usageLimit, now),
+    ...usageLimitOf(session.usageLimit),
     ...(waitsFor === undefined ? {} : { waitsFor }),
     when: whenText(session.updatedAt, now),
   };

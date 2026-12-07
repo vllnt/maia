@@ -1,7 +1,8 @@
 import { useState } from "react";
 
-import type { SessionUsageLimit } from "@maiaos/sdk";
 import { Gauge } from "lucide-react";
+
+import type { SessionRow } from "../..";
 
 const resetTime = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -23,7 +24,7 @@ export const UsageLimitBanner = ({
   limit,
   onAction,
 }: {
-  readonly limit: SessionUsageLimit;
+  readonly limit: NonNullable<SessionRow["usageLimit"]>;
   readonly onAction?: UsageLimitAction;
 }) => {
   const [failure, setFailure] = useState<string>();
@@ -53,9 +54,9 @@ export const UsageLimitBanner = ({
         )}
       </div>
       {onAction === undefined ||
-      (!limit.replayable && limit.resetAt === undefined) ? null : (
+      (!limit.canResume && limit.resetAt === undefined) ? null : (
         <div className="flex flex-wrap">
-          {limit.replayable ? (
+          {limit.canResume ? (
             <button
               aria-pressed={!limit.snoozed}
               className={ACTION}
