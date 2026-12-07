@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import type { TurnSendParameters } from "@maiaos/protocol";
 import {
   MAX_TURN_QUEUE_PREVIEW_BYTES,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -31,7 +32,9 @@ import {
   readSession,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
+import { readDueUsageLimitRows } from "../../usage-limit/index.js";
 
+import { readTurnAttachmentContent } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
 import {
   completeSteeredTurnInOpenTransaction,
@@ -534,3 +537,26 @@ export const editQueuedTurn = (
     turn: readTurn(database, persisted.targetId),
   });
 };
+
+export const readDueUsageLimitTurns = (database: DatabaseSync, now: string) =>
+  readDueUsageLimitRows(database, now).map(
+    ({ inputText, revision, sessionId, turnId }) => {
+      const files = readTurnAttachmentContent(database, turnId);
+      const parameters = {
+        ...(files.length === 0
+          ? {}
+          : {
+              attachments: files.map(({ content, mediaType, name }) => ({
+                data: Buffer.from(content).toString("base64"),
+                mediaType,
+                name,
+              })),
+            }),
+        commandId: `usage_retry.${turnId}`,
+        expectedRevision: revision,
+        input: { text: inputText, type: "text" },
+        sessionId,
+      } satisfies TurnSendParameters;
+      return { parameters, turnId };
+    },
+  );

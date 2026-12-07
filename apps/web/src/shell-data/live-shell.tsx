@@ -88,6 +88,7 @@ import {
   pinCurrent,
   renameCurrent,
   settingsCurrent,
+  setUsageLimit,
   unarchiveCurrent,
 } from "../threads";
 
@@ -116,6 +117,7 @@ import {
   stopTurn,
 } from "./commands";
 import { controlPortOf, type Fork } from "./control";
+import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
@@ -689,6 +691,9 @@ const sessionEditsOf = (
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
   },
+  usageLimit: ({ action, sessionId, turnId }, onFailed) => {
+    run(setUsageLimit(sessionId, turnId, action), onFailed);
+  },
 });
 
 const sourceOf = ({
@@ -721,6 +726,7 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
+    editor: editorPortOf(fork),
     inbox: {
       read: (itemId, onText) => {
         fork(readMustRead(itemId), onText);

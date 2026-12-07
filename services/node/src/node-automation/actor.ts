@@ -6,7 +6,8 @@ export type NodeAutomationPurpose =
   | "parent-wake"
   | "pr-watcher"
   | "routine-scheduler"
-  | "self-wake";
+  | "self-wake"
+  | "usage-limit";
 
 /**
  * The actor of work the Node starts itself. It acts for no client and holds

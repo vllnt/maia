@@ -34,6 +34,7 @@ import {
   type StoredSession,
 } from "../projection/index.js";
 import {
+  clearSessionUsageLimit,
   inTransaction,
   markSessionStopped,
   nextSession,
@@ -251,6 +252,7 @@ const commitArchive = (
   input: ArchiveSessionInput,
   recordedAt: string,
 ): PersistedCommandResult => {
+  clearSessionUsageLimit(database, input.parameters.sessionId);
   const result =
     input.worktree === undefined
       ? commitRetire(database, input, recordedAt)

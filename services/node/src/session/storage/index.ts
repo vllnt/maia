@@ -76,6 +76,7 @@ export {
   settledUnreviewedSql,
   showSession,
   statementWithBigInts,
+  usageLimitSnoozedSql,
 } from "./record/index.js";
 export { readSessionRestartHandoff } from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";

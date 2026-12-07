@@ -17,7 +17,14 @@ import {
 
 import { diffTotalsOf, FOLD_LINES, lineCountOf } from "./diff";
 import { type SendComments, useComments } from "./drafts";
-import { ADDED, FileDiff, fileId, FileLine, REMOVED } from "./file";
+import {
+  ADDED,
+  FileDiff,
+  fileId,
+  FileLine,
+  type OpenFile,
+  REMOVED,
+} from "./file";
 
 /** A file a surface asks the pane to show, at a new-file line when given; a new `seq` shows it again. */
 export type ChangesReveal = {
@@ -190,6 +197,7 @@ const FileList = ({
 export const ChangesPane = ({
   dock,
   files,
+  onOpen,
   onSend,
   reveal,
   ...list
@@ -199,6 +207,8 @@ export const ChangesPane = ({
   readonly branch?: string;
   readonly dock: DockId;
   readonly files: readonly ChangedFile[];
+  /** Opens a file in an editor; absent shows no open button. */
+  readonly onOpen?: OpenFile;
   /** Absent turns comments off. */
   readonly onSend?: SendComments;
   readonly reveal?: ChangesReveal;
@@ -236,6 +246,7 @@ export const ChangesPane = ({
               file={file}
               folded={isFolded(file)}
               key={file.path}
+              {...(onOpen === undefined ? {} : { onOpen })}
               onToggle={() => {
                 setOpen(file, isFolded(file));
               }}

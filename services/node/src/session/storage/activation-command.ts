@@ -230,7 +230,7 @@ export const requireSuccessorStart = (
     ...(model === undefined ? {} : { model }),
   });
   requireActivationCapacity(database, input.maximumActiveSessions);
-  requireExecutorCapacity(database, bound, input.recordedAt);
+  requireExecutorCapacity(database, bound, { recordedAt: input.recordedAt });
 };
 
 type ActivationInsert = {
@@ -386,9 +386,11 @@ export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
   {
+    earlyProbeReset,
     maximumActiveSessions = sessionRuntimePolicy.maximumActiveSessions,
     recordedAt,
   }: {
+    readonly earlyProbeReset?: string;
     readonly maximumActiveSessions?: number;
     readonly recordedAt: string;
   },
@@ -397,7 +399,10 @@ export const requireStartCapacity = (
   if (session.state === "recovering") return;
   requireActivationCapacity(database, maximumActiveSessions);
   if (session.executor !== undefined)
-    requireExecutorCapacity(database, session.executor, recordedAt);
+    requireExecutorCapacity(database, session.executor, {
+      ...(earlyProbeReset === undefined ? {} : { earlyProbeReset }),
+      recordedAt,
+    });
 };
 
 const commitSessionStart = (

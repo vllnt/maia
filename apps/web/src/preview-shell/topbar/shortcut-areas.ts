@@ -39,6 +39,7 @@ const AREA_OF: ReadonlyMap<CommandId, ShortcutArea> = new Map<
   ["launcher", "Navigate"],
   ["new-session", "Sessions"],
   ["new-session-pick", "Sessions"],
+  ["open-in-editor", "Sessions"],
   ["row-archive", "Sessions"],
   ["row-peek", "Sessions"],
   ["row-pin", "Sessions"],

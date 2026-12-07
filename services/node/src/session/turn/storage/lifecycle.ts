@@ -10,7 +10,10 @@ import {
 } from "@maiaos/protocol";
 import { Predicate } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type ProviderUsageLimit,
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
@@ -33,6 +36,10 @@ import {
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
 import { utf8Prefix } from "../../stream/index.js";
+import {
+  persistUsageLimit,
+  prepareUsageLimit,
+} from "../../usage-limit/index.js";
 
 import {
   decodeTurnRow,
@@ -91,6 +98,7 @@ type FailTurnInput = {
   readonly reason: TurnFailureReason;
   readonly state: TurnFailureState;
   readonly turnId: string;
+  readonly usageLimit?: ProviderUsageLimit;
 };
 
 type FailedTurnUpdate = {
@@ -307,6 +315,16 @@ const waitsOnPerson = (
     )
     .get(sessionId, now) !== undefined;
 
+const waitsOnUsageLimit = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 FROM session_usage_limits WHERE session_id = ? AND retry_at IS NOT NULL",
+    )
+    .get(sessionId) !== undefined;
+
 export const claimNextQueuedTurn = (
   database: DatabaseSync,
   sessionId: string,
@@ -326,6 +344,7 @@ export const claimNextQueuedTurn = (
     rejectPendingSessionTurns(database, sessionId, recordedAt);
     return;
   }
+  if (waitsOnUsageLimit(database, sessionId)) return;
   const raw = statementWithBigInts(
     database,
     `${turnSelect} WHERE session_id = ? AND state = 'queued'
@@ -593,19 +612,45 @@ const updateFailedTurn = (
   requireChanged(result.changes);
 };
 
+const failurePayload = (
+  input: FailTurnInput,
+  turnId: string,
+  limited: ReturnType<typeof prepareUsageLimit> | undefined,
+) => ({
+  ...(input.failure === undefined ? {} : { failure: input.failure }),
+  reason: input.reason,
+  state: input.state,
+  turnId,
+  ...(limited === undefined ? {} : { usageLimit: limited.usageLimit }),
+});
+
+const failureLimit = (
+  database: DatabaseSync,
+  row: TurnRow,
+  {
+    input,
+    recordedAt,
+  }: {
+    readonly input: FailTurnInput;
+    readonly recordedAt: string;
+  },
+) =>
+  input.state === "failed" && input.usageLimit !== undefined
+    ? prepareUsageLimit(database, row, {
+        limit: input.usageLimit,
+        now: recordedAt,
+      })
+    : undefined;
+
 export const failTurn = (
   database: DatabaseSync,
   input: FailTurnInput,
   recordedAt: string,
 ): Turn => {
   const row = requireState(database, input.turnId, TURN_FAILURE_SOURCE_STATES);
+  const limited = failureLimit(database, row, { input, recordedAt });
   return appendTurnEvent(database, {
-    eventPayload: {
-      ...(input.failure === undefined ? {} : { failure: input.failure }),
-      reason: input.reason,
-      state: input.state,
-      turnId: row.id,
-    },
+    eventPayload: failurePayload(input, row.id, limited),
     eventType: "turn.failed",
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
       updateFailedTurn(database, {
@@ -615,6 +660,8 @@ export const failTurn = (
         recordedAt,
         row,
       });
+      if (limited !== undefined)
+        persistUsageLimit(database, row.sessionId, limited);
     },
     recordedAt,
     row,

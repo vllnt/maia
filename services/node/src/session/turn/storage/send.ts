@@ -41,6 +41,10 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
+import {
+  consumeUsageLimit,
+  dueUsageLimitReset,
+} from "../../usage-limit/index.js";
 
 import {
   insertTurnAttachments,
@@ -68,6 +72,8 @@ type SendTurnInput = {
   readonly resumeStopRevision?: string;
   /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
   readonly runsCommand?: boolean;
+  /** The recovery worker sets this to the turn that hit the limit. */
+  readonly usageLimitTurnId?: string;
 };
 
 /** How a stored send reads back: the bare turn, or the turn beside the path it took. */
@@ -105,7 +111,10 @@ const notRunningStep = (state: StoredSession["state"]): string => {
 };
 
 /** What a send's checks read: its parameters, and whether the send resumed the Session. */
-type SendCheck = Pick<SendTurnInput, "parameters" | "resumeStopRevision">;
+type SendCheck = Pick<
+  SendTurnInput,
+  "parameters" | "resumeStopRevision" | "usageLimitTurnId"
+>;
 
 const sameStopRevision = (
   database: DatabaseSync,
@@ -171,14 +180,24 @@ const requireReadyActivation = (
 const requireAvailableAccount = (
   database: DatabaseSync,
   session: StoredSession,
-  recordedAt: string,
+  {
+    earlyProbeReset,
+    recordedAt,
+  }: {
+    readonly earlyProbeReset?: string;
+    readonly recordedAt: string;
+  },
 ): void => {
   if (session.executor === undefined) return;
   const { limitedUntil } = readStoredConnection(
     database,
     session.executor.connectionId,
   );
-  if (limitedUntil !== null && limitedUntil > recordedAt)
+  if (
+    limitedUntil !== null &&
+    limitedUntil > recordedAt &&
+    limitedUntil !== earlyProbeReset
+  )
     throw makeSaturatedError(
       "account",
       `The Session's account is limited until ${limitedUntil}.`,
@@ -191,15 +210,27 @@ const requireReadySession = (
   recordedAt: string,
 ): StoredSession => {
   const session = requireSendableSession(database, check);
+  const earlyProbeReset =
+    check.usageLimitTurnId === undefined
+      ? undefined
+      : dueUsageLimitReset(
+          database,
+          { sessionId: session.id, turnId: check.usageLimitTurnId },
+          recordedAt,
+        );
   requireSessionAdmission(database, session);
   if (session.state === "running") requireReadyActivation(database, session.id);
-  requireAvailableAccount(database, session, recordedAt);
+  requireAvailableAccount(database, session, {
+    ...(earlyProbeReset === undefined ? {} : { earlyProbeReset }),
+    recordedAt,
+  });
   return session;
 };
 
 const requirePendingCapacity = (
   database: DatabaseSync,
   sessionId: string,
+  usageLimitTurnId?: string,
 ): void => {
   const count = decodeCountRow(
     database
@@ -209,10 +240,20 @@ const requirePendingCapacity = (
       )
       .get(sessionId),
   ).value;
-  if (count >= sessionRuntimePolicy.maximumPendingTurnsPerSession) {
+  const reserve =
+    usageLimitTurnId === undefined &&
+    database
+      .prepare(
+        "SELECT 1 FROM session_usage_limits WHERE session_id = ? AND retry_at IS NOT NULL",
+      )
+      .get(sessionId) !== undefined
+      ? 1
+      : 0;
+  const maximum = sessionRuntimePolicy.maximumPendingTurnsPerSession - reserve;
+  if (count >= maximum) {
     throw makeNodeRuntimeError(
       "turn_queue_full",
-      `The Session already holds ${String(sessionRuntimePolicy.maximumPendingTurnsPerSession)} pending turns (running plus queued): wait for one to finish, or cancel a queued turn.`,
+      `The Session already holds ${String(maximum)} pending turns (running plus queued): wait for one to finish, or cancel a queued turn.`,
     );
   }
 };
@@ -465,15 +506,30 @@ type CommitTurnSendContext = {
  * A turn sent with `delivery: "now"` then goes first in the queue.
  */
 const insertQueuedTurn = (context: CommitTurnSendContext): void => {
+  const sourceTurnId = context.input.usageLimitTurnId;
   requireReadySession(context.database, context.input, context.recordedAt);
-  requirePendingCapacity(context.database, context.session.id);
+  requirePendingCapacity(context.database, context.session.id, sourceTurnId);
   insertTurn(context.database, context.turn, {
     actorId: context.input.actorId,
     commandId: context.input.parameters.commandId,
   });
   insertTurnAttachments(context.database, context.turn, context.files);
+  if (sourceTurnId === undefined) {
+    context.database
+      .prepare(
+        "DELETE FROM session_usage_limits WHERE session_id = ? AND retry_at IS NULL",
+      )
+      .run(context.session.id);
+  } else {
+    consumeUsageLimit(context.database, {
+      now: context.recordedAt,
+      sessionId: context.session.id,
+      sourceTurnId,
+      turnId: context.turn.id,
+    });
+  }
   advanceSessionRevision(context.database, context.session, context.turn);
-  if (context.input.parameters.delivery === "now")
+  if (context.input.parameters.delivery === "now" || sourceTurnId !== undefined)
     moveTurnToQueueFront(context.database, context.turn.id);
 };
 
@@ -563,7 +619,7 @@ const sendTurnStored = (
   }
   const files = prepareSentFiles(input);
   const session = requireReadySession(database, input, recordedAt);
-  requirePendingCapacity(database, session.id);
+  requirePendingCapacity(database, session.id, input.usageLimitTurnId);
   const turn = queuedTurn(database, input, { files, recordedAt, session });
   const result = commitTurnSend({
     authorize: consume,
@@ -590,7 +646,7 @@ export const checkTurnSend = (
   recordedAt: string,
 ): void => {
   const session = requireReadySession(database, check, recordedAt);
-  requirePendingCapacity(database, session.id);
+  requirePendingCapacity(database, session.id, check.usageLimitTurnId);
 };
 
 export const sendTurn = (

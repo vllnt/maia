@@ -7,7 +7,7 @@
  * reports none of these, keep them null. The index finds a state's turns by
  * when they last changed: for a completed turn, its completion time.
  */
-export const migrationOneHundredFortyThreeSql = `
+export const migrationOneHundredFortyFourSql = `
 ALTER TABLE session_turns ADD COLUMN harness TEXT CHECK (
   harness IS NULL OR length(harness) BETWEEN 1 AND 63
 );

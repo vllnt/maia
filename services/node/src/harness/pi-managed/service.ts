@@ -1,7 +1,10 @@
 import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type {
+  NodeRuntimeError,
+  ProviderUsageLimit,
+} from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import type {
   ConversationAttachment,
@@ -45,6 +48,7 @@ export type PiManagedTurnOperations = {
       | "turn_rejected";
     readonly state: "failed" | "outcome-unknown";
     readonly turnId: string;
+    readonly usageLimit?: ProviderUsageLimit;
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly onInterrupted: (
     turnId: string,

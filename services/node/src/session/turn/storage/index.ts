@@ -55,6 +55,7 @@ export {
   promoteQueuedTurn,
   readTurnQueue,
 } from "./queue.js";
+export { readDueUsageLimitTurns } from "./queue.js";
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,

@@ -76,7 +76,7 @@ type UpdateInput = UpdatePreviewRequest["parameters"];
 type MoveInput = MovePreviewRequest["parameters"];
 
 /** The fields an update can name, in the order a receipt lists them. */
-const UPDATE_FIELDS = ["agentId", "prompt", "schedule"] as const;
+const UPDATE_FIELDS = ["agentId", "prompt", "schedule", "sessionId"] as const;
 
 const invalid = (message: string) =>
   makeNodeRuntimeError("configuration_invalid", message);
@@ -94,6 +94,7 @@ const updateBinding = (actorId: string, parameters: UpdateInput) => ({
     parameters.schedule === undefined
       ? undefined
       : scheduleBinding(parameters.schedule),
+  sessionId: parameters.sessionId,
 });
 
 /** The exact intent a move confirmation must repeat. */
@@ -166,18 +167,24 @@ const sameSchedule = (left: RoutineSchedule, right: RoutineSchedule) =>
 /**
  * Each field an update names differs from what the routine holds, so a
  * confirmed update always changes it and an unchanged schedule never re-arms.
- * A routine that runs on a Connection or an executor has no Agent to replace.
+ * A routine that runs on a Connection or an executor has no Agent to replace,
+ * and a routine that targets no Session has no target to replace.
  */
 const requireChange = (current: Routine, parameters: UpdateInput): void => {
-  const { agentId, prompt, schedule } = parameters;
+  const { agentId, prompt, schedule, sessionId } = parameters;
   const { id, template } = current;
   if (agentId !== undefined && template.agentId === undefined)
     throw invalid(
       `Routine ${id} runs no Agent; create a routine for the Agent instead.`,
     );
+  if (sessionId !== undefined && template.sessionId === undefined)
+    throw invalid(
+      `Routine ${id} targets no Session; create a routine that targets the Session instead.`,
+    );
   if (
     (agentId !== undefined && agentId === template.agentId) ||
     prompt === template.prompt ||
+    (sessionId !== undefined && sessionId === template.sessionId) ||
     (schedule !== undefined && sameSchedule(schedule, current.schedule))
   )
     throw invalid(
@@ -208,9 +215,12 @@ const changesOf = (
   parameters: UpdateInput,
   nextFireAt: string | undefined,
 ): UpdateChanges => {
-  const { agentId, prompt, schedule } = parameters;
+  const { agentId, prompt, schedule, sessionId } = parameters;
   const { template } = current;
   return {
+    ...(sessionId === undefined || template.sessionId === undefined
+      ? {}
+      : { sessionId: { after: sessionId, before: template.sessionId } }),
     ...(agentId === undefined || template.agentId === undefined
       ? {}
       : { agentId: { after: agentId, before: template.agentId } }),
@@ -232,27 +242,36 @@ const changesOf = (
 const nextRevision = (current: Routine): string =>
   advanceSignedSqliteInteger(BigInt(current.revision)).toString();
 
+/** The template an update leaves: each field it names replaces the routine's own. */
+const templateAfter = (
+  { template }: Routine,
+  { agentId, prompt, sessionId }: UpdateInput,
+): Routine["template"] => ({
+  ...template,
+  ...(agentId === undefined ? {} : { agentId }),
+  ...(prompt === undefined ? {} : { prompt }),
+  ...(sessionId === undefined ? {} : { sessionId }),
+});
+
 /**
  * The routine an update leaves and what it changes. The state stays: an update
  * never resumes or enables a routine. A new Agent is one the routine's own
- * Project holds and a Session can start, as a create requires.
+ * Project holds and a Session can start, and a new target is a live Session
+ * of that Project, as a create requires.
  */
 const updated = (
   context: EditContext,
   current: Routine,
   parameters: UpdateInput,
 ): { readonly changes: UpdateChanges; readonly routine: Routine } => {
-  const { agentId, expectedRevision, prompt, schedule } = parameters;
+  const { agentId, expectedRevision, schedule, sessionId } = parameters;
   const { nextFireAt: _previous, ...rest } = current;
   requireEditable(context, current, expectedRevision);
   requireChange(current, parameters);
   const nextFireAt = armedAfter(context, current, schedule);
-  const template = {
-    ...current.template,
-    ...(agentId === undefined ? {} : { agentId }),
-    ...(prompt === undefined ? {} : { prompt }),
-  };
-  if (agentId !== undefined) context.requireTargets(context.database, template);
+  const template = templateAfter(current, parameters);
+  if (agentId !== undefined || sessionId !== undefined)
+    context.requireTargets(context.database, template);
   return {
     changes: changesOf(current, parameters, nextFireAt),
     routine: routineSchema.parse({

@@ -8,6 +8,7 @@ import {
   pendingApprovalSql,
   type SessionAttentionFacts,
   settledUnreviewedSql,
+  usageLimitSnoozedSql,
 } from "../session/index.js";
 
 const factsRowSchema = Schema.Struct({
@@ -27,6 +28,7 @@ const factsRowSchema = Schema.Struct({
     "stopped",
     "failed",
   ]),
+  usageLimitSnoozed: Schema.Number,
 });
 
 /**
@@ -40,7 +42,8 @@ SELECT s.session_id AS sessionId, s.state AS state,
   ${openQuestionSql("s.session_id")} AS openQuestion,
   ${pendingApprovalSql("s.session_id")} AS pendingApproval,
   ${lastTurnFailedSql("s.session_id")} AS lastTurnFailed,
-  ${settledUnreviewedSql("s.session_id")} AS settledUnreviewed
+  ${settledUnreviewedSql("s.session_id")} AS settledUnreviewed,
+  ${usageLimitSnoozedSql("s.session_id")} AS usageLimitSnoozed
 FROM sessions s WHERE s.session_id = ?`;
 
 export const readSessionAttentionFacts = (
@@ -52,7 +55,7 @@ export const readSessionAttentionFacts = (
   const decode = Schema.decodeUnknownSync(factsRowSchema);
   return new Map(
     sessionIds.flatMap((sessionId) => {
-      const row = statement.get(now, now, now, sessionId);
+      const row = statement.get(now, now, now, now, sessionId);
       if (row === undefined) return [];
       const facts = decode(row);
       return [
@@ -64,6 +67,7 @@ export const readSessionAttentionFacts = (
             pendingApproval: facts.pendingApproval === 1,
             settledUnreviewed: facts.settledUnreviewed === 1,
             state: facts.state,
+            usageLimitSnoozed: facts.usageLimitSnoozed === 1,
           },
         ] as const,
       ];
