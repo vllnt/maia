@@ -50,6 +50,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "connection.upkeep.confirm",
   "container.create.confirm",
   "container.rename.confirm",
+  "editor.open",
   "execution.checkpoint.create",
   "execution.command.run",
   "execution.file.read",

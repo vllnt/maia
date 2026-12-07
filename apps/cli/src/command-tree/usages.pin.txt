@@ -57,6 +57,8 @@ container show <container-id> [--limit <1..100>] [--after <cursor>]
 context show [--attached]
 dashboard [--plain]
 doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]
+editor list
+editor open [<path>[:<line>]] (--session <id> | --project <id>) [--editor <id>] [--command-id <id>]
 events read [--kind <kind>]... [--since <cursor>] [--subject <type>:<id>] [--limit <1..100>]
 execution catalog show
 execution checkpoint create --instance <instance-id> --expected-instance-revision <revision> [--command-id <id>]

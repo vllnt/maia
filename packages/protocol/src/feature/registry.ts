@@ -6,6 +6,7 @@ import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { DISCOVERY_FEATURE } from "../discovery/index.js";
+import { EDITOR_FEATURE } from "../editor/index.js";
 import { EVENT_FEATURE } from "../event/index.js";
 import { EXECUTION_FEATURE } from "../execution/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
@@ -131,6 +132,7 @@ type RegisteredFeatures = readonly [
   typeof BROWSER_FEATURE,
   typeof SOURCE_CONTROL_FEATURE,
   typeof MCP_SERVERS_FEATURE,
+  typeof EDITOR_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -182,6 +184,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   BROWSER_FEATURE,
   SOURCE_CONTROL_FEATURE,
   MCP_SERVERS_FEATURE,
+  EDITOR_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

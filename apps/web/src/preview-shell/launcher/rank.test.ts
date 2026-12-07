@@ -124,6 +124,7 @@ describe("launcherItemsOf", () => {
       "action:toggle-panel",
       "action:toggle-bottom",
       "action:toggle-session",
+      "action:open-in-editor",
       "action:toggle-maximize",
       "action:tool-browser",
       "action:tool-terminal",
