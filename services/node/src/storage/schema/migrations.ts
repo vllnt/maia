@@ -1,21 +1,22 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import {
-  MAX_ORCHESTRATION_DELIVERIES_PER_MAILBOX,
-  MAX_ORCHESTRATION_MAILBOX_CONTENT_BYTES,
-  MAX_ORCHESTRATION_MESSAGE_BODY_BYTES,
-  MAX_ORCHESTRATION_MESSAGE_SUBJECT_BYTES,
-  MAX_ORCHESTRATION_TASK_OBJECTIVE_BYTES,
-  MAX_TURN_INPUT_BYTES,
-  MAX_TURN_RESPONSE_BYTES,
-} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
   makeStorageIncompatibleError,
 } from "../../runtime/errors/index.js";
+import {
+  migrationEightSql,
+  migrationFiveSql,
+  migrationFourSql,
+  migrationOneSql,
+  migrationSevenSql,
+  migrationSixSql,
+  migrationThreeSql,
+  migrationTwoSql,
+} from "../migrations/v001-v008/index.js";
 import {
   migrationEighteenSql,
   migrationElevenSql,
@@ -178,643 +179,12 @@ import {
 } from "../migrations/v130-v139/index.js";
 import {
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 
 import { sqlitePolicy } from "./policy.js";
-
-const migrationOneSql = `
-CREATE TABLE command_receipts (
-  command_id TEXT PRIMARY KEY NOT NULL,
-  receipt_id TEXT UNIQUE NOT NULL,
-  method TEXT NOT NULL,
-  request_digest TEXT NOT NULL,
-  result_json TEXT NOT NULL CHECK (json_valid(result_json)),
-  event_cursor INTEGER NOT NULL,
-  created_at TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE aggregate_revisions (
-  aggregate_type TEXT NOT NULL,
-  aggregate_id TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision >= 0),
-  PRIMARY KEY (aggregate_type, aggregate_id)
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE domain_events (
-  global_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  aggregate_type TEXT NOT NULL,
-  aggregate_id TEXT NOT NULL,
-  aggregate_sequence INTEGER NOT NULL CHECK (aggregate_sequence > 0),
-  event_type TEXT NOT NULL,
-  payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
-  recorded_at TEXT NOT NULL,
-  command_id TEXT NOT NULL REFERENCES command_receipts(command_id),
-  UNIQUE (aggregate_type, aggregate_id, aggregate_sequence)
-) STRICT;
-
-CREATE INDEX domain_events_aggregate_sequence
-ON domain_events (aggregate_type, aggregate_id, aggregate_sequence);
-`;
-
-const migrationTwoSql = `
-CREATE TABLE configuration_snapshots (
-  snapshot_id TEXT PRIMARY KEY NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('user', 'project')),
-  scope_id TEXT NOT NULL,
-  content_digest TEXT NOT NULL,
-  schema_version TEXT NOT NULL,
-  resolved_json TEXT NOT NULL CHECK (json_valid(resolved_json)),
-  provenance_json TEXT NOT NULL CHECK (json_valid(provenance_json)),
-  created_at TEXT NOT NULL,
-  UNIQUE (scope, scope_id, content_digest)
-) STRICT;
-`;
-
-const migrationThreeSql = `
-ALTER TABLE command_receipts
-ADD COLUMN actor_id TEXT NOT NULL DEFAULT '!maia:v3:unresolved!';
-
-ALTER TABLE command_receipts
-ADD COLUMN target_type TEXT NOT NULL DEFAULT '!maia:v3:unresolved!';
-
-ALTER TABLE command_receipts
-ADD COLUMN target_id TEXT NOT NULL DEFAULT '!maia:v3:unresolved!';
-
-UPDATE command_receipts
-SET actor_id = 'actor_local_user',
-target_type = COALESCE(
-  (SELECT aggregate_type FROM domain_events
-   WHERE domain_events.command_id = command_receipts.command_id),
-  target_type
-),
-target_id = COALESCE(
-  (SELECT aggregate_id FROM domain_events
-   WHERE domain_events.command_id = command_receipts.command_id),
-  target_id
-);
-
-CREATE TABLE migration_three_identity_guard (
-  invalid INTEGER NOT NULL CHECK (invalid = 0)
-) STRICT;
-
-INSERT INTO migration_three_identity_guard(invalid)
-SELECT 1 FROM command_receipts
-WHERE actor_id = '!maia:v3:unresolved!'
-  OR target_type = '!maia:v3:unresolved!'
-  OR target_id = '!maia:v3:unresolved!'
-LIMIT 1;
-
-DROP TABLE migration_three_identity_guard;
-
-CREATE TRIGGER command_receipts_require_identity
-BEFORE INSERT ON command_receipts
-WHEN NEW.actor_id = '!maia:v3:unresolved!'
-  OR NEW.target_type = '!maia:v3:unresolved!'
-  OR NEW.target_id = '!maia:v3:unresolved!'
-BEGIN
-  SELECT RAISE(ABORT, 'command receipt identity is required');
-END;
-
-CREATE TABLE projects (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  project_id TEXT UNIQUE NOT NULL,
-  name TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE repositories (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  repository_id TEXT UNIQUE NOT NULL,
-  project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE RESTRICT,
-  name TEXT NOT NULL,
-  location_id TEXT UNIQUE NOT NULL,
-  root_path TEXT NOT NULL,
-  root_path_key TEXT UNIQUE NOT NULL,
-  root_device TEXT NOT NULL,
-  root_inode TEXT NOT NULL,
-  git_common_directory TEXT NOT NULL,
-  git_common_directory_key TEXT UNIQUE NOT NULL,
-  git_common_device TEXT NOT NULL,
-  git_common_inode TEXT NOT NULL,
-  vcs TEXT NOT NULL CHECK (vcs = 'git'),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
-
-CREATE INDEX repositories_project_sequence
-ON repositories (project_id, sequence);
-
-CREATE UNIQUE INDEX repositories_root_identity
-ON repositories (root_device, root_inode);
-
-CREATE UNIQUE INDEX repositories_git_common_identity
-ON repositories (git_common_device, git_common_inode);
-
-CREATE TABLE workspaces (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  workspace_id TEXT UNIQUE NOT NULL,
-  project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE RESTRICT,
-  name TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('local-main', 'git-worktree')),
-  state TEXT NOT NULL CHECK (state IN ('provisioning', 'ready', 'removing', 'failed')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
-
-CREATE INDEX workspaces_project_sequence
-ON workspaces (project_id, sequence);
-
-CREATE TABLE workspace_checkouts (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  checkout_id TEXT UNIQUE NOT NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  repository_id TEXT NOT NULL REFERENCES repositories(repository_id) ON DELETE RESTRICT,
-  role TEXT NOT NULL CHECK (role IN ('primary', 'attached')),
-  location_id TEXT UNIQUE NOT NULL,
-  path TEXT NOT NULL,
-  path_key TEXT UNIQUE NOT NULL,
-  checkout_mode TEXT NOT NULL CHECK (checkout_mode IN ('canonical', 'git-worktree')),
-  branch TEXT NOT NULL,
-  base_revision TEXT NOT NULL,
-  head_revision TEXT NOT NULL,
-  dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)),
-  ownership_kind TEXT NOT NULL CHECK (ownership_kind IN ('canonical', 'imported', 'maia-created')),
-  cleanup_policy TEXT NOT NULL CHECK (cleanup_policy IN ('never', 'unregister-only', 'plan-required')),
-  creation_receipt_id TEXT,
-  state TEXT NOT NULL CHECK (state IN ('provisioning', 'ready', 'removing', 'failed')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (
-    (ownership_kind = 'canonical' AND cleanup_policy = 'never' AND creation_receipt_id IS NULL) OR
-    (ownership_kind = 'imported' AND cleanup_policy = 'unregister-only' AND creation_receipt_id IS NULL) OR
-    (ownership_kind = 'maia-created' AND cleanup_policy = 'plan-required' AND creation_receipt_id IS NOT NULL)
-  ),
-  UNIQUE (workspace_id, repository_id)
-) STRICT;
-
-CREATE INDEX workspace_checkouts_workspace_sequence
-ON workspace_checkouts (workspace_id, sequence);
-
-CREATE UNIQUE INDEX workspace_checkouts_one_primary
-ON workspace_checkouts (workspace_id) WHERE role = 'primary';
-
-CREATE INDEX workspace_checkouts_repository
-ON workspace_checkouts (repository_id, sequence);
-`;
-
-const migrationFourSql = `
-CREATE TABLE sessions (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id TEXT UNIQUE NOT NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  workspace_revision INTEGER NOT NULL CHECK (workspace_revision >= 1),
-  runtime TEXT NOT NULL CHECK (runtime = 'codex'),
-  state TEXT NOT NULL CHECK (
-    state IN (
-      'idle', 'starting', 'running', 'waiting-approval', 'interrupted',
-      'recovering', 'stopping', 'stopped', 'failed'
-    )
-  ),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
-
-CREATE INDEX sessions_workspace_sequence
-ON sessions (workspace_id, sequence);
-`;
-
-const migrationFiveSql = `
-CREATE TABLE session_runtime_activations (
-  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE RESTRICT,
-  command_id TEXT UNIQUE NOT NULL REFERENCES command_receipts(command_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
-  runtime TEXT NOT NULL CHECK (runtime = 'codex'),
-  status TEXT NOT NULL CHECK (
-    status IN ('queued', 'launching', 'recovering', 'ready', 'failed')
-  ),
-  working_directory TEXT NOT NULL,
-  runtime_thread_id TEXT,
-  runtime_session_id TEXT,
-  executable_version TEXT,
-  failure_reason TEXT CHECK (
-    failure_reason IS NULL OR failure_reason IN (
-      'activation_failed', 'activation_outcome_unknown', 'runtime_exited'
-    )
-  ),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (
-    (status IN ('queued', 'launching') AND runtime_thread_id IS NULL AND
-      runtime_session_id IS NULL AND executable_version IS NULL AND
-      failure_reason IS NULL) OR
-    (status IN ('recovering', 'ready') AND runtime_thread_id IS NOT NULL AND
-      runtime_session_id IS NOT NULL AND executable_version IS NOT NULL AND
-      failure_reason IS NULL) OR
-    (status = 'failed' AND runtime_thread_id IS NULL AND
-      runtime_session_id IS NULL AND executable_version IS NULL AND
-      failure_reason IS NOT NULL)
-  )
-) STRICT;
-
-CREATE INDEX session_runtime_activations_status
-ON session_runtime_activations (status, created_at);
-`;
-
-const migrationSixSql = `
-CREATE TABLE session_turns (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  turn_id TEXT UNIQUE NOT NULL,
-  session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
-  command_id TEXT UNIQUE NOT NULL REFERENCES command_receipts(command_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
-  state TEXT NOT NULL CHECK (
-    state IN (
-      'queued', 'dispatching', 'running', 'completed', 'failed',
-      'outcome-unknown', 'interrupted'
-    )
-  ),
-  input_text TEXT NOT NULL CHECK (
-    length(CAST(input_text AS BLOB)) BETWEEN 1 AND ${String(MAX_TURN_INPUT_BYTES)}
-  ),
-  runtime_turn_id TEXT,
-  response_text TEXT,
-  token_usage_json TEXT CHECK (
-    token_usage_json IS NULL OR json_valid(token_usage_json)
-  ),
-  failure_reason TEXT CHECK (
-    failure_reason IS NULL OR failure_reason IN (
-      'approval_required', 'output_limit_exceeded', 'protocol_invalid',
-      'repository_changed', 'runtime_exited', 'runtime_failed',
-      'turn_deadline_exceeded', 'turn_rejected'
-    )
-  ),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  session_revision INTEGER NOT NULL CHECK (session_revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (
-    (state IN ('queued', 'dispatching') AND runtime_turn_id IS NULL AND
-      response_text IS NULL AND token_usage_json IS NULL AND
-      failure_reason IS NULL) OR
-    (state = 'running' AND runtime_turn_id IS NOT NULL AND
-      response_text IS NULL AND token_usage_json IS NULL AND
-      failure_reason IS NULL) OR
-    (state = 'completed' AND runtime_turn_id IS NOT NULL AND
-      response_text IS NOT NULL AND
-      length(CAST(response_text AS BLOB)) <= ${String(MAX_TURN_RESPONSE_BYTES)} AND
-      failure_reason IS NULL) OR
-    (state = 'failed' AND response_text IS NULL AND
-      token_usage_json IS NULL AND failure_reason IS NOT NULL AND
-      failure_reason IN (
-        'approval_required', 'repository_changed', 'runtime_failed',
-        'turn_rejected'
-      )) OR
-    (state = 'outcome-unknown' AND response_text IS NULL AND
-      token_usage_json IS NULL AND failure_reason IS NOT NULL AND
-      failure_reason IN (
-        'output_limit_exceeded', 'protocol_invalid', 'runtime_exited',
-        'turn_deadline_exceeded'
-      )) OR
-    (state = 'interrupted' AND runtime_turn_id IS NOT NULL AND
-      response_text IS NULL AND token_usage_json IS NULL AND
-      failure_reason IS NULL)
-  )
-) STRICT;
-
-CREATE INDEX session_turns_session_sequence
-ON session_turns (session_id, sequence);
-
-CREATE INDEX session_turns_state_sequence
-ON session_turns (state, sequence);
-
-CREATE UNIQUE INDEX session_turns_one_active_per_session
-ON session_turns (session_id) WHERE state IN ('dispatching', 'running');
-`;
-
-const migrationSevenSql = `
-CREATE TABLE terminals (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  terminal_id TEXT UNIQUE NOT NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  workspace_revision INTEGER NOT NULL CHECK (workspace_revision >= 1),
-  platform TEXT NOT NULL CHECK (platform IN ('darwin', 'linux', 'win32', 'other')),
-  unavailability_code TEXT NOT NULL CHECK (
-    unavailability_code IN (
-      'platform_unsupported', 'terminal_containment_unsupported'
-    )
-  ),
-  state TEXT NOT NULL CHECK (state = 'unavailable'),
-  revision INTEGER NOT NULL CHECK (revision = 1),
-  chunk_head INTEGER NOT NULL CHECK (chunk_head = 0),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (
-    (platform IN ('darwin', 'linux') AND
-      unavailability_code = 'terminal_containment_unsupported') OR
-    (platform IN ('win32', 'other') AND
-      unavailability_code = 'platform_unsupported')
-  )
-) STRICT;
-
-CREATE INDEX terminals_workspace_sequence
-ON terminals (workspace_id, sequence);
-`;
-
-const migrationEightSql = `
-CREATE UNIQUE INDEX terminals_workspace_terminal_identity
-ON terminals (workspace_id, terminal_id);
-
-CREATE TABLE orchestration_runs (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_id TEXT UNIQUE NOT NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  terminal_id TEXT NOT NULL REFERENCES terminals(terminal_id) ON DELETE RESTRICT,
-  root_task_id TEXT NOT NULL,
-  dispatch_task_id TEXT NOT NULL,
-  coordinator_actor_id TEXT NOT NULL CHECK (coordinator_actor_id = 'actor_local_user'),
-  coordinator_epoch INTEGER NOT NULL CHECK (coordinator_epoch = 1),
-  state TEXT NOT NULL CHECK (state IN ('active', 'waiting-question', 'failed')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  message_content_bytes INTEGER NOT NULL DEFAULT 0 CHECK (
-    message_content_bytes BETWEEN 0 AND 8388608
-  ),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (run_id, workspace_id),
-  UNIQUE (run_id, terminal_id),
-  FOREIGN KEY (workspace_id, terminal_id)
-    REFERENCES terminals(workspace_id, terminal_id) ON DELETE RESTRICT,
-  FOREIGN KEY (run_id, root_task_id)
-    REFERENCES orchestration_tasks(run_id, task_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (run_id, dispatch_task_id)
-    REFERENCES orchestration_tasks(run_id, task_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED
-) STRICT;
-
-CREATE INDEX orchestration_runs_workspace_sequence
-ON orchestration_runs (workspace_id, sequence);
-
-CREATE TABLE orchestration_tasks (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  task_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  client_key TEXT NOT NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
-  objective TEXT NOT NULL CHECK (
-    length(CAST(objective AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_TASK_OBJECTIVE_BYTES)}
-  ),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'active', 'waiting-question', 'failed')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (run_id, client_key),
-  UNIQUE (run_id, task_id),
-  UNIQUE (run_id, workspace_id, task_id),
-  FOREIGN KEY (run_id, workspace_id)
-    REFERENCES orchestration_runs(run_id, workspace_id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE INDEX orchestration_tasks_run_sequence
-ON orchestration_tasks (run_id, sequence);
-
-CREATE TABLE orchestration_task_dependencies (
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  task_id TEXT NOT NULL,
-  dependency_task_id TEXT NOT NULL,
-  position INTEGER NOT NULL CHECK (position >= 0),
-  PRIMARY KEY (run_id, task_id, dependency_task_id),
-  UNIQUE (run_id, task_id, position),
-  CHECK (task_id <> dependency_task_id),
-  FOREIGN KEY (run_id, task_id)
-    REFERENCES orchestration_tasks(run_id, task_id) ON DELETE RESTRICT,
-  FOREIGN KEY (run_id, dependency_task_id)
-    REFERENCES orchestration_tasks(run_id, task_id) ON DELETE RESTRICT
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE orchestration_attempts (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  attempt_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  task_id TEXT NOT NULL,
-  ordinal INTEGER NOT NULL CHECK (ordinal = 1),
-  state TEXT NOT NULL CHECK (state IN ('active', 'waiting-question', 'failed')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (run_id),
-  UNIQUE (run_id, task_id, ordinal),
-  UNIQUE (run_id, task_id, attempt_id),
-  FOREIGN KEY (run_id, task_id)
-    REFERENCES orchestration_tasks(run_id, task_id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE orchestration_dispatches (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  dispatch_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  task_id TEXT NOT NULL,
-  attempt_id TEXT UNIQUE NOT NULL,
-  terminal_id TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('active', 'waiting-question', 'failed')),
-  failure_code TEXT CHECK (
-    failure_code IS NULL OR failure_code IN ('platform_unsupported', 'terminal_containment_unsupported')
-  ),
-  failure_platform TEXT CHECK (
-    failure_platform IS NULL OR failure_platform IN ('darwin', 'linux', 'win32', 'other')
-  ),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (
-    (state IN ('active', 'waiting-question') AND failure_code IS NULL AND failure_platform IS NULL) OR
-    (state = 'failed' AND failure_code = 'terminal_containment_unsupported' AND
-      failure_platform IN ('darwin', 'linux')) OR
-    (state = 'failed' AND failure_code = 'platform_unsupported' AND
-      failure_platform IN ('win32', 'other'))
-  ),
-  UNIQUE (run_id, dispatch_id),
-  UNIQUE (run_id, task_id, attempt_id, dispatch_id),
-  FOREIGN KEY (run_id, task_id, attempt_id)
-    REFERENCES orchestration_attempts(run_id, task_id, attempt_id) ON DELETE RESTRICT,
-  FOREIGN KEY (run_id, terminal_id)
-    REFERENCES orchestration_runs(run_id, terminal_id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE UNIQUE INDEX orchestration_dispatches_one_per_run
-ON orchestration_dispatches (run_id);
-
-CREATE TABLE orchestration_mailboxes (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  mailbox_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('run', 'dispatch')),
-  owner_id TEXT NOT NULL,
-  run_owner_id TEXT,
-  dispatch_owner_id TEXT,
-  head_sequence INTEGER NOT NULL DEFAULT 0 CHECK (head_sequence >= 0),
-  delivery_count INTEGER NOT NULL DEFAULT 0 CHECK (
-    delivery_count BETWEEN 0 AND ${String(MAX_ORCHESTRATION_DELIVERIES_PER_MAILBOX)}
-  ),
-  content_bytes INTEGER NOT NULL DEFAULT 0 CHECK (
-    content_bytes BETWEEN 0 AND ${String(MAX_ORCHESTRATION_MAILBOX_CONTENT_BYTES)}
-  ),
-  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (owner_kind, owner_id),
-  UNIQUE (run_id, owner_kind),
-  UNIQUE (run_id, owner_kind, owner_id, mailbox_id),
-  CHECK (
-    (owner_kind = 'run' AND owner_id = run_id AND run_owner_id = owner_id AND
-      dispatch_owner_id IS NULL) OR
-    (owner_kind = 'dispatch' AND run_owner_id IS NULL AND
-      dispatch_owner_id = owner_id)
-  ),
-  FOREIGN KEY (run_owner_id)
-    REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  FOREIGN KEY (run_id, dispatch_owner_id)
-    REFERENCES orchestration_dispatches(run_id, dispatch_id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE orchestration_messages (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  message_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  sender_kind TEXT NOT NULL CHECK (sender_kind = 'run-coordinator'),
-  sender_run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  sender_actor_id TEXT NOT NULL CHECK (sender_actor_id = 'actor_local_user'),
-  recipient_kind TEXT NOT NULL CHECK (recipient_kind IN ('run', 'dispatch')),
-  recipient_id TEXT NOT NULL,
-  recipient_mailbox_id TEXT NOT NULL,
-  message_type TEXT NOT NULL CHECK (message_type IN ('dispatch', 'question', 'reply', 'dispatch-settled')),
-  subject TEXT NOT NULL CHECK (
-    length(CAST(subject AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_MESSAGE_SUBJECT_BYTES)}
-  ),
-  body TEXT NOT NULL CHECK (
-    length(CAST(body AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_MESSAGE_BODY_BYTES)}
-  ),
-  question_id TEXT,
-  content_bytes INTEGER NOT NULL CHECK (content_bytes > 0),
-  content_digest TEXT NOT NULL CHECK (
-    length(content_digest) = 64 AND content_digest NOT GLOB '*[^a-f0-9]*'
-  ),
-  created_at TEXT NOT NULL,
-  CHECK (run_id = sender_run_id),
-  UNIQUE (run_id, message_id),
-  UNIQUE (
-    run_id, message_id, question_id, message_type, recipient_kind, recipient_id
-  ),
-  UNIQUE (message_id, recipient_mailbox_id),
-  FOREIGN KEY (run_id, recipient_kind, recipient_id, recipient_mailbox_id)
-    REFERENCES orchestration_mailboxes(run_id, owner_kind, owner_id, mailbox_id)
-    ON DELETE RESTRICT,
-  FOREIGN KEY (run_id, question_id)
-    REFERENCES orchestration_questions(run_id, question_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED
-) STRICT;
-
-CREATE TABLE orchestration_deliveries (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  delivery_id TEXT UNIQUE NOT NULL,
-  mailbox_id TEXT NOT NULL REFERENCES orchestration_mailboxes(mailbox_id) ON DELETE RESTRICT,
-  message_id TEXT UNIQUE NOT NULL,
-  mailbox_sequence INTEGER NOT NULL CHECK (mailbox_sequence >= 1),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'acknowledged')),
-  attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 65535),
-  first_delivered_at TEXT,
-  last_delivered_at TEXT,
-  acknowledging_actor_id TEXT CHECK (
-    acknowledging_actor_id IS NULL OR acknowledging_actor_id = 'actor_local_user'
-  ),
-  acknowledgement_command_id TEXT,
-  acknowledged_at TEXT,
-  created_at TEXT NOT NULL,
-  UNIQUE (mailbox_id, mailbox_sequence),
-  CHECK (
-    (state = 'pending' AND acknowledging_actor_id IS NULL AND
-      acknowledgement_command_id IS NULL AND acknowledged_at IS NULL) OR
-    (state = 'acknowledged' AND acknowledging_actor_id IS NOT NULL AND
-      acknowledgement_command_id IS NOT NULL AND acknowledged_at IS NOT NULL)
-  ),
-  FOREIGN KEY (acknowledgement_command_id)
-    REFERENCES command_receipts(command_id)
-    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (message_id, mailbox_id)
-    REFERENCES orchestration_messages(message_id, recipient_mailbox_id)
-    ON DELETE RESTRICT
-) STRICT;
-
-CREATE INDEX orchestration_deliveries_pending
-ON orchestration_deliveries (mailbox_id, state, mailbox_sequence);
-
-CREATE TABLE orchestration_questions (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  question_id TEXT UNIQUE NOT NULL,
-  run_id TEXT NOT NULL REFERENCES orchestration_runs(run_id) ON DELETE RESTRICT,
-  task_id TEXT NOT NULL,
-  attempt_id TEXT NOT NULL,
-  dispatch_id TEXT NOT NULL,
-  ask_message_id TEXT UNIQUE NOT NULL,
-  ask_message_type TEXT NOT NULL DEFAULT 'question' CHECK (ask_message_type = 'question'),
-  ask_recipient_kind TEXT NOT NULL DEFAULT 'run' CHECK (ask_recipient_kind = 'run'),
-  ask_recipient_id TEXT NOT NULL,
-  reply_message_id TEXT UNIQUE,
-  reply_message_type TEXT CHECK (reply_message_type IS NULL OR reply_message_type = 'reply'),
-  reply_recipient_kind TEXT CHECK (reply_recipient_kind IS NULL OR reply_recipient_kind = 'dispatch'),
-  reply_recipient_id TEXT,
-  subject TEXT NOT NULL CHECK (
-    length(CAST(subject AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_MESSAGE_SUBJECT_BYTES)}
-  ),
-  body TEXT NOT NULL CHECK (
-    length(CAST(body AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_MESSAGE_BODY_BYTES)}
-  ),
-  answer TEXT CHECK (
-    answer IS NULL OR length(CAST(answer AS BLOB)) BETWEEN 1 AND ${String(MAX_ORCHESTRATION_MESSAGE_BODY_BYTES)}
-  ),
-  state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'cancelled')),
-  revision INTEGER NOT NULL CHECK (revision >= 1),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (run_id, question_id),
-  CHECK (ask_recipient_id = run_id),
-  CHECK (
-    (state = 'open' AND reply_message_id IS NULL AND reply_message_type IS NULL AND
-      reply_recipient_kind IS NULL AND reply_recipient_id IS NULL AND answer IS NULL) OR
-    (state = 'answered' AND reply_message_id IS NOT NULL AND
-      reply_message_type = 'reply' AND reply_recipient_kind = 'dispatch' AND
-      reply_recipient_id = dispatch_id AND answer IS NOT NULL) OR
-    (state = 'cancelled' AND reply_message_id IS NULL AND reply_message_type IS NULL AND
-      reply_recipient_kind IS NULL AND reply_recipient_id IS NULL AND answer IS NULL)
-  ),
-  FOREIGN KEY (run_id, task_id, attempt_id, dispatch_id)
-    REFERENCES orchestration_dispatches(run_id, task_id, attempt_id, dispatch_id)
-    ON DELETE RESTRICT,
-  FOREIGN KEY (
-    run_id, ask_message_id, question_id, ask_message_type,
-    ask_recipient_kind, ask_recipient_id
-  ) REFERENCES orchestration_messages(
-    run_id, message_id, question_id, message_type, recipient_kind, recipient_id
-  ) ON DELETE RESTRICT,
-  FOREIGN KEY (
-    run_id, reply_message_id, question_id, reply_message_type,
-    reply_recipient_kind, reply_recipient_id
-  ) REFERENCES orchestration_messages(
-    run_id, message_id, question_id, message_type, recipient_kind, recipient_id
-  ) ON DELETE RESTRICT
-) STRICT;
-
-CREATE UNIQUE INDEX orchestration_questions_one_open_dispatch
-ON orchestration_questions (dispatch_id) WHERE state = 'open';
-`;
 
 type Migration = {
   readonly checksum: string;
@@ -832,87 +202,415 @@ type Migration = {
 const migrationChecksum = (sql: string): string =>
   createHash("sha256").update(sql).digest("hex");
 
-/** A migration that runs its SQL as written, under the checksum of that SQL. */
-const migration = (version: number, name: string, sql: string): Migration => ({
-  checksum: migrationChecksum(sql),
-  name,
-  sql,
-  version,
-});
-
 const migrations: readonly Migration[] = [
-  migration(1, "command-event-journal", migrationOneSql),
-  migration(2, "configuration-snapshots", migrationTwoSql),
-  migration(3, "project-workspace-registry", migrationThreeSql),
-  migration(4, "durable-session-ledger", migrationFourSql),
-  migration(5, "codex-session-activation", migrationFiveSql),
-  migration(6, "durable-session-turns", migrationSixSql),
-  migration(7, "durable-terminal-contract", migrationSevenSql),
-  migration(8, "local-v1-orchestration", migrationEightSql),
-  migration(9, "durable-live-terminal-authority", migrationNineSql),
-  migration(10, "command-receipt-recent-indexes", migrationTenSql),
-  migration(11, "integration-authorization-and-permits", migrationElevenSql),
-  migration(12, "neutral-execution-selection", migrationTwelveSql),
-  migration(13, "pi-rpc-authorization", migrationThirteenSql),
-  migration(14, "pi-rpc-session-authority", migrationFourteenSql),
-  migration(15, "execution-instance-folder-bind", migrationFifteenSql),
-  migration(16, "execution-command-operation", migrationSixteenSql),
-  migration(17, "execution-file-read-operation", migrationSeventeenSql),
-  migration(18, "invocation-session-attachment", migrationEighteenSql),
-  migration(19, "session-mailbox", migrationNineteenSql),
-  migration(20, "initial-execution-placement", migrationTwentySql),
-  migration(21, "local-worktree-ledger", migrationTwentyOneSql),
-  migration(22, "local-safe-point-relocation", migrationTwentyTwoSql),
-  migration(23, "provider-credential-lease-authority", migrationTwentyThreeSql),
-  migration(24, "managed-pi-provider-selection", migrationTwentyFourSql),
-  migration(25, "multi-project-workspace-context", migrationTwentyFiveSql),
-  migration(26, "voice-pi-relay-lifecycle", migrationTwentySixSql),
-  migration(
-    27,
-    "voice-pi-relay-runtime-session-identity",
-    migrationTwentySevenSql,
-  ),
-  migration(28, "voice-pi-relay-preview-proof", migrationTwentyEightSql),
-  migration(29, "fixed-pi-session-writes", migrationTwentyNineSql),
-  migration(30, "managed-voice-turn-preview-binding", migrationThirtySql),
-  migration(31, "immutable-session-agent-definitions", migrationThirtyOneSql),
-  migration(32, "session-agent-permission-grants", migrationThirtyTwoSql),
-  migration(33, "project-context-notes", migrationThirtyThreeSql),
-  migration(34, "session-spawns", migrationThirtyFourSql),
-  migration(35, "workspace-containers", migrationThirtyFiveSql),
-  migration(36, "project-metadata-previews", migrationThirtySixSql),
-  migration(37, "record-only-external-interactions", migrationThirtySevenSql),
-  migration(38, "vendor-executor-connections", migrationThirtyEightSql),
-  migration(39, "vendor-executor-session-bindings", migrationThirtyNineSql),
-  migration(40, "vendor-integration-authorizations", migrationFortySql),
-  migration(41, "session-stop-resume", migrationFortyOneSql),
-  migration(42, "connection-usage", migrationFortyTwoSql),
-  migration(43, "advisory-leases", migrationFortyThreeSql),
-  migration(44, "emergency-holds", migrationFortyFourSql),
-  migration(45, "gateway-connections", migrationFortyFiveSql),
-  migration(46, "run-ledger", migrationFortySixSql),
-  migration(47, "session-credentials-and-guards", migrationFortySevenSql),
-  migration(48, "session-worktrees", migrationFortyEightSql),
-  migration(49, "session-adoption", migrationFortyNineSql),
-  migration(50, "session-stream-records", migrationFiftySql),
-  migration(51, "remote-nodes", migrationFiftyOneSql),
-  migration(52, "adoption-previews-only", migrationFiftyTwoSql),
-  migration(53, "connection-setup-previews", migrationFiftyThreeSql),
-  migration(54, "session-approvals", migrationFiftyFourSql),
-  migration(55, "session-worker-skills", migrationFiftyFiveSql),
-  migration(56, "runtime-failure-details", migrationFiftySixSql),
-  migration(57, "permit-containment", migrationFiftySevenSql),
-  migration(58, "session-titles", migrationFiftyEightSql),
-  migration(59, "pi-rpc-interpreter-version", migrationFiftyNineSql),
-  migration(60, "team-workspace-bootstrap", migrationSixtySql),
-  migration(61, "harness-update-policy", migrationSixtyOneSql),
-  migration(62, "session-effort", migrationSixtyTwoSql),
-  migration(63, "agent-definitions", migrationSixtyThreeSql),
-  migration(64, "scheduled-sessions", migrationSixtyFourSql),
-  migration(65, "manual-routine-fires", migrationSixtyFiveSql),
-  migration(66, "remote-node-register-previews", migrationSixtySixSql),
-  migration(67, "terminal-output-in-memory", migrationSixtySevenSql),
-  migration(68, "connection-access", migrationSixtyEightSql),
+  {
+    checksum: migrationChecksum(migrationOneSql),
+    name: "command-event-journal",
+    sql: migrationOneSql,
+    version: 1,
+  },
+  {
+    checksum: migrationChecksum(migrationTwoSql),
+    name: "configuration-snapshots",
+    sql: migrationTwoSql,
+    version: 2,
+  },
+  {
+    checksum: migrationChecksum(migrationThreeSql),
+    name: "project-workspace-registry",
+    sql: migrationThreeSql,
+    version: 3,
+  },
+  {
+    checksum: migrationChecksum(migrationFourSql),
+    name: "durable-session-ledger",
+    sql: migrationFourSql,
+    version: 4,
+  },
+  {
+    checksum: migrationChecksum(migrationFiveSql),
+    name: "codex-session-activation",
+    sql: migrationFiveSql,
+    version: 5,
+  },
+  {
+    checksum: migrationChecksum(migrationSixSql),
+    name: "durable-session-turns",
+    sql: migrationSixSql,
+    version: 6,
+  },
+  {
+    checksum: migrationChecksum(migrationSevenSql),
+    name: "durable-terminal-contract",
+    sql: migrationSevenSql,
+    version: 7,
+  },
+  {
+    checksum: migrationChecksum(migrationEightSql),
+    name: "local-v1-orchestration",
+    sql: migrationEightSql,
+    version: 8,
+  },
+  {
+    checksum: migrationChecksum(migrationNineSql),
+    name: "durable-live-terminal-authority",
+    sql: migrationNineSql,
+    version: 9,
+  },
+  {
+    checksum: migrationChecksum(migrationTenSql),
+    name: "command-receipt-recent-indexes",
+    sql: migrationTenSql,
+    version: 10,
+  },
+  {
+    checksum: migrationChecksum(migrationElevenSql),
+    name: "integration-authorization-and-permits",
+    sql: migrationElevenSql,
+    version: 11,
+  },
+  {
+    checksum: migrationChecksum(migrationTwelveSql),
+    name: "neutral-execution-selection",
+    sql: migrationTwelveSql,
+    version: 12,
+  },
+  {
+    checksum: migrationChecksum(migrationThirteenSql),
+    name: "pi-rpc-authorization",
+    sql: migrationThirteenSql,
+    version: 13,
+  },
+  {
+    checksum: migrationChecksum(migrationFourteenSql),
+    name: "pi-rpc-session-authority",
+    sql: migrationFourteenSql,
+    version: 14,
+  },
+  {
+    checksum: migrationChecksum(migrationFifteenSql),
+    name: "execution-instance-folder-bind",
+    sql: migrationFifteenSql,
+    version: 15,
+  },
+  {
+    checksum: migrationChecksum(migrationSixteenSql),
+    name: "execution-command-operation",
+    sql: migrationSixteenSql,
+    version: 16,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventeenSql),
+    name: "execution-file-read-operation",
+    sql: migrationSeventeenSql,
+    version: 17,
+  },
+  {
+    checksum: migrationChecksum(migrationEighteenSql),
+    name: "invocation-session-attachment",
+    sql: migrationEighteenSql,
+    version: 18,
+  },
+  {
+    checksum: migrationChecksum(migrationNineteenSql),
+    name: "session-mailbox",
+    sql: migrationNineteenSql,
+    version: 19,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySql),
+    name: "initial-execution-placement",
+    sql: migrationTwentySql,
+    version: 20,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyOneSql),
+    name: "local-worktree-ledger",
+    sql: migrationTwentyOneSql,
+    version: 21,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyTwoSql),
+    name: "local-safe-point-relocation",
+    sql: migrationTwentyTwoSql,
+    version: 22,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyThreeSql),
+    name: "provider-credential-lease-authority",
+    sql: migrationTwentyThreeSql,
+    version: 23,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyFourSql),
+    name: "managed-pi-provider-selection",
+    sql: migrationTwentyFourSql,
+    version: 24,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyFiveSql),
+    name: "multi-project-workspace-context",
+    sql: migrationTwentyFiveSql,
+    version: 25,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySixSql),
+    name: "voice-pi-relay-lifecycle",
+    sql: migrationTwentySixSql,
+    version: 26,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySevenSql),
+    name: "voice-pi-relay-runtime-session-identity",
+    sql: migrationTwentySevenSql,
+    version: 27,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyEightSql),
+    name: "voice-pi-relay-preview-proof",
+    sql: migrationTwentyEightSql,
+    version: 28,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyNineSql),
+    name: "fixed-pi-session-writes",
+    sql: migrationTwentyNineSql,
+    version: 29,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtySql),
+    name: "managed-voice-turn-preview-binding",
+    sql: migrationThirtySql,
+    version: 30,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyOneSql),
+    name: "immutable-session-agent-definitions",
+    sql: migrationThirtyOneSql,
+    version: 31,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyTwoSql),
+    name: "session-agent-permission-grants",
+    sql: migrationThirtyTwoSql,
+    version: 32,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyThreeSql),
+    name: "project-context-notes",
+    sql: migrationThirtyThreeSql,
+    version: 33,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyFourSql),
+    name: "session-spawns",
+    sql: migrationThirtyFourSql,
+    version: 34,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyFiveSql),
+    name: "workspace-containers",
+    sql: migrationThirtyFiveSql,
+    version: 35,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtySixSql),
+    name: "project-metadata-previews",
+    sql: migrationThirtySixSql,
+    version: 36,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtySevenSql),
+    name: "record-only-external-interactions",
+    sql: migrationThirtySevenSql,
+    version: 37,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyEightSql),
+    name: "vendor-executor-connections",
+    sql: migrationThirtyEightSql,
+    version: 38,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyNineSql),
+    name: "vendor-executor-session-bindings",
+    sql: migrationThirtyNineSql,
+    version: 39,
+  },
+  {
+    checksum: migrationChecksum(migrationFortySql),
+    name: "vendor-integration-authorizations",
+    sql: migrationFortySql,
+    version: 40,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyOneSql),
+    name: "session-stop-resume",
+    sql: migrationFortyOneSql,
+    version: 41,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyTwoSql),
+    name: "connection-usage",
+    sql: migrationFortyTwoSql,
+    version: 42,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyThreeSql),
+    name: "advisory-leases",
+    sql: migrationFortyThreeSql,
+    version: 43,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyFourSql),
+    name: "emergency-holds",
+    sql: migrationFortyFourSql,
+    version: 44,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyFiveSql),
+    name: "gateway-connections",
+    sql: migrationFortyFiveSql,
+    version: 45,
+  },
+  {
+    checksum: migrationChecksum(migrationFortySixSql),
+    name: "run-ledger",
+    sql: migrationFortySixSql,
+    version: 46,
+  },
+  {
+    checksum: migrationChecksum(migrationFortySevenSql),
+    name: "session-credentials-and-guards",
+    sql: migrationFortySevenSql,
+    version: 47,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyEightSql),
+    name: "session-worktrees",
+    sql: migrationFortyEightSql,
+    version: 48,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyNineSql),
+    name: "session-adoption",
+    sql: migrationFortyNineSql,
+    version: 49,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftySql),
+    name: "session-stream-records",
+    sql: migrationFiftySql,
+    version: 50,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyOneSql),
+    name: "remote-nodes",
+    sql: migrationFiftyOneSql,
+    version: 51,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyTwoSql),
+    name: "adoption-previews-only",
+    sql: migrationFiftyTwoSql,
+    version: 52,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyThreeSql),
+    name: "connection-setup-previews",
+    sql: migrationFiftyThreeSql,
+    version: 53,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyFourSql),
+    name: "session-approvals",
+    sql: migrationFiftyFourSql,
+    version: 54,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyFiveSql),
+    name: "session-worker-skills",
+    sql: migrationFiftyFiveSql,
+    version: 55,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftySixSql),
+    name: "runtime-failure-details",
+    sql: migrationFiftySixSql,
+    version: 56,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftySevenSql),
+    name: "permit-containment",
+    sql: migrationFiftySevenSql,
+    version: 57,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyEightSql),
+    name: "session-titles",
+    sql: migrationFiftyEightSql,
+    version: 58,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyNineSql),
+    name: "pi-rpc-interpreter-version",
+    sql: migrationFiftyNineSql,
+    version: 59,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtySql),
+    name: "team-workspace-bootstrap",
+    sql: migrationSixtySql,
+    version: 60,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyOneSql),
+    name: "harness-update-policy",
+    sql: migrationSixtyOneSql,
+    version: 61,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyTwoSql),
+    name: "session-effort",
+    sql: migrationSixtyTwoSql,
+    version: 62,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyThreeSql),
+    name: "agent-definitions",
+    sql: migrationSixtyThreeSql,
+    version: 63,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyFourSql),
+    name: "scheduled-sessions",
+    sql: migrationSixtyFourSql,
+    version: 64,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyFiveSql),
+    name: "manual-routine-fires",
+    sql: migrationSixtyFiveSql,
+    version: 65,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtySixSql),
+    name: "remote-node-register-previews",
+    sql: migrationSixtySixSql,
+    version: 66,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtySevenSql),
+    name: "terminal-output-in-memory",
+    sql: migrationSixtySevenSql,
+    version: 67,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyEightSql),
+    name: "connection-access",
+    sql: migrationSixtyEightSql,
+    version: 68,
+  },
   {
     checksum: migrationChecksum(migrationSixtyNineSql),
     name: "event-journal",
@@ -920,13 +618,48 @@ const migrations: readonly Migration[] = [
     sql: migrationSixtyNineSql,
     version: 69,
   },
-  migration(70, "session-start-directory", migrationSeventySql),
-  migration(71, "event-journal-node-id", migrationSeventyOneSql),
-  migration(72, "receipt-aggregate-revision", migrationSeventyTwoSql),
-  migration(73, "event-row-state-columns", migrationSeventyThreeSql),
-  migration(74, "event-journal-counters", migrationSeventyFourSql),
-  migration(75, "connection-session-capacity", migrationSeventyFiveSql),
-  migration(76, "approval-grants", migrationSeventySixSql),
+  {
+    checksum: migrationChecksum(migrationSeventySql),
+    name: "session-start-directory",
+    sql: migrationSeventySql,
+    version: 70,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyOneSql),
+    name: "event-journal-node-id",
+    sql: migrationSeventyOneSql,
+    version: 71,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyTwoSql),
+    name: "receipt-aggregate-revision",
+    sql: migrationSeventyTwoSql,
+    version: 72,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyThreeSql),
+    name: "event-row-state-columns",
+    sql: migrationSeventyThreeSql,
+    version: 73,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyFourSql),
+    name: "event-journal-counters",
+    sql: migrationSeventyFourSql,
+    version: 74,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyFiveSql),
+    name: "connection-session-capacity",
+    sql: migrationSeventyFiveSql,
+    version: 75,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventySixSql),
+    name: "approval-grants",
+    sql: migrationSeventySixSql,
+    version: 76,
+  },
   {
     checksum: migrationChecksum(migrationSeventySevenSql),
     name: "session-activity",
@@ -934,9 +667,24 @@ const migrations: readonly Migration[] = [
     sql: migrationSeventySevenSql,
     version: 77,
   },
-  migration(78, "host-authority-sessions", migrationSeventyEightSql),
-  migration(79, "session-labels", migrationSeventyNineSql),
-  migration(80, "session-archived-at", migrationEightySql),
+  {
+    checksum: migrationChecksum(migrationSeventyEightSql),
+    name: "host-authority-sessions",
+    sql: migrationSeventyEightSql,
+    version: 78,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventyNineSql),
+    name: "session-labels",
+    sql: migrationSeventyNineSql,
+    version: 79,
+  },
+  {
+    checksum: migrationChecksum(migrationEightySql),
+    name: "session-archived-at",
+    sql: migrationEightySql,
+    version: 80,
+  },
   {
     checksum: migrationChecksum(migrationEightyOneSql),
     name: "session-status",
@@ -944,99 +692,378 @@ const migrations: readonly Migration[] = [
     sql: migrationEightyOneSql,
     version: 81,
   },
-  migration(82, "webhooks", migrationEightyTwoSql),
-  migration(83, "turn-signal", migrationEightyThreeSql),
-  migration(84, "routine-agent", migrationEightyFourSql),
-  migration(85, "routine-continue", migrationEightyFiveSql),
-  migration(86, "executor-binding-id", migrationEightySixSql),
-  migration(87, "agent-work-board", migrationEightySevenSql),
-  migration(88, "node-pairings", migrationEightyEightSql),
-  migration(89, "github-pull-requests", migrationEightyNineSql),
-  migration(90, "session-goals", migrationNinetySql),
-  migration(91, "gateway-key-reference", migrationNinetyOneSql),
-  migration(92, "turn-attachments", migrationNinetyTwoSql),
-  migration(93, "routine-triggers", migrationNinetyThreeSql),
-  migration(94, "routine-event", migrationNinetyFourSql),
-  migration(95, "person-inbox", migrationNinetyFiveSql),
-  migration(96, "project-instructions", migrationNinetySixSql),
-  migration(97, "board-task-claims", migrationNinetySevenSql),
-  migration(98, "board-task-needs", migrationNinetyEightSql),
-  migration(99, "project-knowledge", migrationNinetyNineSql),
-  migration(100, "routine-schedule-kinds", migrationOneHundredSql),
-  migration(101, "session-delegation", migrationOneHundredOneSql),
-  migration(102, "secret-requests", migrationOneHundredTwoSql),
-  migration(103, "session-setup-approvals", migrationOneHundredThreeSql),
-  migration(104, "bot-principals", migrationOneHundredFourSql),
-  migration(105, "session-spawn-caps", migrationOneHundredFiveSql),
-  migration(106, "bot-confirmations", migrationOneHundredSixSql),
-  migration(107, "routine-precheck", migrationOneHundredSevenSql),
-  migration(108, "session-goal-dod", migrationOneHundredEightSql),
-  migration(109, "session-drift-states", migrationOneHundredNineSql),
-  migration(110, "session-remote-children", migrationOneHundredTenSql),
-  migration(111, "inbox-goal-drift", migrationOneHundredElevenSql),
-  migration(112, "session-pause-marker", migrationOneHundredTwelveSql),
-  migration(
-    113,
-    "integration-permit-owner-kind-bound",
-    migrationOneHundredThirteenSql,
-  ),
-  migration(114, "drift-silent-turn-rule", migrationOneHundredFourteenSql),
-  migration(115, "routine-definition-edit", migrationOneHundredFifteenSql),
-  migration(
-    116,
-    "session-claim-writer-and-detachment",
-    migrationOneHundredSixteenSql,
-  ),
-  migration(117, "integration-pi-executors", migrationOneHundredSeventeenSql),
-  migration(118, "pr-links-through-the-host", migrationOneHundredEighteenSql),
-  migration(119, "vendor-session-model", migrationOneHundredNineteenSql),
-  migration(120, "integration-acp-executors", migrationOneHundredTwentySql),
-  migration(121, "connection-endpoint-host", migrationOneHundredTwentyOneSql),
-  migration(122, "session-parent-wakes", migrationOneHundredTwentyTwoSql),
-  migration(
-    123,
-    "session-child-question-approval-wakes",
-    migrationOneHundredTwentyThreeSql,
-  ),
-  migration(124, "project-pages", migrationOneHundredTwentyFourSql),
-  migration(
-    125,
-    "session-remote-child-wakes",
-    migrationOneHundredTwentyFiveSql,
-  ),
-  migration(126, "event-subscriptions", migrationOneHundredTwentySixSql),
-  migration(127, "session-synced-skills", migrationOneHundredTwentySevenSql),
-  migration(128, "session-pins", migrationOneHundredTwentyEightSql),
-  migration(129, "session-turn-native-ids", migrationOneHundredTwentyNineSql),
-  migration(130, "session-search-index", migrationOneHundredThirtySql),
-  migration(131, "pr-unlink", migrationOneHundredThirtyOneSql),
-  migration(132, "session-worktree-restore", migrationOneHundredThirtyTwoSql),
-  migration(133, "session-goal-versions", migrationOneHundredThirtyThreeSql),
-  migration(
-    134,
-    "project-guard-browser-network",
-    migrationOneHundredThirtyFourSql,
-  ),
-  migration(135, "secret-use-intents", migrationOneHundredThirtyFiveSql),
-  migration(136, "session-executor-settings", migrationOneHundredThirtySixSql),
-  migration(
-    137,
-    "session-messages-across-workspaces",
-    migrationOneHundredThirtySevenSql,
-  ),
-  migration(138, "inbox-must-read", migrationOneHundredThirtyEightSql),
-  migration(139, "claude-code-login-owner", migrationOneHundredThirtyNineSql),
-  migration(
-    140,
-    "mcp-servers-and-session-tool-selections",
-    migrationOneHundredFortySql,
-  ),
-  migration(
-    141,
-    "session-usage-limit-recovery",
-    migrationOneHundredFortyOneSql,
-  ),
-  migration(142, "project-links", migrationOneHundredFortyTwoSql),
+  {
+    checksum: migrationChecksum(migrationEightyTwoSql),
+    name: "webhooks",
+    sql: migrationEightyTwoSql,
+    version: 82,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyThreeSql),
+    name: "turn-signal",
+    sql: migrationEightyThreeSql,
+    version: 83,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyFourSql),
+    name: "routine-agent",
+    sql: migrationEightyFourSql,
+    version: 84,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyFiveSql),
+    name: "routine-continue",
+    sql: migrationEightyFiveSql,
+    version: 85,
+  },
+  {
+    checksum: migrationChecksum(migrationEightySixSql),
+    name: "executor-binding-id",
+    sql: migrationEightySixSql,
+    version: 86,
+  },
+  {
+    checksum: migrationChecksum(migrationEightySevenSql),
+    name: "agent-work-board",
+    sql: migrationEightySevenSql,
+    version: 87,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyEightSql),
+    name: "node-pairings",
+    sql: migrationEightyEightSql,
+    version: 88,
+  },
+  {
+    checksum: migrationChecksum(migrationEightyNineSql),
+    name: "github-pull-requests",
+    sql: migrationEightyNineSql,
+    version: 89,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetySql),
+    name: "session-goals",
+    sql: migrationNinetySql,
+    version: 90,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyOneSql),
+    name: "gateway-key-reference",
+    sql: migrationNinetyOneSql,
+    version: 91,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyTwoSql),
+    name: "turn-attachments",
+    sql: migrationNinetyTwoSql,
+    version: 92,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyThreeSql),
+    name: "routine-triggers",
+    sql: migrationNinetyThreeSql,
+    version: 93,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyFourSql),
+    name: "routine-event",
+    sql: migrationNinetyFourSql,
+    version: 94,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyFiveSql),
+    name: "person-inbox",
+    sql: migrationNinetyFiveSql,
+    version: 95,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetySixSql),
+    name: "project-instructions",
+    sql: migrationNinetySixSql,
+    version: 96,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetySevenSql),
+    name: "board-task-claims",
+    sql: migrationNinetySevenSql,
+    version: 97,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyEightSql),
+    name: "board-task-needs",
+    sql: migrationNinetyEightSql,
+    version: 98,
+  },
+  {
+    checksum: migrationChecksum(migrationNinetyNineSql),
+    name: "project-knowledge",
+    sql: migrationNinetyNineSql,
+    version: 99,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSql),
+    name: "routine-schedule-kinds",
+    sql: migrationOneHundredSql,
+    version: 100,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredOneSql),
+    name: "session-delegation",
+    sql: migrationOneHundredOneSql,
+    version: 101,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwoSql),
+    name: "secret-requests",
+    sql: migrationOneHundredTwoSql,
+    version: 102,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThreeSql),
+    name: "session-setup-approvals",
+    sql: migrationOneHundredThreeSql,
+    version: 103,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFourSql),
+    name: "bot-principals",
+    sql: migrationOneHundredFourSql,
+    version: 104,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiveSql),
+    name: "session-spawn-caps",
+    sql: migrationOneHundredFiveSql,
+    version: 105,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSixSql),
+    name: "bot-confirmations",
+    sql: migrationOneHundredSixSql,
+    version: 106,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSevenSql),
+    name: "routine-precheck",
+    sql: migrationOneHundredSevenSql,
+    version: 107,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredEightSql),
+    name: "session-goal-dod",
+    sql: migrationOneHundredEightSql,
+    version: 108,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredNineSql),
+    name: "session-drift-states",
+    sql: migrationOneHundredNineSql,
+    version: 109,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTenSql),
+    name: "session-remote-children",
+    sql: migrationOneHundredTenSql,
+    version: 110,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredElevenSql),
+    name: "inbox-goal-drift",
+    sql: migrationOneHundredElevenSql,
+    version: 111,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwelveSql),
+    name: "session-pause-marker",
+    sql: migrationOneHundredTwelveSql,
+    version: 112,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirteenSql),
+    name: "integration-permit-owner-kind-bound",
+    sql: migrationOneHundredThirteenSql,
+    version: 113,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFourteenSql),
+    name: "drift-silent-turn-rule",
+    sql: migrationOneHundredFourteenSql,
+    version: 114,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFifteenSql),
+    name: "routine-definition-edit",
+    sql: migrationOneHundredFifteenSql,
+    version: 115,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSixteenSql),
+    name: "session-claim-writer-and-detachment",
+    sql: migrationOneHundredSixteenSql,
+    version: 116,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSeventeenSql),
+    name: "integration-pi-executors",
+    sql: migrationOneHundredSeventeenSql,
+    version: 117,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredEighteenSql),
+    name: "pr-links-through-the-host",
+    sql: migrationOneHundredEighteenSql,
+    version: 118,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredNineteenSql),
+    name: "vendor-session-model",
+    sql: migrationOneHundredNineteenSql,
+    version: 119,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySql),
+    name: "integration-acp-executors",
+    sql: migrationOneHundredTwentySql,
+    version: 120,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyOneSql),
+    name: "connection-endpoint-host",
+    sql: migrationOneHundredTwentyOneSql,
+    version: 121,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyTwoSql),
+    name: "session-parent-wakes",
+    sql: migrationOneHundredTwentyTwoSql,
+    version: 122,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyThreeSql),
+    name: "session-child-question-approval-wakes",
+    sql: migrationOneHundredTwentyThreeSql,
+    version: 123,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFourSql),
+    name: "project-pages",
+    sql: migrationOneHundredTwentyFourSql,
+    version: 124,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    name: "session-remote-child-wakes",
+    sql: migrationOneHundredTwentyFiveSql,
+    version: 125,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySixSql),
+    name: "event-subscriptions",
+    sql: migrationOneHundredTwentySixSql,
+    version: 126,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySevenSql),
+    name: "session-synced-skills",
+    sql: migrationOneHundredTwentySevenSql,
+    version: 127,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyEightSql),
+    name: "session-pins",
+    sql: migrationOneHundredTwentyEightSql,
+    version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-turn-native-ids",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySql),
+    name: "session-search-index",
+    sql: migrationOneHundredThirtySql,
+    version: 130,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyOneSql),
+    name: "pr-unlink",
+    sql: migrationOneHundredThirtyOneSql,
+    version: 131,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFourSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredThirtyFourSql,
+    version: 134,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFiveSql),
+    name: "secret-use-intents",
+    sql: migrationOneHundredThirtyFiveSql,
+    version: 135,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySixSql),
+    name: "session-executor-settings",
+    sql: migrationOneHundredThirtySixSql,
+    version: 136,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySevenSql),
+    name: "session-messages-across-workspaces",
+    sql: migrationOneHundredThirtySevenSql,
+    version: 137,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyEightSql),
+    name: "inbox-must-read",
+    sql: migrationOneHundredThirtyEightSql,
+    version: 138,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyNineSql),
+    name: "claude-code-login-owner",
+    sql: migrationOneHundredThirtyNineSql,
+    version: 139,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySql),
+    name: "mcp-servers-and-session-tool-selections",
+    sql: migrationOneHundredFortySql,
+    version: 140,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyOneSql),
+    name: "session-usage-limit-recovery",
+    sql: migrationOneHundredFortyOneSql,
+    version: 141,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyTwoSql),
+    name: "routine-target-session",
+    sql: migrationOneHundredFortyTwoSql,
+    version: 142,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySixSql),
+    name: "project-links",
+    sql: migrationOneHundredFortySixSql,
+    version: 146,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;

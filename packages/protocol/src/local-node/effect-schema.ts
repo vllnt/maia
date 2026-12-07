@@ -41,6 +41,10 @@ import {
   discoveryResultEffectSchema,
 } from "../discovery/effect-schema.js";
 import {
+  editorRequestEffectSchema,
+  editorResultEffectSchema,
+} from "../editor/effect-schema.js";
+import {
   aggregateRevisionEffectSchema,
   protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
@@ -318,6 +322,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardManageRequestEffectSchema,
   boardThreadRequestEffectSchema,
   browserRequestEffectSchema,
+  editorRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
@@ -715,6 +720,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardManageResultEffectSchema,
   typeof boardThreadResultEffectSchema,
   typeof browserResultEffectSchema,
+  typeof editorResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
@@ -784,6 +790,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardManageResultEffectSchema,
     boardThreadResultEffectSchema,
     browserResultEffectSchema,
+    editorResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,

@@ -29,6 +29,8 @@ container.list
 container.show
 context.show
 discovery.sessions.list
+editor.list
+editor.open
 goal.clear
 goal.set
 goal.show

@@ -203,10 +203,12 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * and `revise`, beside those leaves (CONNECTORS).
  * 7 Dec: KNOWLEDGE K2's `goal list` leaf and `--in-project` list scope fit
  * within it beside CONNECTORS (tree help 139,532 B).
+ * 7 Dec: +1 KiB for the `editor` group and its `list` and `open` leaves
+ * (WORKBENCH E1) beside #302 (tree help 140,748 B).
  * 7 Dec: +2 KiB for `project link`, `project unlink` and the `project
- * links` group (PROJECT-LINKS) beside K2 (tree help 141,479 B).
+ * links` group (PROJECT-LINKS) beside E1 (tree help 142,236 B).
  */
-const TREE_HELP_BUDGET_BYTES = 139 * 1024;
+const TREE_HELP_BUDGET_BYTES = 140 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

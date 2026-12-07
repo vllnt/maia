@@ -8,6 +8,7 @@ import {
   type Changing,
   classOf,
   commandOf,
+  DIGEST,
   EMPTY,
   field,
   fileOf,
@@ -203,6 +204,28 @@ void test("skips an agent whose home Session the plan skips, and writes nothing 
     [],
   );
   assert.deepEqual(sent(run, "goal.set"), []);
+});
+
+void test("applies a routine that targets a session of the file: its prompt goes into that Session, and a second apply finds it", async () => {
+  const { agent: _agent, ...unrun } = DIGEST;
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf({
+    ...MIGRATION,
+    routines: [{ ...unrun, session: { sourceId: "session-41" } }],
+  });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  assert.ok(outcomes(run).includes("routines routine-digest applied"));
+  const [preview] = sent(run, "routine.create.preview");
+  assert.deepEqual(field(preview, "template"), {
+    mode: "continue",
+    projectId: field(field(preview, "template"), "projectId"),
+    prompt: DIGEST.prompt,
+    sessionId: SESSION_ID,
+  });
+  const again = await migrate(["apply", path], box, [["--yes"]]);
+  assert.deepEqual(writesOf(again), []);
+  assert.ok(outcomes(again).includes("routines routine-digest exists"));
 });
 
 void test("an agent whose home Session this run did not apply is not attempted, and sets no goal", async () => {

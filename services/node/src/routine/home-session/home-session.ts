@@ -39,7 +39,7 @@ export const homeSessionOf = (
     : homeSessionId;
 };
 
-/** A routine that continues needs its Agent's home Session to take a turn now. */
+/** A routine that continues needs its Agent's home Session, or its target Session, to take a turn now. */
 export const lacksHomeSession = (
   template: RoutineTemplate,
   homeSessionId: string | undefined,

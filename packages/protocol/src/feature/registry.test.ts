@@ -124,6 +124,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "browser",
       "source-control",
       "mcp-servers",
+      "editor",
       "project-links",
     ],
   );
@@ -671,6 +672,8 @@ test("pins the exact set of methods the private-network listener never serves", 
     [
       "connection.gateway.create",
       "connection.github.create",
+      "editor.list",
+      "editor.open",
       "mcp.servers.change.confirm",
       "mcp.servers.change.preview",
       "node.pairing.confirm",
@@ -755,6 +758,7 @@ test("pins the exact set of paired reads a reader credential may not call", () =
       entry.projections.operatorOnly === true,
   );
   assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
+    "editor.list",
     "migration.plan.check",
     "project.discover",
     "project.links.list",
@@ -836,6 +840,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "container.show",
       "context.show",
       "discovery.sessions.list",
+      "editor.list",
+      "editor.open",
       "events.read",
       "execution.catalog.get",
       "execution.checkpoint.show",

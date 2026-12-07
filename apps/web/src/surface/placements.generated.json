@@ -46,6 +46,8 @@
     "container.index.list": ["shell-data/read.ts"],
     "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
     "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
+    "editor.list": ["shell-data/editor/port.ts"],
+    "editor.open": ["shell-data/editor/port.ts"],
     "goal.set": ["goal/commands.ts"],
     "goal.show": ["goal/commands.ts", "shell-data/control/programs.ts"],
     "goal.transition": ["shell-data/control/programs.ts"],

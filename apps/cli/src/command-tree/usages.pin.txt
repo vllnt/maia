@@ -57,6 +57,8 @@ container show <container-id> [--limit <1..100>] [--after <cursor>]
 context show [--attached]
 dashboard [--plain]
 doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]
+editor list
+editor open [<path>[:<line>]] (--session <id> | --project <id>) [--editor <id>] [--command-id <id>]
 events read [--kind <kind>]... [--since <cursor>] [--subject <type>:<id>] [--limit <1..100>]
 execution catalog show
 execution checkpoint create --instance <instance-id> --expected-instance-revision <revision> [--command-id <id>]
@@ -218,7 +220,7 @@ routine show <routine-id>
 routine trigger add (<routine-id> [--filter <path=value>...] [--rate-per-minute <1..60>] [--command-id <id>] (--dry-run | --yes --secret-stdin) | --confirm-stdin)
 routine trigger disable <trigger-id> --expected-revision <revision> [--command-id <id>]
 routine trigger list --routine <routine-id>
-routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--session <session-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin [--command-id <id>]
 run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
 run dispatch show --run <run-id>

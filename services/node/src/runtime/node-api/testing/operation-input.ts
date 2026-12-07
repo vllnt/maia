@@ -231,6 +231,7 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
     "connection.gateway.create",
     { apiKeyEnv: "MAIA_GATEWAY_API_KEY", baseUrl: "https://gateway.invalid" },
   ],
+  ["editor.open", { sessionId: "session_matrix" }],
   ["execution.command.run", { executable: "/usr/bin/env" }],
   ["execution.relocation.apply", { planDigest: `sha256:${HEX}` }],
   ["execution.worktree.create", { baseRevision: HEX.slice(0, 40) }],

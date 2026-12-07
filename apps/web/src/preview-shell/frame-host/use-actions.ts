@@ -99,6 +99,16 @@ const goToPersonal = (
     go(pathOf({ kind: "workspace", workspaceId: personal.id }));
 };
 
+/**
+ * Mod+Shift+O presses the Session header's Open in editor, so the shortcut
+ * opens the editor picked last and shows a refusal where the button does;
+ * nothing where the page shows no Session.
+ */
+const pressOpenInEditor = () => {
+  const button = document.querySelector(`#${CENTRE_ID} [data-open-in-editor]`);
+  if (button instanceof HTMLElement) button.click();
+};
+
 /** Mod+K closes an open launcher and opens a closed one. */
 const flipLauncher = (launcher: FrameParts["launcher"]) => {
   if (launcher.open) launcher.setOpen(false);
@@ -194,6 +204,9 @@ const runOpener = (
 ) => {
   const { launcher, overlay } = parts;
   switch (opener) {
+    case "open-in-editor":
+      pressOpenInEditor();
+      return;
     case "launcher":
       flipLauncher(launcher);
       return;

@@ -7,6 +7,7 @@ import {
   ACCOUNTABLE,
   type Changing,
   classOf,
+  DIGEST,
   EMPTY,
   field,
   fileOf,
@@ -23,6 +24,14 @@ import {
   writesOf,
   written,
 } from "./testing/node.js";
+
+/** A refusal of the Node's session check. */
+const SESSION_REFUSED = {
+  code: "executor_unavailable",
+  fix: "Install the session's executor on this Node.",
+  forecast: "refuse",
+  reason: "The Node has no executor of this name.",
+};
 
 /** The refusal the Node's routine check gives an interval too short. */
 const TOO_SHORT = {
@@ -187,14 +196,7 @@ void test("plan refuses an agent whose home Session the Node's check refuses, an
   const held = {
     ...EMPTY,
     forecast: (entry: unknown) =>
-      field(entry, "class") === "sessions"
-        ? {
-            code: "executor_unavailable",
-            fix: "Install the session's executor on this Node.",
-            forecast: "refuse",
-            reason: "The Node has no executor of this name.",
-          }
-        : undefined,
+      field(entry, "class") === "sessions" ? SESSION_REFUSED : undefined,
   };
   const path = await fileOf(MANAGED);
   const planned = await migrate(["plan", path], { held }, [ACCOUNTABLE]);
@@ -213,6 +215,33 @@ void test("plan refuses an agent whose home Session the Node's check refuses, an
       ...writesTo(applied, "agents."),
       ...writesTo(applied, "goal."),
     ],
+    [],
+  );
+});
+
+void test("plan refuses a routine whose target Session the Node's check refuses, and the apply sends neither", async () => {
+  const { agent: _agent, ...unrun } = DIGEST;
+  const held = {
+    ...EMPTY,
+    forecast: (entry: unknown) =>
+      field(entry, "class") === "sessions" ? SESSION_REFUSED : undefined,
+  };
+  const path = await fileOf({
+    ...MIGRATION,
+    routines: [{ ...unrun, session: { sourceId: "session-41" } }],
+  });
+  const planned = await migrate(["plan", path], { held }, [ACCOUNTABLE]);
+  const items = field(classOf(planned, "routines"), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items.map((entry: unknown) => text(entry, "code")),
+    ["dependency_not_applied"],
+  );
+  const applied = await migrate(["apply", path], { held }, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.deepEqual(
+    [...writesTo(applied, "session.adopt"), ...writesTo(applied, "routine.")],
     [],
   );
 });

@@ -71,6 +71,10 @@ const ENTRIES = [
   ["new-routine", { keys: [], label: "New Routine" }],
   ["new-session", { keys: ["N"], label: "New Session" }],
   [
+    "open-in-editor",
+    { keys: ["Mod", "Shift", "O"], label: "Open the Session in an editor" },
+  ],
+  [
     "row-archive",
     { keys: ["E"], label: "Archive the focused Session (with Undo)" },
   ],
