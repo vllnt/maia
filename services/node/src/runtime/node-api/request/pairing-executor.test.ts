@@ -3,13 +3,18 @@ import {
   type LocalNodeRequestPayload,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
-import { CallerOperations } from "./caller-operations.js";
+import {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
   makePairingCredentialRequestExecutor,
@@ -573,11 +578,11 @@ describe("pairing credential request executor", () => {
 
 describe("the operations a paired credential names to the reads it makes", () => {
   it("names its role's operations to what the delegate runs, so a Page's live blocks read within them", async () => {
-    const seen: Option.Option<ReadonlySet<string>>[] = [];
+    const seen: CallerGate[] = [];
     const execute = makePairingCredentialRequestExecutor({
       delegate: () =>
-        Effect.map(CallerOperations, (admitted) => {
-          seen.push(admitted);
+        Effect.map(CallerOperations, (gate) => {
+          seen.push(gate);
           return delegated;
         }),
       person: PERSON,
@@ -593,10 +598,17 @@ describe("the operations a paired credential names to the reads it makes", () =>
         "s".repeat(43),
       ),
     );
-    const admitted = Option.getOrThrow(seen[0] ?? Option.none());
-    expect(admitted.has("project.page.show")).toBe(true);
-    expect(admitted.has("goal.list")).toBe(true);
-    expect(admitted.has("session.create")).toBe(false);
-    expect(Option.isNone(await Effect.runPromise(CallerOperations))).toBe(true);
+    const [gate = { kind: "unset" }] = seen;
+    expect(callerAdmits(gate, "project.page.show")).toBe(true);
+    expect(callerAdmits(gate, "goal.list")).toBe(true);
+    expect(callerAdmits(gate, "session.create")).toBe(false);
+  });
+
+  it("leaves the caller gate unset outside an executor, and an unset gate admits nothing", async () => {
+    const gate = await Effect.runPromise(CallerOperations);
+    expect(gate).toEqual({ kind: "unset" });
+    expect(callerAdmits(gate, "project.page.show")).toBe(false);
+    expect(callerAdmits(gate, "goal.list")).toBe(false);
+    expect(callerAdmits(OPERATOR_CALLER, "goal.list")).toBe(true);
   });
 });

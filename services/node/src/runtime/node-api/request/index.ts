@@ -3,7 +3,12 @@ export {
   statusCode,
   withFaultWarning,
 } from "./answer-status.js";
-export { CallerOperations } from "./caller-operations.js";
+export {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
 export {
   type CoordinatorApprovalRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,

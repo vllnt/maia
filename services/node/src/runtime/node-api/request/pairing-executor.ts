@@ -10,7 +10,7 @@ import {
   MAIA_FEATURE_OPERATIONS,
   type MaiaFeatureOperationDescriptor,
 } from "@maiaos/protocol/feature-registry";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -180,10 +180,10 @@ export const makePairingCredentialRequestExecutor =
           stop: false,
         } satisfies LocalNodeRequestOutcome;
       return yield* input.delegate(request).pipe(
-        Effect.provideService(
-          CallerOperations,
-          Option.some(ROLE_OPERATIONS[principal.role]),
-        ),
+        Effect.provideService(CallerOperations, {
+          kind: "role",
+          operations: ROLE_OPERATIONS[principal.role],
+        }),
         Effect.annotateLogs({
           clientId: principal.clientId,
           pairingId: principal.pairingId,

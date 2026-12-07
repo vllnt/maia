@@ -11,7 +11,7 @@ import {
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect, Option, Queue } from "effect";
+import { Effect, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
@@ -94,7 +94,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { CallerOperations } from "../runtime/node-api/request/index.js";
+import {
+  callerAdmits,
+  CallerOperations,
+} from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
@@ -999,16 +1002,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       Effect.flatMap(
         withLiveBlocks({
           read: (bound) =>
-            Effect.flatMap(CallerOperations, (admitted) =>
-              Option.match(admitted, {
-                onNone: () => true,
-                onSome: (operations) => operations.has(bound.method),
-              })
+            Effect.flatMap(CallerOperations, (gate) =>
+              callerAdmits(gate, bound.method)
                 ? executeFeatureControlRequest(services, bound, context)
                 : Effect.fail(
                     makeNodeRuntimeError(
                       SESSION_ROLE_DENIED_ERROR_CODE,
-                      `The caller's pairing role does not allow ${bound.method}.`,
+                      gate.kind === "unset"
+                        ? `The Node does not know the caller's gate, so it refuses ${bound.method}.`
+                        : `The caller's pairing role does not allow ${bound.method}.`,
                     ),
                   ),
             ),

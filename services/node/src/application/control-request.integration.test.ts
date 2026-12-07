@@ -10,11 +10,15 @@ import {
   ROUTINE_AGGREGATE_TYPE,
   SESSION_GOAL_TARGET_TYPE,
 } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { CallerOperations } from "../runtime/node-api/request/index.js";
+import {
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "../runtime/node-api/request/index.js";
 
 import { createBoardTask } from "./testing/board-session.js";
 import {
@@ -1019,6 +1023,16 @@ const goalRows = (shown: Shown, blockId: string): readonly string[] => {
     : [];
 };
 
+/** A person's Page show behind an explicit caller gate: the operator's unless a test names another. */
+const showAs = (
+  node: Node,
+  parameters: { readonly projectId: string; readonly slug: string },
+  gate: CallerGate = OPERATOR_CALLER,
+) =>
+  call(node, { method: "project.page.show", parameters }).pipe(
+    Effect.provideService(CallerOperations, gate),
+  );
+
 const shownOf = (payload: unknown): Shown => {
   const value = payload as { readonly ok: boolean; readonly result: Shown };
   return value.result;
@@ -1067,10 +1081,7 @@ describe("Project Page live blocks and goal.list (K2)", () => {
           },
         });
         const show = { projectId, slug: "goals" } as const;
-        const asPerson = yield* call(node, {
-          method: "project.page.show",
-          parameters: show,
-        });
+        const asPerson = yield* showAs(node, show);
         const everyone = [worker.sessionId, peer.sessionId].toSorted();
         expect(goalRows(asPerson, "blk_goals")).toEqual(everyone);
         expect(goalRows(asPerson, "blk_old_goal")).toEqual(everyone);
@@ -1107,10 +1118,7 @@ describe("Project Page live blocks and goal.list (K2)", () => {
 
         // Acceptance 2: past its freshness under the test clock, the metric reads stale.
         yield* TestClock.adjust("61 minutes");
-        const later = yield* call(node, {
-          method: "project.page.show",
-          parameters: show,
-        });
+        const later = yield* showAs(node, show);
         expect(later.metrics.blk_ci).toEqual({ stale: true });
 
         // Acceptance 3: the Node refuses a binding that names another Project.
@@ -1167,11 +1175,8 @@ const pageWith = (
     },
   });
 
-const showAsPerson = (node: Node, slug: string) =>
-  call(node, {
-    method: "project.page.show",
-    parameters: { projectId: node.projectId, slug },
-  });
+const showAsPerson = (node: Node, slug: string, gate?: CallerGate) =>
+  showAs(node, { projectId: node.projectId, slug }, gate);
 
 /** The ids of a board block's tasks, or its refusal. */
 const boardIds = (shown: Shown, blockId: string) => {
@@ -1292,13 +1297,18 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
         });
 
         // A paired reader's live blocks read within its role's operations.
-        const paired = yield* showAsPerson(node, "refusals").pipe(
-          Effect.provideService(
-            CallerOperations,
-            Option.some(new Set(["project.page.show", "goal.list"])),
-          ),
-        );
+        const paired = yield* showAsPerson(node, "refusals", {
+          kind: "role",
+          operations: new Set(["project.page.show", "goal.list"]),
+        });
         expect(paired.live.blk_inbox).toEqual({ refused: "role_denied" });
+
+        // A show no executor named a gate for reads none of its live blocks.
+        const ungated = yield* call(node, {
+          method: "project.page.show",
+          parameters: { projectId: node.projectId, slug: "refusals" },
+        });
+        expect(ungated.live.blk_inbox).toEqual({ refused: "role_denied" });
       }).pipe(Effect.scoped),
   );
 
