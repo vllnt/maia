@@ -321,6 +321,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "skills.sync.confirm",
   "skills.sync.preview",
   "skills.sync.show",
+  "source-control.repositories.list",
   "source-control.status",
   "team-workspace.bootstrap.apply",
   "team-workspace.bootstrap.preview",

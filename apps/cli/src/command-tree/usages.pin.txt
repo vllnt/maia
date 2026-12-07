@@ -190,6 +190,7 @@ project page move --project <project-id> [--file <path>] [--command-id <id>]
 project page patch --project <project-id> [--file <path>] [--command-id <id>]
 project page restore --project <project-id> [--file <path>] [--command-id <id>]
 project page show --project <project-id> [--page <page-id> | --slug <slug>]
+project propose [--query <text>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project show <project-id>
