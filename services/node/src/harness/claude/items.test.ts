@@ -769,8 +769,8 @@ describe("Claude turn usage", () => {
         ]),
       ),
     ).toEqual({
-      cacheWriteTokens: 6,
       cachedInputTokens: 4,
+      cacheWriteTokens: 6,
       inputTokens: 20,
       outputTokens: 3,
       reasoningOutputTokens: 0,

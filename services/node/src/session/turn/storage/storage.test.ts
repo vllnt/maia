@@ -719,6 +719,15 @@ describe("durable session turns", () => {
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(
+        `INSERT INTO connections(connection_id, name, executor,
+           config_root_kind, config_root_path, state, max_concurrent_sessions,
+           revision, created_at, updated_at)
+         VALUES ('connection_usage', 'usage', 'claude-code', 'system-default',
+           NULL, 'enabled', 8, 1, ?, ?)`,
+      )
+      .run(sessionTestRecordedAt, sessionTestRecordedAt);
+    database
+      .prepare(
         `INSERT INTO session_executor_bindings(session_id, executor,
            connection_id, model, created_at)
          VALUES (?, 'claude-code', 'connection_usage', 'claude-chosen', ?)`,
@@ -752,8 +761,8 @@ describe("durable session turns", () => {
           reportedCostUsd: 0.0125,
           responseText: "Done.",
           tokenUsage: {
-            cacheWriteTokens: 5,
             cachedInputTokens: 2,
+            cacheWriteTokens: 5,
             inputTokens: 10,
             outputTokens: 4,
             reasoningOutputTokens: 0,
@@ -767,7 +776,7 @@ describe("durable session turns", () => {
       harness: "claude-code",
       model: "claude-reported",
       reportedCostUsd: 0.0125,
-      tokenUsage: { cacheWriteTokens: 5, cachedInputTokens: 2 },
+      tokenUsage: { cachedInputTokens: 2, cacheWriteTokens: 5 },
     });
     const unreadable = run("command_usage_unreadable", "7", 20);
     const fallback = completeTurn(

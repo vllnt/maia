@@ -411,42 +411,48 @@ const completionTokenUsageJson = (
   );
 };
 
-/** A reported model the protocol can carry, else none: the Session's chosen model stands in. */
-const reportedModel = (model: string | undefined): null | string =>
+/**
+ * A reported model the protocol can carry, else empty text, which the update
+ * stores as none so the Session's chosen model stands in.
+ */
+const reportedModel = (model: string | undefined): string =>
   model !== undefined && connectionModelIdSchema.safeParse(model).success
     ? model
-    : null;
+    : "";
 
-/** A reported cost the protocol can carry, else none. */
-const reportedCost = (cost: number | undefined): null | number =>
-  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : null;
+/** A reported cost the protocol can carry, else empty text, which the update stores as none. */
+const reportedCost = (cost: number | undefined): number | string =>
+  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : "";
 
 /**
- * Settles the running turn with what it used: the Session's executor and
- * account at completion, the model the runtime reported or else the one the
- * Session chose, and the cost the vendor reported. A Session bound to no
- * executor keeps the executor and account null. Never the prompt itself.
+ * Settles a running turn and records what it used: the Session's executor and
+ * account, the reported model or else the Session's chosen one, and the
+ * reported cost. Empty text binds as none.
+ */
+const completeTurnSql = `UPDATE session_turns SET state = 'completed',
+  response_text = ?, token_usage_json = ?,
+  harness = (SELECT executor FROM session_executor_bindings
+    WHERE session_id = session_turns.session_id),
+  connection_id = (SELECT connection_id FROM session_executor_bindings
+    WHERE session_id = session_turns.session_id),
+  model = COALESCE(NULLIF(?, ''), (SELECT COALESCE(sessions.executor_model, binding.model)
+    FROM sessions LEFT JOIN session_executor_bindings AS binding
+      ON binding.session_id = sessions.session_id
+    WHERE sessions.session_id = session_turns.session_id)),
+  reported_cost_usd = NULLIF(?, ''),
+  revision = ?, session_revision = ?, updated_at = ?
+  WHERE turn_id = ? AND state = 'running' AND revision = ?`;
+
+/**
+ * A Session bound to no executor keeps the executor and account none. The
+ * prompt itself is never part of the record.
  */
 const updateCompletedTurn = (
   database: DatabaseSync,
   input: CompletedTurnUpdate,
 ): void => {
   const result = database
-    .prepare(
-      `UPDATE session_turns SET state = 'completed', response_text = ?,
-       token_usage_json = ?,
-       harness = (SELECT executor FROM session_executor_bindings
-         WHERE session_id = session_turns.session_id),
-       connection_id = (SELECT connection_id FROM session_executor_bindings
-         WHERE session_id = session_turns.session_id),
-       model = COALESCE(?, (SELECT COALESCE(sessions.executor_model, binding.model)
-         FROM sessions LEFT JOIN session_executor_bindings AS binding
-           ON binding.session_id = sessions.session_id
-         WHERE sessions.session_id = session_turns.session_id)),
-       reported_cost_usd = ?,
-       revision = ?, session_revision = ?, updated_at = ?
-       WHERE turn_id = ? AND state = 'running' AND revision = ?`,
-    )
+    .prepare(completeTurnSql)
     .run(
       input.input.responseText,
       input.tokenUsageJson,

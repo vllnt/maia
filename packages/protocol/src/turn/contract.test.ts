@@ -184,8 +184,8 @@ describe("turn protocol", () => {
       responseText: "Done.",
       state: "completed",
       tokenUsage: {
-        cacheWriteTokens: 5,
         cachedInputTokens: 12,
+        cacheWriteTokens: 5,
         inputTokens: 20,
         outputTokens: 8,
         reasoningOutputTokens: 0,

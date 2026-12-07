@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 140;
+const VERSION = 143;
 const now = "2026-12-06T22:00:00.000Z";
 const nil = JSON.parse("null") as null;
 
@@ -21,11 +21,11 @@ const insertTurn = (database: DatabaseSync, id: string, sequence: number) =>
   database
     .prepare(
       `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
-        state, input_text, response_text, revision, session_revision,
-        created_at, updated_at)
-        VALUES (?, 'session_1', ?, ?, 'completed', 'ask', 'done', 1, 1, ?, ?)`,
+        state, input_text, runtime_turn_id, response_text, revision,
+        session_revision, created_at, updated_at)
+        VALUES (?, 'session_1', ?, ?, 'completed', 'ask', ?, 'done', 1, 1, ?, ?)`,
     )
-    .run(id, sequence, `command_${id}`, now, now);
+    .run(id, sequence, `command_${id}`, `runtime_${id}`, now, now);
 
 const usage = (database: DatabaseSync) =>
   database
@@ -93,6 +93,6 @@ describe(`migration v${String(VERSION)}`, () => {
         )
         .all(now)
         .map((row) => String(row.detail)),
-    ).toEqual([expect.stringContaining("session_turns_completed_at")]);
+    ).toEqual([expect.stringContaining("session_turns_state_updated")]);
   });
 });

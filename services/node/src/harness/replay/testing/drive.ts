@@ -118,6 +118,21 @@ const turnOf = (sessionId: string, id: string, text: string): Turn => ({
   updatedAt: RECORDED_AT,
 });
 
+/** What a completed turn recorded beyond its text, as fixture fields; none it did not report. */
+const completionFields = (input: {
+  readonly model?: string;
+  readonly reportedCostUsd?: number;
+  readonly tokenUsage?: { readonly cacheWriteTokens?: number };
+}): TraceEvent => ({
+  ...(input.model === undefined ? {} : { model: input.model }),
+  ...(input.reportedCostUsd === undefined
+    ? {}
+    : { cost: String(input.reportedCostUsd) }),
+  ...(input.tokenUsage?.cacheWriteTokens === undefined
+    ? {}
+    : { cacheWrite: String(input.tokenUsage.cacheWriteTokens) }),
+});
+
 /** The ledger callbacks of a Session's activation; each one is a line of the fixture. */
 const turnOperations = (
   run: Run,
@@ -128,22 +143,10 @@ const turnOperations = (
   return {
     beforeDispatch: () => Effect.void,
     claimNext: () => Effect.sync(() => session.queue.shift()),
-    onCompleted: ({
-      model,
-      reportedCostUsd,
-      responseText,
-      tokenUsage,
-      turnId,
-    }) =>
-      ofTurn("completed", turnId, {
-        text: responseText,
-        ...(model === undefined ? {} : { model }),
-        ...(reportedCostUsd === undefined
-          ? {}
-          : { cost: String(reportedCostUsd) }),
-        ...(tokenUsage?.cacheWriteTokens === undefined
-          ? {}
-          : { cacheWrite: String(tokenUsage.cacheWriteTokens) }),
+    onCompleted: (input) =>
+      ofTurn("completed", input.turnId, {
+        text: input.responseText,
+        ...completionFields(input),
       }),
     onFailed: ({ reason, state, turnId }) =>
       ofTurn("failed", turnId, { reason, state }),
