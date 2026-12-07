@@ -99,6 +99,7 @@ const UPDATE_FIELD_OPTIONS = [
   "--prompt",
   "--prompt-file",
   "--schedule",
+  "--session",
 ] as const;
 
 /** The options of an update: a change's, and those that name a field. */
@@ -201,7 +202,7 @@ export const readRoutineUpdateInput = (parsed: ParsedOptions) =>
     );
     if (given.length === 0)
       return yield* new CliArgumentError(
-        "Name what to change: '--prompt' or '--prompt-file', '--schedule' or '--agent'.",
+        "Name what to change: '--prompt' or '--prompt-file', '--schedule', '--agent' or '--session'.",
       );
     const input = routineUpdatePreviewParametersSchema.safeParse({
       ...target,
@@ -209,6 +210,7 @@ export const readRoutineUpdateInput = (parsed: ParsedOptions) =>
         agentId: parsed.options.get("--agent"),
         prompt: yield* readPrompt(parsed.options),
         schedule: yield* readSchedule(parsed.options.get("--schedule")),
+        sessionId: parsed.options.get("--session"),
       }),
     });
     return input.success
