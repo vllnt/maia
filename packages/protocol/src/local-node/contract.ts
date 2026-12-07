@@ -152,6 +152,12 @@ import type {
   SessionHistoryReadResult,
 } from "../discovery/index.js";
 import type {
+  EditorListParameters,
+  EditorListResult,
+  EditorOpenParameters,
+  EditorOpenResult,
+} from "../editor/index.js";
+import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
@@ -580,6 +586,7 @@ import type {
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
   SessionUnarchiveParameters,
+  SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -856,6 +863,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
   | LocalNodeRequest<"discovery.sessions.list", DiscoverySessionsListParameters>
+  | LocalNodeRequest<"editor.list", EditorListParameters>
+  | LocalNodeRequest<"editor.open", EditorOpenParameters>
   | LocalNodeRequest<"events.read", EventsReadParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
@@ -1076,7 +1085,7 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
-  | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.status", { readonly hostHealth?: true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
       NodeUpdateApplyConfirmParameters
@@ -1305,6 +1314,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
   | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
+  | LocalNodeRequest<"session.usage-limit.set", SessionUsageLimitSetParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
@@ -1592,6 +1602,8 @@ export type LocalNodeSuccessResult =
   | ContainerRenamePreviewResult
   | ContainerShowResult
   | DiscoverySessionsListResult
+  | EditorListResult
+  | EditorOpenResult
   | EventsReadResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult

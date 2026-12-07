@@ -1,7 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { grantCodex } from "../codex.ts";
-import { CODEX_DRIVER_MODELS } from "../codex-driver.ts";
+import {
+  CODEX_DRIVER_MODEL_NAMES,
+  CODEX_DRIVER_MODELS,
+} from "../codex-driver.ts";
 import { requestedOperation } from "../faked.ts";
 import { replyTo } from "../fixture.ts";
 import { nodeClientOf, stopSession } from "../node.ts";
@@ -9,10 +12,10 @@ import { createRepository } from "../seed.ts";
 import { workspaceUrl } from "../stack.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
+import { closePicker, optionIn, pickerOf } from "./picker.ts";
 import {
   composer,
   expectQuiet,
-  isMobile,
   openIn,
   ownWords,
   stackOf,
@@ -27,7 +30,8 @@ import {
  * its first message starts leaves the seeded Projects as they are.
  */
 
-const [LARGE = ""] = CODEX_DRIVER_MODELS;
+const [LARGE = ""] = CODEX_DRIVER_MODEL_NAMES;
+const [LARGE_ID = ""] = CODEX_DRIVER_MODELS;
 
 /** The manager Sessions this file started, stopped after each test. */
 const started: string[] = [];
@@ -73,22 +77,8 @@ const ownProject = async () => {
 const chipsOf = (page: Page) =>
   page.getByRole("group", { name: "Session at a glance" });
 
-const pickerOf = (page: Page) =>
-  page.getByRole("button", {
-    name: /Change machine, executor, model or effort/u,
-  });
-
-/** One model in the picker: the sheet's toggle on a phone, a menu item otherwise. */
-const modelChoice = (page: Page, name: string) =>
-  isMobile(page)
-    ? page
-        .getByRole("dialog", { name: "What this Session runs on" })
-        .getByRole("button", { name })
-    : page
-        .getByRole("menu")
-        .first()
-        .getByRole("menuitemcheckbox", { name })
-        .or(page.getByRole("menu").first().getByRole("menuitem", { name }));
+/** One model in the picker's model list. */
+const modelChoice = (page: Page, name: string) => optionIn(page, "Model", name);
 
 const shoot = async (page: Page, name: string) => {
   const path = test.info().outputPath(`${name}.png`);
@@ -139,7 +129,7 @@ test.describe(
 
       await pickerOf(page).click();
       await modelChoice(page, LARGE).click();
-      if (isMobile(page)) await page.keyboard.press("Escape");
+      await closePicker(page);
       await expect(pickerOf(page)).toHaveAccessibleName(new RegExp(LARGE, "u"));
       await expect.poll(() => settings.length).toBe(1);
       const [sessionId] = settings;
@@ -151,7 +141,7 @@ test.describe(
         { messageId: `request_web_composer_show_${sessionId}` },
       );
       expect(session.labels?.owner).toBeDefined();
-      expect(session.executor?.model).toBe(LARGE);
+      expect(session.executor?.model).toBe(LARGE_ID);
       await expectLayoutHolds(page);
       expectQuiet(guards);
     });

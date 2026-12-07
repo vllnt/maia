@@ -7,5 +7,5 @@ export const makeStatusClient = (node: CliNodeOperations) => ({
     node.runNodeClientOperation((client, options) =>
       client.createMonitorBootstrap(options),
     ),
-  readStatus: () => node.readStatus,
+  readStatus: node.readStatus,
 });

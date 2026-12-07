@@ -4,23 +4,55 @@
  */
 export const CODEX_DRIVER_VERSION = "0.153.4";
 
-/** The models the stand-in lists, in its order; it hides a third, as Codex hides some. */
-export const CODEX_DRIVER_MODELS = ["gpt-stand-in-large", "gpt-stand-in-small"];
+const CODEX_DRIVER_DEFAULT_MODEL = "gpt-stand-in-large";
+
+/** The visible models the stand-in lists. */
+export const CODEX_DRIVER_MODELS = [
+  CODEX_DRIVER_DEFAULT_MODEL,
+  "gpt-stand-in-small",
+  "gpt-stand-in-fixed",
+];
+
+/** The names it gives them, which the picker shows in place of the ids. */
+export const CODEX_DRIVER_MODEL_NAMES = [
+  "Stand-in large",
+  "Stand-in small",
+  "Stand-in fixed",
+];
 
 const CODEX_DRIVER_MODEL_ENTRIES = [
   {
+    defaultReasoningEffort: "medium",
     displayName: "Stand-in large",
     hidden: false,
     id: "large",
     isDefault: true,
-    model: "gpt-stand-in-large",
+    model: CODEX_DRIVER_DEFAULT_MODEL,
+    supportedReasoningEfforts: [
+      { description: "Light", reasoningEffort: "low" },
+      { description: "Balanced", reasoningEffort: "medium" },
+      { description: "Deep", reasoningEffort: "high" },
+    ],
   },
   {
+    defaultReasoningEffort: "low",
     displayName: "Stand-in small",
     hidden: false,
     id: "small",
     isDefault: false,
     model: "gpt-stand-in-small",
+    supportedReasoningEfforts: [
+      { description: "Light", reasoningEffort: "low" },
+      { description: "Balanced", reasoningEffort: "medium" },
+    ],
+  },
+  {
+    displayName: "Stand-in fixed",
+    hidden: false,
+    id: "fixed",
+    isDefault: false,
+    model: "gpt-stand-in-fixed",
+    supportedReasoningEfforts: [],
   },
   {
     displayName: "Stand-in hidden",
@@ -81,9 +113,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * Maia's attachment header names its file in the reply
  * ("Heard: <words> [files: chart.html]").
  *
- * It lists two models and a hidden one (`model/list`, {@link
- * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
- * replies end with that model ("Heard: <words> [model: <id>]"), so a test
+ * It lists three models and a hidden one (`model/list`, {@link
+ * CODEX_DRIVER_MODELS}). Opening a thread reports its effective model,
+ * including the account default. When launched with a model (`-c model="<id>"`),
+ * its replies end with that model ("Heard: <words> [model: <id>]"), so a test
  * sees which model reached the CLI. A `turn/start` that names a `model`
  * replaces it for that turn and the thread's later ones, as Codex keeps it.
  * A model named `unserved-…` fails every turn as Codex 0.170 refuses a
@@ -121,12 +154,18 @@ const nextId = (prefix) => {
 const textsOf = (params) => (params.input ?? []).filter((part) => part.type === "text" && typeof part.text === "string");
 const wordsOf = (params) => (textsOf(params)[0]?.text ?? "").trim();
 const filesOf = (params) => textsOf(params).slice(1).map(({ text }) => /^Attached file "([^"]*)"/u.exec(text)?.[1]).filter((name) => name !== undefined);
-const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
+const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
+const open = (threadId) => ({
+  model: stateOf(threadId).model ?? launchModel ?? ${JSON.stringify(CODEX_DRIVER_DEFAULT_MODEL)},
+  sandbox: { type: "readOnly" },
+  thread: { id: threadId },
+});
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 /** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
 const TURN_ITEMS = 2;
+let limitReset = 0;
 const answers = {
-  "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
+  "account/rateLimits/read": () => ({ rateLimits: { primary: Date.now() < limitReset * 1000 ? { usedPercent: 100, resetsAt: limitReset } : null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
   "config/read": () => ({ config: {}, origins: {} }),
   initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/${CODEX_DRIVER_VERSION} (test)" }),
@@ -237,7 +276,6 @@ const fill = (threadId, turnId, words) => {
   save(threadId, { ...added(stateOf(threadId), turnId, items), paged: true });
 };
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
-const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
 const modelNoteOf = (model) => model === undefined ? "" : " [model: " + model + "]";
 const heardOf = (words, images, files = [], model = launchModel) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNoteOf(model);
 const run = (turnId, { threadId, ...params }) => {
@@ -248,6 +286,12 @@ const run = (turnId, { threadId, ...params }) => {
   usage(threadId, turnId, words);
   if (typeof params.model === "string") save(threadId, { ...stateOf(threadId), model: params.model });
   const model = stateOf(threadId).model ?? launchModel;
+  if (words.startsWith("Limit:") && (limitReset === 0 || Date.now() < limitReset * 1000)) {
+    if (limitReset === 0) limitReset = Math.floor(Date.now() / 1000) + 30;
+    const error = { codexErrorInfo: "usageLimitExceeded" };
+    send({ method: "turn/completed", params: { threadId, turn: { error, id: turnId, status: "failed" } } });
+    return;
+  }
   if (model?.startsWith("unserved-")) {
     const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + model };
     send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });

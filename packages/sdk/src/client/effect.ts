@@ -53,6 +53,7 @@ import {
   orchestrationRunShowResultSchema,
   orchestrationTaskListResultSchema,
   orchestrationTaskShowResultSchema,
+  protocolErrorEnvelopeSchema,
   receiptGetResultSchema,
   receiptListResultSchema,
   runtimeProbeResultSchema,
@@ -66,6 +67,7 @@ import {
   sessionShowResultSchema,
   sessionStartResultSchema,
   sessionStopResultSchema,
+  sessionUsageLimitSetResultSchema,
   sessionWaitResultSchema,
   terminalCreateResultSchema,
   terminalEventsListResultSchema,
@@ -182,6 +184,49 @@ const makeInvocationContextOperations = (
     ),
 });
 
+/** Older Nodes can refuse the optional status detail before they read the request ID. */
+const refusedHostHealth = (error: MaiaClientError): boolean => {
+  if (
+    error.remoteError?.code === "frame_invalid" ||
+    (error.synthetic && error.remoteError?.code === "protocol_incompatible")
+  )
+    return true;
+  const cause: unknown = error.cause;
+  if (error.code === "invalid_request")
+    return (
+      error.message === "The bridged request failed runtime validation." ||
+      (typeof cause === "object" &&
+        cause !== null &&
+        "reason" in cause &&
+        cause.reason === "request_denied")
+    );
+  if (error.code !== "outcome_unknown" && error.code !== "correlation_mismatch")
+    return false;
+  const response = protocolErrorEnvelopeSchema.safeParse(cause);
+  return (
+    response.success &&
+    response.data.correlationId === undefined &&
+    response.data.payload.error.code === "frame_invalid"
+  );
+};
+
+const makeStatus =
+  (request: LocalNodeEffectRequester): LocalNodeEffectClient["status"] =>
+  ({ hostHealth, ...options }) => {
+    const read = (parameters: { readonly hostHealth?: true }) =>
+      request(
+        { method: "node.status", parameters },
+        localNodeStatusResultSchema,
+        options,
+      );
+    if (hostHealth !== true) return read({});
+    return read({ hostHealth }).pipe(
+      Effect.catch((error) =>
+        refusedHostHealth(error) ? read({}) : Effect.fail(error),
+      ),
+    );
+  };
+
 const makeLifecycleOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
@@ -200,12 +245,7 @@ const makeLifecycleOperations = (
       localNodeShutdownResultSchema,
       options,
     ),
-  status: (options) =>
-    request(
-      { method: "node.status", parameters: {} },
-      localNodeStatusResultSchema,
-      options,
-    ),
+  status: makeStatus(request),
 });
 
 const makeExecutionCatalogOperations = (
@@ -847,7 +887,7 @@ const makeRuntimeOperations = (
 
 type SessionCommandOperations = Pick<
   LocalNodeEffectClient,
-  "createSession" | "startSession"
+  "createSession" | "setSessionUsageLimit" | "startSession"
 >;
 
 const makeSessionCommandOperations = (
@@ -857,6 +897,12 @@ const makeSessionCommandOperations = (
     request(
       { method: "session.create", parameters },
       sessionCreateResultSchema,
+      options,
+    ),
+  setSessionUsageLimit: (parameters, options) =>
+    request(
+      { method: "session.usage-limit.set", parameters },
+      sessionUsageLimitSetResultSchema,
       options,
     ),
   startSession: (parameters, options) =>

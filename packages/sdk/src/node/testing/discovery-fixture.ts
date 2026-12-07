@@ -18,18 +18,23 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 
+import {
+  INSTANCE_ID,
+  STARTED_AT,
+  statusResponse,
+} from "../../testing/node-status.js";
+
 /**
  * A private profile directory with a real credential and descriptor, and a
  * loopback HTTP server that answers `node.status`, holds or drops requests.
  */
-export const INSTANCE_ID = "fixture_node_api_instance";
-export const STARTED_AT = "2026-08-09T00:00:00.000Z";
 export const SOCKET_CLOSE_PROOF_MS = 2000;
 
 export type Behavior =
   | "drop"
   | "hold"
   | "incompatible"
+  | "legacy-status"
   | "malformed"
   | "oversized"
   | "respond"
@@ -56,107 +61,6 @@ export type DiscoveryFixture = {
   readonly root: string;
   readonly token: string;
 };
-
-export const PROCESS_RESOURCES = {
-  activeTrees: 0,
-  admission: {
-    availableTrees: 128,
-    capacity: 128,
-    queuedSpawns: 0,
-    state: "available" as const,
-    usedTrees: 0,
-  },
-  capability: {
-    hardLimitEnforcement: "unavailable" as const,
-    metricSampling: "host_sampled" as const,
-    mode: "macos_cooperative" as const,
-    observedPressureTermination: "disabled" as const,
-    releaseQualified: false,
-    sourceCandidate: true,
-  },
-  cleanupUnknownTrees: 0,
-  fencedTrees: 0,
-  nextStep: "none" as const,
-  observations: {
-    cpuTimeMilliseconds: {
-      availableTrees: 0,
-      budget: "declared_per_tree_limit" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    fileDescriptorCount: {
-      availableTrees: 0,
-      budget: "unavailable_not_declared" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    ioReadBytes: {
-      availableTrees: 0,
-      budget: "unavailable_not_declared" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    ioWriteBytes: {
-      availableTrees: 0,
-      budget: "unavailable_not_declared" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    observedPeakRssBytes: {
-      availableTrees: 0,
-      budget: "declared_per_tree_limit" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    processCount: {
-      availableTrees: 0,
-      budget: "declared_per_tree_limit" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    rssBytes: {
-      availableTrees: 0,
-      budget: "declared_per_tree_limit" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-      warningTrees: 0,
-    },
-    treeCount: 0,
-  },
-  pressure: "healthy" as const,
-  supervision: { trackedTrees: 0, watcherFibers: 0 },
-};
-
-export const statusResponse = (correlationId: string) => ({
-  correlationId,
-  kind: "response" as const,
-  messageId: "fixture_node_api_response",
-  payload: {
-    ok: true as const,
-    result: {
-      instanceId: INSTANCE_ID,
-      lifecycle: "ready" as const,
-      method: "node.status" as const,
-      pid: process.pid,
-      processResources: PROCESS_RESOURCES,
-      profile: "default",
-      startedAt: STARTED_AT,
-      storage: {
-        integrity: "ok" as const,
-        journalMode: "wal" as const,
-        schemaTag: "maia.node-storage/v2",
-        schemaVersion: 2,
-      },
-    },
-  },
-  protocolVersion: MAIA_PROTOCOL_VERSION,
-});
 
 /** The Node's uncorrelated HTTP refusal at its connection limit. */
 const saturatedRefusal = JSON.stringify({
@@ -189,10 +93,35 @@ const unauthenticatedRefusal = JSON.stringify({
   protocolVersion: MAIA_PROTOCOL_VERSION,
 });
 
+const statusRequestOf = (body: string) =>
+  JSON.parse(body) as ProtocolRequestEnvelope<{
+    readonly method?: string;
+    readonly parameters?: { readonly hostHealth?: unknown };
+  }>;
+
+const requestedHostHealth = ({ payload }: ReturnType<typeof statusRequestOf>) =>
+  payload.method === "node.status" && payload.parameters?.hostHealth === true;
+
 export const responseForBody = (body: string): string => {
-  const request = JSON.parse(body) as ProtocolRequestEnvelope<unknown>;
-  return JSON.stringify(statusResponse(request.messageId));
+  const request = statusRequestOf(body);
+  return JSON.stringify(
+    statusResponse(request.messageId, requestedHostHealth(request)),
+  );
 };
+
+const legacyStatusRefusal = JSON.stringify({
+  kind: "response",
+  messageId: "fixture_node_api_refusal",
+  payload: {
+    error: {
+      code: "frame_invalid",
+      message: "The Node API request does not match the protocol schema.",
+      retryable: false,
+    },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
 
 /** The Node's correlated refusal of a request whose protocol version it does not serve. */
 const incompatibleRefusal = (body: string): string => {
@@ -238,8 +167,11 @@ export const respondToRequest = (
     body += chunk;
   });
   request.once("end", () => {
-    const encoded = bodyFor(behavior, body);
-    response.writeHead(REFUSAL_STATUS[behavior] ?? 200, [
+    const unsupported =
+      behavior === "legacy-status" &&
+      requestedHostHealth(statusRequestOf(body));
+    const encoded = unsupported ? legacyStatusRefusal : bodyFor(behavior, body);
+    response.writeHead(unsupported ? 400 : (REFUSAL_STATUS[behavior] ?? 200), [
       ["cache-control", "no-store"],
       [
         "content-length",

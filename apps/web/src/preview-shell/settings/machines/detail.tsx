@@ -9,10 +9,10 @@ import {
   PAUSE,
   PORTS_UNAVAILABLE,
   RELAY_UNAVAILABLE,
-  REMOTE_USAGE_UNAVAILABLE,
   removeUnavailable,
   SESSION_USAGE_UNAVAILABLE,
 } from "./commands";
+import { pressureResources } from "./fleet-health";
 import { FlowAction, type FlowControls } from "./flow";
 import { HealthMeter } from "./meter";
 import type { Machine, MachineSession } from "./model";
@@ -30,6 +30,7 @@ import {
   transportText,
   UNKNOWN,
   updateText,
+  usageParts,
   versionText,
 } from "./view";
 
@@ -202,7 +203,12 @@ const StatusBlock = ({
   );
 };
 
-/** Live CPU, RAM and disk of this machine; another machine names the stream it waits for. */
+const gibText = (available?: number, total?: number) =>
+  available === undefined && total === undefined
+    ? undefined
+    : `${available?.toFixed(1) ?? UNKNOWN} of ${total?.toFixed(1) ?? UNKNOWN} GiB`;
+
+/** The selected machine's CPU, RAM and state disk. */
 const UsageBlock = ({
   machine,
   now,
@@ -210,32 +216,52 @@ const UsageBlock = ({
   readonly machine: Machine;
   readonly now: number;
 }) => {
-  if (!machine.isThis)
-    return (
-      <Block title="CPU, RAM and disk">
-        <ItemList>
-          <MissingItem
-            text="Not streamed from this machine yet."
-            unavailable={REMOTE_USAGE_UNAVAILABLE}
-          />
-        </ItemList>
-      </Block>
-    );
   const rows = healthRows(machine);
+  const health = machine.health;
+  const pressure = health?.pressure;
+  const amounts = {
+    disk: gibText(health?.diskFreeGib, health?.diskTotalGib),
+    load:
+      health?.cpuCores === undefined ? undefined : `${health.cpuCores} cores`,
+    memory: gibText(health?.memoryAvailableGib, health?.memoryTotalGib),
+  };
   return (
     <Block title="CPU, RAM and disk">
       <FieldList>
-        {rows.length === 0
-          ? (["CPU", "RAM", "Disk"] as const).map((label) => (
-              <Field key={label} label={label}>
-                <span className={cn("font-mono", MUTED)}>{UNKNOWN}</span>
-              </Field>
-            ))
-          : rows.map(({ id, label, meter }) => (
-              <Field key={id} label={label}>
-                <HealthMeter label={label} meter={meter} owner={machine.name} />
-              </Field>
-            ))}
+        <Field label="Pressure">
+          {pressure?.level ?? UNKNOWN}
+          {pressure?.resources.length
+            ? ` · ${pressureResources(pressure)}`
+            : ""}
+        </Field>
+        {usageParts(machine).map(({ figure, id, label }) => {
+          const meter = rows.find((row) => row.id === id)?.meter;
+          return (
+            <Field key={id} label={label}>
+              <span className="inline-flex flex-wrap items-center gap-x-2">
+                {id === "load" || meter === undefined ? (
+                  <span className={cn("font-mono", MUTED)}>{figure}</span>
+                ) : (
+                  <HealthMeter
+                    label={label}
+                    meter={meter}
+                    owner={machine.name}
+                  />
+                )}
+                {amounts[id] === undefined ? null : (
+                  <span className={cn(META_TEXT, MUTED)}>
+                    {amounts[id]}
+                    {id === "load"
+                      ? ""
+                      : id === "disk"
+                        ? " free"
+                        : " available"}
+                  </span>
+                )}
+              </span>
+            </Field>
+          );
+        })}
         <Field label="Read">
           <span aria-live="polite">{observedText(machine, now)}</span>
         </Field>

@@ -380,11 +380,9 @@ export type CliDependencies = Partial<
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
   ) => CliNodeEffect<ExecutionFileReadResult>;
-  readonly readStatus: () => Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    SecureRandom.SecureRandom
-  >;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
     readonly limit: number;
@@ -440,6 +438,7 @@ export type CliDependencies = Partial<
     input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
   ) => CliNodeEffect<SessionMessageSendResult>;
   readonly sendTurn: (input: SendTurnInput) => CliNodeEffect<TurnSendResult>;
+  readonly setSessionUsageLimit?: SessionClient["setSessionUsageLimit"];
   readonly settleRunDispatchTerminal: (
     input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
   ) => CliNodeEffect<OrchestrationDispatchSettleTerminalResult>;

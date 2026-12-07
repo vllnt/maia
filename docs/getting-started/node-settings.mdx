@@ -33,6 +33,27 @@ port_range = "42000-42499"
 | `turn_attachment_max_bytes`     | whole number, 1 to 524288                                                                             | `524288`                                                              | The most bytes of all the files of one turn together. A send over it is refused before any file uploads.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html` | `"image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `compile_cache`                 | `true` or `false`                                                                                     | `true`                                                                | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `editor_command`                | a command on the Node's `PATH`, or an absolute path                                                   | unset                                                                 | The editor the Node opens a Session's worktree or a Project's folder in; see [open a Session in your editor](./open-in-editor.mdx).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `editor_arguments`              | words split on spaces, one holding `{path}`                                                           | `"{path}"`                                                            | The words passed to `editor_command`: `{path}` becomes the folder or file, `{line}` the line. No shell reads them.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+## Check Node pressure
+
+Open **Settings → Machines** to see CPU load per core, RAM and state-disk
+use for each machine your client can reach. Open a machine to see its
+core count, available and total GiB, and when its Node took the reading.
+An unavailable measurement shows as **unknown**.
+
+The Node reports **busy** when available RAM crosses its warning threshold
+and **overloaded** when CPU, RAM or disk crosses an admission threshold.
+The shell names the affected Nodes and resources. Its notification bell
+records when a Node becomes overloaded and when it recovers. Those
+notifications live in the open window.
+
+Run `maia node status --json` for the chosen Node's `hostHealth` reading,
+or `maia node list --json` for the readings across the CLI's known Nodes.
+Agents and coordinators can call `node.status` with `hostHealth: true`
+before starting heavy work. Status requests without that field keep the
+original response. Older Nodes provide the original `host` percentages.
 
 ## The free-disk floor
 

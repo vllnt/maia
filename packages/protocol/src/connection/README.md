@@ -156,7 +156,15 @@ operator without an Invocation attachment may call these operations.
   base URL alone; see [Use an AI gateway account](https://maia-os.vllnt.com/en/docs/providers/gateway-account#add-the-account-from-the-web-app).
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
-  report what it left out). A model id matches
+  report what it left out). Each model may carry a `displayName` and, where
+  its source says so, the `efforts` it takes (each once, each a
+  short lowercase word) with the `defaultEffort` among them that it runs
+  when a Session names none; Codex's own list fills both, with only the
+  levels Maia passes to Codex. A model
+  without `efforts` has unknown model-specific restrictions. An empty list
+  means Maia offers no explicit level for that model. Run the Node and
+  clients on the same release line, since older decoders refuse these fields.
+  A model id matches
   `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`. The list leaves out a model the
   provider behind the account refused: one whose last turn on the account,
   by end time, failed with `model_rejected`. A source can list a model the

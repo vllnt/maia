@@ -19,6 +19,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
 import { classifyClientError, MaiaClientError } from "../request/index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import {
   attachSessionOver,
@@ -28,7 +29,6 @@ import {
   openNodeBridge,
 } from "./bridge.js";
 import { decodeClientFrame } from "./bridge-frame.js";
-import { statusResponse } from "./testing/discovery-fixture.js";
 
 type ClientFrame = NonNullable<ReturnType<typeof decodeClientFrame>>;
 
@@ -414,6 +414,35 @@ void test("returns the retention block of storage when the Node reports one", as
   );
   assert.deepEqual(status.storage.events, events);
   assert.equal("events" in NODE_STATUS.storage, false);
+});
+
+void test("falls back to legacy status when an older bridge refuses health detail", async () => {
+  const messageId = "request_legacy_status";
+  const status = await run((fake, bridge) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.forkChild(
+        bridge.client.status({ hostHealth: true, messageId }),
+      );
+      yield* settle;
+      yield* fake.emit({
+        code: "invalid_request",
+        message: "The bridged request failed runtime validation.",
+        messageId,
+        type: "failure",
+      });
+      yield* settle;
+      assert.partialDeepStrictEqual(fake.received, [
+        { envelope: { payload: { parameters: { hostHealth: true } } } },
+        { envelope: { payload: { parameters: {} } } },
+      ]);
+      yield* fake.emit({
+        envelope: statusResponse(messageId),
+        type: "response",
+      });
+      return yield* Fiber.join(request);
+    }),
+  );
+  assert.deepEqual(status, NODE_STATUS);
 });
 
 void test("fails a stream the bridge never answered with command_not_implemented when the bridge exits 65, as one built before streams does", async () => {

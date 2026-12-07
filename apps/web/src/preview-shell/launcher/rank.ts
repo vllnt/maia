@@ -332,6 +332,11 @@ const viewItems = [
     keywords: ["show", "hide", "branch", "lineage", "node", "pull request"],
   }),
   commandItem({
+    command: "open-in-editor",
+    id: "action:open-in-editor",
+    keywords: ["editor", "code", "worktree", "folder"],
+  }),
+  commandItem({
     command: "toggle-maximize",
     id: "action:toggle-maximize",
     keywords: ["full", "expand", "restore", "panel"],

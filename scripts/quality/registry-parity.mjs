@@ -125,6 +125,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
   "packages/protocol/src/mcp-servers/feature.ts",
+  "packages/protocol/src/editor/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",

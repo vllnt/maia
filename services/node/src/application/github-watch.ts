@@ -18,6 +18,7 @@ import {
 
 import type { ControlServices } from "./control-services.js";
 import {
+  sendingTurnServices,
   startConnectionUpkeep,
   startKeptAnswerDelivery,
   startParentWake,
@@ -25,6 +26,7 @@ import {
 } from "./feature-handlers.js";
 import { controlServices, type NodeApiResources } from "./node-api.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
+import { startUsageLimitRecovery } from "./usage-limit/index.js";
 
 /** One command per Session state and event set, so a retried wake never sends the same request twice. */
 const wakeCommandId = (
@@ -116,4 +118,12 @@ export const startSessionWakes = (resources: NodeApiResources) =>
     Effect.andThen(startParentWake(controlServices(resources))),
     Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
+    Effect.andThen(
+      sendingTurnServices(controlServices(resources)).pipe(
+        Effect.provideService(RepositoryInspector, resources.inspector),
+        Effect.flatMap((turns) =>
+          startUsageLimitRecovery(resources.database, turns),
+        ),
+      ),
+    ),
   );

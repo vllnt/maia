@@ -25,6 +25,7 @@ import { listSessionEvents } from "./events.js";
 import { readSessionDefaults } from "./executor/index.js";
 import {
   listSessions,
+  readSession,
   sessionCreateRequestDigest,
   sessionPinRequestDigest,
   sessionRenameRequestDigest,
@@ -33,6 +34,9 @@ import {
   showSession,
 } from "./record/index.js";
 import { pinSession, renameSession, setSessionSettings } from "./rename.js";
+
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
 
 const actorId = "actor_local_user";
 const pinnedAt = "2026-08-10T08:00:10.000Z";
@@ -597,6 +601,53 @@ describe("Session model and effort", () => {
       effort: "xhigh",
       model: "model-c",
     });
+  });
+
+  it("clears an explicit effort atomically with the model, without restoring the launch effort", () => {
+    const sessionId = executorSession("codex-cli");
+    const parameters = {
+      commandId: "command_default",
+      effort: defaultEffort,
+      expectedRevision: "1",
+      model: "plain",
+      sessionId,
+    } as const;
+    expect(set(parameters).session.executor).toEqual({
+      connectionId: expect.any(String),
+      kind: "codex-cli",
+      model: "plain",
+    });
+    expect(
+      showSession(database, sessionId).session.executor,
+    ).not.toHaveProperty("effort");
+    expect(readSession(database, sessionId).useDefaultEffort).toBe(true);
+    expect(set(parameters).delivery).toBe("duplicate");
+    const { effort: _effort, ...withoutEffort } = parameters;
+    expect(refusal(withoutEffort)).toBe("storage_conflict");
+    expect(bindingOf(sessionId)?.effort).toBe("medium");
+    expect(
+      readSessionDefaults(database, {
+        actorId,
+        parameters: { workspaceId: "workspace_01" },
+      }).executor,
+    ).not.toHaveProperty("effort");
+    set({
+      commandId: "command_after_default",
+      expectedRevision: "2",
+      model: "plain-next",
+      sessionId,
+    });
+    expect(
+      showSession(database, sessionId).session.executor,
+    ).not.toHaveProperty("effort");
+    expect(readSession(database, sessionId).useDefaultEffort).toBe(true);
+    set({
+      commandId: "command_explicit_again",
+      effort: "low",
+      expectedRevision: "3",
+      sessionId,
+    });
+    expect(readSession(database, sessionId).useDefaultEffort).toBeUndefined();
   });
 
   it("refuses a level the executor lacks, a stale revision, a reused command ID and a Session with no vendor executor", () => {

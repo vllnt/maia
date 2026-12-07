@@ -313,6 +313,20 @@ const runFields = ({
   ],
 ];
 
+const usageLimitFields = (
+  limit: SessionShowResult["session"]["usageLimit"],
+): [string, string | undefined][] =>
+  limit === undefined
+    ? []
+    : [
+        ["usage-limit", "Usage limit reached"],
+        ["usage-limit-reset", limit.resetAt],
+        ["usage-limit-snoozed", limit.snoozed ? "yes" : undefined],
+      ];
+
+const sessionLabels = (session: SessionShowResult["session"]) =>
+  session.labels === undefined ? undefined : labelCells(session.labels);
+
 export const formatSessionShow = ({
   remoteChildren = [],
   session,
@@ -336,12 +350,10 @@ export const formatSessionShow = ({
     ["containment", session.containment],
     ["access", accessLabel(session)],
     ["permission", session.permission],
-    [
-      "labels",
-      session.labels === undefined ? undefined : labelCells(session.labels),
-    ],
+    ["labels", sessionLabels(session)],
     ["updated", session.updatedAt],
     ["held-tasks", session.heldTaskCount?.toString()],
+    ...usageLimitFields(session.usageLimit),
   ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}${remoteChildren.map(formatRemoteChild).join("")}`;
 
 /** One child that `session stop --children` reached: its Node and state, or the reason it has not stopped. */

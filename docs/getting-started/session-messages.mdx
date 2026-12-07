@@ -54,6 +54,36 @@ The Node keeps its authority, hold, capacity and input checks. A resume that can
 | `host_authority_disabled`     | The Node does not allow host-authority Sessions. | Its owner enables the mode on the Node.           |
 | `role_denied`                 | A Session sends to one that is not its child.    | Send to your own child, or ask a person.          |
 
+## Wait for a usage limit to reset
+
+When the Claude Code or Codex account reaches its usage limit, the composer
+shows **Usage limit reached** and the reset time in your local time when the
+provider reports it. **Resume at reset** is the default. The Node retries an
+eligible failed message ahead of later queued messages, even if the Node
+restarts before reset. If the provider gives no reset time or refuses again,
+the Node waits between probes, starting at 30 seconds and capping the interval
+at 15 minutes.
+
+**Snooze until reset** mutes the Session's attention while it waits and keeps
+its retry scheduled. You can still read the Session and its Inbox items.
+If the turn requires manual review, you can snooze until a known reset time.
+Stopping or archiving the Session cancels the pending retry. The Node only
+repeats an eligible operator message from a sandboxed Session. Review the
+failed turn if it started a tool, was steered, or belongs to an automated task.
+
+`maia session show session_1` prints the usage limit and any known reset.
+With `--json`, the Session includes `usageLimit` with the failed turn ID,
+whether it can be replayed, whether it is snoozed, and any known reset time.
+Use the current Session revision to change the schedule:
+
+```sh
+maia session usage-limit set session_1 resume-now --expected-revision 8
+maia session usage-limit set session_1 snooze --expected-revision 9
+```
+
+Use `at-reset` to restore the default. The SDK exposes the same operation as
+`client.setSessionUsageLimit(parameters, options)`.
+
 ## Attach images, pages and drawings
 
 A message can carry up to 4 files of at most 512 KB together by default: images (PNG, JPEG, GIF or WebP), SVG drawings and HTML pages. The [Node settings](./node-settings.mdx) `turn_attachment_max_bytes` and `turn_attachment_types` narrow this. The Node checks each file's own bytes against the type it claims: a page must be UTF-8 text that opens as HTML, a drawing UTF-8 text that opens with an `<svg>` element. The Codex and Claude Code executors take images as native image input, and a page or drawing as text under one line that names the file, its type and the SHA-256 digest of its bytes; a Session on another executor takes no files.
@@ -100,6 +130,34 @@ maia session turn cancel turn_2 --expected-turn-revision 1
 ```
 
 Both run the same operation. A message that started first reads `already_dispatched` and keeps running.
+
+## Change the next turn's model and effort
+
+The chip beside **Send** shows the current model and effort. Open it to
+search the models the Session offers and pick an effort level. On a running
+Session the change goes through the Node and applies to the next turn. The
+chip follows changes made from another window or the command line too.
+On phones, the same picker opens in a sheet; tapping it keeps the keyboard
+closed until you focus the search field.
+
+```sh
+maia session set session_1 --model model-small --effort low --expected-revision 2
+maia session set session_1 --effort default --expected-revision 3
+```
+
+The SDK uses `session.settings.set` with the same revision and command ID.
+An omitted field keeps its value. **Use model default**, `effort: null` and
+`--effort default` clear the explicit level. If the executor needs the
+default level to reset the thread, the Node verifies it before recording
+the change. A model pick sends its compatible effort
+in the same operation, clearing an incompatible level. A stale revision is
+refused without replacing the current settings.
+
+The model list's optional `efforts` field distinguishes unknown support
+(absent, so the executor's levels are offered) from known empty support
+(`[]`, so no explicit level is offered). `defaultEffort`, when present, must
+belong to that list. These are additive changes to the existing operation
+contracts; clients that send effort strings keep their behavior.
 
 ## In the app
 

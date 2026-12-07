@@ -30,6 +30,13 @@ const threadSchema = Schema.Struct({
   thread: Schema.Struct({ id: Schema.String }),
 });
 
+const threadSettingsSchema = Schema.Struct({
+  model: Schema.optional(Schema.String),
+  reasoningEffort: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+export const codexThreadSettings = decodeWith(threadSettingsSchema);
+
 /** Sandbox policies Codex confines a sandboxed Session's commands with. */
 const CONFINED_SANDBOXES: ReadonlySet<string> = new Set([
   "readOnly",
@@ -420,7 +427,8 @@ export const codexLimitResetAt = (result: unknown): string | undefined => {
       : [],
   );
   if (resets.length === 0) return undefined;
-  return new Date(Math.max(...resets) * 1000).toISOString();
+  const reset = new Date(Math.max(...resets) * 1000);
+  return Number.isFinite(reset.getTime()) ? reset.toISOString() : undefined;
 };
 
 const itemTypeSchema = Schema.Struct({

@@ -116,7 +116,10 @@ export const routineScheduleEffectSchema = Schema.Union([
  * `continue` sends the prompt to the Agent's home Session and creates none, so
  * it needs an Agent. That fire runs the Agent revision its home Session already
  * runs, so a new home Session is how an Agent change takes effect. An absent
- * mode is `new`.
+ * mode is `new`. A `continue` routine may name its own target instead, the
+ * exact `sessionId` of a Session of its Project, with or without an Agent:
+ * each fire sends the prompt there as a message, and the Session's own route
+ * runs it, so such a template names no executor, Connection or model.
  */
 export const routineTemplateEffectSchema = Schema.Struct({
   agentId: Schema.optional(agentIdentifierEffectSchema),
@@ -126,19 +129,29 @@ export const routineTemplateEffectSchema = Schema.Struct({
   model: Schema.optional(connectionModelIdEffectSchema),
   projectId: id,
   prompt: turnInputTextEffectSchema,
+  sessionId: Schema.optional(id),
 }).check(
   Schema.makeFilter(
-    (value) =>
-      value.agentId === undefined
-        ? value.mode !== "continue" &&
-          (value.connectionId !== undefined || value.executor !== undefined) &&
-          (value.model === undefined || value.connectionId !== undefined)
-        : value.connectionId === undefined &&
+    (value) => {
+      if (value.sessionId !== undefined)
+        return (
+          value.mode === "continue" &&
+          value.connectionId === undefined &&
           value.executor === undefined &&
-          value.model === undefined,
+          value.model === undefined
+        );
+      return value.agentId === undefined
+        ? value.mode !== "continue" &&
+            (value.connectionId !== undefined ||
+              value.executor !== undefined) &&
+            (value.model === undefined || value.connectionId !== undefined)
+        : value.connectionId === undefined &&
+            value.executor === undefined &&
+            value.model === undefined;
+    },
     {
       expected:
-        "an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, and the continue mode only with an Agent",
+        "an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
     },
   ),
 );
@@ -496,21 +509,26 @@ export const routineRunConfirmResultEffectSchema = Schema.Struct({
 
 /**
  * What an update may change on one routine: the prompt of its fires, its
- * schedule and its Agent. An absent field keeps its value, and a given one
- * names a new value: the Node refuses a value the routine already holds.
+ * schedule, its Agent and, for a routine that targets a Session, that target.
+ * An absent field keeps its value, and a given one names a new value: the
+ * Node refuses a value the routine already holds.
  */
 const updateFields = {
   ...transitionFields,
   agentId: Schema.optional(agentIdentifierEffectSchema),
   prompt: Schema.optional(turnInputTextEffectSchema),
   schedule: Schema.optional(routineScheduleEffectSchema),
+  sessionId: Schema.optional(id),
 };
 /** The fields an update names, in the order every result lists them. */
-const UPDATE_FIELDS = ["agentId", "prompt", "schedule"] as const;
+const UPDATE_FIELDS = ["agentId", "prompt", "schedule", "sessionId"] as const;
 const namesOneField = Schema.makeFilter(
   (value: Readonly<Partial<Record<(typeof UPDATE_FIELDS)[number], unknown>>>) =>
     UPDATE_FIELDS.some((field) => value[field] !== undefined),
-  { expected: "at least one of a prompt, a schedule and an Agent" },
+  {
+    expected:
+      "at least one of a prompt, a schedule, an Agent and a target Session",
+  },
 );
 export const routineUpdatePreviewParametersEffectSchema =
   Schema.Struct(updateFields).check(namesOneField);
@@ -548,6 +566,7 @@ export const routineUpdatePreviewResultEffectSchema = Schema.Struct({
         nextFireAt: Schema.optional(recordedAtEffectSchema),
       }),
     ),
+    sessionId: Schema.optional(Schema.Struct({ after: id, before: id })),
   }),
   method: Schema.Literal("routine.update.preview"),
   name: displayNameEffectSchema,

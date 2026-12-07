@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useState,
 } from "react";
 
@@ -82,12 +83,14 @@ import {
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
+import { FleetHealthProvider } from "../preview-shell/settings/machines";
 import { hasHistory } from "../stream";
 import {
   archiveCurrent,
   pinCurrent,
   renameCurrent,
   settingsCurrent,
+  setUsageLimit,
   unarchiveCurrent,
 } from "../threads";
 
@@ -116,8 +119,15 @@ import {
   stopTurn,
 } from "./commands";
 import { controlPortOf, type Fork } from "./control";
+import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
-import { hostSource, pickerLoadOf } from "./machines";
+import {
+  applyFleetUpdate,
+  EMPTY_FLEET,
+  hostSource,
+  LiveFleetHealth,
+  pickerLoadOf,
+} from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { makePickerSource, withThisMachineLoad } from "./picker";
@@ -675,6 +685,7 @@ const runTelling =
 
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 const sessionEditsOf = (
+  { command, refresh }: Pick<SourceParts, "command" | "refresh">,
   run: ReturnType<typeof runTelling>,
 ): NonNullable<ShellSource["sessions"]> => ({
   pin: (sessionId, pinned, onFailed) => {
@@ -683,11 +694,29 @@ const sessionEditsOf = (
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
-  settings: (sessionId, change, onFailed) => {
-    run(settingsCurrent(sessionId, change), onFailed);
+  settings: (sessionId, change, { onDone, onFailed }) => {
+    command.run(
+      settingsCurrent(sessionId, change).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onDone();
+            refresh();
+          }),
+        ),
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+            refresh();
+          }),
+        ),
+      ),
+    );
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
+  },
+  usageLimit: ({ action, sessionId, turnId }, onFailed) => {
+    run(setUsageLimit(sessionId, turnId, action), onFailed);
   },
 });
 
@@ -721,6 +750,7 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
+    editor: editorPortOf(fork),
     inbox: {
       read: (itemId, onText) => {
         fork(readMustRead(itemId), onText);
@@ -747,7 +777,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: sessionEditsOf(run),
+    sessions: sessionEditsOf({ command, refresh }, run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),
@@ -1026,6 +1056,24 @@ const LiveSource = memo(function LiveSource({
 
 const STARTING: LiveParts = { status: "starting" };
 
+const ConnectedSettings = ({
+  children,
+  parts,
+}: {
+  readonly children: ReactNode;
+  readonly parts: LiveParts;
+}) => (
+  <SettingsSourceProvider
+    {...(parts.settings === undefined ? {} : { data: parts.settings })}
+  >
+    <LiveUsageScope
+      {...(parts.usage === undefined ? {} : { levels: parts.usage })}
+    >
+      {children}
+    </LiveUsageScope>
+  </SettingsSourceProvider>
+);
+
 /**
  * The shell's data source: the page's one connection to the Node that
  * served it, and the Node's data while that Node signs the page in. The
@@ -1044,8 +1092,11 @@ export const LiveShellProvider = ({
   const [boot, setBoot] = useState<ShellBoot>();
   const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
+  const [fleet, updateFleet] = useReducer(applyFleetUpdate, EMPTY_FLEET);
+  const signedOut =
+    parts.status === "starting" || parts.status === "signed-out";
   return (
-    <>
+    <FleetHealthProvider value={signedOut ? EMPTY_FLEET : fleet}>
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />
@@ -1053,6 +1104,7 @@ export const LiveShellProvider = ({
         <LiveBoot onBoot={setBoot} />
         <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
+        <LiveFleetHealth onUpdate={updateFleet} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
@@ -1078,28 +1130,18 @@ export const LiveShellProvider = ({
                 : { base: parts.routines })}
             >
               <LiveChanges>
-                <SettingsSourceProvider
-                  {...(parts.settings === undefined
-                    ? {}
-                    : { data: parts.settings })}
-                >
-                  <LiveUsageScope
-                    {...(parts.usage === undefined
-                      ? {}
-                      : { levels: parts.usage })}
+                <ConnectedSettings parts={parts}>
+                  <NodeSwitchProvider
+                    {...(nodes === undefined ? {} : { value: nodes })}
                   >
-                    <NodeSwitchProvider
-                      {...(nodes === undefined ? {} : { value: nodes })}
-                    >
-                      {children}
-                    </NodeSwitchProvider>
-                  </LiveUsageScope>
-                </SettingsSourceProvider>
+                    {children}
+                  </NodeSwitchProvider>
+                </ConnectedSettings>
               </LiveChanges>
             </RoutineBoardProvider>
           </AgentListProvider>
         </GoalSourceProvider>
       </ShellSourceProvider>
-    </>
+    </FleetHealthProvider>
   );
 };

@@ -161,3 +161,10 @@ export const splitPath = (path: string) => {
     ? { folder: "", name: path }
     : { folder: path.slice(0, slash), name: path.slice(slash + 1) };
 };
+
+/** The first line of the file's first hunk, where the change starts; none for a file with no hunk. */
+export const firstLineOf = (file: ChangedFile): number | undefined => {
+  const start = /^@@ -\d+(?:,\d+)? \+(\d+)/u.exec(file.hunks[0]?.header ?? "");
+  const line = Number(start?.[1] ?? "0");
+  return line > 0 ? line : undefined;
+};

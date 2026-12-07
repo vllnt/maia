@@ -57,7 +57,10 @@ import {
   executeLocalControlRequest,
   goalSteer,
 } from "../control-request.js";
-import { githubRequestServicesOf } from "../feature-handlers.js";
+import {
+  githubRequestServicesOf,
+  sendingTurnServices,
+} from "../feature-handlers.js";
 import {
   executeRoutinePrincipalRequest,
   type RoutineScheduledRequest,
@@ -344,28 +347,43 @@ type FakeServicesInput = FixtureOptions & {
 const githubServices = ({ github, root }: FakeServicesInput) =>
   github === undefined ? {} : { ...github, stateDirectory: root };
 
+const fixtureProvidedServices = (
+  input: FakeServicesInput,
+  defaults: Pick<
+    ProvidedServices,
+    "executors" | "secrets" | "sessionWorktrees"
+  >,
+): ProvidedServices => ({
+  ...githubServices(input),
+  executors: input.executors ?? defaults.executors,
+  headroom: input.headroom,
+  ...(input.memoryHeadroom === undefined
+    ? {}
+    : { memoryHeadroom: input.memoryHeadroom }),
+  ...(input.pi === undefined ? {} : { pi: input.pi }),
+  portLeases: input.portLeases,
+  secrets: defaults.secrets,
+  sessionWorktrees: defaults.sessionWorktrees,
+});
+
 const makeFakeServices = (input: FakeServicesInput) => {
   const { executors, ...recorded } = makeFakeExecutors(
     input.executableVersion ?? TEST_HARNESS_VERSION,
   );
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const secrets = input.secrets ?? makeMemorySecretStore();
-  const services = controlServices(historyDatabase(input), input.root, {
-    ...githubServices(input),
-    executors: input.executors ?? executors,
-    headroom: input.headroom,
-    ...(input.memoryHeadroom === undefined
-      ? {}
-      : { memoryHeadroom: input.memoryHeadroom }),
-    ...(input.pi === undefined ? {} : { pi: input.pi }),
-    portLeases: input.portLeases,
+  const provided = fixtureProvidedServices(input, {
+    executors,
     secrets,
     sessionWorktrees: worktrees.service,
   });
+  const servicesOn = (database: NodeDatabaseResource) =>
+    controlServices(database, input.root, provided);
   return {
     executors: recorded,
     secrets,
-    services,
+    services: servicesOn(historyDatabase(input)),
+    servicesOn,
     worktrees: {
       created: worktrees.created,
       discarded: worktrees.discarded,
@@ -730,6 +748,13 @@ const acquirePrincipalContext = Effect.gen(function* () {
   };
 });
 
+const fixtureTurnServices =
+  (servicesOn: (database: NodeDatabaseResource) => ControlServices) =>
+  (database: NodeDatabaseResource) =>
+    sendingTurnServices(servicesOn(database)).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    );
+
 /**
  * A real Node database, credentials and lease service, with the operator's
  * control dispatch and the Session executor the Node API uses. `run` moves
@@ -746,24 +771,25 @@ export const sessionPrincipalFixtureWithHeadroom = (
   Effect.gen(function* () {
     const context = yield* acquirePrincipalContext;
     const { database, projectId, raw, root } = context;
-    const { executors, secrets, services, worktrees } = makeFakeServices({
-      ...context,
-      ...options,
-      headroom,
-    });
+    const { executors, secrets, services, servicesOn, worktrees } =
+      makeFakeServices({
+        ...context,
+        ...options,
+        headroom,
+      });
     const access = yield* fixtureAccess(database, root, secrets);
-    const { active, credentials, secretHttp } = access;
     const execute = sessionExecutor({ ...context, ...access, services });
     return {
-      ...sessionHelpers({ active, credentials, execute, raw }),
+      ...sessionHelpers({ ...access, execute, raw }),
       ...operatorHelpers(database, services, projectId),
       ...context,
-      credentials,
+      credentials: access.credentials,
       executors,
       restart: restartFrom(raw, root),
-      secretHttp,
+      secretHttp: access.secretHttp,
       secrets,
       sessionExecutor: execute,
+      turnsOn: fixtureTurnServices(servicesOn),
       worktrees,
     };
   }).pipe(Effect.provide(NodeDatabase.layer));

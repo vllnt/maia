@@ -129,9 +129,12 @@ if (cli.length > 0 && cli[0] !== "app-server") {
  * other thread keeps the stand-in's `readOnly` sandbox.
  */
 const HOST_POSTURE = [
+  ["const open = (threadId) => ({", "const open = (threadId, params) => ({"],
   [
-    'const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });',
-    'const open = (threadId, params) => params?.sandbox === "danger-full-access" ? { approvalPolicy: params.approvalPolicy, sandbox: { type: "dangerFullAccess" }, thread: { id: threadId } } : { sandbox: { type: "readOnly" }, thread: { id: threadId } };',
+    '  sandbox: { type: "readOnly" },',
+    `  ...(params?.sandbox === "danger-full-access"
+    ? { approvalPolicy: params.approvalPolicy, sandbox: { type: "dangerFullAccess" } }
+    : { sandbox: { type: "readOnly" } }),`,
   ],
   [
     '"thread/resume": ({ threadId }) => open(threadId),',

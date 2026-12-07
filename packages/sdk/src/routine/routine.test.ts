@@ -705,6 +705,59 @@ void test("routine SDK binds an update answer to the routine, revision and field
   );
 });
 
+void test("routine SDK moves a routine's target Session and binds the answer to the Session its request names", async () => {
+  const targetedTemplate = {
+    mode: "continue",
+    projectId: "project_01",
+    prompt: create.template.prompt,
+    sessionId: "session_target",
+  } as const;
+  const input = { ...transition, sessionId: "session_next" };
+  const confirmInput = { ...input, inputDigest: digest, proof };
+  const previewed = {
+    ...disablePreview,
+    ...input,
+    changes: { sessionId: { after: "session_next", before: "session_target" } },
+    method: "routine.update.preview",
+  } as const;
+  const moved = {
+    changed: ["sessionId"],
+    delivery: "new",
+    method: "routine.update.confirm",
+    receipt: receipt("routine.update.confirm", transition.commandId),
+    routine: {
+      ...routine,
+      revision: "2",
+      template: { ...targetedTemplate, sessionId: "session_next" },
+    },
+  } as const;
+  assert.deepEqual(
+    await clientFor(previewed).previewRoutineUpdate(input, options),
+    previewed,
+  );
+  assert.deepEqual(
+    await clientFor(moved).confirmRoutineUpdate(confirmInput, options),
+    moved,
+  );
+  await assert.rejects(
+    clientFor({
+      ...previewed,
+      changes: {
+        sessionId: { after: "session_other", before: "session_target" },
+      },
+      sessionId: "session_other",
+    }).previewRoutineUpdate(input, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...moved,
+      routine: { ...moved.routine, template: targetedTemplate },
+    }).confirmRoutineUpdate(confirmInput, options),
+    code("outcome_unknown"),
+  );
+});
+
 void test("routine SDK binds a move answer to the routine and destination Project its request names", async () => {
   await assert.rejects(
     clientFor({ ...movePreview, projectId: "project_03" }).previewRoutineMove(

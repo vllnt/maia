@@ -1,4 +1,8 @@
-import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/sdk";
+import {
+  EXECUTOR_IDS,
+  SESSION_EFFORT_LEVELS,
+  type SessionUsageLimitSetParameters,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -92,7 +96,8 @@ export const unarchiveCurrent = (sessionId: string) =>
 
 /** The model, the effort or both a running Session's next turn takes, as the picker names them. */
 export type SessionSettings = {
-  readonly effort?: string;
+  readonly effort?: null | string;
+  readonly expectedRevision?: string;
   readonly model?: string;
 };
 
@@ -106,10 +111,10 @@ const effortOf = (value: string | undefined) =>
  */
 export const settingsCurrent = (
   sessionId: string,
-  { effort, model }: SessionSettings,
+  { effort, expectedRevision, model }: SessionSettings,
 ) => {
-  const level = effortOf(effort);
-  return atCurrent(sessionId, "changed", ({ revision }) =>
+  const level = effort === null ? effort : effortOf(effort);
+  const write = ({ revision }: SessionTarget) =>
     writeNode((client, { commandId, options }) =>
       client.call(
         "session.settings.set",
@@ -122,8 +127,10 @@ export const settingsCurrent = (
         },
         options,
       ),
-    ),
-  );
+    );
+  return expectedRevision === undefined
+    ? atCurrent(sessionId, "changed", write)
+    : write({ revision: expectedRevision, sessionId });
 };
 
 /** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
@@ -135,5 +142,36 @@ export const pinCurrent = (sessionId: string, pinned: boolean) =>
         { commandId, expectedRevision: revision, pinned, sessionId },
         options,
       ),
+    ),
+  );
+
+/** Updates the failed turn the person saw in the composer. */
+export const setUsageLimit = (
+  sessionId: string,
+  turnId: string,
+  action: SessionUsageLimitSetParameters["action"],
+) =>
+  readNode((client, options) =>
+    client.showSession({ sessionId }, options),
+  ).pipe(
+    Effect.mapError((): WriteFailure => ({
+      text: "Could not read the Session's usage limit. Try again.",
+    })),
+    Effect.flatMap(({ session }) =>
+      session.usageLimit?.turnId === turnId
+        ? writeNode((client, { commandId, options }) =>
+            client.setSessionUsageLimit(
+              {
+                action,
+                commandId,
+                expectedRevision: session.revision,
+                sessionId,
+              },
+              options,
+            ),
+          )
+        : Effect.fail<WriteFailure>({
+            text: "The Session's usage limit changed. Try again.",
+          }),
     ),
   );

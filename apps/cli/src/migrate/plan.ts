@@ -145,11 +145,11 @@ const readPlans = (scope: PlanScope, file: MigrationFile) =>
     const planned = {
       agents: yield* planAgents(scope, agents, { projects, sessions }),
       projects,
+      sessions,
     };
     return {
       ...planned,
       routines: yield* planRoutines(scope, routines, planned),
-      sessions,
     };
   });
 

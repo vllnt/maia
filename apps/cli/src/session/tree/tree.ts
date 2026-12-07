@@ -25,18 +25,19 @@ const browser = () => import("../browser/index.js");
 export const SESSION_TREE: TreeFragment = {
   groups: [
     ["session", "Sessions: workers that run in a Workspace."],
-    ["session browser", "A Session's headless browser, owned by the Node."],
-    ["session events", "A Session's events."],
+    ["session browser", "Node-owned headless browser."],
+    ["session events", "Session events."],
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
     ["session placement", "Where a Session can run."],
-    ["session defaults", "What a Session create takes when it names none."],
-    ["session inbox", "This Session's inbox."],
+    ["session defaults", "Session creation defaults."],
+    ["session inbox", "Session inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
-    ["session setup", "Project setup scripts of Session worktrees."],
+    ["session setup", "Worktree setup scripts."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
+    ["session usage-limit", "Usage-limit recovery."],
     ["session command", "Native slash commands."],
     ["session approval", "What a worker waits on a person for."],
     ["inbox", "What waits for you: approvals, questions and results."],
@@ -321,6 +322,18 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session usage-limit set <session-id> <at-reset|resume-now|snooze> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.usage-limit.set",
+      "Change when a usage-limited Session resumes or snooze its attention.",
+      {
+        example:
+          "maia --json session usage-limit set session_1 resume-now --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionUsageLimit"],
+      },
+    ],
+    [
       "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
       1,
       "session.rename",
@@ -333,7 +346,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]",
+      "session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]",
       1,
       "session.settings.set",
       "Set the model or effort of a Session's next turn.",

@@ -129,6 +129,8 @@ import type {
   SessionStartResult,
   SessionStopParameters,
   SessionStopResult,
+  SessionUsageLimitSetParameters,
+  SessionUsageLimitSetResult,
   SessionWaitParameters,
   SessionWaitResult,
   TerminalCreateParameters,
@@ -555,6 +557,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TurnSendParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TurnSendResult>;
+    readonly setSessionUsageLimit: (
+      parameters: SessionUsageLimitSetParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionUsageLimitSetResult>;
     readonly settleOrchestrationDispatchTerminal: (
       parameters: OrchestrationDispatchSettleTerminalParameters,
       options: LocalNodeRequestOptions,
@@ -624,7 +630,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
       options: LocalNodeRequestOptions,
     ) => Promise<SessionStartResult>;
     readonly status: (
-      options: LocalNodeRequestOptions,
+      options: LocalNodeRequestOptions & { readonly hostHealth?: true },
     ) => Promise<LocalNodeStatusResult>;
     readonly statusAntigravityIntegration: (
       parameters: IntegrationStatusAntigravityParameters,

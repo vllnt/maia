@@ -11,6 +11,7 @@ import {
 } from "@vllnt/ui";
 import { ChevronDown, Plus } from "lucide-react";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import { AgentFace, ageOf, useGoalBoard } from "../goals";
 import { ShellLink as Link } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
@@ -24,9 +25,7 @@ import {
   agentStatusLabelOf,
   BUTTON,
   CAPS,
-  FOCUS,
   META,
-  NAME,
   PRIMARY,
   ScopePill,
 } from "./parts";
@@ -144,10 +143,9 @@ const RowFacts = ({
       <span
         className={cn(
           META,
-          "hidden w-24 shrink-0 items-center gap-x-1.5 [@container(min-width:38rem)]:flex",
+          "hidden w-24 shrink-0 truncate [@container(min-width:38rem)]:block",
         )}
       >
-        <AgentStateDot agent={agent} />
         {agentStatusLabelOf(agent)}
       </span>
       <span
@@ -164,9 +162,31 @@ const RowFacts = ({
 };
 
 /**
- * One table row (48 px): face, name over its instruction (or the Node's
- * answer to a Disable asked here), scope, state, executor and model,
- * current goal, last run, menu.
+ * The line under a row's name: its instruction or current goal; below 30rem,
+ * where the scope and state columns leave, its scope and state instead, so
+ * a phone still tells the rows apart (UI-AUDIT W19).
+ */
+const RowLine = ({ agent, projects }: Pick<RowProps, "agent" | "projects">) => {
+  const { state } = useGoalBoard();
+  const goal = currentGoalOf(state.goals, agent.id);
+  return (
+    <>
+      <span className="[@container(min-width:30rem)]:hidden">
+        {scopeLabelOf(agent.scope, projects)} · {agentStatusLabelOf(agent)}
+      </span>
+      <span className="hidden [@container(min-width:30rem)]:inline">
+        {goal === undefined ? agent.detail.instruction : `Working on “${goal}”`}
+      </span>
+    </>
+  );
+};
+
+/**
+ * One row of the list: state, face, the name over its instruction, then
+ * scope, state, executor and model, last run and the menu as the row
+ * widens. The name's link covers the row; the menu sits above it. The
+ * Node's answer to a Disable asked here shows under the row, outside the
+ * link, so its details open and never clip.
  */
 const AgentTableRow = ({
   agent,
@@ -174,46 +194,63 @@ const AgentTableRow = ({
   projects,
   workspaceId,
 }: RowProps) => {
-  const { state } = useGoalBoard();
   const disable = agentChange.useChange();
-  const goal = currentGoalOf(state.goals, agent.id);
-  const summary =
-    goal === undefined ? agent.detail.instruction : `Working on “${goal}”`;
   const answered =
     disable.state.step === "done" || disable.state.step === "failed";
   return (
-    <li className="flex h-12 items-center gap-x-3 rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] hover:bg-[oklch(var(--shell-row-hover))]">
-      <AgentFace agent={agent} />
-      <Link
-        className={cn("flex min-w-[8rem] flex-1 flex-col", FOCUS)}
-        href={agentChatHrefOf(workspaceId, agent.id)}
-      >
-        <span className={NAME} title={agent.name}>
-          {agent.name}
-        </span>
-        {answered ? (
-          <FlowOutcome className="truncate" state={disable.state} />
-        ) : (
-          <span className={cn(META, "truncate")} title={summary}>
-            {summary}
-          </span>
+    <li>
+      <div
+        className={cn(
+          listRowClass({ twoLines: true }),
+          "relative has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-ring",
         )}
-      </Link>
-      <RowFacts agent={agent} executors={executors} projects={projects} />
-      <LastRun agent={agent} />
-      <AgentMenu
-        agent={agent}
-        chatHref={agentChatHrefOf(workspaceId, agent.id)}
-        {...(agent.detail.enabled
-          ? {
-              onDisable: () => {
-                disable.ask({ agentId: agent.id, kind: "disable" });
-              },
-            }
-          : {})}
-        settingsHref={agentSettingsHrefOf(workspaceId, agent.id)}
-      />
-      <FlowDialog controls={disable} label="Disable" />
+      >
+        <ListRowBody
+          end={
+            <>
+              <RowFacts
+                agent={agent}
+                executors={executors}
+                projects={projects}
+              />
+              <LastRun agent={agent} />
+              <span className="relative z-10 flex">
+                <AgentMenu
+                  agent={agent}
+                  chatHref={agentChatHrefOf(workspaceId, agent.id)}
+                  {...(agent.detail.enabled
+                    ? {
+                        onDisable: () => {
+                          disable.ask({ agentId: agent.id, kind: "disable" });
+                        },
+                      }
+                    : {})}
+                  settingsHref={agentSettingsHrefOf(workspaceId, agent.id)}
+                />
+              </span>
+              <FlowDialog controls={disable} label="Disable" />
+            </>
+          }
+          icon={<AgentFace agent={agent} />}
+          status={<AgentStateDot agent={agent} />}
+          subtitle={<RowLine agent={agent} projects={projects} />}
+          title={
+            <Link
+              className="outline-none after:absolute after:inset-0"
+              href={agentChatHrefOf(workspaceId, agent.id)}
+            >
+              {agent.name}
+            </Link>
+          }
+          titleText={agent.name}
+        />
+      </div>
+      {answered ? (
+        <FlowOutcome
+          className="px-[var(--shell-thread-row-pad-x)] pb-2"
+          state={disable.state}
+        />
+      ) : null}
     </li>
   );
 };
@@ -299,9 +336,10 @@ const ColumnLabels = () => (
     aria-hidden="true"
     className={cn(
       CAPS,
-      "flex items-center gap-x-3 px-[var(--shell-thread-row-pad-x)] pb-1 pt-3",
+      "flex items-center gap-x-[var(--shell-thread-col-gap)] px-[var(--shell-thread-row-pad-x)] pb-1 pt-3",
     )}
   >
+    <span className="w-[var(--shell-thread-dot)] shrink-0" />
     <span className="w-[var(--shell-rail-project-icon)] shrink-0" />
     <span className="min-w-[8rem] flex-1">Agent</span>
     <span className="hidden w-28 shrink-0 [@container(min-width:30rem)]:block">
@@ -316,7 +354,7 @@ const ColumnLabels = () => (
     <span className="hidden w-16 shrink-0 text-right [@container(min-width:44rem)]:block">
       Last run
     </span>
-    <span className="w-7 shrink-0" />
+    <span className="w-7 shrink-0 [@media(pointer:coarse)]:w-11" />
   </div>
 );
 

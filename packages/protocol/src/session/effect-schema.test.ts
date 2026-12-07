@@ -32,6 +32,9 @@ import {
   SESSION_SPAWN_CAPS_TARGET,
 } from "./policy.js";
 
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
+
 const capsAt = "2026-11-25T08:00:00.000Z";
 const spawnCaps = { concurrency: 2, depth: 4, fanOut: 16 } as const;
 const capsChange = {
@@ -490,11 +493,12 @@ describe("Session settings set in place", () => {
       [
         { ...set, model: "sonnet" },
         { ...set, effort: "low" },
+        { ...set, effort: defaultEffort },
         { ...set, effort: "ultra", model: "gpt-5.5" },
       ].map(
         (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
       ),
-    ).toEqual([true, true, true]);
+    ).toEqual([true, true, true, true]);
   });
 
   it("refuses an empty change, an unknown effort and extra fields", () => {
@@ -521,18 +525,25 @@ describe("Session settings set in place", () => {
         session: { ...settingsSession, revision: "2" },
       }).success,
     ).toBe(false);
+    const event = {
+      commandId: "command_settings",
+      eventType: "session.settings.changed",
+      globalCursor: "7",
+      recordedAt: at,
+      schemaVersion: 4,
+      sessionCursor: "2",
+      sessionId: "session_01",
+    };
     expect(
-      sessionEventSchema.safeParse({
-        commandId: "command_settings",
-        eventType: "session.settings.changed",
-        globalCursor: "7",
-        payload: { effort: "high", model: "sonnet" },
-        recordedAt: at,
-        schemaVersion: 4,
-        sessionCursor: "2",
-        sessionId: "session_01",
-      }).success,
-    ).toBe(true);
+      [
+        { effort: "high", model: "sonnet" },
+        { effort: defaultEffort },
+        { effort: "huge" },
+      ].map(
+        (payload) =>
+          sessionEventSchema.safeParse({ ...event, payload }).success,
+      ),
+    ).toEqual([true, true, false]);
   });
 });
 

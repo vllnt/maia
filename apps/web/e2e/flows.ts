@@ -309,6 +309,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-usage-limit",
+    operations: ["session.usage-limit.set"],
+    routeKinds: ["session"],
+    title: "A Session snoozes its usage-limit notice and resumes at reset",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-question",
     operations: ["approval.show"],
     routeKinds: ["session", "project"],
@@ -708,6 +715,14 @@ export const FLOWS: readonly Flow[] = [
     title:
       "Every Settings section renders from the Node's reads, and the sidebar lists them",
     userFlow: "F11",
+  }),
+  shell({
+    id: "open-in-editor",
+    operations: ["editor.list", "editor.open"],
+    routeKinds: ["session"],
+    title:
+      "Open a Session's worktree, or one changed file, in an editor on the Node's machine",
+    userFlow: "F4",
   }),
   shell({
     id: "source-control",

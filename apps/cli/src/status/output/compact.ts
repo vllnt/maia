@@ -32,7 +32,9 @@ export type CliCompactStatusResult = {
   readonly command: "status";
   readonly commit?: LocalNodeStatusResult["commit"];
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
+  readonly host?: LocalNodeStatusResult["host"];
   readonly hostAuthority?: LocalNodeStatusResult["hostAuthority"];
+  readonly hostHealth?: LocalNodeStatusResult["hostHealth"];
   readonly hostName?: LocalNodeStatusResult["hostName"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
   readonly lifecycle: LocalNodeStatusResult["lifecycle"];
@@ -88,15 +90,19 @@ const projectProcessResources = (
   warningTrees: sumObservationWarningTrees(node.processResources.observations),
 });
 
-/** The host's authority setting and name, each when the Node sends it. */
+/** The health and identity fields the Node sends. */
 const hostFacts = ({
+  host,
   hostAuthority,
+  hostHealth,
   hostName,
 }: LocalNodeStatusResult): Pick<
   CliCompactStatusResult,
-  "hostAuthority" | "hostName"
+  "host" | "hostAuthority" | "hostHealth" | "hostName"
 > => ({
+  ...(hostHealth === undefined && host !== undefined ? { host } : {}),
   ...(hostAuthority === undefined ? {} : { hostAuthority }),
+  ...(hostHealth === undefined ? {} : { hostHealth }),
   ...(hostName === undefined ? {} : { hostName }),
 });
 

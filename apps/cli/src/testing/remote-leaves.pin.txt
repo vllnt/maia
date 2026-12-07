@@ -285,6 +285,7 @@ session turn show
 session turn steer
 session turn wait
 session unarchive
+session usage-limit set
 session wait
 setup
 source-control status

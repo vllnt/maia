@@ -76,6 +76,9 @@ import {
 import {
   sessionEventWithPayloadEffectSchema,
   sessionTurnEventEffectSchema,
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
 } from "./turn-event-effect-schema.js";
 import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
@@ -87,12 +90,14 @@ import {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
   sessionStartDirectoryEffectSchema,
   sessionTranscriptPathEffectSchema,
   sessionWorktreeCreatedEffectSchema,
   sessionWorktreeEffectSchema,
   sessionWorktreeRemovedEffectSchema,
   sessionWorktreeRequestEffectSchema,
+  shownWorktreeEffectSchema,
 } from "./worktree-effect-schema.js";
 
 const MAX_PAGE_SIZE = 100;
@@ -303,6 +308,8 @@ export const sessionEffectSchema = Schema.Struct({
   title: Schema.optional(sessionTitleEffectSchema),
   /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
   tools: Schema.optional(sessionToolSelectionEffectSchema),
+  /** The provider refused a turn after reaching its usage limit. */
+  usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
@@ -448,7 +455,7 @@ const sessionSettingsChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.settings.changed",
     Schema.Struct({
-      effort: Schema.optional(sessionEffortEffectSchema),
+      effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
       model: Schema.optional(connectionModelIdEffectSchema),
     }),
   );
@@ -458,6 +465,14 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.pinned",
   Schema.Struct({ pinned: Schema.Boolean }),
 );
+
+const sessionUsageLimitChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.usage-limit.changed",
+    Schema.Struct({
+      usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
+    }),
+  );
 
 /**
  * A person restored an archived Session; `worktree` says its coding worktree
@@ -489,6 +504,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionRenamedEventEffectSchema,
   sessionSettingsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUsageLimitChangedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
@@ -670,12 +686,6 @@ export const sessionListParametersEffectSchema = Schema.Struct({
     { expected: "an idle time only with the settled filter" },
   ),
 );
-
-export const sessionShowParametersEffectSchema = Schema.Struct({
-  /** Ask for the absolute path of the Session's live worktree on its Node. */
-  includeWorktreePath: Schema.optional(Schema.Literal(true)),
-  sessionId: protocolIdentifierEffectSchema,
-});
 
 export const sessionWaitParametersEffectSchema = Schema.Struct({
   /** The wait ends when the Session is in any of these activities. */
@@ -1076,7 +1086,8 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
  */
 export const sessionSettingsSetParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
-  effort: Schema.optional(sessionEffortEffectSchema),
+  /** Null restores the model's default; omission keeps the current level. */
+  effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
   expectedRevision: revisionEffectSchema,
   model: Schema.optional(connectionModelIdEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
@@ -1316,18 +1327,6 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
 
 /** The most children on other Nodes one parent records: the highest fan-out cap. */
 const MAX_REMOTE_CHILDREN = SESSION_SPAWN_CAP_BOUNDS.fanOut.maximum;
-
-const shownWorktreeEffectSchema = Schema.Struct({
-  ...sessionWorktreeEffectSchema.fields,
-  path: Schema.optional(
-    sessionStartDirectoryEffectSchema.check(Schema.isPattern(/^\//u)),
-  ),
-}).check(
-  Schema.makeFilter(
-    ({ path, state }) => path === undefined || state !== "removed",
-    { expected: "a path only for a retained worktree" },
-  ),
-);
 
 const shownSessionEffectSchema = sessionEffectSchema.mapFields(
   (fields) => ({
@@ -1592,6 +1591,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionPinParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.usage-limit.set"),
+    parameters: sessionUsageLimitSetParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
     parameters: sessionForkPreviewParametersEffectSchema,
   }),
@@ -1644,6 +1647,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionRenameResultEffectSchema,
   sessionSettingsSetResultEffectSchema,
   sessionPinResultEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
@@ -1680,4 +1684,5 @@ export {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
 } from "./worktree-effect-schema.js";

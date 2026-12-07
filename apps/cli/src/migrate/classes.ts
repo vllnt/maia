@@ -317,13 +317,40 @@ export const planAgents = (
   );
 };
 
-type Planned = Readonly<Record<"agents" | "projects", readonly PlanItem[]>>;
+type Planned = Readonly<
+  Record<"agents" | "projects" | "sessions", readonly PlanItem[]>
+>;
 
-/** The Project that holds a routine, its live routines, and the Agent that runs it when one does. */
+/** The Project that holds a routine, its live routines, the Agent that runs it and the Session it targets, when it names them. */
 type Home = {
   readonly agentId?: string;
   readonly live: readonly Routine[];
   readonly projectId: string;
+  readonly sessionId?: string;
+};
+
+/** The Node's id of the Session a routine targets: undefined with no target, or one still to adopt. */
+const targetIdOf = (
+  { session: target }: Item<"routines">,
+  sessions: readonly PlanItem[],
+): string | undefined => {
+  if (target === undefined) return undefined;
+  return "id" in target ? target.id : idOf(named(sessions, target.sourceId));
+};
+
+/** Where a routine goes on the Node, once its Project, Agent and target Session have records. */
+export const placeOf = (
+  routine: Item<"routines">,
+  { agents, projects, sessions }: Planned,
+): Omit<Home, "live"> | undefined => {
+  const projectId = idOf(named(projects, routine.project));
+  const agentId = idOf(named(agents, routine.agent));
+  const sessionId = targetIdOf(routine, sessions);
+  const placed =
+    projectId !== undefined &&
+    (routine.agent === undefined || agentId !== undefined) &&
+    (routine.session === undefined || sessionId !== undefined);
+  return placed ? { projectId, ...defined({ agentId, sessionId }) } : undefined;
 };
 
 /**
@@ -333,24 +360,40 @@ type Home = {
  * routine.
  */
 const homeOf = (
-  { agent, executor, name, project }: Item<"routines">,
-  { agents, projects }: Planned,
+  routine: Item<"routines">,
+  plans: Planned,
   lives: ReadonlyMap<string, readonly Routine[]>,
 ): Decision | Home => {
-  if (agent === undefined && executor === undefined)
-    return skip("A routine names who runs it: give 'agent' or 'executor'.");
-  const projectId = idOf(named(projects, project));
+  const { agent, executor, name, project, session } = routine;
+  if (agent === undefined && executor === undefined && session === undefined)
+    return skip(
+      "A routine names who runs it: give 'agent', 'executor' or 'session'.",
+    );
+  const projectId = idOf(named(plans.projects, project));
   if (projectId === undefined) return CREATE;
   const live = lives.get(projectId) ?? [];
-  const agentId = idOf(named(agents, agent));
-  if (agent === undefined) return { live, projectId };
-  if (agentId !== undefined) return { agentId, live, projectId };
+  const place = placeOf(routine, plans);
+  if (place !== undefined) return { ...place, live };
+  const pending =
+    agent !== undefined && idOf(named(plans.agents, agent)) === undefined
+      ? "Agent"
+      : "Session";
   return live.some((item) => item.name === name)
     ? unmatched(
-        "A live routine has this name, and its Agent is still to create.",
+        `A live routine has this name, and its ${pending} is still to create.`,
       )
     : CREATE;
 };
+
+/** The fields that hold a value; an absent one names nothing. */
+const defined = <T extends Record<string, string | undefined>>(value: T) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as { readonly [K in keyof T]?: string };
+
+/** The `sourceId` of the file's session a routine targets, when it names one. */
+const targetSourceOf = ({ session: target }: Item<"routines">) =>
+  target !== undefined && "sourceId" in target ? target.sourceId : undefined;
 
 /**
  * The routine as the Node's create input, the shape `routine import` maps a
@@ -360,7 +403,7 @@ const homeOf = (
 export const inputOf = (
   { executor, name, prompt, schedule }: Item<"routines">,
   commandId: string,
-  { agentId, projectId }: Omit<Home, "live">,
+  { agentId, projectId, sessionId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
@@ -368,7 +411,9 @@ export const inputOf = (
     paused: true,
     schedule,
     template: {
-      ...(agentId === undefined ? { executor } : { agentId }),
+      ...(agentId === undefined && sessionId === undefined ? { executor } : {}),
+      ...defined({ agentId, sessionId }),
+      ...(sessionId === undefined ? {} : { mode: "continue" }),
       projectId,
       prompt,
     },
@@ -442,8 +487,10 @@ export const planRoutines = (
           [
             "routines",
             routines,
-            ({ agent, project }) =>
-              skips(plans.projects, project) || skips(plans.agents, agent),
+            (item) =>
+              skips(plans.projects, item.project) ||
+              skips(plans.agents, item.agent) ||
+              skips(plans.sessions, targetSourceOf(item)),
           ],
           routineDecision(context, plans, lives),
         ),

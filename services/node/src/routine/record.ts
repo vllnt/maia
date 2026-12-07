@@ -44,6 +44,7 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
     prompt: Schema.String,
     revision: Schema.BigInt,
     sequence: Schema.BigInt,
+    sessionId: nullable,
     state: Schema.String,
     timezone: nullable,
     updatedAt: Schema.String,
@@ -56,7 +57,7 @@ export const ROUTINE_ROW_SELECT = `SELECT sequence, routine_id AS id, name,
   interval_start AS intervalStart, agent_id AS agentId,
   connection_id AS connectionId, executor, mode, model, prompt, state,
   next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
-  precheck_json AS precheckJson,
+  precheck_json AS precheckJson, session_id AS sessionId,
   created_at AS createdAt, updated_at AS updatedAt FROM routines`;
 
 /** A column holds NULL for an absent field, and the protocol omits that field. */
@@ -100,6 +101,7 @@ export const routineFromRow = (row: unknown): Routine => {
       ...present("model", value.model),
       projectId: value.projectId,
       prompt: value.prompt,
+      ...present("sessionId", value.sessionId),
     },
     updatedAt: value.updatedAt,
   });
@@ -187,6 +189,7 @@ const insertValues = (
         digest: routine.precheck.digest,
         timeoutSeconds: routine.precheck.timeoutSeconds,
       }),
+  routine.template.sessionId ?? "",
 ];
 
 export const insertRoutine = (
@@ -199,11 +202,11 @@ export const insertRoutine = (
          event_kind, event_cursor, once_at, interval_minutes, interval_start,
          project_id, agent_id, connection_id, executor, mode, model, prompt,
          state, next_fire_at, confirmed_by, revision, created_at, updated_at,
-         precheck_json)
+         precheck_json, session_id)
        VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, -1),
          NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, ''), ?, NULLIF(?, ''),
          NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''),
-         ?, ?, ?, ?, NULLIF(?, ''))`,
+         ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))`,
     )
     .run(...insertValues(database, routine));
 };
@@ -259,12 +262,14 @@ const UPDATE_DEFINITION = `UPDATE routines SET cron_expression = NULLIF(?1, ''),
     event_kind = NULLIF(?3, ''), once_at = NULLIF(?5, ''),
     interval_minutes = NULLIF(?6, 0), interval_start = NULLIF(?7, ''),
     project_id = ?8, agent_id = NULLIF(?9, ''), prompt = ?10,
-    next_fire_at = NULLIF(?11, ''), revision = ?12, updated_at = ?13
+    next_fire_at = NULLIF(?11, ''), revision = ?12, updated_at = ?13,
+    session_id = NULLIF(?16, '')
   WHERE routine_id = ?14 AND revision = ?15`;
 
 /**
  * Writes a routine's edited definition, compare-and-set from the revision the
- * caller read: its schedule, Project, Agent, prompt and next fire. An event
+ * caller read: its schedule, Project, Agent, prompt, target Session and next
+ * fire. An event
  * routine whose kind stays keeps its place in the journal; a new event kind
  * starts at the journal's head.
  */
@@ -287,6 +292,7 @@ export const updateRoutineDefinition = (
         updatedAt,
         id,
         BigInt(expectedRevision),
+        template.sessionId ?? "",
       ).changes,
   );
 };

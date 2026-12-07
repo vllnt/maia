@@ -119,6 +119,55 @@ const retentionAccepted = (value: Record<string, unknown>) =>
 const named = (hostName: string) =>
   localNodeStatusResultSchema.safeParse({ ...status, hostName }).success;
 
+const statusRequest = (parameters: unknown) =>
+  localNodeRequestPayloadSchema.safeParse({
+    method: "node.status",
+    parameters,
+  });
+
+describe("node.status host health", () => {
+  const hostHealth = {
+    cpuCores: 8,
+    diskFreeGib: 0,
+    diskFreePercent: 0,
+    diskTotalGib: 240,
+    observedAt: "2026-08-01T12:00:00Z",
+    pressure: { level: "overloaded", resources: ["disk"] },
+  };
+
+  it("exposes detailed measurements only when explicitly requested", () => {
+    expect(statusRequest({}).success).toBe(true);
+    expect(statusRequest({ hostHealth: true }).success).toBe(true);
+    expect(statusRequest({ hostHealth: false }).success).toBe(false);
+    expect(statusRequest({ hostHealth: "true" }).success).toBe(false);
+  });
+
+  it("preserves partial measurements and accepts older replies", () => {
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostHealth }).hostHealth,
+    ).toEqual(hostHealth);
+    expect(
+      localNodeStatusResultSchema.parse(status).hostHealth,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    { cpuCores: 0 },
+    { memoryAvailableGib: Number.POSITIVE_INFINITY },
+    { diskFreePercent: 101 },
+    { pressure: { level: "ok", resources: ["cpu"] } },
+    { pressure: { level: "busy", resources: [] } },
+    { pressure: { level: "overloaded", resources: ["network"] } },
+  ])("rejects invalid readings or pressure %j", (invalid) => {
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        hostHealth: { ...hostHealth, ...invalid },
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe("the Node's host name in its status", () => {
   it("carries the host's name, and a status without one still reads", () => {
     expect(
