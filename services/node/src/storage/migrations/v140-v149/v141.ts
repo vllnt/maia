@@ -9,7 +9,7 @@
  * everything that references it returns with its rows, sequence, indexes and
  * triggers, as in migrations 100 and 107.
  */
-export const migrationOneHundredFortySql = `
+export const migrationOneHundredFortyOneSql = `
 CREATE TABLE routine_trigger_calls_held AS SELECT * FROM routine_trigger_calls;
 CREATE TABLE routine_triggers_held AS SELECT * FROM routine_triggers;
 CREATE TABLE routine_fires_held AS SELECT * FROM routine_fires;
@@ -17,7 +17,7 @@ DROP TABLE routine_trigger_calls;
 DROP TABLE routine_triggers;
 DROP TABLE routine_fires;
 
-CREATE TABLE routines_v140 (
+CREATE TABLE routines_v141 (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   routine_id TEXT UNIQUE NOT NULL CHECK (
     length(routine_id) = 40 AND substr(routine_id, 1, 8) = 'routine_'
@@ -74,7 +74,7 @@ CREATE TABLE routines_v140 (
   CHECK (model IS NULL OR connection_id IS NOT NULL)
 ) STRICT;
 
-INSERT INTO routines_v140(sequence, routine_id, name, cron_expression,
+INSERT INTO routines_v141(sequence, routine_id, name, cron_expression,
   time_zone, event_kind, event_cursor, once_at, interval_minutes,
   interval_start, project_id, agent_id, connection_id, executor, mode, model,
   prompt, state, next_fire_at, confirmed_by, revision, created_at, updated_at,
@@ -86,7 +86,7 @@ SELECT sequence, routine_id, name, cron_expression, time_zone, event_kind,
 FROM routines;
 
 DROP TABLE routines;
-ALTER TABLE routines_v140 RENAME TO routines;
+ALTER TABLE routines_v141 RENAME TO routines;
 
 CREATE INDEX routines_due ON routines(next_fire_at) WHERE state = 'active';
 CREATE INDEX routines_project_state ON routines(project_id, state);
