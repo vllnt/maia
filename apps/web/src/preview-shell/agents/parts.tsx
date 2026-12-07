@@ -10,6 +10,7 @@ import {
 } from "@vllnt/ui";
 import { MoreHorizontal } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { STATE_WORDS } from "../../words";
 import { AsciiSpinner } from "../ascii";
 import { ShellLink as Link } from "../navigation";
@@ -119,6 +120,7 @@ export const AgentMenu = ({
       aria-label={`More for ${agent.name}`}
       className={cn(
         "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[0.4375rem] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
+        TOUCH_TARGET,
         FOCUS,
       )}
     >

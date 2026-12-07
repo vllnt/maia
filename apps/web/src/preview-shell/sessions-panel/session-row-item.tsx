@@ -55,8 +55,10 @@ export type SessionRowItemProps = {
   readonly tabStop: boolean;
 };
 
-/** A touch screen keeps the "…" button after the age, so the row leaves it room. */
-const TOUCH_ROOM = "[@media(hover:none)]:pr-9";
+/** A touch screen keeps the 44 px "…" button after the age, so the row leaves it room. */
+const TOUCH_ROOM = "[@media(hover:none)]:pr-12";
+/** The row keeps its hover fill while the pointer is on its actions, which sit beside it. */
+const ROW_HOVER = "group-hover/row:bg-[oklch(var(--shell-row-hover))]";
 
 /** An archived row's one action: Restore (`session.unarchive`). */
 const restoreOf = (
@@ -278,6 +280,7 @@ const RowLink = ({
     {...target}
     className={cn(
       listRowClass({ selected: target.selected, twoLines: !compact }),
+      !target.selected && ROW_HOVER,
       TOUCH_ROOM,
     )}
     session={session}

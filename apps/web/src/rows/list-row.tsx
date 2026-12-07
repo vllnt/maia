@@ -13,8 +13,9 @@ import type { ReactNode } from "react";
  */
 
 const ROW =
-  "group/list-row flex w-full min-w-0 shrink-0 items-center gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
-const ONE_LINE = "h-[var(--shell-row-h)]";
+  "flex w-full min-w-0 shrink-0 items-center gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+/** A finger needs 44 px: one line grows to it on a touch screen, so a 44 px control in it never reaches the next row. */
+const ONE_LINE = "h-[var(--shell-row-h)] [@media(pointer:coarse)]:min-h-11";
 const TWO_LINES = "h-[var(--shell-thread-row-h)]";
 const SELECTED =
   "bg-[oklch(var(--shell-rail-row-active))] hover:bg-[oklch(var(--shell-rail-row-active))]";

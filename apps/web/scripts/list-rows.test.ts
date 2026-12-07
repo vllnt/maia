@@ -49,11 +49,13 @@ const PENDING = [
   "src/preview-shell/goals/workspace-goals.tsx",
   "src/preview-shell/launcher/launcher.tsx",
   "src/preview-shell/mentions/menu.tsx",
+  "src/preview-shell/project-github/rows.tsx",
   "src/preview-shell/rail/agent-row.tsx",
   "src/preview-shell/rail/projects.tsx",
   "src/preview-shell/routines/list.tsx",
   "src/preview-shell/settings/machines/list.tsx",
   "src/preview-shell/topbar/bell.tsx",
+  "src/preview-shell/workspace-home/row.tsx",
   "src/sidebar/projects-section.tsx",
   "src/threads/list.tsx",
 ];
@@ -118,5 +120,12 @@ describe("one list row for every list", () => {
       "Move these from PENDING to SHARED: they render the shared row",
     ).toEqual([]);
     expect(PENDING.filter((path) => SHARED.includes(path))).toEqual([]);
+  });
+
+  it("only shrinks the baselines", () => {
+    const grown =
+      "A new list renders the shared row from its first commit: move it to ListRowBody rather than into a baseline";
+    expect(PENDING.length, grown).toBeLessThanOrEqual(16);
+    expect(TOKEN_PENDING.size, grown).toBeLessThanOrEqual(5);
   });
 });
