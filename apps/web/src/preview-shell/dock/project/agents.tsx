@@ -1,17 +1,11 @@
 import { cn } from "@vllnt/ui";
 import { MessageCircle } from "lucide-react";
 
+import { ListRowBody, listRowClass, TOUCH_TARGET } from "../../../rows";
 import { STATE_WORDS } from "../../../words";
 import { AsciiSpinner } from "../../ascii";
 import { TONE_TEXT } from "../../settings";
-import {
-  FOCUS_RING,
-  HOVER,
-  META_TEXT,
-  PAD_X,
-  PRIMARY,
-  ROW_TEXT,
-} from "../panes";
+import { FOCUS_RING, META_TEXT, PAD_X } from "../panes";
 
 import { HomeSection } from "./section";
 
@@ -92,7 +86,8 @@ const ChatLink = ({
       aria-label={`${verb} ${agent.waiting === undefined ? "with " : ""}${agent.name}`}
       className={cn(
         FOCUS_RING,
-        "inline-flex h-7 shrink-0 items-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-bg))] hover:text-[oklch(var(--shell-text-primary))]",
+        TOUCH_TARGET,
+        "inline-flex h-7 shrink-0 items-center justify-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-bg))] hover:text-[oklch(var(--shell-text-primary))]",
       )}
       href={href}
     >
@@ -133,29 +128,24 @@ const AgentLine = ({
   readonly agent: AgentView;
   readonly href?: string;
 }) => (
-  <li
-    className={cn(
-      HOVER,
-      "flex h-[36px] items-center gap-x-3 rounded-[var(--radius-control)] px-[var(--shell-thread-row-pad-x)]",
-    )}
-  >
-    <StateMark agent={agent} />
-    <span
-      className={cn(
-        ROW_TEXT,
-        PRIMARY,
-        "min-w-0 flex-1 truncate font-[var(--shell-fw-medium)]",
-      )}
+  <li className={listRowClass()}>
+    <ListRowBody
+      end={
+        <>
+          <AgentAside agent={agent} />
+          {href === undefined ? null : <ChatLink agent={agent} href={href} />}
+        </>
+      }
+      marks={
+        // Beside the cut-off name, not in it: inside, it sits past the name's end, off the window.
+        <span className="sr-only">
+          , {agent.waiting?.line ?? STATE[agent.state ?? "idle"].words}
+        </span>
+      }
+      status={<StateMark agent={agent} />}
       title={agent.name}
-    >
-      {agent.name}
-    </span>
-    {/* Beside the cut-off name, not in it: inside, it sits past the name's end, off the window. */}
-    <span className="sr-only">
-      , {agent.waiting?.line ?? STATE[agent.state ?? "idle"].words}
-    </span>
-    <AgentAside agent={agent} />
-    {href === undefined ? null : <ChatLink agent={agent} href={href} />}
+      titleText={agent.name}
+    />
   </li>
 );
 

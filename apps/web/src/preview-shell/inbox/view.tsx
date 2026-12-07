@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "@vllnt/ui";
 import { Archive, ChevronLeft } from "lucide-react";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import {
   isTextField,
   onWindowKeyDown,
@@ -14,7 +15,6 @@ import {
 import { ageOf } from "../goals";
 import { useNavigate } from "../navigation";
 import {
-  CAPS,
   type Principal,
   PrincipalAvatar,
   principalOf,
@@ -92,11 +92,11 @@ const RowArchive = ({
     aria-keyshortcuts="E"
     aria-label={`Archive ${name}`}
     className={cn(
-      "absolute right-2 top-1.5 inline-flex h-6 w-8 items-center justify-center rounded-[var(--radius-control)] bg-[oklch(var(--shell-row-hover))] text-[oklch(var(--shell-text-secondary))] hover:text-[oklch(var(--shell-text-primary))]",
+      "absolute right-2 top-1/2 inline-flex h-6 w-8 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] bg-[oklch(var(--shell-row-hover))] text-[oklch(var(--shell-text-secondary))] hover:text-[oklch(var(--shell-text-primary))]",
       FOCUS,
       "opacity-0 group-focus-within/inbox-row:opacity-100 group-hover/inbox-row:opacity-100",
-      // A touch screen has no hover: the button stays, beside the age, larger.
-      "[@media(hover:none)]:top-1/2 [@media(hover:none)]:h-8 [@media(hover:none)]:w-8 [@media(hover:none)]:-translate-y-1/2 [@media(hover:none)]:opacity-100",
+      // A touch screen has no hover: the button stays, beside the age, at a 44 px touch size.
+      "[@media(hover:none)]:h-11 [@media(hover:none)]:w-11 [@media(hover:none)]:opacity-100",
     )}
     onClick={onArchive}
     // The list stays one Tab stop per row: E on the active row archives too.
@@ -108,32 +108,35 @@ const RowArchive = ({
   </button>
 );
 
-/** Who sent the item and what it says, over where it happened. */
-const RowText = ({
+/** Who sent the item and what it says, the sender bold while unread. */
+const TitleOf = ({
   item,
   name,
 }: {
   readonly item: InboxItem;
   readonly name: string;
 }) => (
-  <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
+  <>
     <span
-      className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
-      title={`${name} ${item.summary}`}
+      className={
+        item.unread
+          ? "font-[var(--shell-fw-semibold)]"
+          : "font-[var(--shell-fw-medium)]"
+      }
     >
-      <span
-        className={
-          item.unread
-            ? "font-[var(--shell-fw-semibold)]"
-            : "font-[var(--shell-fw-medium)]"
-        }
-      >
-        {name}
-      </span>{" "}
-      <span className="text-[oklch(var(--shell-text-soft))]">
-        {item.summary}
-      </span>
+      {name}
+    </span>{" "}
+    <span className="font-normal text-[oklch(var(--shell-text-soft))]">
+      {item.summary}
     </span>
+  </>
+);
+
+/** The item's kind, then where it happened. */
+const SubtitleOf = ({ item }: { readonly item: InboxItem }) => (
+  <span className="flex min-w-0 items-center gap-x-1.5">
+    <span className="shrink-0">{KIND_LABEL[item.kind]}</span>
+    <span aria-hidden="true">·</span>
     <Crumbs item={item} withWorkspace={false} />
   </span>
 );
@@ -169,39 +172,36 @@ const Row = ({
   /** The Session the item names, when the page lists it: its card shows over the row. */
   readonly session?: SessionRow;
 }) => (
-  <li className="group/inbox-row relative border-b border-[oklch(var(--shell-divider))]">
+  <li className="group/inbox-row relative">
     <WithCard {...(session === undefined ? {} : { session })}>
       <button
         aria-current={active ? "true" : undefined}
         className={cn(
-          "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
-          FOCUS,
-          onArchive !== undefined && "[@media(hover:none)]:pr-12",
-          active
-            ? "bg-[oklch(var(--shell-rail-row-active))]"
-            : "hover:bg-[oklch(var(--shell-row-hover))]",
+          listRowClass({ selected: active, twoLines: true }),
+          onArchive !== undefined && "[@media(hover:none)]:pr-14",
         )}
         data-inbox-row=""
         onClick={onPress}
         type="button"
       >
-        <span className="flex w-2 shrink-0 justify-center">
-          {item.unread ? (
-            <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
-              <span className="sr-only">Unread</span>
-            </span>
-          ) : null}
-        </span>
-        {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
-        <RowText item={item} name={actor?.name ?? item.actorId} />
-        <span className="flex shrink-0 flex-col items-end gap-y-0.5">
-          <span className={cn(META, "tabular-nums")}>
-            <Age at={item.at} />
-          </span>
-          <span className={cn(CAPS, "text-[0.625rem]")}>
-            {KIND_LABEL[item.kind]}
-          </span>
-        </span>
+        <ListRowBody
+          icon={
+            actor === undefined ? undefined : (
+              <PrincipalAvatar principal={actor} />
+            )
+          }
+          status={
+            item.unread ? (
+              <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
+                <span className="sr-only">Unread</span>
+              </span>
+            ) : null
+          }
+          subtitle={<SubtitleOf item={item} />}
+          time={<Age at={item.at} />}
+          title={<TitleOf item={item} name={actor?.name ?? item.actorId} />}
+          titleText={`${actor?.name ?? item.actorId} ${item.summary}`}
+        />
       </button>
     </WithCard>
     {onArchive === undefined ? null : (

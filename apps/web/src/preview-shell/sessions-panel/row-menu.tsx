@@ -23,6 +23,8 @@ import {
   PinOff,
 } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
+
 import type { RowActionId } from "./session-row";
 
 /** One thing a person does to a Session row: its words, its key and the call. */
@@ -51,8 +53,10 @@ export type RowMenuProps = {
 
 const ITEM = "gap-x-2 text-[length:var(--shell-fs-row)]";
 const ICON = "h-3.5 w-3.5";
-const BUTTON =
-  "h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]";
+const BUTTON = cn(
+  TOUCH_TARGET,
+  "h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]",
+);
 
 /** An action's icon: Unpin shows the pin crossed out. */
 const ActionIcon = ({ action }: { readonly action: RowAction }) => {
