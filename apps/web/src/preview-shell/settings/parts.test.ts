@@ -29,7 +29,6 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/conversation/goal-bar/goal-mark.tsx", 5],
   ["preview-shell/conversation/marks/machine-dot.tsx", 2],
   ["preview-shell/conversation/picker/picker.tsx", 3],
-  ["preview-shell/conversation/picker/trigger.tsx", 2],
   ["preview-shell/conversation/read-notice.tsx", 1],
   ["preview-shell/conversation/transcript/messages.tsx", 1],
   ["preview-shell/conversation/transcript/notice.tsx", 2],

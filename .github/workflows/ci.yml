@@ -689,8 +689,14 @@ jobs:
           BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
           wait "$BROWSERS"
-      - name: Run the start-Session and Machines browser specs
-        run: pnpm --filter @maiaos/web exec playwright test e2e/shell/start-session.spec.ts e2e/shell/nodes.spec.ts --project=desktop --project=mobile
+      - name: Run the start-Session, Machines and model picker E2E
+        run: >-
+          pnpm --filter @maiaos/web exec playwright test
+          e2e/shell/start-session.spec.ts
+          e2e/shell/nodes.spec.ts
+          e2e/shell/model-picker.spec.ts
+          e2e/shell/models.spec.ts
+          --project=desktop --project=mobile
       # A failed browser run does not hide the primitives' rows.
       - name: Run the agent collaboration primitives
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

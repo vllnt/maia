@@ -282,7 +282,7 @@ session reconcile <session-id>
 session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]
 session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]
 session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]
-session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]
+session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]
 session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session show <session-id>
 session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--connection <connection-id>] [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])

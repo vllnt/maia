@@ -105,11 +105,34 @@ export const connectionGatewayCreateResultEffectSchema = gatewayCreation.check(
       value.connection.executor === "gateway",
   ),
 );
-/** One model a Connection lists; the id is what `session create --model` takes. */
+/**
+ * An effort level a listed model takes, by the name its source gives: a
+ * short lowercase word. A Session still takes a level its executor
+ * defines (`SESSION_EFFORT_LEVELS`); the Node lists no other.
+ */
+const modelEffortEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u),
+);
+/**
+ * One model a Connection lists; the id is what `session create --model`
+ * takes. A source that says which effort levels the model takes lists them,
+ * each once, with the one it runs when a Session names none
+ * (`defaultEffort`, among them); a model without `efforts` takes any level
+ * its executor defines; an empty list offers no explicit effort level.
+ */
 const connectionModelEffectSchema = Schema.Struct({
+  defaultEffort: Schema.optional(modelEffortEffectSchema),
   displayName: Schema.optional(connectionModelDisplayNameEffectSchema),
+  efforts: Schema.optional(Schema.Array(modelEffortEffectSchema)),
   id: connectionModelIdEffectSchema,
-});
+}).check(
+  Schema.makeFilter(
+    ({ defaultEffort, efforts }) =>
+      (efforts === undefined || new Set(efforts).size === efforts.length) &&
+      (defaultEffort === undefined ||
+        efforts?.includes(defaultEffort) === true),
+  ),
+);
 /**
  * A bounded read of the models a Connection offers. `format` says where the
  * list came from: a gateway's `/v1/models` in `anthropic` or `openai` form,

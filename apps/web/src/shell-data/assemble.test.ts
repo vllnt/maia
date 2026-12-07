@@ -168,9 +168,11 @@ describe("shellDataOf", () => {
     // A Codex Session takes a new model and effort from its next turn; one with no vendor executor takes neither.
     expect(data.pickers?.project_web).toEqual({
       changeable: { effort: true, model: true },
+      connectionId: manager.session.executor?.connectionId,
       effort: "high",
       executor: EXECUTOR_IDS.codex,
       model: "",
+      revision: manager.session.revision,
     });
     expect(data.pickers?.session_child).not.toHaveProperty("changeable");
     expect(data.conversations.project_web?.map(({ id }) => id)).toEqual([
@@ -358,7 +360,7 @@ describe("shellDataOf", () => {
       );
       // The host mark's own title names the sandbox it leaves; the claim of a sandbox is the chip and the trigger's name.
       expect(html).not.toMatch(/>sandbox<|· sandbox/u);
-      expect(html).toContain("On the host · Plan only");
+      expect(html).toContain("on the host, Plan only. Change model and effort");
       expect(html).toContain("on the host, Plan only");
       expect(data.pickers?.session_host).toMatchObject({
         containment: "none",

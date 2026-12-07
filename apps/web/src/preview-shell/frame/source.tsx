@@ -371,7 +371,10 @@ export type ShellSource = {
     readonly settings: (
       sessionId: string,
       change: SettingsChange,
-      onFailed: (text: string) => void,
+      callbacks: {
+        readonly onDone: () => void;
+        readonly onFailed: (text: string) => void;
+      },
     ) => void;
     readonly unarchive: (
       sessionId: string,

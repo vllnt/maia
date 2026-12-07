@@ -4,7 +4,6 @@ import { cn } from "@vllnt/ui";
 
 import { TONE_TEXT } from "../../settings";
 
-import { keepFieldKeys } from "./filter-field";
 import { DEFAULT_MODEL, type PickerChange, type PickerSection } from "./rules";
 import {
   BRANCH_PREFIX,
@@ -65,7 +64,6 @@ const TextField = ({
         onChange={(event) => {
           onText(event.target.value);
         }}
-        onKeyDown={keepFieldKeys}
         placeholder={placeholder}
         spellCheck={false}
         value={value}

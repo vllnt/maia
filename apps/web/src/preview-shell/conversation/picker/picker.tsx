@@ -11,44 +11,66 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Button,
   buttonVariants,
   cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
 } from "@vllnt/ui";
 
+import { useCompact } from "../../frame";
 import { ShellLink } from "../../navigation";
 import { sectionHref } from "../../settings";
 
-import { useCompact } from "./compact";
-import { type PickerActions, PickerMenu } from "./menu";
+import { PickerChip, PickerReadout } from "./chip";
+import type { PickerColumn } from "./field-keys";
+import {
+  type PickerActions,
+  PickerPanel,
+  type PickerPanelProps,
+} from "./panel";
 import {
   type Changeable,
+  modelTakesEffort,
   type PickerChange,
   type PickerChoice,
   type PickerItem,
   type PickerOffer,
   type PickerPhase,
   pickerSections,
+  type PickerSummary,
   sandboxExitOf,
-  startProblemOf,
   summaryOf,
 } from "./rules";
-import { PickerSheet } from "./sheet";
-import { PickerReadout } from "./trigger";
 
 export type SessionPickerProps = PickerActions & {
+  /** The column the open picker stands at; absent while closed. */
+  readonly at?: PickerColumn;
   /** Which of model and effort a started Session lets the person change. */
   readonly changeable?: Changeable;
   readonly choice: PickerChoice;
+  /** Opens the picker at a column, or shuts it. */
+  readonly onAt: (column?: PickerColumn) => void;
   /** What to offer; absent shows the selection as text with nothing to switch. */
   readonly options?: PickerOffer;
   readonly phase: PickerPhase;
 };
 
+/** The picker's name, on the popover and the sheet alike. */
+const TITLE = "What this Session runs on";
+
 /**
- * Why a new Session cannot start on the chosen executor, beside the chip,
- * with the place to sign in: the send waits until it can start.
+ * Why a new Session cannot start on the chosen executor, under the
+ * composer, with the place to sign in: the send waits until it can start.
  */
-const StartProblem = ({ problem }: { readonly problem: string }) => (
+export const StartProblem = ({ problem }: { readonly problem: string }) => (
   <p
     className="m-0 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--status-needs-you))]"
     role="status"
@@ -112,16 +134,109 @@ const SandboxExit = ({
   </AlertDialog>
 );
 
+type ShellProps = {
+  readonly at?: PickerColumn;
+  readonly onAt: (column?: PickerColumn) => void;
+  readonly panel: Omit<PickerPanelProps, "at" | "focusOnOpen" | "onClose">;
+  readonly summary: PickerSummary;
+};
+
+/** The picker on a wide window: a popover over the chip, the columns side by side. */
+const PickerPopover = ({ at, onAt, panel, summary }: ShellProps) => (
+  <Popover
+    onOpenChange={(open) => {
+      onAt(open ? (at ?? "model") : undefined);
+    }}
+    open={at !== undefined}
+  >
+    <PopoverTrigger asChild>
+      <PickerChip summary={summary} />
+    </PopoverTrigger>
+    <PopoverContent
+      align="end"
+      aria-label={TITLE}
+      className="w-[min(40rem,calc(100vw-2rem))] p-0"
+      onOpenAutoFocus={(event) => {
+        // The panel puts the focus in the column it opens at.
+        event.preventDefault();
+      }}
+      side="top"
+    >
+      {at === undefined ? null : (
+        <PickerPanel
+          {...panel}
+          at={at}
+          focusOnOpen
+          onClose={() => {
+            onAt();
+          }}
+        />
+      )}
+    </PopoverContent>
+  </Popover>
+);
+
+/** The picker on a phone: the same columns stacked in a bottom sheet, which Done closes. */
+const PickerSheet = ({ at, onAt, panel, summary }: ShellProps) => {
+  const [tapped, setTapped] = useState(false);
+  return (
+    <Sheet
+      onOpenChange={(open) => {
+        setTapped(open);
+        onAt(open ? (at ?? "model") : undefined);
+      }}
+      open={at !== undefined}
+    >
+      <SheetTrigger asChild>
+        <PickerChip summary={summary} />
+      </SheetTrigger>
+      <SheetContent
+        className="flex max-h-[calc(100dvh-3rem)] flex-col gap-0 rounded-t-xl p-0"
+        closeButton={false}
+        initialFocus="none"
+        side="bottom"
+      >
+        <SheetTitle className="px-4 py-3">{TITLE}</SheetTitle>
+        <SheetDescription className="sr-only">
+          Choose the harness, model and effort, and how and where it runs.
+        </SheetDescription>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {at === undefined ? null : (
+            <PickerPanel
+              {...panel}
+              at={at}
+              focusOnOpen={!tapped}
+              onClose={() => {
+                setTapped(false);
+                onAt();
+              }}
+            />
+          )}
+        </div>
+        <div className="p-4 pt-2">
+          <SheetClose asChild>
+            <Button className="w-full" variant="outline">
+              Done
+            </Button>
+          </SheetClose>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+};
+
 /**
- * The one control under the composer for what a Session runs on: machine,
- * executor, model, effort, permission and where it runs (this checkout or
- * a new worktree, with its base and branch), with a dropdown on a wide
- * window and a bottom drawer on a phone. The rules for what may change
- * live in `rules.ts`. Picking a host mode asks first (`SandboxExit`).
+ * The chip beside Send for what a Session runs on and the
+ * one picker it opens: a popover on a wide window and a bottom sheet on a
+ * phone, with the harness, model and effort as columns and access and
+ * where it runs in the footer. The rules for what may change live in
+ * `rules.ts`. Picking a host mode asks first (`SandboxExit`).
  */
 export const SessionPicker = ({
+  at,
   changeable,
   choice,
+  onAt,
   onChange,
   onSwitch,
   options,
@@ -129,32 +244,35 @@ export const SessionPicker = ({
 }: SessionPickerProps) => {
   const compact = useCompact();
   const [held, setHeld] = useState<PickerChange>();
-  const summary = summaryOf(choice, options, phase);
+  const summary = summaryOf(choice, options);
   if (options === undefined) return <PickerReadout summary={summary} />;
-  const Panel = compact ? PickerSheet : PickerMenu;
-  const problem = phase === "new" ? startProblemOf(choice, options) : undefined;
+  const Shell = compact ? PickerSheet : PickerPopover;
   const sections = pickerSections({ changeable, choice, options, phase });
   const exit = held === undefined ? undefined : sandboxExitOf(held, sections);
-  const panel = (
-    <Panel
-      onChange={(change) => {
-        if (sandboxExitOf(change, sections) === undefined) onChange(change);
-        else setHeld(change);
-      }}
-      {...(onSwitch === undefined ? {} : { onSwitch })}
-      sections={sections}
-      summary={summary}
-      {...(phase === "new" &&
-      options.worktrees === true &&
-      choice.checkout === "worktree"
-        ? { worktree: choice }
-        : {})}
-    />
-  );
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {panel}
-      {problem === undefined ? null : <StartProblem problem={problem} />}
+    <>
+      <Shell
+        {...(at === undefined ? {} : { at })}
+        onAt={onAt}
+        panel={{
+          modelTakesEffort: (model) =>
+            modelTakesEffort(choice.executor, options, model),
+          onChange: (change) => {
+            if (sandboxExitOf(change, sections) === undefined) onChange(change);
+            else setHeld(change);
+          },
+          ...(onSwitch === undefined ? {} : { onSwitch }),
+          sections,
+          started: phase === "started",
+          summary,
+          ...(phase === "new" &&
+          options.worktrees === true &&
+          choice.checkout === "worktree"
+            ? { worktree: choice }
+            : {}),
+        }}
+        summary={summary}
+      />
       <SandboxExit
         executor={summary.executor}
         {...(exit === undefined ? {} : { item: exit })}
@@ -166,6 +284,6 @@ export const SessionPicker = ({
           setHeld(undefined);
         }}
       />
-    </div>
+    </>
   );
 };
