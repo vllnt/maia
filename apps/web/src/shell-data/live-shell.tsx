@@ -116,6 +116,7 @@ import {
   stopTurn,
 } from "./commands";
 import { controlPortOf, type Fork } from "./control";
+import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
@@ -721,6 +722,7 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
+    editor: editorPortOf(fork),
     inbox: {
       read: (itemId, onText) => {
         fork(readMustRead(itemId), onText);

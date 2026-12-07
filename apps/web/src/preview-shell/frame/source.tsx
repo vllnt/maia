@@ -181,6 +181,35 @@ export type PausePreview =
     }
   | { readonly status: "failed"; readonly text: string };
 
+/** The editors this machine's Node can open (`editor.list`), the default first in mind, or why the page cannot say. */
+export type EditorChoices =
+  | {
+      readonly defaultEditorId?: string;
+      readonly editors: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+      readonly status: "ready";
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** What an open names: a Session's worktree, or one file in it at a line, and the editor (the Node's default when none). */
+export type EditorOpenAsk = {
+  readonly editorId?: string;
+  readonly line?: number;
+  readonly path?: string;
+  readonly sessionId: string;
+};
+
+/** How a page lists the editors and opens a Session's worktree in one (`editor.open`) on the Node's machine. */
+export type EditorPort = {
+  readonly list: (onList: (choices: EditorChoices) => void) => void;
+  readonly open: (
+    ask: EditorOpenAsk,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+};
+
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
@@ -280,6 +309,8 @@ export type ShellSource = {
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /** Lists the editors on the Node's machine and opens a Session's worktree in one; absent where the page cannot. */
+  readonly editor?: EditorPort;
   /**
    * The Node's Inbox item commands, each at the revision the page read:
    * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They

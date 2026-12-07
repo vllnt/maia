@@ -73,6 +73,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "container.show",
   "context.show",
   "discovery.sessions.list",
+  "editor.list",
+  "editor.open",
   "events.read",
   "execution.catalog.get",
   "execution.checkpoint.create",

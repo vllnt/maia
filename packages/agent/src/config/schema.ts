@@ -192,6 +192,31 @@ const panelOrigin = Schema.String.check(
   }),
 );
 
+/** A command on the Node's PATH (`my-editor`) or an absolute path to one. */
+const EDITOR_COMMAND_PATTERN = /^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$/u;
+/** Words split on spaces, with `{path}` in one of them; no shell reads them. */
+const EDITOR_ARGUMENTS_PATTERN = /^\P{Cc}*\{path\}\P{Cc}*$/u;
+
+const editorCommand = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(EDITOR_COMMAND_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "Your editor's command, a name on the Node's PATH or an absolute path. `editor.open` lists it first and uses it when no editor is named.",
+  }),
+);
+
+const editorArguments = Schema.String.check(
+  Schema.isBetweenLength(6, 1024),
+  Schema.isPattern(EDITOR_ARGUMENTS_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "The words `editor_command` takes, split on spaces with no shell: `{path}` becomes the folder or file and `{line}` the line, as in `--goto {path}:{line}`. Unset: `{path}`.",
+  }),
+);
+
 const AUTO_RESUME_LIMIT_MAXIMUM = 100;
 /** 1 TiB: a size floor above it would never be the lower of the two on a disk a Node keeps its state on. */
 const MIN_DISK_FREE_GIB_MAXIMUM = 1024;
@@ -215,6 +240,8 @@ const nodeFields = {
     2,
     "How many Sessions one account may run at once by default, from 1 to 64.",
   ),
+  editorArguments: Schema.optionalKey(editorArguments),
+  editorCommand: Schema.optionalKey(editorCommand),
   headlessApprovals: Schema.Literals(["on", "off"]).pipe(
     Schema.annotate({
       default: "on",
@@ -340,6 +367,8 @@ export const maiaConfigSchema = Schema.Struct({
       autoResumeLimit: "auto_resume_limit",
       compileCache: "compile_cache",
       defaultAccountSessions: "default_account_sessions",
+      editorArguments: "editor_arguments",
+      editorCommand: "editor_command",
       headlessApprovals: "headless_approvals",
       headroomEnabled: "headroom_enabled",
       hostAuthority: "host_authority",

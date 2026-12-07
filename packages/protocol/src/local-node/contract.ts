@@ -152,6 +152,12 @@ import type {
   SessionHistoryReadResult,
 } from "../discovery/index.js";
 import type {
+  EditorListParameters,
+  EditorListResult,
+  EditorOpenParameters,
+  EditorOpenResult,
+} from "../editor/index.js";
+import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
@@ -854,6 +860,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
   | LocalNodeRequest<"discovery.sessions.list", DiscoverySessionsListParameters>
+  | LocalNodeRequest<"editor.list", EditorListParameters>
+  | LocalNodeRequest<"editor.open", EditorOpenParameters>
   | LocalNodeRequest<"events.read", EventsReadParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
@@ -1589,6 +1597,8 @@ export type LocalNodeSuccessResult =
   | ContainerRenamePreviewResult
   | ContainerShowResult
   | DiscoverySessionsListResult
+  | EditorListResult
+  | EditorOpenResult
   | EventsReadResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult

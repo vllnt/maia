@@ -126,6 +126,10 @@ import {
   makeDriftDatabaseOperations,
 } from "../../drift/index.js";
 import {
+  type EditorDatabaseOperations,
+  makeEditorDatabaseOperations,
+} from "../../editor/index.js";
+import {
   type EventJournalSnapshot,
   type EventPrunerStore,
   guardJournal,
@@ -521,6 +525,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   McpServersDatabaseOperations &
+  EditorDatabaseOperations &
   ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
@@ -2831,6 +2836,7 @@ const makeProjectPolicyOperations = (
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeEditorDatabaseOperations(database, semaphore),
   ...makeToolSelectionDatabaseOperations(database),
 });
 

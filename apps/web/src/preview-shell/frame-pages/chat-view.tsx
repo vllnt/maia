@@ -17,6 +17,7 @@ import {
   useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
+import { OpenInEditorButton } from "../editor";
 import {
   type CentreChat,
   centreChatOf,
@@ -361,7 +362,13 @@ const headerEndOf = (
 ) => (
   <>
     {chat.show.kind === "session" ? (
-      <SessionGitChips sessionId={chat.show.sessionId} />
+      <>
+        <SessionGitChips sessionId={chat.show.sessionId} />
+        <OpenInEditorButton
+          key={chat.show.sessionId}
+          sessionId={chat.show.sessionId}
+        />
+      </>
     ) : null}
     {panelOpen ? null : (
       <ShowPanel

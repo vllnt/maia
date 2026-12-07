@@ -27,6 +27,7 @@ import {
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import { executeEditorRequest } from "../editor/index.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
@@ -898,6 +899,16 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
   discovery: executeDiscoveryControlRequest,
+  editor: (services, request, context) =>
+    executeEditorRequest(
+      {
+        database: services.database,
+        platform: process.platform,
+        profile: services.profile,
+      },
+      request,
+      context.invocationCredential,
+    ),
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
   execution: executeExecutionControlRequest,
