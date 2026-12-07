@@ -78,12 +78,23 @@ const MOVED = {
  * the running turn, and keeps `session.create` idempotent by command id, as
  * the real one does.
  */
-const makeNode = (options: { readonly running?: boolean } = {}) => {
+const makeNode = (
+  options: {
+    readonly revision?: string;
+    readonly running?: boolean;
+    readonly stopped?: boolean;
+  } = {},
+) => {
   const created = new Map<string, string>();
   const refusals = new Map<
     string,
-    { readonly error: typeof BUSY; readonly left: number }
+    {
+      readonly error: typeof BUSY;
+      readonly left: number;
+      readonly nextRevision?: string;
+    }
   >();
+  let revision = options.revision ?? "9";
   let running = options.running === true;
   const answers: Record<string, (sent: Sent) => Response> = {
     ["session.create"]: (sent) => {
@@ -105,7 +116,8 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
       succeeded(sent, {
         method: "session.show",
         session: sessionRecord(String(parametersOf(sent).sessionId), {
-          revision: "9",
+          revision,
+          state: options.stopped ? "stopped" : "running",
           workspaceId: "workspace_main",
         }),
       }),
@@ -234,6 +246,7 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
     const refusal = refusals.get(method);
     if (refusal !== undefined && refusal.left > 0) {
       refusals.set(method, { ...refusal, left: refusal.left - 1 });
+      revision = refusal.nextRevision ?? revision;
       return failedWith(sent, refusal.error, 409);
     }
     const answer = answers[method];
@@ -248,8 +261,15 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
     },
     methods: () => page.sent.map(methodOf),
     page,
-    refuse: (method: string, times = 1, error = BUSY) => {
-      refusals.set(method, { error, left: times });
+    refuse: (
+      method: string,
+      {
+        error = BUSY,
+        nextRevision,
+        times = 1,
+      }: { error?: typeof BUSY; nextRevision?: string; times?: number } = {},
+    ) => {
+      refusals.set(method, { error, left: times, nextRevision });
     },
     sent: (method: string) =>
       page.sent.filter((sent) => methodOf(sent) === method).map(parametersOf),
@@ -282,10 +302,10 @@ const SESSION = { id: "session_one", revision: "4", state: "running" } as const;
 
 describe("deliver", () => {
   it("says a message to a Session that does not run waits while the Node resumes it", async () => {
-    const node = makeNode({ running: true });
+    const node = makeNode({ running: true, stopped: true });
     const result = await runOn(
       node,
-      deliver({ ...SESSION, state: "stopped" }, { mode: "queue", text: "Go" }),
+      deliver(SESSION, { mode: "queue", text: "Go" }),
     );
     expect(result).toMatchObject({
       _tag: "Success",
@@ -303,14 +323,23 @@ describe("deliver", () => {
     );
     expect(result).toMatchObject({ _tag: "Success", success: "started" });
     expect(node.sent("turn.send")[0]).toMatchObject({
-      expectedRevision: "4",
+      expectedRevision: "9",
       sessionId: "session_one",
     });
   });
 
+  it("can send at the page revision when the refresh fails", async () => {
+    const node = makeNode({ revision: "4" });
+    node.refuse("session.show");
+    expect(
+      await runOn(node, deliver(SESSION, { mode: "queue", text: "Fix it" })),
+    ).toMatchObject({ _tag: "Success", success: "started" });
+    expect(node.sent("turn.send")).toMatchObject([{ expectedRevision: "4" }]);
+  });
+
   it("retries a refused send under the same command id, at the revision the Node holds now", async () => {
-    const node = makeNode();
-    node.refuse("turn.send");
+    const node = makeNode({ revision: "4" });
+    node.refuse("turn.send", { nextRevision: "9" });
     const failure = await failureOf(
       node,
       deliver(SESSION, { mode: "queue", text: "Fix it" }),
@@ -326,8 +355,8 @@ describe("deliver", () => {
 
   // A restarted Node recovers the Session and moves its revision past the page's read.
   it("sends once more, under the same command id, when the Node refused it at a revision that moved", async () => {
-    const node = makeNode();
-    node.refuse("turn.send", 1, MOVED);
+    const node = makeNode({ revision: "4" });
+    node.refuse("turn.send", { error: MOVED, nextRevision: "9" });
     const result = await runOn(
       node,
       deliver(SESSION, { mode: "queue", text: "Fix it" }),
@@ -343,15 +372,15 @@ describe("deliver", () => {
 
   it("shows the conflict when the revision did not move, or the send is refused again, and keeps Retry", async () => {
     const still = makeNode();
-    still.refuse("turn.send", 1, MOVED);
+    still.refuse("turn.send", { error: MOVED });
     const unmoved = await failureOf(
       still,
       deliver({ ...SESSION, revision: "9" }, { mode: "queue", text: "Fix" }),
     );
     expect(unmoved.text).toBe(MOVED.message);
     expect(still.sent("turn.send")).toHaveLength(1);
-    const twice = makeNode();
-    twice.refuse("turn.send", 2, MOVED);
+    const twice = makeNode({ revision: "4" });
+    twice.refuse("turn.send", { error: MOVED, nextRevision: "9", times: 2 });
     const again = await failureOf(
       twice,
       deliver(SESSION, { mode: "queue", text: "Fix it" }),
@@ -369,6 +398,8 @@ describe("deliver", () => {
     ).toMatchObject({
       success: "queued",
     });
+    expect(node.methods()).toEqual(["session.show", "turn.send"]);
+    expect(node.sent("turn.send")).toMatchObject([{ expectedRevision: "9" }]);
   });
 
   it("reads the current Session revision and steers the running turn without a prompt", async () => {
@@ -398,7 +429,7 @@ describe("deliver", () => {
     "shows the Node's words when %s finds the turn ended, and on Retry reads the active turn again and sends the message under the same command id",
     async (method) => {
       const node = makeNode({ running: true });
-      node.refuse(method, 1, TURN_ENDED);
+      node.refuse(method, { error: TURN_ENDED });
       const failure = await failureOf(
         node,
         deliver(SESSION, { mode: "steer", text: "Use pnpm" }),
@@ -541,7 +572,7 @@ describe("queuedText", () => {
 describe("a start that stops half-way", () => {
   it("resumes the same Session on Retry instead of creating a second one", async () => {
     const node = makeNode();
-    node.refuse("turn.send", 1);
+    node.refuse("turn.send");
     const failure = await failureOf(
       node,
       messageTo({ kind: "new", projectId: "project_one" }, "Fix the build", {

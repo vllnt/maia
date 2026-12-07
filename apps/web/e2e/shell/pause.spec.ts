@@ -21,7 +21,7 @@ import {
  * then `session.pause.confirm`), which stops its running turn; Resume lifts
  * the pause (`goal.transition` to active) and a message sent next runs. A
  * Session the Node stopped offers Resume (`session.resume`) in the composer.
- * A turn starting with `Wait:` runs for 20 seconds on the test executor.
+ * The test executor holds `Hold:` turns until a steer or stop.
  */
 
 const conversation = (page: Page) =>
@@ -207,8 +207,9 @@ test.describe(
     test("Cancel leaves the Session running", async ({ page }) => {
       const sessionId = await startSession(
         page,
-        ownWords("Wait: list the tree"),
+        ownWords("Hold: list the tree"),
       );
+      await expect(action(page, "Stop")).toBeVisible({ timeout: 20_000 });
       const stack = await stackOf();
       const client = await nodeClientOf(stack.node.root);
       await client.setGoal(
