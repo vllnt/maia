@@ -39,6 +39,7 @@ import {
   choiceOf,
   choose,
   decodeChoice,
+  DEFAULT_MODEL,
   MODEL_DEFAULT_EFFORT,
   phaseOf,
   type PickerChange,
@@ -366,6 +367,7 @@ export const chooseOf =
       change(next);
       return;
     }
+    if (next.kind === "model" && next.value === DEFAULT_MODEL) return;
     const field =
       next.kind === "effort" && changeable?.effort === true
         ? "effort"

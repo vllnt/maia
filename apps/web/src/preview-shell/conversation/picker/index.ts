@@ -16,6 +16,7 @@ export {
   type Changeable,
   choiceOf,
   choose,
+  DEFAULT_MODEL,
   metaOf,
   MODEL_DEFAULT_EFFORT,
   MODEL_SHAPE,

@@ -17,6 +17,7 @@ import type { SendOptions, SendOutcome } from "./outbox";
 import {
   choose,
   decodeChoice,
+  DEFAULT_MODEL,
   encodeChoice,
   MODEL_DEFAULT_EFFORT,
   type PickerChoice,
@@ -314,6 +315,14 @@ it("holds a second choice until the model write settles and names the revision s
     { ...chooser, choice: { executor: "executor", model: "small" } },
   )({ kind: "effort", value: "low" });
   expect(sent.at(-1)).toEqual({ effort: "low", expectedRevision: "8" });
+});
+
+it("sends nothing when a started Session keeps its account's default model", () => {
+  const choice = { executor: "codex-cli" };
+  expect(
+    pick({ model: true }, { kind: "model", value: DEFAULT_MODEL }, { choice })
+      .sent,
+  ).toEqual([]);
 });
 
 describe("a started Session's model and effort", () => {
