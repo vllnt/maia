@@ -203,6 +203,8 @@ import type {
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalListParameters,
+  GoalListResult,
   GoalMarkParameters,
   GoalMarkResult,
   GoalSetParameters,
@@ -578,6 +580,7 @@ import type {
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
   SessionUnarchiveParameters,
+  SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -915,6 +918,7 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"goal.clear", GoalClearParameters>
+  | LocalNodeRequest<"goal.list", GoalListParameters>
   | LocalNodeRequest<"goal.mark", GoalMarkParameters>
   | LocalNodeRequest<"goal.set", GoalSetParameters>
   | LocalNodeRequest<"goal.show", GoalShowParameters>
@@ -1302,6 +1306,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
   | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
+  | LocalNodeRequest<"session.usage-limit.set", SessionUsageLimitSetParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
@@ -1597,6 +1602,7 @@ export type LocalNodeSuccessResult =
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
   | GoalClearResult
+  | GoalListResult
   | GoalMarkResult
   | GoalSetResult
   | GoalShowResult

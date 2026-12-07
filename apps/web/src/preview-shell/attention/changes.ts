@@ -118,7 +118,10 @@ export const changesSince = (
 ): readonly Change[] =>
   watched
     .flatMap((each): readonly Change[] => {
-      const kind = changeOf(seen[each.session.id], each.session);
+      const kind =
+        each.session.usageLimit?.snoozed === true
+          ? undefined
+          : changeOf(seen[each.session.id], each.session);
       return kind === undefined ? [] : [{ kind, watched: each }];
     })
     .toSorted(

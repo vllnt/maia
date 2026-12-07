@@ -41,7 +41,10 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
-import { migrationOneHundredFortySql } from "../storage/migrations/v140-v149/index.js";
+import {
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -113,6 +116,11 @@ export const dropSessionPinnedAtSql =
 /** Removes migration 136's executor settings, for fixtures that restore an older shape. */
 export const dropSessionExecutorSettingsSql =
   "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
+
+/** Removes migration 141's usage-limit state and turn retry lineage. */
+export const dropSessionUsageLimitSql = `DROP TABLE session_usage_limits;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_snoozed;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_count;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -214,7 +222,8 @@ const writerRelationsSql =
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
   migrationOneHundredThirtySixSql +
-  migrationOneHundredFortySql;
+  migrationOneHundredFortySql +
+  migrationOneHundredFortyOneSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -226,6 +235,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropSessionUsageLimitSql}
     DROP TABLE session_tool_selections;
     DROP TABLE mcp_server_previews;
     DROP TABLE mcp_servers;

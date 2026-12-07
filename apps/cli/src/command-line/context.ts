@@ -440,6 +440,7 @@ export type CliDependencies = Partial<
     input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
   ) => CliNodeEffect<SessionMessageSendResult>;
   readonly sendTurn: (input: SendTurnInput) => CliNodeEffect<TurnSendResult>;
+  readonly setSessionUsageLimit?: SessionClient["setSessionUsageLimit"];
   readonly settleRunDispatchTerminal: (
     input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
   ) => CliNodeEffect<OrchestrationDispatchSettleTerminalResult>;

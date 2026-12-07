@@ -536,6 +536,9 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * so a Session can start its child with a chosen set; each list that holds
  * it rises to its measured size: 4,748 B, 7,850 B and 14,510 B, and the
  * orchestrator's lists-once 64,785 B.
+ * KNOWLEDGE K2's `goal_list` sits in the on-demand `goals` group, so no
+ * starting list grows; with `board_task_list`'s `inProjectId` it raises
+ * the lists-once budgets to the measured 43,293 B and 65,311 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -568,13 +571,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    42_394,
+    43_293,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    64_785,
+    65_311,
   ],
 ];
 

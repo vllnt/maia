@@ -20,8 +20,10 @@ import {
 } from "../runtime/index.js";
 
 import {
+  expireUsageLimitSnoozes,
   resumeSession,
   type SessionLifecycleInput,
+  setSessionUsageLimit,
   stopSession,
   stopSessionByNode,
 } from "./lifecycle-command.js";
@@ -35,6 +37,7 @@ import {
 } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  readonly expireUsageLimitSnoozes: Effect.Effect<void, NodeRuntimeError>;
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
   readonly pinSession: (
@@ -49,6 +52,9 @@ export type SessionLifecycleDatabaseOperations = {
   readonly setSessionSettings: (
     input: SessionSettingsSetInput,
   ) => Effect.Effect<SessionSettingsSetResult, NodeRuntimeError>;
+  readonly setSessionUsageLimit: (
+    input: Parameters<typeof setSessionUsageLimit>[1],
+  ) => Effect.Effect<ReturnType<typeof setSessionUsageLimit>, NodeRuntimeError>;
   readonly stopSession: (
     input: SessionLifecycleInput,
   ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
@@ -99,6 +105,13 @@ export const makeSessionLifecycleDatabaseOperations = (
 ): SessionLifecycleDatabaseOperations => {
   const write = persisted(database, semaphore);
   return {
+    expireUsageLimitSnoozes: withWrite(
+      semaphore,
+      "Session snoozes could not expire.",
+      (at) => {
+        expireUsageLimitSnoozes(database, at);
+      },
+    ),
     launches: makeSessionLaunchGate(),
     pinSession: write("pin", pinSession),
     renameSession: write("rename", renameSession),
@@ -106,6 +119,7 @@ export const makeSessionLifecycleDatabaseOperations = (
       resumeSession(into, { ...input, maximumActiveSessions }, at),
     ),
     setSessionSettings: write("settings change", setSessionSettings),
+    setSessionUsageLimit: write("usage limit change", setSessionUsageLimit),
     stopSession: write("stop", stopSession),
     stopSessionByNode: write("stop", stopSessionByNode),
   };

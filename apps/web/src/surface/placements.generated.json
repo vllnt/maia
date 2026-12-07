@@ -185,6 +185,7 @@
     "session.switch.confirm": ["shell-data/chat/programs.ts"],
     "session.switch.preview": ["shell-data/chat/programs.ts"],
     "session.unarchive": ["threads/session-commands.ts"],
+    "session.usage-limit.set": ["threads/session-commands.ts"],
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],

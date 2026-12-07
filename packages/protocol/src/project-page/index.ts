@@ -1,4 +1,5 @@
 export {
+  MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,
   MAX_PROJECT_PAGE_EDITORS,
   MAX_PROJECT_PAGE_HISTORY_PAGE,
@@ -56,6 +57,10 @@ export {
   projectPageListParametersSchema,
   type ProjectPageListResult,
   projectPageListResultSchema,
+  type ProjectPageLive,
+  projectPageLiveSchema,
+  type ProjectPageMetricState,
+  projectPageMetricStateSchema,
   type ProjectPageMoved,
   projectPageMovedSchema,
   type ProjectPageMoveParameters,

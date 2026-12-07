@@ -98,6 +98,33 @@ export const requireStateSize = (snapshot: PageSnapshot): void => {
     );
 };
 
+/**
+ * Refuses a create, patch or restore that leaves a `live` block it names
+ * bound to a Project other than the Page's: a binding reads its own Page's
+ * Project alone. No stored revision holds such a block, so a restore never
+ * brings one back: before KNOWLEDGE K2 a binding's `params` took no
+ * `projectId`, and since then every write passes here. A show still refuses
+ * the read of one, should a block ever name another Project.
+ */
+const requireProjectBindings = (
+  write: PageRevisionWrite,
+  projectId: string,
+): void => {
+  const named = new Set(write.blockIds);
+  const foreign = write.snapshot.blocks.find(
+    (block) =>
+      named.has(block.id) &&
+      block.type === "live" &&
+      block.body.params?.projectId !== undefined &&
+      block.body.params.projectId !== projectId,
+  );
+  if (foreign !== undefined)
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      `The live block ${foreign.id} names another Project; a binding reads its Page's Project.`,
+    );
+};
+
 /** One Page revision: what it leaves, which blocks it names and the line history shows. */
 export type PageRevisionWrite = {
   readonly blockIds: readonly string[];
@@ -203,6 +230,7 @@ export const commitPageRevision = (
   const { target, write } = input;
   requireStateSize(write.snapshot);
   const plan = planOf(input);
+  requireProjectBindings(write, plan.projectId);
   return commitCommandWithMutation({
     database: context.database,
     input: journalInput(plan),

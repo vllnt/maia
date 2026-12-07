@@ -85,6 +85,7 @@ execution.worktree.remove.apply
 execution.worktree.remove.plan
 execution.worktree.status
 goal.clear
+goal.list
 goal.mark
 goal.set
 goal.show
@@ -313,6 +314,7 @@ session.switch.confirm
 session.switch.preview
 session.tools.show
 session.unarchive
+session.usage-limit.set
 session.wait
 skills.sync.confirm
 skills.sync.preview

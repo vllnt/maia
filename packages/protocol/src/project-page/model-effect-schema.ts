@@ -38,11 +38,14 @@ export const MAX_PROJECT_PAGE_BINDING_ROWS = 50;
 
 /**
  * The reads a `live` block may bind (`PAGE_BINDABLE_READS`). Each is a
- * `risk: read` operation scoped to one Project; a protocol test proves the
- * risk. The Node evaluates a binding as the reader, so a Page never widens
- * what its reader may see.
+ * `risk: read` operation; a protocol test proves the risk. The Node
+ * evaluates a binding as the reader, with the Page's Project, so a Page never
+ * widens what its reader may see. `goal.show` stays for stored Pages and
+ * evaluates as `goal.list`.
  */
 export const PAGE_BINDABLE_READS = [
+  "board.task.list",
+  "goal.list",
   "goal.show",
   "inbox.list",
   "pr.status",
@@ -52,6 +55,7 @@ export const PAGE_BINDABLE_READS = [
 
 /** How the app renders a `live` block's rows. */
 export const PROJECT_PAGE_LIVE_VIEWS = [
+  "board",
   "goal",
   "inbox",
   "pull-requests",
@@ -232,7 +236,8 @@ const linksBody = Schema.Struct({
 });
 /**
  * A bound read: the operation, the filters it may take and the view that
- * renders its rows. The Node adds the Project; a binding names no Project,
+ * renders its rows. The Node adds the Page's Project; `projectId` may name
+ * it, and the Node refuses a block that names another. A binding names no
  * Workspace or Session, so the schema refuses any other scope.
  */
 const liveBody = Schema.Struct({
@@ -247,6 +252,7 @@ const liveBody = Schema.Struct({
           }),
         ),
       ),
+      projectId: Schema.optional(id),
       state: Schema.optional(
         Schema.String.check(
           Schema.isBetweenLength(1, MAX_STATE_FILTER_LENGTH),

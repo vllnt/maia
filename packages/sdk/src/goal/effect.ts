@@ -1,6 +1,8 @@
 import {
   type GoalClearParameters,
   goalClearResultSchema,
+  type GoalListParameters,
+  goalListResultSchema,
   type GoalMarkParameters,
   goalMarkResultSchema,
   type GoalSetParameters,
@@ -76,6 +78,17 @@ const parseTransition = (value: unknown, input: GoalTransitionParameters) => {
 const parseShow = (value: unknown, input: GoalShowParameters) => {
   const result = goalShowResultSchema.parse(value);
   requireMatch(result.sessionId === input.sessionId);
+  return result;
+};
+
+const parseList = (value: unknown, input: GoalListParameters) => {
+  const result = goalListResultSchema.parse(value);
+  requireMatch(
+    result.projectId === input.projectId &&
+      result.items.length <= (input.limit ?? result.items.length) &&
+      (input.state === undefined ||
+        result.items.every(({ state }) => state === input.state)),
+  );
   return result;
 };
 
@@ -187,6 +200,12 @@ export const makeGoalOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): GoalOperations<TError> => ({
   clearGoal: clearGoal(request),
+  listGoals: (parameters, options) =>
+    request(
+      { method: "goal.list", parameters },
+      { parse: (value) => parseList(value, parameters) },
+      options,
+    ),
   markGoal: markGoal(request),
   setGoal: setGoal(request),
   showGoal: (parameters, options) =>

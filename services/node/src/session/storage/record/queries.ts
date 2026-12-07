@@ -24,6 +24,7 @@ import {
   openQuestionSql,
   pendingApprovalSql,
   settledUnreviewedSql,
+  usageLimitSnoozedSql,
 } from "./attention-sql.js";
 import {
   decodeSessionRow,
@@ -57,13 +58,15 @@ const attentionClause = (
       "The attention filter needs the clock and live runtimes.",
     );
   return {
-    sql: `(sessions.state IN ('failed', 'waiting-approval')
+    sql: `NOT ${usageLimitSnoozedSql("sessions.session_id")}
+    AND (sessions.state IN ('failed', 'waiting-approval')
     OR sessions.session_id IN (SELECT value FROM json_each(?))
     OR ${openQuestionSql("sessions.session_id")}
     OR ${pendingApprovalSql("sessions.session_id")}
     OR ${lastTurnFailedSql("sessions.session_id")}
     OR ${settledUnreviewedSql("sessions.session_id")})`,
     values: [
+      context.now,
       JSON.stringify(context.stalledSessionIds),
       context.now,
       context.now,

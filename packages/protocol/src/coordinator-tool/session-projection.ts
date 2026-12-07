@@ -69,6 +69,14 @@ const childrenStanding = (facts: SessionToolFacts): Standing => {
 const childAidStanding = (facts: SessionToolFacts): Standing =>
   facts.children > 0 || awaitsChild(facts) ? "offered" : "none";
 
+/**
+ * `goal_list` reads a Session's own goal, so a Session of a Project loads
+ * the goals group without a child; an orchestrator's also holds the tools
+ * that drive a child's goal. With no Project, it waits for a child.
+ */
+const goalsStanding = (facts: SessionToolFacts): Standing =>
+  facts.project ? "offered" : childAidStanding(facts);
+
 const projectStanding = ({ manager, project }: SessionToolFacts): Standing => {
   if (!project) return "none";
   return manager ? "shown" : "offered";
@@ -86,7 +94,7 @@ const standings = (
   children: childrenStanding(facts),
   core: "shown",
   fork: "offered",
-  goals: childAidStanding(facts),
+  goals: goalsStanding(facts),
   inbox: "offered",
   mailbox: "offered",
   pages: facts.project ? "offered" : "none",

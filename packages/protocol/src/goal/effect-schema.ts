@@ -20,6 +20,9 @@ export const MAX_GOAL_LINE_BYTES = 1024;
 /** The most earlier versions of a goal one `goal.show` returns. */
 export const MAX_GOAL_HISTORY = 16;
 
+/** The most goals one `goal.list` returns. */
+export const MAX_GOAL_LIST = 50;
+
 /** The most turns a goal's budget may allow. */
 export const MAX_GOAL_BUDGET_TURNS = 10_000;
 
@@ -230,6 +233,18 @@ export const goalShowParametersEffectSchema = Schema.Struct({
     ),
   ),
   sessionId: id,
+});
+/**
+ * The goals of one Project's Sessions that the reader may read: a person
+ * reads every one, an orchestrator Session its own and its children's, a
+ * worker Session its own. `state` keeps the goals in that state.
+ */
+export const goalListParametersEffectSchema = Schema.Struct({
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ maximum: MAX_GOAL_LIST, minimum: 1 })),
+  ),
+  projectId: id,
+  state: Schema.optional(goalState),
 });
 /**
  * A new version of the goal: its text, its definition of done or both. A new
@@ -452,6 +467,33 @@ export const goalShowResultEffectSchema = Schema.Struct({
   ),
 );
 
+const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/**
+ * One goal as `goal.list` carries it: the start of its text on one line
+ * (`goal.show` reads the whole goal), its count of definition-of-done lines
+ * and the count a person or the parent marked done.
+ */
+const goalListItem = Schema.Struct({
+  budget: Schema.NullOr(goalBudget),
+  dod: Schema.Struct({ done: count, total: count }),
+  revision,
+  sessionId: id,
+  setAt: at,
+  state: goalState,
+  text: Schema.String.check(
+    Schema.isBetweenLength(1, SESSION_LIST_GOAL_PREVIEW_LENGTH),
+  ),
+  version: goalVersion,
+});
+
+/** The goals the reader may read, the newest set first. */
+export const goalListResultEffectSchema = Schema.Struct({
+  items: Schema.Array(goalListItem).check(Schema.isMaxLength(MAX_GOAL_LIST)),
+  method: Schema.Literal("goal.list"),
+  projectId: id,
+});
+
 /**
  * The payload of `goal.changed`, one per mutation. It never carries the text:
  * a reader that may read the goal calls `goal.show`. `previousRevision` is
@@ -510,6 +552,10 @@ export const goalRequestEffectSchema = Schema.Union([
     parameters: goalShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("goal.list"),
+    parameters: goalListParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("goal.update"),
     parameters: goalUpdateParametersEffectSchema,
   }),
@@ -537,6 +583,7 @@ export const goalRequestEffectSchema = Schema.Union([
 export const goalResultEffectSchema = Schema.Union([
   goalSetResultEffectSchema,
   goalShowResultEffectSchema,
+  goalListResultEffectSchema,
   goalUpdateResultEffectSchema,
   goalClearResultEffectSchema,
   goalMarkResultEffectSchema,
