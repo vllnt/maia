@@ -33,6 +33,7 @@ import {
 import { Deferred, Effect } from "effect";
 
 import { classifyClientError, MaiaClientError } from "../index.js";
+import { INSTANCE_ID } from "../testing/node-status.js";
 
 import { discoveryFailureOf } from "./effect.js";
 import {
@@ -49,7 +50,6 @@ import {
   createDiscoveryFixture,
   descriptor,
   type DiscoveryFixture,
-  INSTANCE_ID,
   SOCKET_CLOSE_PROOF_MS,
   startHttpFixture,
   withDeadline,

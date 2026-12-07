@@ -380,11 +380,9 @@ export type CliDependencies = Partial<
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
   ) => CliNodeEffect<ExecutionFileReadResult>;
-  readonly readStatus: () => Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    SecureRandom.SecureRandom
-  >;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
     readonly limit: number;

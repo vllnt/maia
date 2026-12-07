@@ -136,6 +136,7 @@ const createRequestEnvelope = <TInput, TOutput>(
 const requireCorrelation = (
   response: { readonly correlationId?: string },
   requestMessageId: string,
+  cause?: unknown,
 ): Effect.Effect<void, MaiaClientError> =>
   response.correlationId === requestMessageId
     ? Effect.void
@@ -143,6 +144,7 @@ const requireCorrelation = (
         new MaiaClientError(
           "correlation_mismatch",
           "The Maia response did not match the request message.",
+          cause === undefined ? undefined : { cause },
         ),
       );
 
@@ -153,7 +155,13 @@ const rejectRemoteError = (
   const response = protocolErrorEnvelopeSchema.safeParse(rawResponse);
   if (!response.success) return Effect.void;
   const { error } = response.data.payload;
-  return requireCorrelation(response.data, requestMessageId).pipe(
+  // A parser can reject the frame before it reads the request ID. Keep the
+  // refusal available to read operations that can retry a simpler request.
+  const cause =
+    error.code === "frame_invalid" && response.data.correlationId === undefined
+      ? response.data
+      : undefined;
+  return requireCorrelation(response.data, requestMessageId, cause).pipe(
     Effect.andThen(
       Effect.suspend(() => {
         const localCode = localNodeOperationErrorCodeSchema.safeParse(

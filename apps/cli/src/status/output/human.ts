@@ -129,6 +129,20 @@ const eventLines = (events: CliStatusResult["node"]["storage"]["events"]) =>
           : []),
       ];
 
+const measurement = (value: number | undefined, digits: number, unit = "") =>
+  value === undefined ? "unknown" : `${value.toFixed(digits)}${unit}`;
+
+const hostLines = ({ host, hostHealth }: LocalNodeStatusResult): string[] => {
+  const reading = hostHealth ?? host;
+  const pressure = hostHealth?.pressure;
+  return [
+    `host pressure: ${pressure?.level ?? "unknown"}${pressure?.resources.length ? ` (${pressure.resources.join(", ")})` : ""}`,
+    `CPU: ${measurement(reading?.loadPerCpu, 2)} load/core, ${measurement(hostHealth?.cpuCores, 0)} cores`,
+    `RAM available: ${measurement(reading?.memoryAvailablePercent, 0, "%")}, ${measurement(hostHealth?.memoryAvailableGib, 1, " GiB")} of ${measurement(hostHealth?.memoryTotalGib, 1, " GiB")}`,
+    `State disk free: ${measurement(reading?.diskFreePercent, 0, "%")}, ${measurement(hostHealth?.diskFreeGib, 1, " GiB")} of ${measurement(hostHealth?.diskTotalGib, 1, " GiB")}`,
+  ];
+};
+
 /** A person reads the Node's state. */
 export const formatHumanStatus = ({ node }: CliStatusResult): string => {
   const lines = [
@@ -148,6 +162,7 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
       ? []
       : [`host authority: ${node.hostAuthority}`]),
     ...eventLines(node.storage.events),
+    ...hostLines(node),
     ...processResourceLines(node.processResources),
     ...executorHostLines(node.executorHost),
   ];
