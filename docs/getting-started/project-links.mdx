@@ -1,0 +1,70 @@
+---
+title: Link repositories and folders to a Project
+description: Link a Project to repositories on a code host and to folders on any of your machines, from the CLI or the Project's Settings, and read the links for `@` tags.
+---
+
+A Project can link to repositories on a code host and to folders on several machines: the repository its team works in, a design folder on a laptop, a dataset on a build server. A link is a named pointer the Project keeps; it grants no access by itself. These links are a source candidate: built and tested, but not release-qualified.
+
+## Where a link lives
+
+Each link lives on one Node. A folder link lives on the Node of the machine that holds the folder, and that Node checks that the folder is there and readable before it keeps the link. A repository link lives on the Node you send it to.
+
+A link names its Project and the Workspace that holds the Project, so the same Project ID in another Workspace never matches. A Node keeps a link for a Project ID it does not hold itself: that is how a folder on a second machine joins the Project. No Node reads, trusts or relays another Node's links; the client reads each Node and merges the answers.
+
+Linking needs the operator's authorization on the Node that keeps the link, and every change goes through a preview, your confirmation and a receipt. A Session never changes links.
+
+## From the CLI
+
+Find the Project's Workspace with `maia container index list`, then:
+
+```sh
+maia project link --project <project-id> --container <container-id> --repo github.com/example-org/app
+maia project link --project <project-id> --container <container-id> --folder /srv/work/design --label "Design assets" --node build-01
+maia project links list --project <project-id> --container <container-id> --node build-01
+maia project unlink --project <project-id> --container <container-id> <link-id> --expected-revision <revision> --node build-01
+```
+
+- `--repo` takes `<host>/<owner>/<name>`; a host that nests groups takes `<host>/<group>/<subgroup>/<name>`. The host is lower case and may carry a port.
+- `--folder` takes an absolute path in normal form: no `.` or `..` part, no trailing `/`, and never `/` itself. `--label` gives it a short name.
+- `--node <name>` sends the command to another Node you paired or registered; without it, the command goes to this machine's Node.
+
+`link` and `unlink` are two-step changes. They preview first; on a terminal they then ask you to confirm. `--dry-run` stops after the preview, `--yes` confirms without asking, and `--confirm-stdin` confirms a preview piped from `--json --dry-run`. Repeat a change with the same `--command-id` and the Node returns the same receipt instead of acting twice. `unlink` names the link's ID and the revision `links list` prints, so a change made in between is refused with a conflict; read the list again and retry.
+
+A Project holds at most 64 active links on one Node. Linking a target the Project already links on that Node is refused. Unlinking keeps the row, so linking the same target again revives it at its next revision.
+
+## In the Project's Settings
+
+The Project's Settings tab has a **Links** section. It reads the links from every Node the page reaches and shows the repositories first, then the folders grouped by machine. A machine whose Node does not answer is named under the list, and the rest still show.
+
+- **Add repository** searches the GitHub repositories the Node's `gh` reaches, as Add Project does; **Link** keeps the link on the page's own Node.
+- **Add folder** picks a machine, then a path that machine's Node found or one you type, and an optional label. That machine's Node checks the folder when it previews the link.
+- The **×** beside a link unlinks it on the Node that keeps it.
+
+Each change opens the Node's preview for you to confirm, then shows its receipt.
+
+## Read the links for `@` tags
+
+A client that offers a Project's links as `@` tags in the chat input reads them with two `@maiaos/sdk` calls:
+
+```ts
+import { mergeProjectLinks } from "@maiaos/sdk";
+
+const answers = await Promise.all(
+  nodes.map(async (node) => ({
+    node: node.key,
+    result: await node.client.listProjectLinks({ containerId, projectId }),
+  })),
+);
+const tags = mergeProjectLinks(answers);
+```
+
+`listProjectLinks` (`project.links.list`) returns one Node's active links, oldest first. `mergeProjectLinks` merges the answers of every Node into one list of tags, repositories first and then folders, each sorted by a stable `key`:
+
+- A repository tag (`kind: "repo"`) has `host`, `repository` and `holders`: every Node that links it, with each link's ID and revision. Two Nodes that link the same repository give one tag.
+- A folder tag (`kind: "folder"`) has `path`, an optional `label`, and the one `holder` whose Node keeps it. Open or read a tagged folder through that Node, never through another.
+
+`mergeProjectLinks` refuses answers for different Projects or Workspaces. The read is operator-only: a Session's credential is refused.
+
+## What a link does not do
+
+A link is not a checkout. `maia workspace repository attach` attaches a local checkout to a Project's Workspace, and a Session works in it; a repository link only names a repository on its host. The events a change records carry the link's ID and kind, never its path or repository.

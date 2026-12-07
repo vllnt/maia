@@ -28,6 +28,7 @@
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.
 - [Give a Project knowledge files](docs/getting-started/project-knowledge.mdx): Add, list and remove the text files a Project keeps on the Node, and how a Session of that Project reads and searches them.
+- [Link repositories and folders to a Project](docs/getting-started/project-links.mdx): Link a Project to repositories on a code host and to folders on any of your machines, from the CLI or the Project's Settings, and read the links for `@` tags.
 - [Keep a Project's pages](docs/getting-started/project-pages.mdx): What a Project page is, the Home every Project starts with, and how people and Sessions change pages block by block without overwriting each other.
 - [Run each Session in its own worktree](docs/getting-started/session-worktrees.mdx): A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
 - [Fire a Routine from a signed webhook call](docs/getting-started/triggers.mdx): Add a signed inbound trigger to a Routine, sign each call, and know which calls the Node refuses.
