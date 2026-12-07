@@ -44,7 +44,7 @@ import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139
 import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
-  migrationOneHundredFortyTwoSql,
+  migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
@@ -116,9 +116,9 @@ export const dropSessionPinnedAtSql =
 
 /** Gives current Session code its settings columns when seeding a legacy store. */
 export const addSessionExecutorSettingsSql =
-  migrationOneHundredThirtySixSql + migrationOneHundredFortyTwoSql;
+  migrationOneHundredThirtySixSql + migrationOneHundredFortyThreeSql;
 
-/** Restores the Session settings shape before migrations 136 and 142. */
+/** Restores the Session settings shape before migrations 136 and 143. */
 export const dropSessionExecutorSettingsSql = `
 ALTER TABLE sessions DROP COLUMN executor_effort_default;
 ALTER TABLE sessions DROP COLUMN executor_model;
