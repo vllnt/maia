@@ -7,6 +7,7 @@ import {
   expectNoHorizontalOverflow,
   expectQuiet,
   inProject,
+  isMobile,
   openRail,
   sidebar,
   stackOf,
@@ -22,11 +23,12 @@ import { openAsShell, sentOf } from "./shell-host.ts";
  * target.
  */
 
-/** The rail's Node field; below 768 px the rail is a drawer. */
-const railNode = async (page: Page) => {
-  await openRail(page);
-  return sidebar(page).getByLabel("Node", { exact: true });
-};
+/**
+ * The Machine field in Workspace Home's header: the page-level Node choice
+ * lives in page headers and create flows, never in the sidebar.
+ */
+const pageNode = (page: Page) =>
+  page.getByRole("combobox", { exact: true, name: "Machine" });
 
 const newSession = (page: Page) =>
   page.getByRole("region", { name: "New Session" });
@@ -138,19 +140,30 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web"));
-      const field = await railNode(page);
+      await openRail(page);
+      await expect(
+        sidebar(page).getByRole("combobox"),
+        "the sidebar holds Workspace and Project navigation alone",
+      ).toHaveCount(0);
+      if (isMobile(page)) {
+        await page.keyboard.press("Escape");
+        await expect(sidebar(page)).toHaveCount(0);
+      }
+      const field = pageNode(page);
       await expect(field).toHaveValue("local");
       await expect(field.locator("option")).toHaveText([
         "This machine",
         "node-b",
         "node-c",
       ]);
-      await expect(sidebar(page).getByText(POLLED)).toHaveCount(0);
+      await expect(page.getByText(POLLED)).toHaveCount(0);
       await field.selectOption("remote:node-b");
       await expect(page).toHaveURL(/\/preview\/w\/[^/?]+$/u);
-      const picked = await railNode(page);
+      const picked = pageNode(page);
       await expect(picked).toHaveValue("remote:node-b");
-      await expect(sidebar(page).getByText(POLLED)).toBeVisible();
+      await expect(page.getByText(POLLED)).toBeVisible();
+      // The note takes its own line in the header: nothing runs sideways.
+      await expectNoHorizontalOverflow(page);
       await expect
         .poll(async () => {
           const sent = await sentOf(page);
@@ -181,12 +194,12 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web", "/new"));
-      const field = newSession(page).getByLabel("Node", { exact: true });
+      const field = newSession(page).getByLabel("Run on", { exact: true });
       await expect(field).toHaveValue("local");
       await field.selectOption("remote:node-b");
       await expect(page).toHaveURL(/\/preview\/w\/[^/?]+\/new$/u);
       await expect(
-        newSession(page).getByLabel("Node", { exact: true }),
+        newSession(page).getByLabel("Run on", { exact: true }),
       ).toHaveValue("remote:node-b");
       await expect(newSession(page).getByText(POLLED)).toBeVisible();
       await expect(
@@ -222,15 +235,14 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web"));
-      const picker = await railNode(page);
-      await picker.selectOption("remote:node-c");
+      await pageNode(page).selectOption("remote:node-c");
       await expect(
         page.getByText("The Node did not answer. Check that it is running."),
       ).toBeVisible();
-      const node = await railNode(page);
+      const node = pageNode(page);
       await expect(node).toHaveValue("remote:node-c");
       await node.selectOption("local");
-      await expect(await railNode(page)).toHaveValue("local");
+      await expect(pageNode(page)).toHaveValue("local");
       await expect(
         page.getByText("The Node did not answer. Check that it is running."),
       ).toHaveCount(0);
