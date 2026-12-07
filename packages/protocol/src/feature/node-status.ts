@@ -28,8 +28,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
       agent: { access: "eligible" },
       cli: true,
       coordinator: {
-        description:
-          "Read Node health. Set hostHealth: true for CPU, RAM and disk.",
+        description: "Read Node health.",
         destructive: false,
         readOnly: true,
       },
