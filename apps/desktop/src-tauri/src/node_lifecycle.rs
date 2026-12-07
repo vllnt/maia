@@ -1582,7 +1582,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_six_keys_and_is_never_installed_without_the_service() {
+    fn the_report_has_seven_keys_and_is_never_installed_without_the_service() {
         // The build's commit has its own test: a development build records none.
         let report = |installed| {
             let mut value =
@@ -1595,6 +1595,7 @@ mod tests {
             serde_json::json!({
                 "schemaVersion": "maia.shell/capabilities/v1",
                 "channel": "stable",
+                "editorOpen": cfg!(unix),
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,

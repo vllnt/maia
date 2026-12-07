@@ -2,11 +2,11 @@ import { MaiaClientError } from "@maiaos/sdk";
 import type { SignInStatus } from "@maiaos/sdk/browser/effect";
 import {
   bindShellMenu,
-  openShellEditor,
   pickShellFolder,
   type ShellCapabilities,
   type ShellMenus,
 } from "@maiaos/sdk/shell";
+import { openShellEditor } from "@maiaos/sdk/shell/effect";
 import {
   Effect,
   Fiber,

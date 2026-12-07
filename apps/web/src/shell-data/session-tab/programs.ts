@@ -100,6 +100,16 @@ const readParts = ({ executor, id: sessionId, worktree }: Session) =>
     { concurrency: "unbounded" },
   );
 
+/** Older Nodes reject the extra field before a shell can correlate the response. */
+const mayRejectPathOptIn = (error: unknown): boolean => {
+  const { code } = classifyClientError(error, { mutation: false });
+  return (
+    code === "frame_invalid" ||
+    code === "invalid_request" ||
+    code === "outcome_unknown"
+  );
+};
+
 /** One read of the Session tab: the record, then its parts; a refused part leaves the rest, a refused record fails the read. */
 export const readSessionTab = (
   sessionId: string,
@@ -108,17 +118,10 @@ export const readSessionTab = (
     const shown = yield* attemptNode((client, options) =>
       client.showSession({ includeWorktreePath: true, sessionId }, options),
     ).pipe(
-      Effect.catchIf(
-        (error) => {
-          // Older Nodes refuse the extra field before correlating the reply.
-          // The native bridge reports that same refusal as invalid_request.
-          const { code } = classifyClientError(error, { mutation: false });
-          return code === "frame_invalid" || code === "invalid_request";
-        },
-        () =>
-          attemptNode((client, options) =>
-            client.showSession({ sessionId }, options),
-          ),
+      Effect.catchIf(mayRejectPathOptIn, () =>
+        attemptNode((client, options) =>
+          client.showSession({ sessionId }, options),
+        ),
       ),
       Effect.mapError(faultOf),
     );

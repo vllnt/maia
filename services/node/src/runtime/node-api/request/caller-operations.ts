@@ -15,7 +15,11 @@ import { Context } from "effect";
  */
 export type CallerGate =
   | { readonly kind: "operator" }
-  | { readonly kind: "role"; readonly operations: ReadonlySet<string> }
+  | {
+      readonly kind: "role";
+      readonly operations: ReadonlySet<string>;
+      readonly role: "operator" | "reader";
+    }
   | { readonly kind: "unset" };
 
 export const OPERATOR_CALLER: CallerGate = { kind: "operator" };

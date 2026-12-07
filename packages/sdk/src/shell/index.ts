@@ -1,4 +1,3 @@
-export { openShellEditor, type ShellEditorInvoke } from "./editor.js";
 export { pickShellFolder, type ShellFolderInvoke } from "./folder.js";
 export {
   readShellCapabilities,

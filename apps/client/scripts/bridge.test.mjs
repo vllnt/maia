@@ -47,12 +47,12 @@ const swiftCommands = [
 ].toSorted();
 
 /**
- * The SDK's commands this shell refuses for now: the folder chooser (a
- * phone reports `folderPicker` false), live streams, the updater's
- * three and the native menu bar, which a phone has none of. The shell refuses them as `request_denied`, which the SDK reads
- * as `invalid_request`, so the page stops asking for updates.
+ * This shell refuses the editor, folder chooser, live streams, updater and
+ * native menu commands as `request_denied`, which the SDK reads as
+ * `invalid_request`. It reports no editor or folder capability.
  */
 const NOT_YET = [
+  "editor_open",
   "folder_pick",
   "observation_cancel",
   "observation_subscribe",
@@ -64,7 +64,7 @@ const NOT_YET = [
   "shell_update_status",
 ];
 
-void test("the bridge answers every command the SDK names but the streams and the updater, and no other", () => {
+void test("the bridge answers exactly the SDK commands it supports", () => {
   assert.deepEqual(
     swiftCommands,
     sdkCommands.filter((command) => !NOT_YET.includes(command)),

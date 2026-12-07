@@ -2,10 +2,15 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, makeConnection } from "../../connection";
+import {
+  Connection,
+  makeConnection,
+  makeShellConnection,
+} from "../../connection";
 import {
   failedWith,
   fakePage,
+  ORIGIN,
   type Sent,
   sessionRecord,
   succeeded,
@@ -246,50 +251,76 @@ describe("readSessionTab", () => {
     expect(reading.git?.branch).toBe("maia/one");
   });
 
-  it("keeps the Session tab usable when an older Node refuses the path opt-in", async () => {
-    const answer = nodeOf(CODING);
-    const page = fakePage((sent) => {
-      const { parameters } = payloadOf(sent);
-      if (Reflect.get(parameters, "includeWorktreePath") !== true)
-        return answer(sent);
-      return Response.json(
-        {
-          kind: "response",
-          messageId: "response_refused",
-          payload: {
-            error: {
-              code: "frame_invalid",
-              message: "Invalid frame.",
-              retryable: false,
+  it.each(["browser", "shell"] as const)(
+    "keeps the Session tab usable when an older Node refuses the path opt-in over the %s transport",
+    async (transport) => {
+      const answer = nodeOf(CODING);
+      const page = fakePage((sent) => {
+        const { parameters } = payloadOf(sent);
+        if (Reflect.get(parameters, "includeWorktreePath") !== true)
+          return answer(sent);
+        return Response.json(
+          {
+            kind: "response",
+            messageId: "response_refused",
+            payload: {
+              error: {
+                code: "frame_invalid",
+                message: "Invalid frame.",
+                retryable: false,
+              },
+              ok: false,
             },
-            ok: false,
+            protocolVersion: MAIA_PROTOCOL_VERSION,
           },
-          protocolVersion: MAIA_PROTOCOL_VERSION,
-        },
-        { status: 400 },
-      );
-    });
-    const reading = await Effect.runPromise(
-      readSessionTab("session_one").pipe(
-        Effect.provide(
-          Layer.succeed(Connection, makeConnection(page.platform)),
+          { status: 400 },
+        );
+      });
+      const connection =
+        transport === "browser"
+          ? makeConnection(page.platform)
+          : makeShellConnection({
+              command: () => Promise.reject(new Error("Unexpected command.")),
+              openChannel: () => {
+                throw new Error("Unexpected channel.");
+              },
+              request: (command, { envelope }) => {
+                if (command !== "node_request")
+                  return Promise.reject(new Error("Unexpected cancel."));
+                return Effect.runPromise(
+                  Effect.promise(() =>
+                    page.fetch(`${ORIGIN}/api/v1/operations`, {
+                      body: JSON.stringify(envelope),
+                      method: "POST",
+                    }),
+                  ).pipe(
+                    Effect.flatMap((response) =>
+                      Effect.promise(() => response.json()),
+                    ),
+                  ),
+                );
+              },
+            });
+      const reading = await Effect.runPromise(
+        readSessionTab("session_one").pipe(
+          Effect.provide(Layer.succeed(Connection, connection)),
         ),
-      ),
-    );
-    expect(reading.git?.branch).toBe("maia/one");
-    expect(reading.worktreePath).toBeUndefined();
-    expect(
-      page.sent
-        .map(payloadOf)
-        .filter(({ method }) => method === "session.show"),
-    ).toEqual([
-      {
-        method: "session.show",
-        parameters: { includeWorktreePath: true, sessionId: "session_one" },
-      },
-      { method: "session.show", parameters: { sessionId: "session_one" } },
-    ]);
-  });
+      );
+      expect(reading.git?.branch).toBe("maia/one");
+      expect(reading.worktreePath).toBeUndefined();
+      expect(
+        page.sent
+          .map(payloadOf)
+          .filter(({ method }) => method === "session.show"),
+      ).toEqual([
+        {
+          method: "session.show",
+          parameters: { includeWorktreePath: true, sessionId: "session_one" },
+        },
+        { method: "session.show", parameters: { sessionId: "session_one" } },
+      ]);
+    },
+  );
 
   it("fails with the Node's fault when it refuses the Session itself", async () => {
     await expect(faultOf({}, { "session.show": "denied" })).resolves.toBe(

@@ -22,8 +22,13 @@ const argument = Schema.String.check(
   Schema.makeFilter((value) => new TextEncoder().encode(value).length <= 1024),
 );
 const currentUser = (info: FileSystem.File.Info) =>
-  typeof process.getuid !== "function" ||
-  Option.getOrUndefined(info.uid) === process.getuid();
+  typeof process.geteuid === "function" &&
+  Option.getOrUndefined(info.uid) === process.geteuid();
+const trustedExecutable = (info: FileSystem.File.Info) =>
+  info.type === "File" &&
+  (info.mode & 0o111) !== 0 &&
+  (info.mode & 0o022) === 0 &&
+  (currentUser(info) || Option.getOrUndefined(info.uid) === 0);
 
 const decodeEditor = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -79,7 +84,10 @@ const readEditor = Effect.fn("Cli.readEditor")(function* (profile: string) {
   const text = yield* Effect.try(() =>
     new TextDecoder("utf-8", { fatal: true }).decode(bytes.value),
   );
-  return yield* decodeEditor(text);
+  const argv = yield* decodeEditor(text);
+  if (!trustedExecutable(yield* fs.stat(argv[0])))
+    return yield* Effect.fail(invalidConfig);
+  return argv;
 });
 
 const launchFailed: ProtocolError = {

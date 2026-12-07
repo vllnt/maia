@@ -208,4 +208,30 @@ mod tests {
         assert!(editor_command(br#"["editor"]"#, "/checkout").is_err());
         assert!(editor_command(br#"["/editor", "\u0000"]"#, "/checkout").is_err());
     }
+
+    #[test]
+    fn opens_only_a_path_for_the_requested_session_and_a_retained_worktree() {
+        let mut answer = json!({
+            "payload": {
+                "ok": true,
+                "result": {
+                    "method": "session.show",
+                    "session": {
+                        "id": "session_one",
+                        "worktree": {"state": "active", "path": "/checkout/one"}
+                    }
+                }
+            }
+        });
+        assert_eq!(
+            worktree_path(&answer, "session_one").unwrap(),
+            "/checkout/one"
+        );
+        assert!(worktree_path(&answer, "session_other").is_err());
+        let tree = &mut answer["payload"]["result"]["session"]["worktree"];
+        tree["state"] = json!("removed");
+        assert!(worktree_path(&answer, "session_one").is_err());
+        answer["payload"]["result"]["session"]["worktree"] = json!({"state": "active"});
+        assert!(worktree_path(&answer, "session_one").is_err());
+    }
 }

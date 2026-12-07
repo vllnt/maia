@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -2043,6 +2049,28 @@ void test("the local editor receives the worktree path as one argument", async (
       Effect.provide(testEnvironment([["MAIA_HOME", home]])),
     ),
   );
+});
+
+void test("the local editor refuses a group-writable executable", async (context) => {
+  const home = mkdtempSync(join(tmpdir(), "maia-editor-"));
+  context.after(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+  const editors = join(home, "editors");
+  const executable = join(home, "editor");
+  mkdirSync(editors, { mode: 0o700 });
+  writeFileSync(executable, "#!/bin/sh\nexit 0\n");
+  chmodSync(executable, 0o775);
+  writeFileSync(join(editors, "test.json"), JSON.stringify([executable]), {
+    mode: 0o600,
+  });
+  const launch = openWorktreeEditor("/checkout/feature", "test", true).pipe(
+    Effect.provide(testEnvironment([["MAIA_HOME", home]])),
+  );
+  const failure = await Effect.runPromise(Effect.flip(launch));
+  assert.equal(failure.code, "configuration_invalid");
+  chmodSync(executable, 0o755);
+  await Effect.runPromise(launch);
 });
 
 const runStartWait = async (state: "failed" | "running" | "starting") => {

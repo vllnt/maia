@@ -1,11 +1,13 @@
-import type {
-  Session,
-  SessionShowParameters,
-  SessionShowResult,
+import {
+  type Session,
+  type SessionShowParameters,
+  type SessionShowResult,
+  sessionShowResultSchema,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { CallerOperations } from "../../runtime/node-api/request/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
 
@@ -75,6 +77,13 @@ export const showSessionHolding = (
     ),
   );
 
+const callerCanReadWorktreePath = Effect.map(
+  CallerOperations,
+  (caller) =>
+    caller.kind === "operator" ||
+    (caller.kind === "role" && caller.role === "operator"),
+);
+
 /** The operator's Session read can opt in to the path of a verified worktree. */
 export const showSessionWithWorktree = (
   services: {
@@ -93,11 +102,14 @@ export const showSessionWithWorktree = (
       worktree.state === "removed"
     )
       return result;
+    if (!(yield* callerCanReadWorktreePath)) return result;
     const path = yield* services.worktrees.path(workspaceId);
-    return path === undefined
-      ? result
-      : {
-          ...result,
-          session: { ...result.session, worktree: { ...worktree, path } },
-        };
+    if (path === undefined) return result;
+    const withPath = {
+      ...result,
+      session: { ...result.session, worktree: { ...worktree, path } },
+    };
+    return sessionShowResultSchema.safeParse(withPath).success
+      ? withPath
+      : result;
   });

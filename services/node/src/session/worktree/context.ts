@@ -93,10 +93,10 @@ const requireWorktree = (owned: boolean) =>
   });
 
 /**
- * The live worktree, checked without running Git there: its folder and the
- * repository's common Git directory keep their identities and its `.git`
- * file still names its own Git directory. The Node never uses a moved,
- * missing or re-pointed worktree, or one it did not create.
+ * The live worktree, checked without running Git there: its folder and
+ * both Git directories keep their identities, and its `.git` file still
+ * names its own Git directory. The Node never uses a moved, missing or
+ * re-pointed worktree, or one it did not create.
  */
 export const requireLiveWorktree = requireWorktree(true);
 
