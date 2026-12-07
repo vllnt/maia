@@ -1,11 +1,11 @@
-import type { Session } from "@maiaos/protocol";
+import type { Session, SessionShowResult } from "@maiaos/protocol";
 import {
   classifyClientError,
   MaiaClientError,
   protocolErrorEnvelopeSchema,
 } from "@maiaos/sdk";
 import { readEveryPage } from "@maiaos/sdk/browser/effect";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Result } from "effect";
 
 import {
   attemptNode,
@@ -93,7 +93,7 @@ const readChildren = (sessionId: string) =>
   );
 
 /** The parts side by side; the Node reads Git and the diff of a Session with a worktree alone. */
-const readParts = ({ executor, id: sessionId, worktree }: Session) => {
+const attemptParts = ({ executor, id: sessionId, worktree }: Session) => {
   const hasWorktree = worktree !== undefined && worktree.state !== "removed";
   return Effect.all(
     {
@@ -117,9 +117,38 @@ const readParts = ({ executor, id: sessionId, worktree }: Session) => {
           ? Effect.undefined
           : unlessRefused(readPlacement(executor.kind)),
     },
-    { concurrency: "unbounded" },
+    { concurrency: "unbounded", mode: "result" },
   );
 };
+
+const readParts = (session: SessionShowResult["session"]) =>
+  Effect.gen(function* () {
+    const parts = yield* attemptParts(session);
+    const now = yield* Clock.currentTimeMillis;
+    const diff = Result.getOrUndefined(parts.diff);
+    const git = Result.getOrUndefined(parts.git);
+    const others = {
+      children: Result.getOrUndefined(parts.children),
+      now,
+      placement: Result.getOrUndefined(parts.placement),
+    };
+    const { worktree } = session;
+    // Apply a confirmed removal even while another part needs to retry.
+    if (
+      worktree?.state === "removed" ||
+      diff === INVALID_REPOSITORY ||
+      git === INVALID_REPOSITORY
+    ) {
+      return { ...others, diff: undefined, git: undefined };
+    }
+    yield* Effect.fromResult(Result.all(parts));
+    return {
+      ...others,
+      diff,
+      git,
+      ...(worktree?.path === undefined ? {} : { worktreePath: worktree.path }),
+    };
+  });
 
 /** Older Nodes reject the extra field before a shell can correlate the response. */
 const mayRejectPathOptIn = (error: unknown): boolean => {
@@ -153,19 +182,5 @@ export const readSessionTab = (
       ),
       Effect.mapError(faultOf),
     );
-    const { diff, git, ...parts } = yield* readParts(shown.session);
-    const now = yield* Clock.currentTimeMillis;
-    // The repository may disappear between session.show and either Git read.
-    if (diff === INVALID_REPOSITORY || git === INVALID_REPOSITORY) {
-      return { ...parts, diff: undefined, git: undefined, now };
-    }
-    const worktree = shown.session.worktree;
-    const path = worktree?.state === "removed" ? undefined : worktree?.path;
-    return {
-      ...parts,
-      diff,
-      git,
-      now,
-      ...(path === undefined ? {} : { worktreePath: path }),
-    };
+    return yield* readParts(shown.session);
   });

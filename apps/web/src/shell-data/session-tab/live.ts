@@ -61,7 +61,11 @@ export const useLiveSessionTab = (sessionId: string): SessionTabRead => {
       copyPath,
       ...(page?.ownNode ? { openEditor: true } : {}),
       status: "ready",
-      value: state.value,
+      // Keep the last tab details after a failed refresh, and hide its path.
+      value:
+        state.refreshFault === undefined
+          ? state.value
+          : { ...state.value, worktreePath: undefined },
     };
   }
   return state.status === "failed"

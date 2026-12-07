@@ -274,6 +274,30 @@ describe("readSessionTab", () => {
     expect(reading.worktreePath).toBeUndefined();
   });
 
+  it("clears removed worktree details even while lineage is busy", async () => {
+    const { reading } = await readOnce(
+      { ...CODING, worktree: { ...CODING.worktree, state: "removed" } },
+      { "session.list": "busy" },
+    );
+    expect(reading).toMatchObject({
+      diff: undefined,
+      git: undefined,
+      placement: { capacity: { activeSessions: 2 } },
+    });
+    expect(reading.worktreePath).toBeUndefined();
+  });
+
+  it("clears invalid worktree details even when the other Git read fails", async () => {
+    const { reading } = await readOnce(
+      { ...CODING, worktree: { ...CODING.worktree, path: "/worktrees/one" } },
+      { "session.diff": "offline", "session.git.status": "repository" },
+    );
+    expect(reading.diff).toBeUndefined();
+    expect(reading.git).toBeUndefined();
+    expect(reading.worktreePath).toBeUndefined();
+    expect(reading.children?.running).toHaveLength(1);
+  });
+
   it("fails the read when a part finds the Node busy or silent, so the tab keeps its last reading", async () => {
     await expect(
       faultOf(CODING, { "session.git.status": "offline" }),
