@@ -498,3 +498,56 @@ export const LivePullRequestPane = ({
     </div>
   );
 };
+
+/** One linked pull request on a line: its repository, number and title, its state and a link out. */
+const LinkedRow = ({ pr }: { readonly pr: PrBadge }) => (
+  <li className={cn(PAD_X, DIVIDER, "border-b py-2.5")}>
+    <CardHeading pr={pr} />
+    <div
+      className={cn(
+        META_TEXT,
+        "mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1",
+      )}
+    >
+      <StateLine pr={pr} />
+      <OpenPullRequest url={pr.url} />
+    </div>
+  </li>
+);
+
+/**
+ * The Linked pull requests pane on the Node: one line for each pull request
+ * linked to the Session, from the same `pr.status` read as the Pull request
+ * pane, where a person watches, links and unlinks them.
+ */
+export const LiveLinkedPullRequestsPane = ({
+  sessionId,
+}: {
+  readonly sessionId?: string;
+}) => {
+  const { review } = useSessionReview(sessionId);
+  const read = review?.pullRequests;
+  if (sessionId === undefined)
+    return <Note>Open a Session to see its linked pull requests.</Note>;
+  if (read === undefined || read.status === "loading")
+    return <PaneLoading label="Reading the linked pull requests" />;
+  if (read.status === "none")
+    return (
+      <Note>
+        This Session has no worktree of its own, so no pull request links to it.
+      </Note>
+    );
+  if (read.status === "failed") return <Note>{read.text}</Note>;
+  if (read.value.length === 0)
+    return <Note>No pull request links to this Session yet.</Note>;
+  return (
+    <ul
+      aria-label="Linked pull requests"
+      className="h-full min-h-0 overflow-y-auto"
+    >
+      {read.value.map((pr) => (
+        <LinkedRow key={pr.linkId} pr={pr} />
+      ))}
+    </ul>
+  );
+};

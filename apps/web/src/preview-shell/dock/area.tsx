@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@vllnt/ui";
 import {
@@ -18,6 +19,7 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  Wrench,
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -119,6 +121,68 @@ const AddMenu = ({
     </DropdownMenu>
   );
 };
+
+/** One row of the right dock's Tools menu, as the frame's command table names it. */
+export type ToolsMenuRow = {
+  readonly disabled?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly run: () => void;
+  /** The shortcut as the person's platform prints it; empty for none. */
+  readonly shortcut: string;
+};
+
+/** The Tools menu: the tools, then the layout commands. */
+export type ToolsMenuRows = {
+  readonly layout: readonly ToolsMenuRow[];
+  readonly tools: readonly ToolsMenuRow[];
+};
+
+const MenuRows = ({ rows }: { readonly rows: readonly ToolsMenuRow[] }) =>
+  rows.map((row) => (
+    <DropdownMenuItem
+      {...(row.disabled === true ? { disabled: true } : {})}
+      key={row.id}
+      onSelect={() => {
+        row.run();
+      }}
+    >
+      <span className="flex-1">{row.label}</span>
+      {row.shortcut === "" ? null : (
+        <DropdownMenuShortcut className="ml-6">
+          {row.shortcut}
+        </DropdownMenuShortcut>
+      )}
+    </DropdownMenuItem>
+  ));
+
+/**
+ * The right dock's Tools menu: each tool opens or focuses its pane; then
+ * maximize and the two panels. A phone keeps its header's room for the tabs:
+ * "+" opens every pane there, as Maximize hides there too.
+ */
+const ToolsMenu = ({ rows }: { readonly rows: ToolsMenuRows }) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button
+        aria-label="Tools"
+        className={cn(ICON_BUTTON, "max-md:hidden")}
+        size="icon"
+        type="button"
+        variant="ghost"
+      >
+        <Wrench aria-hidden="true" className={GLYPH} strokeWidth={1.5} />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DropdownMenuLabel>Tools</DropdownMenuLabel>
+      <MenuRows rows={rows.tools} />
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>Layout</DropdownMenuLabel>
+      <MenuRows rows={rows.layout} />
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
 
 /** The active tab's actions, for people who do not right-click. */
 const MoreMenu = ({ pane }: { readonly pane: PaneKind }) => {
@@ -249,6 +313,8 @@ export type DockAreaProps = {
   readonly toolPanes?: Partial<Record<ToolPane, ReactNode>>;
   /** The tool panes' data: the frame's `data.panelTools`; absent shows each tool pane empty. */
   readonly tools?: PanelTools;
+  /** The right dock's Tools menu, from the frame's command table; absent shows none. */
+  readonly toolsMenu?: ToolsMenuRows;
   /** What the Usage pane shows: the usage of the Session, Agent or Project in view. */
   readonly usage?: ReactNode;
 };
@@ -265,6 +331,7 @@ const NOT_OFFERED: Readonly<Record<OfferedPane, string>> = {
   changes: "the changes of the Session's working copy",
   checks: "the checks of the Session's pull request",
   files: "a list and a read of the Session's files",
+  linkedPullRequests: "the pull requests linked to the Session",
   logs: "the Session's and the Node's log lines",
   pullRequest: "the Session's pull request and its state",
 };
@@ -306,6 +373,7 @@ const ToolBody = ({
     case "logs":
       return <LogsPane lines={tools.logs} streaming={tools.logsStreaming} />;
 
+    case "linkedPullRequests":
     case "pullRequest":
       return <PullRequestPane view={tools.pullRequest} />;
 
@@ -370,6 +438,7 @@ export const DockArea = ({
   className,
   onOpenElsewhere,
   onSwitch,
+  toolsMenu,
   ...props
 }: DockAreaProps) => {
   const api = useDock();
@@ -389,6 +458,7 @@ export const DockArea = ({
         {onSwitch === undefined ? null : (
           <SwitchButton dock={dock} onSwitch={onSwitch} />
         )}
+        {toolsMenu === undefined ? null : <ToolsMenu rows={toolsMenu} />}
         <AddMenu
           dock={dock}
           {...(onOpenElsewhere === undefined ? {} : { onOpenElsewhere })}

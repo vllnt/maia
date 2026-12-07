@@ -12,9 +12,13 @@
  * `go-forward`; the Inbox runs the `inbox-*` keys on its page; the message
  * box answers the `composer-*` keys, a Sessions row `row-peek` and a
  * question card `answer-pick`. A command with no keys has no shortcut yet.
+ * A page's key wins over the frame's where both use one (D, P): the Inbox's
+ * Done and a focused Sessions row's Pin, the Diff and Pull request tools
+ * everywhere else.
  */
 
-import type { NativeMenuRow, NativeMenus } from "../frame";
+import type { PaneKind, ToolsMenuRows } from "../dock";
+import type { NativeMenuRow, NativeMenus, ShortcutAction } from "../frame";
 
 export type Command = {
   /** Empty when the command has no shortcut. */
@@ -83,8 +87,17 @@ const ENTRIES = [
   ["tab-automation", { keys: [], label: "Automation tab" }],
   ["tab-home", { keys: [], label: "Home tab" }],
   ["tab-settings", { keys: [], label: "Settings tab" }],
+  ["tool-browser", { keys: ["B"], label: "Browser" }],
+  // Device waits for its pane: no key until it opens one.
+  ["tool-device", { keys: [], label: "Device" }],
+  ["tool-diff", { keys: ["D"], label: "Diff" }],
+  ["tool-files", { keys: ["F"], label: "Files" }],
+  ["tool-linked-pull-requests", { keys: ["L"], label: "Linked pull requests" }],
+  ["tool-pull-request", { keys: ["P"], label: "Pull request" }],
+  ["tool-terminal", { keys: ["T"], label: "Terminal" }],
   ["toggle-bottom", { keys: ["Mod", "J"], label: "Toggle bottom panel" }],
-  ["toggle-panel", { keys: ["]"], label: "Toggle right panel" }],
+  ["toggle-maximize", { keys: ["Mod", "Shift", "M"], label: "Maximize panel" }],
+  ["toggle-panel", { keys: ["Mod", "\\"], label: "Toggle right panel" }],
   ["toggle-rail", { keys: ["["], label: "Toggle sidebar" }],
   [
     "toggle-session",
@@ -127,6 +140,41 @@ export const formatShortcut = (keys: readonly string[], isMac: boolean) => {
   return keys.map((key) => names.get(key) ?? key).join(isMac ? "" : "+");
 };
 
+/**
+ * The right dock's Tools menu, in its order: each opens or focuses its pane;
+ * Device has no pane yet, so the menu shows it turned off.
+ */
+export const TOOL_IDS = [
+  "tool-browser",
+  "tool-terminal",
+  "tool-files",
+  "tool-diff",
+  "tool-pull-request",
+  "tool-linked-pull-requests",
+  "tool-device",
+] as const satisfies readonly CommandId[];
+
+/** The Tools menu's layout rows, after the tools. */
+export const LAYOUT_IDS = [
+  "toggle-maximize",
+  "toggle-bottom",
+  "toggle-panel",
+] as const satisfies readonly CommandId[];
+
+export type Tool = Extract<ShortcutAction, `tool-${string}`>;
+
+/** The pane each tool's key and row open or focus, in the dock that holds it. */
+export const TOOL_PANES: Readonly<Record<Tool, PaneKind>> = {
+  "tool-browser": "browser",
+  "tool-diff": "changes",
+  "tool-files": "files",
+  "tool-linked-pull-requests": "linkedPullRequests",
+  "tool-pull-request": "pullRequest",
+  "tool-terminal": "terminal",
+};
+
+export const isTool = (id: string): id is Tool => Object.hasOwn(TOOL_PANES, id);
+
 /** Which panes show now: the top bar offers the sidebar button while the sidebar stays shut. */
 export type PanesShown = {
   readonly bottom: boolean;
@@ -149,7 +197,14 @@ export const NATIVE_MENU_IDS = {
     "new-routine",
   ],
   help: ["shortcuts"],
-  view: ["toggle-rail", "toggle-panel", "toggle-bottom", "launcher"],
+  view: [
+    "toggle-rail",
+    "toggle-panel",
+    "toggle-bottom",
+    "toggle-maximize",
+    "launcher",
+    ...TOOL_IDS.filter((id) => id !== "tool-device"),
+  ],
 } as const satisfies Record<
   Exclude<keyof NativeMenus, "go">,
   readonly CommandId[]
@@ -177,6 +232,27 @@ export const nativeMenusOf = (): NativeMenus => ({
   help: NATIVE_MENU_IDS.help.map(nativeRowOf),
   view: NATIVE_MENU_IDS.view.map(nativeRowOf),
 });
+
+/**
+ * The right dock's Tools menu from the table, as `nativeMenusOf` builds a
+ * shell's menus: picking a row runs it through the frame's command runner,
+ * as its key and the launcher do. Device stays off until it has a pane.
+ */
+export const toolsMenuOf = (
+  run: (id: CommandId) => void,
+  isMac: boolean,
+): ToolsMenuRows => {
+  const rowOf = (id: CommandId) => ({
+    ...(id === "tool-device" ? { disabled: true } : {}),
+    id,
+    label: commandOf(id).label,
+    run: () => {
+      run(id);
+    },
+    shortcut: formatShortcut(commandOf(id).keys, isMac),
+  });
+  return { layout: LAYOUT_IDS.map(rowOf), tools: TOOL_IDS.map(rowOf) };
+};
 
 const COMMAND_IDS: ReadonlySet<string> = new Set(COMMANDS.keys());
 

@@ -57,6 +57,7 @@ describe("the default layout", () => {
       "files",
       "changes",
       "pullRequest",
+      "linkedPullRequests",
       "checks",
       "browser",
     ]);

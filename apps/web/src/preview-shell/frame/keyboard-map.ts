@@ -22,9 +22,16 @@ export type ShortcutAction =
   | "new-session-pick"
   | "shortcuts"
   | "toggle-bottom"
+  | "toggle-maximize"
   | "toggle-panel"
   | "toggle-rail"
-  | "toggle-session";
+  | "toggle-session"
+  | "tool-browser"
+  | "tool-diff"
+  | "tool-files"
+  | "tool-linked-pull-requests"
+  | "tool-pull-request"
+  | "tool-terminal";
 
 /** Every action the frame runs: a command table's other ids stay the menus' own. */
 export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
@@ -42,9 +49,16 @@ export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
   "new-session-pick",
   "shortcuts",
   "toggle-bottom",
+  "toggle-maximize",
   "toggle-panel",
   "toggle-rail",
   "toggle-session",
+  "tool-browser",
+  "tool-diff",
+  "tool-files",
+  "tool-linked-pull-requests",
+  "tool-pull-request",
+  "tool-terminal",
 ]);
 
 export const isShortcutAction = (id: string): id is ShortcutAction =>
@@ -97,6 +111,11 @@ const MOD_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
   ["n", "new-session"],
 ];
 
+/** `]` still toggles the right panel, as before the table named `Mod \` for it. */
+const PLAIN_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
+  ["]", "toggle-panel"],
+];
+
 const lower = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
 /**
@@ -122,7 +141,7 @@ export const keyBindingsOf = (commands: Iterable<CommandKeys>): KeyBindings => {
       .map(({ id, key }): readonly [string, ShortcutAction] => [key, id]);
   const go = new Map(mapOf("go"));
   const module_ = new Map([...MOD_ALIASES, ...mapOf("mod")]);
-  const plain = new Map(mapOf("plain"));
+  const plain = new Map([...PLAIN_ALIASES, ...mapOf("plain")]);
   const shift = new Map(mapOf("shift"));
   return { go, mod: module_, plain, shift };
 };

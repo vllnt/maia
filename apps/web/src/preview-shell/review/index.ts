@@ -30,4 +30,7 @@ export {
   type ReviewLane,
   stateOf,
 } from "./pull-request";
-export { LivePullRequestPane } from "./pull-request-pane";
+export {
+  LiveLinkedPullRequestsPane,
+  LivePullRequestPane,
+} from "./pull-request-pane";
