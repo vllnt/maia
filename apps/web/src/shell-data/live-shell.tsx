@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useState,
 } from "react";
 
@@ -82,6 +83,7 @@ import {
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
+import { FleetHealthProvider } from "../preview-shell/settings/machines";
 import { hasHistory } from "../stream";
 import {
   archiveCurrent,
@@ -119,7 +121,13 @@ import {
 import { controlPortOf, type Fork } from "./control";
 import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
-import { hostSource, pickerLoadOf } from "./machines";
+import {
+  applyFleetUpdate,
+  EMPTY_FLEET,
+  hostSource,
+  LiveFleetHealth,
+  pickerLoadOf,
+} from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { makePickerSource, withThisMachineLoad } from "./picker";
@@ -1048,6 +1056,24 @@ const LiveSource = memo(function LiveSource({
 
 const STARTING: LiveParts = { status: "starting" };
 
+const ConnectedSettings = ({
+  children,
+  parts,
+}: {
+  readonly children: ReactNode;
+  readonly parts: LiveParts;
+}) => (
+  <SettingsSourceProvider
+    {...(parts.settings === undefined ? {} : { data: parts.settings })}
+  >
+    <LiveUsageScope
+      {...(parts.usage === undefined ? {} : { levels: parts.usage })}
+    >
+      {children}
+    </LiveUsageScope>
+  </SettingsSourceProvider>
+);
+
 /**
  * The shell's data source: the page's one connection to the Node that
  * served it, and the Node's data while that Node signs the page in. The
@@ -1066,8 +1092,11 @@ export const LiveShellProvider = ({
   const [boot, setBoot] = useState<ShellBoot>();
   const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
+  const [fleet, updateFleet] = useReducer(applyFleetUpdate, EMPTY_FLEET);
+  const signedOut =
+    parts.status === "starting" || parts.status === "signed-out";
   return (
-    <>
+    <FleetHealthProvider value={signedOut ? EMPTY_FLEET : fleet}>
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />
@@ -1075,6 +1104,7 @@ export const LiveShellProvider = ({
         <LiveBoot onBoot={setBoot} />
         <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
+        <LiveFleetHealth onUpdate={updateFleet} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
@@ -1100,28 +1130,18 @@ export const LiveShellProvider = ({
                 : { base: parts.routines })}
             >
               <LiveChanges>
-                <SettingsSourceProvider
-                  {...(parts.settings === undefined
-                    ? {}
-                    : { data: parts.settings })}
-                >
-                  <LiveUsageScope
-                    {...(parts.usage === undefined
-                      ? {}
-                      : { levels: parts.usage })}
+                <ConnectedSettings parts={parts}>
+                  <NodeSwitchProvider
+                    {...(nodes === undefined ? {} : { value: nodes })}
                   >
-                    <NodeSwitchProvider
-                      {...(nodes === undefined ? {} : { value: nodes })}
-                    >
-                      {children}
-                    </NodeSwitchProvider>
-                  </LiveUsageScope>
-                </SettingsSourceProvider>
+                    {children}
+                  </NodeSwitchProvider>
+                </ConnectedSettings>
               </LiveChanges>
             </RoutineBoardProvider>
           </AgentListProvider>
         </GoalSourceProvider>
       </ShellSourceProvider>
-    </>
+    </FleetHealthProvider>
   );
 };

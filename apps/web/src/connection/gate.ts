@@ -142,16 +142,41 @@ class HeldBack extends Data.TaggedError("HeldBack")<{
 /** A transport failure, kept as the error the SDK sees. */
 class Failed extends Data.TaggedError("Failed")<{ readonly cause: unknown }> {}
 
+const receiveAnswer = (
+  { messageId }: Envelope,
+  answer: unknown,
+): Effect.Effect<unknown, Busy | Failed> => {
+  if (
+    typeof answer === "object" &&
+    answer !== null &&
+    "correlationId" in answer &&
+    answer.correlationId !== messageId
+  )
+    return Effect.fail(
+      new Failed({
+        cause: new MaiaClientError(
+          "correlation_mismatch",
+          "The Maia response did not match the request message.",
+        ),
+      }),
+    );
+  return isAdmissionBusy(answer)
+    ? Effect.fail(new Busy({ answer }))
+    : Effect.succeed(answer);
+};
+
 /**
  * The shared answer, addressed to this caller's own request. The Node names
  * the request it answers (`correlationId`); one answer serves every caller
  * of the read, so each gets it under its own message id. A busy refusal
  * carries no correlation (the Node answers it before it reads the request),
- * yet answers this request, so it gets one too: the SDK then shows the
- * Node's reason, not a mismatch.
+ * yet answers this request, so it gets one too. A frame refusal without an
+ * ID keeps that shape so the SDK can distinguish it from a correlated reply.
  */
 const addressed = (answer: unknown, envelope: Envelope): unknown =>
-  typeof answer === "object" && answer !== null
+  typeof answer === "object" &&
+  answer !== null &&
+  ("correlationId" in answer || errorCodeOf(answer) !== "frame_invalid")
     ? { ...answer, correlationId: envelope.messageId }
     : answer;
 
@@ -196,11 +221,7 @@ const sending = (inner: MaiaTransport, busy: BusyPolicy) => {
       try: (signal) => inner.request(envelope, { signal }),
     }).pipe(
       Semaphore.withPermit(permits),
-      Effect.flatMap((answer) =>
-        isAdmissionBusy(answer)
-          ? Effect.fail(new Busy({ answer }))
-          : Effect.succeed(answer),
-      ),
+      Effect.flatMap((answer) => receiveAnswer(envelope, answer)),
       Effect.retry({
         schedule: retryBusy,
         times: busy.retries,

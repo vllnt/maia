@@ -1,13 +1,20 @@
+import type { LocalNodeStatusResult } from "@maiaos/protocol";
+
 /** How this Node reaches a machine: it runs on the machine, or it opens a secure shell to it. */
 export type Transport =
   { readonly host: string; readonly kind: "ssh" } | { readonly kind: "local" };
 
-/** What the Node read from its host, each as the share used, 0 to 1, and when it read them. */
-export type Health = {
-  readonly disk: number;
-  readonly load: number;
-  readonly memory: number;
-  readonly observedAt: string;
+type HostHealth = NonNullable<LocalNodeStatusResult["hostHealth"]>;
+export type HostPressure = NonNullable<HostHealth["pressure"]>;
+
+/** The reported readings as shares used, with the Node's absolute values and verdict. */
+export type Health = Omit<
+  HostHealth,
+  "diskFreePercent" | "loadPerCpu" | "memoryAvailablePercent"
+> & {
+  readonly disk?: number;
+  readonly load?: number;
+  readonly memory?: number;
 };
 
 /** A Session running on a machine, cut to the fields the machine's page shows. */
