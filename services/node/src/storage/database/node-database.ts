@@ -434,6 +434,10 @@ import {
   showTerminal,
 } from "../../terminal/storage/record/index.js";
 import {
+  makeTriggerDatabaseOperations,
+  type TriggerDatabaseOperations,
+} from "../../trigger/index.js";
+import {
   makeWebhookEngineStore,
   makeWebhooksDatabaseOperations,
   SOURCE_KINDS,
@@ -543,6 +547,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   SpawnCapsDatabaseOperations &
   SupervisionDatabaseOperations &
   ChildWakeDatabaseOperations &
+  TriggerDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -2830,6 +2835,7 @@ const makeSessionContextOperations = (
     }),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
+    ...makeTriggerDatabaseOperations({ database, semaphore }),
     ...makeGoalDatabaseOperations({
       database,
       previewProofs: session.previewProofs,

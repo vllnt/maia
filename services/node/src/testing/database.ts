@@ -61,6 +61,20 @@ export const seedSessionTestWorkspace = (
     );
 };
 
+/**
+ * The `triggers` columns today's Session code reads and writes, for a test
+ * that seeds real Sessions in a store below the migration that creates the
+ * table (v143). The test drops it before that migration runs.
+ */
+export const seedTriggersTableSql = `CREATE TABLE triggers(
+  trigger_id TEXT PRIMARY KEY, session_id TEXT, project_id TEXT,
+  source TEXT, target_key TEXT, target_json TEXT, topics_json TEXT,
+  schedule_json TEXT, delivery TEXT, origin TEXT, created_by TEXT,
+  note TEXT, max_fires INTEGER, fires_used INTEGER DEFAULT 0,
+  expires_at TEXT, next_due_at TEXT, state TEXT, state_reason TEXT,
+  created_at TEXT, updated_at TEXT);
+`;
+
 const seedSessionTestRepository = (
   database: DatabaseSync,
   path: string,

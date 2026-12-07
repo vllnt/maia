@@ -146,6 +146,7 @@ import {
   executeLiveTerminalRequest,
   executeTerminalRequest,
 } from "../terminal/application/index.js";
+import { executeTriggerRequest } from "../trigger/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
 import { executeWebhooksRequest } from "../webhooks/index.js";
 
@@ -1097,6 +1098,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),
   terminalUnavailable: rejectUnavailableTerminalControlRequest,
+  trigger: (services, request, context) =>
+    executeTriggerRequest(
+      { database: services.database, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   turn: executeTurnControlRequest,
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>

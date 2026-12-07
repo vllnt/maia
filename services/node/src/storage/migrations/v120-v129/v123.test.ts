@@ -10,7 +10,10 @@ import {
   sendTurn,
   turnSendRequestDigest,
 } from "../../../session/turn/storage/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import {
+  seedSessionTestWorkspace,
+  seedTriggersTableSql,
+} from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import { migrationOneHundredThirtySixSql } from "../v130-v139/index.js";
@@ -244,6 +247,7 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     database.exec(migrationOneHundredThirtySixSql);
     database.exec(migrationOneHundredFortySql);
     database.exec(migrationOneHundredFortyOneSql);
+    database.exec(seedTriggersTableSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
       revision: 2n,

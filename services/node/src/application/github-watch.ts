@@ -15,6 +15,7 @@ import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
+import { startTriggerClock } from "../trigger/index.js";
 
 import type { ControlServices } from "./control-services.js";
 import {
@@ -98,7 +99,7 @@ export const startGithubWatcher = (services: ControlServices) => {
   });
 };
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent, kept answers arrive. */
+/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent, triggers fire, kept answers arrive. */
 export const startSessionWakes = (resources: NodeApiResources) =>
   startRoutineScheduler({
     attachSession: resources.database.attachRoutineFireSession,
@@ -116,6 +117,7 @@ export const startSessionWakes = (resources: NodeApiResources) =>
   }).pipe(
     Effect.andThen(startGithubWatcher(controlServices(resources))),
     Effect.andThen(startParentWake(controlServices(resources))),
+    Effect.andThen(startTriggerClock(resources.database)),
     Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
     Effect.andThen(

@@ -346,6 +346,10 @@ terminal.session.resize
 terminal.session.restart
 terminal.session.signal
 terminal.show
+trigger.cancel
+trigger.create
+trigger.list
+trigger.show
 turn.attachment.policy
 turn.attachment.read
 turn.cancel

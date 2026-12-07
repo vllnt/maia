@@ -67,7 +67,10 @@ import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
-import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedTriggersTableSql,
+} from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
   addSessionStatusColumnsSql,
@@ -542,7 +545,8 @@ describe("session activation application recovery", () => {
               migrationOneHundredTwentyEightSql +
               migrationOneHundredThirtySixSql +
               migrationOneHundredFortySql +
-              migrationOneHundredFortyOneSql,
+              migrationOneHundredFortyOneSql +
+              seedTriggersTableSql,
           );
         } finally {
           fixtureSchema.close();
@@ -578,6 +582,7 @@ describe("session activation application recovery", () => {
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
       ${dropSessionUsageLimitSql}
+      DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;
