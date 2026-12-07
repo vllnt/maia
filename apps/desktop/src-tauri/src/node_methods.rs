@@ -152,6 +152,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 172] = [
     ("session.events.list", DesktopRisk::Read),
     ("session.fork.confirm", DesktopRisk::Consequential),
     ("session.fork.preview", DesktopRisk::Reversible),
+    ("session.git.status", DesktopRisk::Read),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
