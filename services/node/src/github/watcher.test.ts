@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
@@ -23,7 +24,9 @@ import {
 import { makeFakeGh } from "./testing/fake-gh.js";
 import { makeFakeGithub } from "./testing/fake-host.js";
 import {
+  batchKeysOf,
   createConnectionRequest,
+  insertQueuedTurn,
   insertSession,
   makeGithubTestStore,
   OPERATOR,
@@ -32,8 +35,26 @@ import {
 } from "./testing/store-fixture.js";
 import { makePrWatcher, type PrWake } from "./watcher.js";
 
-type WakeCall = Parameters<PrWake>[0];
-type WakeAnswer = "delivered" | "fail" | "not_running";
+/** What one wake sent: its command at the Session's revision 1, and the events its batch carries. */
+type WakeCall = {
+  readonly commandId: string;
+  readonly eventKeys: readonly string[];
+  readonly sessionId: string;
+  readonly text: string;
+};
+
+/** The call a wake makes, as a Session at revision 1 takes it. */
+const callOf = (
+  input: Parameters<PrWake>[0],
+  eventKeys: readonly string[],
+): WakeCall => ({
+  commandId: input.commandIdAt("1"),
+  eventKeys,
+  sessionId: input.sessionId,
+  text: input.text,
+});
+/** How the turn path answers a wake: queues its turn, fails for now, or refuses a host-authority Session for good. */
+type WakeAnswer = "delivered" | "fail" | "host_session";
 
 /**
  * One Node with a GitHub App Connection, its key in custody, a fake GitHub, a
@@ -55,15 +76,23 @@ const setupWith = (hostAuthority: "disabled" | "enabled") =>
     const answer: { next: WakeAnswer } = { next: "delivered" };
     const wake: PrWake = (input) =>
       Effect.suspend(() => {
-        wakes.push(input);
-        return answer.next === "fail"
-          ? Effect.fail(
-              makeNodeRuntimeError(
-                "storage_failed",
-                "The turn could not be queued.",
-              ),
-            )
-          : Effect.succeed(answer.next);
+        const call = callOf(input, batchKeysOf(store.database, input.linkId));
+        wakes.push(call);
+        if (answer.next === "fail")
+          return Effect.fail(
+            makeNodeRuntimeError(
+              "storage_failed",
+              "The turn could not be queued.",
+            ),
+          );
+        if (answer.next === "host_session")
+          return Effect.fail(
+            makeNodeRuntimeError(
+              SESSION_ROLE_DENIED_ERROR_CODE,
+              "Only the operator prompts a host-authority Session.",
+            ),
+          );
+        return Effect.succeed(insertQueuedTurn(store.database, call));
       });
     const run = (request: GithubRequest) =>
       store.operations.executeGithubRequest(OPERATOR, request);
@@ -325,7 +354,7 @@ describe("a conflict", () => {
 
 describe("a Session that cannot be woken", () => {
   it.effect(
-    "hears the event on a later poll, once, when it was not running",
+    "hears the event once on a later poll when queuing the turn failed",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup;
@@ -334,7 +363,7 @@ describe("a Session that cannot be woken", () => {
         host.state.checkRuns = [
           checkRunPayload({ conclusion: "failure", id: 11, name: "build" }),
         ];
-        answer.next = "not_running";
+        answer.next = "fail";
         yield* watcher.tick;
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 0,
@@ -347,6 +376,7 @@ describe("a Session that cannot be woken", () => {
           ["check:11"],
           ["check:11"],
         ]);
+        expect(wakes[0]?.commandId).toBe(wakes[1]?.commandId);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 1,
           skipped: 0,
@@ -355,7 +385,7 @@ describe("a Session that cannot be woken", () => {
   );
 
   it.effect(
-    "keeps the event for a later poll when queuing the turn fails",
+    "settles a wake the Session refuses for good as skipped, and stops sending it",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup;
@@ -364,12 +394,82 @@ describe("a Session that cannot be woken", () => {
         host.state.checkRuns = [
           checkRunPayload({ conclusion: "failure", id: 11, name: "build" }),
         ];
+        answer.next = "host_session";
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(wakes).toHaveLength(1);
+        expect((yield* statusOf(fixture))?.wakes).toEqual({
+          delivered: 0,
+          skipped: 1,
+        });
+      }),
+  );
+
+  it.effect(
+    "finds the turn a send queued before a crash and never sends a second one",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { appReader, database, host, operations, wakes, watcher } =
+          fixture;
+        yield* watchPull(fixture);
+        host.state.checkRuns = [
+          checkRunPayload({ conclusion: "failure", id: 11, name: "build" }),
+        ];
+        const crashing = yield* makePrWatcher({
+          app: appReader,
+          store: {
+            ...operations,
+            settlePrWake: () => Effect.die("The Node stopped."),
+          },
+          wake: (input) =>
+            Effect.sync(() => {
+              const call = callOf(input, []);
+              wakes.push(call);
+              return insertQueuedTurn(database, call);
+            }),
+        });
+        yield* crashing.tick;
+        expect(wakes).toHaveLength(1);
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(wakes).toHaveLength(1);
+        expect((yield* statusOf(fixture))?.wakes).toEqual({
+          delivered: 1,
+          skipped: 0,
+        });
+      }),
+  );
+
+  it.effect(
+    "drops a wake still waiting once a person stops watching the pull request",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { answer, host, run, wakes, watcher } = fixture;
+        const link = yield* watchPull(fixture);
+        host.state.checkRuns = [
+          checkRunPayload({ conclusion: "failure", id: 11, name: "build" }),
+        ];
         answer.next = "fail";
         yield* watcher.tick;
         answer.next = "delivered";
+        yield* run({
+          method: "pr.watch",
+          parameters: {
+            allowedAuthors: [],
+            commandId: "command_unwatch",
+            expectedRevision: "2",
+            linkId: link.linkId,
+            watching: false,
+          },
+        });
         yield* watcher.tick;
-        expect(wakes).toHaveLength(2);
-        expect((yield* statusOf(fixture))?.wakes.delivered).toBe(1);
+        expect(wakes).toHaveLength(1);
+        expect((yield* statusOf(fixture))?.wakes).toEqual({
+          delivered: 0,
+          skipped: 1,
+        });
       }),
   );
 });
