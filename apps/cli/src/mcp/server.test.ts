@@ -549,6 +549,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SESSION-TRIGGERS B names the on-demand `triggers` group in
+ * `session_tools_show`, so every starting list grows by its measured
+ * 21 to 32 B: 4,312 B, 7,532 B, 10,634 B and 17,188 B. Its four tools
+ * take the lists-once budgets to the measured 46,632 B and 68,661 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -556,43 +560,43 @@ const STARTING_TOOLS: readonly (readonly [
   tools: readonly string[],
   budget: number,
 ])[] = [
-  ["a Session of a Project", LEAF, DEFAULT, 4291],
-  ["a Session with no Project", { ...LEAF, project: false }, DEFAULT, 4291],
+  ["a Session of a Project", LEAF, DEFAULT, 4312],
+  ["a Session with no Project", { ...LEAF, project: false }, DEFAULT, 4312],
   [
     "an orchestrator at the depth limit",
     { ...MAIN, canCreateChild: false, manager: false },
     DEFAULT,
-    4291,
+    4312,
   ],
   [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...DEFAULT, ...SPAWN],
-    7500,
+    7532,
   ],
   [
     "a Project's main Session",
     MAIN,
     [...DEFAULT, ...PROJECT, ...SPAWN],
-    10_602,
+    10_634,
   ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
-    17_156,
+    17_188,
   ],
   [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    43_293,
+    46_632,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    65_311,
+    68_661,
   ],
 ];
 
