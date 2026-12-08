@@ -13,7 +13,7 @@ import {
 } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
-import type { ChangeKind, ChangePlan } from "./plan.js";
+import type { ChangeKind, ChangeMode, ChangePlan } from "./plan.js";
 
 /** The confirm method of each kind, which names its receipt. */
 export const CHANGE_METHOD = {
@@ -33,8 +33,9 @@ const sha256 = (value: unknown): string =>
 
 /**
  * What a confirmation must find again: the actor, command and CLI, and the
- * exact plan the person saw. A new release, another folder or a CLI that
- * changed since makes another plan, and the confirmation fails.
+ * exact plan the person saw, its npm command included. A new release,
+ * another folder, a CLI that changed since or another mode makes another
+ * plan, and the confirmation fails.
  */
 export const changeDigest = (
   actorId: string,
@@ -56,11 +57,14 @@ export const changeDigest = (
     plan.version,
     plan.prefix,
     plan.from ?? "",
+    plan.command,
   ])}`;
 
 /** One confirmation: install or update, with the parameters the person sent. */
 export type ChangeRequest = {
   readonly kind: ChangeKind;
+  /** Set when the Node confirms on its own: its install runs no install script. */
+  readonly mode?: ChangeMode;
   readonly parameters: HarnessInstallConfirmParameters;
 };
 
