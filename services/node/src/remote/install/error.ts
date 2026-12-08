@@ -29,7 +29,8 @@ export class RemoteInstallError extends Data.TaggedError("RemoteInstallError")<{
   /**
    * Set when a check before any change found that the Node cannot take the
    * release: the updater holds that release with this message as its reason
-   * and the Node keeps running unchanged. The in-process macOS install sets it.
+   * and the Node keeps running unchanged. No install sets it now; an older
+   * macOS updater set it for a release that would migrate the data.
    */
   readonly held?: true;
   readonly message: string;

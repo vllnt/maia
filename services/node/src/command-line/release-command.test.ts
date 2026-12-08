@@ -20,7 +20,7 @@ import {
 } from "../testing/release-fixture.js";
 
 import { type NodeCliIo, runNodeCli } from "./node-cli.js";
-import { parseReleaseCommandLine } from "./release-command.js";
+import { formatRelease, parseReleaseCommandLine } from "./release-command.js";
 
 const failures = vi.hoisted(() => ({ userLookup: false }));
 
@@ -938,25 +938,27 @@ layer(platformLayer)("maia-node release", (it) => {
     }),
   );
 
-  it.effect(
-    "update exits 70 and names the verdict when the target would migrate the data",
-    () =>
-      Effect.gen(function* () {
-        const world = yield* releaseWorld();
-        yield* setVerdict(world, "migrates", 4);
+  it.effect("update selects a release that migrates the data and exits 0", () =>
+    Effect.gen(function* () {
+      const world = yield* releaseWorld();
+      yield* setVerdict(world, "migrates", 4);
 
-        const result = yield* cli(world, [
-          "release",
-          "update",
-          "nightly",
-          "--profile",
-          "default",
-          "--yes",
-        ]);
+      const result = yield* cli(world, [
+        "release",
+        "update",
+        "nightly",
+        "--profile",
+        "default",
+        "--yes",
+        "--json",
+      ]);
 
-        expect(result.exitCode).toBe(70);
-        expect(result.stderr).toContain("migrates");
-      }),
+      expect(result.exitCode).toBe(0);
+      expect(yield* jsonOf(result.stdout)).toMatchObject({
+        ok: true,
+        result: { applied: true, plan: { state: { verdict: "migrates" } } },
+      });
+    }),
   );
 
   it.effect("exits 64 for a bad command line and writes nothing", () =>
@@ -1027,14 +1029,12 @@ layer(platformLayer)("maia-node release", (it) => {
   );
 
   it.effect(
-    "exits 70 and names the verdict when the target would migrate the data",
+    "selects a release that migrates the data and exits 0, and exits 70 naming the verdict for data the target cannot read",
     () =>
       Effect.gen(function* () {
         const world = yield* releaseWorld();
         yield* cli(world, ["release", "install", NIGHTLY_1]);
-        yield* setVerdict(world, "migrates", 4);
-
-        const result = yield* cli(world, [
+        const select = cli(world, [
           "release",
           "use",
           NIGHTLY_1,
@@ -1042,9 +1042,59 @@ layer(platformLayer)("maia-node release", (it) => {
           "default",
           "--yes",
         ]);
+        yield* setVerdict(world, "diverged", 4);
+        const refused = yield* select;
+        yield* setVerdict(world, "migrates", 4);
+        const selected = yield* select;
 
-        expect(result.exitCode).toBe(70);
-        expect(result.stderr).toContain("migrates");
+        expect(refused.exitCode).toBe(70);
+        expect(refused.stderr).toContain("diverged");
+        expect(selected.exitCode).toBe(0);
       }),
   );
+});
+
+describe("the text of a switch back that restores a backup", () => {
+  const BACKUP = `migration-v138-${"e".repeat(32)}.sqlite`;
+  const plan = {
+    artifacts: { projectSha256: "a".repeat(64), tarballs: [] },
+    digest: "f".repeat(64),
+    from: "0.1.0-canary.2",
+    interpreter: "/usr/bin/node",
+    profile: "default",
+    restore: { backup: BACKUP, schemaVersion: 138 },
+    state: {
+      fingerprint: "c".repeat(64),
+      schemaVersion: 146,
+      verdict: "newer",
+    },
+    to: "0.1.0-canary.1",
+    unchanged: false,
+  } as const;
+
+  it("names the backup and its schema in the preview", () => {
+    const text = formatRelease({
+      applied: false,
+      command: "release.use",
+      plan,
+      schema: "maia.release/v1",
+    });
+    expect(text).toContain("data         newer (schema 146)");
+    expect(text).toContain(
+      `restore      migration-backups/${BACKUP} (schema 138), before the switch`,
+    );
+  });
+
+  it("says what the restore did before the selection", () => {
+    const text = formatRelease({
+      applied: true,
+      command: "release.use",
+      plan,
+      restored: "The data was restored.",
+      schema: "maia.release/v1",
+    });
+    expect(text).toMatch(
+      /^The data was restored\.\nSelected 0\.1\.0-canary\.1/u,
+    );
+  });
 });
