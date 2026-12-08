@@ -78,7 +78,8 @@ The trigger's `delivery` decides where the turn goes:
 - `queue`, the default, waits behind the Session's running and queued
   turns.
 - `steer` reaches the Session now, as a person's send now does: into the
-  running turn where its executor steers, otherwise first in the queue.
+  running turn where its executor steers. Otherwise the wake goes first in
+  the queue and the Node interrupts the running turn.
 
 A stopped Session resumes to hear its own trigger, as it does for a
 person's message. A Session that can never run the turn refuses the fire
