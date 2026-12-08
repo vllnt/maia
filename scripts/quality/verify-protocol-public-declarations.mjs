@@ -50,9 +50,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
  * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
  * 2,370,912 B.
+ * The saved Session tool-set edit (`session.tools.*`, #316) and find in a
+ * Session's history (`session.history.search`) each fit the headroom alone;
+ * landed together they bring it to 2,381,188 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_370_912 + 8 * 1024;
+const maximumGraphBytes = 2_381_188 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
