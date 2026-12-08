@@ -552,8 +552,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
  * group; `session_tools_show` names it in fewer bytes than before, so no
  * starting list grows. The tools list their IDs as plain text, which the
- * Node checks, and take the lists-once budgets to the measured 45,760 B
- * and 67,789 B (+2,467 B and +2,478 B).
+ * Node checks, and take the lists-once budgets to the measured 45,708 B
+ * and 67,780 B (+2,415 B and +2,469 B).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -591,13 +591,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    45_760,
+    45_708,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    67_789,
+    67_780,
   ],
 ];
 

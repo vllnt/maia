@@ -43,7 +43,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Arm a trigger that wakes your Session (sessionId): source session with target.sessionId (another Session of your Project) and topics, or source time with at (UTC) or everyMinutes. Optional delivery (steer, or queue by default), expiresInMinutes, maxFires, repeat, note. Reuse a commandId to retry.",
+          "Arm a trigger that wakes your Session (sessionId): source session with target.sessionId (another Session of your Project) and topics, or source time with at (UTC) or everyMinutes. delivery: queue (default) or steer. Reuse a commandId to retry.",
         destructive: false,
         group: "triggers",
         readOnly: false,
@@ -105,8 +105,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       mobile: false,
       paired: true,
       session: {
-        description:
-          "One trigger on your Session (triggerId) with its newest fires.",
+        description: "One trigger on your Session with its newest fires.",
         group: "triggers",
         readOnly: true,
       },
@@ -136,8 +135,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       mobile: false,
       paired: true,
       session: {
-        description:
-          "Cancel triggers you armed (triggerIds). Reuse a commandId to retry.",
+        description: "Cancel triggers you armed. Reuse a commandId to retry.",
         destructive: false,
         group: "triggers",
         readOnly: false,
