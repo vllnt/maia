@@ -332,6 +332,10 @@ terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
 terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 terminal show <terminal-id>
 terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+trigger cancel <trigger-id>... [--command-id <id>]
+trigger create <session-id> --source <session|time> [--target <session-id>] [--topic <topic>...] [--at <timestamp>] [--every <duration>] [--max-fires <1..100>] [--repeat] [--delivery <steer|queue>] [--expires <duration>] [--note <text>] [--command-id <id>]
+trigger list [--session <session-id> | --project <project-id>] [--state <state>] [--limit <1..200>]
+trigger show <trigger-id>
 version
 webhooks add (--url <http-url> --secret-env <MAIA_WEBHOOK_SECRET_NAME> --event <kind>... [--label <key=value>...] [--project <project-id>] [--node-id <node-id>] [--allow-private] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 webhooks deliveries [--webhook <webhook-id>] [--failed] [--limit <1..100>] [--after <cursor>]

@@ -38,6 +38,32 @@ export const toolResultFrame: SDKMessage = frame([
   ["uuid", "00000000-0000-4000-8000-000000000001"],
 ]);
 
+/** Claude's answer for one tool call that failed with `text`. */
+export const failedToolResultFrame = (
+  toolUseId: string,
+  text: string,
+): SDKMessage =>
+  frame([
+    [
+      "message",
+      {
+        content: [
+          Object.fromEntries([
+            ["content", text],
+            ["is_error", true],
+            ["tool_use_id", toolUseId],
+            ["type", "tool_result"],
+          ]),
+        ],
+        role: "user",
+      },
+    ],
+    ["parent_tool_use_id", sdkNull],
+    ["session_id", "session_fixture"],
+    ["type", "user"],
+    ["uuid", "00000000-0000-4000-8000-000000000002"],
+  ]);
+
 /** A compact boundary whose `compact_metadata` holds `metadata`'s entries. */
 export const compactBoundary = (
   metadata: readonly (readonly [string, unknown])[],

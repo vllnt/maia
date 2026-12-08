@@ -47,11 +47,18 @@ const status = (markup: string): string =>
   ).replaceAll("&#x27;", "'");
 
 describe("the controls of a command waiting on a person", () => {
-  it("offer Approve, Deny and a reason for denying that is optional", () => {
+  it("offer Approve, Decline and a reason for declining that is optional", () => {
     const markup = view(makeApproval(1, { forSessionOffered: false }));
     expect(buttonState(markup, "Approve")).toBe("enabled");
-    expect(buttonState(markup, "Deny")).toBe("enabled");
-    expect(markup).toContain("Reason for denying (optional)</label>");
+    expect(buttonState(markup, "Decline")).toBe("enabled");
+    expect(markup).toContain("Reason for declining (optional)</label>");
+  });
+
+  it("make Approve the primary choice", () => {
+    const markup = view(makeApproval(1, { forSessionOffered: false }));
+    expect(markup).toContain(
+      '<button class="inbox-primary" type="button">Approve</button>',
+    );
     expect(markup).not.toContain("Send answer");
   });
 
@@ -68,13 +75,13 @@ describe("the controls of a command waiting on a person", () => {
     const markup = view(makeApproval(1));
     const field = /<input id="([^"]+)" type="text"/u.exec(markup);
     expect(markup).toContain(
-      `<label for="${field?.[1] ?? ""}">Reason for denying (optional)</label>`,
+      `<label for="${field?.[1] ?? ""}">Reason for declining (optional)</label>`,
     );
   });
 });
 
 describe("the controls of a question waiting on a person", () => {
-  it("offer each option as a choice, a disabled Send answer until one is chosen, and Deny", () => {
+  it("offer each option as a choice, a disabled Send answer until one is chosen, and Decline", () => {
     const markup = view(makeQuestion(1));
     expect(markup).toContain("<legend>Your answer</legend>");
     expect(markup).toContain("Use the staging database");
@@ -82,7 +89,7 @@ describe("the controls of a question waiting on a person", () => {
     expect(markup.match(/type="radio"/gu)).toHaveLength(2);
     expect(markup).not.toContain("checked");
     expect(buttonState(markup, "Send answer")).toBe("disabled");
-    expect(buttonState(markup, "Deny")).toBe("enabled");
+    expect(buttonState(markup, "Decline")).toBe("enabled");
     expect(buttonState(markup, "Approve")).toBe("missing");
   });
 
@@ -118,15 +125,15 @@ describe("the controls while an answer is in flight", () => {
     const markup = view(makeApproval(1), { status: "running" });
     expect(buttonState(markup, "Approve")).toBe("disabled");
     expect(buttonState(markup, "Approve for this Session")).toBe("disabled");
-    expect(buttonState(markup, "Deny")).toBe("disabled");
+    expect(buttonState(markup, "Decline")).toBe("disabled");
     expect(status(markup)).toBe("Sending your answer…");
     expect(markup).toContain('data-status="running"');
   });
 
-  it("disable Send answer and Deny of a question", () => {
+  it("disable Send answer and Decline of a question", () => {
     const markup = view(makeQuestion(1), { status: "running" });
     expect(buttonState(markup, "Send answer")).toBe("disabled");
-    expect(buttonState(markup, "Deny")).toBe("disabled");
+    expect(buttonState(markup, "Decline")).toBe("disabled");
   });
 });
 
@@ -205,7 +212,7 @@ describe("what came of an answer that failed", () => {
       status: "failed",
     });
     expect(markup).not.toContain("Approve");
-    expect(buttonState(markup, "Deny")).toBe("missing");
+    expect(buttonState(markup, "Decline")).toBe("missing");
     expect(status(markup)).toContain("already answered or closed");
   });
 });

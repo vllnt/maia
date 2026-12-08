@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CommandFailure } from "../../command/index.js";
 
-import { changedUnderThem, failureText } from "./words.js";
+import { askedLine, changedUnderThem, failureText, ruleLine } from "./words.js";
 
 const SETTLED = [
   "approval_closed",
@@ -74,5 +74,21 @@ describe("the words of a failed answer", () => {
     expect(
       failureText({ code: "storage_failed", reason: "unknown" }),
     ).not.toContain("storage_failed");
+  });
+});
+
+describe("the words of the approval card", () => {
+  it("say who asks for what", () => {
+    expect(askedLine({ executor: "claude-code", kind: "command" })).toBe(
+      "claude-code asks to run a command.",
+    );
+    expect(askedLine({ executor: "codex-cli", kind: "tool" })).toBe(
+      "codex-cli asks to call a tool.",
+    );
+  });
+
+  it("give the whole rule, or say the Node named none", () => {
+    expect(ruleLine("One.\nTwo.")).toBe("The rule that asked: One.\nTwo.");
+    expect(ruleLine(" ")).toBe("The Node named no rule for this request.");
   });
 });

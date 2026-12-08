@@ -10,12 +10,16 @@ import type { AskedQuestion } from "./questions";
  */
 export type PendingRequest =
   | {
-      /** The worker's own explanation, when it gave one. */
+      /** Who asks, by name: the agent (executor) that holds the request open. */
+      readonly asker?: string;
+      /** The reason the Node gave: the rule that fired, or the worker's own explanation. */
       readonly detail?: string;
       /** Whether "Approve for this Session" applies to the rest of the Session. */
       readonly forSession: boolean;
       readonly id: string;
       readonly kind: "approval";
+      /** The kind of request: a command, a change to files or a tool call. */
+      readonly requestKind?: ApprovalRequestKind;
       /** The exact command, patch summary or tool call the person reads. */
       readonly summary: string;
     }
@@ -30,7 +34,11 @@ export type PendingRequest =
       readonly summary: string;
     };
 
-/** What the person decided: approve (for this request or the whole Session), deny, an answer, or each question's answers. */
+/** What a request asks to do, as the Node names it, and an operation a bot proposes. */
+export type ApprovalRequestKind =
+  "command" | "file_change" | "operation" | "tool";
+
+/** What the person decided: approve (for this request or the whole Session), deny (with their feedback), an answer, or each question's answers. */
 export type RequestReply =
   | { readonly answer: Answer; readonly kind: "answer" }
   | {
@@ -38,4 +46,8 @@ export type RequestReply =
       readonly kind: "answers";
     }
   | { readonly forSession: boolean; readonly kind: "approve" }
-  | { readonly kind: "deny" };
+  | {
+      readonly kind: "deny";
+      /** The person's feedback: the worker reads it as the reason for the decline. */
+      readonly reason?: string;
+    };

@@ -22,6 +22,7 @@ import { Effect, Semaphore, Stream } from "effect";
 
 import { changeFeedOf, type ConnectionService } from "./connection";
 import { makeReadGate, type ReadGate } from "./gate";
+import { CONNECTED } from "./link-state";
 import { LOCAL_SHELL_NODE, type NodeEntry } from "./nodes";
 
 /**
@@ -135,9 +136,15 @@ const stayStill = () => {
   // The shell holds the credential: the page never checks a session again.
 };
 
-/** A flag that stays false: the shell never rechecks a session, and its page shows no sign-out notice. */
-const ALWAYS_FALSE: ConnectionService["reconnecting"] = {
+/** A flag that stays false: its page shows no sign-out notice. */
+const ALWAYS_FALSE: ConnectionService["unconfirmedSignOut"] = {
   current: () => false,
+  subscribe: () => stayStill,
+};
+
+/** A state that stays connected: the shell holds the credential and never rechecks a session. */
+const ALWAYS_CONNECTED: ConnectionService["state"] = {
+  current: () => CONNECTED,
   subscribe: () => stayStill,
 };
 
@@ -190,16 +197,17 @@ export const makeShellConnection = (
     changes: changeFeedOf(
       { client, gate, status },
       () => shellChangeSourceOf(bridge, target),
-      target === "local",
+      { streams: target === "local" },
     ),
     client,
     forgetReads: gate.forget,
     forgetReadsOf: gate.forgetOf,
     reads: createLocalNodeClient(gate.transport),
-    reconnecting: ALWAYS_FALSE,
+    retryNow: gate.forget,
     signInWithPaste: () => Effect.void,
     signOut: signOutOf(forget, gate),
     start: Effect.void,
+    state: ALWAYS_CONNECTED,
     status,
     unconfirmedSignOut: ALWAYS_FALSE,
     writeDeadlineMillis: CONFIRMATION_DEADLINE_MILLISECONDS,

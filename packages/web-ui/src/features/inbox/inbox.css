@@ -302,3 +302,50 @@
     align-items: center;
   }
 }
+
+/* The primary choice of a request or a proposal: Approve. */
+.inbox-actions .inbox-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.inbox-waiting {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+}
+
+/* The first line of the rule that asked: one muted line, the whole text on hover and in the disclosure. */
+.inbox-risk {
+  overflow: hidden;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-why {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+}
+
+.inbox-why summary {
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.inbox-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-why-rule {
+  white-space: pre-wrap;
+}

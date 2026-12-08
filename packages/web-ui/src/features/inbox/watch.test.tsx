@@ -50,7 +50,12 @@ const inboxHtml = (requested?: Watch["requested"]) =>
           settleRequest: vi.fn(),
           state: {
             status: "ready",
-            value: { items: [second, first], mustRead: [], truncated: false },
+            value: {
+              items: [second, first],
+              mustRead: [],
+              proposals: [],
+              truncated: false,
+            },
           },
         }}
       >

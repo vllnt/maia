@@ -38,6 +38,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { sessionTemporaryFolders } from "../../runtime/session-temporary/index.js";
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
@@ -68,7 +69,7 @@ import {
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
-import { ClaudeItemStream } from "./items.js";
+import { ClaudeItemStream, type SandboxRaceNote } from "./items.js";
 import { realLocation } from "./policy.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import {
@@ -79,6 +80,7 @@ import {
 import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ExecutableVersionReader,
+  type ProcEnvironDecision,
   procEnvironMitigation,
 } from "./sandbox/index.js";
 import {
@@ -274,18 +276,23 @@ const privateFolder = (files: FileSystem.FileSystem, folder: string) =>
     yield* files.chmod(folder, 0o700);
   });
 
-/** The Session's temporary folder and the `ct` folders above it. */
-const sessionTemporaryFolder = (path: string) =>
+/**
+ * The Session's temporary folder and the folders above it, the short
+ * per-user fallback folder included: each must be a private folder of this
+ * user, so a folder another user made first fails the launch and says where.
+ */
+const sessionTemporaryFolder = (activation: OpenInput["activation"]) =>
   fileSystem.pipe(
     Effect.flatMap((files) =>
-      Effect.forEach([dirname(dirname(path)), dirname(path), path], (folder) =>
-        privateFolder(files, folder),
-      ),
-    ),
-    Effect.mapError(() =>
-      makeNodeRuntimeError(
-        "storage_failed",
-        "The Claude Session's temporary folder could not be prepared.",
+      Effect.forEach(sessionTemporaryFolders(activation), (folder) =>
+        privateFolder(files, folder).pipe(
+          Effect.mapError(() =>
+            makeNodeRuntimeError(
+              "storage_failed",
+              `The Session's temporary folder could not be prepared: ${folder} must be a folder of this user, not a link, with mode 0700.`,
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -359,9 +366,7 @@ const prepareSessionFolders = (
   gateway: GatewayLaunch | undefined,
 ) => {
   const config = configFolder(input, connection, gateway);
-  return sessionTemporaryFolder(
-    claudeSessionTemporaryDirectory(input.activation),
-  ).pipe(
+  return sessionTemporaryFolder(input.activation).pipe(
     Effect.andThen(
       config === undefined
         ? Effect.void
@@ -683,11 +688,25 @@ const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
     sessionId: input.activation.sessionId,
   });
 
-const turnsFor = (input: OpenInput) =>
+/** What a coding Session says when its sandbox hits the `/proc` race: that the mitigation narrowed the race without removing it, or why Maia withheld it. */
+const sandboxRaceNote = (
+  decision: ProcEnvironDecision,
+): SandboxRaceNote | undefined => {
+  if (decision.applies) return { kind: "narrowed" };
+  return decision.withheld === undefined
+    ? undefined
+    : { kind: "withheld", reason: decision.withheld };
+};
+
+const turnsFor = (input: OpenInput, raceNote?: SandboxRaceNote) =>
   new ClaudeTurns(
     input.items === undefined
       ? undefined
-      : new ClaudeItemStream(input.items, input.activation.executor.model),
+      : new ClaudeItemStream(
+          input.items,
+          input.activation.executor.model,
+          raceNote,
+        ),
     input.signals,
     input.wakes,
   );
@@ -720,9 +739,7 @@ const hostWorkerMcp = Effect.fn("ClaudeSession.hostWorkerMcp")(function* (
 ) {
   if (input.dependencies.sessionCredential === undefined) return;
   const credential = yield* launchCredential(input);
-  yield* sessionTemporaryFolder(
-    claudeSessionTemporaryDirectory(input.activation),
-  );
+  yield* sessionTemporaryFolder(input.activation);
   return yield* workerMcpOf(input, credential);
 });
 
@@ -767,20 +784,22 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   const { executableVersion, platform, resolveExecutable } = input.dependencies;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
-  const mitigated =
-    input.activation.access === "write" &&
-    (yield* procEnvironMitigation({
-      executable,
-      files,
-      platform: platform ?? process.platform,
-      ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
-      ...(executableSha256 === undefined ? {} : { executableSha256 }),
-      ...(executableVersion === undefined ? {} : { executableVersion }),
-    }));
+  const decision: ProcEnvironDecision =
+    input.activation.access === "write"
+      ? yield* procEnvironMitigation({
+          executable,
+          files,
+          platform: platform ?? process.platform,
+          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+          ...(executableSha256 === undefined ? {} : { executableSha256 }),
+          ...(executableVersion === undefined ? {} : { executableVersion }),
+        })
+      : { applies: false };
   return {
     executable,
     files,
-    ...(mitigated ? { procEnvironMitigation: true } : {}),
+    ...(decision.applies ? { procEnvironMitigation: true } : {}),
+    turns: turnsFor(input, sandboxRaceNote(decision)),
   };
 });
 
@@ -806,7 +825,6 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         sessionCredentialRoot(input.activation.nodePrivateRoot),
       ]),
       sessionUuid: sessionUuidFor(input.activation),
-      turns: turnsFor(input),
     };
     const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
     return { ...launch, ...account, ...withMcp(workerMcp) };

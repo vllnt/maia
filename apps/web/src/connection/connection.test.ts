@@ -20,23 +20,36 @@ import {
   Connection,
   type ConnectionService,
   makeConnection,
+  type Rechecker,
 } from "./connection";
+import type { ConnectionState } from "./link-state";
 import { recheckSession } from "./recheck";
 import { writeNode } from "./write";
 
-/** Resolves once the page stops reconnecting: its check of the session settled. */
-const settled = (connection: ConnectionService) =>
-  new Promise<void>((resolve) => {
-    if (!connection.reconnecting.current()) {
-      resolve();
-      return;
-    }
-    const stop = connection.reconnecting.subscribe(() => {
-      if (connection.reconnecting.current()) return;
+/** The kinds the connection's state takes, in order, until `until` holds for the current one. */
+const kindsUntil = (
+  connection: ConnectionService,
+  until: (state: ConnectionState) => boolean,
+) => {
+  const kinds: string[] = [];
+  return new Promise<readonly string[]>((resolve) => {
+    const stop = connection.state.subscribe(() => {
+      const state = connection.state.current();
+      kinds.push(
+        state.kind === "reconnecting"
+          ? `reconnecting ${String(state.attempt)}`
+          : state.kind,
+      );
+      if (!until(state)) return;
       stop();
-      resolve();
+      resolve(kinds);
     });
   });
+};
+
+/** The connection's check of the session, with 1 ms waits. */
+const quickRecheck: Rechecker = (check, wait) =>
+  recheckSession(check, wait, "1 millis");
 
 /** Runs a program over the connection of a fake page, and returns the sign-in state it ends in. */
 const stateAfter = (
@@ -72,34 +85,63 @@ describe("the connection of the page", () => {
     expect(request?.headers.has("authorization")).toBe(false);
   });
 
-  it("keeps the session and shows reconnecting after one 401, then signs out once the Node refuses it again and again", async () => {
+  it("keeps the session and shows reconnecting after one 401, then signs out and says the sign-in expired once the Node refuses it again and again", async () => {
     const page = fakePage(refused);
     page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
-    const connection = makeConnection(page.platform, (check) =>
-      recheckSession(check, "1 millis"),
-    );
+    const connection = makeConnection(page.platform, quickRecheck);
+    const kinds = kindsUntil(connection, ({ kind }) => kind === "authExpired");
     await Effect.runPromise(readStatus(connection));
-    expect(connection.reconnecting.current()).toBe(true);
     expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("one");
-    await settled(connection);
+    expect(await kinds).toEqual([
+      "reconnecting 1",
+      "reconnecting 2",
+      "reconnecting 3",
+      "authExpired",
+    ]);
+    await Effect.runPromise(Effect.yieldNow);
     expect(connection.status.current()).toBe("signed-out");
     expect(page.values.has(PANEL_SESSION_STORAGE_KEY)).toBe(false);
   });
 
-  it("keeps the sign-in when the Node answers again after a 401, as after a restart", async () => {
+  it("keeps the sign-in while the Node does not answer after a 401, as during a restart, and shows connected once the check stops", async () => {
     let answers = 0;
     const page = fakePage((sent) => {
       answers += 1;
       return answers === 1 ? refused(sent) : Response.json({}, { status: 500 });
     });
     page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
-    const connection = makeConnection(page.platform, (check) =>
-      recheckSession(check, "1 millis"),
-    );
+    const connection = makeConnection(page.platform, quickRecheck);
+    const kinds = kindsUntil(connection, ({ kind }) => kind === "connected");
     await Effect.runPromise(readStatus(connection));
-    await settled(connection);
+    expect(await kinds).toEqual([
+      ...[1, 2, 3, 4, 5, 6, 7].map(
+        (attempt) => `reconnecting ${String(attempt)}`,
+      ),
+      "connected",
+    ]);
     expect(connection.status.current()).not.toBe("signed-out");
     expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("one");
+  });
+
+  it("ends the wait between two checks at Retry now", async () => {
+    let answers = 0;
+    const page = fakePage((sent) => {
+      answers += 1;
+      return answers === 1 ? refused(sent) : Response.json({}, { status: 500 });
+    });
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform, (check, wait) =>
+      recheckSession(check, wait, "1 hour"),
+    );
+    const waiting = kindsUntil(connection, ({ kind }) => kind !== "connected");
+    await Effect.runPromise(readStatus(connection));
+    expect(await waiting).toEqual(["reconnecting 1"]);
+    const next = kindsUntil(
+      connection,
+      (state) => state.kind === "reconnecting" && state.attempt === 2,
+    );
+    await Effect.runPromise(connection.retryNow);
+    expect(await next).toEqual(["reconnecting 2"]);
   });
 
   it("removes the #code= fragment from the address before the first request, then redeems the code once", async () => {
@@ -281,8 +323,9 @@ describe("the recheck after a 401", () => {
     );
     later.paste = connection.signInWithPaste("bare");
     await Effect.runPromise(readStatus(connection));
-    await settled(connection);
+    await Effect.runPromise(Effect.sleep("20 millis"));
     expect(connection.status.current()).toBe("signed-in");
+    expect(connection.state.current()).toEqual({ kind: "connected" });
     expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("granted");
   });
 });

@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +23,7 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
-import { sdkArguments } from "./testing/session-fixture.js";
+import { removeTestFolder, sdkArguments } from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(directory, { force: true, recursive: true });
+  await removeTestFolder(directory);
 });
 
 /** SDK messages use snake_case fields, so these fixtures come from entries. */

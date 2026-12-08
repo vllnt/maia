@@ -164,6 +164,7 @@ describe("worker approvals", () => {
         });
         expect(yield* Fiber.join(asked)).toEqual({
           decision: "deny",
+          feedback: "Not on this machine.",
           reason: "Not on this machine.",
         });
       }),

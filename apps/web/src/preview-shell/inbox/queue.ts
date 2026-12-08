@@ -115,7 +115,7 @@ const placesOf = (data: Pick<PreviewData, "looseSessions" | "projects">) =>
     ...(data.looseSessions ?? []).map((row) => [row.id, { row }] as const),
   ]);
 
-/** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names none. */
+/** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names the bot when the Node knows its name. */
 const nodeItemOf = (
   entry: NodeInboxEntry,
   place: ReturnType<typeof placesOf>,
@@ -125,7 +125,9 @@ const nodeItemOf = (
     entry.sessionId === undefined ? undefined : place.get(entry.sessionId);
   return {
     actorId:
-      at?.row.title ?? (entry.sessionId === undefined ? "A bot" : "A Session"),
+      at?.row.title ??
+      entry.botName ??
+      (entry.sessionId === undefined ? "A bot" : "A Session"),
     at: entry.at,
     id: `inbox:${entry.id}`,
     ...nodeAskOf(entry),

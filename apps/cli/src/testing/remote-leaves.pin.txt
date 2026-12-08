@@ -308,6 +308,10 @@ terminal read
 terminal resize
 terminal show
 terminal signal
+trigger cancel
+trigger create
+trigger list
+trigger show
 webhooks add
 webhooks deliveries
 webhooks list

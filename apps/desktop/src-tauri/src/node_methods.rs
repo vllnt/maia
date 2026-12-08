@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 181] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 182] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -73,6 +73,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 181] = [
     ("harness.update.confirm", DesktopRisk::Consequential),
     ("harness.update.preview", DesktopRisk::Reversible),
     ("inbox.list", DesktopRisk::Read),
+    ("inbox.respond", DesktopRisk::Consequential),
     ("inbox.settle", DesktopRisk::Reversible),
     ("inbox.show", DesktopRisk::Read),
     ("inbox.snooze", DesktopRisk::Reversible),
@@ -336,6 +337,7 @@ pub(crate) mod tests {
                 "container.create.confirm",
                 "harness.install.confirm",
                 "harness.update.confirm",
+                "inbox.respond",
                 "interaction.respond",
                 "pr.merge.confirm",
                 "project.create.confirm",
@@ -394,6 +396,7 @@ pub(crate) mod tests {
                 "container.create.confirm",
                 "harness.install.confirm",
                 "harness.update.confirm",
+                "inbox.respond",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",

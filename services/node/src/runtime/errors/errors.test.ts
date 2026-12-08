@@ -86,9 +86,11 @@ const FAILURE_PRODUCER_PATTERN =
  * reviewer confirms its message is Maia's own words, never vendor output.
  */
 const REVIEWED_FAILURE_PRODUCERS = [
-  // A rejected request: a code from Maia's own method name and a fixed
-  // sentence by cause class. The vendor's text goes nowhere, not even the log.
-  "harness/codex/rejection/rejection.ts: ): FailureDetail => ({",
+  // A rejected request: a code from Maia's own method name, a fixed
+  // sentence by cause class and the vendor's text as a redacted excerpt
+  // (no control characters, home folders, values, credentials or long opaque
+  // runs; at most 240 characters), cut to fit the stored message.
+  "harness/codex/rejection/rejection.ts: ): FailureDetail => {",
   "harness/codex/rejection/rejection.ts: new NodeRuntimeError({",
   // Fixed sentences by Codex error class and HTTP status.
   "harness/codex/session-protocol.ts: ): FailureDetail => {",

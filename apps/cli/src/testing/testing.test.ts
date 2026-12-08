@@ -39,7 +39,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 const GATED_LEAVES = {
   confirmation: 24,
   file: 2,
-  input: 15,
+  input: 17,
   person: 6,
   stdin: 12,
 };
@@ -557,6 +557,7 @@ const SUCCEEDING_LEAVES = [
   "inbox list",
   "session approval list",
   "routine list",
+  "trigger list",
   "project list",
   "container list",
   "container index list",
