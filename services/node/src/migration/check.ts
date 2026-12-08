@@ -130,7 +130,7 @@ const readyOn = ({ services }: Check, executor: string): Forecast => {
           ? CREATE
           : refusal(
               { code: "executor_unavailable", message: reason },
-              `Approve the ${executor} executor on this Node: run 'maia integration plan ${integration}' and 'maia integration apply ${integration} --plan <plan-id>', then plan again.`,
+              `If no one approved the ${executor} binary on this Node, run 'maia integration plan ${integration}' and 'maia integration apply ${integration} --plan <plan-id>'; otherwise do what the reason says. Then plan again.`,
             ),
       );
 };

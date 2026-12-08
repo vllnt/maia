@@ -226,7 +226,7 @@ describe("migration.plan.check", () => {
         const forecasts = yield* check(items, actorId, services);
         const unavailable = {
           code: "executor_unavailable",
-          fix: "Approve the codex-cli executor on this Node: run 'maia integration plan codex' and 'maia integration apply codex --plan <plan-id>', then plan again.",
+          fix: "If no one approved the codex-cli binary on this Node, run 'maia integration plan codex' and 'maia integration apply codex --plan <plan-id>'; otherwise do what the reason says. Then plan again.",
           forecast: "refuse",
           reason,
         };
