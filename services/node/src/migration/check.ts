@@ -2,6 +2,8 @@ import {
   agentSpecSchema,
   EXECUTOR_IDS,
   HOLD_ADMISSION_ERROR_CODE,
+  MAX_MIGRATION_CHECK_TEXT,
+  MIGRATION_EXECUTOR_UNAVAILABLE_CODE,
   type MigrationPlanCheckItem,
   type MigrationPlanCheckParameters,
   type MigrationPlanCheckResult,
@@ -126,10 +128,13 @@ const readyOn = ({ services }: Check, executor: string): Forecast => {
   return unavailable === undefined
     ? Effect.succeed(CREATE)
     : Effect.map(unavailable(), (reason) =>
-        reason === undefined
+        reason === undefined || reason.length === 0
           ? CREATE
           : refusal(
-              { code: "executor_unavailable", message: reason },
+              {
+                code: MIGRATION_EXECUTOR_UNAVAILABLE_CODE,
+                message: reason.slice(0, MAX_MIGRATION_CHECK_TEXT),
+              },
               `If no one approved the ${executor} binary on this Node, run 'maia integration plan ${integration}' and 'maia integration apply ${integration} --plan <plan-id>'; otherwise do what the reason says. Then plan again.`,
             ),
       );
@@ -194,7 +199,7 @@ const routine = (check: Check, item: Item<"routines">): Forecast =>
     item.template === undefined
       ? Effect.succeed(CREATE)
       : Effect.flatMap(
-          check.services.database.templateExecutor(item.template),
+          check.services.database.fireExecutor(item.template),
           (executor) =>
             executor === undefined
               ? Effect.succeed(CREATE)

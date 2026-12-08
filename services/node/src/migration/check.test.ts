@@ -13,6 +13,7 @@ import { makeDiscoveryDatabaseOperations } from "../discovery/index.js";
 import { declareCapabilities } from "../harness/registry/index.js";
 import { makeRoutineDatabaseOperations } from "../routine/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { seedTestAgent } from "../testing/agent.js";
 import {
   grantTestConnection,
   seedTestConnection,
@@ -215,6 +216,8 @@ describe("migration.plan.check", () => {
           runtime: () => Effect.void,
         };
         const services = servicesOf((base) => ({ ...base, executors }));
+        const agentId = `agent_${"c".repeat(32)}`;
+        seedTestAgent(database, { agentId, projectId });
         const items: readonly MigrationPlanCheckItem[] = [
           agent(projectId),
           routed({ harness: "claude-code" }),
@@ -222,6 +225,11 @@ describe("migration.plan.check", () => {
           { class: "routines", schedule: hourly, template },
           { class: "routines", schedule: hourly },
           { class: "routines", schedule: everyFourMinutes, template },
+          {
+            class: "routines",
+            schedule: hourly,
+            template: { agentId, projectId, prompt: "Check the queue." },
+          },
         ];
         const forecasts = yield* check(items, actorId, services);
         const unavailable = {
@@ -237,6 +245,7 @@ describe("migration.plan.check", () => {
           unavailable,
           { forecast: "create" },
           expect.objectContaining({ code: "routine_interval_too_short" }),
+          unavailable,
         ]);
         approved = true;
         expect(codesOf(yield* check(items, actorId, services))).toEqual([
@@ -246,6 +255,7 @@ describe("migration.plan.check", () => {
           "create",
           "create",
           "routine_interval_too_short",
+          "create",
         ]);
       }),
   );
