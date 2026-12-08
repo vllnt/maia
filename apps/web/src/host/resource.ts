@@ -186,7 +186,8 @@ const scheduledOf = <TContext>(
  * page hides, so a hidden page that nothing changes sends the Node nothing.
  * A wake is an event (a change, a focus, a page shown again); a clock that
  * wakes a read must wait for a shown page itself (the change feed's ticks
- * while its stream is down do). With `retry`, a pass that answers `false`
+ * while its stream is down do), save the poll of a Node no stream carries
+ * changes from, which stands in for its changes (`changes.ts`). With `retry`, a pass that answers `false`
  * (it did not settle) reads again every `retry` while the page shows, until
  * one settles, through the same consumer as `wake`; meanwhile the retries
  * alone read and `wake` waits, so a Node that answered busy gets one read per
