@@ -2,14 +2,16 @@
 
 import { createContext, type ReactNode, use } from "react";
 
-import type { PageRead } from "./model";
+import type { PageRead, PagesRead } from "./model";
 
 /** What the Page tab reads of the Node; the live shell passes the hooks that ask it. */
 export type PageReader = {
   /** The clock in milliseconds, for "3 min ago"; none before its first reading. */
   readonly useNow: () => number | undefined;
-  /** The Project's Home page and its latest revisions, read again while the tab shows. */
-  readonly usePage: (projectId: string) => PageRead;
+  /** One page, the Home when `pageId` is absent, and its latest revisions, read again while the tab shows. */
+  readonly usePage: (projectId: string, pageId?: string) => PageRead;
+  /** The Project's pages, read again while the tab shows. */
+  readonly usePages: (projectId: string) => PagesRead;
 };
 
 const ReaderContext = createContext<PageReader | undefined>(undefined);
@@ -21,6 +23,7 @@ const NO_READER: PageReader = {
     status: "failed",
     text: "This page is not connected to a Node, so it cannot read the Project's page.",
   }),
+  usePages: () => ({ status: "loading" }),
 };
 
 /** Gives the Page tab its reads of the Node. */
