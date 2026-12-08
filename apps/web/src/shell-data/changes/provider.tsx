@@ -31,7 +31,10 @@ import {
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
 import { SecretEntryProvider } from "../../preview-shell/secrets";
-import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
+import {
+  sessionShip,
+  SessionTabReaderProvider,
+} from "../../preview-shell/session-tab";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -60,7 +63,7 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
-import { useLiveSessionTab } from "../session-tab";
+import { useLiveSessionShip, useLiveSessionTab } from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -118,7 +121,11 @@ const ShellReaders = ({
           <SessionTabReaderProvider
             {...(live ? { reader: useLiveSessionTab } : {})}
           >
-            <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+            <sessionShip.Provider
+              {...(live ? { hook: useLiveSessionShip } : {})}
+            >
+              <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+            </sessionShip.Provider>
           </SessionTabReaderProvider>
         </SecretEntryProvider>
       </ProjectAddProvider>

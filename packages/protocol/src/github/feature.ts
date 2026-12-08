@@ -16,8 +16,9 @@ import {
  * queue a turn on that Session for a failed check, passing checks, a merge
  * conflict, a merge or close, or a review or comment by an allow-listed
  * author. The Node polls and opens no inbound webhook. It reads pull
- * requests, checks, reviews and comments; it never opens, pushes or merges
- * one: the harness and the Node's git login do that.
+ * requests, checks, reviews and comments. It opens, pushes and merges
+ * through the ship and merge confirmations a person gives
+ * (`session.git.ship.*`, `pr.merge.*`), with the host's `gh` sign-in.
  *
  * A Session links, unlinks and reads its own pull requests with its Maia
  * tools (`pulls` group), as a person does from the CLI and the web; the
@@ -151,6 +152,69 @@ export const GITHUB_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "linkPullRequest" },
+  },
+  {
+    method: "pr.merge.preview",
+    nodeHandler: "ship",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person confirms a merge; a Session proposes it with its Maia tools.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      session: {
+        confirmedBy: "person",
+        description:
+          "Propose merging an open pull request (repository owner/name and number) with a method its repository allows (mergeMethod). A person confirms it; it is refused if the head moved.",
+        group: "pulls",
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "pr.merge.confirm",
+    nodeHandler: "ship",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person confirms a merge.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
   },
   {
     method: "pr.status",

@@ -77,8 +77,9 @@ Board work:
   finish.
 
 Git: in a coding Session the worktree's Git directory is read-only, so
-`git commit` fails. Leave changes uncommitted: `session archive` commits
-them to the Session's branch. Never fail a task or ask for Git access for it.
+`git commit` fails. Leave changes uncommitted: `session_git_ship_preview`
+or `session archive` commits them. Never fail a task or ask for Git access
+for it.
 
 Task changes pass `expectedRevision`; settles also pass `claimToken`. On
 `claim_lost` someone else holds the task: stop.

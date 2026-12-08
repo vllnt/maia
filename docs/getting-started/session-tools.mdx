@@ -24,7 +24,7 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 | `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                                                                                                             |
 | `pages`    | `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch`, `project_page_restore`; for an orchestrator also `project_page_create`, `project_page_move` and `project_page_archive` |
 | `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                                                                                    |
-| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                                                                                                    |
+| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests; `session_git_ship_preview` and `pr_merge_preview`: proposals a person confirms                                                    |
 | `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                                                                                                |
 | `secrets`  | `secret_request`                                                                                                                                                                                               |
 | `spawn`    | `session_create`                                                                                                                                                                                               |
@@ -79,7 +79,9 @@ Adding and removing follow preview, confirmation and receipt: `--dry-run` shows 
 
 ## Changes a person confirms
 
-A Session never forks or switches a Session itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
+A Session never forks, switches, ships or merges by itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
+
+`session_git_ship_preview` and `pr_merge_preview` take the inputs of `maia session ship` and `maia pr merge` and become inbox items the same way. A ship names the Session's own worktree alone; its proposal pins the head commit, the tree, the commit message, the title, the body and the draft state the preview read. A merge proposal pins the head commit and the merge method. See [Ship a Session's work](./pull-requests.mdx#ship-a-sessions-work).
 
 What a proposal binds, and what it does not:
 

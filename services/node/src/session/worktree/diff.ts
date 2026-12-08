@@ -47,7 +47,7 @@ import { sessionWorktreePolicy } from "./policy.js";
  * Starts the private index from the worktree's own, so Git rehashes the
  * changed files and no others; without one it reads the head instead.
  */
-const seedIndex = (
+export const seedIndex = (
   input: SessionWorktreeServiceInput,
   gitDirectory: string,
   indexFile: string,
@@ -124,7 +124,7 @@ export const boundedPatch = (
 };
 
 /** A Node-private folder for the diff index, removed with its scope. */
-const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
+export const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
   const parent = join(input.nodePrivateRoot, "session-worktrees");
   return input.fileSystem
     .makeDirectory(parent, { mode: 0o700, recursive: true })

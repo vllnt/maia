@@ -15,6 +15,7 @@ import {
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import type { GitNetworkAccess } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -52,6 +53,27 @@ export class GhReadFailure extends Data.TaggedError("GhReadFailure")<{
   readonly reason: GhReadReason;
 }> {}
 
+/**
+ * Why a REST call through `gh` failed: a read's reasons, the code host
+ * refusing a change that conflicts with its state (`conflict`, HTTP 409),
+ * or one it does not allow (`rejected`, HTTP 405 or 422).
+ */
+export type GhWriteReason = "conflict" | "rejected" | GhReadReason;
+
+export class GhWriteFailure extends Data.TaggedError("GhWriteFailure")<{
+  readonly reason: GhWriteReason;
+}> {}
+
+/**
+ * One REST call: text fields pass raw (`-f`), never read from a file; a
+ * number or a boolean passes typed (`-F`).
+ */
+export type GhRestRequest = {
+  readonly fields?: Readonly<Record<string, boolean | number | string>>;
+  readonly method: "GET" | "PATCH" | "POST" | "PUT";
+  readonly path: string;
+};
+
 /** A GraphQL variable: text passes raw, a number as a number. */
 export type GhVariables = Readonly<Record<string, number | string>>;
 
@@ -66,10 +88,20 @@ export type GithubHostReader = GithubClient & {
     variables: GhVariables,
   ) => Effect.Effect<string, GhReadFailure>;
   /**
+   * What a push to github.com uses: Git asks `gh auth git-credential`, which
+   * answers with the host's own sign-in, so the Node never holds the token.
+   * Fails like `ready` when host authority is off or `gh` has no sign-in.
+   */
+  readonly pushAccess: Effect.Effect<GitNetworkAccess, NodeRuntimeError>;
+  /**
    * Succeeds when the Node may read through `gh`: host authority is on, and
    * `gh auth status` succeeds. Fails naming what is missing.
    */
   readonly ready: Effect.Effect<void, NodeRuntimeError>;
+  /** One REST call through `gh api`, bounded like every read: the response body, or why it failed. */
+  readonly rest: (
+    request: GhRestRequest,
+  ) => Effect.Effect<string, GhWriteFailure>;
   /**
    * Where GitHub stands on this Node for the source-control status: whether
    * `gh` is on the PATH, its version and its signed-in accounts, or that host
@@ -151,6 +183,11 @@ const hostAuthorityOff = () =>
     `Reading pull requests through the host's gh CLI needs host authority, which is off on this Node. Its owner turns it on with host_authority = "enabled" under [node] in config.toml and restarts the Node, ${ALTERNATIVE}`,
   );
 const unavailable = () => new GithubReadFailure({ reason: "unavailable" });
+const pushNeedsHostAuthority = () =>
+  makeNodeRuntimeError(
+    HOST_AUTHORITY_DISABLED_ERROR_CODE,
+    "Pushing a Session's branch through the host's gh CLI needs host authority, which is off on this Node. Its owner turns it on with host_authority = \"enabled\" under [node] in config.toml and restarts the Node.",
+  );
 
 /** The variables `gh` gets: the inherited ones the Node has, and the fixed ones. */
 export const ghEnvironment = (
@@ -436,6 +473,77 @@ const runTimed = (runner: Runner, arguments_: readonly string[]) =>
     }),
   );
 
+const WRITE_BY_STATUS: ReadonlyMap<string, GhWriteReason> = new Map([
+  ["405", "rejected"],
+  ["409", "conflict"],
+  ["422", "rejected"],
+]);
+
+/** Why `gh api` refused a REST call, from its exit code and the `(HTTP nnn)` it names; the text goes nowhere. */
+export const failureOfRest = (
+  exitCode: number,
+  stderr: string,
+): GhWriteFailure => {
+  const status = /\(HTTP (\d{3})\)/u.exec(stderr)?.[1] ?? "";
+  if (exitCode === SIGN_IN_REQUIRED_EXIT)
+    return new GhWriteFailure({ reason: "signed_out" });
+  if (status === "429" || /rate limit/iu.test(stderr))
+    return new GhWriteFailure({ reason: "rate_limited" });
+  return new GhWriteFailure({
+    reason:
+      WRITE_BY_STATUS.get(status) ?? BY_STATUS.get(status) ?? "unavailable",
+  });
+};
+
+const restArguments = ({ fields = {}, method, path }: GhRestRequest) => [
+  "api",
+  "--method",
+  method,
+  "-H",
+  "Accept: application/vnd.github+json",
+  "-H",
+  "X-GitHub-Api-Version: 2022-11-28",
+  path,
+  ...Object.entries(fields).flatMap(([name, value]) =>
+    typeof value === "string"
+      ? ["-f", `${name}=${value}`]
+      : ["-F", `${name}=${String(value)}`],
+  ),
+];
+
+/** `gh api` with a method and fields: the body when it succeeds within the bounds and the time limit. */
+const restText = (
+  runner: Runner,
+  request: GhRestRequest,
+): Effect.Effect<string, GhWriteFailure> =>
+  runTimed(runner, restArguments(request)).pipe(
+    Effect.mapError(({ reason }) => new GhWriteFailure({ reason })),
+    Effect.flatMap(([stdout, stderr, exitCode]) =>
+      exitCode === 0
+        ? Option.match(stdout, {
+            onNone: () =>
+              Effect.fail(new GhWriteFailure({ reason: "unavailable" })),
+            onSome: Effect.succeed,
+          })
+        : Effect.fail(
+            failureOfRest(
+              exitCode,
+              Option.getOrElse(stderr, () => ""),
+            ),
+          ),
+    ),
+  );
+
+/** A push's time limit: a large branch over a slow link still lands. */
+const PUSH_DEADLINE_MILLISECONDS = 120_000;
+
+const pushAccessOf = (runner: Runner): GitNetworkAccess => ({
+  credentialHelper: "!gh auth git-credential",
+  deadlineMilliseconds: PUSH_DEADLINE_MILLISECONDS,
+  environment: runner.environment,
+  origin: "https://github.com",
+});
+
 const AUTH_STATUS_JSON = [...STATUS_ARGUMENTS, "--json", "hosts"];
 
 /**
@@ -495,9 +603,10 @@ const statusOf = (runner: Runner): Effect.Effect<SupportedProvider> =>
 const checksFor = (
   input: GithubHostInput,
   runner: Runner,
-): Pick<GithubHostReader, "ready" | "status"> =>
+): Pick<GithubHostReader, "pushAccess" | "ready" | "status"> =>
   input.hostAuthority === "enabled"
     ? {
+        pushAccess: signInStatus(runner).pipe(Effect.as(pushAccessOf(runner))),
         ready: signInStatus(runner),
         status: statusOf({
           ...runner,
@@ -505,6 +614,7 @@ const checksFor = (
         }),
       }
     : {
+        pushAccess: Effect.fail(pushNeedsHostAuthority()),
         ready: Effect.fail(hostAuthorityOff()),
         status: Effect.succeed(githubProvider("host_authority_off")),
       };
@@ -577,6 +687,38 @@ const makeRateGate = Effect.gen(function* () {
     });
 });
 
+/** GraphQL reads through `gh`, behind the shared rest; none while host authority is off. */
+const graphqlFor =
+  (
+    enabled: boolean,
+    runner: Runner,
+    gated: Effect.Success<typeof makeRateGate>,
+  ): GithubHostReader["graphql"] =>
+  (query, variables) =>
+    enabled
+      ? gated(
+          graphqlText(runner, query, variables),
+          () => ghRead("rate_limited"),
+          ({ reason }) => reason === "rate_limited",
+        )
+      : Effect.fail(ghRead("host_authority_off"));
+
+/** REST calls through `gh`, behind the same rest as every read; none while host authority is off. */
+const restFor =
+  (
+    enabled: boolean,
+    runner: Runner,
+    gated: Effect.Success<typeof makeRateGate>,
+  ): GithubHostReader["rest"] =>
+  (request) =>
+    enabled
+      ? gated(
+          restText(runner, request),
+          () => new GhWriteFailure({ reason: "rate_limited" }),
+          ({ reason }) => reason === "rate_limited",
+        )
+      : Effect.fail(new GhWriteFailure({ reason: "host_authority_off" }));
+
 /**
  * Reads through the host's `gh` as a subprocess of the Node's spawner, each
  * command bounded in bytes and time, and refuses while host authority is
@@ -598,18 +740,12 @@ export const makeGithubHostClient = Effect.fn("Github.makeHostClient")(
         ({ reason }) => reason === "rate_limited",
       );
     return GithubHostClient.of({
-      graphql: (query, variables) =>
-        enabled
-          ? gated(
-              graphqlText(runner, query, variables),
-              () => ghRead("rate_limited"),
-              ({ reason }) => reason === "rate_limited",
-            )
-          : Effect.fail(ghRead("host_authority_off")),
+      graphql: graphqlFor(enabled, runner, gated),
       readPullRequest: (target) =>
         enabled
           ? readPullRequestWith(gatedApi, target)
           : Effect.fail(new GithubReadFailure({ reason: "unauthorized" })),
+      rest: restFor(enabled, runner, gated),
       ...checksFor(input, runner),
     });
   },

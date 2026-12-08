@@ -1,0 +1,234 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { Effect } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { executeSessionRequest } from "../../application/index.js";
+import {
+  makeCodingFixture,
+  makeRoot,
+  removeRoot,
+  runGit,
+} from "../testing/fixture.js";
+
+// Real Git processes in a fixture repository: about 2 s idle, more under gate load.
+vi.setConfig({ testTimeout: 30_000 });
+
+const roots: string[] = [];
+const releases: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  await Promise.all(releases.splice(0).map((release) => release()));
+  await Promise.all(roots.splice(0).map(removeRoot));
+});
+
+const AUTHOR = {
+  email: "1+octo@users.noreply.github.com",
+  name: "Octo",
+};
+
+const newRoot = async () => {
+  const root = await makeRoot();
+  roots.push(root);
+  return root;
+};
+
+const git = (root: string, ...arguments_: string[]) =>
+  runGit(root, arguments_).then((output) => output.trim());
+
+/** A coding Session whose checkout names a github.com remote, and the root of its worktree. */
+const makeShipFixture = async (
+  committed: readonly (readonly [string, string])[] = [],
+) => {
+  const fixture = await makeCodingFixture({
+    committed: [["README.md", "fixture\n"], ...committed],
+    root: await newRoot(),
+  });
+  releases.push(fixture.release);
+  await git(
+    fixture.repository,
+    "remote",
+    "add",
+    "origin",
+    "https://github.com/acme/app.git",
+  );
+  const created = await Effect.runPromise(
+    executeSessionRequest(
+      {
+        database: fixture.database,
+        inspector: fixture.inspector,
+        runtime: { maiaVersion: "0", runtimeDirectory: fixture.repository },
+        worktrees: fixture.service,
+      },
+      {
+        method: "session.create",
+        parameters: {
+          commandId: "command_create",
+          connectionId: fixture.connectionId,
+          expectedRevision: "0",
+          workspaceId: fixture.workspaceId,
+          worktree: { baseRef: "main" },
+        },
+      },
+    ),
+  );
+  if (created.method !== "session.create") throw new Error("Not a create.");
+  const identity = await Effect.runPromise(
+    fixture.database.readExecutionWorktreeIdentity(created.session.workspaceId),
+  );
+  return {
+    ...fixture,
+    branch: `maia/${created.session.workspaceId}`,
+    root: identity.rootPath,
+    sessionId: created.session.id,
+    ship: fixture.service.ship,
+  };
+};
+
+type ShipFixture = Awaited<ReturnType<typeof makeShipFixture>>;
+
+/** A bare repository at `<origin>/acme/app.git`, the path a push to `acme/app` reaches. */
+const makeBareRemote = async () => {
+  const origin = await newRoot();
+  const bare = join(origin, "acme", "app.git");
+  await mkdir(bare, { recursive: true });
+  await git(bare, "init", "--quiet", "--bare");
+  return { bare, origin: `file://${origin}` };
+};
+
+const pushTo = (fixture: ShipFixture, origin: string, revision: string) =>
+  fixture.ship.push({
+    network: {
+      credentialHelper: "!false",
+      deadlineMilliseconds: 20_000,
+      environment: { ["PATH"]: "/usr/bin:/bin" },
+      origin,
+    },
+    remote: "origin",
+    repository: "acme/app",
+    revision,
+    sessionId: fixture.sessionId,
+  });
+
+const changeWorktree = async (root: string) => {
+  await writeFile(join(root, "README.md"), "changed\n", "utf8");
+  await writeFile(join(root, "new.txt"), "new\n", "utf8");
+};
+
+describe("a Session's ship through Git", () => {
+  it("reads the snapshot a commit would hold and leaves the worktree's own index alone", async () => {
+    const fixture = await makeShipFixture([
+      [".github/pull_request_template.md", "## Summary\n"],
+    ]);
+    await changeWorktree(fixture.root);
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    expect(snapshot).toMatchObject({
+      behind: 0,
+      branch: fixture.branch,
+      headRevision: fixture.head,
+      remote: "origin",
+      repository: "acme/app",
+      sessionId: fixture.sessionId,
+      template: "## Summary\n",
+    });
+    expect(snapshot.files.map(({ path, status }) => [path, status])).toEqual([
+      ["README.md", "modified"],
+      ["new.txt", "added"],
+    ]);
+    expect(snapshot.tree).not.toBe(snapshot.headTree);
+    expect(await runGit(fixture.root, ["status", "--porcelain"])).toBe(
+      " M README.md\n?? new.txt\n",
+    );
+  });
+
+  it("commits the previewed tree once, under the gh account's address, and refuses a moved head", async () => {
+    const fixture = await makeShipFixture();
+    await changeWorktree(fixture.root);
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    const commit = {
+      author: AUTHOR,
+      headRevision: snapshot.headRevision,
+      message: "Ship the change\n\nWith a body.",
+      sessionId: fixture.sessionId,
+      tree: snapshot.tree,
+    };
+    const revision = await Effect.runPromise(fixture.ship.commit(commit));
+    expect(await git(fixture.root, "rev-parse", "HEAD")).toBe(revision);
+    expect(await git(fixture.root, "rev-parse", "HEAD^")).toBe(fixture.head);
+    expect(await git(fixture.root, "log", "-1", "--format=%an <%ae>%n%B")).toBe(
+      "Octo <1+octo@users.noreply.github.com>\nShip the change\n\nWith a body.",
+    );
+    expect(await git(fixture.root, "status", "--porcelain")).toBe("");
+    const again = await Effect.runPromise(
+      Effect.flip(fixture.ship.commit(commit)),
+    );
+    expect(again.code).toBe("storage_conflict");
+    expect(await git(fixture.root, "rev-parse", "HEAD")).toBe(revision);
+    expect(
+      await Effect.runPromise(fixture.ship.read(fixture.sessionId)),
+    ).toMatchObject({
+      headRevision: revision,
+      headTree: snapshot.tree,
+      parentRevision: fixture.head,
+      tree: snapshot.tree,
+    });
+  });
+
+  it("pushes the branch to the origin's repository, records its tip, and refuses a remote that moved past it", async () => {
+    const fixture = await makeShipFixture();
+    await changeWorktree(fixture.root);
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    const revision = await Effect.runPromise(
+      fixture.ship.commit({
+        author: AUTHOR,
+        headRevision: snapshot.headRevision,
+        message: "Ship",
+        sessionId: fixture.sessionId,
+        tree: snapshot.tree,
+      }),
+    );
+    const remote = await makeBareRemote();
+    await Effect.runPromise(pushTo(fixture, remote.origin, revision));
+    expect(
+      await git(remote.bare, "rev-parse", `refs/heads/${fixture.branch}`),
+    ).toBe(revision);
+    expect(
+      await Effect.runPromise(fixture.ship.read(fixture.sessionId)),
+    ).toMatchObject({ ahead: 0, behind: 0, remoteRevision: revision });
+    const elsewhere = await git(
+      fixture.repository,
+      "-c",
+      "user.name=Maia Test",
+      "-c",
+      "user.email=maia@example.invalid",
+      "commit-tree",
+      `${fixture.head}^{tree}`,
+      "-p",
+      fixture.head,
+      "-m",
+      "elsewhere",
+    );
+    await git(
+      fixture.repository,
+      "push",
+      "--quiet",
+      "--force",
+      `${remote.origin}/acme/app.git`,
+      `${elsewhere}:refs/heads/${fixture.branch}`,
+    );
+    const refused = await Effect.runPromise(
+      Effect.flip(pushTo(fixture, remote.origin, revision)),
+    );
+    expect(refused.code).toBe("storage_conflict");
+    expect(
+      await git(remote.bare, "rev-parse", `refs/heads/${fixture.branch}`),
+    ).toBe(elsewhere);
+  });
+});

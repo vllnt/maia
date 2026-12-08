@@ -199,6 +199,10 @@ import type {
   ConnectionGithubShowResult,
   PrLinkParameters,
   PrLinkResult,
+  PrMergeConfirmParameters,
+  PrMergeConfirmResult,
+  PrMergePreviewParameters,
+  PrMergePreviewResult,
   PrStatusParameters,
   PrStatusResult,
   PrUnlinkParameters,
@@ -555,6 +559,10 @@ import type {
   SessionEventsListParameters,
   SessionForkConfirmParameters,
   SessionForkPreviewParameters,
+  SessionGitShipConfirmParameters,
+  SessionGitShipConfirmResult,
+  SessionGitShipPreviewParameters,
+  SessionGitShipPreviewResult,
   SessionGitStatusParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
@@ -1114,6 +1122,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
+  | LocalNodeRequest<"pr.merge.confirm", PrMergeConfirmParameters>
+  | LocalNodeRequest<"pr.merge.preview", PrMergePreviewParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
   | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
@@ -1278,6 +1288,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.fork.confirm", SessionForkConfirmParameters>
   | LocalNodeRequest<"session.fork.preview", SessionForkPreviewParameters>
+  | LocalNodeRequest<
+      "session.git.ship.confirm",
+      SessionGitShipConfirmParameters
+    >
+  | LocalNodeRequest<
+      "session.git.ship.preview",
+      SessionGitShipPreviewParameters
+    >
   | LocalNodeRequest<"session.git.status", SessionGitStatusParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
@@ -1674,6 +1692,8 @@ export type LocalNodeSuccessResult =
   | PrincipalPreviewResult
   | PrincipalShowResult
   | PrLinkResult
+  | PrMergeConfirmResult
+  | PrMergePreviewResult
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
@@ -1736,6 +1756,8 @@ export type LocalNodeSuccessResult =
   | SessionCommandSendResult
   | SessionDetachConfirmResult
   | SessionDetachPreviewResult
+  | SessionGitShipConfirmResult
+  | SessionGitShipPreviewResult
   | SessionHistoryReadResult
   | SessionPauseConfirmResult
   | SessionPausePreviewResult

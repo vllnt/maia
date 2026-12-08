@@ -21,6 +21,7 @@ import {
   sessionTabOf,
   type TabLine,
 } from "./model";
+import { sessionShip, ShipButton, ShipOutcome } from "./ship";
 import { useSessionTabRead } from "./slot";
 
 const LIST = cn(META_TEXT, PAD_X);
@@ -122,26 +123,51 @@ const Lineage = ({
 };
 
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
+/** The coding Session's branch, with Ship: commit, push and open or update its pull request after a preview. */
+const Branch = ({
+  lines,
+  sessionId,
+}: {
+  readonly lines: readonly TabLine[];
+  readonly sessionId: string;
+}) => {
+  const flow = sessionShip.useChange();
+  return lines.length === 0 ? null : (
+    <Section
+      action={
+        <ShipButton
+          className={cn(
+            FOCUS_RING,
+            "min-h-11 hover:underline disabled:opacity-50 md:min-h-0",
+          )}
+          flow={flow}
+          sessionId={sessionId}
+        />
+      }
+      title="Branch"
+    >
+      <Lines lines={lines} />
+      <ShipOutcome flow={flow} />
+    </Section>
+  );
+};
+
 const TabView = ({
+  sessionId,
   tab: { branch, changes, lineage, node, pullRequests },
 }: {
+  readonly sessionId: string;
   readonly tab: SessionTab;
 }) => {
   const dock = useDock();
   return (
     <div className="h-full overflow-y-auto pb-4">
-      {(
-        [
-          ["Node", node],
-          ["Branch", branch],
-        ] as const
-      ).map(([title, lines]) =>
-        lines.length === 0 ? null : (
-          <Section key={title} title={title}>
-            <Lines lines={lines} />
-          </Section>
-        ),
+      {node.length === 0 ? null : (
+        <Section title="Node">
+          <Lines lines={node} />
+        </Section>
       )}
+      <Branch lines={branch} sessionId={sessionId} />
       {changes.length === 0 ? null : (
         <Section
           action={
@@ -188,7 +214,12 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
   const node = useNodeName();
   const prs = useRowPullRequests([sessionId])?.get(sessionId);
   if (read.status === "ready")
-    return <TabView tab={sessionTabOf(read.value, node, prs)} />;
+    return (
+      <TabView
+        sessionId={sessionId}
+        tab={sessionTabOf(read.value, node, prs)}
+      />
+    );
   return (
     <p className={cn(LIST, "py-3")}>
       {read.status === "failed" ? read.text : "Reading the Session…"}

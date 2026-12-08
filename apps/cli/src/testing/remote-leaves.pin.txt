@@ -144,6 +144,7 @@ port lease list
 port lease release
 port lease renew
 pr link
+pr merge
 pr status
 pr unlink
 pr watch
@@ -263,6 +264,7 @@ session resume
 session search
 session set
 session setup apply
+session ship
 session show
 session spawn
 session spawn-caps set

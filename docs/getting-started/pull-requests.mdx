@@ -1,9 +1,9 @@
 ---
-title: Link and watch a Session's pull requests
-description: Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
+title: Ship, link and watch a Session's pull requests
+description: Ship a Session's work through the host's gh sign-in, link and watch its pull requests, read their checks and merge one, each after a preview.
 ---
 
-A Session holds up to 5 linked pull requests at once: a person links one from the CLI or the Session's Pull request pane, and the Session's agent links its own with its Maia tools. Each link shows the pull request's title, state, checks and review, and unlinks in one step. A Session can also watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, every check passes, the head commit conflicts, the pull request is merged or closed, or an allowed person approves, requests changes or comments. Maia reads GitHub and never writes to it; the Session's own git sign-in pushes and opens pull requests.
+A Session holds up to 5 linked pull requests at once: a person links one from the CLI or the Session's Pull request pane, and the Session's agent links its own with its Maia tools. Each link shows the pull request's title, state, checks and review, and unlinks in one step. A Session can also watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, every check passes, the head commit conflicts, the pull request is merged or closed, or an allowed person approves, requests changes or comments. Maia writes to GitHub only when a person confirms a ship or a merge (below).
 
 ## Let the Node read through `gh`
 
@@ -57,6 +57,45 @@ maia pr unlink <link-id> --expected-revision 1
 The Session's Pull request pane does the same: paste an address or `owner/name#7` to link, and press Unlink on a card.
 
 A Session's agent links, reads and unlinks its own pull requests with the `pr_link`, `pr_status` and `pr_unlink` tools of the `pulls` group (see [Session tools](./session-tools.mdx)). The Node refuses a call about another Session's links. Watching stays a person's choice, since it queues turns.
+
+## Ship a Session's work
+
+A ship publishes a coding Session's work in one confirmed step: the Node commits the worktree's changes to the Session's branch, pushes the branch to the repository its `origin` remote names on github.com, then opens a pull request or updates the open one. Preview it first, then confirm:
+
+```sh
+maia session ship <session-id> --dry-run
+maia session ship <session-id> --title "Fix the login page" --draft
+```
+
+The preview lists the branch, each changed file with its line counts, the commit message, the commit's author, how many commits the push sends, and the pull request's title and body. It also says whether the ship opens a pull request or updates the open one. The Node writes the commit message from the Session's title, and the body from the repository's pull request template when the branch has one. `--commit-message`, `--title`, `--body` and `--draft` replace them. An open pull request keeps its title, body and draft state unless you pass new ones. Without `--yes` the CLI shows the preview and asks; `--json` prints it, and `--confirm-stdin` confirms a preview piped back.
+
+The Node refuses a ship, and changes nothing, when:
+
+- the Session's branch is the repository's default branch;
+- the branch on github.com has commits the Session's branch lacks;
+- the checkout has no github.com `origin` remote;
+- nothing is left to commit, push or change on the pull request.
+
+The confirmation is bound to the preview: its digest, the person, the head commit and the tree it read, and an expiry of 30 seconds. A worktree that changed since the preview is refused; preview again. The confirmation journals one receipt and links the pull request to the Session. A retry with the same command ID answers with that receipt and commits, pushes and opens nothing twice. A retry after a step failed, such as a push the network dropped, finishes the steps still owed and keeps the commit it made.
+
+The Session tab of the web app has a Ship action beside the Session's branch. It shows the same preview in a dialog, then the pull request and the receipt.
+
+### Which credential pushes
+
+The Node pushes with the host's `gh` sign-in, the same one it reads with. It runs `git push` with `gh auth git-credential` as the credential helper for github.com, so Git asks `gh` for the sign-in during the push; the Node never reads or stores the token. The commit's author is the `gh` account's GitHub noreply address, `<id>+<login>@users.noreply.github.com`. No Git hooks run in the Session's worktree and nothing is signed. Without host authority, or with `gh` signed out, a ship fails closed with an error that names what is missing, before it commits anything. A GitHub App Connection does not push yet.
+
+## Merge a pull request
+
+```sh
+maia pr merge https://github.com/example-org/example-repo/pull/7 --dry-run
+maia pr merge --repository example-org/example-repo --number 7 --method squash
+```
+
+The preview shows the pull request's title, base and head, its head commit, its merge state as GitHub names it, and the merge methods the repository allows. Without `--method` the Node takes squash when the repository allows it, and otherwise the method it allows. The confirmation merges at the head commit the preview read: if anyone pushed since, GitHub refuses the merge and nothing merges. A person always confirms a merge; no Project rule lets an agent confirm one.
+
+## What an agent may propose
+
+A Session's agent never ships or merges by itself. Its `session_git_ship_preview` and `pr_merge_preview` tools (the `pulls` group, see [Session tools](./session-tools.mdx#changes-a-person-confirms)) store a proposal in your inbox. A ship proposal names the Session's own worktree; any other Session is refused. The proposal pins the head commit, the tree and the texts the agent saw, so you confirm that work or nothing. Approve it in the inbox, and the Node previews it again as you and confirms it under your receipt.
 
 ## Watch a pull request
 

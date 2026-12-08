@@ -12,7 +12,7 @@ import {
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect, Queue } from "effect";
+import { Effect, Option, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
@@ -45,6 +45,7 @@ import {
 } from "../github/host/index.js";
 import {
   executeGithubRequest,
+  executeGithubRequestAs,
   type GithubRequestServices,
 } from "../github/index.js";
 import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
@@ -140,6 +141,7 @@ import {
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
+import { executeShipRequest, type ShipLink } from "../ship/index.js";
 import { executeSkillsSyncRequest } from "../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import { executeTeamWorkspaceRequest } from "../team-workspace/index.js";
@@ -903,6 +905,63 @@ const executeGithubControlRequest = (
     : executeGithubRequest(github, request, context.invocationCredential);
 };
 
+/**
+ * Links a shipped pull request to its Session as the person who shipped it;
+ * a link that fails (an earlier one, a Node without GitHub storage) leaves
+ * the ship standing and stays in the log.
+ */
+const shipLink =
+  (github: GithubRequestServices | undefined): ShipLink =>
+  ({ actorId, commandId, number, repository, sessionId }) =>
+    github === undefined
+      ? Effect.succeed(Option.none())
+      : executeGithubRequestAs(github, actorId, {
+          method: "pr.link",
+          parameters: { commandId, number, repository, sessionId },
+        }).pipe(
+          Effect.map((result) =>
+            result.method === "pr.link"
+              ? Option.some(result.link.linkId)
+              : Option.none(),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "maia.node.ship_link_failed",
+              new Map<string, unknown>([
+                ["code", error.code],
+                ["sessionId", sessionId],
+              ]),
+            ).pipe(Effect.as(Option.none())),
+          ),
+        );
+
+/**
+ * Shipping reads and writes the Session's worktree and the code host
+ * through the host's `gh`; a Node without either refuses.
+ */
+const executeShipControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"ship">,
+  context: LocalControlCommandContext,
+) =>
+  services.githubHost === undefined || services.sessionWorktrees === undefined
+    ? unavailable(
+        "This Node ships no Session: it composes no code host reader through the host's gh, or no Session worktrees.",
+      )
+    : executeShipRequest(
+        {
+          profile: services.profile,
+          services: {
+            host: services.githubHost,
+            link: shipLink(githubRequestServicesOf(services)),
+            store: services.database.ship,
+            worktrees: services.sessionWorktrees.ship,
+          },
+        },
+        request,
+        context.invocationCredential,
+      );
+
 /** The Node API answers `node.status` and `node.shutdown` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
   unavailable("The Node API answers node.status and node.shutdown itself.");
@@ -937,12 +996,23 @@ const runConfirmedProposal = (
 };
 
 /**
- * The confirmation of a fork or switch preview a person approved: a Session
- * proposed it, and the person's preview is what they confirm.
+ * The confirmation of a fork, switch, ship or merge preview a person
+ * approved: a Session proposed it, and the person's preview is what they
+ * confirm. A confirmation repeats what the preview sealed, never what it read.
  */
 const confirmationOfSuccessor = (
   result: LocalNodeSuccessResult,
 ): LocalNodeRequestPayload | undefined => {
+  if (result.method === "pr.merge.preview")
+    return {
+      method: "pr.merge.confirm",
+      parameters: mergeConfirmationOf(result),
+    };
+  if (result.method === "session.git.ship.preview")
+    return {
+      method: "session.git.ship.confirm",
+      parameters: shipConfirmationOf(result),
+    };
   if (result.method === "session.fork.preview") {
     const { method, path, proposal, ...parameters } = result;
     return { method: "session.fork.confirm", parameters };
@@ -951,6 +1021,57 @@ const confirmationOfSuccessor = (
   const { method, path, proposal, ...parameters } = result;
   return { method: "session.switch.confirm", parameters };
 };
+
+type PreviewOf<TMethod extends LocalNodeSuccessResult["method"]> = Extract<
+  LocalNodeSuccessResult,
+  { readonly method: TMethod }
+>;
+
+const mergeConfirmationOf = ({
+  commandId,
+  headRevision,
+  inputDigest,
+  mergeMethod,
+  number,
+  proof,
+  repository,
+  validUntil,
+}: PreviewOf<"pr.merge.preview">) => ({
+  commandId,
+  headRevision,
+  inputDigest,
+  mergeMethod,
+  number,
+  proof,
+  repository,
+  validUntil,
+});
+
+const shipConfirmationOf = ({
+  body,
+  commandId,
+  draft,
+  headRevision,
+  inputDigest,
+  message,
+  proof,
+  sessionId,
+  title,
+  tree,
+  validUntil,
+}: PreviewOf<"session.git.ship.preview">) => ({
+  body,
+  commandId,
+  draft,
+  headRevision,
+  inputDigest,
+  ...(message === undefined ? {} : { message }),
+  proof,
+  sessionId,
+  title,
+  tree,
+  validUntil,
+});
 
 /**
  * One context-preserving adapter per registered Node handler. Authentication
@@ -1148,6 +1269,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
       ),
     ),
+  ship: executeShipControlRequest,
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   sourceControl: ({ githubHost }, request) => {

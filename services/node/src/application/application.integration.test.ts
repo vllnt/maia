@@ -1434,9 +1434,11 @@ const githubHost: GithubHostReader = {
         ? pullRequestBody(variables.number)
         : repositoriesBody,
     ),
+  pushAccess: Effect.die("This fixture pushes nothing."),
   readPullRequest: () =>
     Effect.die("A link that is not watched is not polled."),
   ready: Effect.void,
+  rest: () => Effect.die("This fixture writes nothing to the code host."),
   status: Effect.succeed(
     githubProvider("ready", "2.102.0", [
       { active: true, host: "github.com", login: "octo", scopes: ["repo"] },

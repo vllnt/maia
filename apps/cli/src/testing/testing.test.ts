@@ -37,7 +37,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 23,
+  confirmation: 24,
   file: 2,
   input: 15,
   person: 6,
@@ -79,6 +79,7 @@ const EXAMPLES = new Map<string, string>([
     "inbox snooze",
     `inbox snooze inbox_${HEX} --until 2026-01-01T00:00:00Z --expected-revision 1`,
   ],
+  ["pr merge", "pr merge https://github.com/example/app/pull/7"],
   ["reference resolve", "reference resolve session fixbuild"],
   ["routine pause", `routine pause routine_${HEX} --expected-revision 1`],
   ["routine resume", `routine resume routine_${HEX} --expected-revision 1`],

@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 180] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -95,6 +95,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("node.update.show", DesktopRisk::Read),
     ("node.update.status", DesktopRisk::Read),
     ("pr.link", DesktopRisk::Reversible),
+    ("pr.merge.confirm", DesktopRisk::Consequential),
+    ("pr.merge.preview", DesktopRisk::Reversible),
     ("pr.status", DesktopRisk::Read),
     ("pr.unlink", DesktopRisk::Reversible),
     ("pr.watch", DesktopRisk::Reversible),
@@ -154,6 +156,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("session.events.list", DesktopRisk::Read),
     ("session.fork.confirm", DesktopRisk::Consequential),
     ("session.fork.preview", DesktopRisk::Reversible),
+    ("session.git.ship.confirm", DesktopRisk::Consequential),
+    ("session.git.ship.preview", DesktopRisk::Reversible),
     ("session.git.status", DesktopRisk::Read),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
@@ -332,6 +336,7 @@ pub(crate) mod tests {
                 "harness.install.confirm",
                 "harness.update.confirm",
                 "interaction.respond",
+                "pr.merge.confirm",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
@@ -342,6 +347,7 @@ pub(crate) mod tests {
                 "session.adopt.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
+                "session.git.ship.confirm",
                 "session.switch.confirm",
                 "terminal.create",
                 "terminal.input.write",

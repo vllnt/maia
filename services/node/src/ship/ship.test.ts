@@ -1,0 +1,373 @@
+import { it } from "@effect/vitest";
+import {
+  sessionGitShipConfirmResultSchema,
+  sessionGitShipPreviewResultSchema,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  BRANCH,
+  COMMITTED,
+  HEAD,
+  HEAD_TREE,
+  makeShipFixture,
+  OPERATOR,
+  REPOSITORY,
+  revisionOf,
+  SESSION_ID,
+  type ShipFixture,
+  WORK_TREE,
+} from "../testing/ship.js";
+
+import type { ShipInput } from "./contract.js";
+import { confirmShip, previewShip } from "./ship.js";
+
+type Preview = ShipInput<"session.git.ship.preview">;
+
+const preview = (fixture: ShipFixture, input: Partial<Preview> = {}) =>
+  previewShip(fixture.services, OPERATOR, {
+    commandId: "command_ship",
+    sessionId: SESSION_ID,
+    ...input,
+  });
+
+/** The confirmation a person sends for a preview: what it sealed, nothing it read. */
+const confirmationOf = (
+  previewed: Effect.Success<ReturnType<typeof previewShip>>,
+): ShipInput<"session.git.ship.confirm"> => ({
+  body: previewed.body,
+  commandId: previewed.commandId,
+  draft: previewed.draft,
+  headRevision: previewed.headRevision,
+  inputDigest: previewed.inputDigest,
+  ...(previewed.message === undefined ? {} : { message: previewed.message }),
+  proof: previewed.proof,
+  sessionId: previewed.sessionId,
+  title: previewed.title,
+  tree: previewed.tree,
+  validUntil: previewed.validUntil,
+});
+
+const confirm = (
+  fixture: ShipFixture,
+  confirmation: ShipInput<"session.git.ship.confirm">,
+) => confirmShip(fixture.services, OPERATOR, confirmation);
+
+const writes = (fixture: ShipFixture) =>
+  fixture.codeHost.state.calls
+    .filter(({ method }) => method !== "GET")
+    .map(({ method, path }) => `${method} ${path}`);
+
+describe("previewing a ship", () => {
+  it.effect(
+    "shows the branch, the files, the commit from the Session's title, the push and the pull request it opens",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const previewed = yield* preview(fixture);
+        expect(sessionGitShipPreviewResultSchema.parse(previewed)).toEqual(
+          previewed,
+        );
+        expect(previewed).toMatchObject({
+          body: "",
+          branch: BRANCH,
+          commit: {
+            author: { email: "1+octo@users.noreply.github.com", name: "Octo" },
+            message: "Fix the login page",
+          },
+          deletions: 1,
+          draft: false,
+          files: [{ path: "src/app.ts", status: "modified" }],
+          headRevision: HEAD,
+          insertions: 3,
+          method: "session.git.ship.preview",
+          pullRequest: { action: "create", base: "main" },
+          push: { branch: BRANCH, commits: 1, repository: REPOSITORY },
+          title: "Fix the login page",
+          totalFiles: 1,
+          tree: WORK_TREE,
+        });
+        expect(writes(fixture)).toEqual([]);
+        expect(fixture.worktree.state.commits).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "takes the repository's template as the body and keeps a person's edits",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture({
+          worktree: { template: "## Summary\n\n- \n" },
+        });
+        expect(yield* preview(fixture)).toMatchObject({
+          body: "## Summary\n\n-",
+        });
+        expect(
+          yield* preview(fixture, {
+            body: "Why",
+            draft: true,
+            message: "Subject\n\nDetails",
+            title: "Own title",
+          }),
+        ).toMatchObject({
+          body: "Why",
+          commit: { message: "Subject\n\nDetails" },
+          draft: true,
+          title: "Own title",
+        });
+      }),
+  );
+
+  it.effect("updates the open pull request and keeps its title and body", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeShipFixture();
+      fixture.codeHost.state.pulls.set(4, {
+        base: "release",
+        body: "Kept body",
+        draft: true,
+        head: BRANCH,
+        headRevision: HEAD,
+        number: 4,
+        state: "open",
+        title: "Kept title",
+      });
+      expect(yield* preview(fixture)).toMatchObject({
+        body: "Kept body",
+        pullRequest: {
+          action: "update",
+          base: "release",
+          number: 4,
+          url: "https://github.com/acme/app/pull/4",
+        },
+        title: "Kept title",
+      });
+    }),
+  );
+
+  it.effect(
+    "refuses the default branch, a branch the code host moved past, a checkout with no github.com remote and a pinned head that moved",
+    () =>
+      Effect.gen(function* () {
+        const cases = [
+          [{ branch: "main" }, {}, "default branch"],
+          [{ behind: 2 }, {}, "2 commit(s)"],
+          [{ repository: undefined }, {}, "no github.com remote"],
+          [{}, { expectedHeadRevision: revisionOf("f") }, "changed since"],
+          [{}, { expectedTree: revisionOf("f") }, "changed since"],
+        ] as const;
+        yield* Effect.forEach(cases, ([worktree, input, message]) =>
+          Effect.gen(function* () {
+            const fixture = yield* makeShipFixture({ worktree });
+            const error = yield* Effect.flip(preview(fixture, input));
+            expect(error.message).toContain(message);
+            expect(writes(fixture)).toEqual([]);
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses a ship with nothing to commit, push or change on the pull request",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture({
+          worktree: { files: [], remoteRevision: HEAD, tree: HEAD_TREE },
+        });
+        fixture.codeHost.state.pulls.set(4, {
+          base: "main",
+          body: "",
+          draft: false,
+          head: BRANCH,
+          headRevision: HEAD,
+          number: 4,
+          state: "open",
+          title: "Same",
+        });
+        expect((yield* Effect.flip(preview(fixture))).message).toContain(
+          "Nothing to ship",
+        );
+        expect(yield* preview(fixture, { title: "New" })).toMatchObject({
+          pullRequest: { action: "update", number: 4 },
+          push: { commits: 0 },
+          title: "New",
+        });
+      }),
+  );
+});
+
+describe("confirming a ship", () => {
+  it.effect(
+    "commits, pushes, opens the pull request, journals the receipt and links it",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const shipped = yield* confirm(
+          fixture,
+          confirmationOf(yield* preview(fixture, { draft: true })),
+        );
+        expect(sessionGitShipConfirmResultSchema.parse(shipped)).toEqual(
+          shipped,
+        );
+        expect(shipped).toMatchObject({
+          branch: BRANCH,
+          committed: true,
+          delivery: "new",
+          linkId: "prlink_1",
+          pullRequest: {
+            action: "created",
+            number: 7,
+            url: "https://github.com/acme/app/pull/7",
+          },
+          receipt: {
+            method: "session.git.ship.confirm",
+            target: { id: SESSION_ID, type: "session" },
+          },
+          repository: REPOSITORY,
+          revision: COMMITTED,
+        });
+        expect(fixture.worktree.state.commits).toMatchObject([
+          {
+            headRevision: HEAD,
+            message: "Fix the login page",
+            tree: WORK_TREE,
+          },
+        ]);
+        expect(fixture.worktree.state.pushes).toMatchObject([
+          { remote: "origin", repository: REPOSITORY, revision: COMMITTED },
+        ]);
+        expect(fixture.codeHost.state.pulls.get(7)).toMatchObject({
+          base: "main",
+          draft: true,
+          head: BRANCH,
+          title: "Fix the login page",
+        });
+        expect(fixture.links).toEqual(["command_ship.link"]);
+        expect(
+          fixture.database
+            .prepare(
+              "SELECT event_type AS type FROM domain_events WHERE aggregate_type = 'session-ship'",
+            )
+            .all(),
+        ).toEqual([{ type: "pr.shipped" }]);
+      }),
+  );
+
+  it.effect(
+    "answers a retry with the first receipt and ships nothing twice",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const first = yield* confirm(fixture, confirmation);
+        const callsAfterFirst = fixture.codeHost.state.calls.length;
+        yield* TestClock.adjust("1 hour");
+        const again = yield* confirm(fixture, confirmation);
+        expect(again).toEqual({ ...first, delivery: "duplicate" });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(fixture.worktree.state.pushes).toHaveLength(1);
+        expect(fixture.codeHost.state.calls).toHaveLength(callsAfterFirst);
+      }),
+  );
+
+  it.effect(
+    "refuses a worktree that changed since the preview, and commits nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        fixture.worktree.state.snapshot = {
+          ...fixture.worktree.state.snapshot,
+          tree: revisionOf("f"),
+        };
+        const error = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(error.message).toContain("changed since the ship preview");
+        expect(fixture.worktree.state.commits).toEqual([]);
+        expect(writes(fixture)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses an expired preview, an edited confirmation and a forged proof",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const edited = yield* Effect.flip(
+          confirm(fixture, { ...confirmation, title: "Edited" }),
+        );
+        const forged = yield* Effect.flip(
+          confirm(fixture, { ...confirmation, proof: "A".repeat(43) }),
+        );
+        yield* TestClock.adjust("31 seconds");
+        const expired = yield* Effect.flip(confirm(fixture, confirmation));
+        [edited, forged, expired].forEach((error) => {
+          expect(error.message).toContain("no longer matches its preview");
+        });
+        expect(fixture.worktree.state.commits).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "fails closed without a push credential and finishes the ship on a retry, committing once",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const signedOut = makeNodeRuntimeError(
+          "configuration_invalid",
+          "The gh CLI on this Node could not confirm its sign-in.",
+        );
+        const services = {
+          ...fixture.services,
+          host: {
+            ...fixture.services.host,
+            pushAccess: Effect.fail(signedOut),
+          },
+        };
+        const error = yield* Effect.flip(
+          confirmShip(services, OPERATOR, confirmation),
+        );
+        expect(error).toBe(signedOut);
+        expect(fixture.worktree.state.pushes).toEqual([]);
+        expect(writes(fixture)).toEqual([]);
+        const shipped = yield* confirm(fixture, confirmation);
+        expect(shipped).toMatchObject({ committed: true, revision: COMMITTED });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(fixture.worktree.state.pushes).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "updates the open pull request when the person changed its title, and pushes no commit the code host holds",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture({
+          worktree: { files: [], remoteRevision: HEAD, tree: HEAD_TREE },
+        });
+        fixture.codeHost.state.pulls.set(4, {
+          base: "main",
+          body: "Body",
+          draft: false,
+          head: BRANCH,
+          headRevision: HEAD,
+          number: 4,
+          state: "open",
+          title: "Old",
+        });
+        const shipped = yield* confirm(
+          fixture,
+          confirmationOf(yield* preview(fixture, { title: "New" })),
+        );
+        expect(shipped).toMatchObject({
+          committed: false,
+          pullRequest: { action: "updated", number: 4 },
+          revision: HEAD,
+        });
+        expect(writes(fixture)).toEqual(["PATCH repos/acme/app/pulls/4"]);
+        expect(fixture.worktree.state.pushes).toEqual([]);
+      }),
+  );
+});

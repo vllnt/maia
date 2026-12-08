@@ -43,7 +43,7 @@ export const SESSION_TOOL_GROUPS = {
   },
   pulls: {
     summary:
-      "The pull requests this Session links: link one by its address, read their state and checks, unlink one.",
+      "Your pull requests: link, read state and checks, unlink; propose shipping your work or a merge, which a person confirms.",
   },
   queue: {
     summary:

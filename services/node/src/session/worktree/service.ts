@@ -42,6 +42,7 @@ import {
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
 import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
+import { makeSessionShipGit, type SessionShipGit } from "./ship/index.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
@@ -113,6 +114,11 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<SetupReview, NodeRuntimeError>;
   /** The pruning sweep, forever, for the Node's lifetime scope. */
   readonly runPruning: Effect.Effect<never>;
+  /**
+   * Publishing a Session's work: read what a ship would send, commit the
+   * previewed snapshot, push the branch to its code host.
+   */
+  readonly ship: SessionShipGit;
   /** Commits a stopped coding Session's uncommitted work to its branch. */
   readonly snapshot: (
     record: SessionWorktreeRecord,
@@ -167,5 +173,6 @@ export const makeSessionWorktreeService = (
   pruneDue: pruneDue(input),
   reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
   runPruning: runPruning(input),
+  ship: makeSessionShipGit(input),
   snapshot: (record) => snapshotSessionWorktree(input, record),
 });

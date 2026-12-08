@@ -1,6 +1,9 @@
 import { Effect, Option } from "effect";
 
-import { repositoryInspectorInternals } from "../../project-workspace/repository/index.js";
+import {
+  type GitNetworkAccess,
+  repositoryInspectorInternals,
+} from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -22,12 +25,14 @@ type GitInput = {
   readonly args: readonly string[];
   readonly indexFile?: string;
   readonly maximumOutputBytes?: number;
+  /** A push: HTTPS to one code host through its credential helper. */
+  readonly network?: GitNetworkAccess;
   readonly rootPath: string;
 };
 
 const REVISION_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 
-const runGit = (context: SessionGit, input: GitInput) =>
+export const runGit = (context: SessionGit, input: GitInput) =>
   repositoryInspectorInternals.runManagedGitProcessResult(context.manager, {
     ...input,
     ...(context.gitDirectory === undefined
@@ -39,15 +44,15 @@ const runGit = (context: SessionGit, input: GitInput) =>
 
 type GitResult = Effect.Success<ReturnType<typeof runGit>>;
 
-const exitCode = (result: GitResult): number | undefined =>
+export const exitCode = (result: GitResult): number | undefined =>
   result.exit.state === "exited" && typeof result.exit.signal !== "string"
     ? (result.exit.code ?? undefined)
     : undefined;
 
-const gitFailed = (message: string): NodeRuntimeError =>
+export const gitFailed = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("repository_invalid", message);
 
-const requireGit = (
+export const requireGit = (
   context: SessionGit,
   input: GitInput,
   message: string,
@@ -60,7 +65,7 @@ const requireGit = (
     ),
   );
 
-const requireRevision = (
+export const requireRevision = (
   output: string,
   message: string,
 ): Effect.Effect<string, NodeRuntimeError> => {
@@ -314,7 +319,7 @@ const SNAPSHOT_COMMIT = [
   "-m",
 ] as const;
 
-const requireSessionBranch = (
+export const requireSessionBranch = (
   context: SessionGit,
   input: { readonly branch: string; readonly rootPath: string },
 ) =>

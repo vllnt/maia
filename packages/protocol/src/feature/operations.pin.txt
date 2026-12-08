@@ -182,6 +182,8 @@ port.lease.list
 port.lease.release
 port.lease.renew
 pr.link
+pr.merge.confirm
+pr.merge.preview
 pr.status
 pr.unlink
 pr.watch
@@ -286,6 +288,8 @@ session.diff
 session.events.list
 session.fork.confirm
 session.fork.preview
+session.git.ship.confirm
+session.git.ship.preview
 session.git.status
 session.history.read
 session.inbox.ack

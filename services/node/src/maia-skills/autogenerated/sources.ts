@@ -288,8 +288,9 @@ Board work:
   finish.
 
 Git: in a coding Session the worktree's Git directory is read-only, so
-\`git commit\` fails. Leave changes uncommitted: \`session archive\` commits
-them to the Session's branch. Never fail a task or ask for Git access for it.
+\`git commit\` fails. Leave changes uncommitted: \`session_git_ship_preview\`
+or \`session archive\` commits them. Never fail a task or ask for Git access
+for it.
 
 Task changes pass \`expectedRevision\`; settles also pass \`claimToken\`. On
 \`claim_lost\` someone else holds the task: stop.
@@ -337,6 +338,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f",
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
+      "sha256:d54d791329f6ccfee198e7ac3683c63bec418fe5fdc125f5fc764be17f3d46f2",
     ],
   },
 } satisfies Record<

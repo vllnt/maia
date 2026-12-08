@@ -705,3 +705,66 @@ describe("RepositoryInspector admission", () => {
     }),
   );
 });
+
+describe("RepositoryInspector network commands", () => {
+  const network = {
+    credentialHelper: "!gh auth git-credential",
+    deadlineMilliseconds: 120_000,
+    environment: {
+      ["GH_HOST"]: "github.com",
+      ["HOME"]: "/home/example",
+      ["PATH"]: "/usr/local/bin:/usr/bin:/bin",
+    },
+    origin: "https://github.com",
+  };
+  const command = {
+    args: ["push"],
+    executable: "/usr/bin/git",
+    owner: { kind: "git-inspection" as const },
+    prefixArguments: [],
+    rootPath: "/work/app",
+  };
+
+  it("keeps every protocol and credential helper off unless the command names one origin", () => {
+    const local = repositoryInspectorInternals.makeGitArguments("/work/app", [
+      "status",
+    ]);
+    expect(local).toContain("protocol.allow=never");
+    expect(local.join(" ")).not.toMatch(/credential\.https|allow=always/u);
+    const pushing = repositoryInspectorInternals.makeGitArguments(
+      "/work/app",
+      ["push"],
+      network,
+    );
+    expect(pushing).toContain("protocol.allow=never");
+    expect(pushing).toContain(
+      "credential.https://github.com.helper=!gh auth git-credential",
+    );
+    expect(pushing).toContain("protocol.https.allow=always");
+    expect(pushing.indexOf("protocol.allow=never")).toBeLessThan(
+      pushing.indexOf("protocol.https.allow=always"),
+    );
+  });
+
+  it("gives the helper its sign-in variables and keeps Git's hardened ones", () => {
+    const local = repositoryInspectorInternals.commandEnvironment(command);
+    expect(local.HOME).toBe("/var/empty");
+    expect(local).not.toHaveProperty("GH_HOST");
+    const pushing = repositoryInspectorInternals.commandEnvironment({
+      ...command,
+      network,
+    });
+    expect(pushing).toMatchObject({
+      ["GH_HOST"]: "github.com",
+      ["GIT_ASKPASS"]: "/usr/bin/false",
+      ["GIT_CONFIG_GLOBAL"]: "/dev/null",
+      ["GIT_SSH_COMMAND"]: "/usr/bin/false",
+      ["GIT_TERMINAL_PROMPT"]: "0",
+      ["HOME"]: "/home/example",
+      ["PATH"]: "/usr/local/bin:/usr/bin:/bin",
+    });
+    expect(Object.keys(pushing).filter((key) => key.includes("TOKEN"))).toEqual(
+      [],
+    );
+  });
+});

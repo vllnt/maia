@@ -324,7 +324,7 @@ describe("registration", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.confirm");
   });
 
-  it("gives Session roles only registered operations, and only fork and switch proposals, an orchestrator's approval.respond, child goals, turn.send and turn.queue.edit are human-only", () => {
+  it("gives Session roles only registered operations, and only fork, switch, ship and merge proposals, an orchestrator's approval.respond, child goals, turn.send and turn.queue.edit are human-only", () => {
     const registered = new Set<string>(LOCAL_NODE_REQUEST_METHODS);
     Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
       expect(new Set(operations).size).toBe(operations.length);
@@ -336,8 +336,13 @@ describe("registration", () => {
       SESSION_ROLE_OPERATIONS[role].filter(
         (operation) => agentExposureOf(operation).access === "human-only",
       );
-    // A Session proposes a fork or switch; a person confirms it from the inbox.
-    const proposals = ["session.fork.preview", "session.switch.preview"];
+    // A Session proposes a fork, switch, ship or merge; a person confirms it from the inbox.
+    const proposals = [
+      "pr.merge.preview",
+      "session.fork.preview",
+      "session.git.ship.preview",
+      "session.switch.preview",
+    ];
     expect(humanOnly("worker")).toEqual(proposals);
     expect(humanOnly("orchestrator")).toEqual([
       ...proposals,

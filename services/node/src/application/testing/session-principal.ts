@@ -38,7 +38,10 @@ import { unavailableProcessResourceManagerHealth } from "../../runtime/process/r
 import { makeSecretUse, type SecretUseService } from "../../secret/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import { sessionListReads } from "../../session/application/index.js";
-import type { SessionWorktreeService } from "../../session/worktree/index.js";
+import type {
+  SessionShipGit,
+  SessionWorktreeService,
+} from "../../session/worktree/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
 import {
   NodeDatabase,
@@ -249,6 +252,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
   diff: unused,
   gitStatus: unused,
   reviewSetup: unused,
+  ship: { commit: unused, push: unused, read: unused },
   snapshot: unused,
 } as const;
 
@@ -332,6 +336,8 @@ type FixtureOptions = {
   readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
   readonly pi?: PiManagedRuntimeService;
   readonly secrets?: SecretStoreService;
+  /** The Session worktrees' ship steps; a ship fails the test when absent. */
+  readonly shipGit?: SessionShipGit;
 };
 
 type FakeServicesInput = FixtureOptions & {
@@ -374,7 +380,10 @@ const makeFakeServices = (input: FakeServicesInput) => {
   const provided = fixtureProvidedServices(input, {
     executors,
     secrets,
-    sessionWorktrees: worktrees.service,
+    sessionWorktrees:
+      input.shipGit === undefined
+        ? worktrees.service
+        : { ...worktrees.service, ship: input.shipGit },
   });
   const servicesOn = (database: NodeDatabaseResource) =>
     controlServices(database, input.root, provided);

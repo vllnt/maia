@@ -385,6 +385,10 @@ import {
   type ProjectGuardDatabaseOperations,
 } from "../../session-guard/index.js";
 import {
+  makeShipDatabaseOperations,
+  type ShipDatabaseOperations,
+} from "../../ship/index.js";
+import {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,
 } from "../../skills-sync/index.js";
@@ -516,6 +520,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   DriftDatabaseOperations &
   GithubDatabaseOperations &
   GoalDatabaseOperations &
+  ShipDatabaseOperations &
   ProjectKnowledgeDatabaseOperations &
   ProjectPageDatabaseOperations &
   PairingDatabaseOperations &
@@ -2831,6 +2836,16 @@ const makeSessionStorageOperations = (
   previewProofs: makePreviewProofs(),
 });
 
+/** A Session's goal pause and its ship and merge: what a person confirms with the Session storage's preview proofs. */
+const makePersonConfirmedOperations = (input: {
+  readonly database: DatabaseSync;
+  readonly previewProofs: PreviewProofs;
+  readonly semaphore: Semaphore.Semaphore;
+}) => ({
+  ...makeGoalDatabaseOperations(input),
+  ...makeShipDatabaseOperations(input),
+});
+
 /** Project instructions and spawn caps confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
 const makeSessionContextOperations = (
   database: DatabaseSync,
@@ -2852,7 +2867,7 @@ const makeSessionContextOperations = (
     }),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
-    ...makeGoalDatabaseOperations({
+    ...makePersonConfirmedOperations({
       database,
       previewProofs: session.previewProofs,
       semaphore,

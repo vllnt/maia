@@ -604,7 +604,7 @@ describe("github contract", () => {
     expect(tools.get("pr.link")?.inputSchema.type).toBe("object");
   });
 
-  it("has no operation that opens, pushes or merges a pull request", () => {
+  it("merges a pull request only through a previewed confirmation", () => {
     const methods = LOCAL_NODE_REQUEST_METHODS.filter(
       (method) =>
         method.startsWith("pr.") || method.startsWith("connection.github."),
@@ -614,6 +614,8 @@ describe("github contract", () => {
       "connection.github.revoke",
       "connection.github.show",
       "pr.link",
+      "pr.merge.confirm",
+      "pr.merge.preview",
       "pr.status",
       "pr.unlink",
       "pr.watch",

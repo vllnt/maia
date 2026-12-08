@@ -1142,7 +1142,7 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
  * A Session's preview is a proposal: the inbox item a person confirms it
  * from, the digest that person repeats, and its expiry. Nothing ran.
  */
-const sessionChangeProposal = Schema.optional(
+export const sessionChangeProposalEffectSchema = Schema.optional(
   Schema.Struct({
     by: Schema.Literal("person"),
     expiresAt: recordedAtEffectSchema,
@@ -1150,6 +1150,7 @@ const sessionChangeProposal = Schema.optional(
     requestDigest: Schema.String,
   }),
 );
+const sessionChangeProposal = sessionChangeProposalEffectSchema;
 
 export const sessionForkPreviewResultEffectSchema = Schema.Struct({
   ...sessionForkConfirmation,
@@ -1673,9 +1674,13 @@ export {
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";
 export {
+  gitRevisionEffectSchema,
   sessionArchiveParametersEffectSchema,
+  sessionDiffFileEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
 } from "./worktree-effect-schema.js";
+/** The diff bound a ship preview lists its files within. */
+export { MAX_SESSION_DIFF_FILES } from "./policy.js";
