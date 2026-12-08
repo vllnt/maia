@@ -10,12 +10,14 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import type { SessionHistorySearchResult } from "@maiaos/sdk";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
-import { LOADING, type Resource } from "../../../host";
 import type { ConversationMessage } from "../..";
-import type { HistoryFindReader } from "../../frame";
+import type {
+  FindRead,
+  HistoryFindReader,
+  HistoryMatchPage,
+} from "../../frame";
 import { onWindowKeyDown } from "../../frame";
 
 import {
@@ -30,13 +32,14 @@ import {
 type HistoryFindSearch = ReturnType<HistoryFindReader["search"]> | undefined;
 type HistoryFindContext = ReturnType<HistoryFindReader["around"]> | undefined;
 
+const LOADING = { status: "loading" } as const;
 const idle = () => LOADING;
 const noop = () => {
   // An unopened find bar has no read to stop.
 };
 const ignore = () => noop;
 
-const useRead = <T,>(resource: Resource<T, string> | undefined) =>
+const useRead = <T,>(resource: FindRead<T> | undefined) =>
   useSyncExternalStore(
     resource?.subscribe ?? ignore,
     resource?.current ?? idle,
@@ -67,7 +70,7 @@ const statusOf = ({
   readonly context: HistoryFindContext;
   readonly found: boolean;
   readonly hit?: HistoryMatch;
-  readonly outcome: Outcome<SessionHistorySearchResult>;
+  readonly outcome: Outcome<HistoryMatchPage>;
   readonly position: number;
   readonly search: HistoryFindSearch;
   readonly total: number;

@@ -1,8 +1,7 @@
-import type { SessionHistorySearchResult } from "@maiaos/sdk";
-
 import type { ConversationMessage } from "../..";
+import type { HistoryMatch, HistoryMatchPage } from "../../frame";
 
-export type HistoryMatch = SessionHistorySearchResult["matches"][number];
+export type { HistoryMatch } from "../../frame";
 
 export const MATCH_PAGE = 50;
 
@@ -15,7 +14,7 @@ export const nextMatch = (
   total: number,
 ) => (total === 0 ? 0 : (position + direction + total) % total);
 
-export const hitOf = (page: SessionHistorySearchResult, position: number) =>
+export const hitOf = (page: HistoryMatchPage, position: number) =>
   page.matches[position - page.offset];
 
 export const messageKeyOf = (match: HistoryMatch) =>
