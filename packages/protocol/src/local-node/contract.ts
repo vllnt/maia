@@ -193,20 +193,8 @@ import type {
   WorkspaceExecutionShowParameters,
 } from "../execution/index.js";
 import type {
-  ConnectionGithubCreateParameters,
-  ConnectionGithubCreateResult,
-  ConnectionGithubRevokeParameters,
-  ConnectionGithubRevokeResult,
-  ConnectionGithubShowParameters,
-  ConnectionGithubShowResult,
-  PrLinkParameters,
-  PrLinkResult,
-  PrStatusParameters,
-  PrStatusResult,
-  PrUnlinkParameters,
-  PrUnlinkResult,
-  PrWatchParameters,
-  PrWatchResult,
+  GithubRequestPayload,
+  GithubResultPayload,
 } from "../github/index.js";
 import type {
   GoalClearParameters,
@@ -745,6 +733,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | GithubRequestPayload
   | LocalNodeRequest<"agents.change.confirm", AgentsChangeConfirmParameters>
   | LocalNodeRequest<"agents.change.preview", AgentsChangePreviewParameters>
   | LocalNodeRequest<"agents.detect", AgentsDetectParameters>
@@ -795,15 +784,6 @@ export type LocalNodeRequestPayload =
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
     >
-  | LocalNodeRequest<
-      "connection.github.create",
-      ConnectionGithubCreateParameters
-    >
-  | LocalNodeRequest<
-      "connection.github.revoke",
-      ConnectionGithubRevokeParameters
-    >
-  | LocalNodeRequest<"connection.github.show", ConnectionGithubShowParameters>
   | LocalNodeRequest<"connection.grant.list", ConnectionGrantListParameters>
   | LocalNodeRequest<
       "connection.grant.set.confirm",
@@ -1123,10 +1103,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
-  | LocalNodeRequest<"pr.link", PrLinkParameters>
-  | LocalNodeRequest<"pr.status", PrStatusParameters>
-  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
-  | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
       "presentation.project-list.show",
@@ -1585,9 +1561,6 @@ export type LocalNodeSuccessResult =
   | ConnectionExecutorsListResult
   | ConnectionExecutorsShowResult
   | ConnectionGatewayCreateResult
-  | ConnectionGithubCreateResult
-  | ConnectionGithubRevokeResult
-  | ConnectionGithubShowResult
   | ConnectionGrantListResult
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
@@ -1623,6 +1596,7 @@ export type LocalNodeSuccessResult =
   | ExecutionRelocationShowResult
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
+  | GithubResultPayload
   | GoalClearResult
   | GoalListResult
   | GoalMarkResult
@@ -1687,7 +1661,6 @@ export type LocalNodeSuccessResult =
   | PrincipalConfirmResult
   | PrincipalPreviewResult
   | PrincipalShowResult
-  | PrLinkResult
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
@@ -1695,9 +1668,6 @@ export type LocalNodeSuccessResult =
   | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
-  | PrStatusResult
-  | PrUnlinkResult
-  | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
   | ReachShowResult

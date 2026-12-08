@@ -1,6 +1,8 @@
 import {
   type ConnectionGithubCreateParameters,
   connectionGithubCreateParametersSchema,
+  prChecksRerunConfirmParametersSchema,
+  type PrChecksRerunPreviewResult,
 } from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -9,14 +11,27 @@ import {
   type OutputContext,
   writeNodeResult,
 } from "../command-line/emit/index.js";
-import { CliArgumentError, recoverStdin } from "../command-line/input/index.js";
+import {
+  CliArgumentError,
+  parseOptionsWith,
+  recoverStdin,
+  requirePositionals,
+} from "../command-line/input/index.js";
+import {
+  confirmParameters,
+  readTwoPhaseMode,
+  runTwoPhase,
+} from "../command-line/two-phase/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
 import type { GithubCliDependencies } from "./client.js";
 import {
+  GITHUB_OPTIONS,
   readGithubConnectionCreate,
   readGithubConnectionRevoke,
   readGithubConnectionShow,
+  readPrChecksLogs,
+  readPrChecksRerun,
   readPrLink,
   readPrStatus,
   readPrUnlink,
@@ -216,4 +231,59 @@ export const runPrWatch = (
     )
       yield* noteHostSession(context, result.value.link.sessionId);
     return code;
+  });
+
+/** `maia pr checks log read <link-id> [--check-run <check-run-id>]`: an agent reads these too. */
+export const runPrChecksLogs = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const read = context.dependencies.readPullRequestCheckLogs;
+    if (read === undefined) return yield* unavailable();
+    return write(context)(yield* read(readPrChecksLogs(tokens)));
+  });
+
+/** What a rerun confirmation takes of its preview: the digest, proof and expiry it bound. */
+const confirmRerunOf = (previewed: object) =>
+  confirmParameters(prChecksRerunConfirmParametersSchema, previewed, [
+    "headSha",
+    "runs",
+  ]);
+
+const describeRerun = (preview: PrChecksRerunPreviewResult): string =>
+  formatGithubResult({ command: preview.method, result: preview });
+
+/**
+ * `maia pr checks rerun <link-id>`: the preview names the failed runs and
+ * which of them Actions reruns; a person confirms within two minutes, and the
+ * Node reads the head again before it asks the code host.
+ */
+export const runPrChecksRerun = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptionsWith(tokens, GITHUB_OPTIONS.rerun);
+    const mode = readTwoPhaseMode(parsed.flags, context);
+    if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);
+    const {
+      confirmPullRequestChecksRerun: confirm,
+      previewPullRequestChecksRerun: preview,
+    } = context.dependencies;
+    if (confirm === undefined || preview === undefined)
+      return yield* unavailable();
+    return yield* runTwoPhase({
+      confirm: (previewed: object) =>
+        Effect.flatMap(confirmRerunOf(previewed), confirm),
+      context,
+      mode,
+      preview: () => Effect.flatMap(readPrChecksRerun(parsed), preview),
+      prompt: {
+        describe: describeRerun,
+        question: "Rerun these failed checks?",
+      },
+      writeConfirm: write(context),
+      writePreview: write(context),
+    });
   });

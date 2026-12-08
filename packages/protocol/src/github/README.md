@@ -3,7 +3,8 @@
 Source candidate for the pull requests a Session watches (`P1-33 PR1`) and
 the optional GitHub App Connections that can read them. By default the Node
 reads through the host's own signed-in `gh` CLI under host authority, with
-no GitHub App (D-461). Maia reads GitHub; it never writes to it. The harness
+no GitHub App (D-461). Maia reads GitHub; its one write reruns a pull
+request's failed Actions jobs, which a person confirms. The harness
 and the Node's existing git login commit, push and open pull requests.
 
 ## Operations
@@ -17,12 +18,37 @@ and the Node's existing git login commit, push and open pull requests.
 | `pr.status`                | read     | CLI, web, Session tool `pulls` | no      |
 | `pr.unlink`                | mutation | CLI, web, Session tool `pulls` | yes     |
 | `pr.watch`                 | mutation | CLI, web                       | yes     |
+| `pr.checks.log.read`       | read     | CLI, Session tool `pulls`      | no      |
+| `pr.checks.rerun.preview`  | read     | CLI, Session tool `pulls`      | no      |
+| `pr.checks.rerun.confirm`  | mutation | CLI, a person only             | yes     |
 
-No operation opens, pushes, merges or comments. An authenticated operator
+No operation opens, pushes, merges or comments; the one write reruns
+checks. An authenticated operator
 without an Invocation attachment may call every operation. A Session may call
-`pr.link`, `pr.status` and `pr.unlink` for its own links alone, through its
-Maia tools (`pulls` group); the Node refuses any other Session's with
-`role_denied`. Watching stays a person's grant, since it queues turns.
+`pr.link`, `pr.status`, `pr.unlink`, `pr.checks.log.read` and
+`pr.checks.rerun.preview` for its own links alone, through its Maia tools
+(`pulls` group); the Node refuses any other Session's with `role_denied`.
+Watching and confirming a rerun stay a person's grant.
+
+## Check logs and reruns
+
+- `pr.checks.log.read` returns the end of the head commit's failed check
+  runs' logs (5 at most), or of one run by `checkRunId`: an Actions job's
+  log, or the run's own output when no Actions job ran it (`source`). Each
+  `untrustedLogTail` holds 16 KiB at most and 64 KiB across the answer; the
+  Node reads 8 MiB of a log at most, strips control characters, masks
+  credential shapes as `***` and stores none of it. A link takes 10 reads an
+  hour; the eleventh is `saturated`.
+- `pr.checks.rerun.preview` lists the head's failed runs, each `supported`
+  when Actions reruns it, and returns an `inputDigest` and a `proof` valid
+  until `validUntil` (2 minutes). The proof is an HMAC under a key the Node
+  keeps in memory, so a restart voids it.
+- `pr.checks.rerun.confirm` takes the preview's digest and proof, reads the
+  head again and refuses with `storage_conflict` when the head moved or the
+  failed runs changed. It reruns each supported job, journals a receipt
+  (target `pr-check-rerun`, one per link and head commit) and emits
+  `pr.checks.rerun`. A head takes 3 reruns; a retried command ID returns its
+  first receipt without a second rerun.
 
 ## Connection
 

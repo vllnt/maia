@@ -24,6 +24,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { PrChecksResource } from "../github/index.js";
 import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
@@ -106,6 +107,8 @@ export type ControlServices = {
   readonly monitor: AdminMonitorService;
   readonly pi?: PiManagedRuntimeService;
   readonly portLeases?: PortLeaseService;
+  /** What reads linked pull requests' checks for the Node's life; absent in Nodes built without vendors. */
+  readonly prChecks?: PrChecksResource;
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
   /** The private-network reach of this Node (D-230); absent where the Node composes no listener. */

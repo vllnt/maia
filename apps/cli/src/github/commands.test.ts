@@ -645,3 +645,198 @@ void test("pr watch refuses --off with an author list, and a missing revision", 
   assert.notEqual(await unguarded.run(["pr", "watch", linkId]), 0);
   assert.deepEqual([...both.requests, ...unguarded.requests], []);
 });
+
+const headSha = "0123456789abcdef0123456789abcdef01234567";
+const rerunDigest = `sha256:${"d".repeat(64)}`;
+const rerunProof = "p".repeat(43);
+const validUntil = "2026-11-03T12:02:00.000Z";
+const logsRead = {
+  headSha,
+  linkId,
+  logs: [
+    {
+      checkRunId: 11,
+      conclusion: "failure",
+      name: "build",
+      source: "actions",
+      truncated: true,
+      untrustedLogTail: "step 1\nerror: boom",
+    },
+  ],
+  method: "pr.checks.log.read",
+} as const;
+const rerunPreview = {
+  actorId: "actor_local_user",
+  commandId: "command_gh1",
+  headSha,
+  inputDigest: rerunDigest,
+  linkId,
+  method: "pr.checks.rerun.preview",
+  proof: rerunProof,
+  runs: [
+    { checkRunId: 11, name: "build", rerun: "supported" },
+    { checkRunId: 21, name: "lint", rerun: "unsupported" },
+  ],
+  validUntil,
+} as const;
+const rerunDone = {
+  actorId: "actor_local_user",
+  commandId: "command_gh1",
+  delivery: "new",
+  headSha,
+  inputDigest: rerunDigest,
+  linkId,
+  method: "pr.checks.rerun.confirm",
+  receipt: receiptOf(
+    "pr.checks.rerun.confirm",
+    { id: `prrerun_${"e".repeat(40)}`, type: "pr-check-rerun" },
+    "1",
+  ),
+  rerun: [11],
+} as const;
+const rerunConfirm = {
+  method: "pr.checks.rerun.confirm",
+  parameters: {
+    commandId: "command_gh1",
+    inputDigest: rerunDigest,
+    linkId,
+    proof: rerunProof,
+    validUntil,
+  },
+} as const;
+
+void test("pr checks log read reads one run's log tail under a header naming it", async () => {
+  const output = answering(logsRead);
+  assert.equal(
+    await output.run([
+      "pr",
+      "checks",
+      "log",
+      "read",
+      linkId,
+      "--check-run",
+      "11",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.checks.log.read",
+      parameters: { checkRunId: 11, linkId },
+    },
+  ]);
+  assert.equal(
+    output.stdout.join(""),
+    "check-run=11\tbuild\tfailure\tactions\ttruncated\nstep 1\nerror: boom\n",
+  );
+  const json = answering(logsRead);
+  assert.equal(
+    await json.run(["--json", "pr", "checks", "log", "read", linkId]),
+    0,
+  );
+  assert.deepEqual(json.requests, [
+    { method: "pr.checks.log.read", parameters: { linkId } },
+  ]);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    command: "pr.checks.log.read",
+    ok: true,
+    result: logsRead,
+  });
+});
+
+void test("pr checks log read refuses a check run that is no positive integer", async () => {
+  const output = answering(logsRead);
+  assert.notEqual(
+    await output.run([
+      "pr",
+      "checks",
+      "log",
+      "read",
+      linkId,
+      "--check-run",
+      "0",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, []);
+});
+
+void test("pr checks rerun --dry-run previews and reruns nothing", async () => {
+  const output = answering(rerunPreview);
+  assert.equal(
+    await output.run([
+      "pr",
+      "checks",
+      "rerun",
+      linkId,
+      "--command-id",
+      "command_gh1",
+      "--dry-run",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.checks.rerun.preview",
+      parameters: { commandId: "command_gh1", linkId },
+    },
+  ]);
+  const text = output.stdout.join("");
+  assert.match(text, /11 +build +supported/u);
+  assert.match(text, /21 +lint +unsupported/u);
+  assert.doesNotMatch(text, new RegExp(rerunProof, "u"));
+});
+
+void test("pr checks rerun --yes previews, then confirms the exact preview", async () => {
+  const output = fixture(
+    (payload) => ({
+      ok: true,
+      result:
+        Reflect.get(new Object(payload), "method") === "pr.checks.rerun.preview"
+          ? rerunPreview
+          : rerunDone,
+    }),
+    "",
+  );
+  assert.equal(
+    await output.run([
+      "pr",
+      "checks",
+      "rerun",
+      linkId,
+      "--command-id",
+      "command_gh1",
+      "--yes",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.checks.rerun.preview",
+      parameters: { commandId: "command_gh1", linkId },
+    },
+    rerunConfirm,
+  ]);
+  assert.equal(
+    output.stdout.join(""),
+    `${linkId}\thead=${headSha}\trerun=11\treceipt_gh1\tnew\n`,
+  );
+});
+
+void test("pr checks rerun --confirm-stdin confirms a piped preview and takes no link", async () => {
+  const output = answering(
+    rerunDone,
+    JSON.stringify({ command: rerunPreview.method, result: rerunPreview }),
+  );
+  assert.equal(
+    await output.run(["pr", "checks", "rerun", "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(output.requests, [rerunConfirm]);
+  const extra = answering(rerunDone, JSON.stringify(rerunPreview));
+  assert.notEqual(
+    await extra.run(["pr", "checks", "rerun", linkId, "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(extra.requests, []);
+});

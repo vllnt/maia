@@ -9,6 +9,9 @@ const GITHUB_METHODS = [
   "connection.github.create",
   "connection.github.revoke",
   "connection.github.show",
+  "pr.checks.log.read",
+  "pr.checks.rerun.confirm",
+  "pr.checks.rerun.preview",
   "pr.link",
   "pr.status",
   "pr.unlink",
@@ -19,8 +22,20 @@ export type GithubRequest = Extract<
   LocalNodeRequestPayload,
   { readonly method: (typeof GITHUB_METHODS)[number] }
 >;
-export type GithubMutationRequest = Exclude<
+/** A linked pull request's checks: their logs and a rerun, which the checks module runs, never the store. */
+export type GithubChecksRequest = Extract<
   GithubRequest,
+  {
+    readonly method:
+      | "pr.checks.log.read"
+      | "pr.checks.rerun.confirm"
+      | "pr.checks.rerun.preview";
+  }
+>;
+/** What the GitHub store runs: the Connections and the links. */
+export type GithubStoreRequest = Exclude<GithubRequest, GithubChecksRequest>;
+export type GithubMutationRequest = Exclude<
+  GithubStoreRequest,
   { readonly method: "connection.github.show" | "pr.status" }
 >;
 export type GithubResult = Extract<
@@ -36,6 +51,16 @@ export type GithubStoreContext = {
 };
 
 const GITHUB_METHOD_SET: ReadonlySet<string> = new Set(GITHUB_METHODS);
+
+const CHECKS_METHODS: ReadonlySet<string> = new Set([
+  "pr.checks.log.read",
+  "pr.checks.rerun.confirm",
+  "pr.checks.rerun.preview",
+]);
+
+export const isGithubChecksRequest = (
+  request: GithubRequest,
+): request is GithubChecksRequest => CHECKS_METHODS.has(request.method);
 
 export const isGithubRequest = (
   request: LocalNodeRequestPayload,

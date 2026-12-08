@@ -1171,8 +1171,11 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: [
+        "confirmPullRequestChecksRerun",
         "createGithubConnection",
         "linkPullRequest",
+        "previewPullRequestChecksRerun",
+        "readPullRequestCheckLogs",
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",

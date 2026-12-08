@@ -3,6 +3,9 @@ import type {
   ConnectionGithubRevokeResult,
   ConnectionGithubShowResult,
   GithubConnection,
+  PrChecksLogReadResult,
+  PrChecksRerunConfirmResult,
+  PrChecksRerunPreviewResult,
   PrLink,
   PrLinkResult,
   PrStatusResult,
@@ -16,6 +19,9 @@ export type GithubResult =
   | ConnectionGithubCreateResult
   | ConnectionGithubRevokeResult
   | ConnectionGithubShowResult
+  | PrChecksLogReadResult
+  | PrChecksRerunConfirmResult
+  | PrChecksRerunPreviewResult
   | PrLinkResult
   | PrStatusResult
   | PrUnlinkResult
@@ -100,11 +106,65 @@ const statusLine = (status: PrStatus): string => {
 };
 
 /**
+ * Each log under a header line naming its run. The tail is the code host's
+ * text, which the Node already stripped of control characters and masked;
+ * it stays data, never an instruction.
+ */
+const logsText = ({ logs }: PrChecksLogReadResult): string =>
+  logs.length === 0
+    ? "No failed checks at the head commit.\n"
+    : logs
+        .map((log) => {
+          const tail = log.untrustedLogTail;
+          return `${tab([
+            `check-run=${String(log.checkRunId)}`,
+            log.name,
+            log.conclusion ?? "-",
+            log.source,
+            log.truncated ? "truncated" : "whole",
+          ])}\n${tail}${tail.endsWith("\n") || tail === "" ? "" : "\n"}`;
+        })
+        .join("\n");
+
+const rerunPreviewText = (preview: PrChecksRerunPreviewResult): string =>
+  `${tab([preview.linkId, `head=${preview.headSha}`, `valid-until=${preview.validUntil}`])}\n${formatRows(
+    preview.runs,
+    (run) => tab([String(run.checkRunId), run.name, run.rerun]),
+    { empty: "No failed checks.", headers: ["CHECK RUN", "NAME", "RERUN"] },
+  )}`;
+
+type ChecksResult =
+  | PrChecksLogReadResult
+  | PrChecksRerunConfirmResult
+  | PrChecksRerunPreviewResult;
+
+const CHECKS_METHODS: ReadonlySet<string> = new Set<ChecksResult["method"]>([
+  "pr.checks.log.read",
+  "pr.checks.rerun.confirm",
+  "pr.checks.rerun.preview",
+]);
+
+const isChecksResult = (result: GithubResult): result is ChecksResult =>
+  CHECKS_METHODS.has(result.method);
+
+const checksText = (result: ChecksResult): string => {
+  switch (result.method) {
+    case "pr.checks.log.read":
+      return logsText(result);
+    case "pr.checks.rerun.confirm":
+      return `${tab([result.linkId, `head=${result.headSha}`, `rerun=${result.rerun.join(",")}`, result.receipt.receiptId, result.delivery])}\n`;
+    case "pr.checks.rerun.preview":
+      return rerunPreviewText(result);
+  }
+};
+
+/**
  * Human text never carries a key: the Node returns none, and `keyCustody`
  * says what became of the one sent. Every value shown matches a protocol
  * pattern, so none holds a control character.
  */
 export const formatGithubResult = ({ result }: CliGithubResult): string => {
+  if (isChecksResult(result)) return checksText(result);
   switch (result.method) {
     case "connection.github.create":
       return `${tab([connectionLine(result.connection), result.keyCustody, result.receipt.receiptId, result.delivery])}\n`;

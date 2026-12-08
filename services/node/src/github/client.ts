@@ -1,11 +1,29 @@
 import type { KeyObject } from "node:crypto";
 
 import { prWebUrlSchema } from "@maiaos/protocol";
-import { Clock, Data, Effect, Redacted, Ref, Schema, Stream } from "effect";
+import {
+  Clock,
+  Effect,
+  Redacted,
+  Ref,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import {
+  type CodeHostChecks,
+  type GithubGetText,
+  GithubReadFailure,
+  jobPath,
+  type LogTail,
+  logTailOf,
+  readHeadChecksWith,
+} from "./checks/index.js";
 import { appJwt } from "./key.js";
 import {
   GITHUB_API_BASE,
@@ -14,14 +32,6 @@ import {
   REQUEST_DEADLINE,
   TOKEN_REFRESH_MARGIN_SECONDS,
 } from "./policy.js";
-
-/** Why a read of GitHub failed, in the terms `pr status` shows. */
-export type ReadFailureReason =
-  "not_found" | "rate_limited" | "unauthorized" | "unavailable";
-
-export class GithubReadFailure extends Data.TaggedError("GithubReadFailure")<{
-  readonly reason: ReadFailureReason;
-}> {}
 
 export type CheckRun = {
   /** Absent until the run completes. */
@@ -81,11 +91,6 @@ export type GithubClient = {
   ) => Effect.Effect<PrReading, GithubReadFailure>;
 };
 
-/** One GET of the REST API by path and query, answering the body's text. */
-export type GithubGetText = (
-  path: string,
-) => Effect.Effect<string, GithubReadFailure>;
-
 /** One App installation the Node reads as. */
 export type AppInstallation = {
   readonly appId: number;
@@ -96,6 +101,8 @@ export type AppInstallation = {
 
 /** Reads as one App installation at a time, sharing one token cache. */
 export type GithubAppClient = {
+  /** The installation's checks: the App needs `actions: read` for a log and `actions: write` for a rerun. */
+  readonly checksFor: (installation: AppInstallation) => CodeHostChecks;
   readonly forInstallation: (installation: AppInstallation) => GithubClient;
 };
 
@@ -206,23 +213,35 @@ type Send = (
 ) => Effect.Effect<string, GithubReadFailure>;
 type TokenCache = Ref.Ref<ReadonlyMap<string, Token>>;
 
+/** A request the host answered with a 2xx status, or why it refused. */
+const accepted = (
+  http: HttpClient.HttpClient,
+  request: HttpClientRequest.HttpClientRequest,
+) =>
+  http.execute(request).pipe(
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    Effect.mapError(unavailable),
+    Effect.filterOrElse(
+      (response) => response.status >= 200 && response.status < 300,
+      (response) => Effect.fail(failureOfStatus(response)),
+    ),
+  );
+
+const withDeadline = <TValue>(
+  effect: Effect.Effect<TValue, GithubReadFailure, Scope.Scope>,
+): Effect.Effect<TValue, GithubReadFailure> =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration: REQUEST_DEADLINE,
+      orElse: () => Effect.fail(unavailable()),
+    }),
+    Effect.scoped,
+  );
+
 const makeSend =
   (http: HttpClient.HttpClient): Send =>
   (request) =>
-    http.execute(request).pipe(
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-      Effect.mapError(unavailable),
-      Effect.filterOrElse(
-        (response) => response.status >= 200 && response.status < 300,
-        (response) => Effect.fail(failureOfStatus(response)),
-      ),
-      Effect.flatMap(boundedText),
-      Effect.timeoutOrElse({
-        duration: REQUEST_DEADLINE,
-        orElse: () => Effect.fail(unavailable()),
-      }),
-      Effect.scoped,
-    );
+    withDeadline(accepted(http, request).pipe(Effect.flatMap(boundedText)));
 
 const decodeJson =
   <TType>(schema: Schema.Codec<TType, unknown>) =>
@@ -471,22 +490,117 @@ const getWith =
       }),
     );
 
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** A 2xx response, or the refusal its status names. */
+const succeeded = (response: HttpClientResponse.HttpClientResponse) =>
+  response.status >= 200 && response.status < 300
+    ? Effect.succeed(response)
+    : Effect.fail(failureOfStatus(response));
+
+/** The log a redirect points to, fetched with no token; an address that is not https fails. */
+const followLog = (
+  http: HttpClient.HttpClient,
+  response: HttpClientResponse.HttpClientResponse,
+) => {
+  if (!REDIRECTS.has(response.status)) return succeeded(response);
+  const location = response.headers.location;
+  return location?.startsWith("https://") === true
+    ? http
+        .execute(
+          HttpClientRequest.get(location, {
+            headers: { ["user-agent"]: "maia-node" },
+          }),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(succeeded))
+    : Effect.fail(unavailable());
+};
+
+/**
+ * A job's log: the API answers with a redirect to a short-lived address of
+ * the log, which the Node follows without the token, so the token never
+ * leaves api.github.com. The body streams into the kept end.
+ */
+const readLogWith = (
+  http: HttpClient.HttpClient,
+  token: Token,
+  path: string,
+): Effect.Effect<LogTail, GithubReadFailure> =>
+  http
+    .execute(
+      HttpClientRequest.get(`${GITHUB_API_BASE}${path}`, {
+        headers: headersFor(Redacted.value(token.value)),
+      }),
+    )
+    .pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        redirect: "manual",
+      }),
+      Effect.mapError(unavailable),
+      Effect.flatMap((response) => followLog(http, response)),
+      Effect.flatMap((response) =>
+        logTailOf(response.stream).pipe(Effect.mapError(unavailable)),
+      ),
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      withDeadline,
+    );
+
+/** Asks the code host to rerun a job; a 2xx answer carries no body. */
+const rerunWith = (http: HttpClient.HttpClient, token: Token, path: string) =>
+  withDeadline(
+    accepted(
+      http,
+      HttpClientRequest.post(`${GITHUB_API_BASE}${path}`, {
+        acceptJson: true,
+        headers: headersFor(Redacted.value(token.value)),
+      }),
+    ),
+  ).pipe(Effect.asVoid);
+
+/** Runs a read or write with an installation's token. */
+type AsInstallation = <TValue>(
+  use: (token: Token) => Effect.Effect<TValue, GithubReadFailure>,
+) => Effect.Effect<TValue, GithubReadFailure>;
+
+const installationChecks = (
+  http: HttpClient.HttpClient,
+  send: Send,
+  as: AsInstallation,
+): CodeHostChecks => ({
+  headChecks: (target) =>
+    as((token) => readHeadChecksWith(getWith(send, token), target)),
+  readLog: (repository, jobId) =>
+    as((token) => readLogWith(http, token, jobPath(repository, jobId, "logs"))),
+  rerun: (repository, jobId) =>
+    as((token) => rerunWith(http, token, jobPath(repository, jobId, "rerun"))),
+});
+
 /** Reads as a GitHub App installation, with a token it mints from the App's key. */
 export const makeGithubClient = Effect.fn("Github.makeClient")(function* () {
-  const send = makeSend(yield* HttpClient.HttpClient);
+  const http = yield* HttpClient.HttpClient;
+  const send = makeSend(http);
   const tokens = yield* Ref.make<ReadonlyMap<string, Token>>(new Map());
-  const forInstallation = (installation: AppInstallation): GithubClient => ({
-    readPullRequest: (target) =>
+  /** Runs `use` with the installation's token; a refused token leaves the cache. */
+  const asInstallation =
+    (installation: AppInstallation) =>
+    <TValue>(
+      use: (token: Token) => Effect.Effect<TValue, GithubReadFailure>,
+    ): Effect.Effect<TValue, GithubReadFailure> =>
       tokenFor(send, tokens, installation).pipe(
-        Effect.flatMap((token) =>
-          readPullRequestWith(getWith(send, token), target),
-        ),
+        Effect.flatMap(use),
         Effect.tapError((failure) =>
           failure.reason === "unauthorized"
             ? forgetToken(tokens, installation.connectionId)
             : Effect.void,
         ),
+      );
+  const forInstallation = (installation: AppInstallation): GithubClient => ({
+    readPullRequest: (target) =>
+      asInstallation(installation)((token) =>
+        readPullRequestWith(getWith(send, token), target),
       ),
   });
-  return { forInstallation } satisfies GithubAppClient;
+  const checksFor = (installation: AppInstallation): CodeHostChecks =>
+    installationChecks(http, send, asInstallation(installation));
+  return { checksFor, forInstallation } satisfies GithubAppClient;
 });

@@ -59,9 +59,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * to 2,407,127 B.
  * A Session's background jobs (`session.background.list`, `.mark` and
  * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
+ * Reading a linked pull request's check logs and rerunning its failed checks
+ * behind a person's confirmation (`pr.checks.log.read`,
+ * `pr.checks.rerun.*`) bring it to 2,437,496 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_426_369 + 8 * 1024;
+const maximumGraphBytes = 2_437_496 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

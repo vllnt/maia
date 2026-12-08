@@ -9,15 +9,19 @@ import {
   type GithubRequest,
   type GithubResult,
   type GithubStoreContext,
+  type GithubStoreRequest,
+  isGithubChecksRequest,
   isGithubRequest,
 } from "./contract.js";
 import { mutateGithub, replayGithubMutation } from "./mutations.js";
 import { showConnections, showStatus } from "./reads.js";
 
-const decodeRequest = (request: GithubRequest): GithubRequest => {
+/** A request the store runs; a checks request is the checks module's and fails as invalid here. */
+const decodeRequest = (request: GithubRequest): GithubStoreRequest => {
   try {
     const parsed = localNodeRequestPayloadSchema.parse(request);
-    if (isGithubRequest(parsed)) return parsed;
+    if (isGithubRequest(parsed) && !isGithubChecksRequest(parsed))
+      return parsed;
   } catch {
     throw makeNodeRuntimeError(
       "frame_invalid",

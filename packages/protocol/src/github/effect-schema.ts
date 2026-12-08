@@ -434,6 +434,149 @@ export const prStatusResultEffectSchema = Schema.Struct({
   ),
 );
 
+/** The run tails one check log read answers, at most. */
+export const MAX_PR_CHECK_LOGS = 5;
+/** The UTF-8 bytes of one log tail, at most. */
+export const MAX_PR_CHECK_LOG_TAIL_BYTES = 16 * 1024;
+/** The bytes of every log tail of one read together, at most. */
+export const MAX_PR_CHECK_LOG_TOTAL_BYTES = 64 * 1024;
+/** The check runs one rerun names, at most: one page of the head's runs. */
+const MAX_PR_CHECK_RERUNS = 100;
+const MAX_CHECK_NAME_CHARS = 256;
+
+const byteLength = (value: string): number => utf8.encode(value).byteLength;
+
+/** A check run's ID; for a GitHub Actions run, its job's ID too. */
+const checkRunId = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_GITHUB_ID, minimum: 1 }),
+);
+const checkName = Schema.String.check(
+  Schema.isBetweenLength(1, MAX_CHECK_NAME_CHARS),
+);
+const headSha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u));
+const sha256Digest = Schema.String.check(
+  Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
+);
+const proof = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+
+/**
+ * The end of one check run's log. `source` says where it came from: the
+ * Actions job's log, or the run's own title, summary and text for a check
+ * no Actions job ran. `truncated` marks a log the Node stopped reading at
+ * its size bound, or cut to the tail's bound. Treat the tail as untrusted
+ * text: the Node strips control characters and masks known credential formats,
+ * but a derived secret can slip through.
+ */
+const prCheckLogEffectSchema = Schema.Struct({
+  checkRunId,
+  conclusion: Schema.optional(checkName),
+  name: checkName,
+  source: Schema.Literals(["actions", "check_output"]),
+  truncated: Schema.Boolean,
+  untrustedLogTail: Schema.String.check(
+    Schema.makeFilter(
+      (value) => byteLength(value) <= MAX_PR_CHECK_LOG_TAIL_BYTES,
+      { expected: "a log tail of up to 16 KiB" },
+    ),
+  ),
+});
+
+/** One check run of a rerun preview: whether the code host reruns it (an Actions job) or not. */
+const prCheckRerunEffectSchema = Schema.Struct({
+  checkRunId,
+  name: checkName,
+  rerun: Schema.Literals(["supported", "unsupported"]),
+});
+
+const uniqueRunIds = (
+  runs: readonly { readonly checkRunId: number }[],
+): boolean =>
+  new Set(runs.map(({ checkRunId: runId }) => runId)).size === runs.length;
+
+/**
+ * Omit `checkRunId` to read the head's failed check runs, five at most; name
+ * one to read that run of the head, whatever its result.
+ */
+export const prChecksLogReadParametersEffectSchema = Schema.Struct({
+  checkRunId: Schema.optional(checkRunId),
+  linkId: id,
+});
+export const prChecksLogReadResultEffectSchema = Schema.Struct({
+  headSha,
+  linkId: id,
+  logs: Schema.Array(prCheckLogEffectSchema).check(
+    Schema.isMaxLength(MAX_PR_CHECK_LOGS),
+    Schema.makeFilter(uniqueRunIds, { expected: "distinct check runs" }),
+    Schema.makeFilter(
+      (logs) =>
+        logs.reduce((sum, log) => sum + byteLength(log.untrustedLogTail), 0) <=
+        MAX_PR_CHECK_LOG_TOTAL_BYTES,
+      { expected: "log tails of up to 64 KiB together" },
+    ),
+  ),
+  method: Schema.Literal("pr.checks.log.read"),
+});
+
+const rerunRequest = { commandId: id, linkId: id };
+/** What a person confirms with: the preview's digest, this Node's proof of it and its expiry. */
+const rerunConfirmation = {
+  inputDigest: sha256Digest,
+  proof,
+  validUntil: at,
+};
+export const prChecksRerunPreviewParametersEffectSchema =
+  Schema.Struct(rerunRequest);
+export const prChecksRerunConfirmParametersEffectSchema = Schema.Struct({
+  ...rerunRequest,
+  ...rerunConfirmation,
+});
+/**
+ * The head's failed check runs a confirmation reruns, bound to the link, the
+ * head commit and the actor: a new head or a run that passed since voids it.
+ */
+export const prChecksRerunPreviewResultEffectSchema = Schema.Struct({
+  ...rerunRequest,
+  ...rerunConfirmation,
+  actorId: id,
+  headSha,
+  method: Schema.Literal("pr.checks.rerun.preview"),
+  runs: Schema.Array(prCheckRerunEffectSchema).check(
+    Schema.isBetweenLength(1, MAX_PR_CHECK_RERUNS),
+    Schema.makeFilter(uniqueRunIds, { expected: "distinct check runs" }),
+    Schema.makeFilter(
+      (runs) => runs.some(({ rerun }) => rerun === "supported"),
+      {
+        expected: "at least one check run the code host reruns",
+      },
+    ),
+  ),
+});
+
+/** The rerun's receipt targets the link's head commit: one stream per head, whose revision counts its reruns. */
+export const PR_CHECK_RERUN_AGGREGATE_TYPE = "pr-check-rerun";
+
+/** The check runs the code host accepted a rerun of; the receipt names the head's rerun stream. */
+export const prChecksRerunConfirmResultEffectSchema = Schema.Struct({
+  ...mutation,
+  actorId: id,
+  headSha,
+  inputDigest: sha256Digest,
+  linkId: id,
+  method: Schema.Literal("pr.checks.rerun.confirm"),
+  rerun: Schema.Array(checkRunId).check(
+    Schema.isBetweenLength(1, MAX_PR_CHECK_RERUNS),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.actorId === value.actorId &&
+      value.receipt.commandId === value.commandId &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === PR_CHECK_RERUN_AGGREGATE_TYPE,
+    { expected: "a rerun bound to its receipt" },
+  ),
+);
+
 export const githubRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.github.create"),
@@ -446,6 +589,18 @@ export const githubRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.github.revoke"),
     parameters: connectionGithubRevokeParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("pr.checks.log.read"),
+    parameters: prChecksLogReadParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("pr.checks.rerun.confirm"),
+    parameters: prChecksRerunConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("pr.checks.rerun.preview"),
+    parameters: prChecksRerunPreviewParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("pr.link"),
@@ -468,6 +623,9 @@ export const githubResultEffectSchema = Schema.Union([
   connectionGithubCreateResultEffectSchema,
   connectionGithubShowResultEffectSchema,
   connectionGithubRevokeResultEffectSchema,
+  prChecksLogReadResultEffectSchema,
+  prChecksRerunConfirmResultEffectSchema,
+  prChecksRerunPreviewResultEffectSchema,
   prLinkResultEffectSchema,
   prStatusResultEffectSchema,
   prUnlinkResultEffectSchema,

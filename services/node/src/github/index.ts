@@ -2,10 +2,12 @@ export {
   executeGithubRequest,
   executeGithubRequestAs,
   type GithubRequestServices,
+  makePrChecksResource,
+  type PrChecksResource,
 } from "./application.js";
+export { GithubReadFailure } from "./checks/index.js";
 export {
   type GithubClient,
-  GithubReadFailure,
   makeGithubClient,
   readPullRequestWith,
 } from "./client.js";
@@ -14,6 +16,7 @@ export {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
 } from "./database-operations.js";
+export { encodeAppKey } from "./key.js";
 export {
   CODE_HOST_CACHE_ENTRIES,
   CODE_HOST_FRESH_SECONDS,

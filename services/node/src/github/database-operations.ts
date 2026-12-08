@@ -8,6 +8,12 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
+import {
+  type PrChecksStore,
+  recordRerun,
+  replayRerun,
+  rerunCount,
+} from "./checks/index.js";
 import type {
   GithubRequest,
   GithubResult,
@@ -22,6 +28,7 @@ import {
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
+  requireReadableLink,
   signalPrStatus,
   type WatchedLink,
   withinHostCap,
@@ -44,7 +51,7 @@ import {
   settlePrWake,
 } from "./wake/index.js";
 
-export type GithubDatabaseOperations = {
+export type GithubDatabaseOperations = PrChecksStore<WatchedLink> & {
   /** Operator requests; each runs at the Node's single writer lock. */
   readonly executeGithubRequest: (
     actorId: string,
@@ -242,8 +249,17 @@ export const makeGithubDatabaseOperations = ({
     ),
   linkedPrSessions: (query) =>
     wrapStoreRead(() => linkedSessionsOf(database, query)),
+  readableLink: (linkId) =>
+    wrapStoreRead(() => requireReadableLink(database, linkId)),
+  recordRerun: (actorId, parameters, done) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      recordRerun(database, { actorId, done, now, parameters }),
+    ),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),
     ),
+  replayRerun: (actorId, parameters) =>
+    wrapStoreRead(() => replayRerun(database, actorId, parameters)),
+  rerunCount: (head) => wrapStoreRead(() => rerunCount(database, head)),
 });
