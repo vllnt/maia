@@ -10,4 +10,5 @@ export {
   queueResumesAfterStop,
   type ResumeSender,
   resumeWaitingTurn,
+  type ResumeWriters,
 } from "./storage.js";

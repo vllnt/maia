@@ -134,6 +134,19 @@ process.stdin.on("data", (chunk) => {
         usage(tokens(100, 40), tokens(100, 40));
         usage(tokens(250, 90), tokens(150, 50));
         complete();
+      } else if (mode === "stream") {
+        appendFileSync(log + ".pids", process.pid + "\\n");
+        let chunk = 0;
+        send({ method: "item/started", params: { ...ids, item: { id: "item_stream", text: "", type: "agentMessage" } } });
+        const timer = setInterval(() => {
+          chunk += 1;
+          send({ method: "item/agentMessage/delta", params: { ...ids, delta: "chunk " + chunk + ";", itemId: "item_stream" } });
+          appendFileSync(log + ".emitted", chunk + "\\n");
+          if (chunk < 80) return;
+          clearInterval(timer);
+          send({ method: "item/completed", params: { ...ids, item: { id: "item_stream", text: "streamed " + chunk + " chunks", type: "agentMessage" } } });
+          send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+        }, 50);
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
