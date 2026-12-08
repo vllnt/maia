@@ -178,7 +178,6 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
-  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
@@ -188,6 +187,7 @@ import {
   migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
+import { migrationOneHundredFiftySql } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1094,10 +1094,10 @@ const migrations: readonly Migration[] = [
     version: 147,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFortyEightSql),
+    checksum: migrationChecksum(migrationOneHundredFiftySql),
     name: "session-triage",
-    sql: migrationOneHundredFortyEightSql,
-    version: 148,
+    sql: migrationOneHundredFiftySql,
+    version: 150,
   },
 ];
 

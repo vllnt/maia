@@ -10,7 +10,7 @@ describe("Session triage", () => {
   it("reads every existing Session as of the upgrade, so none turns unread", () => {
     using database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    applyMigrations(database, 147, now);
+    applyMigrations(database, 149, now);
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(
@@ -21,7 +21,7 @@ describe("Session triage", () => {
       .run(now, now);
     database.exec("PRAGMA foreign_keys = ON");
 
-    applyMigrations(database, 148, now);
+    applyMigrations(database, 150, now);
     const row = database
       .prepare(
         `SELECT actor_id AS actorId, session_id AS sessionId,

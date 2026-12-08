@@ -3,7 +3,7 @@
  * they snoozed it until. A person reads every existing Session as of the
  * upgrade, so the upgrade marks nothing unread.
  */
-export const migrationOneHundredFortyEightSql = `
+export const migrationOneHundredFiftySql = `
 CREATE TABLE session_triage (
   actor_id TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
   session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
