@@ -13,6 +13,7 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import type { PreviewProofs } from "../preview-proof/index.js";
 import {
   makeSessionLaunchGate,
   type SessionLaunchGate,
@@ -28,7 +29,9 @@ import {
   stopSessionByNode,
 } from "./lifecycle-command.js";
 import {
+  confirmSessionTools,
   pinSession,
+  previewSessionTools,
   renameSession,
   type SessionPinInput,
   type SessionRenameInput,
@@ -37,12 +40,18 @@ import {
 } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  readonly confirmSessionTools: (
+    input: Omit<Parameters<typeof confirmSessionTools>[1], "proofs">,
+  ) => Effect.Effect<ReturnType<typeof confirmSessionTools>, NodeRuntimeError>;
   readonly expireUsageLimitSnoozes: Effect.Effect<void, NodeRuntimeError>;
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
   readonly pinSession: (
     input: SessionPinInput,
   ) => Effect.Effect<SessionPinResult, NodeRuntimeError>;
+  readonly previewSessionTools: (
+    input: Omit<Parameters<typeof previewSessionTools>[1], "proofs">,
+  ) => Effect.Effect<ReturnType<typeof previewSessionTools>, NodeRuntimeError>;
   readonly renameSession: (
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
@@ -97,14 +106,41 @@ const persisted =
       (at) => write(database, input, at),
     );
 
-/** Session stop, resume, rename, pin and settings, serialized with every other storage write. */
+const makeToolChangeOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  proofs: PreviewProofs,
+): Pick<
+  SessionLifecycleDatabaseOperations,
+  "confirmSessionTools" | "previewSessionTools"
+> => ({
+  confirmSessionTools: persisted(database, semaphore)(
+    "tool set change",
+    (into, input, at) => confirmSessionTools(into, { ...input, proofs }, at),
+  ),
+  previewSessionTools: (input) =>
+    withWrite(semaphore, "The Session tool set could not be previewed.", (at) =>
+      previewSessionTools(database, { ...input, proofs }, at),
+    ),
+});
+
+type SessionLifecyclePolicy = {
+  readonly maximumActiveSessions?: number;
+  readonly proofs: PreviewProofs;
+};
+
+/** Session lifecycle and settings, serialized with every other storage write. */
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  maximumActiveSessions: number = sessionRuntimePolicy.maximumActiveSessions,
+  {
+    maximumActiveSessions = sessionRuntimePolicy.maximumActiveSessions,
+    proofs,
+  }: SessionLifecyclePolicy,
 ): SessionLifecycleDatabaseOperations => {
   const write = persisted(database, semaphore);
   return {
+    ...makeToolChangeOperations(database, semaphore, proofs),
     expireUsageLimitSnoozes: withWrite(
       semaphore,
       "Session snoozes could not expire.",

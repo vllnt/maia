@@ -1,6 +1,7 @@
 export {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimSessionToolRefresh,
   completeSessionActivation,
   failSessionActivation,
   failSessionActivationRejectingTurns,

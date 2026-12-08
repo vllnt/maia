@@ -34,6 +34,7 @@ const SESSION_EVENT_TYPES = new Set([
   "session.pinned",
   "session.renamed",
   "session.settings.changed",
+  "session.tools.changed",
   "session.resume.requested",
   "session.runtime.failed",
   "session.runtime.recovery.requested",

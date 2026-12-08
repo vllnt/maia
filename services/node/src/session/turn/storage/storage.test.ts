@@ -36,6 +36,7 @@ import {
 
 import { listCompletedTurns, type TurnListEnd } from "./completed.js";
 import {
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   completeTurn,
   failPendingSessionTurns,
@@ -854,6 +855,52 @@ describe("durable session turns", () => {
     });
     /* The second turn reported none, so the third rises from the first's total; the last total fell, a new count. */
     expect(costs).toEqual([0.25, undefined, 0.5, 0.1]);
+  });
+
+  it("uses completion order for cost when a native wake runs ahead of an older queued turn", () => {
+    const queued = Array.from(
+      { length: 4 },
+      (_, index) =>
+        send(database, {
+          commandId: `command_adopted_cost_${String(index)}`,
+          expectedRevision: readSession(database, sessionId).revision,
+          sessionId,
+        }).turn,
+    );
+    const recordedAt = "2026-08-10T08:00:07.000Z";
+    const costs = [0, 2, 1, 3].map((queuedIndex, completionIndex) => {
+      const expected = queued[queuedIndex];
+      if (expected === undefined) throw new Error("Expected a queued turn.");
+      const claimed =
+        queuedIndex === 2
+          ? claimAdoptedQueuedTurn(database, sessionId, {
+              adoptedTurnId: expected.id,
+              recordedAt,
+            })
+          : claimNextQueuedTurn(database, sessionId, recordedAt);
+      expect(claimed?.id).toBe(expected.id);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${expected.id}`, turnId: expected.id },
+        recordedAt,
+      );
+      const completed = completeTurn(
+        database,
+        {
+          reportedSessionCostUsd: completionIndex + 1,
+          responseText: "Done.",
+          turnId: expected.id,
+        },
+        recordedAt,
+      );
+      expect(showSession(database, sessionId).session.latestTurnId).toBe(
+        expected.id,
+      );
+      return "reportedCostUsd" in completed
+        ? completed.reportedCostUsd
+        : undefined;
+    });
+    expect(costs).toEqual([1, 1, 1, 1]);
   });
 
   it("bounds the recoverable pending queue and releases capacity on completion", () => {

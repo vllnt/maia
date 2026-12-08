@@ -257,6 +257,7 @@ export const FLOWS: readonly Flow[] = [
     id: "session-transcript",
     operations: [
       "session.history.read",
+      "session.history.search",
       "session.show",
       "turn.queue.list",
       "turn.show",
