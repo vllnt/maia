@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect } from "vitest";
 import type { TemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
 import { sshRemoteCommand } from "../command/index.js";
 import {
+  keyValues,
   REMOTE_DIAGNOSTIC_PREFIX,
   REMOTE_REFUSAL_EXIT,
   serviceDefinition,
@@ -38,7 +39,6 @@ import { recoverByRollback } from "./recovery.js";
 import {
   awaitNodeReady,
   awaitSessionsBack,
-  keyValues,
   listedValues,
   lockNonce,
   readPages,

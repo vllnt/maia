@@ -30,6 +30,7 @@ import {
   type FileTree,
   type HostFacts,
   type InstallLock,
+  keyValues,
   parseProbeOutput,
   refusalReason,
   renderBridgeScript,
@@ -52,17 +53,6 @@ import {
 } from "./recovery.js";
 
 const READY_DEADLINE = Duration.seconds(90);
-
-const pair = (line: string): readonly [string, string] => {
-  const separator = line.indexOf("=");
-  return separator < 0
-    ? ["", line]
-    : [line.slice(0, separator), line.slice(separator + 1)];
-};
-
-/** The `key=value` lines a step prints, last value per key. */
-export const keyValues = (stdout: string): ReadonlyMap<string, string> =>
-  new Map(stdout.split("\n").map(pair));
 
 /**
  * Every value a step printed for a repeated key, such as `removed`, that the

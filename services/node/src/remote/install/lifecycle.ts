@@ -7,6 +7,7 @@ import {
   currentManifest,
   type HostFacts,
   type InstallManifest,
+  keyValues,
   MAIA_ROOT_ENTRIES,
   planRollback,
   releaseVersionOf,
@@ -28,7 +29,6 @@ import {
 } from "./restore.js";
 import {
   awaitNodeReady,
-  keyValues,
   listedValues,
   NodeHealth,
   probeHost,

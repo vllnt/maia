@@ -130,6 +130,17 @@ export const refusalReason = (
   return id !== undefined && isRefusalId(id) ? REFUSALS[id] : undefined;
 };
 
+const pair = (line: string): readonly [string, string] => {
+  const separator = line.indexOf("=");
+  return separator < 0
+    ? ["", line]
+    : [line.slice(0, separator), line.slice(separator + 1)];
+};
+
+/** The `key=value` lines a script prints, last value per key. */
+export const keyValues = (stdout: string): ReadonlyMap<string, string> =>
+  new Map(stdout.split("\n").map(pair));
+
 /** Every script these steps run below `<root>` holds the caller's lock. */
 export type LockedStep = {
   readonly nonce: string;
@@ -869,19 +880,25 @@ export const renderMarkRestorePointScript = (
  * exists but denies read or search access would list none, and a restore would
  * then take an old backup for this update's, so it refuses and leaves no marker.
  */
-const listBackups = (): readonly string[] => [
+const listBackups = (profiles = '"$states"/*'): readonly string[] => [
   `unreadable() { rm -f "$draft"; ${refuse("restorePointUnreadable")}; }`,
   'readable() { [ -r "$1" ] && [ -x "$1" ]; }',
   'states="$wd/state/maia/state"',
   'if [ -d "$states" ]; then readable "$states" || unreadable; fi',
-  `for profile in "$states"/*; do [ -d "$profile" ] || continue; readable "$profile" || unreadable; backups="$profile/migration-backups"; [ -d "$backups" ] || continue; readable "$backups" || unreadable; for f in "$backups"/${BACKUP_FILES}; do [ -f "$f" ] && printf '%s\\n' "\${f##*/}" >> "$draft"; done; done`,
+  `for profile in ${profiles}; do [ -d "$profile" ] || continue; readable "$profile" || unreadable; backups="$profile/migration-backups"; [ -d "$backups" ] || continue; readable "$backups" || unreadable; for f in "$backups"/${BACKUP_FILES}; do [ -f "$f" ] && printf '%s\\n' "\${f##*/}" >> "$draft"; done; done`,
 ];
 
-/** Counts the profile databases below the working directory, and names the last as `$dir`. */
-const findDatabases = (): readonly string[] => [
+/** Every profile database below a remote install's working directory. */
+const REMOTE_DATABASES = '"$wd"/state/maia/state/*/maia.sqlite';
+
+/** Counts the profile databases among `candidates`, and names the last as `$dir`. */
+const findDatabases = (candidates = REMOTE_DATABASES): readonly string[] => [
   'dir=""; count=0',
-  'for candidate in "$wd"/state/maia/state/*/maia.sqlite; do [ -f "$candidate" ] || continue; dir=${candidate%/maia.sqlite}; count=$((count + 1)); done',
+  `for candidate in ${candidates}; do [ -f "$candidate" ] || continue; dir=\${candidate%/maia.sqlite}; count=$((count + 1)); done`,
 ];
+
+/** A marker that is missing, a link or without its `end` line answers `restore=unsafe`. */
+const MARKER_COMPLETE = `if [ ! -f "$marker" ] || [ -L "$marker" ] || ! grep -qx end "$marker"; then printf 'restore=unsafe\\nreason=no_marker\\n'; exit 0; fi`;
 
 /**
  * A missing or unfinished restore point is `restore=unsafe`: the restore cannot
@@ -893,7 +910,7 @@ const requireMarker = (latest: boolean): readonly string[] => [
   latest
     ? `marker=""; for candidate in "$wd/${RESTORE_MARKER}"${"?".repeat(32)}; do [ -f "$candidate" ] && marker=$candidate; done`
     : 'marker="$wd/' + RESTORE_MARKER + '$nonce"',
-  `if [ ! -f "$marker" ] || [ -L "$marker" ] || ! grep -qx end "$marker"; then printf 'restore=unsafe\\nreason=no_marker\\n'; exit 0; fi`,
+  MARKER_COMPLETE,
 ];
 
 /** Stops one unit by shell variable and checks that systemd reports it down. */
@@ -937,8 +954,11 @@ const DATABASE_GONE = `if [ "$(sed -n 's/^databases=//p' "$marker" | head -n 1)"
  * database is `restore=unsafe`: the restore cannot tell which the update
  * migrated. `noDatabase` is the shell that answers when none exists.
  */
-const findStateDirectory = (noDatabase = DATABASE_GONE): readonly string[] => [
-  ...findDatabases(),
+const findStateDirectory = (
+  noDatabase = DATABASE_GONE,
+  candidates = REMOTE_DATABASES,
+): readonly string[] => [
+  ...findDatabases(candidates),
   `if [ "$count" = 0 ]; then ${noDatabase}; exit 0; fi`,
   `if [ "$count" != 1 ]; then printf 'restore=unsafe\\nreason=many_databases\\n'; exit 0; fi`,
   'no_link "$dir" "$dir/maia.sqlite" "$dir/migration-backups"',
@@ -981,6 +1001,13 @@ const pickBackup = (): readonly string[] => [
   `for f in "$dir"/migration-backups/${BACKUP_FILES}; do if [ -f "$f" ] && [ ! -L "$f" ] && [ "$f" != "$backup" ] && ! grep -qxF -- "\${f##*/}" "$marker"; then printf 'other=%s\\n' "\${f##*/}"; fi; done`,
   `printf 'backup=%s\\n' "\${backup##*/}"`,
 ];
+
+/** The folder that keeps the database a restore at `millis` replaced: `rolled-back-<YYYYMMDDTHHMMSSZ>`, UTC. */
+export const rolledBackName = (millis: number): string =>
+  `rolled-back-${new Date(millis)
+    .toISOString()
+    .replaceAll(/[-:]/gu, "")
+    .replace(/\.\d{3}Z$/u, "Z")}`;
 
 /** The newest `rolled-back-*` folders a restore keeps; the Node counts every entry of the backup directory against a limit. */
 const KEPT_ROLLED_BACK = 3;
@@ -1106,6 +1133,122 @@ export const renderCheckDatabaseScript = (
     ...compareVersions(step.runtime, "-le"),
     ...pickBackup(),
     MIGRATED,
+  ].join("\n");
+
+/** The restore point `release use` keeps in a Maia home: the one its newest switch took. */
+export const LOCAL_RESTORE_POINT = ".restore-point";
+
+/** The one database of the profile whose state directory is `$sd`. */
+const LOCAL_DATABASE = '"$sd"/maia.sqlite';
+
+/**
+ * What a local step on one profile needs: the Maia home that keeps the
+ * restore point, the profile's state directory, and the Node.js binary that
+ * reads SQLite. The caller holds the release's install lock and the
+ * profile's instance lock, so no Node runs on the profile.
+ */
+export type LocalRestoreStep = {
+  readonly home: string;
+  readonly nonce: string;
+  readonly runtime: string;
+  readonly stateDirectory: string;
+};
+
+/**
+ * The prologue of a local step. The remote steps' fragments run unchanged:
+ * `$wd` and `$sd` both name the profile's state directory, and `holds_lock`
+ * has no remote lock to check again, because the caller's locks keep every
+ * Node off the profile for the whole step.
+ */
+const localPrologue = (step: LocalRestoreStep): readonly string[] => {
+  if (!NONCE_PATTERN.test(step.nonce)) throw new TypeError("Invalid nonce.");
+  return [
+    "set -eu",
+    "umask 077",
+    "export LC_ALL=C",
+    `fail() { printf '${REMOTE_DIAGNOSTIC_PREFIX}%s\\n' "$1" >&2; exit ${String(REMOTE_REFUSAL_EXIT)}; }`,
+    `no_link() { for path; do [ ! -L "$path" ] || ${refuse("symbolicLink")}; done; }`,
+    "holds_lock() { :; }",
+    `nonce=${shellQuote(step.nonce)}`,
+    `home=${shellQuote(step.home)}; marker="$home/${LOCAL_RESTORE_POINT}"`,
+    `sd=${shellQuote(step.stateDirectory)}; wd=$sd`,
+    'no_link "$home" "$sd"',
+  ];
+};
+
+/** The restore point must be the one taken when the home switched away from `release`; any other answers `restore=unsafe`. */
+const requireSwitchFrom = (release: string): string =>
+  `if [ "$(sed -n 's/^release=//p' "$marker" | head -n 1)" != ${shellQuote(release)} ] || [ "$(sed -n 's/^state=//p' "$marker" | head -n 1)" != "$sd" ]; then printf 'restore=unsafe\\nreason=other_release\\n'; exit 0; fi`;
+
+/**
+ * Takes the restore point of a local switch from `from` to `to`, in the same
+ * format a remote install's marker has: the schema version of the database,
+ * the migration backups that exist now, the two releases, the state
+ * directory and an `end` line. The new restore point replaces the old one by
+ * rename, so a step that fails half way leaves the old one in place.
+ */
+export const renderLocalMarkRestorePointScript = (
+  step: LocalRestoreStep & { readonly from: string; readonly to: string },
+): string =>
+  [
+    ...localPrologue(step),
+    `draft="$home/${LOCAL_RESTORE_POINT}.draft-$nonce"`,
+    ': > "$draft"',
+    ...findDatabases(LOCAL_DATABASE),
+    `printf 'databases=%s\\n' "$count" >> "$draft"`,
+    'if [ "$count" = 1 ]; then ' +
+      readVersion(step.runtime, {
+        bound: DEFAULT_BUSY_BOUND,
+        database: '"$dir/maia.sqlite"',
+        variable: "marked",
+      }) +
+      `; if [ "$marked_busy" = 1 ]; then rm -f "$draft"; ${refuse("restorePointBusy")}; fi` +
+      `; [ -z "$marked" ] || printf 'version=%s\\n' "$marked" >> "$draft"; fi`,
+    `printf 'release=%s\\nto=%s\\nstate=%s\\n' ${shellQuote(step.from)} ${shellQuote(step.to)} "$sd" >> "$draft"`,
+    ...listBackups('"$sd"'),
+    `printf 'end\\n' >> "$draft"`,
+    'mv -- "$draft" "$marker"',
+  ].join("\n");
+
+/**
+ * Reads, without changing anything, whether going back to `release` needs the
+ * migration backup the switch away from it left: `restore=none` when the
+ * database is not above the restore point's schema, else `restore=unsafe`
+ * with `reason=migrated` and, when one exists, the `backup=` to restore.
+ */
+export const renderLocalCheckDatabaseScript = (
+  step: LocalRestoreStep & { readonly release: string },
+): string =>
+  [
+    ...localPrologue(step),
+    MARKER_COMPLETE,
+    requireSwitchFrom(step.release),
+    ...findStateDirectory("printf 'restore=none\\n'", LOCAL_DATABASE),
+    ...compareVersions(step.runtime, "-le"),
+    ...pickBackup(),
+    MIGRATED,
+  ].join("\n");
+
+/**
+ * Puts back the migration backup the switch away from `release` left, as a
+ * remote rollback does: the same backup choice, the copy proven before
+ * anything moves, the replaced database and its write-ahead files kept in
+ * `migration-backups/<kept>`, and an undo of every move until the rename.
+ */
+export const renderLocalRestoreStateScript = (
+  step: LocalRestoreStep & { readonly kept: string; readonly release: string },
+): string =>
+  [
+    ...localPrologue(step),
+    `kept=${shellQuote(step.kept)}`,
+    MARKER_COMPLETE,
+    requireSwitchFrom(step.release),
+    ...findStateDirectory(DATABASE_GONE, LOCAL_DATABASE),
+    ...compareVersions(step.runtime, "-le"),
+    ...pickBackup(),
+    ...undoOnExit(),
+    ...prepareRestoreCopy(step.runtime),
+    ...swapRestoredDatabase(step.runtime),
   ].join("\n");
 
 /**

@@ -13,7 +13,7 @@ import {
 } from "effect";
 
 import { listAggregateEvents } from "../../../events/index.js";
-import { MIGRATES_REFUSAL, readSelection } from "../../../release/index.js";
+import { readSelection } from "../../../release/index.js";
 import { ProfilePaths } from "../../../runtime/index.js";
 import {
   readServiceState,
@@ -368,11 +368,10 @@ const selectPrevious = (step: MacStep, { previous, version }: MacSwitch) =>
 
 /**
  * Brings the Node back after `release update` failed on the stopped profile:
- * the previous selection when it moved anyway, then a start. The release
- * counts as rolled back (`rolled_back`) when `release update` refused it
- * because it migrates the profile's data, which every later run meets again.
- * Any other failure, such as a busy install lock or an unfinished update,
- * fails the step (`step_failed`), and the run keeps its record of the attempt.
+ * the previous selection when it moved anyway, then a start. The failure,
+ * such as a busy install lock, an unfinished update or data the release
+ * cannot read, fails the step (`step_failed`), and the run keeps its record
+ * of the attempt.
  */
 const selectFailed = (
   step: MacStep,
@@ -393,10 +392,9 @@ const selectFailed = (
         ),
       ),
     );
-    const migrates = cause.message.includes(MIGRATES_REFUSAL);
     return yield* Effect.fail(
       failure(
-        migrates ? "rolled_back" : "step_failed",
+        "step_failed",
         `${version} was not selected (${cause.message}); the Node runs ${previous ?? "its version before"} again.`,
       ),
     );
@@ -448,42 +446,14 @@ const startSelected = (
   );
 
 /**
- * Asks `release use <version> --dry-run` while the Node still runs whether
- * the installed release would migrate the profile's data: the preview
- * plans, with no lock and no record. `release update --yes` refuses such a
- * release, so the install stops here, before the drain and the stop, and the
- * updater holds the release with a plain reason. Any other answer goes on:
- * the update on the stopped profile checks again and stays the authority.
- */
-const refuseMigrating = (step: MacStep, { previous, version }: MacSwitch) =>
-  releaseStep(step.node, step.temporary, [
-    "use",
-    version,
-    "--profile",
-    step.node.profile,
-    "--dry-run",
-  ]).pipe(
-    Effect.catchTag("RemoteInstallError", (error) =>
-      error.message.includes(MIGRATES_REFUSAL)
-        ? Effect.fail(
-            new RemoteInstallError({
-              code: "blocked",
-              held: true,
-              message: `${version} would migrate the data of profile ${step.node.profile}, and the macOS updater does not install a release that migrates data yet. The Node was not stopped and keeps running ${previous ?? "its version"}. Nothing needs doing: the updater holds ${version}, and holds each later release that brings the same migration, until updates can migrate a profile's data.`,
-            }),
-          )
-        : Effect.void,
-    ),
-  );
-
-/**
  * Updates a macOS Node to the release: `release install` while the Node runs,
- * a `release use --dry-run` that holds a release migrating the profile's
- * data before anything changes, the drain the update asks for, a launchd
- * stop, `release update <version> --yes` on the stopped profile, then a start
+ * the drain the update asks for, a launchd stop, `release update <version>
+ * --yes` on the stopped profile, which records a restore point, then a start
  * (`kickstart -k` when launchd still holds the service) and the wait for the
- * Node to answer ready on the version. A release that never becomes ready
- * goes back with `release use previous`, as on Linux.
+ * Node to answer ready on the version. A release that migrates the data does
+ * so at that start, after its backup. A release that never becomes ready
+ * goes back with `release use previous`, which restores that backup when the
+ * data migrated.
  */
 export const installOnMac = (
   node: MacNode,
@@ -498,7 +468,6 @@ export const installOnMac = (
       Effect.mapError(({ message }) => failure("artifacts_invalid", message)),
     );
     const change = { ...(previous === undefined ? {} : { previous }), version };
-    yield* refuseMigrating(step, change);
     const cut = yield* Ref.make(0);
     yield* drainRunning(step, {
       idleWait,
@@ -523,9 +492,9 @@ export const readyOnMac = (
 
 /**
  * Takes the Node back to the version selected before its update, between a
- * launchd stop and a start. `release update` refuses a release that migrates
- * the profile's data, so the version before opens that data unchanged and
- * the rollback restores no database.
+ * launchd stop and a start. `release use previous` restores the migration
+ * backup the update's restore point names when the newer build migrated the
+ * data, and refuses, changing nothing, when that backup is missing.
  */
 export const rollBackOnMac = (
   node: MacNode,
