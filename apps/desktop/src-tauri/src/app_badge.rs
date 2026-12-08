@@ -48,7 +48,9 @@ mod tests {
 
     #[test]
     fn a_count_past_the_bound_is_refused() {
-        let refused = badge_of(MAX_BADGE_COUNT + 1).err().map(|error| error.reason);
+        let refused = badge_of(MAX_BADGE_COUNT + 1)
+            .err()
+            .map(|error| error.reason);
         assert!(matches!(refused, Some(BridgeErrorReason::BoundsExceeded)));
         assert!(badge_of(u32::MAX).is_err());
     }
