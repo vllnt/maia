@@ -345,6 +345,24 @@ two builds, copy a probe build aside and name it with `--binary`; `--runs 0
 --idle 180` measures idle use alone. macOS only. `pnpm metrics` does not
 collect it.
 
+`--remote` measures the app showing a Node other than its own. The run
+starts a second test Node and registers it on the first with `maia node
+register`. A stand-in `ssh` runs that Node's bridge on this Mac: the first
+Node finds the stand-in on its `PATH`, and the probe build takes it from
+`MAIA_DESKTOP_SYNC_SSH`. The app's Workspace Home picks the second Node.
+The page reads its Node list only while shown, so for the pick alone the
+probe lets the page's own code see a shown page; the window stays hidden.
+It sees its real state again 10 seconds later, before the first change.
+The CLI then creates and renames Sessions on the second Node. The remote
+case has no message phase and no browser page. The stand-in has no network
+round trip and no ssh handshake, so its numbers are a best case for a real
+host.
+
+```sh
+node apps/web/e2e/sync/latency.ts --remote --state hidden --gap 60 \
+  --runs 6 --deadline 60 --budget 5000 --out remote.json
+```
+
 ### Suite `agent`
 
 Planned (CE1, [D-173](https://maia-os.vllnt.com/en/docs/decisions#d-173)). Two kinds of number:

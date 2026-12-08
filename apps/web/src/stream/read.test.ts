@@ -11,7 +11,7 @@ import {
   succeeded,
 } from "../testing/fake-page";
 
-import { hasHistory, readStream } from "./read";
+import { canFindHistory, hasHistory, readStream } from "./read";
 
 const read = (answer: (sent: Sent) => Response, history = true) => {
   const page = fakePage(answer);
@@ -130,6 +130,14 @@ describe("whether a Session has a history to read", () => {
 
   it("has one once its executor ran a turn", () => {
     expect(hasHistory({ executor, latestTurnId: "turn_one" })).toBe(true);
+  });
+
+  it("allows Find on a vendor Session before its first Maia turn", () => {
+    expect(canFindHistory({ executor })).toBe(true);
+    expect(
+      canFindHistory({ executor: { ...executor, kind: EXECUTOR_IDS.pi } }),
+    ).toBe(false);
+    expect(canFindHistory({})).toBe(false);
   });
 
   it("has none while the Session just created has run no turn", () => {

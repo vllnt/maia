@@ -24,6 +24,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { passedVariables } from "../../testing/launcher-environment.js";
 import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
+import { treeBytes } from "../../testing/tree-bytes.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -475,9 +476,9 @@ describe("Claude Code host-authority Session", () => {
         "--tools",
         "--allowedTools",
         "--disallowedTools",
-        "--plugin-dir-no-mcp",
       ].filter((forbidden) => argv.includes(forbidden)),
     ).toEqual([]);
+    expect(argv).toContain("--plugin-dir-no-mcp");
   });
 
   it("refuses a Maia-managed Connection: a host Session runs on the user's own Claude configuration", async () => {
@@ -734,16 +735,40 @@ describe("Claude Code synced Skills (D-234)", () => {
     );
   });
 
-  it("gives a host Session each synced Skill in Maia's plugin beside the user's own, and no worker Skill", async () => {
-    const { argv } = await launchHost({ preparation: await prepared() });
+  it("gives a host Session the worker Skill and each synced Skill in Maia's plugin beside the user's own, leaving the user's config as it was", async () => {
+    const home = await mkdtemp(join(directory, "home-"));
+    await mkdir(join(home, ".claude", "skills", "mine"), { recursive: true });
+    await writeFile(join(home, ".claude", "settings.json"), "{}\n");
+    await writeFile(
+      join(home, ".claude", "skills", "mine", "SKILL.md"),
+      "# mine\n",
+    );
+    const before = await treeBytes(home);
+    const { argv } = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(nodeEnvironment),
+          ["HOME", home],
+        ]),
+      },
+      preparation: await prepared(),
+    });
     expect(argv).toContain("--setting-sources=user,project,local");
     expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
     expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
       "# notes\n",
     );
-    await expect(
-      inPlugin(argv, "skills/maia-worker/SKILL.md"),
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
+    expect(await treeBytes(home)).toEqual(before);
+  });
+
+  it("gives a host Session the worker Skill even when its preparation injected none", async () => {
+    const { argv } = await launchHost();
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
   });
 });
 

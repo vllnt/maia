@@ -18,10 +18,14 @@ const DEFAULT_CHILD_TOPICS: readonly ChildWakeTopic[] = [
 export const defaultTriggerId = (childSessionId: string): string =>
   `trg_default_${childSessionId}`;
 
-/** The fires of default triggers alone: the parent wakes this module sends. `alias` names the `trigger_fires` row. */
+/**
+ * The fires of a parent's default triggers on its children alone: the parent
+ * wakes this module sends. A watched pull request's default trigger has
+ * source `pr`, and its own sender. `alias` names the `trigger_fires` row.
+ */
 export const defaultFireSql = (alias: string): string =>
   `EXISTS (SELECT 1 FROM triggers d WHERE d.trigger_id = ${alias}.trigger_id
-    AND d.origin = 'default')`;
+    AND d.origin = 'default' AND d.source = 'session')`;
 
 const parentRowSchema = Schema.Struct({ parentSessionId: Schema.String });
 const decodeParentRow = Schema.decodeUnknownSync(parentRowSchema);

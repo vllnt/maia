@@ -83,8 +83,9 @@ const ROW =
 
 /**
  * Settings › Notifications: OS notifications in this browser when a Session
- * asks for input, fails or finishes, or a machine reports pressure, while
- * the tab is out of sight. The tab's title counts the same items.
+ * the person is not looking at asks for input, fails or finishes, or a
+ * machine reports pressure while the tab is out of sight. The tab's title
+ * counts the same items.
  */
 export const NotificationsSection = () => {
   const { on, permission, toggle } = useNotifyChoice();
@@ -106,8 +107,9 @@ export const NotificationsSection = () => {
             Notifications in this browser
           </p>
           <p className="text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]">
-            When a Session asks for input, fails or finishes, or a machine
-            reports pressure while this tab is out of sight.{" "}
+            When a Session you are not looking at asks for input, fails or
+            finishes, or a machine reports pressure while this tab is out of
+            sight.{" "}
             {undecided
               ? "Allow notifications in the browser's site settings, then turn them on here."
               : STATE_WORDS[permission]}

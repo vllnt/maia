@@ -119,11 +119,16 @@ impl NodeTarget {
 /// A remote Node exactly as the local Node registered it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RemoteTarget {
+    /// When the local Node recorded it: a Node registered again under the
+    /// same name, even at the same revision, is another registration.
+    pub(crate) created_at: String,
     pub(crate) host: String,
     pub(crate) launcher_path: String,
     pub(crate) name: String,
     pub(crate) profile: String,
     pub(crate) revision: String,
+    /// The install root; empty for a Node `maia node register` recorded
+    /// (`origin` `registered`), which runs where it was set up.
     pub(crate) root: String,
 }
 
@@ -136,7 +141,8 @@ impl RemoteTarget {
             self.launcher_path,
             self.profile,
             self.revision,
-            self.root
+            self.root,
+            self.created_at
         ])
         .to_string()
     }
@@ -189,6 +195,15 @@ fn valid_host(host: &str) -> bool {
         && host
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'@' | b'-'))
+}
+
+/// A record time as the Node writes it: a short ISO 8601 text, never empty.
+fn valid_recorded_at(at: &str) -> bool {
+    !at.is_empty()
+        && at.len() <= 64
+        && at
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b":.-+".contains(&byte))
 }
 
 /// An absolute path whose segments are plain names (no `.`, `..` or `//`).
@@ -283,7 +298,9 @@ pub(crate) fn select_remote(response: &Value, name: &str) -> Result<RemoteTarget
     if state != "ready" {
         return Err(unreachable(&format!("It is {state}, not ready.")));
     }
+    let registered = text("origin") == "registered";
     let target = RemoteTarget {
+        created_at: text("createdAt"),
         host: text("host"),
         launcher_path: text("launcherPath"),
         name: name.to_owned(),
@@ -293,7 +310,8 @@ pub(crate) fn select_remote(response: &Value, name: &str) -> Result<RemoteTarget
     };
     let valid = valid_host(&target.host)
         && plain_absolute_path(&target.launcher_path)
-        && plain_absolute_path(&target.root)
+        && (plain_absolute_path(&target.root) || registered && target.root.is_empty())
+        && valid_recorded_at(&target.created_at)
         && valid_profile_name(&target.profile)
         && !target.revision.is_empty()
         && target.revision.bytes().all(|byte| byte.is_ascii_digit());
@@ -913,8 +931,24 @@ pub struct RemoteNodes {
 
 impl Default for RemoteNodes {
     fn default() -> Self {
-        Self::with(PathBuf::from(SSH_PROGRAM), TIMING)
+        Self::with(ssh_program(), TIMING)
     }
+}
+
+/// The system ssh. The SYNC-HIDDEN probe build alone takes a stand-in from
+/// its launch environment (`MAIA_DESKTOP_SYNC_SSH`, an absolute path), so
+/// the harness reaches a second test Node on this machine as a remote one.
+#[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
+fn ssh_program() -> PathBuf {
+    std::env::var_os("MAIA_DESKTOP_SYNC_SSH")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(SSH_PROGRAM))
+}
+
+#[cfg(not(all(feature = "dev-sync-probe", target_os = "macos")))]
+fn ssh_program() -> PathBuf {
+    PathBuf::from(SSH_PROGRAM)
 }
 
 impl RemoteNodes {
@@ -1055,6 +1089,7 @@ pub(crate) mod testing {
 
         pub(crate) fn target(&self) -> RemoteTarget {
             RemoteTarget {
+                created_at: "2026-12-01T09:00:00.000Z".to_owned(),
                 host: "deploy@vps.example".to_owned(),
                 launcher_path: self.launcher_path(),
                 name: "vps".to_owned(),
@@ -1105,8 +1140,9 @@ mod tests {
 
     fn record(name: &str, host: &str, launcher: &str, state: &str) -> Value {
         json!({
-            "host": host, "launcherPath": launcher, "name": name, "profile": "default",
-            "revision": "3", "root": "/home/deploy/.maia", "state": state
+            "createdAt": "2026-12-01T09:00:00.000Z", "host": host, "launcherPath": launcher,
+            "name": name, "profile": "default", "revision": "3", "root": "/home/deploy/.maia",
+            "state": state
         })
     }
 
@@ -1186,6 +1222,63 @@ mod tests {
         );
     }
 
+    /// `maia node register` records a running Node without an install root.
+    fn registered(created_at: &str) -> Value {
+        let mut node = record(
+            "vps",
+            "deploy@vps.example",
+            "/opt/maia/bin/maia-node",
+            "ready",
+        );
+        node.as_object_mut().expect("record").remove("root");
+        node["origin"] = json!("registered");
+        node["createdAt"] = json!(created_at);
+        node
+    }
+
+    #[test]
+    fn a_registered_node_without_an_install_root_is_a_target_bound_to_its_registration() {
+        let first = select_remote(
+            &listed(json!([registered("2026-12-08T01:00:00.000Z")])),
+            "vps",
+        )
+        .expect("a registered Node has no root");
+        let again = select_remote(
+            &listed(json!([registered("2026-12-08T02:00:00.000Z")])),
+            "vps",
+        )
+        .expect("registered again");
+        assert_eq!(first.launcher_path, "/opt/maia/bin/maia-node");
+        assert_ne!(
+            first.confirmation_key(),
+            again.confirmation_key(),
+            "the same name, host and revision registered again is another Node"
+        );
+        let mut installed = record(
+            "vps",
+            "deploy@vps.example",
+            "/opt/maia/bin/maia-node",
+            "ready",
+        );
+        installed.as_object_mut().expect("record").remove("root");
+        let mut unanchored = registered("2026-12-08T01:00:00.000Z");
+        unanchored
+            .as_object_mut()
+            .expect("record")
+            .remove("createdAt");
+        let mut rooted = registered("2026-12-08T01:00:00.000Z");
+        rooted["root"] = json!("relative/root");
+        for invalid in [installed, unanchored, rooted] {
+            assert_eq!(
+                select_remote(&listed(json!([invalid])), "vps")
+                    .expect_err("invalid")
+                    .reason,
+                BridgeErrorReason::DiscoveryInvalid,
+                "{invalid}"
+            );
+        }
+    }
+
     #[test]
     fn a_record_that_could_inject_ssh_options_or_shell_text_is_refused() {
         for (host, launcher) in [
@@ -1239,6 +1332,7 @@ mod tests {
     #[test]
     fn ssh_arguments_match_the_sdk_bridge_command() {
         let target = RemoteTarget {
+            created_at: "2026-12-01T09:00:00.000Z".to_owned(),
             host: "deploy@vps.example".to_owned(),
             launcher_path: "/home/maia/.maia/remote/bin/maia-node-default".to_owned(),
             name: "vps".to_owned(),
@@ -1427,6 +1521,7 @@ mod tests {
 
     fn ready_bridge() -> Bridge {
         let bridge = Bridge::new(RemoteTarget {
+            created_at: "2026-12-01T09:00:00.000Z".to_owned(),
             host: "vps-1".to_owned(),
             launcher_path: "/opt/maia/bin/maia".to_owned(),
             name: "vps-1".to_owned(),

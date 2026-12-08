@@ -32,9 +32,6 @@ export const READ_PAGE_SIZE = 100;
 export const MAX_COMMENT_CHARS = 2000;
 export const MAX_COMMENT_BYTES = 2048;
 
-/** One wake turn stays under the 16 KiB a turn may carry; events that do not fit wait for the next poll. */
-export const MAX_WAKE_BYTES = 12 * 1024;
-
 /** Each request has a size bound and a time bound. */
 export const MAX_RESPONSE_BYTES = 1024 * 1024;
 export const REQUEST_DEADLINE = "15 seconds";

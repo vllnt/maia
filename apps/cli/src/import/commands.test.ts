@@ -157,6 +157,22 @@ const capture = (stdin?: string) => {
   return { io, stderr, stdout };
 };
 
+const foundHistory = {
+  matches: [
+    {
+      after: " again",
+      before: "",
+      match: "Build failed",
+      messageIndex: 51,
+      start: 0,
+    },
+  ],
+  method: "session.history.search",
+  offset: 1,
+  sessionId: "session_01",
+  total: 3,
+} as const;
+
 type Calls = Record<string, unknown[]>;
 
 /** The role, labels and title a preview echoes from its request. */
@@ -205,6 +221,7 @@ const recording = (
     previewSessionAdopt: (input: unknown) =>
       answer("previewSessionAdopt", withManagerFields(preview, input))(input),
     readSessionHistory: answer("readSessionHistory", history),
+    searchSessionHistory: answer("searchSessionHistory", foundHistory),
   } as Partial<CliDependencies> as CliDependencies;
 };
 
@@ -423,6 +440,49 @@ void test("session adopt previews and session history reads a native target", as
     read.output.stdout.join(""),
     "#0\tuser\tFix�it\n#1\ttool:Bash\tBash ls\n#2\tcompaction\t\nnext\t--offset 3\n",
   );
+});
+
+void test("session history search takes literal text and shows the next offset", async () => {
+  const searched = await run([
+    "session",
+    "history",
+    "search",
+    "session_01",
+    "build",
+    "failed",
+    "--offset",
+    "1",
+    "--limit",
+    "1",
+  ]);
+  assert.deepEqual(searched.calls.searchSessionHistory, [
+    { limit: 1, offset: 1, query: "build failed", sessionId: "session_01" },
+  ]);
+  assert.equal(
+    searched.output.stdout.join(""),
+    "2 of 3\t51:0\tBuild failed again\nMore: --offset 2\n",
+  );
+});
+
+void test("session history search accepts a literal option and large continuation offset", async () => {
+  const searched = await run([
+    "session",
+    "history",
+    "search",
+    "session_01",
+    "--offset",
+    "10000001",
+    "--",
+    "--verbose",
+  ]);
+  assert.deepEqual(searched.calls.searchSessionHistory, [
+    {
+      limit: 20,
+      offset: 10_000_001,
+      query: "--verbose",
+      sessionId: "session_01",
+    },
+  ]);
 });
 
 [

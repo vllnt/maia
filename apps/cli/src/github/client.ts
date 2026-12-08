@@ -13,6 +13,7 @@ import {
   prUnlinkParametersSchema,
   type PrWatchParameters,
   prWatchParametersSchema,
+  sessionShowParametersSchema,
 } from "@maiaos/sdk";
 
 import type { CliNodeOperations } from "../local-node/index.js";
@@ -61,8 +62,14 @@ const pullRequestClient = (node: CliNodeOperations) => ({
     ),
 });
 
-/** A linked pull request's changes: unlink it, watch it. */
+/** A linked pull request's changes: unlink it, watch it, and read the Session a watch wakes. */
 const linkChangeClient = (node: CliNodeOperations) => ({
+  showWatchedSession: (sessionId: string) =>
+    node.runValidatedNodeOperation(
+      { sessionId },
+      sessionShowParametersSchema,
+      (client, parameters, options) => client.showSession(parameters, options),
+    ),
   unlinkPullRequest: (input: PrUnlinkParameters) =>
     node.runValidatedNodeOperation(
       input,

@@ -6,6 +6,7 @@ import {
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionHistoryReadParameters,
+  type SessionHistorySearchParameters,
 } from "@maiaos/sdk";
 
 import {
@@ -124,7 +125,8 @@ const readInteger = (
   if (value === undefined) return undefined;
   const number = Number(value);
   if (
-    !/^\d{1,7}$/u.test(value) ||
+    !/^\d+$/u.test(value) ||
+    !Number.isSafeInteger(number) ||
     number < bounds.minimum ||
     number > bounds.maximum
   )
@@ -154,6 +156,30 @@ export const readHistory = (
     target: target.includes(":")
       ? { kind: "native", ...readNativeTarget(target) }
       : { kind: "session", sessionId: target },
+  };
+};
+
+export const readHistorySearch = (
+  tokens: readonly string[],
+): SessionHistorySearchParameters => {
+  const end = tokens.indexOf("--");
+  const options = end === -1 ? tokens : tokens.slice(0, end);
+  const literal = end === -1 ? [] : tokens.slice(end + 1);
+  const parsed = parseOptions(options, new Set(["--limit", "--offset"]));
+  const [sessionId, ...words] = [...parsed.positionals, ...literal];
+  const query = words.join(" ").trim();
+  if (sessionId === undefined || query === "")
+    throw new CliArgumentError("Name a Session and the text to find.");
+  const offset = readInteger(parsed.options.get("--offset"), "--offset", {
+    maximum: Number.MAX_SAFE_INTEGER,
+    minimum: 0,
+  });
+  const limit = parsed.options.get("--limit");
+  return {
+    limit: limit === undefined ? 20 : readPageSize(limit, 50),
+    ...(offset === undefined ? {} : { offset }),
+    query,
+    sessionId,
   };
 };
 

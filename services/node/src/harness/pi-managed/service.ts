@@ -10,6 +10,7 @@ import type {
   ConversationAttachment,
   ConversationTurnSettings,
   RuntimeSessionObservation,
+  TurnCompaction,
 } from "../conversation/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
@@ -23,8 +24,16 @@ export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
   /** Claims nothing when `refuseWhen` reads true, read inside the claim's lock. */
   readonly claimNext: (
-    refuseWhen?: Effect.Effect<boolean>,
+    refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
+    adoptedTurnId?: string,
   ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+  /**
+   * Records one compaction the executor reported for the running turn as a
+   * `turn.compacted` event. A runtime that reports none leaves it out.
+   */
+  readonly onCompacted?: (
+    input: TurnCompaction & { readonly turnId: string },
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onCompleted: (input: {
     /** The model that answered, when the runtime reported it. */
     readonly model?: string;

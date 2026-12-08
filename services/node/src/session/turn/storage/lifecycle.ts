@@ -5,6 +5,8 @@ import {
   connectionModelIdSchema,
   type FailureDetail,
   MAX_TURN_RESPONSE_BYTES,
+  type Session,
+  type SessionEvent,
   type Turn,
   type TurnTokenUsage,
 } from "@maiaos/protocol";
@@ -35,12 +37,14 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
+import { snapshotTurnTools } from "../../storage/tool-selection/index.js";
 import { utf8Prefix } from "../../stream/index.js";
 import {
   persistUsageLimit,
   prepareUsageLimit,
 } from "../../usage-limit/index.js";
 
+import { moveTurnToQueueFront } from "./queue-order.js";
 import {
   decodeTurnRow,
   readTurn,
@@ -247,19 +251,26 @@ const requireState = (
   return row;
 };
 
+type DispatchingTurn = {
+  readonly adopted: boolean;
+  readonly row: TurnRow;
+  readonly session: Session;
+};
+
 const setDispatching = (
   database: DatabaseSync,
-  row: TurnRow,
+  { adopted, row, session }: DispatchingTurn,
   recordedAt: string,
 ): Turn =>
   appendTurnEvent(database, {
     eventPayload: { turnId: row.id },
     eventType: "turn.dispatching",
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      if (adopted) moveTurnToQueueFront(database, row.id);
       const result = database
         .prepare(
-          `UPDATE session_turns SET state = 'dispatching', revision = ?,
-           session_revision = ?, updated_at = ?
+          `UPDATE session_turns SET state = 'dispatching',
+           revision = ?, session_revision = ?, updated_at = ?
            WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
         )
         .run(
@@ -270,6 +281,7 @@ const setDispatching = (
           row.revision,
         );
       requireChanged(result.changes);
+      snapshotTurnTools(database, session);
     },
     recordedAt,
     row,
@@ -278,7 +290,7 @@ const setDispatching = (
 const requireDispatchableSession = (
   database: DatabaseSync,
   sessionId: string,
-): void => {
+): Session => {
   const session = readSession(database, sessionId);
   const activation = database
     .prepare(
@@ -293,6 +305,7 @@ const requireDispatchableSession = (
       true,
     );
   }
+  return session;
 };
 
 /**
@@ -325,19 +338,48 @@ const waitsOnUsageLimit = (
     )
     .get(sessionId) !== undefined;
 
-export const claimNextQueuedTurn = (
+const findQueuedTurn = (
   database: DatabaseSync,
   sessionId: string,
-  recordedAt: string,
-): Turn | undefined => {
-  requireDispatchableSession(database, sessionId);
-  const active = database
+  adoptedTurnId?: string,
+): TurnRow | undefined => {
+  const select = `${turnSelect} WHERE session_id = ? AND state = 'queued'`;
+  const raw =
+    adoptedTurnId === undefined
+      ? statementWithBigInts(
+          database,
+          `${select} ORDER BY sequence LIMIT 1`,
+        ).get(sessionId)
+      : statementWithBigInts(database, `${select} AND turn_id = ?`).get(
+          sessionId,
+          adoptedTurnId,
+        );
+  if (raw === undefined && adoptedTurnId !== undefined)
+    throw makeNodeRuntimeError(
+      "outcome_unknown",
+      "The native wake's queued turn is gone. The runtime must recover before taking another turn.",
+    );
+  return raw === undefined ? undefined : decodeTurnRow(raw);
+};
+
+const hasActiveTurn = (database: DatabaseSync, sessionId: string) =>
+  database
     .prepare(
       `SELECT 1 AS value FROM session_turns
        WHERE session_id = ? AND state IN ('dispatching', 'running') LIMIT 1`,
     )
-    .get(sessionId);
-  if (active !== undefined) return;
+    .get(sessionId) !== undefined;
+
+const claimQueuedTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+  {
+    adoptedTurnId,
+    recordedAt,
+  }: { readonly adoptedTurnId?: string; readonly recordedAt: string },
+): Turn | undefined => {
+  const session = requireDispatchableSession(database, sessionId);
+  if (hasActiveTurn(database, sessionId)) return;
   if (waitsOnPerson(database, sessionId, recordedAt)) return;
   if (findSessionGrantRefusal(database, sessionId) !== undefined) {
     // A revoked grant stops queued work; the check above spares a running turn.
@@ -345,15 +387,27 @@ export const claimNextQueuedTurn = (
     return;
   }
   if (waitsOnUsageLimit(database, sessionId)) return;
-  const raw = statementWithBigInts(
-    database,
-    `${turnSelect} WHERE session_id = ? AND state = 'queued'
-     ORDER BY sequence LIMIT 1`,
-  ).get(sessionId);
-  return raw === undefined
+  const row = findQueuedTurn(database, sessionId, adoptedTurnId);
+  return row === undefined
     ? undefined
-    : setDispatching(database, decodeTurnRow(raw), recordedAt);
+    : setDispatching(
+        database,
+        { adopted: adoptedTurnId !== undefined, row, session },
+        recordedAt,
+      );
 };
+export const claimNextQueuedTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+) => claimQueuedTurn(database, sessionId, { recordedAt });
+
+/** Claims the specific ledger entry for a turn the runtime already started. */
+export const claimAdoptedQueuedTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+  input: { readonly adoptedTurnId: string; readonly recordedAt: string },
+) => claimQueuedTurn(database, sessionId, input);
 
 type RunningInput = {
   readonly nativeTurnId?: string;
@@ -868,6 +922,48 @@ export const reconcileInFlightTurns = (
   const count = rows.length + reconcileFailedSessionTurns(database, recordedAt);
   reconcileSessionActivity(database, recordedAt);
   return count;
+};
+
+/** A compaction the executor reported for a turn, as `turn.compacted` records it. */
+export type TurnCompactionRecord = Extract<
+  SessionEvent,
+  { eventType: "turn.compacted" }
+>["payload"];
+
+/**
+ * Appends one `turn.compacted` event for a turn that has started and not
+ * ended; a late report for an ended turn records nothing. Returns whether it
+ * recorded the event.
+ */
+export const recordTurnCompaction = (
+  database: DatabaseSync,
+  input: TurnCompactionRecord,
+  recordedAt: string,
+): boolean => {
+  const row = readTurnRow(database, input.turnId);
+  if (row.state !== "dispatching" && row.state !== "running") return false;
+  appendTurnEvent(database, {
+    eventPayload: { ...input, turnId: row.id },
+    eventType: "turn.compacted",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      const result = database
+        .prepare(
+          `UPDATE session_turns SET revision = ?, session_revision = ?,
+           updated_at = ? WHERE turn_id = ? AND revision = ?`,
+        )
+        .run(
+          nextRevision,
+          nextSessionRevision,
+          recordedAt,
+          row.id,
+          row.revision,
+        );
+      requireChanged(result.changes);
+    },
+    recordedAt,
+    row,
+  });
+  return true;
 };
 
 /**

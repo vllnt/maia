@@ -3,6 +3,7 @@ import type { SignInStatus } from "@maiaos/sdk/browser/effect";
 import {
   bindShellMenu,
   pickShellFolder,
+  setShellBadge,
   type ShellCapabilities,
   type ShellMenus,
 } from "@maiaos/sdk/shell";
@@ -61,6 +62,8 @@ export type ShellParts = {
   readonly capabilities: ShellCapabilities;
   /** Tells the shell the page mounted: the first run reports, every later run does nothing. */
   readonly reportReady: Effect.Effect<void>;
+  /** Shows the number of items that need the person on the app icon; a shell without a badge shows nothing. */
+  readonly setBadge: (count: number) => Effect.Effect<void>;
   /** The update card's program, which runs for the window's life. */
   readonly update: ShellUpdate;
 };
@@ -129,6 +132,20 @@ const menuBinderOf =
         run,
       ),
     ).pipe(Effect.ignore);
+
+/** The shell's app icon badge as a page program; a shell that refuses it changes nothing. */
+const badgeSetterOf =
+  (bridge: ShellBridge): ShellParts["setBadge"] =>
+  (count) =>
+    Effect.tryPromise(() => setShellBadge(bridge.command, count)).pipe(
+      Effect.ignore,
+    );
+
+/** The shell's own chrome the page drives: its native menu bar and app badge. */
+const chromeOf = (bridge: ShellBridge) => ({
+  bindMenu: menuBinderOf(bridge),
+  setBadge: badgeSetterOf(bridge),
+});
 
 /** A connection and the runtime every program of its page runs in. */
 const pageOf = (connection: ConnectionService): PageConnection => ({
@@ -259,7 +276,6 @@ export const makeShellPage = (
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
     const local = localPageOf(bridge, capabilities, boot);
-    const bindMenu = menuBinderOf(bridge);
     const update = yield* makeShellUpdate(
       shellUpdateCallsOf(bridge.command),
       nodeIdleOf(local.connection),
@@ -276,7 +292,7 @@ export const makeShellPage = (
     );
     return shellPagesOf(
       bridge,
-      { bindMenu, boot, capabilities, reportReady, update },
+      { ...chromeOf(bridge), boot, capabilities, reportReady, update },
       local,
     );
   });

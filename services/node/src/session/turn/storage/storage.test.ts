@@ -36,6 +36,7 @@ import {
 
 import { listCompletedTurns, type TurnListEnd } from "./completed.js";
 import {
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   completeTurn,
   failPendingSessionTurns,
@@ -44,6 +45,7 @@ import {
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  recordTurnCompaction,
 } from "./lifecycle.js";
 import {
   listManagedPiHistory,
@@ -719,6 +721,82 @@ describe("durable session turns", () => {
     ]);
   });
 
+  it("records a compaction of a dispatching or running turn as one turn event, and none for an ended turn", () => {
+    const queued = send(database, {
+      commandId: "command_turn_compaction",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    expect(
+      recordTurnCompaction(
+        database,
+        { trigger: "manual", turnId: queued.id },
+        "2026-08-10T08:00:05.500Z",
+      ),
+    ).toBe(true);
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_compaction", turnId: queued.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    expect(
+      recordTurnCompaction(
+        database,
+        {
+          tokensAfter: 63_000,
+          tokensBefore: 274_000,
+          trigger: "auto",
+          turnId: queued.id,
+        },
+        "2026-08-10T08:00:06.500Z",
+      ),
+    ).toBe(true);
+    completeTurn(
+      database,
+      { responseText: "Done.", turnId: queued.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    expect(
+      recordTurnCompaction(
+        database,
+        { trigger: "auto", turnId: queued.id },
+        "2026-08-10T08:00:08.000Z",
+      ),
+    ).toBe(false);
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "3",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, payload, sessionCursor }) => ({
+        eventType,
+        sessionCursor,
+        ...(eventType === "turn.compacted" ? { payload } : {}),
+      })),
+    ).toEqual([
+      { eventType: "turn.queued", sessionCursor: "4" },
+      { eventType: "turn.dispatching", sessionCursor: "5" },
+      {
+        eventType: "turn.compacted",
+        payload: { trigger: "manual", turnId: queued.id },
+        sessionCursor: "6",
+      },
+      { eventType: "turn.started", sessionCursor: "7" },
+      {
+        eventType: "turn.compacted",
+        payload: {
+          tokensAfter: 63_000,
+          tokensBefore: 274_000,
+          trigger: "auto",
+          turnId: queued.id,
+        },
+        sessionCursor: "8",
+      },
+      { eventType: "turn.completed", sessionCursor: "9" },
+    ]);
+  });
+
   it("keeps a completed turn's executor, account, model and reported cost, and only a model and cost the protocol carries", () => {
     const connectionId = seedTestConnection(database, "usage", {
       executor: "claude-code",
@@ -854,6 +932,52 @@ describe("durable session turns", () => {
     });
     /* The second turn reported none, so the third rises from the first's total; the last total fell, a new count. */
     expect(costs).toEqual([0.25, undefined, 0.5, 0.1]);
+  });
+
+  it("uses completion order for cost when a native wake runs ahead of an older queued turn", () => {
+    const queued = Array.from(
+      { length: 4 },
+      (_, index) =>
+        send(database, {
+          commandId: `command_adopted_cost_${String(index)}`,
+          expectedRevision: readSession(database, sessionId).revision,
+          sessionId,
+        }).turn,
+    );
+    const recordedAt = "2026-08-10T08:00:07.000Z";
+    const costs = [0, 2, 1, 3].map((queuedIndex, completionIndex) => {
+      const expected = queued[queuedIndex];
+      if (expected === undefined) throw new Error("Expected a queued turn.");
+      const claimed =
+        queuedIndex === 2
+          ? claimAdoptedQueuedTurn(database, sessionId, {
+              adoptedTurnId: expected.id,
+              recordedAt,
+            })
+          : claimNextQueuedTurn(database, sessionId, recordedAt);
+      expect(claimed?.id).toBe(expected.id);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${expected.id}`, turnId: expected.id },
+        recordedAt,
+      );
+      const completed = completeTurn(
+        database,
+        {
+          reportedSessionCostUsd: completionIndex + 1,
+          responseText: "Done.",
+          turnId: expected.id,
+        },
+        recordedAt,
+      );
+      expect(showSession(database, sessionId).session.latestTurnId).toBe(
+        expected.id,
+      );
+      return "reportedCostUsd" in completed
+        ? completed.reportedCostUsd
+        : undefined;
+    });
+    expect(costs).toEqual([1, 1, 1, 1]);
   });
 
   it("bounds the recoverable pending queue and releases capacity on completion", () => {

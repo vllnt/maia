@@ -4,6 +4,8 @@ import {
   type SessionRole,
 } from "../session-guard/index.js";
 
+import * as FieldLimits from "./fields/index.js";
+
 export {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
@@ -34,13 +36,15 @@ export const MAX_SESSION_DIFF_PATH_BYTES = 4096;
 /** A Session's start directory, in UTF-8 bytes. */
 export const MAX_SESSION_START_DIRECTORY_BYTES = 4096;
 /** A Session title's length in UTF-16 code units. */
-export const MAX_SESSION_TITLE_LENGTH = 80;
+export const MAX_SESSION_TITLE_LENGTH = FieldLimits.MAX_SESSION_TITLE_LENGTH;
 /** The most labels one Session carries. */
-export const MAX_SESSION_LABELS = 8;
+export const MAX_SESSION_LABELS = FieldLimits.MAX_SESSION_LABELS;
 /** A Session label key's length: a lower-case name. */
-export const MAX_SESSION_LABEL_KEY_LENGTH = 32;
+export const MAX_SESSION_LABEL_KEY_LENGTH =
+  FieldLimits.MAX_SESSION_LABEL_KEY_LENGTH;
 /** A Session label value's length in printable ASCII characters. */
-export const MAX_SESSION_LABEL_VALUE_LENGTH = 64;
+export const MAX_SESSION_LABEL_VALUE_LENGTH =
+  FieldLimits.MAX_SESSION_LABEL_VALUE_LENGTH;
 
 /**
  * Why an orchestrator should look at a Session now, most urgent first; a

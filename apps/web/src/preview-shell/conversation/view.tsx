@@ -19,7 +19,7 @@ import {
   isRunBusy,
 } from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
-import type { ReadAttachedFile } from "../frame";
+import type { HistoryFindReader, ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 import { SecretAsks } from "../secrets";
@@ -52,6 +52,7 @@ import {
 } from "./composer";
 import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
+import { FindBar, FindButton, useFind } from "./find";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
 import { Header } from "./header";
@@ -103,6 +104,7 @@ export type ConversationViewProps = {
   readonly harness?: HarnessTools;
   readonly headerEnd?: ReactNode;
   readonly headerStart?: ReactNode;
+  readonly historyFind?: HistoryFindReader;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
   readonly hrefOf?: (sessionId: string) => string;
   /** Holds a send while the Node saves the Session's next-turn settings. */
@@ -684,6 +686,34 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
   </div>
 );
 
+const EmptyConversation = (props: ConversationViewProps) => {
+  const { hrefOf, onAnswer, onDraftChange, onOpenSession, subject } = props;
+  const reach = reachOf(props);
+  return (
+    <>
+      {subject.read === undefined ? (
+        <EmptyState
+          heading={subject.emptyHeading}
+          hint={reach.command || reach.panel ? COMMAND_HINT : undefined}
+          hrefOf={hrefOf}
+          line={subject.emptyLine}
+          onOpenSession={onOpenSession}
+          onSuggest={onDraftChange}
+          suggestions={subject.suggestions}
+          waiting={subject.waiting}
+        />
+      ) : (
+        // A read that has not answered, failed or met a busy Node never says the conversation has no messages.
+        <NotYetRead subject={subject} />
+      )}
+      {/* A question, a failure or a working turn needs the person even before the first message shows. */}
+      <div className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-chat-pad-x)] empty:hidden">
+        <TurnFooter onAnswer={onAnswer} turn={subject.turn} />
+      </div>
+    </>
+  );
+};
+
 /**
  * One conversation, whoever the person talks to: a Project's manager, a Session shown
  * full page, an Agent's chat or a new Session with no messages. The view
@@ -692,10 +722,10 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
  */
 export const ConversationView = (props: ConversationViewProps) => {
   const { harness, hrefOf, mentions, onAnswer, onArchiveSession } = props;
-  const { onDraftChange } = props;
   const { files, onFork, onOpenFile, onReload, onRetry, readFile } = props;
-  const { onOpenSession, onStopSession, subject } = props;
-  const reach = reachOf(props);
+  const { headerEnd, historyFind, onOpenSession, onStopSession, subject } =
+    props;
+  const find = useFind(historyFind, subject.messages);
   const section = useRef<HTMLElement>(null);
   useOpenFocus(section, subject);
   return (
@@ -706,41 +736,34 @@ export const ConversationView = (props: ConversationViewProps) => {
       // Focusable by script alone: the conversation holds the focus between the rail and the composer.
       tabIndex={-1}
     >
-      <Top {...props} />
+      <Top
+        {...props}
+        headerEnd={
+          <>
+            <FindButton find={find} />
+            {headerEnd}
+          </>
+        }
+      />
+      <FindBar find={find} />
       <ReadNotice onReload={onReload} read={subject.read} />
-      {subject.messages.length === 0 ? (
-        <>
-          {subject.read === undefined ? (
-            <EmptyState
-              heading={subject.emptyHeading}
-              hint={reach.command || reach.panel ? COMMAND_HINT : undefined}
-              hrefOf={hrefOf}
-              line={subject.emptyLine}
-              onOpenSession={onOpenSession}
-              onSuggest={onDraftChange}
-              suggestions={subject.suggestions}
-              waiting={subject.waiting}
-            />
-          ) : (
-            // A read that has not answered, failed or met a busy Node never says the conversation has no messages.
-            <NotYetRead subject={subject} />
-          )}
-          {/* A question, a failure or a working turn needs the person even before the first message shows. */}
-          <div className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-chat-pad-x)] empty:hidden">
-            <TurnFooter onAnswer={onAnswer} turn={subject.turn} />
-          </div>
-        </>
+      {find.messages.length === 0 ? (
+        <EmptyConversation {...props} />
       ) : (
         <Transcript
           cards={subject.kind === "project"}
           commandNames={runnableNamesOf(harness?.list)}
           files={files}
+          findHit={find.hit}
+          findQuery={find.query}
           hrefOf={hrefOf}
+          key={find.older ? "history-window" : "live-history"}
           mentions={mentions}
-          messages={subject.messages}
+          messages={find.messages}
           onAnswer={onAnswer}
           onArchive={onArchiveSession}
           onFork={onFork}
+          onJumpLatest={find.older ? find.close : undefined}
           onOpenFile={onOpenFile}
           onOpenSession={onOpenSession}
           onRetry={onRetry}

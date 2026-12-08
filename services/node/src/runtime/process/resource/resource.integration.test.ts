@@ -395,7 +395,6 @@ describeDarwin("darwin-arm64 native process host", () => {
             return {
               cleanup: yield* process_.cleanup,
               exit: yield* process_.exit,
-              latest: yield* process_.latestSnapshot,
               stderr: yield* Fiber.join(stderr),
               stdout: yield* Fiber.join(stdout),
             };
@@ -404,15 +403,14 @@ describeDarwin("darwin-arm64 native process host", () => {
       ).pipe(Effect.provide(adapterLayer())),
     );
     await expect(access(marker)).resolves.toBeUndefined();
+    // The marker target can exit before the host takes its first resource
+    // sample, so this case asserts no snapshot; a live tree proves one.
     expect(result).toMatchObject({
       cleanup: { proof: "cooperative_group_complete", state: "clean" },
       exit: { code: 0, signal: noSignal, state: "exited" },
       stderr: "stderr\n",
       stdout: "stdout\n",
     });
-    expect(result.latest?.capabilityBitmap).toBeGreaterThan(0n);
-    expect(result.latest?.host.wallTimeMilliseconds.state).toBe("available");
-    expect(result.latest?.target.wallTimeMilliseconds.state).toBe("available");
   });
 
   it("gives the vouched target exactly descriptors 0, 1, and 2", async () => {

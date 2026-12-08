@@ -28,6 +28,7 @@ export {
   type TurnInterruptRuntimeSettlement,
 } from "./interrupt.js";
 export {
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   completeTurn,
   failPendingSessionTurns,
@@ -37,8 +38,10 @@ export {
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  recordTurnCompaction,
   rejectPendingSessionTurns,
   setTurnSignal,
+  type TurnCompactionRecord,
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";

@@ -531,6 +531,57 @@ const watchFlags = [
   "command_gh1",
 ] as const;
 
+/** The Session a watch wakes, as `session.show` reads it; `containment: "none"` is a host-authority Session. */
+const shownSession = (containment?: "none") => ({
+  method: "session.show",
+  session: {
+    ...(containment === undefined ? {} : { containment }),
+    createdAt: at,
+    id: sessionId,
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: 4,
+    state: "running",
+    updatedAt: at,
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  },
+});
+
+/** A Node that watches the pull request and shows its Session. */
+const watchingNode = (containment?: "none") =>
+  fixture((payload) => ({
+    ok: true,
+    result:
+      typeof payload === "object" &&
+      payload !== null &&
+      "method" in payload &&
+      payload.method === "session.show"
+        ? shownSession(containment)
+        : watched(true, []),
+  }));
+
+const sessionRead = {
+  method: "session.show",
+  parameters: { sessionId },
+} as const;
+
+void test("pr watch says up front that a host-authority Session's wakes will be refused", async () => {
+  const host = watchingNode("none");
+  assert.equal(await host.run(watchFlags), 0);
+  assert.deepEqual(host.requests.at(-1), sessionRead);
+  assert.equal(
+    host.stderr.join(""),
+    `Note: Session ${sessionId} has host authority, which only a person prompts. The Node records each wake of this pull request as refused, and 'maia pr status' counts it as skipped.\n`,
+  );
+  const contained = watchingNode();
+  assert.equal(await contained.run(watchFlags), 0);
+  assert.equal(contained.stderr.join(""), "");
+  const json = watchingNode("none");
+  assert.equal(await json.run([...watchFlags, "--json"]), 0);
+  assert.equal(json.stderr.join(""), "");
+});
+
 void test("pr watch turns watching on with the authors it names, and off with --off", async () => {
   const on = answering(watched(true, ["alice", "bob"]));
   assert.equal(
@@ -548,6 +599,7 @@ void test("pr watch turns watching on with the authors it names, and off with --
         watching: true,
       },
     },
+    sessionRead,
   ]);
   const off = answering(watched(false, []));
   assert.equal(await off.run([...watchFlags, "--off"]), 0);
@@ -579,6 +631,7 @@ void test("pr watch with no author names none, so no comment wakes the Session",
         watching: true,
       },
     },
+    sessionRead,
   ]);
 });
 

@@ -234,6 +234,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "renamed",
       "pinned",
       "settings.changed",
+      "tools.changed",
       "stopped",
       "archived",
       "unarchived",
@@ -299,6 +300,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "promoted",
       "promote.lost",
       "edited",
+      "compacted",
     ],
   ],
   [

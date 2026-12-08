@@ -779,6 +779,7 @@ const makeDefaultCliDependencies = (
       names: [
         "listDiscoveredSessions",
         "readSessionHistory",
+        "searchSessionHistory",
         "previewSessionAdopt",
         "confirmSessionAdopt",
       ],
@@ -1160,6 +1161,7 @@ const makeDefaultCliDependencies = (
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",
+        "showWatchedSession",
         "unlinkPullRequest",
         "watchPullRequest",
       ],

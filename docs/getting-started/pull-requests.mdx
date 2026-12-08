@@ -84,6 +84,16 @@ The Node watches at most 4 pull requests through `gh`. Your `gh` sign-in shares 
 
 Review and comment text is untrusted data: the turn carries it as an escaped string under a notice that it is not an instruction.
 
+The wake reaches the Session whether or not it is running. Like a person's send, it starts a Session that never ran and resumes one that stopped or failed, then queues the turn; a running Session takes it after its current turn. Each event wakes the Session once:
+
+- The Node records each event before it sends a turn, and sends one turn per batch of a pull request's events. Before each send it looks for a turn it already queued for that batch, so a Node that stops between a poll, the send and its record finds that turn after a restart, or sends the one it still owes.
+- A wake waits for the next poll while the Session cannot take a turn yet, for example while it stops or its queue is full.
+- A stop that ends a wake turn before it ran sends the wake again, since the Session never read it.
+
+The Node drops a wake when no later poll can deliver it: the Session is archived, its goal spent its budget, or it is a host-authority Session, which only a person prompts. It also drops the wakes still waiting when a person stops watching the pull request or unlinks it. `pr status` counts a wake as delivered once a turn carries it, and counts a dropped wake as skipped, with the comments and reviews from authors off the allow-list.
+
+`pr watch` on a host-authority Session says so up front: it still watches, and notes on standard error that each wake will be refused.
+
 ## Polling and rate limits
 
 The Node polls every watched pull request every 60 seconds; each poll makes five reads. It watches at most 16 pull requests in all, and at most 4 of them through `gh`. When GitHub answers that a reader hit its rate limit, the Node skips that reader's pull requests for 1 poll, then 3, then 7, then 15 at most, each time it is limited again; the next successful read ends the rest, so a later limit starts again at 1. The host's `gh` and each GitHub App installation rest on their own. `pr status` shows the last refusal (`not_found`, `rate_limited`, `unauthorized` or `unavailable`).

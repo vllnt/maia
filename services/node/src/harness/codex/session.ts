@@ -26,10 +26,7 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
-import {
-  MAIA_WORKER_SKILL,
-  workerSkillInjected,
-} from "../../worker-skill/index.js";
+import { workerSkillInjected } from "../../worker-skill/index.js";
 import {
   type ActivationPreparation,
   type ConversationAttachment,
@@ -39,7 +36,6 @@ import {
   type ConversationTurnSettings,
   type ConversationWakeSink,
   type ExecutorSessionActivationInput,
-  injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalAsk,
@@ -78,6 +74,7 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  CODEX_WORKER_SKILL_INSTRUCTIONS,
   codexAdmittedMcpServers,
   codexHostApprovalPolicy,
   codexHostLaunch,
@@ -739,19 +736,25 @@ const isStaleRecord = (
     : turnId !== state.turnId;
 };
 
-/** Reports a turn notification's signal, then hands the record on. */
+/**
+ * Reports a turn notification's signal, then hands the record on. A
+ * compaction that ends in a turn `/compact` started is `manual`.
+ */
 const reportingSignals =
   (
     context: PromptContext,
-    turnId: string,
+    turn: { readonly compaction: boolean; readonly id: string },
     handler: (record: CodexRpcRecord) => void,
   ) =>
   (record: CodexRpcRecord): void => {
     const report =
       record.kind === "notification"
-        ? codexSignal(record.method, record.params, context.threadId)
+        ? codexSignal(record.method, record.params, {
+            compaction: turn.compaction,
+            threadId: context.threadId,
+          })
         : undefined;
-    if (report !== undefined) context.signals?.(turnId, report);
+    if (report !== undefined) context.signals?.(turn.id, report);
     handler(record);
   };
 
@@ -978,13 +981,11 @@ const startTurn = (
   const state = freshTurnState(context.usage, turnModel(context, input));
   const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
+  const compaction = isCompaction(input.message);
   const handler = reportingSignals(
     context,
-    input.turnId,
-    turnRouteHandler(state, deferreds, {
-      compaction: isCompaction(input.message),
-      id: startId,
-    }),
+    { compaction, id: input.turnId },
+    turnRouteHandler(state, deferreds, { compaction, id: startId }),
   );
   const route = context.channel.route({
     budget: codexTurnBudget,
@@ -1273,9 +1274,8 @@ const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
-      ? `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`
+      ? CODEX_WORKER_SKILL_INSTRUCTIONS
       : undefined,
     codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,

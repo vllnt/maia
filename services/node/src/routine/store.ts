@@ -60,7 +60,11 @@ import {
 } from "./trigger.js";
 
 /** The store's read of the executor a template names, for the check before a preview. */
-export { requireRoutineCreate, templateExecutor } from "./preview.js";
+export {
+  fireExecutor,
+  requireRoutineCreate,
+  templateExecutor,
+} from "./preview.js";
 
 type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
 
