@@ -147,7 +147,7 @@ describe("Codex signals", () => {
       "compaction ends",
       "item/completed",
       compaction,
-      { clear: "compacting", compacted: true },
+      { clear: "compacting", compacted: { trigger: "auto" } },
     ],
     [
       "a message item",
@@ -189,7 +189,18 @@ describe("Codex signals", () => {
       undefined,
     ],
   ] as const)("maps %s", (...row) => {
-    expect(codexSignal(row[1], row[2], "thread_1")).toEqual(row[3]);
+    expect(codexSignal(row[1], row[2], { threadId: "thread_1" })).toEqual(
+      row[3],
+    );
+  });
+
+  it("names a compaction a /compact turn ran manual, without token counts Codex does not report", () => {
+    expect(
+      codexSignal("item/completed", compaction, {
+        compaction: true,
+        threadId: "thread_1",
+      }),
+    ).toEqual({ clear: "compacting", compacted: { trigger: "manual" } });
   });
 });
 

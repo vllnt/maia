@@ -45,6 +45,7 @@ import {
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  recordTurnCompaction,
 } from "./lifecycle.js";
 import {
   listManagedPiHistory,
@@ -717,6 +718,82 @@ describe("durable session turns", () => {
       { eventType: "turn.dispatching", sessionCursor: "5" },
       { eventType: "turn.started", sessionCursor: "6" },
       { eventType: "turn.completed", sessionCursor: "7" },
+    ]);
+  });
+
+  it("records a compaction of a dispatching or running turn as one turn event, and none for an ended turn", () => {
+    const queued = send(database, {
+      commandId: "command_turn_compaction",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    expect(
+      recordTurnCompaction(
+        database,
+        { trigger: "manual", turnId: queued.id },
+        "2026-08-10T08:00:05.500Z",
+      ),
+    ).toBe(true);
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_compaction", turnId: queued.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    expect(
+      recordTurnCompaction(
+        database,
+        {
+          tokensAfter: 63_000,
+          tokensBefore: 274_000,
+          trigger: "auto",
+          turnId: queued.id,
+        },
+        "2026-08-10T08:00:06.500Z",
+      ),
+    ).toBe(true);
+    completeTurn(
+      database,
+      { responseText: "Done.", turnId: queued.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    expect(
+      recordTurnCompaction(
+        database,
+        { trigger: "auto", turnId: queued.id },
+        "2026-08-10T08:00:08.000Z",
+      ),
+    ).toBe(false);
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "3",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, payload, sessionCursor }) => ({
+        eventType,
+        sessionCursor,
+        ...(eventType === "turn.compacted" ? { payload } : {}),
+      })),
+    ).toEqual([
+      { eventType: "turn.queued", sessionCursor: "4" },
+      { eventType: "turn.dispatching", sessionCursor: "5" },
+      {
+        eventType: "turn.compacted",
+        payload: { trigger: "manual", turnId: queued.id },
+        sessionCursor: "6",
+      },
+      { eventType: "turn.started", sessionCursor: "7" },
+      {
+        eventType: "turn.compacted",
+        payload: {
+          tokensAfter: 63_000,
+          tokensBefore: 274_000,
+          trigger: "auto",
+          turnId: queued.id,
+        },
+        sessionCursor: "8",
+      },
+      { eventType: "turn.completed", sessionCursor: "9" },
     ]);
   });
 
