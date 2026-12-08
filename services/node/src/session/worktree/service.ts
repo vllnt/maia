@@ -33,6 +33,7 @@ import {
   diffSessionWorktree,
   listWorkspaceBranches,
   sessionGitStatus,
+  shipWorktreeAccess,
   showWorkspaceCodeHost,
 } from "./diff.js";
 import {
@@ -45,7 +46,7 @@ import {
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
 import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
-import { makeSessionShipGit, type SessionShipGit } from "./ship/index.js";
+import { makeSessionShipGit, type SessionShipGit } from "./ship-git.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
@@ -188,6 +189,6 @@ export const makeSessionWorktreeService = (
   pruneDue: pruneDue(input),
   reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
   runPruning: runPruning(input),
-  ship: makeSessionShipGit(input),
+  ship: makeSessionShipGit(shipWorktreeAccess(input)),
   snapshot: (record) => snapshotSessionWorktree(input, record),
 });

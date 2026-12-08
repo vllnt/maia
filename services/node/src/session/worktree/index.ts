@@ -1,24 +1,8 @@
 export {
   derivedCommandId,
-  gitFor,
-  requireLiveWorktree,
-  requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
-export { excludedFromGit } from "./copies.js";
-export { privateIndexFolder, seedIndex } from "./diff.js";
-export { type InsideFile, readFileInside } from "./files.js";
-export {
-  type DiffFile,
-  diffFiles,
-  exitCode,
-  remoteUrls,
-  requireGit,
-  requireRevision,
-  requireSessionBranch,
-  runGit,
-  type SessionGit,
-} from "./git.js";
+export { type InsideFile, readFileInside } from "./files/index.js";
 export {
   makeSessionWorktreeService,
   type SessionWorktreeService,
@@ -36,4 +20,4 @@ export {
   setupRunnerOver,
   type SetupWorktree,
 } from "./setup.js";
-export { type SessionShipGit, type ShipSnapshot } from "./ship/index.js";
+export { type SessionShipGit, type ShipSnapshot } from "./ship-git.js";

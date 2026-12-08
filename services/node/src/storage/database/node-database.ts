@@ -387,7 +387,7 @@ import {
 import {
   makeShipDatabaseOperations,
   type ShipDatabaseOperations,
-} from "../../ship/index.js";
+} from "../../ship/storage/index.js";
 import {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,

@@ -19,12 +19,12 @@ import {
 } from "./code-host.js";
 import {
   SESSION_SHIP_AGGREGATE,
-  type ShipIdentity,
   type ShipInput,
   type ShipResult,
   type ShipServices,
 } from "./contract.js";
 import { requireSealed, sealPreview } from "./seal.js";
+import type { ShipIdentity } from "./storage/index.js";
 import { defaultBody, defaultMessage, titleOf } from "./text.js";
 
 const CONFIRM_METHOD = "session.git.ship.confirm";

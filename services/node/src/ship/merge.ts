@@ -14,12 +14,12 @@ import type { PersistedCommandResult } from "../storage/journal/index.js";
 import { mergePull, readPull, readRepository } from "./code-host.js";
 import {
   PR_MERGE_AGGREGATE,
-  type ShipIdentity,
   type ShipInput,
   type ShipResult,
   type ShipServices,
 } from "./contract.js";
 import { requireSealed, sealPreview } from "./seal.js";
+import type { ShipIdentity } from "./storage/index.js";
 
 const CONFIRM_METHOD = "pr.merge.confirm";
 

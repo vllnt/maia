@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { executeSessionRequest } from "../../application/index.js";
+import { executeSessionRequest } from "../application/index.js";
+
 import {
   makeCodingFixture,
   makeRoot,
   removeRoot,
   runGit,
-} from "../testing/fixture.js";
+} from "./testing/fixture.js";
 
 // Real Git processes in a fixture repository: about 2 s idle, more under gate load.
 vi.setConfig({ testTimeout: 30_000 });

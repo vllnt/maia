@@ -5,9 +5,9 @@ export {
   type ShipRequest,
   type ShipResult,
   type ShipServices,
-  type ShipStore,
 } from "./contract.js";
 export {
   makeShipDatabaseOperations,
   type ShipDatabaseOperations,
-} from "./database-operations.js";
+  type ShipStore,
+} from "./storage/index.js";

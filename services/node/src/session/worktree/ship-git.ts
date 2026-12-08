@@ -1,32 +1,22 @@
-import { join } from "node:path";
+import { Effect, Option, type Scope } from "effect";
 
-import { Effect, Option } from "effect";
-
-import type { GitNetworkAccess } from "../../../project-workspace/repository/index.js";
+import type { GitNetworkAccess } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
-import type { SessionWorktreeRecord } from "../../storage/index.js";
-import { detectCodeHost, parseRemoteUrls } from "../checkout/index.js";
+} from "../../runtime/errors/index.js";
+
+import { detectCodeHost, parseRemoteUrls } from "./checkout/index.js";
 import {
   type DiffFile,
   diffFiles,
-  excludedFromGit,
   exitCode,
-  gitFor,
-  privateIndexFolder,
   remoteUrls,
   requireGit,
-  requireLiveWorktree,
-  requireRecord,
   requireRevision,
-  requireSessionBranch,
   runGit,
-  seedIndex,
   type SessionGit,
-  type SessionWorktreeServiceInput,
-} from "../index.js";
+} from "./git.js";
 
 /** The largest pull request template the Node reads, in bytes. */
 const MAX_TEMPLATE_BYTES = 32 * 1024;
@@ -74,42 +64,36 @@ export type ShipSnapshot = {
 };
 
 /** An active coding Session's live worktree, on its own branch, and the Git that runs there. */
-type Live = {
+export type ShipWorktree = {
+  readonly branch: string;
+  /** The paths a commit leaves out: what the Project copied in and the Skills Maia placed. */
+  readonly excluded: Effect.Effect<readonly string[], NodeRuntimeError>;
   readonly git: SessionGit;
   readonly gitDirectory: string;
-  readonly record: SessionWorktreeRecord;
   readonly rootPath: string;
+  readonly workspaceId: string;
 };
 
-const archived = () =>
-  makeNodeRuntimeError(
-    "configuration_invalid",
-    "The Session's worktree is archived; restore the Session before shipping it.",
-  );
+/**
+ * What a ship reads through the Session worktree service: the live worktree,
+ * refused when archived or off its branch, and a private index file seeded
+ * from the worktree's own, removed when the read's scope closes. The service
+ * passes it in, so this module imports none of the service's own files.
+ */
+export type ShipWorktreeAccess = {
+  readonly index: (
+    gitDirectory: string,
+  ) => Effect.Effect<
+    { readonly file: string; readonly seeded: boolean },
+    NodeRuntimeError,
+    Scope.Scope
+  >;
+  readonly live: (
+    sessionId: string,
+  ) => Effect.Effect<ShipWorktree, NodeRuntimeError>;
+};
 
-const liveWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
-  input: SessionWorktreeServiceInput,
-  sessionId: string,
-) {
-  const record = yield* requireRecord(input, sessionId);
-  if (record.state !== "active") return yield* Effect.fail(archived());
-  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-  const git = gitFor(
-    input,
-    { workspaceId: record.workspaceId },
-    worktree.gitDirectory,
-  );
-  yield* requireSessionBranch(git, {
-    branch: record.branch,
-    rootPath: worktree.rootPath,
-  });
-  return {
-    git,
-    gitDirectory: worktree.gitDirectory,
-    record,
-    rootPath: worktree.rootPath,
-  } satisfies Live;
-});
+type Live = ShipWorktree;
 
 /** Git's answer as one revision, or the refusal `message` names. */
 const gitRevision = (
@@ -154,7 +138,7 @@ const againstRemote = (
   Pick<ShipSnapshot, "ahead" | "behind" | "remoteRevision">,
   NodeRuntimeError
 > =>
-  optionalRevision(live, `refs/remotes/${remote}/${live.record.branch}`).pipe(
+  optionalRevision(live, `refs/remotes/${remote}/${live.branch}`).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () =>
@@ -195,17 +179,18 @@ const readTemplate = (live: Live) =>
 
 /** The tree a commit of the worktree would hold, and the files it changes against HEAD. */
 const stagedSnapshot = Effect.fn("SessionShip.stagedSnapshot")(function* (
-  input: SessionWorktreeServiceInput,
+  access: ShipWorktreeAccess,
   live: Live,
   headRevision: string,
 ) {
-  const indexFile = join(yield* privateIndexFolder(input), "index");
+  const index = yield* access.index(live.gitDirectory);
+  const indexFile = index.file;
   const files = yield* diffFiles(live.git, {
     baseRevision: headRevision,
-    excluded: yield* excludedFromGit(live.git, live.rootPath, live.record),
+    excluded: yield* live.excluded,
     gitDirectory: live.gitDirectory,
     indexFile,
-    indexSeeded: yield* seedIndex(input, live.gitDirectory, indexFile),
+    indexSeeded: index.seeded,
     kind: "worktree",
     rootPath: live.rootPath,
   });
@@ -250,7 +235,7 @@ const readCodeHost = (live: Live) =>
     Effect.map((urls) => {
       const host = detectCodeHost({
         remotes: parseRemoteUrls(urls),
-        workspaceId: live.record.workspaceId,
+        workspaceId: live.workspaceId,
       });
       return {
         remote: host.remote ?? "origin",
@@ -263,19 +248,19 @@ const readCodeHost = (live: Live) =>
 
 /** Reads what a ship of the Session's worktree would publish; it changes nothing. */
 export const readShipSnapshot = Effect.fn("SessionShip.read")(function* (
-  input: SessionWorktreeServiceInput,
+  access: ShipWorktreeAccess,
   sessionId: string,
 ) {
-  const live = yield* liveWorktree(input, sessionId);
+  const live = yield* access.live(sessionId);
   const head = yield* readHead(live);
-  const staged = yield* stagedSnapshot(input, live, head.headRevision);
+  const staged = yield* stagedSnapshot(access, live, head.headRevision);
   const host = yield* readCodeHost(live);
   return {
     ...(yield* againstRemote(live, host.remote)),
     ...head.parent,
     ...host,
     ...(yield* readTemplate(live)),
-    branch: live.record.branch,
+    branch: live.branch,
     files: staged.files,
     headRevision: head.headRevision,
     headTree: head.headTree,
@@ -327,15 +312,15 @@ const commitTree = (live: Live, commit: ShipCommit) =>
  * files on disk stay as they are.
  */
 export const commitShip = Effect.fn("SessionShip.commit")(function* (
-  input: SessionWorktreeServiceInput,
+  access: ShipWorktreeAccess,
   commit: ShipCommit,
 ) {
-  const live = yield* liveWorktree(input, commit.sessionId);
+  const live = yield* access.live(commit.sessionId);
   const revision = yield* commitTree(live, commit);
   const moved = yield* runGit(live.git, {
     args: [
       "update-ref",
-      `refs/heads/${live.record.branch}`,
+      `refs/heads/${live.branch}`,
       revision,
       commit.headRevision,
     ],
@@ -382,7 +367,7 @@ const pushRevision = (live: Live, push: ShipPush) =>
       "--porcelain",
       "--no-verify",
       `${push.network.origin}/${push.repository}.git`,
-      `${push.revision}:refs/heads/${live.record.branch}`,
+      `${push.revision}:refs/heads/${live.branch}`,
     ],
     network: push.network,
     rootPath: live.rootPath,
@@ -404,17 +389,17 @@ const pushRevision = (live: Live, push: ShipPush) =>
  * helper the Node names; the Node never reads a token.
  */
 export const pushShip = Effect.fn("SessionShip.push")(function* (
-  input: SessionWorktreeServiceInput,
+  access: ShipWorktreeAccess,
   push: ShipPush,
 ) {
-  const live = yield* liveWorktree(input, push.sessionId);
+  const live = yield* access.live(push.sessionId);
   yield* pushRevision(live, push);
   yield* requireGit(
     live.git,
     {
       args: [
         "update-ref",
-        `refs/remotes/${push.remote}/${live.record.branch}`,
+        `refs/remotes/${push.remote}/${live.branch}`,
         push.revision,
       ],
       rootPath: live.rootPath,
@@ -435,9 +420,9 @@ export type SessionShipGit = {
 
 /** A ship's Git over the Session worktree service's resources. */
 export const makeSessionShipGit = (
-  input: SessionWorktreeServiceInput,
+  access: ShipWorktreeAccess,
 ): SessionShipGit => ({
-  commit: (commit) => commitShip(input, commit),
-  push: (push) => pushShip(input, push),
-  read: (sessionId) => readShipSnapshot(input, sessionId),
+  commit: (commit) => commitShip(access, commit),
+  push: (push) => pushShip(access, push),
+  read: (sessionId) => readShipSnapshot(access, sessionId),
 });

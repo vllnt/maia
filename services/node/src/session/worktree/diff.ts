@@ -39,9 +39,11 @@ import {
   type DiffSource,
   listBranchReferences,
   remoteUrls,
+  requireSessionBranch,
   statusSnapshot,
 } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
+import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
@@ -273,3 +275,52 @@ export const showWorkspaceCodeHost = Effect.fn("SessionWorktree.codeHost")(
     });
   },
 );
+
+const archived = () =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    "The Session's worktree is archived; restore the Session before shipping it.",
+  );
+
+/** An active coding Session's live worktree, on its own branch, as a ship reads it. */
+const liveShipWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
+  input: SessionWorktreeServiceInput,
+  sessionId: string,
+) {
+  const record = yield* requireRecord(input, sessionId);
+  if (record.state !== "active") return yield* Effect.fail(archived());
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const git = gitFor(
+    input,
+    { workspaceId: record.workspaceId },
+    worktree.gitDirectory,
+  );
+  yield* requireSessionBranch(git, {
+    branch: record.branch,
+    rootPath: worktree.rootPath,
+  });
+  return {
+    branch: record.branch,
+    excluded: excludedFromGit(git, worktree.rootPath, record),
+    git,
+    gitDirectory: worktree.gitDirectory,
+    rootPath: worktree.rootPath,
+    workspaceId: record.workspaceId,
+  } satisfies ShipWorktree;
+});
+
+/** A ship's view of the Session worktree service: its live worktree and a seeded private index. */
+export const shipWorktreeAccess = (
+  input: SessionWorktreeServiceInput,
+): ShipWorktreeAccess => ({
+  index: (gitDirectory) =>
+    privateIndexFolder(input).pipe(
+      Effect.map((folder) => join(folder, "index")),
+      Effect.flatMap((file) =>
+        seedIndex(input, gitDirectory, file).pipe(
+          Effect.map((seeded) => ({ file, seeded })),
+        ),
+      ),
+    ),
+  live: (sessionId) => liveShipWorktree(input, sessionId),
+});

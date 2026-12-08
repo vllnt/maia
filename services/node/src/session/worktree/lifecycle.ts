@@ -18,7 +18,7 @@ import {
   injectSyncedSkills,
   injectWorkerSkills,
 } from "./copies.js";
-import { isInside, pathKind } from "./files.js";
+import { isInside, pathKind } from "./files/index.js";
 import {
   configFileList,
   repositoryConfigList,
