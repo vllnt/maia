@@ -558,6 +558,9 @@ describe("Claude coding sandbox", () => {
       procEnvironMitigation: true,
     });
     expect(sandbox.filesystem?.allowRead).toContain("/proc/[0-9]*/environ");
+    expect(sandbox.filesystem?.allowRead).toContain(
+      "/proc/self/task/*/environ",
+    );
     expect(sandbox.enableWeakerNestedSandbox).toBe(false);
     expect(sandbox.filesystem?.denyRead).toContain("/home");
     expect(sandbox.failIfUnavailable).toBe(true);

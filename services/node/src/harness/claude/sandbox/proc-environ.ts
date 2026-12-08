@@ -10,6 +10,12 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  * per-process files makes Claude skip that expansion, which cuts the
  * arguments to a handful and shrinks the window: a run with Claude 2.1.302
  * went from 531 such arguments to one, the launching process's own thread.
+ * Claude 2.1.325 failed every command on that one: bwrap could not make
+ * `/proc/<claude pid>/task/<same id>/environ`. Claude resolves `/proc/self`
+ * to its own process, so `/proc/self/task/*` re-allows that file and no
+ * other process's threads: a measured run kept no per-thread bind. Those
+ * binds land before bwrap's fresh `/proc` mount covers them, so they never
+ * hid anything from the command.
  *
  * The allow is safe while Claude gives the sandbox a fresh procfs (the
  * `--unshare-pid` and `--proc` arguments). `enableWeakerNestedSandbox` swaps
@@ -21,7 +27,10 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  * Maia does not check. `[0-9]*` leaves
  * `self` and `thread-self` alone, which `*` would also re-allow.
  */
-export const PROC_ENVIRON_ALLOW = "/proc/[0-9]*/environ";
+export const PROC_ENVIRON_ALLOWS = [
+  "/proc/[0-9]*/environ",
+  "/proc/self/task/*/environ",
+] as const;
 
 /**
  * Claude Code versions that get the allow: 2.1.302, the version of the
@@ -33,14 +42,18 @@ const APPROVED_BEFORE = [2, 2, 0] as const;
 const APPROVED_RANGE = "2.1.302 up to, not including, 2.2.0";
 
 const compared = (version: readonly number[], bound: readonly number[]) =>
-  version.reduce(
+  bound.reduce(
     (result, part, index) =>
-      result === 0 ? Math.sign(part - (bound[index] ?? 0)) : result,
+      result === 0 ? Math.sign((version[index] ?? 0) - part) : result,
     0,
   );
 
-/** Whether a `major.minor.patch` version lies in the approved range. */
+/** A whole `major.minor.patch` version and nothing else; `2.1` or `2.1.302-rc` is not one. */
+const STRICT_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/u;
+
+/** Whether a strict `major.minor.patch` version lies in the approved range. */
 export const inApprovedRange = (version: string): boolean => {
+  if (!STRICT_VERSION.test(version)) return false;
   const parts = version.split(".").map(Number);
   return (
     compared(parts, APPROVED_FROM) >= 0 && compared(parts, APPROVED_BEFORE) < 0
@@ -54,16 +67,26 @@ const MANAGED_SETTINGS_FOLDER = "/etc/claude-code/managed-settings.d";
 /**
  * Top-level settings an administrator file may set without withholding the
  * allow: hooks and permission rules change what tools may do, never which
- * procfs the sandbox mounts. A `sandbox` object counts while it leaves
- * `enableWeakerNestedSandbox` unset or false. Any other key could name a
- * further policy source or an environment variable Maia does not track, so it
- * withholds.
+ * procfs the sandbox mounts. A `sandbox` object counts while every key it
+ * sets is one of `SAFE_SANDBOX_VALUES`, set to its safe value. Any other key
+ * could name a further policy source or an environment variable Maia does not
+ * track, so it withholds.
  */
 const HARMLESS_MANAGED_KEYS: ReadonlySet<string> = new Set([
   "$schema",
   "hooks",
   "permissions",
   "sandbox",
+]);
+
+/**
+ * The `sandbox` keys an administrator file may set, each with the one value
+ * that keeps the sandbox on and its procfs fresh. Any other key, or another
+ * value, withholds.
+ */
+const SAFE_SANDBOX_VALUES: ReadonlyMap<string, boolean> = new Map([
+  ["enabled", true],
+  ["enableWeakerNestedSandbox", false],
 ]);
 
 /** Any JSON document; the checks below read its shape. */
@@ -100,10 +123,12 @@ export const managedSettingsConflict = (
     return Option.some(
       `${path} sets 'sandbox' to a value that is not an object`,
     );
-  return sandbox.enableWeakerNestedSandbox === undefined ||
-    sandbox.enableWeakerNestedSandbox === false
+  const unsafe = Object.entries(sandbox).find(
+    ([key, value]) => SAFE_SANDBOX_VALUES.get(key) !== value,
+  );
+  return unsafe === undefined
     ? Option.none()
-    : Option.some(`${path} sets 'sandbox.enableWeakerNestedSandbox'`);
+    : Option.some(`${path} sets 'sandbox.${unsafe[0].slice(0, 64)}'`);
 };
 
 const unreadable = (path: string) => Option.some(`${path} could not be read`);
@@ -149,23 +174,32 @@ const FIRST_PARTY_HOST = "api.anthropic.com";
  * accounts, which override inline settings, and skips them when
  * `ANTHROPIC_BASE_URL` names another host (Claude 2.1.302 marks that
  * `custom_base_url`). A gateway Connection with its own base URL gets the
- * allow, and no other kind does.
+ * allow, and no other kind does: a CLI-config account keeps the user's own
+ * Claude folder, whose cached state Maia does not read. The base URL must be
+ * HTTP or HTTPS with a host name; Claude's host with a trailing dot or any
+ * port is still Claude's host.
  */
-const ownsBaseUrl = (baseUrl: string | undefined): boolean =>
-  baseUrl !== undefined &&
-  URL.canParse(baseUrl) &&
-  new URL(baseUrl).host !== FIRST_PARTY_HOST;
+const ownsBaseUrl = (baseUrl: string | undefined): boolean => {
+  if (baseUrl === undefined || !URL.canParse(baseUrl)) return false;
+  const { hostname, protocol } = new URL(baseUrl);
+  const host = hostname.replace(/\.+$/u, "");
+  return (
+    (protocol === "https:" || protocol === "http:") &&
+    host !== "" &&
+    host !== FIRST_PARTY_HOST
+  );
+};
 
 /**
  * WSL can inherit Windows managed files. Claude 2.1.302 calls a kernel WSL
  * when its lowercased `/proc/version` contains `microsoft` or `wsl` (a custom
  * `6.12.10-WSL2-custom` counts), so the same two markers withhold here, in the
- * kernel release too. An unreadable answer withholds as well.
+ * kernel release too. An unreadable or empty answer withholds as well.
  */
 const onWsl = (files: FileSystem.FileSystem) =>
   Effect.forEach(["/proc/version", "/proc/sys/kernel/osrelease"], (path) =>
     files.readFileString(path).pipe(
-      Effect.map((text) => /microsoft|wsl/iu.test(text)),
+      Effect.map((text) => text.trim() === "" || /microsoft|wsl/iu.test(text)),
       Effect.orElseSucceed(() => true),
     ),
   ).pipe(Effect.map((answers) => answers.includes(true)));
@@ -175,7 +209,7 @@ type Input = {
   readonly executableSha256?: string;
   readonly executableVersion?: ExecutableVersionReader;
   readonly files: FileSystem.FileSystem;
-  /** The gateway Connection's base URL; none for a subscription or API-key Session. */
+  /** The gateway Connection's base URL; none for a subscription, API-key or CLI-config Session. */
   readonly gatewayBaseUrl?: string;
   readonly platform: NodeJS.Platform;
 };
