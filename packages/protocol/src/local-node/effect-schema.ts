@@ -132,6 +132,10 @@ import {
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
 import {
+  projectLinksRequestEffectSchema,
+  projectLinksResultEffectSchema,
+} from "../project-links/effect-schema.js";
+import {
   projectPageRequestEffectSchema,
   projectPageResultEffectSchema,
 } from "../project-page/effect-schema.js";
@@ -357,6 +361,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
   mcpServersRequestEffectSchema,
+  projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
   sourceControlRequestEffectSchema,
@@ -801,6 +806,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
   typeof mcpServersResultEffectSchema,
+  typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
   typeof sourceControlResultEffectSchema,
@@ -871,6 +877,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
     mcpServersResultEffectSchema,
+    projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
     sourceControlResultEffectSchema,

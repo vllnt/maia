@@ -284,6 +284,7 @@ export const FrameDock = ({
               <ProjectSettings
                 projectId={projectId}
                 projectName={project?.name ?? "Project"}
+                workspaceId={workspaceId}
               />
             ),
           })}

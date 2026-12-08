@@ -79,7 +79,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 178 operations whose protocol feature
+  `node_request` admits only the 181 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -95,6 +95,7 @@ text works and microphone startup fails closed.
   `harness.install.confirm`, `harness.update.confirm`, `inbox.respond`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
+  `project.links.change.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
   `secret.set.confirm`, `session.adopt.confirm`, `session.command.confirm`,
   `session.fork.confirm`, `session.switch.confirm`,
