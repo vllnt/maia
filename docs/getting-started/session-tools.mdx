@@ -15,24 +15,24 @@ The Node starts that server from its own runtime and its own CLI bundle, by abso
 
 ## Groups
 
-| Group      | Tools                                                                                                                                                                                                          |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core`     | `context_show`, `session_tools_show`                                                                                                                                                                           |
-| `board`    | The 12 `board_*` tools: tasks and threads                                                                                                                                                                      |
-| `browser`  | The six `browser_*` tools: your own headless browser                                                                                                                                                           |
-| `inbox`    | `inbox_post`: a text your person must read, in their inbox until they read it                                                                                                                                  |
-| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                                                                                                             |
-| `pages`    | `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch`, `project_page_restore`; for an orchestrator also `project_page_create`, `project_page_move` and `project_page_archive` |
-| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                                                                                    |
-| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests; `session_git_ship_preview` and `pr_merge_preview`: proposals a person confirms                                                    |
-| `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                                                                                                |
-| `secrets`  | `secret_request`                                                                                                                                                                                               |
-| `spawn`    | `session_create`                                                                                                                                                                                               |
-| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond`; a worker holds `turn_show` alone                                              |
-| `goals`    | `goal_list`, your Project's goals you may read; for an orchestrator also the six `goal_*` tools that drive a child's goal                                                                                      |
-| `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                                                                                                    |
-| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                                                                                                           |
-| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                                                               |
+| Group      | Tools                                                                                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`     | `context_show`, `session_tools_show`                                                                                                                                                                                    |
+| `board`    | The 12 `board_*` tools: tasks and threads                                                                                                                                                                               |
+| `browser`  | The six `browser_*` tools: your own headless browser                                                                                                                                                                    |
+| `inbox`    | `inbox_post`: a text your person must read, in their inbox until they read it                                                                                                                                           |
+| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                                                                                                                      |
+| `pages`    | `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch`, `project_page_restore`; for an orchestrator also `project_page_create`, `project_page_move` and `project_page_archive`          |
+| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                                                                                             |
+| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests; `session_git_ship_preview` and `pr_merge_preview`: proposals a person confirms                                                             |
+| `runtime`  | `node_status`, the four `port_lease_*` tools, `session_background_list` and `session_background_mark`                                                                                                                   |
+| `secrets`  | `secret_request`                                                                                                                                                                                                        |
+| `spawn`    | `session_create`                                                                                                                                                                                                        |
+| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond`; a worker holds `turn_show` alone                                                       |
+| `goals`    | `goal_list`, your Project's goals you may read; for an orchestrator also the six `goal_*` tools that drive a child's goal                                                                                               |
+| `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages; `session_background_cancel_preview` and `session_background_cancel_confirm`, for a child's background jobs |
+| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                                                                                                                    |
+| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                                                                        |
 
 `session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
@@ -162,10 +162,10 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 | An orchestrator with no Project                | 7     | 7,500  | 7,500  |
 | A Project's main Session                       | 11    | 10,602 | 10,602 |
 | A main Session with a live child               | 19    | 17,156 | 17,156 |
-| A worker whose executor lists tools once       | 50    | 43,293 | 43,293 |
-| A main Session whose executor lists tools once | 72    | 65,311 | 65,311 |
+| A worker whose executor lists tools once       | 56    | 46,984 | 46,984 |
+| A main Session whose executor lists tools once | 80    | 70,883 | 70,883 |
 
-A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. The `pages` group (KNOWLEDGE K1) is loaded on demand, so no starting list grows; it raised the lists-once budgets to their measured bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size. One tool with its schema stays within 3,072 bytes and its description within 768.
+A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. The `pages` group (KNOWLEDGE K1) is loaded on demand, so no starting list grows; it raised the lists-once budgets to their measured bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size. The background-job tools (BACKGROUND-WORK) sit in the on-demand `runtime` and `queue` groups, so no starting list grows; they raised the lists-once budgets to their measured bytes. One tool with its schema stays within 3,072 bytes and its description within 768.
 
 ## Add a tool
 

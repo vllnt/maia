@@ -91,6 +91,17 @@ const hasActiveTurn = (database: DatabaseSync, sessionId: string): boolean =>
     )
     .get(sessionId) !== undefined;
 
+/** Whether the Session marked itself as waiting on a background job (`session.background.mark`). */
+const waitsOnBackground = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS marked FROM session_background_marks WHERE session_id = ? LIMIT 1",
+    )
+    .get(sessionId) !== undefined;
+
 const readSessionRow = (
   database: DatabaseSync,
   sessionId: string,
@@ -134,6 +145,7 @@ export const readSessionStatus = (
   const signal = readRunningSignal(database, sessionId);
   const status = statusOf({
     armedTriggers: readArmedTriggers(database, sessionId),
+    backgroundWait: waitsOnBackground(database, sessionId),
     hasActiveTurn: hasActiveTurn(database, sessionId),
     ...(latestTurnState === undefined ? {} : { latestTurnState }),
     ...(front === undefined ? {} : { prompt: front }),

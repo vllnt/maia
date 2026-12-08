@@ -1,3 +1,4 @@
+export { RunningJobsReaderProvider } from "./running-jobs";
 export { dotOf, questionOf } from "./session-row";
 export { ErrorPill, StatusDot } from "./session-row-marks";
 export type { SessionsGroupsProps } from "./sessions-groups";

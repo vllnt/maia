@@ -269,6 +269,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "activity.changed",
       "status.changed",
       "usage-limit.changed",
+      "background.marked",
+      "background.cancelled",
       // A Session's claim on a native session (D-426), with strict payloads.
       "attached",
       "detached",

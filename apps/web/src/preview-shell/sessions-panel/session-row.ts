@@ -1,4 +1,5 @@
 import { STATE_WORDS } from "../../words";
+import { backgroundLineOf } from "../session-tab";
 
 import type { SessionRow, SessionStatus } from "..";
 
@@ -97,9 +98,9 @@ export const lineOf = (session: SessionRow): string => {
   return session.status === "failed" && line === STATE_WORDS.failed ? "" : line;
 };
 
-/** The quiet line under a row's title, then ` · <machine>` when the data names the machine the Session runs on. */
-export const statusTextOf = (session: SessionRow): string =>
-  [lineOf(session), session.machine?.name]
+/** The quiet line under a row's title, with the background jobs a working Session runs, then ` · <machine>` when the data names the machine the Session runs on. */
+export const statusTextOf = (session: SessionRow, runningJobs = 0): string =>
+  [backgroundLineOf(lineOf(session), runningJobs), session.machine?.name]
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");
 

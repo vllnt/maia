@@ -29,6 +29,7 @@ import { SessionMarks } from "../session-marks";
 
 import { InlineAnswer } from "./inline-answer";
 import { type RowAction, RowMenu } from "./row-menu";
+import { useRunningJobs } from "./running-jobs";
 import {
   dotOf,
   isPlainClick,
@@ -167,13 +168,18 @@ const peeksOn = (event: KeyboardEvent<HTMLElement>): boolean =>
 /**
  * The line under the title: the question a needs-you Session asks, else its
  * status in words with the machine, a failed Session leading with the red
- * Error pill. The row cuts the line; hover shows the whole line, then
+ * Error pill, and a working Session's running background jobs. The row
+ * cuts the line; hover shows the whole line, then
  * the Node's own words for a failure.
  */
-const subtitleOf = (session: SessionRowData, question?: string) => {
+const subtitleOf = (
+  session: SessionRowData,
+  question?: string,
+  runningJobs?: number,
+) => {
   if (question !== undefined)
     return { subtitle: question, subtitleText: question };
-  const text = statusTextOf(session);
+  const text = statusTextOf(session, runningJobs);
   return {
     subtitle: (
       <>
@@ -278,40 +284,46 @@ const RowLink = ({
   question,
   session,
   ...target
-}: RowLinkProps) => (
-  <RowTarget
-    {...target}
-    className={cn(
-      listRowClass({ selected: target.selected, twoLines: !compact }),
-      !target.selected && ROW_HOVER,
-      TOUCH_ROOM,
-    )}
-    session={session}
-  >
-    <ListRowBody
-      icon={
-        <ExecutorIcon
-          decorative
-          executorId={session.executorId ?? ""}
-          size={14}
-        />
-      }
-      lead={<SessionMarks session={session} />}
-      marks={<SessionPullRequestBadge sessionId={session.id} />}
-      status={<StatusDot dot={dotOf(session.status)} />}
-      time={session.when}
-      // The "…" button takes the age's place on hover, focus and while its menu is open.
-      timeClassName={
-        menuOpen
-          ? "invisible [@media(hover:none)]:visible"
-          : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible"
-      }
-      title={session.title}
-      titleText={session.title}
-      {...(compact ? {} : subtitleOf(session, question))}
-    />
-  </RowTarget>
-);
+}: RowLinkProps) => {
+  // A working row of two lines alone reads its background jobs.
+  const runningJobs = useRunningJobs(
+    !compact && session.status === "running" ? session.id : undefined,
+  );
+  return (
+    <RowTarget
+      {...target}
+      className={cn(
+        listRowClass({ selected: target.selected, twoLines: !compact }),
+        !target.selected && ROW_HOVER,
+        TOUCH_ROOM,
+      )}
+      session={session}
+    >
+      <ListRowBody
+        icon={
+          <ExecutorIcon
+            decorative
+            executorId={session.executorId ?? ""}
+            size={14}
+          />
+        }
+        lead={<SessionMarks session={session} />}
+        marks={<SessionPullRequestBadge sessionId={session.id} />}
+        status={<StatusDot dot={dotOf(session.status)} />}
+        time={session.when}
+        // The "…" button takes the age's place on hover, focus and while its menu is open.
+        timeClassName={
+          menuOpen
+            ? "invisible [@media(hover:none)]:visible"
+            : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible"
+        }
+        title={session.title}
+        titleText={session.title}
+        {...(compact ? {} : subtitleOf(session, question, runningJobs))}
+      />
+    </RowTarget>
+  );
+};
 
 /**
  * The actions' place: on hover, focus and while the menu is open they take

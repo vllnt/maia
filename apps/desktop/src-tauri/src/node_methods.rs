@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 185] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 188] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -152,6 +152,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 185] = [
     ("session.adopt.confirm", DesktopRisk::Consequential),
     ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.archive", DesktopRisk::Reversible),
+    ("session.background.cancel.confirm", DesktopRisk::Destructive),
+    ("session.background.cancel.preview", DesktopRisk::Reversible),
+    ("session.background.list", DesktopRisk::Read),
     ("session.command.confirm", DesktopRisk::Consequential),
     ("session.command.list", DesktopRisk::Read),
     ("session.command.preview", DesktopRisk::Reversible),
@@ -352,6 +355,7 @@ pub(crate) mod tests {
                 "routine.run.confirm",
                 "secret.set.confirm",
                 "session.adopt.confirm",
+                "session.background.cancel.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
                 "session.git.ship.confirm",
@@ -411,6 +415,7 @@ pub(crate) mod tests {
                 "routine.run.confirm",
                 "secret.set.confirm",
                 "session.adopt.confirm",
+                "session.background.cancel.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
                 "session.switch.confirm",
@@ -485,6 +490,7 @@ pub(crate) mod tests {
             "routine.list",
             "routine.runs",
             "routine.show",
+            "session.background.list",
             "session.history.read",
             "session.history.search",
             "session.placement.show",
@@ -514,6 +520,7 @@ pub(crate) mod tests {
             ("routine.disable.confirm", DesktopRisk::Consequential),
             ("routine.run.confirm", DesktopRisk::Consequential),
             ("secret.set.confirm", DesktopRisk::Consequential),
+            ("session.background.cancel.confirm", DesktopRisk::Destructive),
             ("session.fork.confirm", DesktopRisk::Consequential),
             ("session.switch.confirm", DesktopRisk::Consequential),
             ("turn.steer.confirm", DesktopRisk::Consequential),
@@ -573,6 +580,7 @@ pub(crate) mod tests {
             "routine.resume",
             "routine.run.preview",
             "secret.set.preview",
+            "session.background.cancel.preview",
             "session.fork.preview",
             "session.pin",
             "session.unarchive",

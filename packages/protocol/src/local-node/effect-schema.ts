@@ -185,6 +185,10 @@ import {
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
 import {
+  sessionBackgroundRequestEffectSchema,
+  sessionBackgroundResultEffectSchema,
+} from "../session/background/effect-schema.js";
+import {
   sessionDefaultsShowRequestEffectSchema,
   sessionDefaultsShowResultEffectSchema,
 } from "../session/defaults/effect-schema.js";
@@ -364,6 +368,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   sessionUnarchiveRequestEffectSchema,
+  sessionBackgroundRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
   sessionSpawnRecordRequestEffectSchema,
@@ -812,6 +817,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof sessionUnarchiveResultEffectSchema,
+  typeof sessionBackgroundResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
   typeof sessionSpawnRecordResultEffectSchema,
@@ -886,6 +892,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     sessionUnarchiveResultEffectSchema,
+    sessionBackgroundResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,
     sessionSpawnRecordResultEffectSchema,

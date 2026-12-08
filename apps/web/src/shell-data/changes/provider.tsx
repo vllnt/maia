@@ -37,6 +37,7 @@ import {
   sessionShip,
   SessionTabReaderProvider,
 } from "../../preview-shell/session-tab";
+import { RunningJobsReaderProvider } from "../../preview-shell/sessions-panel";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -70,7 +71,11 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
-import { useLiveSessionShip, useLiveSessionTab } from "../session-tab";
+import {
+  useLiveRunningJobs,
+  useLiveSessionShip,
+  useLiveSessionTab,
+} from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -99,9 +104,10 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub, Page and Session tabs' reads, Add Project's search, the launcher's
- * search of what Sessions say, setting a secret where the page may take
- * its value, and the Project's links on every machine.
+ * The GitHub, Page and Session tabs' reads, the Session rows' background
+ * jobs, Add Project's search, the launcher's search of what Sessions say,
+ * setting a secret where the page may take its value, and the Project's
+ * links on every machine.
  */
 const ShellReaders = ({
   children,
@@ -132,15 +138,21 @@ const ShellReaders = ({
             <sessionShip.Provider
               {...(live ? { hook: useLiveSessionShip } : {})}
             >
-              <projectLinkChange.Provider
-                {...(live ? { hook: useLiveProjectLinkChange } : {})}
+              <RunningJobsReaderProvider
+                {...(live ? { reader: useLiveRunningJobs } : {})}
               >
-                <LinksReaderProvider
-                  {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                <projectLinkChange.Provider
+                  {...(live ? { hook: useLiveProjectLinkChange } : {})}
                 >
-                  <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
-                </LinksReaderProvider>
-              </projectLinkChange.Provider>
+                  <LinksReaderProvider
+                    {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                  >
+                    <LiveSessionSearch live={live}>
+                      {children}
+                    </LiveSessionSearch>
+                  </LinksReaderProvider>
+                </projectLinkChange.Provider>
+              </RunningJobsReaderProvider>
             </sessionShip.Provider>
           </SessionTabReaderProvider>
         </SecretEntryProvider>

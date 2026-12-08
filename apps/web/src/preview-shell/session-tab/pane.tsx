@@ -15,6 +15,7 @@ import {
 import { useRowPullRequests } from "../review";
 import { Fact, PullRequestLine, useNodeName } from "../session-card";
 
+import { BackgroundJobs } from "./background-section";
 import {
   earlierPageOf,
   type SessionTab,
@@ -154,10 +155,12 @@ const Branch = ({
 
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
+  background,
   sessionId,
   tab: { branch, changes, details, lineage, node, pullRequests },
   worktree,
 }: {
+  readonly background: ReactNode;
   readonly sessionId: string;
   readonly tab: SessionTab;
   readonly worktree: ReactNode;
@@ -215,6 +218,7 @@ const TabView = ({
           </ul>
         </Section>
       )}
+      {background}
       <Lineage lineage={lineage} />
     </div>
   );
@@ -228,6 +232,13 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
     const path = read.value.worktreePath;
     return (
       <TabView
+        background={
+          <BackgroundJobs
+            background={read.value.background}
+            now={read.value.now}
+            stopJob={read.stopJob}
+          />
+        }
         sessionId={sessionId}
         tab={sessionTabOf(read.value, node, prs)}
         worktree={
@@ -251,7 +262,7 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
   );
 };
 
-/** The Session tab: the focused Session's Node, branch, changes, pull requests and sub-sessions, read while it shows. */
+/** The Session tab: the focused Session's Node, branch, changes, pull requests, background jobs and sub-sessions, read while it shows. */
 export const SessionPane = ({ sessionId }: { readonly sessionId?: string }) =>
   sessionId === undefined ? (
     <p className={cn(LIST, "py-3")}>

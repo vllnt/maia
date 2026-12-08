@@ -47,6 +47,7 @@ const SOURCE_PATHS = {
   mergeContract: "packages/protocol/src/github/merge/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
@@ -92,6 +93,8 @@ const SOURCE_PATHS = {
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  sessionBackgroundContract:
+    "packages/protocol/src/session/background/contract.ts",
   shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
@@ -440,9 +443,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mcpServersContract: RequiredSource;
  *   mergeContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
+ *   sessionBackgroundContract: RequiredSource;
  *   shipContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
+ *   nodeSnapshotContract: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkAgents: RequiredSource;
@@ -2501,7 +2506,9 @@ const loadRegistrySources = (root) => {
     mergeContract: read(SOURCE_PATHS.mergeContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
     shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
@@ -2741,18 +2748,24 @@ const parseCliSources = (required) => {
   };
 };
 
+/** @param {RegistrySources} required */
+const parseAllContractMethods = (required) =>
+  [
+    required.contract,
+    required.mcpServersContract,
+    required.nodeSnapshotContract,
+    required.projectLinksContract,
+    required.githubContract,
+    required.mergeContract,
+    required.shipContract,
+    required.sessionBackgroundContract,
+  ].flatMap((source) => parseContractMethods(requiredText(source)));
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: [
-    ...parseContractMethods(requiredText(required.contract)),
-    ...parseContractMethods(requiredText(required.mcpServersContract)),
-    ...parseContractMethods(requiredText(required.projectLinksContract)),
-    ...parseContractMethods(requiredText(required.githubContract)),
-    ...parseContractMethods(requiredText(required.mergeContract)),
-    ...parseContractMethods(requiredText(required.shipContract)),
-  ],
+  contractMethods: parseAllContractMethods(required),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),

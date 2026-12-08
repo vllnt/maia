@@ -114,6 +114,9 @@ secret.set.preview
 session.adopt.confirm
 session.adopt.preview
 session.archive
+session.background.cancel.confirm
+session.background.cancel.preview
+session.background.list
 session.command.confirm
 session.command.list
 session.command.preview

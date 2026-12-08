@@ -10,6 +10,15 @@ export {
   questionOptionsOf,
 } from "./approvals.js";
 export {
+  type BackgroundJob,
+  type BackgroundJobEnd,
+  backgroundJobId,
+  type BackgroundJobKind,
+  BackgroundJobs,
+  type BackgroundJobSink,
+  type BackgroundJobStart,
+} from "./background/index.js";
+export {
   type ExecutorEffort,
   type ExecutorKind,
   type ExecutorRegistration,

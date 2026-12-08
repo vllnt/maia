@@ -57,11 +57,13 @@ const maximumDeclarationBytes = 256 * 1024;
  * The Node snapshot scope (`node.snapshot.create` and
  * `node.snapshot.restore.preview` with the manifest) beside it brings it
  * to 2,407,127 B.
+ * A Session's background jobs (`session.background.list`, `.mark` and
+ * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
  * Shipping a Session's work and merging a pull request behind a person's
- * confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to 2,427,157 B.
+ * confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to 2,443,909 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_427_157 + 8 * 1024;
+const maximumGraphBytes = 2_443_909 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -193,19 +195,21 @@ const maximumGraphBytes = 2_427_157 + 8 * 1024;
  * more to both, measured (272 and 236).
  * The Node snapshot scope (entry, contract, format and descriptor) adds
  * four more to both, measured (276 and 240).
+ * The Session background-job sub-scope (entry, contract and schemas) adds
+ * two more to both, measured (278 and 242).
  * The ship and merge sub-scopes (`session/ship`, `github/merge`: entry and
- * contract each) add four more to both, measured (280 and 244).
+ * contract each) add four more to both, measured (282 and 246).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 280,
+      ["."]: 282,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 244,
+      ["./feature-registry"]: 246,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

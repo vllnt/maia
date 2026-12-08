@@ -225,9 +225,11 @@ Tools below load by group.
 
 - \`session_tools_show\`: names the groups; \`load: [group]\` adds one.
 - \`context_show\`: your ids and actions.
-- \`goal_list\`: your goal.
+- \`goal_list\`
 - \`session_list\`
 - \`session_search\`
+- \`session_background_list\`
+- \`session_background_mark\`: stay working until it ends.
 - \`node_status\`
 - \`port_lease_acquire\`: \`commandId\`, \`purpose\`, \`count: 1\`. Bind only
   leased ports.
@@ -242,11 +244,11 @@ Tools below load by group.
 - \`board_task_show\`
 - \`board_task_claim\`: hold \`taskId\`, or the oldest ready task under
   \`path\`. Keep the \`claimToken\` private; a retry cannot return it.
-- \`board_task_renew\`: extend the lease.
+- \`board_task_renew\`
 - \`board_task_release\`
 - \`board_task_complete\`
 - \`board_task_fail\`
-- \`board_message_post\`: start a thread: \`workspaceId\`, \`path\`, \`text\`.
+- \`board_message_post\`: new thread: \`workspaceId\`, \`path\`, \`text\`.
 - \`board_message_reply\`: answer in \`threadId\`.
 - \`board_path_read\`
 - \`board_thread_show\`
@@ -259,19 +261,19 @@ Tools below load by group.
 - \`routine_list\`
 - \`routine_show\`
 - \`routine_runs\`
-- \`secret_request\`: ask your user for a secret: \`name\`, \`commandId\`.
+- \`secret_request\`: ask your user: \`name\`, \`commandId\`.
 - \`secret_reference\`: one-use handle, by \`name\`.
 - \`secret_http\`: one HTTPS call with it: \`reference\`, \`method\`, \`url\`,
   \`commandId\`. Never write a secret value.
 - \`inbox_post\`: show your user a text: \`title\`, \`markdown\`.
 - \`pr_link\`: link your pull request by \`url\`.
-- \`pr_status\`: your pull requests' state.
+- \`pr_status\`
 - \`pr_unlink\`: \`linkId\`, \`expectedRevision\` from \`pr_status\`.
 - \`trigger_create\`: wake on a Session's turn or question, or a time.
 - \`trigger_list\`
 - \`trigger_show\`
 - \`trigger_cancel\`
-- \`session_fork_preview\`: a fork for your user to confirm.
+- \`session_fork_preview\`: a fork your user confirms.
 - \`session_switch_preview\`
 - \`session_git_ship_preview\`
 - \`pr_merge_preview\`
@@ -344,7 +346,8 @@ and continue without Maia. Never widen the sandbox.
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
       "sha256:66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5",
-      "sha256:e36572fda774e30965c8a501de13f8738e746c5154e088e9b2fe965dea260bbe",
+      "sha256:7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690",
+      "sha256:8e795c42f481af51e8366da48fb286f3ee7c566b063eec81c7abf9094cae377f",
     ],
   },
 } satisfies Record<

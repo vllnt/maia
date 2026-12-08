@@ -48,12 +48,13 @@ import { findNode, treeNodes } from "./tree.js";
  * `session browser` (BROWSER-1) takes it to 5,575 bytes; this review
  * sets 5,632 (5.5 KiB). `session set` (MODEL-3) takes it to 5,704 bytes;
  * the budget becomes 5,760 (5.625 KiB). The `session tools` group takes
- * it to 5,850 bytes; the budget becomes 5,888 (5.75 KiB).
- * `session ship` takes it to 6,002 bytes; the budget becomes 6,016
- * (5.875 KiB).
+ * it to 5,850 bytes; the budget becomes 5,888 (5.75 KiB). The
+ * `session background` group (BACKGROUND-WORK) takes it to 5,987 bytes; the
+ * budget becomes 6,016 (5.875 KiB). `session ship` beside it takes it to
+ * 6,133 bytes; the budget becomes 6,144 (6 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 6016;
+const NODE_HELP_BUDGET_BYTES = 6144;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -218,10 +219,12 @@ const NODE_HELP_BUDGET_BYTES = 6016;
  * 8 Dec: +1 KiB for the `node snapshot` group and its `create` and
  * `restore --preview` leaves (REC-1a) beside PROJECT-LINKS (tree help
  * 145,772 B).
- * 8 Dec: +1 KiB for the `session ship` and `pr merge` leaves beside REC-1a
- * (tree help 146,689 B).
+ * 8 Dec: +1 KiB for the `session background list` and `stop` leaves beside
+ * REC-1a (BACKGROUND-WORK; tree help 146,705 B).
+ * 8 Dec: +1 KiB for the `session ship` and `pr merge` leaves beside
+ * BACKGROUND-WORK (tree help 147,622 B).
  */
-const TREE_HELP_BUDGET_BYTES = 144 * 1024;
+const TREE_HELP_BUDGET_BYTES = 145 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

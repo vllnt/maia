@@ -554,11 +554,14 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * starting list grows. The tools list their IDs as plain text, which the
  * Node checks, and take the lists-once budgets to the measured 45,708 B
  * and 67,780 B (+2,415 B and +2,469 B).
+ * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
+ * groups, so no starting list grows; beside the trigger tools it takes
+ * the lists-once budgets to the measured 46,984 B (a worker's two)
+ * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
  * SHIP-PR's `session_git_ship_preview` and `pr_merge_preview` sit in the
  * on-demand `pulls` group, so no starting list grows; trimmed to their
  * fields, without the pins a person's preview sets, they raise the
- * lists-once budgets to the measured 47,289 B and 69,361 B (+1,581 B
- * each).
+ * lists-once budgets to the measured 48,565 B and 72,464 B (+1,581 B each).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -596,13 +599,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    47_289,
+    48_565,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    69_361,
+    72_464,
   ],
 ];
 
@@ -654,6 +657,8 @@ void test("a Session loads a group: the server says the list changed before the 
       "port_lease_list",
       "port_lease_release",
       "port_lease_renew",
+      "session_background_list",
+      "session_background_mark",
     ].toSorted(),
   );
   assert.deepEqual(seen.quiet, []);
@@ -945,7 +950,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 68);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 69);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);
