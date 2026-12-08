@@ -39,7 +39,7 @@ const instanceId = "instance_write_pressure";
 const BATCH_SIZE = 64;
 const MAX_PAGES = 1024;
 const MAX_CUMULATIVE_BYTES = 32 * 1024 * 1024;
-/** Longer than the wait and settle that decide a stream has stalled. */
+/** Longer than the 200 ms wait after which a pending write may mean a stall. */
 const LATE_READ_DELAY = "450 millis";
 type Page = {
   readonly afterCursor: string;
@@ -138,6 +138,9 @@ const acquireRelay = (origin: string) =>
             from.on("close", () => to.destroy());
           });
         });
+        server.once("error", (error) => {
+          resume(Effect.die(error));
+        });
         server.listen(0, "127.0.0.1", () => {
           resume(Effect.succeed(server));
         });
@@ -153,24 +156,31 @@ const acquireRelay = (origin: string) =>
     const address = relay.address();
     if (address === null || typeof address === "string")
       throw new Error("Missing relay address.");
+    const drains = yield* Ref.make(0);
     const drainUntil = (done: Effect.Effect<boolean>) =>
       Effect.gen(function* () {
         const [upstream] = upstreams;
         if (upstream === undefined) throw new Error("Missing relay upstream.");
-        upstream.unpipe();
-        upstream.on("data", dropRelayBytes);
-        upstream.resume();
+        yield* Ref.update(drains, (count) => count + 1);
+        yield* Effect.sync(() => {
+          upstream.unpipe();
+          upstream.on("data", dropRelayBytes);
+          upstream.resume();
+        });
         yield* done.pipe(
           Effect.delay("1 millis"),
           TestClock.withLive,
           Effect.repeat({ until: (value) => value }),
         );
-        upstream.pause();
-        upstream.off("data", dropRelayBytes);
+        yield* Effect.sync(() => {
+          upstream.pause();
+          upstream.off("data", dropRelayBytes);
+        });
       });
     return {
       connect: () =>
         createConnection({ host: "127.0.0.1", port: address.port }),
+      drains,
       drainUntil,
     };
   });
@@ -345,8 +355,12 @@ const completedWrites = (): Effect.Effect<number> =>
 
 /** Silence after a release that may mean a stalled peer. */
 const STALL_WAIT = "200 millis";
-/** A further wait that confirms a stall before the test asserts on it. */
-const STALL_SETTLE = "100 millis";
+/**
+ * A further wait that confirms a stall before the test asserts on it. A
+ * zero-window probe can complete a pending write well after the first wait
+ * on a loaded runner, so the settle lasts twice that wait.
+ */
+const STALL_SETTLE = "400 millis";
 
 /**
  * The next page, or none once the stream has stalled. The server records a
@@ -599,6 +613,8 @@ const runShutdownTest = (
           Queue.size(journal.pages).pipe(Effect.map((size) => size > 0)),
         ),
       );
+      // One drain means the relay case took the late-completion path.
+      if (relay !== undefined) expect(yield* Ref.get(relay.drains)).toBe(1);
       expect(yield* Ref.get(journal.reads)).toBe(released);
       expect((yield* writeOutcomes).get("completed")).toBe(released);
       expect((yield* writeOutcomes).get("saturated")).toBe(0);
