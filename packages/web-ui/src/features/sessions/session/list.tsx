@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 
-import type { Session } from "@maiaos/sdk";
+import type { LocalNodeClient, Session } from "@maiaos/sdk";
 import { Duration, Effect } from "effect";
 
 import {
   type Fault,
-  type HostClient,
   launchEffect,
+  type NodeChanges,
   readOnce,
   useHost,
+  watchChanges,
 } from "../../../host/index.js";
 import { FaultNotice, type Loaded, Loading } from "../../../records/index.js";
 import { Heading, Moment, ProjectScope } from "../../../screens/index.js";
@@ -20,11 +21,14 @@ import { StaleNotice } from "./transcript.js";
 import { pollSeconds } from "./use-transcript.js";
 
 /**
- * How often the list reads the Node again, in seconds.
- * PENDING(#389): the Node serves the panel no observation stream yet, so no
- * event tells the screen a Session changed, and it reads on this timer.
+ * How often the list reads the Node again on its own, in seconds: the net
+ * for a host without a change feed, or a change the feed missed. A change of
+ * a Session or a board task wakes the list sooner (`LIST_CHANGES`).
  */
 export const SESSIONS_POLL_SECONDS = 10;
+
+/** The record types whose changes the list shows: the Sessions, and the board tasks they hold. */
+export const LIST_CHANGES = ["session", "board_task"] as const;
 
 /** The most Sessions one read asks for: the page size the Node serves. */
 export const SESSIONS_LIMIT = 100;
@@ -52,10 +56,17 @@ type Next = {
   readonly state: SessionsState;
 };
 
-/** Where a list reads from and reports to. */
+/** What the list reads through: the SDK client, and the Node's change feed when the host has one. */
+export type SessionsHost = {
+  readonly changes?: NodeChanges;
+  readonly client: LocalNodeClient;
+};
+
+/** Where a list reads from and reports to, and the next change it waits on between reads. */
 type Source = {
+  readonly client: LocalNodeClient;
   readonly emit: (state: SessionsState) => void;
-  readonly host: HostClient;
+  readonly nextChange: Effect.Effect<void>;
   readonly projectId: string;
 };
 
@@ -66,12 +77,12 @@ const follow = (
   Effect.all(
     [
       readOnce((options) =>
-        source.host.client.listSessions(
+        source.client.listSessions(
           { limit: SESSIONS_LIMIT, projectId: source.projectId },
           options,
         ),
       ),
-      readHeldTasks(source.host.request, source.projectId),
+      readHeldTasks(source.client, source.projectId),
     ],
     { concurrency: "unbounded" },
   ).pipe(
@@ -94,8 +105,11 @@ const follow = (
         source.emit(state);
       }).pipe(
         Effect.andThen(
-          Effect.sleep(
-            Duration.seconds(pollSeconds(fault, SESSIONS_POLL_SECONDS)),
+          Effect.race(
+            Effect.sleep(
+              Duration.seconds(pollSeconds(fault, SESSIONS_POLL_SECONDS)),
+            ),
+            source.nextChange,
           ),
         ),
         Effect.andThen(() => follow(source, next)),
@@ -105,30 +119,44 @@ const follow = (
 
 /**
  * The program behind `useSessions`: it reports `loading`, reads the Project's
- * Sessions and, in the same poll, the tasks they hold, reports what the Node
- * answered, and reads again every `SESSIONS_POLL_SECONDS`
- * (`REFUSED_POLL_SECONDS` after a Node that lacks or refuses the Sessions read)
- * until interruption ends it. A failed Sessions read before any list reports
- * its fault; after one, it keeps the last list and marks it `stale`. A failed
- * task read never fails the poll: its fault rides in the snapshot.
+ * Sessions and, in the same read, the tasks they hold, and reports what the
+ * Node answered. It reads again once the Node's change feed reports a change
+ * of a Session or a board task (settled by `CHANGE_SETTLE`), and at the
+ * latest after `SESSIONS_POLL_SECONDS` (`REFUSED_POLL_SECONDS` after a Node
+ * that lacks or refuses the Sessions read), until interruption ends it. A
+ * failed Sessions read before any list reports its fault; after one, it keeps
+ * the last list and marks it `stale`. A failed task read never fails the
+ * read: its fault rides in the snapshot.
  */
 export const followSessions = (
-  host: HostClient,
+  host: SessionsHost,
   projectId: string,
   emit: (state: SessionsState) => void,
 ): Effect.Effect<never> =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     emit(LOADING);
-  }).pipe(Effect.andThen(follow({ emit, host, projectId })));
+    const nextChange = yield* watchChanges(
+      host.client,
+      host.changes,
+      LIST_CHANGES,
+    );
+    return yield* follow({ client: host.client, emit, nextChange, projectId });
+  }).pipe(Effect.scoped);
 
 /** The Sessions of one Project while the component stays mounted; a change of Project shows `loading` again. */
 export const useSessions = (projectId: string): SessionsState => {
-  const { client, request } = useHost();
+  const { changes, client } = useHost();
   const [state, setState] = useState<SessionsState>(LOADING);
   useEffect(
     () =>
-      launchEffect(followSessions({ client, request }, projectId, setState)),
-    [client, projectId, request],
+      launchEffect(
+        followSessions(
+          changes === undefined ? { client } : { changes, client },
+          projectId,
+          setState,
+        ),
+      ),
+    [changes, client, projectId],
   );
   return state;
 };

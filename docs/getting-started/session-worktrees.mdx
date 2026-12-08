@@ -17,7 +17,7 @@ maia session create --harness codex-cli --base HEAD --text 'Fix the build'
 
 A child never gets more access than its parent ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). A reading Session creates reading children; when it asks for a child with a worktree, the Node refuses with `session_spawn_wider` and names the next step. To have children that write, start a coding Session yourself with `--base` and let it create them. A coding or host-authority Session may create both kinds.
 
-Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
+Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only. Sandboxed and host-authority Sessions alike get the `maia-worker` Skill, which tells a Session how to use those tools.
 
 ## Open a Session's worktree in your editor
 

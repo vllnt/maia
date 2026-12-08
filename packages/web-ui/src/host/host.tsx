@@ -9,6 +9,7 @@ import {
 import type { RecordsSurface } from "@maiaos/client-core/records";
 import type { LocalNodeClient, MaiaTransport } from "@maiaos/sdk";
 
+import type { NodeChanges } from "./changes.js";
 import {
   type HostReads,
   type HostRequest,
@@ -29,6 +30,12 @@ export type RuntimeReferences = Partial<
 
 /** What the host gives the screens. */
 export type MaiaHostProps = {
+  /**
+   * The Node's change feed over the host's own relay: a live screen reads
+   * again when the Node commits a change it shows. Without one, the screens
+   * read on their timers alone. Keep it stable, as the transport.
+   */
+  readonly changes?: NodeChanges;
   readonly children: ReactNode;
   /**
    * The label shown until the Node names itself, and kept when it does not.
@@ -45,6 +52,8 @@ export type MaiaHostProps = {
 
 /** What a screen reads from its host. */
 export type HostValue = {
+  /** The Node's change feed, when the host has one. */
+  readonly changes?: NodeChanges;
   /**
    * The SDK's typed client over the host transport: every typed operation,
    * with the watch on the protocol version the reads have. A screen never
@@ -83,6 +92,7 @@ export const HostProvider = ({
  * write business state to storage.
  */
 export const MaiaHost = ({
+  changes,
   children,
   identity,
   references = NO_REFERENCES,
@@ -100,6 +110,7 @@ export const MaiaHost = ({
   const label = useNodeLabel(sdk.client, identity.label);
   const value = useMemo(
     () => ({
+      ...(changes === undefined ? {} : { changes }),
       client: sdk.client,
       identity: { label },
       reads,
@@ -107,7 +118,7 @@ export const MaiaHost = ({
       request: sdk.request,
       skewed,
     }),
-    [sdk, label, reads, references, skewed],
+    [changes, sdk, label, reads, references, skewed],
   );
   return <HostProvider value={value}>{children}</HostProvider>;
 };

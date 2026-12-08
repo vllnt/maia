@@ -123,6 +123,7 @@
     "project.links.list": ["shell-data/project-links/commands.ts"],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.page.history": ["shell-data/project-page/programs.ts"],
+    "project.page.list": ["shell-data/project-page/programs.ts"],
     "project.page.show": ["shell-data/project-page/programs.ts"],
     "project.register": ["shell-data/new-project/commands.ts"],
     "receipt.get": ["shell-data/chat/programs.ts"],
