@@ -98,11 +98,16 @@ export const activityLabel = (
 
 /**
  * A `SETTLED` column with the reason, present when the list filtered for
- * settled Sessions, and a `HELD` column with the count of board tasks each
- * Session holds, present when the Node reported them.
+ * settled Sessions, a `HELD` column with the count of board tasks each
+ * Session holds, present when the Node reported them, and the person's
+ * `UNREAD` and `SNOOZED UNTIL`, present on the person's own list.
  */
 const sessionHeaders = (items: readonly ListedSession[]): readonly string[] => [
   ...SESSION_HEADERS,
+  ...(items.some((session) => session.unread !== undefined) ? ["UNREAD"] : []),
+  ...(items.some((session) => session.snoozedUntil !== undefined)
+    ? ["SNOOZED UNTIL"]
+    : []),
   ...(items.some((session) => session.settledReason !== undefined)
     ? ["SETTLED"]
     : []),
@@ -115,6 +120,10 @@ const settledCells = (
   session: ListedSession,
   headers: readonly string[],
 ): readonly string[] => [
+  ...(headers.includes("UNREAD")
+    ? [session.unread === true ? "yes" : "-"]
+    : []),
+  ...(headers.includes("SNOOZED UNTIL") ? [session.snoozedUntil ?? "-"] : []),
   ...(headers.includes("SETTLED") ? [session.settledReason ?? "-"] : []),
   ...(headers.includes("HELD")
     ? [

@@ -148,6 +148,80 @@ describe("trigger.create parameters", () => {
   });
 });
 
+describe("trigger.create parameters for a pull request", () => {
+  const pull = {
+    commandId: "c1",
+    sessionId: "s1",
+    source: "pull_request",
+    target: { linkId: "prl_01" },
+    topics: ["checks.passed", "checks.failed"],
+  };
+  const { topics: _named, ...untilMerged } = { ...pull, until: "merged" };
+
+  it("takes named topics, a repeat, and until merged with every topic", () => {
+    [
+      pull,
+      { ...pull, maxFires: 5, repeat: true },
+      untilMerged,
+      { ...untilMerged, expiresInMinutes: 60, topics: ["merged"] },
+      { ...untilMerged, delivery: "steer", repeat: true },
+    ].forEach((value) => {
+      expect(create.safeParse(value).success).toBe(true);
+    });
+  });
+
+  it("refuses no topics without until, a Session target, maxFires with until and unknown values", () => {
+    const { topics: _all, ...noTopics } = pull;
+    [
+      noTopics,
+      { ...pull, topics: [] },
+      { ...pull, topics: ["turn.settled"] },
+      { ...pull, topics: ["merged", "merged"] },
+      { ...pull, target: { sessionId: "s2" } },
+      { ...pull, target: { linkId: "prl_01", number: 7 } },
+      { ...pull, maxFires: 3 },
+      { ...untilMerged, maxFires: 100 },
+      { ...pull, until: "closed" },
+      { ...pull, at: AT },
+    ].forEach((value) => {
+      expect(create.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("lists the link and until in the Session tool's flat input", () => {
+    const decode = Schema.decodeUnknownExit(toolInput);
+    expect(decode(untilMerged)._tag).toBe("Success");
+    expect(
+      decode({ ...untilMerged, topics: ["merge_queue.removed"] })._tag,
+    ).toBe("Success");
+  });
+
+  it("reads a pull request trigger with its link and a fire of a pull request topic", () => {
+    expect(
+      showResult.safeParse({
+        fires: [
+          {
+            eventKey: "checks_passed:abc",
+            occurredAt: AT,
+            outcome: "pending",
+            topic: "checks.passed",
+          },
+        ],
+        method: "trigger.show",
+        trigger: {
+          ...trigger(),
+          maxFires: 100,
+          source: "pull_request",
+          state: "fired",
+          stateReason: "pr_merged",
+          target: { linkId: "prl_01" },
+          topics: ["merged"],
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
+
 describe("trigger results", () => {
   it("binds a create to its receipt on the Session's trigger stream", () => {
     const result = {
@@ -281,15 +355,33 @@ describe("trigger registry", () => {
     });
   });
 
-  it("names the time and session sources and their topics alone", () => {
+  it("names the session, time and pull request sources and their topics alone", () => {
     expect(TRIGGER_SOURCE_REGISTRY).toEqual({
+      ["pull_request"]: {
+        target: "pull_request_link",
+        topics: [
+          "checks.passed",
+          "checks.failed",
+          "checks.awaiting_approval",
+          "checks.all_done",
+          "checks.none_reported",
+          "review.approved",
+          "review.changes_requested",
+          "comment",
+          "conflict",
+          "rebase_required",
+          "merge_queue.removed",
+          "merged",
+          "closed",
+        ],
+      },
       session: { target: "session", topics: ["turn.settled", "question"] },
       time: { target: "none", topics: ["due"] },
     });
   });
 
   it("registers the trigger events with an identifiers-only payload", () => {
-    ["created", "fired", "cancelled", "expired"].forEach((name) => {
+    ["created", "fired", "cancelled", "expired", "failed"].forEach((name) => {
       const kind = findEventKind(`trigger.${name}`);
       expect(kind?.exposure).toBe("public");
       expect(kind?.payloadSchema).toBe(changed);

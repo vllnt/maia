@@ -2,6 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   DEFAULT_TRIGGER_LIST,
+  PULL_REQUEST_TRIGGER_TOPICS,
+  SESSION_TRIGGER_TOPICS,
+  TIME_TRIGGER_TOPICS,
   type Trigger,
   TRIGGER_DELIVERIES,
   TRIGGER_FIRE_OUTCOMES,
@@ -143,7 +146,11 @@ const fireRowSchema = Schema.Struct({
   occurredAt: Schema.String,
   outcome: Schema.Literals(TRIGGER_FIRE_OUTCOMES),
   refusalCode: Schema.NullOr(Schema.String),
-  topic: Schema.Literals(["turn.settled", "question", "due"]),
+  topic: Schema.Literals([
+    ...SESSION_TRIGGER_TOPICS,
+    ...TIME_TRIGGER_TOPICS,
+    ...PULL_REQUEST_TRIGGER_TOPICS,
+  ]),
 });
 const decodeFireRow = Schema.decodeUnknownSync(fireRowSchema);
 

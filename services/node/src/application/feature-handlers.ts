@@ -111,11 +111,14 @@ import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  isSessionTriageRequest,
   launchStartDirectory,
   resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
   startSessionRequest,
+  triageSessionRequest,
+  withPersonTriage,
 } from "../session/application/index.js";
 import {
   executeSessionBackgroundRequest,
@@ -360,14 +363,17 @@ export const executeSessionControlRequest = Effect.fn(
     return yield* executeSessionTools(services.database, request, (sessionId) =>
       wakeSessionQueue(turnRequestServices(services), sessionId),
     );
+  if (isSessionTriageRequest(request))
+    return yield* triageSessionRequest(services.database, request);
   if (request.method === "session.resume")
     yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
   const session = sessionRequestServices(services, inspector);
-  return yield* executeSessionRequest(
+  const result = yield* executeSessionRequest(
     yield* withWorktreePath(session, request),
     request,
   );
+  return yield* withPersonTriage(services.database, result);
 });
 
 /** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */

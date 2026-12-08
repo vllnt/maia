@@ -178,7 +178,7 @@ describe("migration 151 checkout folders", () => {
   it("renames the folder table and columns, and the new code reads old rows and receipts", () => {
     const database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    applyMigrations(database, 149, at);
+    applyMigrations(database, 150, at);
     seedOldShape(database);
     const before = journalBytes(database);
     expect(before?.counted).toBe(before?.actual);

@@ -26,9 +26,10 @@ export type CliTriggerResult = {
   readonly result: TriggerResult;
 };
 
-/** What a trigger waits on: the Session it watches, or its due time. */
+/** What a trigger waits on: the Session or the pull request link it watches, or its due time. */
 const watches = ({ schedule, target }: Trigger): string => {
-  if (target !== undefined) return target.sessionId;
+  if (target !== undefined)
+    return "sessionId" in target ? target.sessionId : target.linkId;
   if (schedule === undefined) return "-";
   return "at" in schedule
     ? `at ${schedule.at}`

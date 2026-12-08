@@ -8,10 +8,14 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@vllnt/ui";
 import {
   AlarmClock,
+  AlarmClockOff,
   Archive,
   ArchiveRestore,
   Check,
@@ -29,12 +33,17 @@ import type { RowActionId } from "./session-row";
 
 /** One thing a person does to a Session row: its words, its key and the call. */
 export type RowAction = {
+  /** The menu offers these in a submenu (Snooze: 1 hour, Tonight…); the key runs `run`. */
+  readonly choices?: readonly {
+    readonly label: string;
+    readonly run: () => void;
+  }[];
   readonly id: RowActionId;
   /** The key on a focused row: `R`, `P`, `E`, `D`, `H`, `U`. */
   readonly key: string;
   /** The words of its menu item and tooltip: "Rename", "Unpin". */
   readonly label: string;
-  /** The action undoes a state the row holds now (Unpin). */
+  /** The action undoes a state the row holds now (Unpin, Unsnooze). */
   readonly on?: true;
   readonly run: () => void;
 };
@@ -76,7 +85,11 @@ const ActionIcon = ({ action }: { readonly action: RowAction }) => {
     case "restore":
       return <ArchiveRestore aria-hidden="true" className={ICON} />;
     case "snooze":
-      return <AlarmClock aria-hidden="true" className={ICON} />;
+      return action.on === true ? (
+        <AlarmClockOff aria-hidden="true" className={ICON} />
+      ) : (
+        <AlarmClock aria-hidden="true" className={ICON} />
+      );
   }
 };
 
@@ -125,9 +138,34 @@ const ActionButton = ({
   );
 };
 
+/** An action with choices as a submenu: its words open them, and the key still runs it. */
+const ActionSub = ({
+  action,
+  choices,
+}: {
+  readonly action: RowAction;
+  readonly choices: NonNullable<RowAction["choices"]>;
+}) => (
+  <DropdownMenuSub>
+    <DropdownMenuSubTrigger className={ITEM}>
+      <ActionIcon action={action} />
+      {action.label}
+    </DropdownMenuSubTrigger>
+    <DropdownMenuSubContent className="min-w-40 font-[family-name:var(--shell-font-sans)]">
+      {choices.map(({ label, run }) => (
+        <DropdownMenuItem className={ITEM} key={label} onSelect={run}>
+          {label}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuSubContent>
+  </DropdownMenuSub>
+);
+
 /** One action in the "…" menu, with its key. */
 const ActionItem = ({ action }: { readonly action: RowAction }) => {
   const handleSelect = action.run;
+  if (action.choices !== undefined)
+    return <ActionSub action={action} choices={action.choices} />;
   return (
     <DropdownMenuItem className={ITEM} onSelect={handleSelect}>
       <ActionIcon action={action} />

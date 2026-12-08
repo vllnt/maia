@@ -84,6 +84,11 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import type {
+  SessionReadMarkResult,
+  SessionSnoozeClearResult,
+  SessionSnoozeSetResult,
+} from "./triage/index.js";
 import {
   sessionUsageLimitEffectSchema,
   sessionUsageLimitSetParametersEffectSchema,
@@ -280,6 +285,7 @@ export type SessionResult =
   | SessionObserveResult
   | SessionPinResult
   | SessionPlacementShowResult
+  | SessionReadMarkResult
   | SessionRenameResult
   | SessionResumeResult
   | SessionSearchResult
@@ -287,6 +293,8 @@ export type SessionResult =
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
+  | SessionSnoozeClearResult
+  | SessionSnoozeSetResult
   | SessionSpawnConfirmResult
   | SessionSpawnPreviewResult
   | SessionStartResult

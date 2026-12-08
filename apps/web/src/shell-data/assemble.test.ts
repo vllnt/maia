@@ -442,6 +442,19 @@ describe("workspacesOf", () => {
       }),
     ]);
     expect(attentionOf(live)).toBeUndefined();
+    // A snoozed Session's item counts in no tab title, badge or notification.
+    const snoozed = entryOf({
+      ...started.session,
+      snoozedUntil: "2026-12-08T13:00:00.000Z",
+    });
+    expect(
+      attentionOf({
+        ...live,
+        byProject: new Map([["project_web", [manager, child, home, snoozed]]]),
+        containers: [studio],
+        inbox: [finished],
+      }),
+    ).toEqual([]);
   });
 
   it("shows an unloaded Session's attention item in the default Workspace Inbox", () => {
