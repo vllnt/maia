@@ -288,6 +288,7 @@ import {
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
+  makeSessionTriageDatabaseOperations,
   makeSessionWorktreeStore,
   makeToolSelectionDatabaseOperations,
   queueSessionRestart,
@@ -303,6 +304,7 @@ import {
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
+  type SessionTriageDatabaseOperations,
   type SessionWorktreeStore,
   setRecoveryExhausted,
   startSession,
@@ -540,6 +542,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &
+  SessionTriageDatabaseOperations &
   ExecutionDatabaseOperations &
   HoldDatabaseOperations &
   InteractionDatabaseOperations &
@@ -2862,6 +2865,7 @@ const makeSessionStorageOperations = (
       maximumActiveSessions: settings.caps.maximumActiveSessions,
       proofs: previewProofs,
     }),
+    ...makeSessionTriageDatabaseOperations(database, semaphore),
     ...makeSessionStreamDatabaseOperations(database, semaphore),
     previewProofs,
   };

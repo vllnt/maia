@@ -718,6 +718,20 @@ const readParent = (
   return parentSessionId === undefined ? {} : { parentSessionId };
 };
 
+/** The `--attention` filter, and the person's snoozed Sessions alone with `--snoozed` or else left out. */
+const readListFlags = (flags: ReadonlySet<string>) => ({
+  ...(flags.has("--attention") ? { attention: true as const } : {}),
+  snoozed: flags.has("--snoozed") ? ("only" as const) : ("exclude" as const),
+});
+
+const SESSION_LIST_FLAGS = new Set([
+  "--all",
+  "--all-nodes",
+  "--attention",
+  "--settled",
+  "--snoozed",
+]);
+
 /** One Project with `--project`, or the whole Node with `--all` (or `--all-nodes`), filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   requireOneLabelPerOption(tokens);
@@ -731,7 +745,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
       "--project",
       "--state",
     ]),
-    allowedFlags: new Set(["--all", "--all-nodes", "--attention", "--settled"]),
+    allowedFlags: SESSION_LIST_FLAGS,
     repeatable: LABEL_OPTION,
   });
   requirePositionals(parsed.positionals, 0);
@@ -745,7 +759,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
     ...readLabels(parsed.options.get("--label")),
     ...readParent(parsed.options),
     ...(projectId === undefined ? {} : { projectId }),
-    ...(parsed.flags.has("--attention") ? { attention: true } : {}),
+    ...readListFlags(parsed.flags),
     ...(states === undefined ? {} : { states }),
   };
 };

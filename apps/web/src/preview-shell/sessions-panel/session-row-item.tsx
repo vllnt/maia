@@ -21,11 +21,11 @@ import {
 import { type Answer, NameField } from "../conversation";
 import { ExecutorIcon } from "../executor-icon";
 import { useFrameData, useShellNow } from "../frame";
-import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
 import { isLongPress, SessionHoverCard } from "../session-card";
 import { SessionMarks } from "../session-marks";
+import { snoozeChoicesOf, useCustomSnooze, useSessionSnooze } from "../snooze";
 
 import { InlineAnswer } from "./inline-answer";
 import { type RowAction, RowMenu } from "./row-menu";
@@ -82,18 +82,59 @@ const restoreOf = (
       ];
 
 /**
+ * The row's Snooze: 1 hour, Tonight, Tomorrow or a custom time in its
+ * submenu, Tomorrow on its key; Unsnooze while the person snoozed it.
+ */
+const useSnoozeAction = (
+  session: SessionRowData,
+  onCustom: () => void,
+): readonly RowAction[] => {
+  const snooze = useSessionSnooze();
+  const now = useShellNow();
+  if (snooze === undefined) return [];
+  if (session.snoozedUntil !== undefined)
+    return [
+      {
+        id: "snooze",
+        key: "H",
+        label: "Unsnooze",
+        on: true,
+        run: () => {
+          snooze.wake(session);
+        },
+      },
+    ];
+  const choices = snoozeChoicesOf(now).map(({ label, until }) => ({
+    label,
+    run: () => {
+      snooze.snooze(session, until);
+    },
+  }));
+  return [
+    {
+      choices: [...choices, { label: "Custom time…", run: onCustom }],
+      id: "snooze",
+      key: "H",
+      label: "Snooze",
+      run: choices.at(-1)?.run ?? onCustom,
+    },
+  ];
+};
+
+/**
  * What a person can do to the row, in menu order: Rename, Pin or Unpin,
- * Done and Snooze where the Node holds an Inbox item for the Session, and
- * Archive (with Undo). An archived Session offers Restore.
+ * Done where the Node holds an Inbox item for the Session, Snooze or
+ * Unsnooze, and Archive (with Undo). An archived Session offers Restore.
  */
 const useRowActions = (
   session: SessionRowData,
   onRename: () => void,
+  onCustomSnooze: () => void,
 ): readonly RowAction[] => {
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const inbox = useInboxActions();
-  const now = useShellNow();
+  const snooze = useSnoozeAction(session, onCustomSnooze);
   const data = useFrameData();
   if (session.archived === true) return restoreOf(session, edits);
   const item =
@@ -131,15 +172,8 @@ const useRowActions = (
               inbox.settle(held);
             },
           } as const,
-          {
-            id: "snooze",
-            key: "H",
-            label: "Snooze until tomorrow",
-            run: () => {
-              inbox.snooze(held, snoozeUntilOf(now));
-            },
-          } as const,
         ]),
+    ...snooze,
     ...(archive === undefined
       ? []
       : [
@@ -299,6 +333,7 @@ const RowLink = ({
       lead={<SessionMarks session={session} />}
       marks={<SessionPullRequestBadge sessionId={session.id} />}
       status={<StatusDot dot={dotOf(session.status)} />}
+      strong={session.unread === true}
       time={session.when}
       // The "…" button takes the age's place on hover, focus and while its menu is open.
       timeClassName={
@@ -306,7 +341,16 @@ const RowLink = ({
           ? "invisible [@media(hover:none)]:visible"
           : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible"
       }
-      title={session.title}
+      title={
+        session.unread === true ? (
+          <>
+            <span className="sr-only">Unread: </span>
+            {session.title}
+          </>
+        ) : (
+          session.title
+        )
+      }
       titleText={session.title}
       {...(compact ? {} : subtitleOf(session, question))}
     />
@@ -509,7 +553,8 @@ export const SessionRowItem = ({
   tabStop,
 }: SessionRowItemProps) => {
   const rename = useRename(session);
-  const actions = useRowActions(session, rename.start);
+  const customSnooze = useCustomSnooze(session);
+  const actions = useRowActions(session, rename.start, customSnooze.open);
   const peek = usePeek(session, compact);
   const shown = peek.open ? undefined : peek.question;
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -563,6 +608,7 @@ export const SessionRowItem = ({
           {...(peek.question === undefined ? {} : { question: peek.question })}
         />
       ) : null}
+      {customSnooze.dialog}
     </div>
   );
 };

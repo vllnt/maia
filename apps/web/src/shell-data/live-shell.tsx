@@ -41,6 +41,7 @@ import {
   useReconnecting,
   useSignInState,
   useUnconfirmedSignOut,
+  whenShown,
   windowFocus,
 } from "../host";
 import {
@@ -89,10 +90,12 @@ import { FleetHealthProvider } from "../preview-shell/settings/machines";
 import { canFindHistory, hasHistory } from "../stream";
 import {
   archiveCurrent,
+  markRead,
   pinCurrent,
   renameCurrent,
   settingsCurrent,
   setUsageLimit,
+  snoozeSession,
   unarchiveCurrent,
 } from "../threads";
 
@@ -745,6 +748,10 @@ const sessionEditsOf = (
   pin: (sessionId, pinned, onFailed) => {
     run(pinCurrent(sessionId, pinned), onFailed);
   },
+  read: (sessionId, onFailed) => {
+    // A Session in a hidden tab reads unread until the person sees it.
+    run(Effect.andThen(whenShown, markRead(sessionId)), onFailed);
+  },
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
@@ -765,6 +772,9 @@ const sessionEditsOf = (
         ),
       ),
     );
+  },
+  snooze: (sessionId, until, { onDone, onFailed }) => {
+    run(snoozeSession(sessionId, until), onFailed, onDone);
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);

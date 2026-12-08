@@ -103,6 +103,8 @@ export type ConversationViewProps = {
   /** A Session's executor commands: the menu lists them, a line naming one runs through its preview and confirmation, and the header offers Compact. Absent for any other chat. */
   readonly harness?: HarnessTools;
   readonly headerEnd?: ReactNode;
+  /** The Session's own header buttons before Archive: Snooze. */
+  readonly headerSessionActions?: ReactNode;
   readonly headerStart?: ReactNode;
   readonly historyFind?: HistoryFindReader;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
@@ -273,6 +275,7 @@ const Top = ({
   goal,
   harness,
   headerEnd,
+  headerSessionActions,
   headerStart,
   onArchive,
   onEditGoal,
@@ -326,6 +329,7 @@ const Top = ({
           )
         }
         scope={subject.scope}
+        sessionActions={headerSessionActions}
         start={headerStart}
       />
       {goal === undefined ? null : <GoalBar goal={goal} onEdit={onEditGoal} />}

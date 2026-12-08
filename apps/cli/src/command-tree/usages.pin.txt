@@ -272,7 +272,7 @@ session interaction create --input-stdin
 session interaction list --session <session-id> --project <project-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]
 session interaction respond --input-stdin
 session interaction show <interaction-id>
-session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]
+session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--snoozed] [--limit <1..100>] [--after <cursor>]
 session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
 session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 session observe [<session-id>...] [--stall-after <duration>]
@@ -280,6 +280,7 @@ session open <session-id>
 session pause (<session-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session pin <session-id> --expected-revision <revision> [--off] [--command-id <id>]
 session placement show --harness <executor-id>
+session read <session-id> [--command-id <id>]
 session reconcile <session-id>
 session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]
 session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]
@@ -287,6 +288,7 @@ session search <query> [--project <project-id>] [--limit <1..50>] [--after <curs
 session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]
 session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session show <session-id>
+session snooze <session-id> --until <time|duration> [--command-id <id>]
 session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--connection <connection-id>] [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])
 session spawn-caps set (--max-depth <1..8> --max-fan-out <1..64> --max-concurrency <1..64> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session spawn-caps show
@@ -309,6 +311,7 @@ session turn show (<turn-id> | --session <session-id> --latest) [--include-conte
 session turn steer (<turn-id> --expected-session-revision <revision> --prompt-stdin [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session turn wait <turn-id>... [--any] [--timeout <duration>]
 session unarchive <session-id> --expected-revision <revision> [--command-id <id>]
+session unsnooze <session-id> [--command-id <id>]
 session usage-limit set <session-id> <at-reset|resume-now|snooze> --expected-revision <revision> [--command-id <id>]
 session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]
 setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]

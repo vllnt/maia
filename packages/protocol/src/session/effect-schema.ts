@@ -255,6 +255,8 @@ export const sessionEffectSchema = Schema.Struct({
   settledReason: Schema.optional(
     Schema.Literals(["failed", "idle", "stopped"]),
   ),
+  /** Until when the reader snoozed it; set on a person's list and show. */
+  snoozedUntil: Schema.optional(recordedAtEffectSchema),
   /** What the Session is doing; present on `session.list` and `session.show`. */
   status: Schema.optional(sessionStatusEffectSchema),
   /**
@@ -266,6 +268,8 @@ export const sessionEffectSchema = Schema.Struct({
   title: Schema.optional(sessionTitleEffectSchema),
   /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
   tools: Schema.optional(sessionToolSelectionEffectSchema),
+  /** Something arrived after the reader's read mark; set on a person's list and show. */
+  unread: Schema.optional(Schema.Boolean),
   /** The provider refused a turn after reaching its usage limit. */
   usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   /**
@@ -639,6 +643,8 @@ export const sessionListParametersEffectSchema = Schema.Struct({
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   /** Keeps non-archived Sessions that stopped, failed or sat idle for `idleForSeconds`. */
   settled: Schema.optional(Schema.Literal(true)),
+  /** Leaves out the reader's snoozed Sessions (`exclude`) or lists them alone; by default, every Session. */
+  snoozed: Schema.optional(Schema.Literals(["exclude", "only"])),
   states: Schema.optional(
     Schema.Array(sessionStateEffectSchema).check(
       Schema.isMinLength(1),

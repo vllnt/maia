@@ -94,7 +94,7 @@ An item about a Session can archive that Session in one press: hover its row and
 
 ## Act on a Session from its row in the app
 
-Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle and H to snooze its Inbox item; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all, with **Snooze**. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle its Inbox item and H to snooze the Session until tomorrow, or to end its snooze; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
 
 Rest the pointer on a Session row, in the Sessions panel, on Workspace Home or in the Inbox, or reach the row with the keyboard, and a card shows the Session: its title and status, its Project, the Node it runs on (**This machine** in the app on the Node's own computer, else the name the Node's host goes by, from `node.status`), its harness and model, the tool groups and MCP servers it started with when it chose them, when it last changed, and each linked pull request with its state (open, draft, merged or closed), number and title. On a touch screen, press and hold the row. A line the Node has not reported stays off the card. The CLI reads the same facts: `maia session show <session-id>` prints the Session's `state`, `project`, `harness`, `model`, `effort`, `tools`, `mcp` and `updated` lines, `maia pr status <session-id>` its pull requests, and `maia status` the Node's `host`.
 
@@ -108,6 +108,30 @@ maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revis
 maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revision 4
 ```
 
+## Snooze a Session and see what you have not read
+
+The Node keeps two marks of yours on each Session: whether something arrived since you last read it, and until when you snoozed it. They are yours alone, and every client of the Node shows them the same way, since the Node owns them: a Session you read on your phone reads as read on your laptop at once. Both are a source candidate: built and tested, but not release-qualified.
+
+A Session is **unread** when a new transcript item or a new Inbox item about it, such as a question, an approval or a text to read, arrived after you last read it. In the app its title shows bold. Opening the Session marks it read once its page is on screen; one that runs a turn while it shows reads as read once the turn ends.
+
+A **snoozed** Session leaves your Sessions list, the Needs you counts and the app's Inbox until the time you gave. It comes back sooner when it needs you: a question, an approval, a secret request, a proposal to confirm or a failed turn after you snoozed it ends the snooze. It never wakes on a timer of its own: the next read after its time lists it again. Snooze moves no revision of the Session and archives nothing.
+
+In the app, open a row's **…** menu, choose **Snooze**, then **1 hour**, **Tonight** (19:00, while that is more than an hour away), **Tomorrow** (9:00) or **Custom time…**. The Session's header has the same choices behind its clock button. The toast offers **Undo**. Snoozed Sessions list under **Snoozed**, folded at the end of the panel before **Archived**; the panel's **Filter → Snoozed** shows them alone. **Unsnooze** on the row or in the header brings one back.
+
+From the CLI, with an exact time or a duration from now, from `1m` to `720h` (30 days), such as `30m` or `2h`:
+
+```sh
+maia session read session_0123456789abcdef0123456789abcdef
+maia session snooze session_0123456789abcdef0123456789abcdef --until 2h
+maia session snooze session_0123456789abcdef0123456789abcdef --until 2026-12-01T09:00:00.000Z
+maia session unsnooze session_0123456789abcdef0123456789abcdef
+maia session list --project project_0123456789abcdef0123456789abcdef --snoozed
+```
+
+Each prints the Session, `awake` or `snoozed until <time>`, and `read` or `unread`; `--json` prints the receipt as well. `session list` prints `UNREAD` and `SNOOZED UNTIL` columns, leaves your snoozed Sessions out, and lists them alone with `--snoozed`. A time that has passed is refused. A retry with the same `--command-id` and the same time returns the first receipt; a duration counts from each run, so retry with the exact time the first answer printed.
+
+The `session.list` operation itself lists every Session unless it is asked with `snoozed: "exclude"` or `snoozed: "only"`, so an update's drain or a count of running Sessions never misses a snoozed one. Agents and Session credentials have no marks: `exclude` leaves their lists whole and `only` lists nothing.
+
 ## See a Session the Node recovers
 
 After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
@@ -118,4 +142,4 @@ A question the Session asked before the Node stopped stays open after the restar
 
 ## Fold the Sessions groups in the app
 
-A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.
+A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open but **Snoozed** and **Archived**, which start folded. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.

@@ -59,7 +59,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]",
+      "session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--snoozed] [--limit <1..100>] [--after <cursor>]",
       0,
       "session.list",
       "List Project, Node or fleet Sessions.",
@@ -436,6 +436,39 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session unarchive session_1 --expected-revision 4",
         route: "<session-id>",
         run: [session, "runSessionUnarchive"],
+      },
+    ],
+    [
+      "session read <session-id> [--command-id <id>]",
+      1,
+      "session.read.mark",
+      "Mark a Session read for you.",
+      {
+        example: "maia --json session read session_1",
+        route: "<session-id>",
+        run: [session, "runSessionRead"],
+      },
+    ],
+    [
+      "session snooze <session-id> --until <time|duration> [--command-id <id>]",
+      1,
+      "session.snooze.set",
+      "Hide a Session from your list until then.",
+      {
+        example: "maia --json session snooze session_1 --until 1h",
+        route: "<session-id>",
+        run: [session, "runSessionSnooze"],
+      },
+    ],
+    [
+      "session unsnooze <session-id> [--command-id <id>]",
+      1,
+      "session.snooze.clear",
+      "Show a snoozed Session again.",
+      {
+        example: "maia --json session unsnooze session_1",
+        route: "<session-id>",
+        run: [session, "runSessionUnsnooze"],
       },
     ],
     [

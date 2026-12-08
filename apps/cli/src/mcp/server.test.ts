@@ -549,6 +549,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SESSION-TRIAGE's `snoozed` filter on `session_list` takes those two to
+ * the measured 10,656 B and 17,210 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -574,13 +576,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Project's main Session",
     MAIN,
     [...DEFAULT, ...PROJECT, ...SPAWN],
-    10_602,
+    10_656,
   ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
-    17_156,
+    17_210,
   ],
   [
     "a Session whose executor lists tools once",

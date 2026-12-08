@@ -18,6 +18,7 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { ATTEMPT_FILTER } from "../../activity/index.js";
 import { childOfSql } from "../parent-link/index.js";
 import { projectStoredSession } from "../projection/index.js";
+import { readSessionTriage, sessionSnoozedSql } from "../triage/index.js";
 
 import {
   lastTurnFailedSql,
@@ -39,6 +40,11 @@ import {
 /** What an attention filter needs beyond the database: the clock and live stalls. */
 export type SessionListAttentionContext = {
   readonly now: string;
+  /**
+   * The person who reads the list: each Session carries their unread mark
+   * and snooze, and their snoozed Sessions leave the list unless it asks for them.
+   */
+  readonly reader?: string;
   /** Sessions whose live runtime reports a stalled turn. */
   readonly stalledSessionIds: readonly string[];
 };
@@ -130,6 +136,26 @@ const parentClauses = (
         },
       ];
 
+/**
+ * The reader's snoozed Sessions alone, the rest (`exclude`), or by
+ * default every Session, so a drain or a count never misses a running one.
+ * A reader with no person, such as an agent, has snoozed nothing.
+ */
+const snoozeClauses = (
+  { snoozed }: SessionListParameters,
+  context: SessionListAttentionContext | undefined,
+): readonly Clause[] => {
+  if (snoozed === undefined) return [];
+  if (context?.reader === undefined)
+    return snoozed === "only" ? [{ sql: "0", values: [] }] : [];
+  return [
+    {
+      sql: `${snoozed === "only" ? "" : "NOT "}${sessionSnoozedSql("sessions.session_id")}`,
+      values: [context.reader, context.now],
+    },
+  ];
+};
+
 const listClauses = (
   parameters: SessionListParameters,
   context: SessionListAttentionContext | undefined,
@@ -153,6 +179,7 @@ const listClauses = (
   ...parentClauses(parameters.parentSessionId),
   ...(parameters.attention === true ? [attentionClause(context)] : []),
   ...(parameters.settled === true ? [settledClause(parameters, context)] : []),
+  ...snoozeClauses(parameters, context),
 ];
 
 /** The reason the settled filter keeps a Session. */
@@ -168,6 +195,37 @@ const listedSession = (
   ...observedFields(row, true),
   ...(settled ? { settledReason: settledReasonOf(row.state) } : {}),
 });
+
+/** The reader's unread mark and snooze of each listed Session; none without a reader. */
+const readerTriage = (
+  database: DatabaseSync,
+  context: SessionListAttentionContext | undefined,
+  rows: readonly { readonly id: string }[],
+) => {
+  const triage =
+    context?.reader === undefined
+      ? new Map<string, never>()
+      : readSessionTriage(database, {
+          actorId: context.reader,
+          now: context.now,
+          sessionIds: rows.map((row) => row.id),
+        });
+  return (sessionId: string) => {
+    const { sessionId: _id, ...fields } = triage.get(sessionId) ?? {};
+    return fields;
+  };
+};
+
+/** The cursor after the page's last Session when a further Session follows it. */
+const nextCursorOf = (
+  rows: readonly { readonly sequence: bigint }[],
+  limit: number,
+) => {
+  const last = rows.at(limit - 1);
+  return rows.length > limit && last !== undefined
+    ? { nextCursor: last.sequence.toString() }
+    : {};
+};
 
 /** One page in creation order, of a Project or of the whole Node. */
 export const listSessions = (
@@ -188,15 +246,14 @@ export const listSessions = (
     .map(decodeSessionRow);
   const visible = rows.slice(0, limit);
   const noteFailures = noteSessionFailures(database);
-  const last = visible.at(-1);
+  const triageOf = readerTriage(database, attention, visible);
   return sessionListResultSchema.parse({
-    items: visible.map((row) =>
-      listedSession(row, noteFailures, parameters.settled === true),
-    ),
+    items: visible.map((row) => ({
+      ...listedSession(row, noteFailures, parameters.settled === true),
+      ...triageOf(row.id),
+    })),
     method: "session.list",
-    ...(rows.length > limit && last !== undefined
-      ? { nextCursor: last.sequence.toString() }
-      : {}),
+    ...nextCursorOf(rows, limit),
   });
 };
 

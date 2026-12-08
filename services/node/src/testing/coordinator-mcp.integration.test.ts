@@ -61,11 +61,12 @@ import { idleHostCapacity } from "./host-capacity.js";
  * session_search tool (SEARCH-ALL-NODES), its description trimmed first,
  * takes it to the measured 51,185 bytes, which this review sets. The
  * session_settings_set tool (MODEL-3) takes it to the measured 52,200 bytes,
- * which this review sets.
+ * which this review sets. The `snoozed` filter of session_list
+ * (SESSION-TRIAGE) takes it to the measured 52,210 bytes.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 52_200;
+const MAX_TOOL_LIST_BYTES = 52_210;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

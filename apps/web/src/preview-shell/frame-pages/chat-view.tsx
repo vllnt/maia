@@ -13,6 +13,9 @@ import {
   Conversation,
   type ConversationProps,
   conversationSessionOf,
+  HEADER_BUTTON,
+  HEADER_ICON,
+  sessionIn,
   subjectOf,
   useSessionChips,
 } from "../conversation";
@@ -35,6 +38,7 @@ import {
 } from "../frame";
 import { ShellLink as Link, useNavigate, useReturnTo } from "../navigation";
 import { SessionGitChips } from "../review";
+import { SnoozeButton, useReadOnView } from "../snooze";
 
 import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
@@ -239,24 +243,42 @@ const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
 };
 
 /**
- * Archive and Rename in a Session's header: Archive (`session.archive`,
- * with Undo) goes back where the Session came from; Rename
- * (`session.rename`) keeps the page. A refusal shows the Node's words.
- * Nothing for any other conversation.
+ * Archive, Snooze and Rename in a Session's header: Archive
+ * (`session.archive`, with Undo) goes back where the Session came from;
+ * Snooze and Rename (`session.rename`) keep the page. A Session on screen
+ * reads as read. A refusal shows the Node's words. Nothing for any other
+ * conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const returnTo = useReturnTo();
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const { data } = usePreviewStore();
+  useReadOnView(
+    chat?.show.kind === "session"
+      ? sessionIn(data, chat.show.sessionId)
+      : undefined,
+  );
   if (chat?.show.kind !== "session" || route.kind === "settings") return {};
   const { sessionId } = chat.show;
   const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
+  const snoozedUntil = sessionIn(data, sessionId)?.snoozedUntil;
   const back = chat.back?.route ?? {
     kind: "workspace" as const,
     workspaceId: route.workspaceId,
   };
   return {
+    headerSessionActions: (
+      <SnoozeButton
+        className={HEADER_BUTTON}
+        iconClassName={HEADER_ICON}
+        session={{
+          id: sessionId,
+          title,
+          ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
+        }}
+      />
+    ),
     ...(archive === undefined
       ? {}
       : {

@@ -565,6 +565,7 @@ import type {
   SessionObserveParameters,
   SessionPinParameters,
   SessionPlacementShowParameters,
+  SessionReadMarkParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
@@ -573,6 +574,8 @@ import type {
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
+  SessionSnoozeClearParameters,
+  SessionSnoozeSetParameters,
   SessionSpawnCapsConfirmParameters,
   SessionSpawnCapsConfirmResult,
   SessionSpawnCapsPreviewParameters,
@@ -1290,6 +1293,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
   | LocalNodeRequest<"session.pin", SessionPinParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
+  | LocalNodeRequest<"session.read.mark", SessionReadMarkParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.search", SessionSearchParameters>
@@ -1297,6 +1301,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
+  | LocalNodeRequest<"session.snooze.clear", SessionSnoozeClearParameters>
+  | LocalNodeRequest<"session.snooze.set", SessionSnoozeSetParameters>
   | LocalNodeRequest<
       "session.spawn-caps.confirm",
       SessionSpawnCapsConfirmParameters

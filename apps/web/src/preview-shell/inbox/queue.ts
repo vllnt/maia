@@ -143,9 +143,11 @@ const nodeItemOf = (
   };
 };
 
-/** Whether a Session's turn runs: an archived Session runs no turn. */
-const runs = ({ archived, status }: SessionRow) =>
-  archived !== true && groupOf(status) === "working";
+/** Whether a Session's turn runs: an archived Session runs no turn, and a snoozed one stays out of sight. */
+const runs = ({ archived, snoozedUntil, status }: SessionRow) =>
+  archived !== true &&
+  snoozedUntil === undefined &&
+  groupOf(status) === "working";
 
 /**
  * The Sessions a turn runs in, for the Inbox's Working section: each Project's,

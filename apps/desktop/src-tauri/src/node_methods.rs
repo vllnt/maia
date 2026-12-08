@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 177] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 180] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -161,11 +161,14 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 177] = [
     ("session.observe", DesktopRisk::Read),
     ("session.pin", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
+    ("session.read.mark", DesktopRisk::Reversible),
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
     ("session.search", DesktopRisk::Read),
     ("session.settings.set", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
+    ("session.snooze.clear", DesktopRisk::Reversible),
+    ("session.snooze.set", DesktopRisk::Reversible),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
     ("session.switch.confirm", DesktopRisk::Consequential),
@@ -562,6 +565,9 @@ pub(crate) mod tests {
             "session.fork.preview",
             "session.pin",
             "session.unarchive",
+            "session.read.mark",
+            "session.snooze.set",
+            "session.snooze.clear",
             "session.rename",
             "session.settings.set",
             "session.usage-limit.set",

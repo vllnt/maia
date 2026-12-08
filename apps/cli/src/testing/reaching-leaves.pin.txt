@@ -204,6 +204,7 @@ session open
 session pause
 session pin
 session placement show
+session read
 session reconcile
 session rename
 session resume
@@ -211,6 +212,7 @@ session search
 session set
 session setup apply
 session show
+session snooze
 session spawn
 session spawn-caps show
 session start
@@ -230,6 +232,7 @@ session turn send
 session turn show
 session turn wait
 session unarchive
+session unsnooze
 session usage-limit set
 session wait
 setup

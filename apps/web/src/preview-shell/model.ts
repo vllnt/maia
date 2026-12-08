@@ -77,10 +77,14 @@ export type SessionRow = {
   readonly result: string;
   /** The count of its child Sessions (sub-agents) that work now; absent when none does. */
   readonly runningChildren?: number;
+  /** The person snoozed the Session until then (ISO): its row lists under SNOOZED alone until it wakes. */
+  readonly snoozedUntil?: string;
   readonly status: SessionStatus;
   /** One line under the title: "Asked you a question", "Ready for your next message". */
   readonly statusLine: string;
   readonly title: string;
+  /** Something arrived after the person last read the Session: its title shows bold. */
+  readonly unread?: true;
   /** When the Session last changed (ISO), for the Inbox's order and ages; absent when the data names none. */
   readonly updatedAt?: string;
   readonly usageLimit?: {
@@ -547,7 +551,7 @@ export type NodeInboxEntry = {
 
 /** The sections of the Sessions panel, in display order. */
 export type SessionGroupId =
-  "archived" | "done" | "idle" | "needs-you" | "pinned" | "working";
+  "archived" | "done" | "idle" | "needs-you" | "pinned" | "snoozed" | "working";
 
 export type SessionGroup = {
   readonly id: SessionGroupId;
