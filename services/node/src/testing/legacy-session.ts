@@ -44,6 +44,7 @@ import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -142,9 +143,14 @@ ALTER TABLE session_turns DROP COLUMN model;
 ALTER TABLE session_turns DROP COLUMN connection_id;
 ALTER TABLE session_turns DROP COLUMN harness;`;
 
-/** Drops what migration 146 adds, for a test that wrote rows with today's turn code before it. */
+/** Drops what migration 147 adds, for a test that wrote rows with today's turn code before it. */
 export const dropTurnResumesSql = `DROP TABLE session_turn_resumes;
 ALTER TABLE session_turns DROP COLUMN resume_text;`;
+
+/** Removes migration 146's editable tool selection columns. */
+const dropToolSelectionRevisionSql = `
+ALTER TABLE sessions DROP COLUMN in_flight_tool_selection_json;
+ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -250,6 +256,7 @@ const writerRelationsSql =
   migrationOneHundredFortyOneSql +
   migrationOneHundredFortyFourSql +
   migrationOneHundredFortySixSql +
+  migrationOneHundredFortySevenSql +
   seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
@@ -263,6 +270,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
 
 const restoreSessionTablesSql = `
     ${dropTurnResumesSql}
+    ${dropToolSelectionRevisionSql}
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}
     DROP TABLE triggers;

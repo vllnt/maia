@@ -109,6 +109,13 @@ export type {
   StartedSession,
   WriteOutcome,
 } from "./source";
+export type {
+  FindLoaded,
+  FindRead,
+  HistoryFindReader,
+  HistoryMatch,
+  HistoryMatchPage,
+} from "./source";
 export {
   CommandNotice,
   ShellSourceProvider,

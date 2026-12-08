@@ -28,6 +28,7 @@ export {
   type TurnInterruptRuntimeSettlement,
 } from "./interrupt.js";
 export {
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   completeTurn,
   continueCutTurn,

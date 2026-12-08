@@ -106,6 +106,18 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the stop_revision column",
   ],
   [
+    "session/storage/tool-selection/tool-selection.ts#makeToolSelectionDatabaseOperations",
+    "the in_flight_tool_selection_json column",
+  ],
+  [
+    "session/storage/tool-selection/tool-selection.ts#snapshotTurnTools",
+    "the in_flight_tool_selection_json column",
+  ],
+  [
+    "session/storage/tool-selection/tool-selection.ts#writeToolChange",
+    "the in_flight_tool_selection_json column",
+  ],
+  [
     "session/storage/worktree/command.ts#markSessionArchived",
     "the archived_at column",
   ],

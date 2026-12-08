@@ -181,6 +181,7 @@ import {
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -1081,13 +1082,19 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredFortySixSql),
-    name: "turn-resumes",
+    name: "editable-session-tool-selections",
     sql: migrationOneHundredFortySixSql,
     version: 146,
   },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySevenSql),
+    name: "turn-resumes",
+    sql: migrationOneHundredFortySevenSql,
+    version: 147,
+  },
 ];
 
-export const LATEST_SCHEMA_VERSION = migrations.length;
+export const LATEST_SCHEMA_VERSION = migrations.at(-1)?.version ?? 0;
 
 export const schemaTagForVersion = (version: number): string =>
   `maia.node-storage/v${String(version)}`;

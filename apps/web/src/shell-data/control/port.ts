@@ -1,7 +1,12 @@
 import { Effect } from "effect";
 
 import type { Connection, WriteFailure } from "../../connection";
-import type { ControlPort, PausePreview, Route } from "../../preview-shell";
+import type {
+  ControlPort,
+  PausePreview,
+  Route,
+  SessionControl,
+} from "../../preview-shell";
 import type { WriteOutcome } from "../../preview-shell/conversation";
 
 import {
@@ -23,6 +28,8 @@ export type Fork = <TValue>(
 export type SessionOf = (route: Route) =>
   | undefined
   | {
+      /** The open goal's state as the Session list carries it. */
+      readonly goal?: SessionControl["goal"];
       readonly id: string;
       readonly recovery?: unknown;
       readonly revision: string;
@@ -147,6 +154,7 @@ export const controlPortOf = (parts: Parts): ControlPort => ({
     const session = parts.sessionOf(route);
     if (session === undefined) return;
     return {
+      ...(session.goal === undefined ? {} : { goal: session.goal }),
       revision: session.revision,
       sessionId: session.id,
       starting:

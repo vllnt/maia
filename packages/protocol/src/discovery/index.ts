@@ -46,6 +46,10 @@ export {
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
   sessionHistoryReadResultSchema,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
+  sessionHistorySearchResultSchema,
   type SessionWriter,
   sessionWriterSchema,
 } from "./contract.js";

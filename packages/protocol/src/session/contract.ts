@@ -1,6 +1,10 @@
+import type { CommandReceipt } from "../command-receipt/index.js";
 import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import {
+  type InferRuntimeSchema,
+  namedRuntimeSchema,
+} from "../runtime-schema/index.js";
 
 import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
@@ -49,6 +53,7 @@ import {
   sessionSwitchConfirmResultEffectSchema,
   sessionSwitchPreviewParametersEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
+  sessionToolsSetConfirmResultEffectSchema,
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
@@ -61,6 +66,11 @@ import {
   sessionSpawnCapsShowParametersEffectSchema,
   sessionSpawnCapsShowResultEffectSchema,
 } from "./effect-schema.js";
+import {
+  sessionToolsSetConfirmParametersEffectSchema,
+  sessionToolsSetPreviewParametersEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
+} from "./fields/effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
 import type { SessionSearchResult } from "./search/index.js";
@@ -273,6 +283,8 @@ export type SessionResult =
   | SessionStopResult
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
+  | SessionToolsSetConfirmResult
+  | SessionToolsSetPreviewResult
   | SessionUnarchiveResult
   | SessionUsageLimitSetResult
   | SessionWaitResult;
@@ -517,6 +529,51 @@ export const sessionSettingsSetResultSchema = makeEffectRuntimeSchema(
 export type SessionSettingsSetResult = InferRuntimeSchema<
   typeof sessionSettingsSetResultSchema
 >;
+
+export type SessionToolsSetConfirmParameters =
+  SessionToolsSetPreviewParameters & {
+    readonly expectedRevision: string;
+    readonly inputDigest: string;
+    readonly proof: string;
+    readonly validUntil: string;
+  };
+export const sessionToolsSetConfirmParametersSchema =
+  namedRuntimeSchema<SessionToolsSetConfirmParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetConfirmParametersEffectSchema),
+  );
+
+export type SessionToolsSetConfirmResult = {
+  readonly delivery: "duplicate" | "new";
+  readonly method: "session.tools.set.confirm";
+  readonly receipt: CommandReceipt;
+  readonly session: Session;
+};
+export const sessionToolsSetConfirmResultSchema =
+  namedRuntimeSchema<SessionToolsSetConfirmResult>()(
+    makeEffectRuntimeSchema(sessionToolsSetConfirmResultEffectSchema),
+  );
+
+export type SessionToolsSetPreviewParameters = {
+  readonly change: {
+    readonly mcpServers?: Session["mcpServers"];
+    readonly tools?: null | Session["tools"];
+  };
+  readonly commandId: string;
+  readonly sessionId: string;
+};
+export const sessionToolsSetPreviewParametersSchema =
+  namedRuntimeSchema<SessionToolsSetPreviewParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetPreviewParametersEffectSchema),
+  );
+
+export type SessionToolsSetPreviewResult = SessionToolsSetConfirmParameters & {
+  readonly current: Pick<Session, "mcpServers" | "tools">;
+  readonly method: "session.tools.set.preview";
+};
+export const sessionToolsSetPreviewResultSchema =
+  namedRuntimeSchema<SessionToolsSetPreviewResult>()(
+    makeEffectRuntimeSchema(sessionToolsSetPreviewResultEffectSchema),
+  );
 
 export const sessionSpawnCapsRecordSchema = makeEffectRuntimeSchema(
   sessionSpawnCapsRecordEffectSchema,

@@ -286,8 +286,9 @@ export const assignChildWakeBatches = (database: DatabaseSync): void => {
       FROM trigger_fires f
       WHERE outcome = 'pending' AND batch_key IS NULL AND ${defaultFireSql("f")}
         AND session_id NOT IN (
-          SELECT session_id FROM trigger_fires
-          WHERE outcome = 'pending' AND batch_key IS NOT NULL)
+          SELECT session_id FROM trigger_fires b
+          WHERE outcome = 'pending' AND batch_key IS NOT NULL
+            AND ${defaultFireSql("b")})
       ORDER BY rowid`,
     )
     .all()

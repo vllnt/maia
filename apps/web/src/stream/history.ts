@@ -36,7 +36,7 @@ export type HeldHistories = Ref.Ref<ReadonlyMap<string, Messages>>;
 export const makeHeldHistories = (): HeldHistories =>
   Ref.makeUnsafe<ReadonlyMap<string, Messages>>(new Map());
 
-const readPage = (
+export const readPage = (
   sessionId: string,
   offset: number,
 ): Effect.Effect<Page, unknown, Connection> =>

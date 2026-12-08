@@ -178,7 +178,7 @@ describe("the change source of a shell's Node", () => {
     ]);
   });
 
-  it("gives a remote Node no stream, at once, so its screens read at their old interval", async () => {
+  it("gives a remote Node no stream, at once, so its screens poll it", async () => {
     const shell = fakeShell();
     const source = shellChangeSourceOf(shell.bridge, "remote:lab");
     const error = await Effect.runPromise(
@@ -186,6 +186,39 @@ describe("the change source of a shell's Node", () => {
     );
     expect(error).toBeInstanceOf(MaiaClientError);
     expect(shell.calls).toEqual([]);
+  });
+});
+
+// SYNC-HIDDEN, remote Node: with no stream to wake them, a remote Node's
+// reads poll it while a person hides the window.
+describe("a remote Node's changes over a shell, on a hidden page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("poll the Node: nothing at the subscribe, its instance read at the first poll", async () => {
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { visibilityState: "hidden" }),
+    );
+    const shell = fakeShell();
+    const connection = makeShellConnection(shell.bridge, "remote:lab");
+    // The shell holds a remote Node's credential: its page holds a sign-in at once.
+    connection.status.set("signed-in");
+    const sent = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          Stream.runDrain(connection.changes.wakeOf({}, "10 seconds")),
+        );
+        yield* idle;
+        const atSubscribe = shell.calls.length;
+        yield* pass("3 seconds");
+        yield* Fiber.interrupt(fiber);
+        return { atFirstPoll: shell.calls.length, atSubscribe };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(sent).toEqual({ atFirstPoll: 1, atSubscribe: 0 });
+    expect(shell.calls[0]?.parameters.target).toBe("remote:lab");
   });
 });
 

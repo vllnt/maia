@@ -2,48 +2,49 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../schema/index.js";
 
-describe("migration 146 turn resumes", () => {
-  it("adds an empty resume text to existing turns and bounds a new one", () => {
-    const database = new DatabaseSync(":memory:");
+const now = "2026-12-07T12:00:00.000Z";
+
+describe("editable Session tool selections", () => {
+  it("preserves a stored selection and makes it editable on upgrade", () => {
+    using database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    const now = "2026-12-07T12:00:00.000Z";
     applyMigrations(database, 145, now);
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(
-        `INSERT INTO session_turns(turn_id, session_id, command_id, state,
-         input_text, revision, session_revision, created_at, updated_at)
-         VALUES ('turn_x', 'session_x', 'command_x', 'queued', 'Go on.', 1, 1, ?, ?)`,
+        `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
+          runtime, profile, state, revision, created_at, updated_at)
+        VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
       )
       .run(now, now);
-    applyMigrations(database, 146, now);
+    database.exec(`INSERT INTO session_tool_selections(session_id, tools_json)
+      VALUES ('session_x', '["board"]')`);
+    const change = () => {
+      database.exec(`UPDATE session_tool_selections SET tools_json = '["inbox"]'
+        WHERE session_id = 'session_x'`);
+    };
+    expect(change).toThrow(/keeps the tool selection/u);
+
+    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
     expect(
-      database.prepare("SELECT resume_text AS text FROM session_turns").get()
-        ?.text,
-    ).toBeNull();
-    database.exec("UPDATE session_turns SET resume_text = 'Continue.'");
-    expect(() => {
-      database.exec("UPDATE session_turns SET resume_text = ''");
-    }).toThrow(/CHECK constraint/u);
-    expect(() => {
-      database.exec(
-        `UPDATE session_turns SET resume_text = '${"x".repeat(16_385)}'`,
-      );
-    }).toThrow(/CHECK constraint/u);
-    database
-      .prepare(
-        "INSERT INTO session_turn_resumes(turn_id, session_id, resumed_at) VALUES ('turn_x', 'session_x', ?)",
-      )
-      .run(now);
-    expect(() => {
+      database
+        .prepare("SELECT tools_json AS tools FROM session_tool_selections")
+        .get(),
+    ).toEqual({ tools: '["board"]' });
+    expect(change).not.toThrow();
+    expect(
       database
         .prepare(
-          "INSERT INTO session_turn_resumes(turn_id, session_id, resumed_at) VALUES ('turn_x', 'session_x', ?)",
+          `SELECT tool_selection_revision AS revision,
+            in_flight_tool_selection_json IS NULL AS noSnapshot FROM sessions`,
         )
-        .run(now);
-    }).toThrow(/UNIQUE constraint/u);
-    database.close();
+        .get(),
+    ).toEqual({ noSnapshot: 1, revision: 0 });
   });
 });

@@ -77,5 +77,7 @@ A trigger that ended stays readable with its fires for 7 days, then the
 Node removes it.
 
 A parent that opted in to its children's wakes holds a default trigger on
-each child. Those triggers belong to the Node: they never count toward a
-limit, and `trigger.list` does not show them.
+each child, and a Session holds one on each pull request it watches (see
+[pull requests](./pull-requests.mdx#what-wakes-the-session)). Those
+triggers belong to the Node: they never count toward a limit, and
+`trigger.list` does not show them.

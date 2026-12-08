@@ -2,6 +2,7 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
+  isVendorExecutorId,
   type Session,
   type Turn,
 } from "@maiaos/protocol";
@@ -12,6 +13,7 @@ import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
+  ExecutorSessionActivationInput,
   QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
@@ -280,8 +282,12 @@ const makePiTurnOperations = (
   activation: SessionRuntimeActivation,
 ): PiManagedTurnOperations => ({
   beforeDispatch: () => revalidateActivationRepository(services, activation),
-  claimNext: (refuseWhen) =>
-    services.database.claimNextQueuedTurn(activation.sessionId, refuseWhen),
+  claimNext: (refuseWhen, adoptedTurnId) =>
+    services.database.claimNextQueuedTurn(
+      activation.sessionId,
+      refuseWhen,
+      adoptedTurnId,
+    ),
   onCompleted: (input) =>
     services.database.completeTurn(input).pipe(Effect.asVoid),
   onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),
@@ -331,21 +337,82 @@ const restartTurn = Effect.fn("Session.restartTurn")(function* (
   };
 });
 
+const refuseStaleTools = (
+  services: SessionActivationServices,
+  {
+    revision,
+    sessionId,
+  }: { readonly revision: string; readonly sessionId: string },
+  refuseWhen: Effect.Effect<boolean, NodeRuntimeError> = Effect.succeed(false),
+) =>
+  refuseWhen.pipe(
+    Effect.flatMap((refused) =>
+      refused
+        ? Effect.succeed(true)
+        : services.database
+            .readSessionToolSelectionRevision(sessionId)
+            .pipe(Effect.map((current) => current !== revision)),
+    ),
+  );
+
 const makeActivationTurnOperations = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
+  toolRevision?: string,
 ): PiManagedTurnOperations => {
   const turns = makePiTurnOperations(services, activation);
   return {
     ...turns,
-    claimNext: (refuseWhen) =>
+    claimNext: (refuseWhen, adoptedTurnId) =>
       turns
-        .claimNext(refuseWhen)
+        .claimNext(
+          toolRevision === undefined || adoptedTurnId !== undefined
+            ? refuseWhen
+            : refuseStaleTools(
+                services,
+                { revision: toolRevision, sessionId: activation.sessionId },
+                refuseWhen,
+              ),
+          adoptedTurnId,
+        )
         .pipe(
-          Effect.flatMap((turn) => restartTurn(services, activation, turn)),
+          Effect.flatMap((turn) =>
+            adoptedTurnId === undefined
+              ? restartTurn(services, activation, turn)
+              : Effect.succeed(turn),
+          ),
         ),
   } satisfies PiManagedTurnOperations;
 };
+
+/** Refresh an owned vendor conversation between turns, after its old scope closes. */
+const toolRefreshOf = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  toolSelectionRevision: string,
+): Pick<
+  ExecutorSessionActivationInput,
+  "onToolsRefreshed" | "refreshTools"
+> => ({
+  onToolsRefreshed: Effect.gen(function* () {
+    const current = yield* services.database.readSessionActivation(
+      activation.sessionId,
+    );
+    if (
+      current?.status === "recovering" &&
+      current.stopRevision === activation.stopRevision
+    )
+      yield* scheduleRecoverableActivation(services, current, 1);
+  }),
+  refreshTools: (refuseWhen) =>
+    services.database
+      .claimSessionToolRefresh(activation.sessionId, {
+        ...stopRevisionOf(activation),
+        refuseWhen,
+        toolSelectionRevision,
+      })
+      .pipe(Effect.map((claimed) => claimed !== undefined)),
+});
 
 const revalidateActivationRepository = (
   services: SessionActivationServices,
@@ -595,7 +662,20 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   const { role } = yield* services.database.readSessionLineage(
     activation.sessionId,
   );
-  return { prepare: prepareLaunch(services, activation), role };
+  const { sessionId, stopRevision = "0", toolSelection } = activation;
+  return {
+    prepare: prepareLaunch(services, activation).pipe(
+      Effect.tap(() =>
+        toolSelection === undefined
+          ? Effect.void
+          : services.database.holdSessionWorkerToolSelection(sessionId, {
+              selection: toolSelection,
+              stopRevision,
+            }),
+      ),
+    ),
+    role,
+  };
 });
 
 /**
@@ -790,6 +870,22 @@ const queueWakeField = (
     ? {}
     : { queueWake: services.queueWake(activation.sessionId) };
 
+const executorTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  executorKind: string,
+) => {
+  const revision = isVendorExecutorId(executorKind)
+    ? activation.toolSelectionRevision
+    : undefined;
+  return {
+    ...(revision === undefined
+      ? {}
+      : toolRefreshOf(services, activation, revision)),
+    turns: makeActivationTurnOperations(services, activation, revision),
+  };
+};
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -816,7 +912,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),
       stillWanted: launchStillWanted(services, activation),
-      turns: makeActivationTurnOperations(services, activation),
+      ...executorTurnOperations(services, activation, executor.kind),
       workingDirectory: activation.workingDirectory,
       workspaceId: activation.workspaceId,
     });

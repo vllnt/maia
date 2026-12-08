@@ -47,10 +47,11 @@ import { findNode, treeNodes } from "./tree.js";
  * 5,418 bytes; the budget becomes 5,440 (5.3125 KiB).
  * `session browser` (BROWSER-1) takes it to 5,575 bytes; this review
  * sets 5,632 (5.5 KiB). `session set` (MODEL-3) takes it to 5,704 bytes;
- * the budget becomes 5,760 (5.625 KiB).
+ * the budget becomes 5,760 (5.625 KiB). The `session tools` group takes
+ * it to 5,850 bytes; the budget becomes 5,888 (5.75 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5760;
+const NODE_HELP_BUDGET_BYTES = 5888;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -205,8 +206,10 @@ const NODE_HELP_BUDGET_BYTES = 5760;
  * within it beside CONNECTORS (tree help 139,532 B).
  * 7 Dec: +1 KiB for the `editor` group and its `list` and `open` leaves
  * (WORKBENCH E1) beside #302 (tree help 140,748 B).
+ * 8 Dec: +1 KiB for the `session tools show` and `set` leaves beside #315
+ * and #317 (tree help 141,665 B).
  */
-const TREE_HELP_BUDGET_BYTES = 138 * 1024;
+const TREE_HELP_BUDGET_BYTES = 139 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

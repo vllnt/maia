@@ -1,21 +1,14 @@
-/**
- * A turn a Node stop cut continues as the same turn after the restart. Its
- * runtime gets a note in place of the person's input, which the row keeps
- * unchanged; the note is absent on every turn no stop cut. A row records
- * each continuation, so the cap on automatic resumes per hour counts them all.
- */
+/** A confirmed tool selection applies after the running turn's saved selection. */
 export const migrationOneHundredFortySixSql = `
-ALTER TABLE session_turns ADD COLUMN resume_text TEXT
-  CHECK (resume_text IS NULL OR
-    length(CAST(resume_text AS BLOB)) BETWEEN 1 AND 16384);
+DROP TRIGGER session_tool_selections_immutable_update;
 
-CREATE TABLE session_turn_resumes (
-  turn_id TEXT NOT NULL REFERENCES session_turns(turn_id) ON DELETE CASCADE,
-  session_id TEXT NOT NULL,
-  resumed_at TEXT NOT NULL,
-  PRIMARY KEY (turn_id, resumed_at)
-) STRICT, WITHOUT ROWID;
+ALTER TABLE sessions ADD COLUMN tool_selection_revision INTEGER NOT NULL DEFAULT 0
+  CHECK (tool_selection_revision >= 0);
 
-CREATE INDEX session_turn_resumes_by_session
-ON session_turn_resumes (session_id, resumed_at);
+ALTER TABLE sessions ADD COLUMN in_flight_tool_selection_json TEXT
+  CHECK (in_flight_tool_selection_json IS NULL OR (
+    json_valid(in_flight_tool_selection_json)
+    AND json_type(in_flight_tool_selection_json) = 'object'
+    AND length(CAST(in_flight_tool_selection_json AS BLOB)) <= 4096
+  ));
 `;

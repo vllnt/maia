@@ -222,6 +222,7 @@ export const changeFeedOf = (
     readonly status: SignInStatus;
   },
   sourceOf: (link: Link) => NodeChangeSource,
+  streams = true,
 ): ChangeFeed => {
   const link = makeLink();
   return makeChangeFeed({
@@ -230,6 +231,7 @@ export const changeFeedOf = (
     link,
     signedIn: signedInOf(page.status),
     source: sourceOf(link),
+    streams,
   });
 };
 
