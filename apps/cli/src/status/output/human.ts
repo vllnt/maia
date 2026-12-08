@@ -87,6 +87,25 @@ const processResourceLines = ({
 const BOTH = "refuses Codex and coding Claude Code Sessions";
 const CODING_CLAUDE = "refuses coding Claude Code Sessions";
 
+/**
+ * The coding sandbox's `/proc` race mitigation: which Connections get it, or
+ * why this host withholds it from every Connection.
+ */
+const procEnvironLines = (
+  mitigation: NonNullable<
+    LocalNodeStatusResult["executorHost"]
+  >["procEnvironMitigation"],
+): string[] => {
+  if (mitigation === undefined) return [];
+  return mitigation.state === "gateway_only"
+    ? [
+        "sandbox /proc mitigation: gateway Connections only (coding Claude Code Sessions on other Connections may fail commands on the /proc race)",
+      ]
+    : [
+        `sandbox /proc mitigation: withheld (${mitigation.reason}); next step: the owner removes that setting or narrows it to hooks and permissions`,
+      ];
+};
+
 /** One line per prerequisite of the vendors' own sandboxes; Linux Nodes send them. */
 const executorHostLines = (
   host: LocalNodeStatusResult["executorHost"],
@@ -105,6 +124,7 @@ const executorHostLines = (
       ? "socat: found"
       : `socat: missing (${CODING_CLAUDE}); next step: the owner installs the socat package`,
     userNamespaces[host.userNamespaces],
+    ...procEnvironLines(host.procEnvironMitigation),
   ];
 };
 

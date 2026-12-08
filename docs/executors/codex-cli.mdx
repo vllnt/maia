@@ -43,6 +43,10 @@ Fenced approval: when Maia cannot prove that a Session's process tree ended, the
 
 When the Node cannot run a Codex Session, `maia executors show codex-cli` and `maia executors list --json` say why in `unavailable.reason`: no approved executable, or one fenced after a cleanup Maia could not prove. `maia migrate plan` refuses an agent or routine on this executor for the same reason.
 
+## When it refuses to start
+
+When Codex rejects the Session's start, the Session's error keeps a short copy of what Codex said: control characters removed, home folders shown as `~`, values of `NAME=value` pairs, tokens, keys and long opaque strings replaced with `[redacted]`, and at most 240 characters. The Node's log keeps the same copy. A sandbox failure points at `maia status`, which shows whether the host gives Codex `bwrap` and user namespaces; any other reason points at `maia doctor`.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).
