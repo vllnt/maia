@@ -802,6 +802,10 @@ export class ClaudeTurns {
       active.deferred,
       outcome.kind === "completed"
         ? Effect.succeed({
+            ...(active.lastCall === undefined
+              ? {}
+              : { model: active.lastCall.model }),
+            reportedSessionCostUsd: outcome.costUsd,
             responseText: outcome.text,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
           })

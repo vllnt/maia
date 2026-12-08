@@ -2,6 +2,7 @@ export {
   type ChildWakeDatabaseOperations,
   makeChildWakeDatabaseOperations,
 } from "./database-operations.js";
+export { ensureDefaultTrigger } from "./default-triggers.js";
 export {
   listRemoteChildWatches,
   recordRemoteChildRead,
@@ -28,4 +29,3 @@ export {
   settleChildWake,
   TURN_RESUMED_CODE,
 } from "./storage.js";
-export { ensureDefaultSubscription } from "./subscriptions.js";

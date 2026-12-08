@@ -63,10 +63,14 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
 import {
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
-import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedTriggersTableSql,
+} from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
   addSessionExecutorSettingsSql,
@@ -84,6 +88,7 @@ import {
   dropSessionTitleColumnSql,
   dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
+  dropTurnUsageRecordSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -542,7 +547,9 @@ describe("session activation application recovery", () => {
               migrationOneHundredTwentyEightSql +
               addSessionExecutorSettingsSql +
               migrationOneHundredFortySql +
-              migrationOneHundredFortyOneSql,
+              migrationOneHundredFortyOneSql +
+              migrationOneHundredFortyFourSql +
+              seedTriggersTableSql,
           );
         } finally {
           fixtureSchema.close();
@@ -577,7 +584,9 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      ${dropTurnUsageRecordSql}
       ${dropSessionUsageLimitSql}
+      DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;
@@ -1450,7 +1459,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the cut turn, which continues as itself, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1547,25 +1556,15 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
-      // The start's resume note for the cut turn goes ahead of the queue.
-      const note = events[0]?.replace("dispatched:", "") ?? "";
-      const { turn: noteTurn } = await Effect.runPromise(
-        reopened.showTurn(note),
-      );
+      // The cut turn continues as itself, ahead of the queue.
       expect(Option.isSome(handedOff)).toBe(true);
-      expect(noteTurn.input).toMatchObject({
-        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
-      });
       expect(events).toEqual(
-        [note, ...queued].flatMap((turnId) => [
+        [running, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),
       );
-      expect(states).toEqual([
-        "outcome-unknown",
-        ...queued.map(() => "completed"),
-      ]);
+      expect(states).toEqual(["completed", ...queued.map(() => "completed")]);
     },
   );
 });

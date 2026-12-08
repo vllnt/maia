@@ -69,6 +69,7 @@ export const SESSION_STATUS_TONE: ToneOf<NonNullable<Session["status"]>> = {
   ["rate_limited"]: "needs-you",
   starting: "busy",
   unknown: "off",
+  waiting: "off",
   working: "busy",
 };
 

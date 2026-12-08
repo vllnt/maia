@@ -12,6 +12,8 @@ export type { SendOptions, SendOutcome, WriteOutcome } from "../frame";
  * so the bubble leaves once one more arrives, and never shows twice.
  */
 export type Outgoing = {
+  /** A background start holds the composer until it settles. */
+  readonly background?: true;
   readonly id: string;
   /** A refused one's text went back in the composer. */
   readonly restored?: true;
@@ -51,6 +53,7 @@ export const settledOf = (
   outcome: SendOutcome,
   restored = false,
 ): Outgoing | undefined => {
+  if (outgoing.background === true) return undefined;
   const {
     restored: _before,
     retry: _done,
@@ -102,7 +105,9 @@ export const pendingOf = (
   outbox: readonly Outgoing[],
   messages: readonly ConversationMessage[],
 ): readonly Outgoing[] =>
-  outbox.filter((outgoing) => !arrived(outgoing, messages));
+  outbox.filter(
+    (outgoing) => outgoing.background !== true && !arrived(outgoing, messages),
+  );
 
 /** The transcript with the bubbles it does not hold yet after it: sending, refused, or sent and on its way. */
 export const withOutbox = (
@@ -155,9 +160,6 @@ export const restoresDraft = (
   outcome.status === "failed" &&
   draftAfter(draft, sent, outcome).trim() === sent.trim();
 
-/** Whether a message with this draft's text is still on its way, so Send waits and it never goes twice. */
-export const isSending = (outbox: readonly Outgoing[], text: string): boolean =>
-  text !== "" &&
-  outbox.some(
-    (outgoing) => outgoing.status === "sending" && outgoing.text === text,
-  );
+/** A send is still on its way, so further composer actions wait. */
+export const isSending = (outbox: readonly Outgoing[]): boolean =>
+  outbox.some((outgoing) => outgoing.status === "sending");

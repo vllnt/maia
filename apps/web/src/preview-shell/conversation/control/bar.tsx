@@ -49,23 +49,31 @@ const PauseConfirm = ({
 );
 
 /**
- * Over the composer: whether the Session runs, holds under a pause or
- * stopped, its
- * Pause or Resume, the pause's one confirm, and the Node's words when it
- * refused.
+ * Goal pause and its confirmation above the composer. A stopped Session
+ * resumes inside the composer; failures of either operation stay here.
  */
 export const ControlBar = (props: ControlBarProps) => {
   const {
-    action,
+    action: controlAction,
     busy,
     confirm,
-    label,
+    label: controlLabel,
     onCancel,
     onConfirm,
     onPause,
     onResume,
     problem,
   } = props;
+  const stopped = controlLabel === "Stopped";
+  const label = stopped ? undefined : controlLabel;
+  const action = stopped ? undefined : controlAction;
+  if (
+    label === undefined &&
+    action === undefined &&
+    confirm === undefined &&
+    problem === undefined
+  )
+    return null;
   return (
     <div className={BAR}>
       {label === undefined ? null : (

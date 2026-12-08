@@ -23,6 +23,15 @@ const items = [
     name: "Reviewer",
     projectId: "project_01",
   },
+  {
+    class: "agents",
+    connectionId: "connection_01",
+    effort: "high",
+    harness: "codex-cli",
+    instruction: "Review each pull request.",
+    model: "model-large",
+    name: "Reviewer",
+  },
   { class: "routines", schedule },
   {
     class: "routines",
@@ -53,8 +62,8 @@ describe("migration.plan.check contract", () => {
     ).toBe(true);
   });
 
-  it("rejects no items, too many, an unknown class, an empty path, an excess field and an accountable actor that is no id", () => {
-    const [project] = items;
+  it("rejects no items, too many, an unknown class, an empty path, an excess field, an agent's unknown effort or empty model and an accountable actor that is no id", () => {
+    const [project, agent] = items;
     const rejected = [
       { items: [] },
       {
@@ -66,6 +75,9 @@ describe("migration.plan.check contract", () => {
       { items: [{ class: "hosts", name: "build" }] },
       { items: [{ ...project, rootPath: "" }] },
       { items: [{ ...project, extra: true }] },
+      { items: [{ ...agent, effort: "turbo" }] },
+      { items: [{ ...agent, model: "" }] },
+      { items: [{ ...agent, connectionId: "connection 01" }] },
       { accountableActorId: "user@example.com", items },
       { items, write: true },
     ];

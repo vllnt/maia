@@ -169,6 +169,7 @@ export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
   readonly goal?: "active" | "blocked" | "paused";
   readonly stopped: boolean;
+  readonly stopping?: true;
 };
 
 /** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
@@ -210,6 +211,18 @@ export type EditorPort = {
   ) => void;
 };
 
+/** A resume reports the Session revision the Node saw or accepted. */
+export type ResumeOutcome =
+  | Extract<WriteOutcome, { readonly status: "failed" }>
+  | { readonly revision: string; readonly status: "done" };
+
+/** The Session snapshot the composer uses for sending. */
+export type ControlSnapshot = {
+  readonly revision: string;
+  readonly sessionId: string;
+  readonly starting: boolean;
+};
+
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
@@ -223,15 +236,14 @@ export type ControlPort = {
   ) => void;
   readonly resume: (
     route: Route,
-    onOutcome: (outcome: WriteOutcome) => void,
+    onOutcome: (outcome: ResumeOutcome) => void,
   ) => void;
   /** Starts a Session whose runtime failed again; its goal keeps its state. */
   readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;
-  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
-  readonly stampOf: (route: Route) => string | undefined;
+  readonly snapshotOf: (route: Route) => ControlSnapshot | undefined;
 };
 
 /**
@@ -395,9 +407,10 @@ export type ShellSource = {
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
-  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  /** Stops the turn the conversation showed; a later turn keeps running. */
   readonly stop: (
     route: Route,
+    turnId: string,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */

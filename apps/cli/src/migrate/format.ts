@@ -1,4 +1,5 @@
 import {
+  connectionModelIdSchema,
   EXECUTOR_IDS,
   goalSetParametersSchema,
   protocolIdentifierSchema,
@@ -162,12 +163,22 @@ const goal = Schema.String.check(
  */
 const effort = Schema.Literals(SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex]);
 
+/**
+ * A model id as a Connection lists it. The plan checks it against the model
+ * catalogue of the executor's system-default Connection, which serves it.
+ */
+const model = Schema.String.check(
+  Schema.isMinLength(1),
+  taken(connectionModelIdSchema),
+);
+
 const agent = Schema.Struct({
   effort: Schema.optionalKey(effort),
   executor: Schema.optionalKey(text(64)),
   goal: Schema.optionalKey(goal),
   instructions: text(16_384),
   memory: list(memory),
+  model: Schema.optionalKey(model),
   name,
   project: Schema.optionalKey(sourceId),
   session: Schema.optionalKey(sessionReference),
@@ -175,7 +186,7 @@ const agent = Schema.Struct({
 }).pipe(
   Schema.annotate({
     description:
-      "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort, its home Session and the goal set on it, and what it remembers.",
+      "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort and model, its home Session and the goal set on it, and what it remembers.",
   }),
 );
 

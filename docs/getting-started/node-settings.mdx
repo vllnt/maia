@@ -168,6 +168,14 @@ With no `runtime.root`, the folders are the platform's own:
 | Database and logs                  | `$XDG_STATE_HOME/maia/{state,observability}/<hash>`, else `~/.local/state` | `~/Library/Application Support/Maia/...` |
 | Socket, lock, token and descriptor | `$XDG_RUNTIME_DIR/maia/<hash>`, else `<tmp>/maia-<uid>/<hash>`             | `<tmp>/maia-<uid>/<hash>`                |
 
+On Linux, a Session launch that needs native read denials refuses to run if
+the profile runtime folder or Maia credentials are under a shared sticky
+directory such as `/tmp`. The Node log names the shared directory when the
+native helper reports it. Use a private `XDG_RUNTIME_DIR` outside it, or set
+`runtime.root` outside it if the profile uses an override. If the credential
+folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
+the corrected setting.
+
 `runtime.root` puts all of a profile's files in one folder you can remove:
 
 ```toml

@@ -1,5 +1,5 @@
 export {
-  argumentsAreBounded,
+  argumentLimitBreach,
   type ArgumentToken,
   CliArgumentError,
   LOCAL_NODE,

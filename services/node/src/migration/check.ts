@@ -119,24 +119,25 @@ const UNKNOWN_AGENT = refusal(
     code: "invalid_argument",
     message: "The Node takes no Agent of this definition.",
   },
-  "Check the Agent's executor, name and instructions.",
+  "Check the Agent's executor, name and instructions, and that its executor takes its effort and model.",
 );
 
 /**
  * An Agent is accountable to the actor who confirms its create, which the
- * file never names: `--accountable` does, and must name that actor.
+ * file never names: `--accountable` does, and must name that actor. The
+ * spec carries the effort, model and Connection an apply sends, so the
+ * check refuses what the create would: an effort the executor does not
+ * take, or a Connection that cannot serve it.
  */
 const agent = (
   { accountableActorId, actorId, services }: Check,
-  { harness, instruction, name, projectId }: Item<"agents">,
+  { class: _class, projectId, ...route }: Item<"agents">,
 ): Forecast => {
   if (accountableActorId === undefined)
     return Effect.succeed(unaccountable(actorId));
   const spec = agentSpecSchema.safeParse({
     accountableActorId,
-    harness,
-    instruction,
-    name,
+    ...route,
     placement: "local",
   });
   if (!spec.success) return Effect.succeed(UNKNOWN_AGENT);

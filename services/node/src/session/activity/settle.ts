@@ -23,6 +23,7 @@ import {
 } from "./activity.js";
 import { readPrompt } from "./prompt.js";
 import {
+  readArmedTriggers,
   readFrontPrompt,
   readLatestTurnId,
   readLatestTurnState,
@@ -132,6 +133,7 @@ export const readSessionStatus = (
   const latestTurnState = readLatestTurnState(database, sessionId);
   const signal = readRunningSignal(database, sessionId);
   const status = statusOf({
+    armedTriggers: readArmedTriggers(database, sessionId),
     hasActiveTurn: hasActiveTurn(database, sessionId),
     ...(latestTurnState === undefined ? {} : { latestTurnState }),
     ...(front === undefined ? {} : { prompt: front }),

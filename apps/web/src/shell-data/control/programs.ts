@@ -156,8 +156,8 @@ const startAgain = (session: {
           },
           options,
         ),
-      ).pipe(Effect.asVoid)
-    : Effect.void;
+      ).pipe(Effect.map(({ session }) => session.revision))
+    : Effect.succeed(session.revision);
 
 /**
  * Resumes a Session: lifts its pause, then starts it again when it
@@ -166,7 +166,7 @@ const startAgain = (session: {
  */
 export const resumeControl = (
   sessionId: string,
-): Effect.Effect<void, WriteFailure, Connection> =>
+): Effect.Effect<string, WriteFailure, Connection> =>
   Effect.all(
     [
       readGoalOrNone(sessionId),
@@ -192,4 +192,5 @@ export const retryControl = (
   ).pipe(
     Effect.mapError(() => UNREAD),
     Effect.flatMap(({ session }) => startAgain(session)),
+    Effect.asVoid,
   );
