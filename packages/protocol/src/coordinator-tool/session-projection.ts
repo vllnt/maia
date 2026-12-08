@@ -105,6 +105,7 @@ const standings = (
   runtime: "offered",
   secrets: "offered",
   spawn: facts.canCreateChild ? "shown" : "none",
+  triggers: "offered",
 });
 
 /** Each group's standing for one Session; a group its role holds no tool of has none. */
@@ -157,6 +158,7 @@ const showChosenTools = (
     loaded,
     method: "session.tools.show",
     offered: offered.map((group) => offeredGroup(facts, group)),
+    source: "saved",
     tools: toolNames(facts.role, new Set(loaded)),
     unavailable: SESSION_TOOL_GROUP_IDS.filter(
       (group) =>
@@ -195,6 +197,7 @@ export const showSessionTools = (
     offered: within("offered")
       .filter((group) => !loaded.includes(group))
       .map((group) => offeredGroup(facts, group)),
+    source: "node-defaults",
     tools: toolNames(facts.role, new Set([...within("shown"), ...loaded])),
     unavailable: within("none").filter((group) => load.includes(group)),
   };

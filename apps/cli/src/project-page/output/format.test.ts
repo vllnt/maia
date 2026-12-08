@@ -12,12 +12,21 @@ const shown = formatProjectPageResult({
   result: SHOWN,
 });
 
-void test("a shown page names its revision, when it changed and which Agent's Session changed it", () => {
+void test("a shown page names its revision, when it changed and which Session changed it, by name", () => {
   assert.match(shown, /^Title: +Home\n/u);
   assert.match(shown, /\nRevision: +3\n/u);
   assert.match(shown, /\nUpdated: +2026-12-05T10:15:00\.000Z\n/u);
+  assert.match(shown, /\nBy: +Release notes via routine Nightly digest\n/u);
+  assert.doesNotMatch(shown, /session_keeper|routine_nightly/u);
+});
+
+void test("an actor an older Node sent without a name reads as its kinds and ids", () => {
+  const { name: _name, ...unnamed } = SHOWN.page.updatedBy;
   assert.match(
-    shown,
+    formatProjectPageResult({
+      command: "project.page.show",
+      result: { ...SHOWN, page: { ...SHOWN.page, updatedBy: unnamed } },
+    }),
     /\nBy: +agent release-keeper via session session_keeper via person person_owner\n/u,
   );
 });
@@ -149,7 +158,7 @@ void test("history lists the newest revision first, who made each, and where the
   assert.match(lines[0] ?? "", /^REVISION +AT +OPERATION +BY +CHANGE$/u);
   assert.match(
     lines[1] ?? "",
-    /^3 +2026-12-05T10:15:00\.000Z +project\.page\.patch +agent release-keeper via session session_keeper via person person_owner +Set blk_coverage and blk_status\.$/u,
+    /^3 +2026-12-05T10:15:00\.000Z +project\.page\.patch +Release notes via routine Nightly digest +Set blk_coverage and blk_status\.$/u,
   );
   assert.match(
     lines[2] ?? "",

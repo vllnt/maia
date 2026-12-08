@@ -131,13 +131,20 @@ const editorsEffectSchema = Schema.Array(projectPageGrantEffectSchema).check(
   Schema.isMaxLength(MAX_PROJECT_PAGE_EDITORS),
 );
 
+/** The longest author name a read returns; a longer one ends in an ellipsis. */
+export const MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH = 240;
+
 /**
  * Who made a revision: the principal, and when a Session acted, that Session,
- * its Agent and its parent chain. The Node sets every field from the
- * credential, never from a request. `node` made the default Home.
+ * its Agent, its parent chain and the routine whose fire drove its turn. The
+ * Node sets every field from the credential and its own records, never from
+ * a request. `node` made the default Home. `name` is never stored: a read
+ * adds it, the Session's current title (with the routine), the person, a
+ * bot or the Node, so every client prints the same name.
  */
 export const projectPageActorEffectSchema = Schema.Struct({
   agent: Schema.optional(line(64)),
+  name: Schema.optional(line(MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH)),
   parentChain: Schema.optional(
     Schema.Array(id).check(Schema.isMaxLength(MAX_PROJECT_PAGE_PARENT_CHAIN)),
   ),
@@ -145,6 +152,7 @@ export const projectPageActorEffectSchema = Schema.Struct({
     id,
     kind: Schema.Literals(["bot", "node", "person"]),
   }),
+  routineId: Schema.optional(id),
   sessionId: Schema.optional(id),
 });
 
@@ -283,10 +291,15 @@ const perType = <TFields extends Schema.Struct.Fields>(fields: TFields) =>
 /** A block's type and its body, as `block.set` writes them. */
 export const projectPageBlockContentEffectSchema = perType({});
 
+/**
+ * A caller may leave a new block's keeper out: the Node then names the
+ * writer, the Session itself (`session:<id>`) or the person. A stored block
+ * always has one.
+ */
 const definitionFields = {
   editors: Schema.optional(editorsEffectSchema),
   id: projectPageBlockIdEffectSchema,
-  keeper: projectPageGrantEffectSchema,
+  keeper: Schema.optional(projectPageGrantEffectSchema),
   purpose: projectPagePurposeEffectSchema,
 };
 
@@ -297,9 +310,10 @@ export const projectPageBlockFieldsEffectSchema =
 /** What a caller writes to add a block: its id, purpose, keeper, editors and content. */
 export const projectPageBlockDefinitionEffectSchema = perType(definitionFields);
 
-/** A stored block: its definition and the revision every change to it compares. */
+/** A stored block: its definition, its keeper and the revision every change to it compares. */
 export const projectPageBlockEffectSchema = perType({
   ...definitionFields,
+  keeper: projectPageGrantEffectSchema,
   revision: projectPageRevisionEffectSchema,
 });
 

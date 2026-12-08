@@ -137,7 +137,7 @@ describe("trigger clock", () => {
     database.close();
   });
 
-  it("prunes a trigger a week after it ended, with its fires, and keeps an armed one", () => {
+  it("prunes a trigger a week after it ended, with its fires, once none waits, and keeps an armed one", () => {
     const { database, sessionId } = openStore(join(root, "state.sqlite"));
     const ended = arm(database, {
       at: at(5 * MINUTE),
@@ -156,6 +156,12 @@ describe("trigger clock", () => {
 
     const week = 7 * 24 * 60 * MINUTE;
     expect(pruneEndedTriggers(database, at(5 * MINUTE + week - 1))).toBe(0);
+    expect(pruneEndedTriggers(database, at(5 * MINUTE + week + 1))).toBe(0);
+    database
+      .prepare(
+        "UPDATE trigger_fires SET outcome = 'refused', refusal_code = 'session_archived' WHERE trigger_id = ?",
+      )
+      .run(ended);
     expect(pruneEndedTriggers(database, at(5 * MINUTE + week + 1))).toBe(1);
     expect(
       database

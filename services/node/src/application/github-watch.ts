@@ -13,7 +13,11 @@ import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
-import { startTriggerClock } from "../trigger/index.js";
+import {
+  startTriggerClock,
+  startTriggerWakes,
+  type TriggerWakeSend,
+} from "../trigger/index.js";
 
 import type { ControlServices } from "./control-services.js";
 import {
@@ -56,6 +60,47 @@ export const makePrWake =
       );
       return sent.turn.id;
     });
+
+/**
+ * Sends a fired trigger's wake as a turn on its Session, as the Node for
+ * that trigger, under the command and Session revision the batch's claim
+ * named: holds, guards, the queue bound and the revision apply as for any
+ * client, and a retry replays. A trigger that asks to steer goes into the
+ * running turn; any other waits in the queue. With a person's send
+ * services, a batch with a person's trigger resumes a stopped Session; a
+ * batch of the Session's own triggers never does, so a person's stop wins.
+ */
+export const makeTriggerWake =
+  ({ resumeForSend, ...held }: TurnRequestServices): TriggerWakeSend =>
+  (wake) =>
+    sendTurnRequest(
+      wake.resume && resumeForSend !== undefined
+        ? { ...held, resumeForSend }
+        : held,
+      {
+        method: "turn.send",
+        parameters: {
+          commandId: wake.commandId,
+          ...(wake.delivery === "now" ? { delivery: wake.delivery } : {}),
+          expectedRevision: wake.expectedRevision,
+          input: { text: wake.text, type: "text" },
+          sessionId: wake.sessionId,
+        },
+      },
+      nodeAutomationActorId("trigger", wake.triggerId),
+    ).pipe(Effect.map((sent) => sent.turn.id));
+
+/** Delivers fired triggers' wakes, which resume a stopped Session as a person's send does. */
+const startNodeTriggerWakes = (resources: NodeApiResources) =>
+  sendingTurnServices(controlServices(resources)).pipe(
+    Effect.provideService(RepositoryInspector, resources.inspector),
+    Effect.flatMap((turns) =>
+      startTriggerWakes({
+        send: makeTriggerWake(turns),
+        store: resources.database,
+      }),
+    ),
+  );
 
 /**
  * Polls watched pull requests for the life of the caller's scope: a link
@@ -112,6 +157,7 @@ export const startSessionWakes = (resources: NodeApiResources) =>
     Effect.andThen(startNodeGithubWatcher(resources)),
     Effect.andThen(startParentWake(controlServices(resources))),
     Effect.andThen(startTriggerClock(resources.database)),
+    Effect.andThen(startNodeTriggerWakes(resources)),
     Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
     Effect.andThen(

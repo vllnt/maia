@@ -209,6 +209,8 @@ const MCP_SERVER = {
 /** A board claim's lease token, as a claim hands it back: 16 to 128 URL-safe characters. */
 const CLAIM = { claimToken: "c".repeat(16) };
 const HEX = "a".repeat(64);
+/** A path in a folder that does not exist, so an admitted create writes nothing. */
+const SNAPSHOT = { path: "/maia-matrix-absent/node.maia-snapshot" };
 
 /**
  * Inputs a schema check holds beyond the JSON Schema (an absolute path, an
@@ -240,6 +242,8 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["inbox.respond", { decision: "approve" }],
   ["mcp.servers.change.confirm", MCP_SERVER],
   ["mcp.servers.change.preview", MCP_SERVER],
+  ["node.snapshot.create", SNAPSHOT],
+  ["node.snapshot.restore.preview", SNAPSHOT],
   ["pr.link", { url: "https://github.com/a/b/pull/1" }],
   ["presentation.session-list.show", { page: { limit: 1, projectId: "A" } }],
   ["project.page.move", { after: "page_b" }],

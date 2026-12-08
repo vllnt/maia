@@ -22,9 +22,11 @@ import {
 import { requirePage, requireReach } from "../stored/index.js";
 
 import {
+  authorizeNewBlocks,
   authorizePageArchive,
   authorizePatch,
   authorizeRestore,
+  newBlockKeeper,
   requireOrchestrator,
 } from "./authority.js";
 import {
@@ -124,11 +126,17 @@ const nextPosition = (context: ProjectPageStoreContext, projectId: string) => {
   return Math.max(-1, ...pages.map(({ position }) => position)) + 1;
 };
 
+/** The first revision; its writer keeps a block that names no keeper, and a Session never names `node`. */
 const createWrite = (
+  context: ProjectPageStoreContext,
   parameters: Write<"project.page.create">["parameters"],
 ): PageRevisionWrite => {
-  const blocks = (parameters.blocks ?? []).map((block) => ({
+  const definitions = parameters.blocks ?? [];
+  authorizeNewBlocks(context, definitions);
+  const keeper = newBlockKeeper(context.caller);
+  const blocks = definitions.map((block) => ({
     ...block,
+    keeper: block.keeper ?? keeper,
     revision: "1",
   }));
   return {
@@ -162,7 +170,7 @@ const insertNewPage = (
       `The Project has a Page ${slug} already.`,
     );
   const position = nextPosition(context, projectId);
-  const write = createWrite(parameters);
+  const write = createWrite(context, parameters);
   const insert = () => {
     insertPageRow(database, {
       blockRevisions: write.blockRevisions,
@@ -201,7 +209,11 @@ const patchRevision = (
     snapshot: page.snapshot,
   });
   if (conflict !== undefined) return conflict;
-  const change = applyPatch(draftOf(page), parameters.ops);
+  const change = applyPatch(
+    draftOf(page),
+    parameters.ops,
+    newBlockKeeper(context.caller),
+  );
   return commitPageRevision(context, {
     identity,
     target: page,

@@ -108,6 +108,10 @@ import {
   migrationResultEffectSchema,
 } from "../migration/effect-schema.js";
 import {
+  nodeSnapshotRequestEffectSchema,
+  nodeSnapshotResultEffectSchema,
+} from "../node-snapshot/effect-schema.js";
+import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
 } from "../node-update/effect-schema.js";
@@ -333,6 +337,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
+  nodeSnapshotRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   migrationRequestEffectSchema,
@@ -779,6 +784,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
+  typeof nodeSnapshotResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof migrationResultEffectSchema,
@@ -850,6 +856,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
+    nodeSnapshotResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     migrationResultEffectSchema,

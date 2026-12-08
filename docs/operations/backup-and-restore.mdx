@@ -1,0 +1,109 @@
+---
+title: Back up a Node and preview a restore
+description: Take a snapshot of a Node's store while it runs, then check a snapshot file and see what a restore would replace, without writing a byte.
+---
+
+Status: `maia node snapshot create` and `maia node snapshot restore --preview` are a **Source candidate**: built and tested, but not release-qualified. The restore itself is **Planned**: no command replaces a Node's store with a snapshot yet.
+
+## Take a snapshot
+
+```sh
+maia node snapshot create --out ~/backups/node.maia-snapshot
+```
+
+The Node copies its whole store while it keeps running. It uses SQLite's online backup, so Sessions, turns and Routines keep writing during the copy and the snapshot still holds one consistent moment. The Node checks the copy's integrity, hashes it, and writes the snapshot file:
+
+```text
+Snapshot  $HOME/backups/node.maia-snapshot
+Digest    sha256:3f1c…
+Bytes     8400
+Schema    146
+Node      0.1.0-canary.240
+Created   2026-12-08T10:00:00.000Z
+Rows      1873
+Excluded  secret-values
+```
+
+- `--out <path>` names the new file. A relative path starts from the folder you run `maia` in. Without `--out`, the file is `maia-node-snapshot-<UTC time>.maia-snapshot` in that folder.
+- The folder must exist on the Node's machine. The command never replaces a file: when one already exists at the path, it stops and asks for a new name.
+- While it works, the Node writes a private `<path>.<random>.partial` file next to the target and removes it at the end, whether the snapshot succeeds or fails. No partial snapshot ever sits at `<path>`.
+- `--json` prints the result as JSON: `{ path, bytes, manifest }`.
+
+Removing the file undoes a snapshot. The Node keeps no receipt for it.
+
+## What a snapshot holds, and what it leaves out
+
+A snapshot holds every table of the Node's store: Projects, Workspaces, Sessions, transcripts, turns, receipts, Routines, settings and the rest.
+
+It never holds a secret value. Maia keeps secret values in the machine's secret store (the macOS Keychain, systemd credentials on Linux, or owner-private files) and never in the store, which keeps their names and digests alone. Every manifest says so with `"excluded": ["secret-values"]`. A Node restored from a snapshot on a new machine needs its secrets entered again.
+
+A snapshot still holds transcripts, Project paths and everything your agents wrote, so treat the file as sensitive. The Node creates it readable by its owner alone (mode `0600`). Keep it that way, and store it where you would store the machine's own disk.
+
+## The file format
+
+A snapshot file is one line of JSON, the **manifest**, a newline, then the **payload**: the SQLite copy of the store.
+
+```json
+{
+  "counts": { "projects": 1, "sessions": 12, "workspaces": 1 },
+  "createdAt": "2026-12-08T10:00:00.000Z",
+  "excluded": ["secret-values"],
+  "format": "maia.node-snapshot/v1",
+  "nodeVersion": "0.1.0-canary.240",
+  "payload": { "bytes": 8192, "digest": "sha256:3f1c…" },
+  "schemaVersion": 146
+}
+```
+
+- `format`: `maia.node-snapshot/v1`.
+- `schemaVersion`: the store's schema version at the moment of the copy.
+- `nodeVersion`: the Maia version that took the snapshot.
+- `payload`: the payload's size in bytes and its SHA-256 digest. The digest identifies the snapshot.
+- `counts`: the rows of each table, by table name.
+
+## Preview a restore
+
+```sh
+maia node snapshot restore --preview ~/backups/node.maia-snapshot
+```
+
+The preview checks the file and compares it with the Node you ask. It writes nothing: not to the snapshot, not to the store, not to any other file.
+
+```text
+Snapshot  $HOME/backups/node.maia-snapshot
+Digest    sha256:3f1c… (verified)
+Created   2026-12-08T10:00:00.000Z by 0.1.0-canary.240
+Schema    146, migrated to 147 at the next start
+Replaces  this Node's store: 1910 rows on 0.1.0-canary.241, with 1873 rows
+Written   nothing; this is a preview
+
+TABLE     NOW  SNAPSHOT
+sessions  15   12
+```
+
+The table lists each table whose row count differs between the Node's store now and the snapshot. `--json` prints `{ path, manifest, current, migrates }`, where `current` holds the Node's own counts, schema version and Maia version.
+
+The preview checks, in order:
+
+1. The path names a regular file.
+2. The first line is a manifest of format `maia.node-snapshot/v1`.
+3. The payload holds the number of bytes the manifest names and hashes to its digest.
+4. The payload is a SQLite database whose schema version matches the manifest.
+5. This Node reads that schema version. A snapshot from an older schema passes, and the Node migrates it at the next start (`migrates` is `true`). A snapshot from a newer schema fails: update the Node first.
+
+Each failure after the manifest names the digest the manifest expects. A truncated or changed file fails like this, with error code `storage_corrupt`:
+
+```text
+The snapshot does not match its digest sha256:3f1c…: its payload holds 4096 of the 8192 bytes the manifest names and hashes to sha256:9a0e…. Someone truncated or changed the file; take a new snapshot.
+```
+
+## Who can run them
+
+Both commands read the whole store and name files on the Node's disk, so the profile's operator alone runs them: over loopback, or with the operator's credential on the Node's private-network listener. Either way, the path names a file on the Node's machine. A paired client, a coordinator and an Agent cannot call them, and neither works over `--remote`. Both are part of the protocol registry as `node.snapshot.create` and `node.snapshot.restore.preview`, with the SDK methods `createNodeSnapshot` and `previewNodeSnapshotRestore`.
+
+Exit codes:
+
+- `0`: the snapshot is written, or the preview passed.
+- `64`: a usage error: `restore` without `--preview`, an extra argument, an unknown option or an empty `--out`.
+- `66`: no file at the preview path.
+- `70`: the Node refused: a file already at `--out`, a missing folder, or a snapshot that is corrupt, changed or from a newer schema.

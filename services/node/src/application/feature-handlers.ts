@@ -66,6 +66,7 @@ import {
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { executeMcpServersRequest } from "../mcp-servers/index.js";
 import { executeMigrationRequest } from "../migration/index.js";
+import { executeNodeSnapshotRequest } from "../node-snapshot/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -161,6 +162,10 @@ import type {
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
+import {
+  sessionToolReads,
+  showSessionToolsAsOperator,
+} from "./session-request.js";
 import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
@@ -1078,6 +1083,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
     ),
   monitor: (services) => services.monitor.createBootstrap,
+  nodeSnapshot: (services, request, context) =>
+    executeNodeSnapshotRequest(services, request, context.invocationCredential),
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
     executeNodeUpdateRequest(services, request, context.invocationCredential),
@@ -1191,13 +1198,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
-  sessionTools: () =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
-      ),
-    ),
+  sessionTools: ({ database }, request) =>
+    showSessionToolsAsOperator(sessionToolReads(database), request.parameters),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   sourceControl: ({ githubHost }, request) => {

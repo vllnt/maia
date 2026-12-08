@@ -37,9 +37,9 @@ export const operatorPageCaller = (
 
 /**
  * The caller of a Session that authenticated with its own credential: it
- * acts for the operator, every revision names the Session, its Agent and its
- * parent chain, it reaches no Project but its own, and its role and Agent
- * decide which blocks it changes.
+ * acts for the operator, every revision names the Session, its Agent, its
+ * parent chain and the routine whose fire drives its turn, it reaches no
+ * Project but its own, and its role and Agent decide which blocks it changes.
  */
 export const sessionPageCaller = (session: {
   readonly actorId: string;
@@ -47,6 +47,7 @@ export const sessionPageCaller = (session: {
   readonly parentChain: readonly string[];
   readonly projectId: string;
   readonly role: SessionRole;
+  readonly routineId?: string;
   readonly sessionId: string;
 }): ProjectPageCaller => ({
   actor: {
@@ -55,6 +56,9 @@ export const sessionPageCaller = (session: {
       ? {}
       : { parentChain: session.parentChain }),
     principal: OPERATOR,
+    ...(session.routineId === undefined
+      ? {}
+      : { routineId: session.routineId }),
     sessionId: session.sessionId,
   },
   actorId: session.actorId,

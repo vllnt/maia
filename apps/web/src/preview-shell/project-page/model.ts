@@ -156,14 +156,17 @@ export const pageChoicesOf = (
     );
 
 /**
- * Who made a revision, by name: the Session's title when the page knows
- * that Session, else its Agent, else the person, a bot or the Node. The
- * Session's id stays out of the text; the tab offers it on hover.
+ * Who made a revision, by name: the name the Node gives it, the Session's
+ * title wherever that Session runs, with the routine that drove it. Without
+ * one, from an older Node: the title when the page knows that Session, else
+ * its Agent, else the person, a bot or the Node. The Session's id stays out
+ * of the text; the tab offers it on hover.
  */
 export const authorOf = (
-  { agent, principal, sessionId }: ProjectPageActor,
+  { agent, name, principal, sessionId }: ProjectPageActor,
   sessionTitle?: string,
 ): string => {
+  if (name !== undefined) return name;
   if (sessionId !== undefined && sessionTitle !== undefined)
     return sessionTitle;
   if (agent !== undefined) return `Agent ${agent}`;
