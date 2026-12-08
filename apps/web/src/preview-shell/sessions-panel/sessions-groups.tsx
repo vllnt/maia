@@ -13,11 +13,13 @@ import { nextRowIndex, tabStopOf } from "./session-row";
 import {
   DEFAULT_VIEW,
   executorIdsOf,
+  foldedOf,
   groupsOf,
   needsYouCountOf,
   type PanelExecutor,
   type PanelView,
   type SessionHrefOf,
+  unfiltered,
 } from "./view";
 import { ViewMenu } from "./view-menu";
 
@@ -119,7 +121,7 @@ const Toolbar = ({
         aria-pressed={view.needsYou}
         className={cn(CHIP, view.needsYou ? CHIP_ON : CHIP_OFF)}
         onClick={() => {
-          onChange({ ...view, needsYou: !view.needsYou });
+          onChange({ ...view, needsYou: !view.needsYou, snoozed: false });
         }}
         type="button"
       >
@@ -190,7 +192,8 @@ export const SessionsGroups = ({
   const [view, setView] = useState<PanelView>(DEFAULT_VIEW);
   const [focused, setFocused] = useState<string>();
   const shown = groupsOf(groups, view, useLaneOf(groups));
-  const { collapsed, toggle } = useCollapsedGroups();
+  const { collapsed: folded, toggle } = useCollapsedGroups();
+  const collapsed = foldedOf(folded, view);
   const tabStopId = tabStopOf(
     shown
       .filter(({ id }) => !collapsed.has(id))
@@ -218,7 +221,7 @@ export const SessionsGroups = ({
         {groups.length > 0 && shown.length === 0 ? (
           <NoMatch
             onShowAll={() => {
-              setView({ ...view, executor: "all", needsYou: false });
+              setView(unfiltered(view));
             }}
           />
         ) : null}

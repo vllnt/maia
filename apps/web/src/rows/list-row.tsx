@@ -48,7 +48,7 @@ const ICON_SLOT =
   "flex h-[var(--shell-rail-project-icon)] w-[var(--shell-rail-project-icon)] shrink-0 items-center justify-center";
 /** A name field in the title's place (Rename) takes the whole line. */
 const TITLE =
-  "min-w-0 truncate has-[input]:flex-1 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]";
+  "min-w-0 truncate has-[input]:flex-1 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]";
 const SUBTITLE =
   "block min-w-0 truncate text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 const TIME =
@@ -65,6 +65,8 @@ export type ListRowSlots = {
   readonly marks?: ReactNode;
   /** The status slot, at least 8 px wide for a dot or ring and wider for a spinner. */
   readonly status?: ReactNode;
+  /** The title in the semibold weight: something the person has not read yet. */
+  readonly strong?: boolean;
   /** One muted line under the title, cut to the row. */
   readonly subtitle?: ReactNode;
   readonly subtitleText?: string;
@@ -88,6 +90,7 @@ export const ListRowBody = ({
   lead,
   marks,
   status,
+  strong = false,
   subtitle,
   subtitleText,
   time,
@@ -101,7 +104,15 @@ export const ListRowBody = ({
     <span className="flex min-w-0 flex-1 flex-col justify-center">
       <span className="flex min-w-0 items-center gap-x-1.5">
         {lead}
-        <span className={TITLE} title={titleText}>
+        <span
+          className={cn(
+            TITLE,
+            strong
+              ? "font-[var(--shell-fw-semibold)]"
+              : "font-[var(--shell-fw-medium)]",
+          )}
+          title={titleText}
+        >
           {title}
         </span>
         {marks}

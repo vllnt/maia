@@ -20,13 +20,20 @@ export type PiManagedSessionBinding = {
   readonly runtimeThreadId: string;
 };
 
+/**
+ * A turn as its runtime gets it from a claim. `resumed` marks a turn a Node
+ * stop cut that continues as itself: its runtime already holds the turn's
+ * first message, so the note goes as a new one.
+ */
+export type ClaimedTurn = Turn & { readonly resumed?: "node_restart" };
+
 export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
   /** Claims nothing when `refuseWhen` reads true, read inside the claim's lock. */
   readonly claimNext: (
     refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
     adoptedTurnId?: string,
-  ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+  ) => Effect.Effect<ClaimedTurn | undefined, NodeRuntimeError>;
   /**
    * Records one compaction the executor reported for the running turn as a
    * `turn.compacted` event. A runtime that reports none leaves it out.

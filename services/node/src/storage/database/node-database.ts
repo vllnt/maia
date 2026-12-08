@@ -148,6 +148,7 @@ import {
 import {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
+  requirePullRequestTarget,
 } from "../../github/index.js";
 import {
   type GoalDatabaseOperations,
@@ -264,6 +265,10 @@ import type {
 import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  makeSessionBackgroundDatabaseOperations,
+  type SessionBackgroundDatabaseOperations,
+} from "../../session/background/index.js";
+import {
   type ChildWakeDatabaseOperations,
   makeChildWakeDatabaseOperations,
 } from "../../session/parent-wake/storage/index.js";
@@ -297,6 +302,7 @@ import {
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
+  makeSessionTriageDatabaseOperations,
   makeSessionWorktreeStore,
   makeToolSelectionDatabaseOperations,
   queueSessionRestart,
@@ -312,6 +318,7 @@ import {
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
+  type SessionTriageDatabaseOperations,
   type SessionWorktreeStore,
   setRecoveryExhausted,
   startSession,
@@ -561,6 +568,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &
+  SessionTriageDatabaseOperations &
   ExecutionDatabaseOperations &
   HoldDatabaseOperations &
   InteractionDatabaseOperations &
@@ -568,6 +576,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
   SpawnCapsDatabaseOperations &
+  SessionBackgroundDatabaseOperations &
   SupervisionDatabaseOperations &
   ChildWakeDatabaseOperations &
   TriggerDatabaseOperations &
@@ -666,7 +675,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       /** Claims nothing when this reads true, read inside the database lock. */
       refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
       adoptedTurnId?: string,
-    ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+    ) => Effect.Effect<
+      ReturnType<typeof claimNextQueuedTurn>,
+      NodeRuntimeError
+    >;
     readonly claimPreparedTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptClaim, NodeRuntimeError>;
@@ -1685,7 +1697,7 @@ type SessionTurnLifecycleOperations = Pick<
   | "setTurnSignal"
 >;
 
-const noTurn: Turn | undefined = undefined;
+const noTurn: ReturnType<typeof claimNextQueuedTurn> = undefined;
 
 /** Reads the refusal after taking the lock, so a claim that waited for the lock obeys it. */
 const makeClaimNextTurn =
@@ -2930,6 +2942,7 @@ const makeSessionStorageOperations = (
       maximumActiveSessions: settings.caps.maximumActiveSessions,
       proofs: previewProofs,
     }),
+    ...makeSessionTriageDatabaseOperations(database, semaphore),
     ...makeSessionStreamDatabaseOperations(database, semaphore),
     previewProofs,
   };
@@ -2942,26 +2955,24 @@ const makeSessionContextOperations = (
   settings: SessionSettings,
 ) => {
   const session = makeSessionStorageOperations(database, semaphore, settings);
+  const withProofs = {
+    database,
+    previewProofs: session.previewProofs,
+    semaphore,
+  };
   return {
     ...session,
-    ...makeProjectInstructionsDatabaseOperations({
-      database,
-      previewProofs: session.previewProofs,
-      semaphore,
-    }),
-    ...makeSpawnCapsDatabaseOperations({
-      database,
-      previewProofs: session.previewProofs,
-      semaphore,
-    }),
+    ...makeProjectInstructionsDatabaseOperations(withProofs),
+    ...makeSpawnCapsDatabaseOperations(withProofs),
+    ...makeSessionBackgroundDatabaseOperations(withProofs),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
-    ...makeTriggerDatabaseOperations({ database, semaphore }),
-    ...makeGoalDatabaseOperations({
+    ...makeTriggerDatabaseOperations({
       database,
-      previewProofs: session.previewProofs,
+      requirePullRequestTarget,
       semaphore,
     }),
+    ...makeGoalDatabaseOperations(withProofs),
   };
 };
 

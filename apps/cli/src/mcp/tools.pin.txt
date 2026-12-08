@@ -39,6 +39,7 @@ run_ledger_task_list
 run_ledger_task_settle
 run_ledger_task_show
 session_archive
+session_background_list
 session_command_list
 session_command_send
 session_create

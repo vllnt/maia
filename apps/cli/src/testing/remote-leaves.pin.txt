@@ -229,6 +229,8 @@ session approval list
 session approval show
 session archive
 session attach
+session background list
+session background stop
 session browser act
 session browser close
 session browser navigate
@@ -262,6 +264,7 @@ session open
 session pause
 session pin
 session placement show
+session read
 session reconcile
 session rename
 session resume
@@ -269,6 +272,7 @@ session search
 session set
 session setup apply
 session show
+session snooze
 session spawn
 session spawn-caps set
 session spawn-caps show
@@ -291,6 +295,7 @@ session turn show
 session turn steer
 session turn wait
 session unarchive
+session unsnooze
 session usage-limit set
 session wait
 setup

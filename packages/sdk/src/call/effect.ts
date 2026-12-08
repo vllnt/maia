@@ -4,6 +4,7 @@ import {
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
+  SESSION_BACKGROUND_TARGET_TYPE,
   SESSION_CHILD_TARGET_TYPE,
   SESSION_GOAL_TARGET_TYPE,
   SESSION_SPAWN_CAPS_TARGET,
@@ -33,11 +34,15 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
-/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), or the goal of the Session a pause names (D-364). */
+/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), the goal of the Session a pause names (D-364), or the background jobs of the Session a mark or stop names. */
 const namedTargetId = (type: string, parameters: unknown): unknown => {
   if (type === SESSION_SPAWN_CAPS_TARGET.type)
     return SESSION_SPAWN_CAPS_TARGET.id;
-  if (type === SESSION_GOAL_TARGET_TYPE) return field(parameters, "sessionId");
+  if (
+    type === SESSION_GOAL_TARGET_TYPE ||
+    type === SESSION_BACKGROUND_TARGET_TYPE
+  )
+    return field(parameters, "sessionId");
   return type === SESSION_CHILD_TARGET_TYPE
     ? field(parameters, "childSessionId")
     : undefined;

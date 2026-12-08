@@ -5,26 +5,39 @@ and the installed Claude version, kept apart from the launch options in
 `session-launch.ts`.
 
 `procEnvironMitigation` decides whether a coding launch re-allows the
-per-process `environ` files with `/proc/[0-9]*/environ`. Claude expands its
-built-in denial of them into one bind per host process, and bwrap fails the
-command when a process exits in the meantime. With the allow, a run with Claude
-2.1.302 went from 531 such arguments to one. It is a mitigation: a smaller
-window remains.
+per-process `environ` files and Claude's own per-thread ones with
+`/proc/[0-9]*/environ` and `/proc/self/task/*/environ`. Claude expands its built-in denial
+(`Read(//proc/**/environ)`) into one bind per host process, and bwrap fails
+the command when it cannot make one: the process exited, or its `/proc` entry
+is out of reach (another Claude Code process on the host was one, live). With
+the per-process allow, a run with Claude 2.1.302 went from 531 such arguments
+to one, Claude's own thread; with 2.1.325 bwrap failed every command on that
+one. Claude resolves `/proc/self` to its own process, so the second allow
+lifts that bind and reaches no other process's threads; a measured run kept
+no per-thread bind. Every such bind lands before
+bwrap's `--proc /proc`, whose fresh procfs covers it, so none of them hid
+anything from the command. It is a mitigation: Claude expands the allow and
+the denial at slightly different moments, so a process born in between, which
+parallel tool calls make likely, still gets a bind and may exit first.
 
-The allow is withheld, never refused, unless all of these hold: Linux outside
-WSL (Claude's own test: `microsoft` or `wsl` in the lowercased
-`/proc/version`, so `6.12.10-WSL2-custom` counts); a gateway Connection whose base URL is not Claude's first-party host (the
-accounts Claude fetches remote managed settings for are subscription and
-API-key accounts on that host); no administrator Claude settings file or
-drop-in that could turn the weaker nested mode on; and a Claude version from
-2.1.302 up to, not including, 2.2.0. A managed policy outranks the inline
-`enableWeakerNestedSandbox: false` the launch pins beside the allow, and that
-setting would let the allow expose other processes' environments. So
-`managedSettingsConflict` reads each administrator file and withholds only
-for a file that is not a JSON object, a top-level key other than `$schema`,
-`hooks`, `permissions` and `sandbox`, or a `sandbox` whose
-`enableWeakerNestedSandbox` is set to anything but `false`. A file or folder
-it cannot read withholds too. A withheld launch keeps today's settings, logs
+The allow is withheld, never refused, unless every input is a known-good
+value: Linux outside WSL (Claude's own test: `microsoft` or `wsl` in the
+lowercased `/proc/version`, so `6.12.10-WSL2-custom` counts; an empty banner
+withholds); a gateway Connection whose HTTP or HTTPS base URL names a host
+other than Claude's first-party host, which a trailing dot or a port does not
+change (the accounts Claude fetches remote managed settings for are
+subscription and API-key accounts on that host); no administrator Claude
+settings file or drop-in that could turn the weaker nested mode on; and a
+whole `major.minor.patch` Claude version from 2.1.302 up to, not including,
+2.2.0. A CLI-config account gets no allow: it keeps the user's own Claude
+folder, whose cached state Maia does not read. A managed policy outranks the
+inline `enableWeakerNestedSandbox: false` the launch pins beside the allow,
+and that setting would let the allow expose other processes' environments.
+So `managedSettingsConflict` reads each administrator file and withholds for
+a file that is not a JSON object, a top-level key other than `$schema`,
+`hooks`, `permissions` and `sandbox`, or a `sandbox` key other than
+`enabled: true` and `enableWeakerNestedSandbox: false`. A file or folder it
+cannot read withholds too. A withheld launch keeps today's settings, logs
 one line (`maia.claude.sandbox_mitigation_skipped`) and hands the reason to
 the Session's item stream: when a tool result shows the race, the Session
 gets one error item that names the cause and the reason. `hostWithheldReason`

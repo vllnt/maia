@@ -1,3 +1,4 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
 import {
   EXECUTOR_IDS,
   SESSION_EFFORT_LEVELS,
@@ -105,33 +106,62 @@ export type SessionSettings = {
 const effortOf = (value: string | undefined) =>
   SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find((level) => level === value);
 
+/** The Node holds a newer revision than the command named: a turn ran, or another client changed the Session. */
+const movedOn = ({ code }: WriteFailure) => code === "storage_conflict";
+
+/** A revision conflict in a person's words; the Node's own text stays in `detail`. */
+const plainConflict = (failure: WriteFailure): WriteFailure =>
+  movedOn(failure)
+    ? {
+        ...failure,
+        detail: failure.text,
+        text: "The Session changed while the model and effort were saved.",
+      }
+    : failure;
+
+/** One `session.settings.set` write of a pick at a revision, under one command ID. */
+const settingsWrite =
+  (sessionId: string, commandId: string, { effort, model }: SessionSettings) =>
+  ({ revision }: SessionTarget) => {
+    const level = effort === null ? effort : effortOf(effort);
+    return writeNode(
+      (client, call) =>
+        client.call(
+          "session.settings.set",
+          {
+            commandId: call.commandId,
+            expectedRevision: revision,
+            sessionId,
+            ...(level === undefined ? {} : { effort: level }),
+            ...(model === undefined ? {} : { model }),
+          },
+          call.options,
+        ),
+      commandId,
+    );
+  };
+
 /**
  * Sets the model or effort a running Claude Code or Codex Session's next
- * turn takes (`session.settings.set`) at the revision the Node holds now.
+ * turn takes (`session.settings.set`). A picker names the revision it
+ * shows; when a turn has moved the Session on since, the page sends the
+ * same command once more at the revision the Node holds now, so the pick
+ * still lands. Without a revision, the page reads the Node's first.
  */
-export const settingsCurrent = (
-  sessionId: string,
-  { effort, expectedRevision, model }: SessionSettings,
-) => {
-  const level = effort === null ? effort : effortOf(effort);
-  const write = ({ revision }: SessionTarget) =>
-    writeNode((client, { commandId, options }) =>
-      client.call(
-        "session.settings.set",
-        {
-          commandId,
-          expectedRevision: revision,
-          sessionId,
-          ...(level === undefined ? {} : { effort: level }),
-          ...(model === undefined ? {} : { model }),
-        },
-        options,
-      ),
-    );
-  return expectedRevision === undefined
-    ? atCurrent(sessionId, "changed", write)
-    : write({ revision: expectedRevision, sessionId });
-};
+export const settingsCurrent = (sessionId: string, settings: SessionSettings) =>
+  Effect.gen(function* () {
+    const command = yield* nextCompactId("command");
+    const write = settingsWrite(sessionId, command, settings);
+    const current = atCurrent(sessionId, "changed", write);
+    const { expectedRevision } = settings;
+    return yield* (
+      expectedRevision === undefined
+        ? current
+        : write({ revision: expectedRevision, sessionId }).pipe(
+            Effect.catchIf(movedOn, () => current),
+          )
+    ).pipe(Effect.mapError(plainConflict));
+  });
 
 /** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
 export const pinCurrent = (sessionId: string, pinned: boolean) =>
@@ -144,6 +174,30 @@ export const pinCurrent = (sessionId: string, pinned: boolean) =>
       ),
     ),
   );
+
+/** Marks a Session read for the person (`session.read.mark`); it moves no Session revision. */
+export const markRead = (sessionId: string) =>
+  writeNode((client, { commandId, options }) =>
+    client.call("session.read.mark", { commandId, sessionId }, options),
+  );
+
+/**
+ * Snoozes a Session for the person until an exact time
+ * (`session.snooze.set`), or ends the snooze (`session.snooze.clear`) with
+ * no time.
+ */
+export const snoozeSession = (sessionId: string, until?: string) =>
+  until === undefined
+    ? writeNode((client, { commandId, options }) =>
+        client.call("session.snooze.clear", { commandId, sessionId }, options),
+      )
+    : writeNode((client, { commandId, options }) =>
+        client.call(
+          "session.snooze.set",
+          { commandId, sessionId, until },
+          options,
+        ),
+      );
 
 /** Updates the failed turn the person saw in the composer. */
 export const setUsageLimit = (

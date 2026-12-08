@@ -111,12 +111,20 @@ import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  isSessionTriageRequest,
   launchStartDirectory,
   resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
   startSessionRequest,
+  triageSessionRequest,
+  withPersonTriage,
 } from "../session/application/index.js";
+import {
+  executeSessionBackgroundRequest,
+  type SessionBackgroundRequest,
+  type SessionBackgroundServices,
+} from "../session/background/index.js";
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
@@ -355,14 +363,17 @@ export const executeSessionControlRequest = Effect.fn(
     return yield* executeSessionTools(services.database, request, (sessionId) =>
       wakeSessionQueue(turnRequestServices(services), sessionId),
     );
+  if (isSessionTriageRequest(request))
+    return yield* triageSessionRequest(services.database, request);
   if (request.method === "session.resume")
     yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
   const session = sessionRequestServices(services, inspector);
-  return yield* executeSessionRequest(
+  const result = yield* executeSessionRequest(
     yield* withWorktreePath(session, request),
     request,
   );
+  return yield* withPersonTriage(services.database, result);
 });
 
 /** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */
@@ -522,6 +533,61 @@ export const goalSteer =
       const runtime = yield* executors.runtime(session.executor.kind);
       yield* runtime.steerTurnContext?.(input) ?? Effect.void;
     });
+
+/**
+ * A Session's background jobs through the runtime hosting it here: its
+ * executor's, or the Pi runtime of a Session with none.
+ */
+export const sessionBackgroundServices = (
+  services: ControlServices,
+): SessionBackgroundServices => ({
+  database: services.database,
+  runtimeOf: (sessionId) =>
+    services.database
+      .showSession(sessionId)
+      .pipe(
+        Effect.map(({ session }) =>
+          session.executor === undefined
+            ? services.pi
+            : services.executors?.registrations.find(
+                ({ id }) => id === session.executor?.kind,
+              )?.runtime,
+        ),
+      ),
+});
+
+/** The person's actor, which the operator's receipts name. */
+const OPERATOR_ACTOR_ID = "actor_local_user";
+
+/** The operator's background-job requests, as the person. A Session alone marks its own jobs; an Invocation attachment stops none. */
+const executeOperatorBackgroundRequest = (
+  services: ControlServices,
+  request: SessionBackgroundRequest,
+  invocationCredential?: Uint8Array,
+) => {
+  if (request.method === "session.background.mark")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        SESSION_ROLE_DENIED_ERROR_CODE,
+        "Only a Session marks its own background jobs, with its own credential.",
+      ),
+    );
+  if (
+    invocationCredential !== undefined &&
+    request.method !== "session.background.list"
+  )
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "authentication_failed",
+        "Only a person, or a parent Session with its own credential, stops a background job.",
+      ),
+    );
+  return executeSessionBackgroundRequest(
+    sessionBackgroundServices(services),
+    OPERATOR_ACTOR_ID,
+    request,
+  );
+};
 
 const executeTurnControlRequest = (
   services: ControlServices,
@@ -1184,6 +1250,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   session: executeSessionControlRequest,
   sessionAgentPermission: executeSessionAgentPermissionControlRequest,
+  sessionBackground: (services, request, context) =>
+    executeOperatorBackgroundRequest(
+      services,
+      request,
+      context.invocationCredential,
+    ),
   sessionCommand: executeSessionCommandControlRequest,
   sessionMailbox: executeSessionMailboxControlRequest,
   sessionSpawnCaps: (services, request, context) =>

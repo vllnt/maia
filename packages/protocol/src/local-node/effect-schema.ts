@@ -181,6 +181,10 @@ import {
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
 import {
+  sessionBackgroundRequestEffectSchema,
+  sessionBackgroundResultEffectSchema,
+} from "../session/background/effect-schema.js";
+import {
   sessionDefaultsShowRequestEffectSchema,
   sessionDefaultsShowResultEffectSchema,
 } from "../session/defaults/effect-schema.js";
@@ -204,6 +208,14 @@ import {
   sessionSearchRequestEffectSchema,
   sessionSearchResultEffectSchema,
 } from "../session/search/effect-schema.js";
+import {
+  sessionReadMarkRequestEffectSchema,
+  sessionReadMarkResultEffectSchema,
+  sessionSnoozeClearRequestEffectSchema,
+  sessionSnoozeClearResultEffectSchema,
+  sessionSnoozeSetRequestEffectSchema,
+  sessionSnoozeSetResultEffectSchema,
+} from "../session/triage/effect-schema.js";
 import {
   sessionUnarchiveRequestEffectSchema,
   sessionUnarchiveResultEffectSchema,
@@ -356,6 +368,10 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   sessionUnarchiveRequestEffectSchema,
+  sessionBackgroundRequestEffectSchema,
+  sessionReadMarkRequestEffectSchema,
+  sessionSnoozeSetRequestEffectSchema,
+  sessionSnoozeClearRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
   sessionSpawnRecordRequestEffectSchema,
@@ -802,6 +818,10 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof sessionUnarchiveResultEffectSchema,
+  typeof sessionBackgroundResultEffectSchema,
+  typeof sessionReadMarkResultEffectSchema,
+  typeof sessionSnoozeSetResultEffectSchema,
+  typeof sessionSnoozeClearResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
   typeof sessionSpawnRecordResultEffectSchema,
@@ -874,6 +894,10 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     sessionUnarchiveResultEffectSchema,
+    sessionBackgroundResultEffectSchema,
+    sessionReadMarkResultEffectSchema,
+    sessionSnoozeSetResultEffectSchema,
+    sessionSnoozeClearResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,
     sessionSpawnRecordResultEffectSchema,

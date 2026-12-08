@@ -4,11 +4,13 @@ import {
   byMachine,
   DEFAULT_VIEW,
   executorIdsOf,
+  foldedOf,
   groupsOf,
   isChanged,
   isFiltered,
   needsYouCountOf,
   type PanelView,
+  unfiltered,
 } from "./view";
 
 import type { ExecutorKind, Machine, SessionGroup, SessionRow } from "..";
@@ -94,6 +96,25 @@ describe("groupsOf by status", () => {
     expect(
       groupsOf(GROUPS, view({ executor: "gamma", needsYou: true })),
     ).toEqual([]);
+  });
+
+  it("keeps only the snoozed Sessions, and opens their group while it does", () => {
+    const snoozed = {
+      id: "snoozed" as const,
+      label: "SNOOZED",
+      sessions: [session("later", "alpha")],
+    };
+    const groups = [...GROUPS, snoozed];
+    expect(idsOf(groupsOf(groups, view({ snoozed: true })))).toEqual([
+      ["snoozed", ["later"]],
+    ]);
+    expect(isFiltered(view({ snoozed: true }))).toBe(true);
+    const folded = new Set(["snoozed", "done"]);
+    expect([...foldedOf(folded, view({ snoozed: true }))]).toEqual(["done"]);
+    expect(foldedOf(folded, DEFAULT_VIEW)).toBe(folded);
+    expect(unfiltered(view({ executor: "beta", snoozed: true }))).toEqual(
+      DEFAULT_VIEW,
+    );
   });
 
   it("returns nothing for no groups", () => {

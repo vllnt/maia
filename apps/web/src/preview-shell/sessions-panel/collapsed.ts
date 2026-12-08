@@ -8,12 +8,13 @@ import { readKey, runInBrowser, writeKey } from "../../browser-store";
  * The Sessions groups a person folded, by group id (`needs-you`, `done`, an
  * Agent's id), one per line, kept in this browser alone: a preference of
  * this person on this device, never Node state. Every group starts open but
- * ARCHIVED, which starts folded; a stored `!archived` names it opened.
+ * ARCHIVED and SNOOZED, which start folded; a stored `!archived` names it
+ * opened.
  */
 export const COLLAPSED_GROUPS_KEY = "maia.sessions.collapsed";
 
 /** The groups that start folded. */
-const FOLDED_FIRST: readonly string[] = ["archived"];
+const FOLDED_FIRST: readonly string[] = ["archived", "snoozed"];
 
 /** The line that names a group which starts folded as opened. */
 const opened = (id: string) => `!${id}`;

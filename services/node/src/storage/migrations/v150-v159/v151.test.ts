@@ -55,7 +55,7 @@ describe("migration 151 (bot proposal decision reason)", () => {
   it("keeps older proposals as they were and stores a denial's reason and command ID once", () => {
     const database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    applyMigrations(database, 148, now);
+    applyMigrations(database, 150, now);
     insertProposal(database, itemOf("a"));
     applyMigrations(database, 151, now);
     expect(

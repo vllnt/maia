@@ -19,6 +19,7 @@
       "getting-started/session-commands",
       "getting-started/session-tools",
       "getting-started/session-triggers",
+      "getting-started/session-background-jobs",
       "getting-started/search-sessions",
       "getting-started/spawn-a-child",
       "getting-started/project-instructions",

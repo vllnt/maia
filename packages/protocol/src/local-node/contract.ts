@@ -324,9 +324,8 @@ import type {
   MigrationPlanCheckResult,
 } from "../migration/index.js";
 import type {
-  NodeSnapshotCreateParameters,
   NodeSnapshotCreateResult,
-  NodeSnapshotRestorePreviewParameters,
+  NodeSnapshotRequestPayload,
   NodeSnapshotRestorePreviewResult,
 } from "../node-snapshot/index.js";
 import type {
@@ -555,6 +554,7 @@ import type {
   SecretSetPreviewParameters,
   SecretSetPreviewResult,
 } from "../secret/index.js";
+import type { SessionBackgroundRequestPayload } from "../session/background/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
@@ -603,6 +603,7 @@ import type {
   SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
+import type { SessionTriageRequestPayload } from "../session/triage/index.js";
 import type {
   SessionCommandConfirmParameters,
   SessionCommandConfirmResult,
@@ -1095,11 +1096,6 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
-  | LocalNodeRequest<"node.snapshot.create", NodeSnapshotCreateParameters>
-  | LocalNodeRequest<
-      "node.snapshot.restore.preview",
-      NodeSnapshotRestorePreviewParameters
-    >
   | LocalNodeRequest<"node.status", { readonly hostHealth?: "pressure" | true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
@@ -1484,7 +1480,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
   | McpServersRequestPayload
-  | ProjectLinksRequestPayload;
+  | NodeSnapshotRequestPayload
+  | ProjectLinksRequestPayload
+  | SessionBackgroundRequestPayload
+  | SessionTriageRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,

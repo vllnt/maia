@@ -112,6 +112,9 @@ secret.set.preview
 session.adopt.confirm
 session.adopt.preview
 session.archive
+session.background.cancel.confirm
+session.background.cancel.preview
+session.background.list
 session.command.confirm
 session.command.list
 session.command.preview
@@ -127,11 +130,14 @@ session.list
 session.observe
 session.pin
 session.placement.show
+session.read.mark
 session.rename
 session.resume
 session.search
 session.settings.set
 session.show
+session.snooze.clear
+session.snooze.set
 session.start
 session.stop
 session.switch.confirm

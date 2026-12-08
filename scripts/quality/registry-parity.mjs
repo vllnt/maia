@@ -45,6 +45,7 @@ const SOURCE_PATHS = {
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
@@ -90,6 +91,9 @@ const SOURCE_PATHS = {
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  sessionBackgroundContract:
+    "packages/protocol/src/session/background/contract.ts",
+  sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -435,8 +439,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
+ *   sessionBackgroundContract: RequiredSource;
+ *   sessionTriageContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
+ *   nodeSnapshotContract: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkAgents: RequiredSource;
@@ -2493,7 +2500,10 @@ const loadRegistrySources = (root) => {
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
+    sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2739,7 +2749,10 @@ const parseLoadedSources = (required) => ({
   contractMethods: [
     ...parseContractMethods(requiredText(required.contract)),
     ...parseContractMethods(requiredText(required.mcpServersContract)),
+    ...parseContractMethods(requiredText(required.nodeSnapshotContract)),
     ...parseContractMethods(requiredText(required.projectLinksContract)),
+    ...parseContractMethods(requiredText(required.sessionBackgroundContract)),
+    ...parseContractMethods(requiredText(required.sessionTriageContract)),
   ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),

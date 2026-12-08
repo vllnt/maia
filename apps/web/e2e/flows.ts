@@ -453,6 +453,21 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "background-jobs",
+    operations: [
+      "session.background.cancel.confirm",
+      "session.background.cancel.preview",
+      "session.background.list",
+      "session.create",
+      "session.list",
+      "session.show",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "A working Session's row counts its running background jobs, and the Session tab lists them and stops one after a confirmation",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-card",
     operations: ["pr.status", "session.create", "session.list"],
     routeKinds: ["project"],
@@ -636,6 +651,20 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["project", "session"],
     title:
       "Rename, pin, archive and restore a Session from its row, and rename it from its header",
+    userFlow: "F6",
+  }),
+  shell({
+    id: "session-triage",
+    operations: [
+      "session.list",
+      "session.read.mark",
+      "session.show",
+      "session.snooze.clear",
+      "session.snooze.set",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "A Session reads bold until a person opens it, and Snooze hides it until its time; every client follows the Node",
     userFlow: "F6",
   }),
   // F7 Goals

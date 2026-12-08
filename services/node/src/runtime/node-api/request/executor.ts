@@ -272,6 +272,8 @@ export const mutatingControlMethods = new Set<
   "project.knowledge.remove.confirm",
   "project.register",
   "session.archive",
+  "session.background.cancel.confirm",
+  "session.background.mark",
   "session.create",
   "session.fork.confirm",
   "session.inbox.ack",

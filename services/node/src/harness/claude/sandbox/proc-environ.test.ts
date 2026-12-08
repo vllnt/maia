@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   inApprovedRange,
-  PROC_ENVIRON_ALLOW,
+  PROC_ENVIRON_ALLOWS,
   procEnvironMitigation,
 } from "./proc-environ.js";
 
@@ -110,17 +110,22 @@ const HOOKS_AND_PERMISSIONS = String.raw`{
 }`;
 
 describe("proc environment mitigation", () => {
-  it("names the per-process files and skips self and thread-self", () => {
+  it("names every per-process file and only the launching process's own threads", () => {
     expect(
       [
         "/proc/1/environ",
         "/proc/4242/environ",
+        "/proc/4242/task/4242/environ",
+        "/proc/4242/task/4243/environ",
         "/proc/self/environ",
         "/proc/thread-self/environ",
-        "/proc/4242/task/4243/environ",
+        "/proc/self/task/4243/environ",
         "/proc/4242/cmdline",
-      ].map((path) => matchesGlob(path, PROC_ENVIRON_ALLOW)),
-    ).toEqual([true, true, false, false, false, false]);
+        "/proc/4242/task/4243/cmdline",
+      ].map((path) =>
+        PROC_ENVIRON_ALLOWS.some((allow) => matchesGlob(path, allow)),
+      ),
+    ).toEqual([true, true, false, false, false, false, true, false, false]);
   });
 
   it("applies on Linux to a gateway Connection, an approved version and no administrator policy", async () => {
@@ -177,6 +182,41 @@ describe("proc environment mitigation", () => {
     await expect(decide({ gatewayBaseUrl: "not a url" })).resolves.toBe(false);
   });
 
+  it("takes Claude's host with a trailing dot or a port as Claude's host, and needs an HTTP base URL with a host name", async () => {
+    const answers = await Promise.all(
+      [
+        "https://api.anthropic.com./v1",
+        "https://API.Anthropic.com..",
+        "https://api.anthropic.com:8443",
+        "http://api.anthropic.com.:80/v1",
+        "file:///srv/gateway",
+        "ftp://gateway.example.test/v1",
+        "data:text/plain,gateway",
+      ].map((gatewayBaseUrl) => decide({ gatewayBaseUrl })),
+    );
+    expect(answers).toEqual([false, false, false, false, false, false, false]);
+    await expect(
+      decide({ gatewayBaseUrl: "http://gateway.example.test:8080/v1" }),
+    ).resolves.toBe(true);
+  });
+
+  it("withholds for a version that is not a whole major.minor.patch", async () => {
+    expect(
+      ["2.1", "2.1.302.1", "2.1.302-rc.1", " 2.1.302", "2.1.302 ", ""].map(
+        (version) => inApprovedRange(version),
+      ),
+    ).toEqual([false, false, false, false, false, false]);
+    await expect(decide({ version: Option.some("2.1") })).resolves.toBe(false);
+    await expect(decide({ version: Option.some("2.1.302.1") })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("withholds when the kernel banner or release reads empty", async () => {
+    await expect(decide({ kernel: "" })).resolves.toBe(false);
+    await expect(decide({ kernel: " \n" })).resolves.toBe(false);
+  });
+
   it("withholds on WSL or when the kernel banner cannot be read", async () => {
     await expect(
       decide({ kernel: "Linux version 5.15 (Microsoft@Microsoft.com)" }),
@@ -228,6 +268,28 @@ describe("proc environment mitigation", () => {
         main: JSON.stringify({ sandbox: { enableWeakerNestedSandbox: "yes" } }),
       }),
     ).resolves.toBe(`${MANAGED} sets 'sandbox.enableWeakerNestedSandbox'`);
+  });
+
+  it("withholds for any sandbox key or value outside the checked pair, naming it", async () => {
+    const reasons = await Promise.all(
+      [
+        { failIfUnavailable: false },
+        { enabled: false },
+        { enabled: "true" },
+        { enableWeakerNestedSandbox: false, network: { allowAll: true } },
+        { excludedCommands: ["docker"] },
+      ].map((sandbox) => withheld({ main: JSON.stringify({ sandbox }) })),
+    );
+    expect(reasons).toEqual([
+      `${MANAGED} sets 'sandbox.failIfUnavailable'`,
+      `${MANAGED} sets 'sandbox.enabled'`,
+      `${MANAGED} sets 'sandbox.enabled'`,
+      `${MANAGED} sets 'sandbox.network'`,
+      `${MANAGED} sets 'sandbox.excludedCommands'`,
+    ]);
+    await expect(
+      decide({ dropIns: { "50-x.json": JSON.stringify({ sandbox: {} }) } }),
+    ).resolves.toBe(true);
   });
 
   it("withholds for an administrator file that is not a JSON object", async () => {
