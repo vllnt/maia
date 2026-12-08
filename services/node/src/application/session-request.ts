@@ -85,6 +85,7 @@ import {
   type SessionLineage,
   type SessionSubtree,
 } from "../session-guard/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
   executeOwnTriggers,
@@ -221,6 +222,7 @@ export type SessionPrincipalServices = {
       readonly session: {
         readonly executor?: { readonly kind: string };
         readonly parentSessionId?: string;
+        readonly projectId: string;
       };
     },
     NodeRuntimeError
@@ -727,42 +729,66 @@ const chosenOf = (
     ? {}
     : { chosen: selection.tools.filter(isSessionToolGroup) };
 
+/** The Session a tool listing is for: its ID, its role and its Project. */
+type ToolListingTarget = Pick<
+  SessionPrincipal,
+  "projectId" | "role" | "sessionId"
+>;
+
+/** What the Node reads to list one Session's tools. */
+export type SessionToolReads = Pick<
+  SessionPrincipalServices,
+  | "capsAdmitChild"
+  | "readLineage"
+  | "readSubtree"
+  | "readToolSelection"
+  | "showSession"
+>;
+
+/** The facts the Node lists a Session's tools by: its lineage, its children, its record and its create's selection. */
+export const sessionToolReads = (
+  database: NodeDatabaseResource,
+): SessionToolReads => ({
+  capsAdmitChild: database.capsAdmitChildOf,
+  readLineage: database.readSessionLineage,
+  readSubtree: database.readSessionSubtree,
+  readToolSelection: database.readSessionWorkerToolSelection,
+  showSession: database.showSession,
+});
+
 /**
  * The Session's children and whether it may create one: its role, its
  * Project's depth guard and the Node's spawn depth cap all admit a child, as
  * the create transaction would decide.
  */
-const readChildFacts = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-) =>
+const readChildFacts = (reads: SessionToolReads, target: ToolListingTarget) =>
   Effect.zipWith(
-    services.readSubtree(principal.sessionId),
-    services.capsAdmitChild(principal.sessionId),
+    reads.readSubtree(target.sessionId),
+    reads.capsAdmitChild(target.sessionId),
     ({ childDepthAdmitted, ...children }, capsAdmit) => ({
       ...children,
       canCreateChild:
-        principal.role === "orchestrator" && childDepthAdmitted && capsAdmit,
+        target.role === "orchestrator" && childDepthAdmitted && capsAdmit,
     }),
   );
 
 /**
- * The tools the Node shows this Session now, from facts it owns: the role,
+ * The tools the Node shows a Session now, from facts it owns: the role,
  * the Project, the place in the Session tree, the children and the
  * executor, then the groups the Session's create chose. A selection
  * narrows what starts loaded and never grants: the role gate still answers
  * every call.
  */
-const showOwnTools = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  parameters: SessionToolsShowParameters,
+const showToolsOf = (
+  reads: SessionToolReads,
+  target: ToolListingTarget,
+  load: SessionToolsShowParameters["load"],
 ): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
   Effect.all([
-    services.readLineage(principal.sessionId),
-    readChildFacts(services, principal),
-    services.showSession(principal.sessionId),
-    services.readToolSelection(principal.sessionId),
+    reads.readLineage(target.sessionId),
+    readChildFacts(reads, target),
+    reads.showSession(target.sessionId),
+    reads.readToolSelection(target.sessionId),
   ]).pipe(
     Effect.map(([lineage, childFacts, { session }, selection]) => ({
       ...showSessionTools(
@@ -770,19 +796,55 @@ const showOwnTools = (
           ...childFacts,
           ...chosenOf(selection),
           manager: isManagerLineage(lineage),
-          project: principal.projectId.length > 0,
+          project: target.projectId.length > 0,
           relists:
             session.executor !== undefined &&
             RELISTING_EXECUTORS.has(session.executor.kind),
-          role: principal.role,
+          role: target.role,
         },
-        parameters.load,
+        load,
       ),
       ...(selection?.mcpServers === undefined
         ? {}
         : { mcpServers: selection.mcpServers }),
     })),
   );
+
+/** A Session reads its own tools; the Node refuses one that names another Session. */
+const showOwnTools = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  { load, sessionId }: SessionToolsShowParameters,
+): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
+  sessionId === undefined || sessionId === principal.sessionId
+    ? showToolsOf(services, principal, load)
+    : roleDenied(principal, "reads only its own tools.");
+
+/**
+ * An operator reads the tools a named Session starts with, or holds now with
+ * `load`: the same list the Session's own read returns, from the role its
+ * lineage records and its Project.
+ */
+export const showSessionToolsAsOperator = (
+  reads: SessionToolReads,
+  { load, sessionId }: SessionToolsShowParameters,
+): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
+  sessionId === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "Name the Session whose tools to show.",
+        ),
+      )
+    : Effect.flatMap(
+        Effect.zip(reads.readLineage(sessionId), reads.showSession(sessionId)),
+        ([{ role }, { session }]) =>
+          showToolsOf(
+            reads,
+            { projectId: session.projectId, role, sessionId },
+            load,
+          ),
+      );
 
 type OwnPullRequestRequest = Extract<
   SessionControlRequest,

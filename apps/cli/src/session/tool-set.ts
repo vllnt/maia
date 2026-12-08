@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import {
   fields,
   type OutputContext,
+  reportError,
   writeNodeResult,
 } from "../command-line/emit/index.js";
 import {
@@ -58,7 +59,55 @@ const describeGroups = (tools?: null | ToolSet["tools"]) =>
 const describeServers = (servers?: ToolSet["mcpServers"]) =>
   servers?.join(", ") || "None";
 
-/** Reads the saved selection through the operator's existing Session read. */
+type Shown = LocalNodeCallResult<"session.tools.show">;
+
+const SOURCE_TEXT = { "node-defaults": "node defaults", saved: "saved" };
+
+const describeSource = (
+  source: Shown["source"],
+  tools?: null | ToolSet["tools"],
+) => {
+  if (source === undefined) return "Unknown";
+  return source === "saved"
+    ? `${SOURCE_TEXT.saved}: ${describeGroups(tools)}`
+    : SOURCE_TEXT[source];
+};
+
+/** What the Node shows the Session at start, beside its saved selection. */
+const effectiveOf = ({ loaded, offered, source, tools }: Shown) => ({
+  effective: { loaded, offered, tools },
+  ...(source === undefined ? {} : { source }),
+});
+
+type ShowResult = ToolSet &
+  ReturnType<typeof effectiveOf> & { readonly sessionId: string };
+
+const showText = ({
+  effective,
+  mcpServers,
+  sessionId,
+  source,
+  tools,
+}: ShowResult) =>
+  fields([
+    ["Session", sessionId],
+    ["Source", describeSource(source, tools)],
+    ["Tools", effective.tools.join(", ") || "None"],
+    [
+      "Can load",
+      effective.offered.map(({ group }) => group).join(", ") || "None",
+    ],
+    ["MCP servers", describeServers(mcpServers)],
+  ]);
+
+const unavailableRead = () =>
+  Effect.fail(new CliArgumentError("Session tool reads are unavailable."));
+
+/**
+ * Reads the saved selection with the operator's Session read, and the tools
+ * the Session starts with from the Node's own listing: the saved groups, or
+ * the Node's defaults without them.
+ */
 export const runSessionToolsShow = (
   tokens: readonly string[],
   context: Context,
@@ -67,18 +116,21 @@ export const runSessionToolsShow = (
     const { positionals } = parseOptions(tokens, new Set());
     requirePositionals(positionals, 1);
     const sessionId = positionals[0] ?? "";
+    const { call } = context.dependencies;
+    if (call === undefined) return yield* unavailableRead();
+    const shown = yield* call("session.tools.show", { sessionId });
+    if (!shown.ok) return reportError(shown.error, context);
     const result = yield* context.dependencies.showSession(sessionId);
     return writeNodeResult(result, context, {
       toResult: ({ session }) => ({
         command: "session.tools.show",
-        result: { sessionId: session.id, ...toolSetOf(session) },
+        result: {
+          sessionId: session.id,
+          ...toolSetOf(session),
+          ...effectiveOf(shown.value),
+        },
       }),
-      toText: ({ result: toolSet }) =>
-        fields([
-          ["Session", toolSet.sessionId],
-          ["Tools", describeGroups(toolSet.tools)],
-          ["MCP servers", describeServers(toolSet.mcpServers)],
-        ]),
+      toText: ({ result: shownSet }) => showText(shownSet),
     });
   });
 
