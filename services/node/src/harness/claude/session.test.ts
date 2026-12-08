@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import {
   chmod,
   link,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -27,6 +28,11 @@ import {
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  sandboxSocketBytes,
+  sessionTemporaryRoot,
+  UNIX_SOCKET_PATH_BYTES,
+} from "../../runtime/session-temporary/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
@@ -789,27 +795,39 @@ describe("Claude Code Session conversation", () => {
     expect(unrecognised?.message).not.toContain("sk-ant");
   });
 
-  it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a runtime folder too long for them", async () => {
+  it("moves a coding Session's temporary folder to the short private per-user folder when the runtime folder is too long for its sockets", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
-    const open = (runtimeDirectory: string) =>
-      Effect.runPromise(
-        Effect.scoped(
-          openClaudeConversation({
-            activation: {
-              ...activation(context.root),
-              access: "write",
-              runtimeDirectory,
-            },
-            dependencies: { ...context.dependencies, platform: "linux" },
-          }),
-        ),
+    const runtimeDirectory = join(
+      context.root,
+      "s".repeat(80),
+      "maia",
+      "0".repeat(16),
+    );
+    const root = sessionTemporaryRoot(runtimeDirectory);
+    expect(root).toMatch(/^\/tmp\/maia-\d+\/ct-[\da-f]{12}$/u);
+    try {
+      await settleOnce(context, { runtimeDirectory });
+      const temporary = await launchedTemporary(context);
+      expect(temporary?.startsWith(`${root}/`)).toBe(true);
+      expect(
+        sandboxSocketBytes({
+          runtimeDirectory,
+          sessionId: activation(context.root).sessionId,
+        }),
+      ).toBeLessThanOrEqual(UNIX_SOCKET_PATH_BYTES);
+      const folders = await Promise.all(
+        [dirname(root), root, temporary ?? ""].map((folder) => lstat(folder)),
       );
-    await expect(
-      open(join(context.root, "s".repeat(80), "maia", "0".repeat(16))),
-    ).rejects.toMatchObject({
-      code: "configuration_invalid",
-      message: expect.stringContaining("107-byte"),
-    });
+      expect(
+        folders.map((info) => [info.isDirectory(), info.mode & 0o777]),
+      ).toEqual([
+        [true, 0o700],
+        [true, 0o700],
+        [true, 0o700],
+      ]);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 
   describe("the Session's temporary folder", () => {

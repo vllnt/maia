@@ -100,6 +100,33 @@ const toolResultText = (content: unknown): string => {
 };
 
 /**
+ * The vendor sandbox fails a whole command when a process it would hide has
+ * exited before the sandbox starts: `bwrap: Can't create file at
+ * /proc/<pid>/environ`.
+ */
+const PROC_ENVIRON_RACE = /bwrap: Can't create file at \/proc\/\d+\/environ/u;
+/** How much of a failed result the race check reads. */
+const RACE_SCAN_CHARACTERS = 4096;
+
+/**
+ * What a coding Session's sandbox decision says when the race strikes:
+ * Maia narrowed it and it still happened, or Maia withheld the mitigation
+ * for the reason the launch recorded.
+ */
+export type SandboxRaceNote =
+  | { readonly kind: "narrowed" }
+  | { readonly kind: "withheld"; readonly reason: string };
+
+const RACE_CAUSE =
+  "The vendor sandbox failed a command because a host process exited while the sandbox started (/proc/<pid>/environ).";
+
+/** The Session's error text for the race: Maia's words plus the recorded reason, and no vendor output. */
+export const sandboxRaceMessage = (note: SandboxRaceNote): string =>
+  note.kind === "narrowed"
+    ? `${RACE_CAUSE} Maia's mitigation narrows this race but cannot remove it: retry the command.`
+    : `${RACE_CAUSE} Maia withheld its mitigation: ${note.reason}. Every command may fail this way; 'maia status' shows the host's side.`;
+
+/**
  * Claude's Bash puts a failed command's status on the first line of its
  * result, as `Exit code N`. A plain number from 0 to 255 counts.
  */
@@ -440,10 +467,17 @@ export class ClaudeItemStream {
     { readonly item: SessionItem; readonly name: string }
   >();
 
-  /** `model`: the model the Session names, so a refusal of it says which. */
+  #raceReported = false;
+
+  /**
+   * `model`: the model the Session names, so a refusal of it says which.
+   * `raceNote`: what a coding Session says when its sandbox hits the `/proc`
+   * race; none where the race cannot happen.
+   */
   constructor(
     private readonly sink: SessionItemSink,
     private readonly model?: string,
+    private readonly raceNote?: SandboxRaceNote,
   ) {}
 
   /** The Maia guard refused this tool call. */
@@ -634,17 +668,35 @@ export class ClaudeItemStream {
       if (tool === undefined) return;
       this.#tools.delete(block.tool_use_id);
       const status = this.#toolStatus(block.tool_use_id, block.is_error);
+      const output = toolResultText(block.content);
       this.sink.itemCompleted({
         extension: extension("tool_use", { tool: tool.name }),
         item: completedToolItem(tool.item, {
           failed: status === "failed",
-          output: toolResultText(block.content),
+          output,
           structured:
             results.length === 1 ? message.tool_use_result : undefined,
         }),
         key: block.tool_use_id,
         status,
       });
+      if (status === "failed") this.#sandboxRace(output);
+    });
+  }
+
+  /** Says once per Session why its sandbox fails commands on the `/proc` race. */
+  #sandboxRace(output: string): void {
+    if (
+      this.raceNote === undefined ||
+      this.#raceReported ||
+      !PROC_ENVIRON_RACE.test(output.slice(0, RACE_SCAN_CHARACTERS))
+    )
+      return;
+    this.#raceReported = true;
+    this.#once("claude.sandbox_race", {
+      kind: "error",
+      message: sandboxRaceMessage(this.raceNote),
+      retrying: false,
     });
   }
 

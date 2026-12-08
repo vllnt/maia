@@ -519,6 +519,22 @@ const localNodeProcessResourcesEffectSchema =
  */
 const localNodeExecutorHostEffectSchema = Schema.Struct({
   bubblewrap: Schema.Literals(["found", "missing"]),
+  /**
+   * The coding agent CLI sandbox's `/proc` race mitigation on this host:
+   * `gateway_only` when the host allows it, which a gateway Connection with
+   * its own base URL and an approved CLI version then gets; `withheld` with
+   * the reason, a WSL kernel or an administrator setting, when the host
+   * withholds it from every Connection.
+   */
+  procEnvironMitigation: Schema.optional(
+    Schema.Union([
+      Schema.Struct({ state: Schema.Literal("gateway_only") }),
+      Schema.Struct({
+        reason: Schema.String.check(Schema.isBetweenLength(1, 512)),
+        state: Schema.Literal("withheld"),
+      }),
+    ]),
+  ),
   socat: Schema.Literals(["found", "missing"]),
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
