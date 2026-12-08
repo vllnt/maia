@@ -48,8 +48,9 @@ const compared = (version: readonly number[], bound: readonly number[]) =>
     0,
   );
 
-/** A whole `major.minor.patch` version and nothing else; `2.1` or `2.1.302-rc` is not one. */
-const STRICT_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/u;
+/** A whole `major.minor.patch` version and nothing else; `2.1`, `2.1.302-rc` or `2.01.302` is not one. */
+const STRICT_VERSION =
+  /^(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})$/u;
 
 /** Whether a strict `major.minor.patch` version lies in the approved range. */
 export const inApprovedRange = (version: string): boolean => {
@@ -169,6 +170,9 @@ const managedSettingsReason = (files: FileSystem.FileSystem) =>
 /** The host Claude calls its own first-party API; a base URL there makes the account eligible for remote policy. */
 const FIRST_PARTY_HOST = "api.anthropic.com";
 
+/** An `http://` or `https://` start, then an authority with no user info, ended by a path, query, fragment or the end. */
+const PLAIN_ORIGIN = /^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/iu;
+
 /**
  * Claude fetches remote managed settings for subscription and API-key
  * accounts, which override inline settings, and skips them when
@@ -176,17 +180,21 @@ const FIRST_PARTY_HOST = "api.anthropic.com";
  * `custom_base_url`). A gateway Connection with its own base URL gets the
  * allow, and no other kind does: a CLI-config account keeps the user's own
  * Claude folder, whose cached state Maia does not read. The base URL must be
- * HTTP or HTTPS with a host name; Claude's host with a trailing dot or any
- * port is still Claude's host.
+ * trimmed, start with `http://` or `https://`, carry no user info and name
+ * a host with no empty label; Claude's host with a trailing dot or any port
+ * is still Claude's host.
  */
 const ownsBaseUrl = (baseUrl: string | undefined): boolean => {
-  if (baseUrl === undefined || !URL.canParse(baseUrl)) return false;
-  const { hostname, protocol } = new URL(baseUrl);
-  const host = hostname.replace(/\.+$/u, "");
+  if (
+    baseUrl?.trim() !== baseUrl ||
+    baseUrl === undefined ||
+    !PLAIN_ORIGIN.test(baseUrl) ||
+    !URL.canParse(baseUrl)
+  )
+    return false;
+  const host = new URL(baseUrl).hostname.replace(/\.+$/u, "");
   return (
-    (protocol === "https:" || protocol === "http:") &&
-    host !== "" &&
-    host !== FIRST_PARTY_HOST
+    host.split(".").every((label) => label !== "") && host !== FIRST_PARTY_HOST
   );
 };
 

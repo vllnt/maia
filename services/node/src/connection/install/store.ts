@@ -13,7 +13,7 @@ import {
 } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
-import type { ChangeKind, ChangePlan } from "./plan.js";
+import type { ChangeKind, ChangeMode, ChangePlan } from "./plan.js";
 
 /** The confirm method of each kind, which names its receipt. */
 export const CHANGE_METHOD = {
@@ -61,6 +61,8 @@ export const changeDigest = (
 /** One confirmation: install or update, with the parameters the person sent. */
 export type ChangeRequest = {
   readonly kind: ChangeKind;
+  /** Set when the Node confirms on its own: its install runs no install script. */
+  readonly mode?: ChangeMode;
   readonly parameters: HarnessInstallConfirmParameters;
 };
 

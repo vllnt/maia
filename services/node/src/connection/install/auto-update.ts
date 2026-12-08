@@ -1,6 +1,7 @@
 import { type ConnectionExecutor, EXECUTOR_IDS } from "@maiaos/protocol";
 import { Clock, Duration, Effect, Schedule } from "effect";
 
+import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import { nodeAutomationActorId } from "../../node-automation/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
@@ -26,8 +27,13 @@ export type AutoUpdateServices = HarnessChangeServices & {
   };
 };
 
-/** What one automatic pass did for one CLI. */
-export type AutoUpdateOutcome = "not-auto" | "unchanged" | "updated";
+/**
+ * What one automatic pass did for one CLI: `notified` when an update is
+ * ready but the CLI's package needs its install script, which an unattended
+ * update never runs, so a person confirms it instead.
+ */
+export type AutoUpdateOutcome =
+  "not-auto" | "notified" | "unchanged" | "updated";
 
 /**
  * A fresh command for each pass, named by the time it starts. The plan check
@@ -40,11 +46,41 @@ const autoCommandId = (
   startedAt: number,
 ) => `harness_auto_update_${executor}_${version}_${String(startedAt)}`;
 
+/** Previews and confirms one update as the Node's own automation actor, running no install script. */
+const confirmUnattended = Effect.fn("HarnessChange.confirmUnattended")(
+  function* (
+    services: AutoUpdateServices,
+    executor: ConnectionExecutor,
+    version: string,
+  ): Effect.fn.Return<AutoUpdateOutcome, NodeRuntimeError> {
+    const actorId = nodeAutomationActorId("harness-updater", executor);
+    const commandId = autoCommandId(
+      executor,
+      version,
+      yield* Clock.currentTimeMillis,
+    );
+    const change = { kind: "update", mode: "unattended" } as const;
+    const previewed = yield* previewChange(services, actorId, {
+      ...change,
+      parameters: { commandId, executor },
+    });
+    if (previewed.state !== "ready") return "unchanged";
+    const { inputDigest, proof } = previewed;
+    yield* confirmChange(services, actorId, {
+      ...change,
+      parameters: { commandId, executor, inputDigest, proof },
+    });
+    return "updated";
+  },
+);
+
 /**
  * Updates one CLI whose policy is `auto` to the newest release that is at
  * least 7 days old, through the same preview and confirmation a person
  * uses. The Node confirms as its own automation actor; the person consented
- * when they set the policy.
+ * when they set the policy. Its install runs no package's install script;
+ * a CLI that needs one keeps the update shown for a person to confirm, and
+ * the Node logs that it waits.
  */
 export const autoUpdate = Effect.fn("HarnessChange.autoUpdate")(function* (
   services: AutoUpdateServices,
@@ -52,26 +88,20 @@ export const autoUpdate = Effect.fn("HarnessChange.autoUpdate")(function* (
 ): Effect.fn.Return<AutoUpdateOutcome, NodeRuntimeError> {
   const state = yield* services.upkeep.state(executor);
   if (state?.policy !== "auto") return "not-auto";
-  const planned = yield* planChange(services, "update", executor);
-  if (planned.state !== "ready") return "unchanged";
-  const actorId = nodeAutomationActorId("harness-updater", executor);
-  const commandId = autoCommandId(
+  const planned = yield* planChange(services, {
     executor,
-    planned.plan.version,
-    yield* Clock.currentTimeMillis,
-  );
-  const kind = "update";
-  const previewed = yield* previewChange(services, actorId, {
-    kind,
-    parameters: { commandId, executor },
+    kind: "update",
+    mode: "unattended",
   });
-  if (previewed.state !== "ready") return "unchanged";
-  const { inputDigest, proof } = previewed;
-  yield* confirmChange(services, actorId, {
-    kind,
-    parameters: { commandId, executor, inputDigest, proof },
+  if (planned.state !== "ready") return "unchanged";
+  const { version } = planned.plan;
+  if (!VENDOR_FACTS[executor].npmInstallScript)
+    return yield* confirmUnattended(services, executor, version);
+  yield* Effect.logInfo("harness_auto_update_needs_person", {
+    executor,
+    version,
   });
-  return "updated";
+  return "notified";
 });
 
 /** One pass over both CLIs; a failure for one leaves the other to run. */

@@ -11,6 +11,8 @@ import {
 } from "./proc-environ.js";
 
 const MANAGED = "/etc/claude-code/managed-settings.json";
+const BANNER = "/proc/version";
+const RELEASE = "/proc/sys/kernel/osrelease";
 const FOLDER = "/etc/claude-code/managed-settings.d";
 const GATEWAY = "https://gateway.example.test/v1";
 
@@ -29,13 +31,16 @@ type Host = {
   readonly denied?: readonly string[];
   /** Drop-in files by name with their text; no folder when absent. */
   readonly dropIns?: Readonly<Record<string, string>>;
+  /** The kernel banner, `/proc/version`. */
   readonly kernel?: string;
   /** The text of the administrator file; absent when undefined. */
   readonly main?: string;
+  /** The kernel release, `/proc/sys/kernel/osrelease`. */
+  readonly release?: string;
   readonly seen?: string[];
 };
 
-/** A Linux host as files: a kernel banner, an optional managed file and an optional drop-in folder. */
+/** A Linux host as files: a kernel banner and release, an optional managed file and an optional drop-in folder. */
 const host = (input: Host) =>
   FileSystem.makeNoop({
     readDirectory: (path) => {
@@ -60,7 +65,11 @@ const host = (input: Host) =>
           ? Effect.fail(failure("NotFound", path))
           : Effect.succeed(text);
       }
-      return Effect.succeed(input.kernel ?? "Linux version 6.8.0 (builder)");
+      if (path === BANNER)
+        return Effect.succeed(input.kernel ?? "Linux version 6.8.0 (builder)");
+      if (path === RELEASE)
+        return Effect.succeed(input.release ?? "6.8.0-generic\n");
+      return Effect.fail(failure("NotFound", path));
     },
   });
 
@@ -200,12 +209,42 @@ describe("proc environment mitigation", () => {
     ).resolves.toBe(true);
   });
 
+  it("needs a trimmed http:// or https:// base URL with no user info and no empty host label", async () => {
+    const answers = await Promise.all(
+      [
+        " https://gateway.example.test/v1",
+        "https://gateway.example.test/v1\n",
+        "https:gateway.example.test/v1",
+        "https:/gateway.example.test/v1",
+        "https:\\\\gateway.example.test/v1",
+        "https://user@gateway.example.test/v1",
+        "https://user:secret@gateway.example.test/v1",
+        "https://:secret@gateway.example.test/v1",
+        "https://.gateway.example.test/v1",
+        "https://gateway..example.test/v1",
+        "https://.api.anthropic.com/v1",
+      ].map((gatewayBaseUrl) => decide({ gatewayBaseUrl })),
+    );
+    expect(answers).toEqual(answers.map(() => false));
+    await expect(
+      decide({ gatewayBaseUrl: "HTTPS://Gateway.Example.Test/v1" }),
+    ).resolves.toBe(true);
+  });
+
   it("withholds for a version that is not a whole major.minor.patch", async () => {
     expect(
-      ["2.1", "2.1.302.1", "2.1.302-rc.1", " 2.1.302", "2.1.302 ", ""].map(
-        (version) => inApprovedRange(version),
-      ),
-    ).toEqual([false, false, false, false, false, false]);
+      [
+        "2.1",
+        "2.1.302.1",
+        "2.1.302-rc.1",
+        " 2.1.302",
+        "2.1.302 ",
+        "",
+        "02.1.302",
+        "2.01.302",
+        "2.1.0302",
+      ].map((version) => inApprovedRange(version)),
+    ).toEqual([false, false, false, false, false, false, false, false, false]);
     await expect(decide({ version: Option.some("2.1") })).resolves.toBe(false);
     await expect(decide({ version: Option.some("2.1.302.1") })).resolves.toBe(
       false,
@@ -215,6 +254,18 @@ describe("proc environment mitigation", () => {
   it("withholds when the kernel banner or release reads empty", async () => {
     await expect(decide({ kernel: "" })).resolves.toBe(false);
     await expect(decide({ kernel: " \n" })).resolves.toBe(false);
+    await expect(decide({ release: "" })).resolves.toBe(false);
+    await expect(decide({ release: " \n" })).resolves.toBe(false);
+  });
+
+  it("withholds for a WSL or unreadable kernel release beside a plain banner", async () => {
+    await expect(
+      decide({ release: "5.15.153.1-microsoft-standard-WSL2\n" }),
+    ).resolves.toBe(false);
+    await expect(decide({ release: "6.12.10-WSL2-custom\n" })).resolves.toBe(
+      false,
+    );
+    await expect(decide({ denied: [RELEASE] })).resolves.toBe(false);
   });
 
   it("withholds on WSL or when the kernel banner cannot be read", async () => {
@@ -224,7 +275,7 @@ describe("proc environment mitigation", () => {
     await expect(
       decide({ kernel: "Linux version 6.12.10-WSL2-custom (builder@host)" }),
     ).resolves.toBe(false);
-    await expect(decide({ denied: ["/proc/version"] })).resolves.toBe(false);
+    await expect(decide({ denied: [BANNER] })).resolves.toBe(false);
   });
 
   it("applies beside administrator files that set only hooks, permissions or a sandbox that keeps the weaker mode off", async () => {
