@@ -552,6 +552,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-links",
+    operations: [
+      "project.links.change.confirm",
+      "project.links.change.preview",
+      "project.links.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "Link a repository or a folder on a machine to a Project, and unlink it",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-github",
     operations: [
       "workspace.code-host.access.show",

@@ -65,3 +65,94 @@ export type ProjectRead =
     }
   | { readonly status: "failed"; readonly text: string }
   | { readonly status: "loading" };
+
+/** A machine whose Node holds links: its key among the host's Nodes and its name. */
+export type LinkMachine = { readonly key: string; readonly label: string };
+
+/** Which Node holds one link, under which ID, at which revision. */
+export type LinkHolder = {
+  readonly linkId: string;
+  readonly node: string;
+  readonly revision: string;
+};
+
+/**
+ * One linked target as the page shows it: a repository with every Node
+ * that links it, or a folder on one machine.
+ */
+export type LinkTag =
+  | {
+      readonly holder: LinkHolder;
+      readonly key: string;
+      readonly kind: "folder";
+      readonly label?: string;
+      readonly path: string;
+    }
+  | {
+      readonly holders: readonly LinkHolder[];
+      readonly host: string;
+      readonly key: string;
+      readonly kind: "repo";
+      readonly repository: string;
+    };
+
+/**
+ * A Project's links merged from every Node the page reaches: the machines
+ * that answered (the page's own first), the links, and the machines that did
+ * not answer.
+ */
+export type ProjectLinks = {
+  readonly machines: readonly LinkMachine[];
+  readonly tags: readonly LinkTag[];
+  readonly unread: readonly string[];
+};
+
+/** The Project and Workspace a link belongs to. */
+export type LinkScope = {
+  readonly projectId: string;
+  readonly workspaceId: string;
+};
+
+/** A link change the page asks one machine's Node for; `onDone` runs with the receipt. */
+export type LinkRequest = LinkScope & {
+  readonly change:
+    | {
+        readonly expectedRevision: string;
+        readonly kind: "unlink";
+        readonly linkId: string;
+      }
+    | {
+        readonly kind: "link";
+        readonly target:
+          | {
+              readonly host: string;
+              readonly kind: "repo";
+              readonly repository: string;
+            }
+          | {
+              readonly kind: "folder";
+              readonly label?: string;
+              readonly path: string;
+            };
+      };
+  /** The machine whose Node takes the change: that Node checks a folder on its own disk. */
+  readonly machine: LinkMachine;
+  readonly onDone?: () => void;
+};
+
+/** The links read; `refresh` reads every machine again at once. */
+export type LinksRead =
+  | {
+      readonly links: ProjectLinks;
+      readonly refresh: () => void;
+      readonly status: "ready";
+    }
+  | { readonly status: "failed"; readonly text: string }
+  | { readonly status: "loading" };
+
+/** How the Links section reads: the merged links, and folders a machine's Node suggests. */
+export type LinksReader = {
+  readonly useLinks: (scope: LinkScope) => LinksRead;
+  /** Folders the Node on `node`'s machine found (`project.discover`); none while it reads or when it cannot. */
+  readonly useSuggestions: (node: string) => readonly string[];
+};

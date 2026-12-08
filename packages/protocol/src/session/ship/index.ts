@@ -10,5 +10,6 @@ export {
   sessionGitShipPreviewParametersSchema,
   type SessionGitShipPreviewResult,
   sessionGitShipPreviewResultSchema,
+  type SessionGitShipRequest,
   type SessionGitShipResult,
 } from "./contract.js";

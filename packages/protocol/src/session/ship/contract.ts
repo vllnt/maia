@@ -42,3 +42,13 @@ export type SessionGitShipConfirmResult = InferRuntimeSchema<
 /** Either ship result, as the Node answers it. */
 export type SessionGitShipResult =
   SessionGitShipConfirmResult | SessionGitShipPreviewResult;
+/** Either ship request, as the Node takes it. */
+export type SessionGitShipRequest =
+  | {
+      readonly method: "session.git.ship.confirm";
+      readonly parameters: SessionGitShipConfirmParameters;
+    }
+  | {
+      readonly method: "session.git.ship.preview";
+      readonly parameters: SessionGitShipPreviewParameters;
+    };

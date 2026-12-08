@@ -201,8 +201,7 @@ import type {
   ConnectionGithubShowResult,
   PrLinkParameters,
   PrLinkResult,
-  PrMergeConfirmParameters,
-  PrMergePreviewParameters,
+  PrMergeRequest,
   PrMergeResult,
   PrStatusParameters,
   PrStatusResult,
@@ -398,6 +397,10 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectLinksRequestPayload,
+  ProjectLinksResultPayload,
+} from "../project-links/index.js";
+import type {
   ProjectPageArchiveParameters,
   ProjectPageCreateParameters,
   ProjectPageHistoryParameters,
@@ -560,8 +563,7 @@ import type {
   SessionEventsListParameters,
   SessionForkConfirmParameters,
   SessionForkPreviewParameters,
-  SessionGitShipConfirmParameters,
-  SessionGitShipPreviewParameters,
+  SessionGitShipRequest,
   SessionGitShipResult,
   SessionGitStatusParameters,
   SessionInboxAckParameters,
@@ -1120,8 +1122,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
-  | LocalNodeRequest<"pr.merge.confirm", PrMergeConfirmParameters>
-  | LocalNodeRequest<"pr.merge.preview", PrMergePreviewParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
   | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
@@ -1286,14 +1286,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.fork.confirm", SessionForkConfirmParameters>
   | LocalNodeRequest<"session.fork.preview", SessionForkPreviewParameters>
-  | LocalNodeRequest<
-      "session.git.ship.confirm",
-      SessionGitShipConfirmParameters
-    >
-  | LocalNodeRequest<
-      "session.git.ship.preview",
-      SessionGitShipPreviewParameters
-    >
   | LocalNodeRequest<"session.git.status", SessionGitStatusParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.history.search", SessionHistorySearchParameters>
@@ -1484,7 +1476,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
-  | McpServersRequestPayload;
+  | McpServersRequestPayload
+  | PrMergeRequest
+  | ProjectLinksRequestPayload
+  | SessionGitShipRequest;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1693,6 +1688,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectLinksResultPayload
   | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult

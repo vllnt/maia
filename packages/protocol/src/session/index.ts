@@ -234,6 +234,7 @@ export {
   sessionGitShipPreviewParametersSchema,
   type SessionGitShipPreviewResult,
   sessionGitShipPreviewResultSchema,
+  type SessionGitShipRequest,
   type SessionGitShipResult,
 } from "./ship/index.js";
 export {

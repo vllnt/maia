@@ -22,7 +22,9 @@ import {
   PageReaderProvider,
 } from "../../preview-shell/project-page";
 import {
+  LinksReaderProvider,
   projectChange,
+  projectLinkChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
 import {
@@ -54,6 +56,7 @@ import {
   useLiveGithubNow,
   useLiveGithubWorkspace,
 } from "../project-github";
+import { LIVE_LINKS_READER, useLiveProjectLinkChange } from "../project-links";
 import {
   useLivePageNow,
   useLiveProjectPage,
@@ -97,8 +100,8 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 
 /**
  * The GitHub, Page and Session tabs' reads, Add Project's search, the launcher's
- * search of what Sessions say, and setting a secret where the page may take
- * its value.
+ * search of what Sessions say, setting a secret where the page may take
+ * its value, and the Project's links on every machine.
  */
 const ShellReaders = ({
   children,
@@ -129,7 +132,15 @@ const ShellReaders = ({
             <sessionShip.Provider
               {...(live ? { hook: useLiveSessionShip } : {})}
             >
-              <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+              <projectLinkChange.Provider
+                {...(live ? { hook: useLiveProjectLinkChange } : {})}
+              >
+                <LinksReaderProvider
+                  {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                >
+                  <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+                </LinksReaderProvider>
+              </projectLinkChange.Provider>
             </sessionShip.Provider>
           </SessionTabReaderProvider>
         </SecretEntryProvider>

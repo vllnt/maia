@@ -50,3 +50,13 @@ export type PrMergeConfirmResult = InferRuntimeSchema<
 >;
 /** Either merge result, as the Node answers it. */
 export type PrMergeResult = PrMergeConfirmResult | PrMergePreviewResult;
+/** Either merge request, as the Node takes it. */
+export type PrMergeRequest =
+  | {
+      readonly method: "pr.merge.confirm";
+      readonly parameters: PrMergeConfirmParameters;
+    }
+  | {
+      readonly method: "pr.merge.preview";
+      readonly parameters: PrMergePreviewParameters;
+    };

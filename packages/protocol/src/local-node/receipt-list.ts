@@ -117,6 +117,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "project.instructions.change.confirm",
   "project.knowledge.add.commit",
   "project.knowledge.remove.confirm",
+  "project.links.change.confirm",
   "project.page.archive",
   "project.page.create",
   "project.page.move",

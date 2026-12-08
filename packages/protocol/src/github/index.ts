@@ -47,6 +47,7 @@ export {
   prMergePreviewParametersSchema,
   type PrMergePreviewResult,
   prMergePreviewResultSchema,
+  type PrMergeRequest,
   type PrMergeResult,
   PULL_REQUEST_TARGET_TYPE,
   pullRequestTargetId,
