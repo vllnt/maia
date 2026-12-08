@@ -1094,9 +1094,10 @@ const sessionPlugin = (
 /**
  * The plugin carrying the `maia-worker` Skill when this launch's
  * preparation injected that exact Skill, and the synced Skills it gives;
- * none when it gives neither. A host-authority Session never gets the
- * worker Skill. A launch with synced Skills writes the Session's own
- * plugin folder; one without removes it and uses the shared worker folder.
+ * none when it gives neither. A host-authority Session always gets the
+ * worker Skill, since it always gets the worker tools. A launch with synced
+ * Skills writes the Session's own plugin folder; one without removes it
+ * and uses the shared worker folder.
  */
 export const claudeWorkerPlugin = (
   files: FileSystem.FileSystem,
@@ -1107,7 +1108,7 @@ export const claudeWorkerPlugin = (
     readonly sessionId: string;
   },
 ): Effect.Effect<ClaudeWorkerPlugin | undefined, NodeRuntimeError> => {
-  const worker = !launch.host && workerSkillInjected(preparation?.skills ?? []);
+  const worker = launch.host || workerSkillInjected(preparation?.skills ?? []);
   const synced = preparation?.syncedSkills ?? [];
   const own = claudeSessionPluginDirectory(
     launch.nodePrivateRoot,
