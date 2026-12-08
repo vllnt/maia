@@ -19,6 +19,21 @@ A child never gets more access than its parent ([D-480](https://maia-os.vllnt.co
 
 Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
 
+## Open a Session's worktree in your editor
+
+The **Worktree** section of the Session tab shows the verified worktree
+path and the Node that holds it. Use **Copy path** to copy the path on
+that Node. The section appears when the Node verifies that the
+worktree still belongs to the Session and the viewer has operator
+access.
+
+On Desktop's local Node page, choose **Open in editor** to open that
+worktree using the same [Node editor settings](./open-in-editor.mdx)
+as the Session header. From the terminal,
+`maia session open <session-id>` uses the Node's default editor.
+`maia --node <name> session open <session-id>` prints the path on the
+named Node.
+
 ## Name a setup script
 
 Put a `setup` command in the Project's `.maia/worktree.json`:

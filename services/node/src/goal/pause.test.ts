@@ -164,6 +164,41 @@ const pausedGoal = (result: GoalResult) => {
 
 describe("a pause preview", () => {
   it.effect(
+    "counts a running turn and both queued goal commands in one Session",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const store = yield* makeGoalTestStore;
+        yield* store.run(setGoal({ text: "Keep the tree tidy" }));
+        store.database
+          .prepare(
+            `WITH commands(name) AS (VALUES ('hold'), ('clear'), ('goal'))
+             INSERT INTO command_receipts(command_id, receipt_id, method, request_digest,
+               result_json, event_cursor, created_at, actor_id, target_type, target_id)
+             SELECT 'command_' || name, 'receipt_' || name, 'turn.send', 'digest',
+               '{}', 0, ?, 'actor_local_user', 'session', 'session_01' FROM commands`,
+          )
+          .run(at(0));
+        store.database
+          .prepare(
+            `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+             revision, session_revision, created_at, updated_at, runtime_turn_id)
+           VALUES ('turn_hold', 'session_01', 'command_hold', 'running', 'Hold:', 1, 1, ?, ?, 'runtime_hold'),
+             ('turn_clear', 'session_01', 'command_clear', 'queued', '/goal clear', 1, 1, ?, ?, NULL),
+             ('turn_goal', 'session_01', 'command_goal', 'queued', '/goal Keep the tree tidy', 1, 1, ?, ?, NULL)`,
+          )
+          .run(at(1), at(1), at(2), at(2), at(3), at(3));
+
+        const seen = yield* preview(store);
+        expect(seen.turns).toEqual([
+          { sessionId: "session_01", turnId: "turn_hold" },
+          { sessionId: "session_01", turnId: "turn_clear" },
+          { sessionId: "session_01", turnId: "turn_goal" },
+        ]);
+      }),
+  );
+
+  it.effect(
     "names the goal and each open turn of the Session and its subtree, and persists nothing",
     () =>
       Effect.gen(function* () {

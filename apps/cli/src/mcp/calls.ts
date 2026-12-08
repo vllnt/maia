@@ -47,9 +47,9 @@ const sdkArguments = (
   if (
     sdkOperation === "status" &&
     Predicate.hasProperty(parameters, "hostHealth") &&
-    parameters.hostHealth === true
+    (parameters.hostHealth === true || parameters.hostHealth === "pressure")
   )
-    return [{ ...options, hostHealth: true }];
+    return [{ ...options, hostHealth: parameters.hostHealth }];
   return OPTIONS_ONLY.has(sdkOperation) ? [options] : [parameters, options];
 };
 

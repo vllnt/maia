@@ -147,6 +147,8 @@ describe("bellRowsOf", () => {
     const later = Math.max(...times) + 1;
     const notifications = bellRowsOf(workspaceId, items, {
       fleet: {
+        active: new Map(),
+        diskIncidents: new Map(),
         hosts: [],
         now: later,
         transitions: [
@@ -155,7 +157,7 @@ describe("bellRowsOf", () => {
             at: earlier,
             id: "remote:node-b",
             name: "node-b",
-            overload: { level: "overloaded", resources: ["disk"] },
+            pressure: { level: "overloaded", resources: ["disk"] },
           },
         ],
       },

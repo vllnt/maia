@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 
@@ -22,6 +22,7 @@ import {
   type TabLine,
 } from "./model";
 import { useSessionTabRead } from "./slot";
+import { Worktree } from "./worktree";
 
 const LIST = cn(META_TEXT, PAD_X);
 
@@ -124,8 +125,10 @@ const Lineage = ({
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
   tab: { branch, changes, lineage, node, pullRequests },
+  worktree,
 }: {
   readonly tab: SessionTab;
+  readonly worktree: ReactNode;
 }) => {
   const dock = useDock();
   return (
@@ -157,6 +160,7 @@ const TabView = ({
           <Lines lines={changes} />
         </Section>
       )}
+      {worktree}
       {pullRequests.length === 0 ? null : (
         <Section
           action={
@@ -187,8 +191,25 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
   const read = useSessionTabRead(sessionId);
   const node = useNodeName();
   const prs = useRowPullRequests([sessionId])?.get(sessionId);
-  if (read.status === "ready")
-    return <TabView tab={sessionTabOf(read.value, node, prs)} />;
+  if (read.status === "ready") {
+    const path = read.value.worktreePath;
+    return (
+      <TabView
+        tab={sessionTabOf(read.value, node, prs)}
+        worktree={
+          path === undefined ? null : (
+            <Worktree
+              key={sessionId}
+              node={node ?? ""}
+              path={path}
+              read={read}
+              sessionId={sessionId}
+            />
+          )
+        }
+      />
+    );
+  }
   return (
     <p className={cn(LIST, "py-3")}>
       {read.status === "failed" ? read.text : "Reading the Session…"}

@@ -2,15 +2,23 @@
 
 import { useEffect, useMemo, useRef } from "react";
 
-import { Effect, Fiber, Option, Ref } from "effect";
+import { Effect, Fiber, Ref } from "effect";
 
-import { pathOf, type PreviewStore, useShellSource } from "../frame";
+import { useShellSource, useShellStatus } from "../frame";
+import { useNodeSwitch } from "../node-switch";
+import { useFleetHealth } from "../settings/machines";
 
-import { routeOfWatched, type Seen, type Watched, watchedOf } from "./changes";
-import { attentionLayer, notifyChanges } from "./notices";
-import { keepTabCount, waitingCountOf } from "./title";
+import { hostAttentionOf } from "./items";
+import {
+  attentionCountOf,
+  attentionLayer,
+  type AttentionSnapshot,
+  notifyChanges,
+} from "./notices";
+import { keepTabCount } from "./title";
 
-/** Keeps "(n) " in the tab's title, n being what waits on the person. */
+import type { AttentionItem } from "..";
+
 const useTabCount = (count: number) => {
   useEffect(() => {
     const fiber = Effect.runFork(
@@ -22,50 +30,57 @@ const useTabCount = (count: number) => {
   }, [count]);
 };
 
-/**
- * Every Session of every Workspace the person belongs to, from the source's
- * last snapshot: the open Workspace's data names the others.
- */
-const useWatched = (store: PreviewStore): readonly Watched[] | undefined => {
-  const source = useShellSource();
-  const ids = (store.data.workspaces ?? []).map(({ id }) => id).join(" ");
-  const open = store.data.workspaceId;
-  return useMemo(() => {
-    if (source === undefined) return;
-    const workspaceIds = ids === "" ? [open ?? ""] : ids.split(" ");
-    return workspaceIds.flatMap((id) => watchedOf(source.dataOf(id), id));
-  }, [ids, open, source]);
-};
-
-/**
- * The tab title's count and the OS notifications of the frame: both read
- * the same snapshot the rail and the panel show, so they never disagree. A
- * click on a notice brings the tab forward and opens its Session.
- */
+/** The tab badge and browser notifications use the same open Inbox items and active fleet incidents. */
 export const AttentionHost = ({
   go,
-  store,
 }: {
   readonly go: (path: string) => void;
-  readonly store: PreviewStore;
 }) => {
-  useTabCount(waitingCountOf(store.data));
-  const watched = useWatched(store);
+  const source = useShellSource();
+  const nodes = useNodeSwitch();
+  const status = useShellStatus();
+  const signedOut = status === "signed-out";
+  const active = useFleetHealth()?.active;
+  const items = source?.attention;
+  const nodeKey = source?.nodeKey;
+  const snapshot = useMemo<AttentionSnapshot>(
+    () => ({
+      hosts: [...(active?.values() ?? [])].map(hostAttentionOf),
+      signedOut,
+      ...(items === undefined || nodeKey === undefined
+        ? {}
+        : { sessions: { items, nodeKey } }),
+    }),
+    [active, items, nodeKey, signedOut],
+  );
+  useTabCount(attentionCountOf(snapshot));
   const last = useMemo(
-    () => Ref.makeUnsafe<Option.Option<Seen>>(Option.none()),
+    () => Ref.makeUnsafe<AttentionSnapshot>({ hosts: [] }),
     [],
   );
-  const navigate = useRef(go);
+  const navigate = useRef<
+    ((item: AttentionItem, origin?: string) => void) | null
+  >(null);
   useEffect(() => {
-    navigate.current = go;
-  }, [go]);
+    navigate.current = (item, origin) => {
+      if (signedOut) return;
+      const current = nodes?.current.key ?? nodeKey;
+      if (origin === undefined || origin === current) go(item.href);
+      else nodes?.onSelect(origin, { href: item.href });
+    };
+  }, [go, nodeKey, nodes, signedOut]);
+  useEffect(
+    () => () => {
+      navigate.current = null;
+    },
+    [],
+  );
   useEffect(() => {
-    if (watched === undefined) return;
     Effect.runFork(
-      notifyChanges(last, watched, (each) => {
-        navigate.current(pathOf(routeOfWatched(each)));
+      notifyChanges(last, snapshot, (item, origin) => {
+        navigate.current?.(item, origin);
       }).pipe(Effect.provide(attentionLayer)),
     );
-  }, [last, watched]);
+  }, [last, snapshot]);
   return null;
 };

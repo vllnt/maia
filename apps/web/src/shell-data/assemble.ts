@@ -11,10 +11,12 @@ import {
 import type { Fault } from "../connection";
 import type { QueuedMessage, TranscriptRead } from "../preview-shell";
 import {
+  type AttentionItem,
   type ConversationMessage,
   DEFAULT_WORKSPACE_ID,
   DEFAULT_WORKSPACE_NAME,
   EMPTY_DATA,
+  pathOf,
   type Picker,
   type PreviewData,
   type SessionRow,
@@ -24,8 +26,10 @@ import {
   type Workspace,
 } from "../preview-shell";
 import type { AgentEntry } from "../preview-shell/agents";
+import { sessionAttentionOf } from "../preview-shell/attention";
+import { inboxPath } from "../preview-shell/inbox";
 import type { RoutineBoard } from "../preview-shell/routines";
-import type { SessionEntry } from "../session-state";
+import { type SessionEntry, titleOf } from "../session-state";
 
 import { agentRowOf, lastFiresOf, meterOf, routineRowOf } from "./catalog";
 import { conversationOf, turnOf } from "./conversation";
@@ -351,14 +355,62 @@ const entryOf = ({
   ...(title === undefined ? {} : { title }),
 });
 
+const firstWorkspace = (live: LiveSnapshot) =>
+  workspacesOf(live)[0]?.id ?? DEFAULT_WORKSPACE_ID;
+
+const attentionHref = (
+  entry: SessionEntry | undefined,
+  workspaceOf: ReadonlyMap<string, string>,
+  fallback: string,
+) => {
+  if (entry === undefined) return fallback;
+  const { id: sessionId, projectId } = entry.session;
+  const workspaceId = workspaceOf.get(projectId);
+  return workspaceId === undefined
+    ? fallback
+    : pathOf({ kind: "session", projectId, sessionId, workspaceId });
+};
+
+/** Open Inbox items, including items whose Sessions are outside the loaded list. */
+export const attentionOf = (
+  live: LiveSnapshot,
+): readonly AttentionItem[] | undefined => {
+  if (live.inbox === undefined) return;
+  const workspaceOf = new Map(
+    workspacesOf(live).flatMap(({ id, projectIds }) =>
+      projectIds.map((projectId) => [projectId, id] as const),
+    ),
+  );
+  const entries = new Map(
+    allEntries(live).map((entry) => [entry.session.id, entry]),
+  );
+  const fallback = inboxPath(firstWorkspace(live));
+  return live.inbox.flatMap((item) => {
+    if (item.sessionId === undefined || item.state !== "open") return [];
+    const entry = entries.get(item.sessionId);
+    if (
+      entry?.session.archivedAt !== undefined ||
+      entry?.session.usageLimit?.snoozed === true
+    )
+      return [];
+    const notice = sessionAttentionOf(entryOf(item), {
+      href: attentionHref(entry, workspaceOf, fallback),
+      title: entry === undefined ? "A Session" : titleOf(entry),
+    });
+    return notice === undefined ? [] : [notice];
+  });
+};
+
 /**
  * The person's open Inbox items of the Projects `ids`: those whose Session
  * runs there, and those that name no Session (a bot's proposal), which every
- * Workspace shows. Absent when the Node gave no list.
+ * Workspace shows. The first Workspace also shows items for unloaded Sessions.
+ * Absent when the Node gave no list.
  */
 const inboxIn = (
   live: LiveSnapshot,
   ids: ReadonlySet<string>,
+  showUnassigned: boolean,
 ): PreviewData["inbox"] => {
   if (live.inbox === undefined) return undefined;
   const sessions = new Set(
@@ -366,9 +418,15 @@ const inboxIn = (
       (live.byProject.get(id) ?? []).map(({ session }) => session.id),
     ),
   );
+  const known = showUnassigned
+    ? new Set(allEntries(live).map(({ session }) => session.id))
+    : undefined;
   return live.inbox
     .filter(
-      ({ sessionId }) => sessionId === undefined || sessions.has(sessionId),
+      ({ sessionId }) =>
+        sessionId === undefined ||
+        sessions.has(sessionId) ||
+        known?.has(sessionId) === false,
     )
     .map(entryOf);
 };
@@ -460,7 +518,7 @@ export const shellDataOf = (
   const pickerOptions = pickerOptionsOf(usage, models, mcpServers);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
-  const inbox = inboxIn(live, ids);
+  const inbox = inboxIn(live, ids, workspaceId === firstWorkspace(live));
   return withWaitingCounts({
     ...EMPTY_DATA,
     ...(inbox === undefined ? {} : { inbox }),

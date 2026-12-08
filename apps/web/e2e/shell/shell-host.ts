@@ -88,7 +88,7 @@ type ShellNodeRequest = {
   readonly envelope: {
     readonly payload: {
       readonly method: string;
-      readonly parameters?: { readonly hostHealth?: boolean };
+      readonly parameters?: { readonly hostHealth?: "pressure" | true };
     };
   };
   readonly target?: string;
@@ -101,7 +101,7 @@ const installNodeRequest = (silentHealth: boolean) => {
   const request = async ({ envelope, target }: ShellNodeRequest) => {
     const { method, parameters } = envelope.payload;
     const detailed =
-      method === "node.status" && parameters?.hostHealth === true;
+      method === "node.status" && parameters?.hostHealth !== undefined;
     sent.push({ method, target: target ?? "local" });
     if (target === "remote:node-c") {
       if (silentHealth && detailed)

@@ -138,6 +138,7 @@ describe("node.status host health", () => {
   it("exposes detailed measurements only when explicitly requested", () => {
     expect(statusRequest({}).success).toBe(true);
     expect(statusRequest({ hostHealth: true }).success).toBe(true);
+    expect(statusRequest({ hostHealth: "pressure" }).success).toBe(true);
     expect(statusRequest({ hostHealth: false }).success).toBe(false);
     expect(statusRequest({ hostHealth: "true" }).success).toBe(false);
   });
@@ -151,12 +152,26 @@ describe("node.status host health", () => {
     ).toBeUndefined();
   });
 
+  it("accepts a warning with absolute host readings", () => {
+    const warning = {
+      ...hostHealth,
+      diskFreeGib: 4.6,
+      diskPressure: "warn",
+      pressure: { level: "warn", resources: ["disk"] },
+    };
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostHealth: warning })
+        .hostHealth,
+    ).toEqual(warning);
+  });
+
   it.each([
     { cpuCores: 0 },
     { memoryAvailableGib: Number.POSITIVE_INFINITY },
     { diskFreePercent: 101 },
     { pressure: { level: "ok", resources: ["cpu"] } },
     { pressure: { level: "busy", resources: [] } },
+    { pressure: { level: "warn", resources: [] } },
     { pressure: { level: "overloaded", resources: ["network"] } },
   ])("rejects invalid readings or pressure %j", (invalid) => {
     expect(

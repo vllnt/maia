@@ -179,6 +179,7 @@ import {
 } from "../migrations/v130-v139/index.js";
 import {
   migrationOneHundredFortyFiveSql,
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -1064,6 +1065,12 @@ const migrations: readonly Migration[] = [
     name: "session-default-effort",
     sql: migrationOneHundredFortyThreeSql,
     version: 143,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyFourSql),
+    name: "turn-usage-record",
+    sql: migrationOneHundredFortyFourSql,
+    version: 144,
   },
   {
     checksum: migrationChecksum(migrationOneHundredFortyFiveSql),

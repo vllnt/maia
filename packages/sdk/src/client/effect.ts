@@ -214,18 +214,25 @@ const refusedHostHealth = (error: MaiaClientError): boolean => {
 const makeStatus =
   (request: LocalNodeEffectRequester): LocalNodeEffectClient["status"] =>
   ({ hostHealth, ...options }) => {
-    const read = (parameters: { readonly hostHealth?: true }) =>
+    const read = (parameters: { readonly hostHealth?: "pressure" | true }) =>
       request(
         { method: "node.status", parameters },
         localNodeStatusResultSchema,
         options,
       );
-    if (hostHealth !== true) return read({});
-    return read({ hostHealth }).pipe(
+    if (hostHealth === undefined) return read({});
+    const legacy = read({ hostHealth: true }).pipe(
       Effect.catch((error) =>
         refusedHostHealth(error) ? read({}) : Effect.fail(error),
       ),
     );
+    return hostHealth === true
+      ? legacy
+      : read({ hostHealth }).pipe(
+          Effect.catch((error) =>
+            refusedHostHealth(error) ? legacy : Effect.fail(error),
+          ),
+        );
   };
 
 const makeLifecycleOperations = (

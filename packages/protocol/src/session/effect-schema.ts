@@ -90,12 +90,14 @@ import {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
   sessionStartDirectoryEffectSchema,
   sessionTranscriptPathEffectSchema,
   sessionWorktreeCreatedEffectSchema,
   sessionWorktreeEffectSchema,
   sessionWorktreeRemovedEffectSchema,
   sessionWorktreeRequestEffectSchema,
+  shownWorktreeEffectSchema,
 } from "./worktree-effect-schema.js";
 
 const MAX_PAGE_SIZE = 100;
@@ -684,10 +686,6 @@ export const sessionListParametersEffectSchema = Schema.Struct({
     { expected: "an idle time only with the settled filter" },
   ),
 );
-
-export const sessionShowParametersEffectSchema = Schema.Struct({
-  sessionId: protocolIdentifierEffectSchema,
-});
 
 export const sessionWaitParametersEffectSchema = Schema.Struct({
   /** The wait ends when the Session is in any of these activities. */
@@ -1330,6 +1328,14 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
 /** The most children on other Nodes one parent records: the highest fan-out cap. */
 const MAX_REMOTE_CHILDREN = SESSION_SPAWN_CAP_BOUNDS.fanOut.maximum;
 
+const shownSessionEffectSchema = sessionEffectSchema.mapFields(
+  (fields) => ({
+    ...fields,
+    worktree: Schema.optional(shownWorktreeEffectSchema),
+  }),
+  { unsafePreserveChecks: true },
+);
+
 /** `remoteChildren`: the parent's children on other Nodes this Node recorded, oldest link first; absent when there are none. */
 export const sessionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.show"),
@@ -1338,7 +1344,7 @@ export const sessionShowResultEffectSchema = Schema.Struct({
       Schema.isBetweenLength(1, MAX_REMOTE_CHILDREN),
     ),
   ),
-  session: sessionEffectSchema,
+  session: shownSessionEffectSchema,
 });
 
 /**
@@ -1678,4 +1684,5 @@ export {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
 } from "./worktree-effect-schema.js";

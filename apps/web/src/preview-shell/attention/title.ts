@@ -1,30 +1,6 @@
-/**
- * The tab title's count of what waits on the person, like "(3) Maia": the
- * Workspaces' NEEDS YOU counts (`waitingOf`, as the switcher shows them)
- * and the open Workspace's Sessions in no Project, so the tab agrees with
- * the rail, the panel, the Inbox and the bell.
- */
-
 import { Effect, Stream } from "effect";
 
 import { Notifier } from "./notifier";
-
-import type { PreviewData } from "..";
-import { waitingOf } from "..";
-
-/** What waits on the person across their Workspaces. */
-export const waitingCountOf = (
-  data: Pick<PreviewData, "looseSessions" | "projects" | "workspaces">,
-): number => {
-  const loose = waitingOf({ looseSessions: data.looseSessions, projects: [] });
-  const { workspaces } = data;
-  if (workspaces === undefined || workspaces.length === 0)
-    return waitingOf(data).length;
-  return workspaces.reduce(
-    (sum, { needsYou = 0 }) => sum + needsYou,
-    loose.length,
-  );
-};
 
 const COUNT_PREFIX = /^\(\d+\)\s+/u;
 

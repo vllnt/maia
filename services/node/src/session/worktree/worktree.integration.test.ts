@@ -3,21 +3,41 @@ import {
   mkdir,
   readdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { join, sep } from "node:path";
 
-import type { SessionCreateParameters } from "@maiaos/protocol";
+import {
+  localNodeResponseEnvelopeSchema,
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_COORDINATOR_PRINCIPAL,
+  NODE_API_OPERATION_PATH,
+  NODE_API_PRINCIPAL_HEADER,
+  type SessionCreateParameters,
+  type SessionShowParameters,
+} from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { executeLocalControlRequest } from "../../application/index.js";
 import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../../harness/conversation/index.js";
+import { resolvePairedPersonContext } from "../../invocation-context/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { NodeApiServer } from "../../runtime/node-api/index.js";
+import {
+  CallerOperations,
+  type LocalNodeRequestExecutor,
+  makePairingCredentialRequestExecutor,
+  OPERATOR_CALLER,
+} from "../../runtime/node-api/request/index.js";
+import { fixtureControlServices } from "../../testing/control-services.js";
 import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import {
   MAIA_WORKER_SKILL,
@@ -70,9 +90,10 @@ const fixtureWith = async (
     readonly committed?: RepositoryFiles;
     readonly config?: unknown;
     readonly ignored?: RepositoryFiles;
+    readonly root?: string;
   } = {},
 ) => {
-  const root = await makeRoot();
+  const root = options.root ?? (await makeRoot());
   roots.push(root);
   const ignored: RepositoryFiles = [
     [".env", "TOKEN=fixture\n"],
@@ -94,6 +115,15 @@ const fixtureWith = async (
 };
 
 type Fixture = Awaited<ReturnType<typeof fixtureWith>>;
+
+const showSession = (fixture: Fixture, parameters: SessionShowParameters) =>
+  executeLocalControlRequest(
+    fixtureControlServices(fixture.database, fixture.root, {
+      sessionWorktrees: fixture.service,
+    }),
+    { method: "session.show", parameters },
+    "request_worktree",
+  ).pipe(Effect.provideService(RepositoryInspector, fixture.inspector));
 
 const createCoding = async (
   fixture: Fixture,
@@ -226,6 +256,170 @@ const makeFilterDecoy = async () => {
 };
 
 describe("coding Session worktrees", () => {
+  it("discloses a revalidated worktree path only to an authenticated operator who asks", async () => {
+    const fixture = await fixtureWith();
+    const coding = await createCoding(fixture);
+    const reading = await createCoding(fixture, {
+      commandId: "command_create_reader",
+      worktree: undefined,
+    });
+    const identity = await Effect.runPromise(
+      fixture.database.readExecutionWorktreeIdentity(coding.workspaceId),
+    );
+    const delegate: LocalNodeRequestExecutor = ({ messageId, payload }) => {
+      if (payload.method !== "session.show")
+        return Effect.die(new Error("Expected session.show."));
+      return showSession(fixture, payload.parameters).pipe(
+        Effect.map((result) => ({
+          response: localNodeResponseEnvelopeSchema.parse({
+            correlationId: messageId,
+            kind: "response",
+            messageId: "response_worktree",
+            payload: { ok: true, result },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          }),
+          stop: false,
+        })),
+      );
+    };
+    const pairing = Buffer.alloc(32, 1).toString("base64url");
+    const pairedOperator = Buffer.alloc(32, 2).toString("base64url");
+    const localCredential = Buffer.alloc(32, 3).toString("base64url");
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const server = yield* NodeApiServer;
+        const { origin } = yield* server.acquire({
+          cursorSigningKey: Buffer.alloc(32, 4),
+          database: fixture.database,
+          executePairingRequest: makePairingCredentialRequestExecutor({
+            delegate: (request) => delegate(request, ""),
+            person: resolvePairedPersonContext("Operator"),
+            redeem: () => Effect.die(new Error("Unexpected redemption.")),
+            resolve: (secret) =>
+              secret === pairing || secret === pairedOperator
+                ? Effect.succeed({
+                    clientId: "client_one",
+                    kind: "credential",
+                    pairingId: "pairing_one",
+                    role: secret === pairedOperator ? "operator" : "reader",
+                  })
+                : Effect.fail(
+                    makeNodeRuntimeError(
+                      "authentication_failed",
+                      "Invalid pairing.",
+                    ),
+                  ),
+          }),
+          executeRequest: delegate,
+          instanceId: "node_worktree_test",
+          localCredential,
+          requestForce: Effect.void,
+          requestStop: Effect.void,
+        });
+        const show = (
+          sessionId: string,
+          includeWorktreePath?: true,
+          extraHeaders?: readonly (readonly [string, string])[],
+        ) =>
+          Effect.promise((signal) =>
+            fetch(`${origin}${NODE_API_OPERATION_PATH}`, {
+              body: JSON.stringify({
+                kind: "request",
+                messageId: "request_worktree",
+                payload: {
+                  method: "session.show",
+                  parameters: { includeWorktreePath, sessionId },
+                },
+                protocolVersion: MAIA_PROTOCOL_VERSION,
+              }),
+              headers: {
+                authorization: `Bearer ${localCredential}`,
+                "content-type": "application/json",
+                ...Object.fromEntries(extraHeaders ?? []),
+              },
+              method: "POST",
+              signal,
+            }),
+          ).pipe(
+            Effect.flatMap((reply) => Effect.promise(() => reply.json())),
+            Effect.map((answer: unknown) => {
+              const { payload } = localNodeResponseEnvelopeSchema.parse(answer);
+              expect(payload.ok).toBe(true);
+              if (!payload.ok) throw new Error("Expected a Session read.");
+              expect(payload.result).toHaveProperty("session.id", sessionId);
+              return payload.result;
+            }),
+          );
+        const pathKey = "session.worktree.path";
+        expect(yield* show(coding.id)).not.toHaveProperty(pathKey);
+        expect(yield* show(coding.id, true)).toHaveProperty(
+          pathKey,
+          identity.rootPath,
+        );
+        expect(
+          yield* show(coding.id, true, [
+            ["authorization", `Maia-Pairing ${pairedOperator}`],
+          ]),
+        ).toHaveProperty(pathKey, identity.rootPath);
+        expect(
+          yield* show(coding.id, true, [
+            ["authorization", `Maia-Pairing ${pairing}`],
+          ]),
+        ).not.toHaveProperty(pathKey);
+        expect(
+          yield* show(coding.id, true, [
+            [NODE_API_PRINCIPAL_HEADER, NODE_API_COORDINATOR_PRINCIPAL],
+          ]),
+        ).not.toHaveProperty(pathKey);
+        expect(yield* show(reading.id, true)).not.toHaveProperty(pathKey);
+
+        const displaced = `${identity.gitDirectory}-original`;
+        yield* Effect.promise(() => rename(identity.gitDirectory, displaced));
+        expect(yield* show(coding.id, true)).not.toHaveProperty(pathKey);
+        yield* Effect.promise(() => mkdir(identity.gitDirectory));
+        expect(yield* show(coding.id, true)).not.toHaveProperty(pathKey);
+        yield* Effect.promise(() =>
+          rm(identity.gitDirectory, { recursive: true }),
+        );
+        yield* Effect.promise(() => rename(displaced, identity.gitDirectory));
+        expect(yield* show(coding.id, true)).toHaveProperty(
+          pathKey,
+          identity.rootPath,
+        );
+
+        yield* Effect.promise(() =>
+          writeFile(
+            join(identity.rootPath, ".git"),
+            "gitdir: elsewhere\n",
+            "utf8",
+          ),
+        );
+        expect(yield* show(coding.id, true)).not.toHaveProperty(pathKey);
+      }).pipe(Effect.scoped, Effect.provide(NodeApiServer.layer)),
+    );
+  });
+
+  it("returns the Session when the verified path cannot be represented on the wire", async () => {
+    const plain = await makeRoot();
+    const root = `${plain}\u00AD`;
+    await rename(plain, root);
+    const fixture = await fixtureWith({ root });
+    const coding = await createCoding(fixture);
+    const path = await Effect.runPromise(
+      fixture.service.path(coding.workspaceId),
+    );
+    expect(path).toContain("\u00AD");
+
+    const shown = await Effect.runPromise(
+      showSession(fixture, {
+        includeWorktreePath: true,
+        sessionId: coding.id,
+      }).pipe(Effect.provideService(CallerOperations, OPERATOR_CALLER)),
+    );
+    expect(shown).toHaveProperty("session.id", coding.id);
+    expect(shown).not.toHaveProperty("session.worktree.path");
+  });
+
   it("creates a Session in its own worktree with the Project's ignored files", async () => {
     const fixture = await fixtureWith({
       config: { copy: [".env"], schemaVersion: 1 },

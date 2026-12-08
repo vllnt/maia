@@ -158,6 +158,34 @@ const response = (payload: object) => ({
   protocolVersion: MAIA_PROTOCOL_VERSION,
 });
 
+void test("status detail preserves a Node warning and absolute readings", async () => {
+  const base = statusResponse(MESSAGE_ID);
+  const hostHealth = {
+    cpuCores: 8,
+    diskFreeGib: 4.6,
+    diskPressure: "warn",
+    observedAt: base.payload.result.startedAt,
+    pressure: { level: "warn", resources: ["disk"] },
+  };
+  const client = createLocalNodeClient(
+    createBrowserTransport({
+      fetch: answer({
+        ...base,
+        payload: {
+          ...base.payload,
+          result: { ...base.payload.result, hostHealth },
+        },
+      }),
+      origin: ORIGIN,
+    }),
+  );
+  const status = await client.status({
+    hostHealth: "pressure",
+    messageId: MESSAGE_ID,
+  });
+  assert.deepEqual(status.hostHealth, hostHealth);
+});
+
 void test("status detail falls back on a legacy panel's uncorrelated frame refusal", async () => {
   const { correlationId: _, ...refusal } = response({
     error: {
@@ -182,7 +210,7 @@ void test("status detail falls back on a legacy panel's uncorrelated frame refus
         : String(body);
     requests.push(JSON.parse(json));
     return Promise.resolve(
-      requests.length === 1
+      requests.length <= 2
         ? Response.json(refusal, { status: 400 })
         : Response.json(legacy),
     );
@@ -191,10 +219,16 @@ void test("status detail falls back on a legacy panel's uncorrelated frame refus
     createBrowserTransport({ fetch, origin: ORIGIN }),
   );
   assert.deepEqual(
-    await client.status({ hostHealth: true, messageId: MESSAGE_ID }),
+    await client.status({ hostHealth: "pressure", messageId: MESSAGE_ID }),
     legacy.payload.result,
   );
   assert.partialDeepStrictEqual(requests, [
+    {
+      payload: {
+        method: "node.status",
+        parameters: { hostHealth: "pressure" },
+      },
+    },
     { payload: { method: "node.status", parameters: { hostHealth: true } } },
     { payload: { method: "node.status", parameters: {} } },
   ]);

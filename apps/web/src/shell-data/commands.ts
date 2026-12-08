@@ -26,12 +26,13 @@ const sessionRevisionOf = (sessionId: string) =>
   );
 
 /**
- * Stops the running turn of a Session, not the Session (`turn.interrupt` on
+ * Stops the displayed turn of a Session (`turn.interrupt` on
  * the active turn `turn.queue.list` names, at the Session's revision). No
- * running turn: nothing to do.
+ * matching active turn: nothing to do.
  */
 export const stopTurn = (
   sessionId: string,
+  turnId: string,
 ): Effect.Effect<void, WriteFailure, Connection> =>
   readNode((client, options) =>
     client.listTurnQueue({ sessionId }, options),
@@ -40,23 +41,23 @@ export const stopTurn = (
       text: "The Node did not say which turn runs.",
     })),
     Effect.flatMap(({ activeTurn }) =>
-      activeTurn === undefined
-        ? Effect.void
-        : sessionRevisionOf(sessionId).pipe(
+      activeTurn?.id === turnId
+        ? sessionRevisionOf(sessionId).pipe(
             Effect.flatMap((revision) =>
               writeNode((client, { commandId, options }) =>
                 client.interruptTurn(
                   {
                     commandId,
                     expectedRevision: revision,
-                    turnId: activeTurn.id,
+                    turnId,
                   },
                   options,
                 ),
               ),
             ),
             Effect.asVoid,
-          ),
+          )
+        : Effect.void,
     ),
   );
 

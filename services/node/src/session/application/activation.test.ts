@@ -63,6 +63,7 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
 import {
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
@@ -87,6 +88,7 @@ import {
   dropSessionTitleColumnSql,
   dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
+  dropTurnUsageRecordSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -546,6 +548,7 @@ describe("session activation application recovery", () => {
               addSessionExecutorSettingsSql +
               migrationOneHundredFortySql +
               migrationOneHundredFortyOneSql +
+              migrationOneHundredFortyFourSql +
               seedTriggersTableSql,
           );
         } finally {
@@ -581,6 +584,7 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      ${dropTurnUsageRecordSql}
       ${dropSessionUsageLimitSql}
       DROP TABLE triggers;
       DROP TABLE session_agent_definitions;

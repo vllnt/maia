@@ -294,7 +294,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: Schema.Struct({
-      hostHealth: Schema.optional(Schema.Literal(true)),
+      hostHealth: Schema.optional(Schema.Literals([true, "pressure"])),
     }),
   }),
   Schema.Struct({
@@ -610,6 +610,7 @@ const localNodeHostHealthEffectSchema = Schema.Struct({
   cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
   diskFreeGib: Schema.optional(hostAmount),
   diskFreePercent: Schema.optional(hostPercentEffectSchema),
+  diskPressure: Schema.optional(Schema.Literals(["ok", "warn", "overloaded"])),
   diskTotalGib: Schema.optional(hostAmount),
   loadPerCpu: Schema.optional(hostAmount),
   memoryAvailableGib: Schema.optional(hostAmount),
@@ -623,7 +624,7 @@ const localNodeHostHealthEffectSchema = Schema.Struct({
         resources: Schema.Tuple([]),
       }),
       Schema.Struct({
-        level: Schema.Literals(["busy", "overloaded"]),
+        level: Schema.Literals(["busy", "warn", "overloaded"]),
         resources: Schema.NonEmptyArray(hostPressureResource),
       }),
     ]),

@@ -25,6 +25,8 @@ import { newRoutinePathOf } from "../routines";
 import { relativeText } from "../settings";
 import {
   type FleetHealth,
+  healthTransitionId,
+  healthTransitionTitle,
   MACHINES_HREF,
   pressureResources,
   useFleetHealth,
@@ -181,20 +183,23 @@ export const bellRowsOf = (
   });
   if (fleet === undefined || fleet.transitions.length === 0) return inbox;
   const dates = new Map(items.map(({ at, id }) => [id, Date.parse(at)]));
-  const health = fleet.transitions.map(({ at, id, name, overload }) => ({
-    at,
+  const health = fleet.transitions.map((transition) => ({
+    at: transition.at,
     row: {
-      ...(overload === undefined
+      ...(transition.pressure === undefined
         ? {}
-        : { detail: pressureResources(overload) }),
+        : { detail: pressureResources(transition.pressure) }),
       href: MACHINES_HREF,
-      id: `host-pressure:${id}:${at}:${overload === undefined ? "recovered" : "overloaded"}`,
+      id: healthTransitionId(transition),
       kind:
-        overload === undefined ? ("finished" as const) : ("failure" as const),
+        transition.pressure === undefined
+          ? ("finished" as const)
+          : ("failure" as const),
       read: false,
-      title:
-        overload === undefined ? `${name} recovered` : `${name} is overloaded`,
-      when: relativeText(new Date(at).toISOString(), fleet.now) ?? "Just now",
+      title: healthTransitionTitle(transition),
+      when:
+        relativeText(new Date(transition.at).toISOString(), fleet.now) ??
+        "Just now",
     },
   }));
   return [

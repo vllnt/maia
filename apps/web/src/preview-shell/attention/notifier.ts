@@ -26,6 +26,7 @@ export class Notifier extends Context.Service<
   {
     /** Whether the tab is out of the person's sight: hidden or not focused. */
     readonly away: Effect.Effect<boolean>;
+    readonly hidden: Effect.Effect<boolean>;
     readonly permission: Effect.Effect<Permission>;
     /** Asks the person; call it from a click alone. */
     readonly request: Effect.Effect<Permission>;
@@ -85,6 +86,7 @@ export const browserNotifier = Layer.sync(Notifier, () => ({
   away: Effect.sync(
     () => document.visibilityState === "hidden" || !document.hasFocus(),
   ),
+  hidden: Effect.sync(() => document.visibilityState === "hidden"),
   permission: Effect.sync(permissionNow),
   request: requestNow,
   setTitle: (title: string) =>
@@ -101,6 +103,11 @@ export const NOTIFY_KEY = "maia.attention.notify";
 
 /** Where this browser keeps that the bell already offered notifications once. */
 export const OFFERED_KEY = "maia.attention.offered";
+const REQUESTED_KEY = "maia.attention.permission-requested";
+export const readPermissionRequested = Effect.map(
+  readKey(REQUESTED_KEY),
+  (value) => value === "yes",
+);
 
 /** Whether the person turned OS notifications on in this browser; off until they do. */
 export const readNotifyOn: Effect.Effect<
@@ -121,8 +128,11 @@ export const setNotifyOn = (on: boolean) =>
       yield* writeKey(NOTIFY_KEY, "off");
       return yield* notifier.permission;
     }
-    const before = yield* notifier.permission;
-    const permission = before === "default" ? yield* notifier.request : before;
+    let permission = yield* notifier.permission;
+    if (permission === "default" && !(yield* readPermissionRequested)) {
+      yield* writeKey(REQUESTED_KEY, "yes");
+      permission = yield* notifier.request;
+    }
     yield* writeKey(NOTIFY_KEY, permission === "granted" ? "on" : "off");
     yield* writeKey(OFFERED_KEY, "yes");
     return permission;
