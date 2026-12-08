@@ -207,6 +207,10 @@ import {
   type ProjectKnowledgeDatabaseOperations,
 } from "../../project-knowledge/index.js";
 import {
+  makeProjectLinksDatabaseOperations,
+  type ProjectLinksDatabaseOperations,
+} from "../../project-links/index.js";
+import {
   makeProjectPageDatabaseOperations,
   type ProjectPageDatabaseOperations,
 } from "../../project-page/index.js";
@@ -504,6 +508,10 @@ import {
 import { recoverNodeRuntimeStorage } from "./recovery.js";
 import { releaseDatabase } from "./release.js";
 import {
+  makeSnapshotDatabaseOperations,
+  type SnapshotDatabaseOperations,
+} from "./snapshot.js";
+import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,
 } from "./voice-pi-relay-operations.js";
@@ -535,10 +543,12 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PairingDatabaseOperations &
   PrincipalDatabaseOperations &
   NodeUpdateDatabaseOperations &
+  SnapshotDatabaseOperations &
   ReachDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   McpServersDatabaseOperations &
+  ProjectLinksDatabaseOperations &
   EditorDatabaseOperations &
   ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
@@ -2960,9 +2970,11 @@ const makeProjectPolicyOperations = (
   ...makePrincipalDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
+  ...makeSnapshotDatabaseOperations(database),
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeProjectLinksDatabaseOperations(database, semaphore),
   ...makeEditorDatabaseOperations(database, semaphore),
   ...makeToolSelectionDatabaseOperations(database, semaphore),
 });

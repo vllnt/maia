@@ -36,11 +36,14 @@ const DRAFT = {
   snapshot: PAGE,
 };
 
-const reuse = () =>
-  applyPatch(DRAFT, [{ block: note("blk_gone", "x"), op: "block.add" }]);
+/** A patch on the draft by a writer whose own grant keeps the blocks it adds. */
+const patch = (ops: Parameters<typeof applyPatch>[1]) =>
+  applyPatch(DRAFT, ops, "session:session_01");
+
+const reuse = () => patch([{ block: note("blk_gone", "x"), op: "block.add" }]);
 
 const retype = () =>
-  applyPatch(DRAFT, [
+  patch([
     {
       blockId: "blk_a",
       body: { items: [] },
@@ -51,15 +54,13 @@ const retype = () =>
   ]);
 
 const missing = () =>
-  applyPatch(DRAFT, [
-    { blockId: "blk_none", expectedRevision: "1", op: "block.archive" },
-  ]);
+  patch([{ blockId: "blk_none", expectedRevision: "1", op: "block.archive" }]);
 
 const idsOf = (snapshot: PageSnapshot) => snapshot.blocks.map(({ id }) => id);
 
 describe("applyPatch", () => {
   it("moves the set block's revision and leaves the structure revision", () => {
-    const change = applyPatch(DRAFT, [
+    const change = patch([
       {
         blockId: "blk_b",
         body: { text: "b2" },
@@ -80,7 +81,7 @@ describe("applyPatch", () => {
   });
 
   it("moves the structure revision once for several layout changes", () => {
-    const change = applyPatch(DRAFT, [
+    const change = patch([
       { before: "blk_a", block: note("blk_c", "c"), op: "block.add" },
       { after: "blk_b", blockId: "blk_a", op: "block.move" },
       { op: "page.set", title: "Renamed" },

@@ -1,4 +1,7 @@
-import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
+import {
+  localNodeRequestPayloadSchema,
+  type TriggerOrigin,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
@@ -36,11 +39,34 @@ const decodeRequest = (
       );
 };
 
+/** Who a trigger request acts as, and the origin a create arms with. */
+export type TriggerActor = {
+  readonly actorId: string;
+  readonly origin: TriggerOrigin;
+};
+
+/**
+ * One decoded trigger request as the actor; a create arms with its origin.
+ * The caller already authorized the actor: the operator path passes
+ * `person`, a Session's own path `agent`.
+ */
+export const executeTriggerRequestAs = (
+  database: TriggerRequestServices["database"],
+  { actorId, origin }: TriggerActor,
+  request: TriggerRequest,
+): Effect.Effect<TriggerResult, NodeRuntimeError> =>
+  decodeRequest(request).pipe(
+    Effect.flatMap((decoded) =>
+      database.executeTriggerRequest(actorId, decoded, origin),
+    ),
+  );
+
 /**
  * Precondition: the Node transport authenticated the profile's operator, a
- * person. Until Session tools for triggers land, every trigger operation
- * needs that operator. The Node refuses a Session's own credential and an
- * attached principal, and never upgrades either.
+ * person. This path needs that operator; a Session reaches its own
+ * triggers through its Session credential's own path instead. The Node
+ * refuses a Session's own credential and an attached principal here, and
+ * never upgrades either.
  */
 export const executeTriggerRequest = Effect.fn("Trigger.executeRequest")(
   function* (
@@ -53,10 +79,10 @@ export const executeTriggerRequest = Effect.fn("Trigger.executeRequest")(
     const client = yield* showAuthenticatedClientContext(services.profile);
     if (client.attachmentUsed || client.principal.kind !== "client")
       return yield* Effect.fail(operatorRequired());
-    const decoded = yield* decodeRequest(request);
-    return yield* services.database.executeTriggerRequest(
-      client.actorId,
-      decoded,
+    return yield* executeTriggerRequestAs(
+      services.database,
+      { actorId: client.actorId, origin: "person" },
+      request,
     );
   },
 );

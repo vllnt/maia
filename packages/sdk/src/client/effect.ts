@@ -129,6 +129,7 @@ import { makeHoldOperations } from "../hold/effect.js";
 import { makeInboxOperations } from "../inbox/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
 import { makeMcpServersOperations } from "../mcp-servers/effect.js";
+import { makeNodeSnapshotOperations } from "../node-snapshot/effect.js";
 import { makeNodeUpdateOperations } from "../node-update/effect.js";
 import { makePairingOperations } from "../pairing/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
@@ -136,6 +137,7 @@ import { makePresentationOperations } from "../presentation/effect.js";
 import { makePrincipalOperations } from "../principal/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectKnowledgeOperations } from "../project-knowledge/effect.js";
+import { makeProjectLinksOperations } from "../project-links/effect.js";
 import { makeProjectPageOperations } from "../project-page/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
@@ -1371,6 +1373,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeRoutineOperations(request),
   ...makeWebhooksOperations(request),
   ...makeMcpServersOperations(request),
+  ...makeProjectLinksOperations(request),
   ...makePairingOperations(request),
   ...makePrincipalOperations(request),
   ...makeGithubOperations(request),
@@ -1378,6 +1381,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeGoalOperations(request),
   ...makeTriggerOperations(request),
   ...makeReachOperations(request),
+  ...makeNodeSnapshotOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),
   ...makeSecretOperations(request),

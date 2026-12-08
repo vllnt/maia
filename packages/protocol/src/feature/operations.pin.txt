@@ -165,6 +165,8 @@ node.remote.register.preview
 node.remote.remove.confirm
 node.remote.remove.preview
 node.shutdown
+node.snapshot.create
+node.snapshot.restore.preview
 node.status
 node.update.apply.confirm
 node.update.apply.preview
@@ -209,6 +211,9 @@ project.knowledge.list
 project.knowledge.remove.confirm
 project.knowledge.remove.preview
 project.knowledge.search
+project.links.change.confirm
+project.links.change.preview
+project.links.list
 project.list
 project.page.archive
 project.page.create

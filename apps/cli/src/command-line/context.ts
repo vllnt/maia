@@ -116,6 +116,7 @@ import type { StartLocalNode } from "../local-node/launch/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { McpServersCliDependencies } from "../mcp-servers/index.js";
+import type { NodeSnapshotCliDependencies } from "../node-snapshot/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
 import type { PairedNodeCliDependencies } from "../paired-node/index.js";
@@ -127,6 +128,7 @@ import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
+import type { ProjectLinksCliDependencies } from "../project-links/index.js";
 import type { ProjectPageCliDependencies } from "../project-page/index.js";
 import type {
   AttachRepositoryInput,
@@ -204,6 +206,7 @@ export type CliDependencies = Partial<
     IntegrationCliDependencies &
     PresentationCliDependencies &
     McpCliDependencies &
+    NodeSnapshotCliDependencies &
     NodeUpdateCliDependencies &
     InteractionCliDependencies &
     PairedNodeCliDependencies &
@@ -224,6 +227,7 @@ export type CliDependencies = Partial<
     SkillsSyncCliDependencies &
     TriggerCliDependencies &
     McpServersCliDependencies &
+    ProjectLinksCliDependencies &
     WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

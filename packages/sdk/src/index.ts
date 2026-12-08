@@ -510,6 +510,17 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  NODE_SNAPSHOT_FORMAT,
+  type NodeSnapshotClient,
+  type NodeSnapshotCreateParameters,
+  nodeSnapshotCreateParametersSchema,
+  type NodeSnapshotCreateResult,
+  type NodeSnapshotManifest,
+  type NodeSnapshotRestorePreviewParameters,
+  nodeSnapshotRestorePreviewParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+} from "./node-snapshot/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,
@@ -688,6 +699,30 @@ export {
   type ProjectKnowledgeSearchResult,
   projectKnowledgeSearchResultSchema,
 } from "./project-knowledge/index.js";
+export {
+  isProjectLinkFolderPath,
+  makeProjectLinksClient,
+  MAX_PROJECT_LINKS,
+  mergeProjectLinks,
+  type ProjectLinkChange,
+  projectLinkChangeSchema,
+  type ProjectLinkHolder,
+  type ProjectLinkRecord,
+  type ProjectLinksAnswer,
+  type ProjectLinksChangeConfirmParameters,
+  projectLinksChangeConfirmParametersSchema,
+  type ProjectLinksChangeConfirmResult,
+  type ProjectLinksChangePreviewParameters,
+  projectLinksChangePreviewParametersSchema,
+  type ProjectLinksChangePreviewResult,
+  type ProjectLinksClient,
+  type ProjectLinksListParameters,
+  projectLinksListParametersSchema,
+  type ProjectLinksListResult,
+  type ProjectLinkTag,
+  type ProjectLinkTarget,
+  projectLinkTargetSchema,
+} from "./project-links/index.js";
 export {
   MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,

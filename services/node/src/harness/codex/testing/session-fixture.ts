@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, Schedule } from "effect";
 import { afterAll, beforeAll } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
@@ -90,6 +90,22 @@ export const received = async (log: string) => {
 /** Waits until the fake app-server logged a request with this method. */
 export const receivedMethods = (log: string) =>
   received(log).then((messages) => messages.map((message) => message.method));
+
+/**
+ * Waits until the fake app-server logged a request with this method. Run it
+ * while the Session is still open: closing it ends the fake, and a request
+ * still in its input is never logged.
+ */
+export const loggedRequest = (log: string, method: string) =>
+  Effect.tryPromise(() => received(log)).pipe(
+    Effect.flatMap((messages) =>
+      messages.some((message) => message.method === method)
+        ? Effect.void
+        : Effect.fail(`no ${method} logged`),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 500 }),
+    Effect.orDie,
+  );
 
 /** Resolves to the failure code of a settled turn, or "settled" on success. */
 export const settledCode = (run: ConversationPromptRun) =>

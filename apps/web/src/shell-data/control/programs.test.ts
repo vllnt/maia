@@ -46,6 +46,15 @@ const goalIn = (state: string) => ({
 
 const REFUSAL = "The Node refused this on purpose.";
 
+/** The Node's `goal.show` answer for a Session with `goal`, none when absent. */
+const goalShown = (sent: Sent, goal?: string) =>
+  succeeded(sent, {
+    goal: goal === undefined ? NULL : goalIn(goal),
+    method: "goal.show",
+    revision: goal === undefined ? NULL : GOAL_REVISION,
+    sessionId: SESSION,
+  });
+
 /**
  * A Node whose Session has `goal` (none when absent) and `state`. It answers
  * the reads, refuses writes with `REFUSAL`, and accepts a resume when
@@ -92,12 +101,7 @@ const nodeWith = (
         });
       }
       case "goal.show":
-        return succeeded(sent, {
-          goal: goal === undefined ? NULL : goalIn(goal),
-          method,
-          revision: goal === undefined ? NULL : GOAL_REVISION,
-          sessionId: SESSION,
-        });
+        return goalShown(sent, goal);
       case "session.show":
         return succeeded(sent, {
           method,
@@ -141,6 +145,20 @@ describe("readControl", () => {
     expect(await run(nodeWith(), readControl(SESSION, true))).toMatchObject({
       value: { stopped: true },
     });
+  });
+
+  it("reads a goal set since the last read, past the answer the page shares for a moment", async () => {
+    const node: { goal?: string } = {};
+    const page = fakePage((sent) => goalShown(sent, node.goal));
+    const connection = Layer.succeed(Connection, makeConnection(page.platform));
+    const read = () =>
+      Effect.runPromise(
+        readControl(SESSION, false).pipe(Effect.provide(connection)),
+      );
+    expect(await read()).toEqual({ stopped: false });
+    node.goal = "active";
+    // Well inside the read gate's answer life: a held answer would still say none.
+    expect(await read()).toEqual({ goal: "active", stopped: false });
   });
 
   it("offers no Pause for an ended goal or one the Node does not show", async () => {

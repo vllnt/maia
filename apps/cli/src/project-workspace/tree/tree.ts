@@ -6,6 +6,7 @@ const instructions = () => import("../../project-instructions/index.js");
 const knowledge = () => import("../../project-knowledge/index.js");
 const page = () => import("../../project-page/index.js");
 const container = () => import("../../container/index.js");
+const links = () => import("../../project-links/index.js");
 
 /** Projects, their Workspaces and containers. */
 export const PROJECT_TREE: TreeFragment = {
@@ -14,6 +15,7 @@ export const PROJECT_TREE: TreeFragment = {
     ["project guard", "A Project's guards."],
     ["project instructions", "A Project's instructions."],
     ["project knowledge", "A Project's knowledge files."],
+    ["project links", "A Project's linked repositories and folders on a Node."],
     ["project page", "A Project's pages."],
     ["project page history", "A page's revisions."],
     ["project context", "A Project's context notes."],
@@ -190,6 +192,27 @@ export const PROJECT_TREE: TreeFragment = {
       "project.page.restore",
       "Make a page equal to an earlier revision.",
       { route: "--project", run: [page, "runProjectPageRestore"] },
+    ],
+    [
+      "project links list --project <project-id> --container <container-id>",
+      1,
+      "project.links.list",
+      "List a Project's links on this Node.",
+      { run: [links, "runProjectLinks"] },
+    ],
+    [
+      "project link (--project <project-id> --container <container-id> (--repo <host>/<owner>/<name> | --folder <absolute-path> [--label <text>]) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["project.links.change.preview", "project.links.change.confirm"],
+      "Link a repository or this machine's folder to a Project after a preview.",
+      { kind: "two-phase", run: [links, "runProjectLink"] },
+    ],
+    [
+      "project unlink (--project <project-id> --container <container-id> <link-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["project.links.change.preview", "project.links.change.confirm"],
+      "Unlink a Project's link after a preview.",
+      { kind: "two-phase", run: [links, "runProjectUnlink"] },
     ],
     [
       "project knowledge list --project <project-id>",

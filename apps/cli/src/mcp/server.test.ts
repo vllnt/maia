@@ -549,6 +549,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
+ * group; `session_tools_show` names it in fewer bytes than before, so no
+ * starting list grows. The tools list their IDs as plain text, which the
+ * Node checks, and take the lists-once budgets to the measured 45,708 B
+ * and 67,780 B (+2,415 B and +2,469 B).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -586,13 +591,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    43_293,
+    45_708,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    65_311,
+    67_780,
   ],
 ];
 

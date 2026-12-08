@@ -24,12 +24,14 @@ import type {
 } from "../local-node/node-api/index.js";
 import { MCP_SERVERS_FEATURE } from "../mcp-servers/index.js";
 import { MIGRATION_FEATURE } from "../migration/index.js";
+import { NODE_SNAPSHOT_FEATURE } from "../node-snapshot/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PRINCIPAL_FEATURE } from "../principal/index.js";
+import { PROJECT_LINKS_FEATURE } from "../project-links/index.js";
 import { PROJECT_PAGE_FEATURE } from "../project-page/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
@@ -123,6 +125,7 @@ type RegisteredFeatures = readonly [
   typeof GITHUB_FEATURE,
   typeof GOAL_FEATURE,
   typeof INBOX_FEATURE,
+  typeof NODE_SNAPSHOT_FEATURE,
   typeof NODE_UPDATE_FEATURE,
   typeof BOARD_FEATURE,
   typeof SKILLS_SYNC_FEATURE,
@@ -135,6 +138,7 @@ type RegisteredFeatures = readonly [
   typeof MCP_SERVERS_FEATURE,
   typeof EDITOR_FEATURE,
   typeof TRIGGER_FEATURE,
+  typeof PROJECT_LINKS_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -176,6 +180,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   GITHUB_FEATURE,
   GOAL_FEATURE,
   INBOX_FEATURE,
+  NODE_SNAPSHOT_FEATURE,
   NODE_UPDATE_FEATURE,
   BOARD_FEATURE,
   SKILLS_SYNC_FEATURE,
@@ -188,6 +193,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   MCP_SERVERS_FEATURE,
   EDITOR_FEATURE,
   TRIGGER_FEATURE,
+  PROJECT_LINKS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

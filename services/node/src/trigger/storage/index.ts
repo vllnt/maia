@@ -8,7 +8,14 @@ export {
 export {
   cancelTriggers,
   createTrigger,
+  replayCancel,
+  TRIGGER_CANCELLED_CODE,
   type TriggerCommandContext,
 } from "./commands.js";
 export { recordSessionTriggerFires, recordTriggerFire } from "./fire.js";
-export { listTriggerFires, listTriggers, requireTrigger } from "./records.js";
+export {
+  listTriggerFires,
+  listTriggers,
+  readTrigger,
+  requireTrigger,
+} from "./records.js";

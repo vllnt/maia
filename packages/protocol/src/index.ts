@@ -1157,6 +1157,19 @@ export {
   type MigrationPlanForecast,
 } from "./migration/index.js";
 export {
+  NODE_SNAPSHOT_FORMAT,
+  type NodeSnapshotCreateParameters,
+  nodeSnapshotCreateParametersSchema,
+  type NodeSnapshotCreateResult,
+  nodeSnapshotCreateResultSchema,
+  type NodeSnapshotManifest,
+  nodeSnapshotManifestSchema,
+  type NodeSnapshotRestorePreviewParameters,
+  nodeSnapshotRestorePreviewParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+  nodeSnapshotRestorePreviewResultSchema,
+} from "./node-snapshot/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,
@@ -1398,6 +1411,32 @@ export {
   principalShowResultSchema,
 } from "./principal/index.js";
 export {
+  isProjectLinkFolderPath,
+  MAX_PROJECT_LINK_PATH_BYTES,
+  MAX_PROJECT_LINKS,
+  PROJECT_LINK_AGGREGATE_TYPE,
+  PROJECT_LINK_SCHEMA_VERSION,
+  type ProjectLinkChange,
+  projectLinkChangeSchema,
+  type ProjectLinkRecord,
+  projectLinkRecordSchema,
+  type ProjectLinksChangeConfirmParameters,
+  projectLinksChangeConfirmParametersSchema,
+  type ProjectLinksChangeConfirmResult,
+  projectLinksChangeConfirmResultSchema,
+  type ProjectLinksChangePreviewParameters,
+  projectLinksChangePreviewParametersSchema,
+  type ProjectLinksChangePreviewResult,
+  projectLinksChangePreviewResultSchema,
+  type ProjectLinksListParameters,
+  projectLinksListParametersSchema,
+  type ProjectLinksListResult,
+  projectLinksListResultSchema,
+  type ProjectLinkTarget,
+  projectLinkTargetSchema,
+} from "./project-links/index.js";
+export {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH,
   MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,
   MAX_PROJECT_PAGE_EDITORS,

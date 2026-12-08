@@ -108,6 +108,10 @@ import {
   migrationResultEffectSchema,
 } from "../migration/effect-schema.js";
 import {
+  nodeSnapshotRequestEffectSchema,
+  nodeSnapshotResultEffectSchema,
+} from "../node-snapshot/effect-schema.js";
+import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
 } from "../node-update/effect-schema.js";
@@ -131,6 +135,10 @@ import {
   principalRequestEffectSchema,
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
+import {
+  projectLinksRequestEffectSchema,
+  projectLinksResultEffectSchema,
+} from "../project-links/effect-schema.js";
 import {
   projectPageRequestEffectSchema,
   projectPageResultEffectSchema,
@@ -329,6 +337,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
+  nodeSnapshotRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   migrationRequestEffectSchema,
@@ -357,6 +366,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
   mcpServersRequestEffectSchema,
+  projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
   sourceControlRequestEffectSchema,
@@ -773,6 +783,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
+  typeof nodeSnapshotResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof migrationResultEffectSchema,
@@ -801,6 +812,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
   typeof mcpServersResultEffectSchema,
+  typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
   typeof sourceControlResultEffectSchema,
@@ -843,6 +855,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
+    nodeSnapshotResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     migrationResultEffectSchema,
@@ -871,6 +884,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
     mcpServersResultEffectSchema,
+    projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
     sourceControlResultEffectSchema,

@@ -210,6 +210,7 @@ import type { HoldClient } from "../hold/index.js";
 import type { InboxClient } from "../inbox/index.js";
 import type { InteractionClient } from "../interaction/index.js";
 import type { McpServersClient } from "../mcp-servers/index.js";
+import type { NodeSnapshotClient } from "../node-snapshot/index.js";
 import type { NodeUpdateClient } from "../node-update/index.js";
 import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
@@ -217,6 +218,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
+import type { ProjectLinksClient } from "../project-links/index.js";
 import type { ProjectPageClient } from "../project-page/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
@@ -250,6 +252,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentsClient &
   WebhooksClient &
   McpServersClient &
+  ProjectLinksClient &
   PairingClient &
   PrincipalClient &
   GithubClient &
@@ -257,6 +260,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   GoalClient &
   TriggerClient &
   ReachClient &
+  NodeSnapshotClient &
   NodeUpdateClient &
   SkillsSyncClient &
   SecretClient &

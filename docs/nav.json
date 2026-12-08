@@ -23,6 +23,7 @@
       "getting-started/spawn-a-child",
       "getting-started/project-instructions",
       "getting-started/project-knowledge",
+      "getting-started/project-links",
       "getting-started/project-pages",
       "getting-started/session-worktrees",
       "getting-started/triggers",
@@ -59,7 +60,7 @@
   },
   {
     "id": "operations",
-    "pages": ["operations/coexistence"],
+    "pages": ["operations/coexistence", "operations/backup-and-restore"],
     "title": "Operations"
   },
   {

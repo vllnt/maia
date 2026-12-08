@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { requirePersonWhilePaused } from "../../../goal/index.js";
 import { claudeCodeRegistration } from "../../../harness/claude/index.js";
 import { codexCliRegistration } from "../../../harness/codex/index.js";
 import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
@@ -41,7 +42,11 @@ import {
   turnCancelRequestDigest,
 } from "../storage/index.js";
 
-import { executeTurnRequest, type TurnRequestServices } from "./requests.js";
+import {
+  executeTurnRequest,
+  sendTurnRequest,
+  type TurnRequestServices,
+} from "./requests.js";
 
 type Steer = Parameters<ExecutorRuntimeService["steerRunningTurn"]>[0];
 
@@ -177,6 +182,10 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
       readTurnInterrupt: (commandId) =>
         attempt(() => readTurnInterrupt(raw, commandId)),
       readTurnQueue: (id) => attempt(() => readTurnQueue(raw, id)),
+      requirePersonWhilePaused: (input) =>
+        attempt(() => {
+          requirePersonWhilePaused(raw, input);
+        }),
       sendTurn: (input) => attempt(() => sendTurn(raw, input, now())),
       settleTurnInterrupt: (commandId) =>
         attempt(() => settleTurnInterrupt(raw, commandId, now())),
@@ -299,10 +308,12 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
     promote,
     queued: () => readTurnQueue(raw, sessionId).queue.map(({ id }) => id),
     races,
+    raw,
     revision,
     runNext,
     running,
     send,
+    services,
     sessionId,
     show: (turnId: string) => showTurn(raw, turnId).turn,
     steers,
@@ -393,6 +404,61 @@ describe("turn.send delivery (D-437)", () => {
         });
         expect(replayed.receipt.receiptId).toBe(sent.receipt.receiptId);
         expect(node.steers).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses an agent's now send under a person's pause, the Session's own or a parent's, before the running turn takes it",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* makeNode({ capabilities: STEERS });
+        yield* node.send("Running");
+        node.runNext();
+        const parent = makeReadySession(node.raw, "_parent");
+        const at = new Date(startedAt).toISOString();
+        node.raw
+          .prepare(
+            `INSERT INTO session_spawns(child_session_id, parent_session_id,
+               harness, command_id, created_at)
+             VALUES (?, ?, 'pi', 'command_spawn_child', ?)`,
+          )
+          .run(node.sessionId, parent, at);
+        const pause = (sessionId: string) =>
+          node.raw
+            .prepare(
+              `INSERT INTO session_goals(session_id, revision, text, digest,
+                 set_at, updated_at, state, paused_by)
+               VALUES (?, 2, 'Ship it.', ?, ?, ?, 'paused', 'person_pause')`,
+            )
+            .run(sessionId, `sha256:${"a".repeat(64)}`, at, at);
+        const nowAsAgent = (commandId: string) =>
+          sendTurnRequest(
+            node.services,
+            {
+              method: "turn.send",
+              parameters: {
+                commandId,
+                delivery: "now",
+                expectedRevision: node.revision(),
+                input: { text: "Switch to the other API.", type: "text" },
+                sessionId: node.sessionId,
+              },
+            },
+            "actor_session_agent",
+          ).pipe(
+            Effect.flip,
+            Effect.map(({ code }) => code),
+          );
+        pause(parent);
+        const underParent = yield* nowAsAgent("command_now_parent");
+        node.raw.prepare("DELETE FROM session_goals").run();
+        pause(node.sessionId);
+        const underOwn = yield* nowAsAgent("command_now_own");
+        expect([underParent, underOwn]).toEqual([
+          "session_paused",
+          "session_paused",
+        ]);
+        expect(node.steers).toEqual([]);
       }).pipe(Effect.scoped),
   );
 

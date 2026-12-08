@@ -24,10 +24,10 @@ Tools below load by group.
 - `port_lease_renew`: `leaseId`, `expectedRevision`.
 - `port_lease_release`
 - `session_message_send`: `recipientSessionId`, `subject`, `body`.
-- `session_inbox_check`: unread messages.
-- `session_inbox_ack`: after handling one.
+- `session_inbox_check`
+- `session_inbox_ack`
 - `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
-- `board_task_list`: tasks by `path`, `state` or `labels`.
+- `board_task_list`
 - `board_task_show`
 - `board_task_claim`: hold `taskId`, or the oldest ready task under
   `path`. Keep the `claimToken` private; a retry cannot return it.
@@ -41,11 +41,11 @@ Tools below load by group.
 - `board_thread_show`
 - `project_knowledge_search`: your Project's files.
 - `project_page_list`
-- `project_page_show`: blocks with revisions.
+- `project_page_show`
 - `project_page_history`
 - `project_page_patch`: blocks you keep or edit.
 - `project_page_restore`
-- `routine_list`: your Project's routines.
+- `routine_list`
 - `routine_show`
 - `routine_runs`
 - `secret_request`: ask your user for a secret: `name`, `commandId`.
@@ -56,6 +56,10 @@ Tools below load by group.
 - `pr_link`: link your pull request by `url`.
 - `pr_status`: your pull requests' state.
 - `pr_unlink`: `linkId`, `expectedRevision` from `pr_status`.
+- `trigger_create`: wake on a Session's turn or question, or a time.
+- `trigger_list`
+- `trigger_show`
+- `trigger_cancel`
 - `session_fork_preview`: propose a fork; your user confirms.
 - `session_switch_preview`
 - `browser_open`
