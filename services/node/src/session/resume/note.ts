@@ -73,22 +73,21 @@ const answeredLines = (
       ];
 
 const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
-  unplanned:
-    "Maia stopped without warning while your previous turn was running.",
+  unplanned: "The Maia Node stopped while your turn was running.",
   update:
-    "An update restarted the Maia Node while this Session was busy with your previous turn.",
+    "An update restarted the Maia Node while this Session was busy with your turn.",
 };
 
 /**
- * The first message of an automatic resume: what happened, what is unknown and
- * what not to repeat. The resumed turn takes it as input, so the agent and
- * anyone reading the Session see the same text.
+ * What a turn a Node stop cut gives its runtime when it continues: what
+ * happened, what is unknown and what not to repeat. Its first line is the
+ * marker the transcript shows where the turn resumed.
  */
 export const resumeNote = (input: ResumeNoteInput): string =>
   [
-    `Maia automatic resume ${String(input.resumeNumber)} of ${String(input.limit)} allowed in the last hour.`,
+    `Maia Node restarted, turn resumed: automatic resume ${String(input.resumeNumber)} of ${String(input.limit)} allowed in the last hour.`,
     "",
-    `${STOP_LINES[input.stop]} That turn was cut off, so its result is unknown. Nobody has written to this Session since.`,
+    `${STOP_LINES[input.stop]} Your work on it was cut off, so the result of what was running is unknown. Nobody has written to this Session since.`,
     "",
     "Before you continue:",
     "- Check the current state of the files, the repository and anything else you were changing. Some of your work may be done and some may be lost.",
@@ -97,5 +96,5 @@ export const resumeNote = (input: ResumeNoteInput): string =>
     ...actionLines(input.actions),
     ...answeredLines(input.answered),
     "",
-    "Then continue the work of your previous turn.",
+    "Then continue the work of this turn.",
   ].join("\n");

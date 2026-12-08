@@ -182,6 +182,7 @@ import {
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -1085,6 +1086,12 @@ const migrations: readonly Migration[] = [
     name: "editable-session-tool-selections",
     sql: migrationOneHundredFortySixSql,
     version: 146,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySevenSql),
+    name: "turn-resumes",
+    sql: migrationOneHundredFortySevenSql,
+    version: 147,
   },
   {
     checksum: migrationChecksum(migrationOneHundredFortyEightSql),

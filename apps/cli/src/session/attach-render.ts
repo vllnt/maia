@@ -223,7 +223,10 @@ const renderRecord = (
 ): Rendered => {
   switch (record.type) {
     case "turn.started":
-      return emit(closeLine(rendered), `## turn ${record.turnId}\n`);
+      return emit(
+        closeLine(rendered),
+        `## turn ${record.turnId}${record.resumed === undefined ? "" : " resumed after a Node restart"}\n`,
+      );
     case "turn.completed":
       return emit(
         closeLine(rendered),
