@@ -79,7 +79,11 @@ import {
   spawnDigest,
 } from "./delegate.js";
 import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
-import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import {
+  showSessionHolding,
+  showSessionWithWorktree,
+  withSessionHeldTasks,
+} from "./held.js";
 import {
   listSessionsWithAttention,
   observeSessions,
@@ -152,6 +156,8 @@ export type SessionRequestServices = SessionSettingsServices & {
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
   readonly queueWake?: SessionActivationServices["queueWake"];
+  /** The authenticated operator's lookup for an opted-in Session read. */
+  readonly readWorktreePath?: SessionWorktreeService["path"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
@@ -1801,7 +1807,7 @@ const executeSessionRead = (
     case "session.search":
       return services.database.searchSessions(request.parameters);
     case "session.show":
-      return showSessionHolding(services.database, request.parameters);
+      return showSessionWithWorktree(services, request.parameters);
     case "session.wait":
       return waitSessionHolding(services.database, request.parameters);
   }

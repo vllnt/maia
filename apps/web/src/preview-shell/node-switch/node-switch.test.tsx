@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   NewSessionNode,
-  NodeSwitcher,
   NodeSwitchProvider,
   type NodeSwitchView,
+  PageNode,
   POLLED_NOTE,
 } from "./node-switch";
 
@@ -31,13 +31,13 @@ const render = (node: React.ReactNode, view?: NodeSwitchView) =>
 
 describe("the Node switch", () => {
   it("shows nothing where the host reaches one Node", () => {
-    expect(render(<NodeSwitcher />)).toBe("");
+    expect(render(<PageNode />)).toBe("");
     expect(render(<NewSessionNode />)).toBe("");
   });
 
-  it("offers every listed Node, the current one chosen, and marks one that cannot serve", () => {
-    const markup = render(<NodeSwitcher />, viewOf());
-    expect(markup).toContain(">Node</label>");
+  it("offers every listed Node in a page's header, the current one chosen, and marks one that cannot serve", () => {
+    const markup = render(<PageNode />, viewOf());
+    expect(markup).toContain(">Machine</label>");
     expect(markup).toContain('<option value="local" selected="">');
     expect(markup).toContain('<option value="remote:node-b">node-b</option>');
     expect(markup).toContain(
@@ -51,18 +51,18 @@ describe("the Node switch", () => {
       current: { ...NODE_B, live: false },
       onSelect: viewOf().onSelect,
     };
-    const markup = render(<NodeSwitcher />, unlisted);
+    const markup = render(<PageNode />, unlisted);
     expect(markup).toContain(POLLED_NOTE);
     expect(markup.match(/<option /gu)).toHaveLength(1);
     expect(markup).toContain('value="remote:node-b" selected=""');
   });
 
-  it("gives New Session the Node field and what the Node says of one more Session", () => {
+  it("gives New Session a Run on field and what the Node says of one more Session", () => {
     const markup = render(
       <NewSessionNode />,
       viewOf({ placement: ["Codex CLI: can start here (1 of 8 running)"] }),
     );
-    expect(markup).toContain(">Node</label>");
+    expect(markup).toContain(">Run on</label>");
     expect(markup).toContain('aria-label="Placement on this Node"');
     expect(markup).toContain("Codex CLI: can start here (1 of 8 running)");
   });

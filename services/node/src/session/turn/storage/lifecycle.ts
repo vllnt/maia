@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
+  connectionModelIdSchema,
   type FailureDetail,
   MAX_TURN_RESPONSE_BYTES,
   type Turn,
@@ -71,6 +72,13 @@ type PendingTurnFailureReason =
   "repository_changed" | "runtime_failed" | "turn_rejected";
 
 type CompleteTurnInput = {
+  /** The model that answered, as the runtime reported it. */
+  readonly model?: string;
+  /**
+   * The vendor's running cost of its native session in US dollars after the
+   * turn, when it reports one; the turn's own cost derives from it.
+   */
+  readonly reportedSessionCostUsd?: number;
   readonly responseText: string;
   readonly tokenUsage?: TurnTokenUsage;
   readonly turnId: string;
@@ -425,25 +433,99 @@ const completionTokenUsageJson = (
   );
 };
 
+/**
+ * A reported model the protocol can carry, else empty text, which the update
+ * stores as none so the Session's chosen model stands in.
+ */
+const reportedModel = (model: string | undefined): string =>
+  model !== undefined && connectionModelIdSchema.safeParse(model).success
+    ? model
+    : "";
+
+/** A reported running cost the protocol can carry, else none. */
+const reportedTotal = (cost: number | undefined): number | undefined =>
+  cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+
+/** The running cost the Session's last completed turn recorded, when one did. */
+const previousSessionCost = (
+  database: DatabaseSync,
+  sessionId: string,
+): number | undefined => {
+  const row = database
+    .prepare(
+      `SELECT reported_session_cost_usd AS cost FROM session_turns
+       WHERE session_id = ? AND state = 'completed'
+         AND reported_session_cost_usd IS NOT NULL
+       ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(sessionId);
+  return typeof row?.cost === "number" ? row.cost : undefined;
+};
+
+/**
+ * The turn's own cost and the running total, as update bindings (empty text
+ * binds as none). Claude reports a running total for its native session,
+ * kept across a resume, so the turn's own cost is the rise since the last
+ * total the Session recorded. A total below that one is a new count (a new
+ * native session) and is the turn's own. A turn that never completed records
+ * nothing, so its cost lands on the next completed turn.
+ */
+const costBindings = (
+  database: DatabaseSync,
+  input: CompletedTurnUpdate,
+): readonly [number | string, number | string] => {
+  const total = reportedTotal(input.input.reportedSessionCostUsd);
+  if (total === undefined) return ["", ""];
+  const previous = previousSessionCost(database, input.row.sessionId);
+  const own =
+    previous === undefined || total < previous ? total : total - previous;
+  return [own, total];
+};
+
+/** The completion update's bindings, in its placeholder order. */
+const completedTurnBindings = (
+  database: DatabaseSync,
+  input: CompletedTurnUpdate,
+): readonly SQLInputValue[] => [
+  input.input.responseText,
+  input.tokenUsageJson,
+  reportedModel(input.input.model),
+  ...costBindings(database, input),
+  input.nextRevision,
+  input.nextSessionRevision,
+  input.recordedAt,
+  input.row.id,
+  input.row.revision,
+];
+
+/**
+ * Settles a running turn and records what it used: the Session's executor and
+ * account, the reported model or else the Session's chosen one, the turn's
+ * own cost and the vendor's running total. Empty text binds as none, and a
+ * Session bound to no executor keeps the executor and account none. The
+ * prompt itself is never part of the record.
+ */
 const updateCompletedTurn = (
   database: DatabaseSync,
   input: CompletedTurnUpdate,
 ): void => {
   const result = database
     .prepare(
-      `UPDATE session_turns SET state = 'completed', response_text = ?,
-       token_usage_json = ?, revision = ?, session_revision = ?, updated_at = ?
+      `UPDATE session_turns SET state = 'completed',
+       response_text = ?, token_usage_json = ?,
+       harness = (SELECT executor FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       connection_id = (SELECT connection_id FROM session_executor_bindings
+         WHERE session_id = session_turns.session_id),
+       model = COALESCE(NULLIF(?, ''), (SELECT COALESCE(sessions.executor_model, binding.model)
+         FROM sessions LEFT JOIN session_executor_bindings AS binding
+           ON binding.session_id = sessions.session_id
+         WHERE sessions.session_id = session_turns.session_id)),
+       reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
+       revision = ?, session_revision = ?, updated_at = ?
        WHERE turn_id = ? AND state = 'running' AND revision = ?`,
     )
-    .run(
-      input.input.responseText,
-      input.tokenUsageJson,
-      input.nextRevision,
-      input.nextSessionRevision,
-      input.recordedAt,
-      input.row.id,
-      input.row.revision,
-    );
+    .run(...completedTurnBindings(database, input));
   requireChanged(result.changes);
 };
 

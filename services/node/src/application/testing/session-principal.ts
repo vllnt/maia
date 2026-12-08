@@ -48,6 +48,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { fixtureControlServices } from "../../testing/control-services.js";
 import {
   steerUnsupported,
   testRegistration,
@@ -72,10 +73,6 @@ import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
 } from "../session-request.js";
-
-const inaccessible = (): never => {
-  throw new Error("Session principal dispatch touched an unrelated service.");
-};
 
 const freePorts: PortProbe = {
   free: () => Effect.succeed(true),
@@ -251,6 +248,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
   codeHost: unused,
   diff: unused,
   gitStatus: unused,
+  path: unused,
   reviewSetup: unused,
   ship: { commit: unused, push: unused, read: unused },
   snapshot: unused,
@@ -298,33 +296,6 @@ type ProvidedServices = Pick<
   | "sessionWorktrees"
 > &
   Partial<FixtureGithub>;
-
-const controlServices = (
-  database: NodeDatabaseResource,
-  root: string,
-  provided: ProvidedServices,
-): ControlServices => ({
-  ...provided,
-  get codex(): never {
-    return inaccessible();
-  },
-  database,
-  get execution(): never {
-    return inaccessible();
-  },
-  get installedHarnesses(): never {
-    return inaccessible();
-  },
-  maiaVersion: "0.0.0-test",
-  get monitor(): never {
-    return inaccessible();
-  },
-  profile: "test",
-  runtimeDirectory: root,
-  get terminal(): never {
-    return inaccessible();
-  },
-});
 
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
 /** What a test may set on the fixture: the vendor version a launch reports, the host's GitHub reads, and the Node's secret store (a memory store that holds every scope when absent). */
@@ -386,7 +357,7 @@ const makeFakeServices = (input: FakeServicesInput) => {
         : { ...worktrees.service, ship: input.shipGit },
   });
   const servicesOn = (database: NodeDatabaseResource) =>
-    controlServices(database, input.root, provided);
+    fixtureControlServices(database, input.root, provided);
   return {
     executors: recorded,
     secrets,

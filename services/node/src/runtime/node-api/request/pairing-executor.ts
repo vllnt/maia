@@ -183,6 +183,7 @@ export const makePairingCredentialRequestExecutor =
         Effect.provideService(CallerOperations, {
           kind: "role",
           operations: ROLE_OPERATIONS[principal.role],
+          role: principal.role,
         }),
         Effect.annotateLogs({
           clientId: principal.clientId,

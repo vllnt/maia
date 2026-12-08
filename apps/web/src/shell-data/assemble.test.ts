@@ -20,6 +20,7 @@ import { entryOf } from "../testing/session-fixtures";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  attentionOf,
   type LiveContainer,
   type LiveSnapshot,
   shellDataOf,
@@ -418,6 +419,43 @@ describe("workspacesOf", () => {
     name: "Studio",
     projectIds: ["project_web"],
   };
+
+  it("uses the Node's open attention items and links them to their own Workspace", () => {
+    const finished = inboxItem(
+      `inbox_${"a".repeat(32)}`,
+      "finished_session",
+      "session_started",
+    );
+    const attention = attentionOf({
+      ...live,
+      containers: [studio],
+      inbox: [
+        finished,
+        { ...finished, itemId: `inbox_${"b".repeat(32)}`, state: "settled" },
+      ],
+    });
+    expect(attention).toEqual([
+      expect.objectContaining({
+        body: "Finished",
+        href: "/preview/w/container_studio/p/project_web/s/session_started",
+        id: `inbox:${finished.itemId}:${finished.revision}`,
+      }),
+    ]);
+    expect(attentionOf(live)).toBeUndefined();
+  });
+
+  it("shows an unloaded Session's attention item in the default Workspace Inbox", () => {
+    const item = inboxItem(
+      `inbox_${"c".repeat(32)}`,
+      "finished_session",
+      "session_older",
+    );
+    const snapshot = { ...live, containers: [studio], inbox: [item] };
+    expect(attentionOf(snapshot)?.[0]?.sessionId).toBe("session_older");
+    expect(shellDataOf(snapshot, studio.id).inbox).toMatchObject([
+      { id: item.itemId },
+    ]);
+  });
 
   it("gives each Workspace the Node's Inbox items of its own Sessions, and every Workspace a bot's proposal", () => {
     const withInbox: LiveSnapshot = {

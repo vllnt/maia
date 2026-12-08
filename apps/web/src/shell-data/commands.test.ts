@@ -92,9 +92,9 @@ const nodeWithRunningTurn = (
     }
   });
 
-const stopOn = (page: ReturnType<typeof fakePage>) =>
+const stopOn = (page: ReturnType<typeof fakePage>, turnId = "turn_live") =>
   Effect.runPromise(
-    Effect.result(stopTurn("session_one")).pipe(
+    Effect.result(stopTurn("session_one", turnId)).pipe(
       Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
     ),
   );
@@ -113,6 +113,14 @@ describe("stopTurn", () => {
         turnId: "turn_live",
       }),
     ]);
+  });
+
+  it("leaves a replacement turn running when the displayed turn already ended", async () => {
+    const page = nodeWithRunningTurn();
+    expect(await stopOn(page, "turn_earlier")).toMatchObject({
+      _tag: "Success",
+    });
+    expect(page.sent.map(methodOf)).not.toContain("turn.interrupt");
   });
 
   it("shows the Node's words when it refuses the interrupt for a stale revision", async () => {

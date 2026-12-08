@@ -1,8 +1,19 @@
-import type { Session } from "@maiaos/protocol";
+import type { Session, SessionShowResult } from "@maiaos/protocol";
+import {
+  classifyClientError,
+  MaiaClientError,
+  protocolErrorEnvelopeSchema,
+} from "@maiaos/sdk";
 import { readEveryPage } from "@maiaos/sdk/browser/effect";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Result } from "effect";
 
-import { type Connection, type Fault, readNode } from "../../connection";
+import {
+  attemptNode,
+  type Connection,
+  type Fault,
+  faultOf,
+  readNode,
+} from "../../connection";
 import type { SessionTabReading } from "../../preview-shell/session-tab";
 import { readPlacement } from "../machines";
 
@@ -18,6 +29,23 @@ const unlessRefused = <TValue>(
     Effect.catchIf(
       (fault) => fault === "denied" || fault === "unavailable",
       () => Effect.undefined,
+    ),
+  );
+
+const INVALID_REPOSITORY = Symbol("invalid repository");
+
+const readGitPart = <TValue>(
+  read: Effect.Effect<TValue, unknown, Connection>,
+) =>
+  unlessRefused(
+    read.pipe(
+      Effect.catchIf(
+        (error) =>
+          classifyClientError(error, { mutation: false }).code ===
+          "repository_invalid",
+        () => Effect.succeed(INVALID_REPOSITORY),
+      ),
+      Effect.mapError(faultOf),
     ),
   );
 
@@ -65,43 +93,94 @@ const readChildren = (sessionId: string) =>
   );
 
 /** The parts side by side; the Node reads Git and the diff of a Session with a worktree alone. */
-const readParts = ({ executor, id: sessionId, worktree }: Session) =>
-  Effect.all(
+const attemptParts = ({ executor, id: sessionId, worktree }: Session) => {
+  const hasWorktree = worktree !== undefined && worktree.state !== "removed";
+  return Effect.all(
     {
       children: unlessRefused(readChildren(sessionId)),
-      diff:
-        worktree === undefined
-          ? Effect.undefined
-          : unlessRefused(
-              readNode((client, o) =>
-                client.diffSession({ sessionId, stat: true }, o),
-              ),
+      diff: hasWorktree
+        ? readGitPart(
+            attemptNode((client, o) =>
+              client.diffSession({ sessionId, stat: true }, o),
             ),
-      git:
-        worktree === undefined
-          ? Effect.undefined
-          : unlessRefused(
-              readNode((client, o) =>
-                client.call("session.git.status", { sessionId }, o),
-              ),
+          )
+        : Effect.undefined,
+      git: hasWorktree
+        ? readGitPart(
+            attemptNode((client, o) =>
+              client.call("session.git.status", { sessionId }, o),
             ),
+          )
+        : Effect.undefined,
       placement:
         executor === undefined
           ? Effect.undefined
           : unlessRefused(readPlacement(executor.kind)),
     },
-    { concurrency: "unbounded" },
+    { concurrency: "unbounded", mode: "result" },
   );
+};
+
+const readParts = (session: SessionShowResult["session"]) =>
+  Effect.gen(function* () {
+    const parts = yield* attemptParts(session);
+    const now = yield* Clock.currentTimeMillis;
+    const diff = Result.getOrUndefined(parts.diff);
+    const git = Result.getOrUndefined(parts.git);
+    const others = {
+      children: Result.getOrUndefined(parts.children),
+      now,
+      placement: Result.getOrUndefined(parts.placement),
+    };
+    const { worktree } = session;
+    // Apply a confirmed removal even while another part needs to retry.
+    if (
+      worktree?.state === "removed" ||
+      diff === INVALID_REPOSITORY ||
+      git === INVALID_REPOSITORY
+    ) {
+      return { ...others, diff: undefined, git: undefined };
+    }
+    yield* Effect.fromResult(Result.all(parts));
+    return {
+      ...others,
+      diff,
+      git,
+      ...(worktree?.path === undefined ? {} : { worktreePath: worktree.path }),
+    };
+  });
+
+/** Older Nodes reject the extra field before a shell can correlate the response. */
+const mayRejectPathOptIn = (error: unknown): boolean => {
+  const { code } = classifyClientError(error, { mutation: false });
+  if (code === "correlation_mismatch" && error instanceof MaiaClientError) {
+    const refusal = protocolErrorEnvelopeSchema.safeParse(error.cause);
+    return (
+      refusal.success && refusal.data.payload.error.code === "frame_invalid"
+    );
+  }
+  return (
+    code === "frame_invalid" ||
+    code === "invalid_request" ||
+    code === "outcome_unknown" ||
+    code === "request_denied"
+  );
+};
 
 /** One read of the Session tab: the record, then its parts; a refused part leaves the rest, a refused record fails the read. */
 export const readSessionTab = (
   sessionId: string,
 ): Effect.Effect<SessionTabReading, Fault, Connection> =>
   Effect.gen(function* () {
-    const shown = yield* readNode((client, options) =>
-      client.showSession({ sessionId }, options),
+    const shown = yield* attemptNode((client, options) =>
+      client.showSession({ includeWorktreePath: true, sessionId }, options),
+    ).pipe(
+      Effect.catchIf(mayRejectPathOptIn, () =>
+        attemptNode((client, options) =>
+          client.showSession({ sessionId }, options),
+        ),
+      ),
+      Effect.mapError(faultOf),
     );
-    const parts = yield* readParts(shown.session);
-    const now = yield* Clock.currentTimeMillis;
-    return { ...parts, now };
+    return yield* readParts(shown.session);
   });

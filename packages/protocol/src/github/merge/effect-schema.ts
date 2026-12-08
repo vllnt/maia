@@ -6,9 +6,12 @@ import {
   recordedAtEffectSchema as at,
 } from "../../envelope/effect-schema.js";
 import {
-  gitRevisionEffectSchema as revision,
   sessionChangeProposalEffectSchema,
+  sessionDiffResultEffectSchema,
 } from "../../session/effect-schema.js";
+
+/** A full Git object id, the one a Session's diff names its base by. */
+const revision = sessionDiffResultEffectSchema.fields.baseRevision;
 
 /** How the code host merges a pull request; a repository allows one or more. */
 export const PR_MERGE_METHODS = ["squash", "merge", "rebase"] as const;

@@ -7,11 +7,12 @@ import {
 } from "../../envelope/effect-schema.js";
 import { hasControlCharacter } from "../../envelope/index.js";
 import {
-  gitRevisionEffectSchema as revision,
-  MAX_SESSION_DIFF_FILES,
   sessionChangeProposalEffectSchema,
-  sessionDiffFileEffectSchema,
+  sessionDiffResultEffectSchema,
 } from "../effect-schema.js";
+
+/** A full Git object id, the one a Session's diff names its base by. */
+const revision = sessionDiffResultEffectSchema.fields.baseRevision;
 
 /** A ship's commit message, in UTF-8 bytes. */
 export const MAX_SHIP_MESSAGE_BYTES = 8192;
@@ -132,9 +133,7 @@ export const sessionGitShipPreviewResultEffectSchema = Schema.Struct({
     }),
   ),
   deletions: count,
-  files: Schema.Array(sessionDiffFileEffectSchema).check(
-    Schema.isMaxLength(MAX_SESSION_DIFF_FILES),
-  ),
+  files: sessionDiffResultEffectSchema.fields.files,
   insertions: count,
   method: Schema.Literal("session.git.ship.preview"),
   proposal: sessionChangeProposalEffectSchema,

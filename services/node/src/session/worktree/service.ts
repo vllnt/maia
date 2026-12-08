@@ -20,7 +20,10 @@ import type {
   SessionWorktreeRecord,
 } from "../storage/index.js";
 
-import type { SessionWorktreeServiceInput } from "./context.js";
+import {
+  requireLiveWorktree,
+  type SessionWorktreeServiceInput,
+} from "./context.js";
 import {
   type CodingSessionParameters,
   createSessionWorktree,
@@ -85,6 +88,10 @@ export type SessionWorktreeService = {
   readonly gitStatus: (
     parameters: SessionGitStatusParameters,
   ) => Effect.Effect<SessionGitStatusResult, NodeRuntimeError>;
+  /** Revalidate the Session's owned worktree before disclosing its path. */
+  readonly path: (
+    workspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
   /**
    * Before each launch: the one-time Project setup, then the worker Skills
    * and any synced Skills, answering the Skills injected, the synced Skills
@@ -167,6 +174,14 @@ export const makeSessionWorktreeService = (
   diff: (parameters) => diffSessionWorktree(input, parameters),
   discard: (workspaceId) => discardLogged(input, workspaceId),
   gitStatus: (parameters) => sessionGitStatus(input, parameters),
+  path: (workspaceId) =>
+    requireLiveWorktree(input, workspaceId).pipe(
+      Effect.map(({ rootPath }) => rootPath),
+      Effect.catchIf(
+        (error) => error.code === "repository_invalid",
+        () => Effect.undefined,
+      ),
+    ),
   prepare: (sessionId, syncedSkills) =>
     prepareSessionWorktree(input, sessionId, syncedSkills),
   pruneAfter: pruneAfter(input),

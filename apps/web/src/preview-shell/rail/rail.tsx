@@ -4,8 +4,6 @@ import { cn } from "@vllnt/ui";
 import { Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { NodeSwitcher } from "../node-switch";
-
 import { RailItem, type RailNav } from "./item";
 import { OrgNav, type OrgSection } from "./org-nav";
 import { ProjectList } from "./projects";
@@ -94,7 +92,6 @@ export const Rail = ({
           routines={routines}
           sections={orgSections}
         />
-        <NodeSwitcher />
         {widgets?.top}
         <ProjectList
           nav={nav}

@@ -18,14 +18,22 @@ import { type QueueActions, QueuedList, type QueuedRow } from "../queue";
 
 import { ComposerField } from "./field";
 import { FileBox } from "./files";
-import { type ComposerRefusal, Lead, RefusalLine, SendControls } from "./parts";
+import {
+  ActionButton,
+  type ComposerRefusal,
+  Lead,
+  ModeSwitch,
+  RefusalLine,
+} from "./parts";
 import {
   actionOf,
   type ComposerAction,
+  type ComposerBusy,
   enterIntent,
   leavesComposer,
   otherMode,
   placeholderOf,
+  stopsTurn,
   textToSend,
 } from "./send-intent";
 import { pressOf } from "./use-menu";
@@ -34,6 +42,7 @@ import { useMenus } from "./use-menus";
 export type ComposerProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
   readonly attach?: ComposerAttach;
+  readonly busy?: ComposerBusy;
   readonly draft: string;
   /** Puts the cursor in the field when the composer first appears. */
   readonly focusOnMount?: boolean;
@@ -46,6 +55,8 @@ export type ComposerProps = {
   readonly onDraftChange: (value: string) => void;
   /** Takes the focus back on a bare Esc (no menu open), so the frame's single keys act again; absent leaves Esc to the field. */
   readonly onLeave?: () => void;
+  /** Resumes a Session the Node reports as stopped. */
+  readonly onResume?: () => void;
   /** Sends the text; while a turn runs, `mode` says whether it queues behind it or steers it. */
   readonly onSend: (text: string, mode?: SendMode) => void;
   /** Starts the Session in the background on Mod+Enter, keeping this draft page; absent makes Mod+Enter send. */
@@ -63,8 +74,8 @@ export type ComposerProps = {
   readonly reach?: Reach;
   /** The Node would refuse what this send starts (no room): the line says why and Send waits until a read again finds room. */
   readonly refusal?: ComposerRefusal;
-  /** A message with this draft's text is on its way: the button waits, so it never goes twice. */
-  readonly sending?: boolean;
+  /** Holds Send while the Node reads commands or saves next-turn settings. */
+  readonly sendBlocked?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
   /** Who the message goes to, after "To:". Absent shows no line. */
@@ -72,6 +83,7 @@ export type ComposerProps = {
   /** The target is the Project a new chat's first message starts a Session in: the line reads "New Session in". */
   readonly targetIsNew?: boolean;
   readonly turn: TurnState;
+  readonly usageLimited?: boolean;
   /** Why Send waits on this line, from the page (the Session's commands are not read yet): it says so in place of the line's own hint. */
   readonly waitHint?: string;
 };
@@ -120,10 +132,11 @@ const Popovers = ({
   );
 };
 
-/** A bare Esc hands the focus back (`onLeave`); true when it did. */
+/** Stops the current turn or hands focus back on a bare Esc. */
 const left = (
   event: KeyboardEvent<HTMLTextAreaElement>,
   onLeave?: () => void,
+  onStop?: () => void,
 ): boolean => {
   const press = {
     altKey: event.altKey,
@@ -133,9 +146,16 @@ const left = (
     metaKey: event.metaKey,
     shiftKey: event.shiftKey,
   };
-  if (onLeave === undefined || !leavesComposer(press)) return false;
+  const { selectionEnd, selectionStart } = event.currentTarget;
+  const act =
+    onStop !== undefined && stopsTurn(press, selectionStart !== selectionEnd)
+      ? onStop
+      : leavesComposer(press)
+        ? onLeave
+        : undefined;
+  if (act === undefined) return false;
   event.preventDefault();
-  onLeave();
+  if (!event.repeat) act();
   return true;
 };
 
@@ -159,15 +179,74 @@ const sendOnKey = (
   });
   if (intent === "default") return;
   event.preventDefault();
+  if (event.repeat) return;
   if (intent === "send") onSend(textToSend(draft), mode);
   if (intent === "alternate") onSend(textToSend(draft), otherMode(mode));
   if (intent === "background") onSendInBackground?.(textToSend(draft));
 };
 
+const controlsOf = (
+  props: ComposerProps,
+  { onKey }: ReturnType<typeof useMenus>,
+  hint: string | undefined,
+) => {
+  const {
+    busy,
+    draft,
+    onChord,
+    onLeave,
+    onResume,
+    onSend,
+    onStop,
+    refusal,
+    sendBlocked,
+    sendMode,
+    turn,
+    usageLimited,
+  } = props;
+  const limited = usageLimited === true || turn.kind === "paused";
+  const running = turn.kind === "working" && onResume === undefined && !limited;
+  const mode = running ? (sendMode ?? "queue") : "queue";
+  const interrupt = running && busy === undefined ? onStop : undefined;
+  const onEmpty =
+    onResume === undefined
+      ? interrupt === undefined
+        ? undefined
+        : "stop"
+      : "resume";
+  const action = actionOf(draft, {
+    blocked:
+      hint !== undefined || sendBlocked === true || refusal !== undefined,
+    ...(busy === undefined ? {} : { busy }),
+    limited,
+    ...(onEmpty === undefined ? {} : { onEmpty }),
+  });
+  return {
+    action,
+    handleKey: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      onChord?.(event);
+      if (
+        event.defaultPrevented ||
+        onKey(event) ||
+        left(event, onLeave, interrupt)
+      )
+        return;
+      sendOnKey(event, { ...props, action, mode, running });
+    },
+    mode,
+    press: () => {
+      if (action === "stop") interrupt?.();
+      if (action === "resume") onResume?.();
+      if (action === "send") onSend(textToSend(draft), mode);
+    },
+    running,
+  };
+};
+
 /**
  * The message box: "+" on the left, the field that grows to a limit and then
- * scrolls, and a round Send button on the right, with Stop and the queue
- * or steer switch beside it while a turn runs. Enter sends, Mod+Enter
+ * scrolls, and one action on the right, with the queue or steer switch
+ * beside it while a turn runs. Enter sends, Mod+Enter
  * sends the other way while a turn runs or starts in the background where
  * the page allows it, and Shift+Enter breaks the line. A line that starts
  * with "/" opens the command menu when commands are in reach, and an
@@ -181,34 +260,27 @@ export const Composer = (props: ComposerProps) => {
     focusOnMount = false,
     harness,
     mentions,
-    onChord,
-    onLeave,
+    onToggleMode,
     picker,
     queueActions,
     queued = NO_QUEUE,
     reach = NO_REACH,
     refusal,
-    sending = false,
-    sendMode = "queue",
     target,
     targetIsNew,
     turn,
     waitHint,
   } = props;
   const menus = useMenus({ ...props, reach });
-  const { commands, links, onCaret, onKey, placeAt } = menus;
+  const { commands, links, onCaret, placeAt } = menus;
   const { onChange } = commands;
   const hint =
     waitHint ?? heldHintOf(resolveCommand(textToSend(draft), reach, harness));
-  const running = turn.kind === "working";
-  const mode = running ? sendMode : "queue";
-  const held = hint !== undefined || sending || refusal !== undefined;
-  const action = actionOf(draft, held);
-  const handleKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    onChord?.(event);
-    if (event.defaultPrevented || onKey(event) || left(event, onLeave)) return;
-    sendOnKey(event, { ...props, action, mode, running });
-  };
+  const { action, handleKey, mode, press, running } = controlsOf(
+    props,
+    menus,
+    hint,
+  );
   return (
     <div className="relative flex flex-col gap-y-1">
       <Popovers group={harness?.executor} menus={menus} />
@@ -231,12 +303,10 @@ export const Composer = (props: ComposerProps) => {
           placeholder={placeholderOf(turn, mode)}
         />
         {picker}
-        <SendControls
-          {...props}
-          action={action}
-          mode={mode}
-          running={running}
-        />
+        {running && onToggleMode !== undefined ? (
+          <ModeSwitch mode={mode} onToggle={onToggleMode} />
+        ) : null}
+        <ActionButton action={action} mode={mode} onPress={press} />
       </FileBox>
     </div>
   );

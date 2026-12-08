@@ -1,10 +1,16 @@
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, makeConnection } from "../../connection";
+import {
+  Connection,
+  makeConnection,
+  makeShellConnection,
+} from "../../connection";
 import {
   failedWith,
   fakePage,
+  ORIGIN,
   type Sent,
   sessionRecord,
   succeeded,
@@ -50,6 +56,10 @@ const REFUSALS = {
   busy: [{ code: "saturated", message: "Busy." }, 429],
   denied: [{ code: "role_denied", message: "Not this role." }, 403],
   offline: [{ code: "configuration_invalid", message: "Broken." }, 500],
+  repository: [
+    { code: "repository_invalid", message: "Worktree is gone." },
+    409,
+  ],
   unavailable: [{ code: "unsupported_method", message: "Not here." }, 404],
 } as const;
 
@@ -160,6 +170,10 @@ describe("readSessionTab", () => {
       method: "session.diff",
       parameters: { sessionId: "session_one", stat: true },
     });
+    expect(sent.find(({ method }) => method === "session.show")).toEqual({
+      method: "session.show",
+      parameters: { includeWorktreePath: true, sessionId: "session_one" },
+    });
     // The running children come on a page of their own, so the earlier ones never push them past the paging cap.
     expect(
       sent
@@ -220,6 +234,70 @@ describe("readSessionTab", () => {
     expect(reading.children?.running).toHaveLength(1);
   });
 
+  it("drops worktree details when the Node can no longer verify the repository", async () => {
+    const { reading } = await readOnce(CODING, {
+      "session.diff": "repository",
+      "session.git.status": "repository",
+    });
+    expect(reading.worktreePath).toBeUndefined();
+    expect(reading.git).toBeUndefined();
+    expect(reading.diff).toBeUndefined();
+    expect(reading.children?.running).toHaveLength(1);
+    expect(reading.placement?.capacity.activeSessions).toBe(2);
+  });
+
+  it.each(["session.diff", "session.git.status"])(
+    "drops a verified path if %s finds the repository has since disappeared",
+    async (method) => {
+      const path = "/worktrees/session-one";
+      const fields = { ...CODING, worktree: { ...CODING.worktree, path } };
+      const current = await readOnce(fields);
+      expect(current.reading.worktreePath).toBe(path);
+
+      const { reading } = await readOnce(fields, { [method]: "repository" });
+      expect(reading.worktreePath).toBeUndefined();
+      expect(reading.git).toBeUndefined();
+      expect(reading.diff).toBeUndefined();
+      expect(reading.children?.running).toHaveLength(1);
+    },
+  );
+
+  it("skips both Git reads for a removed worktree", async () => {
+    const { reading, sent } = await readOnce({
+      ...CODING,
+      worktree: { ...CODING.worktree, state: "removed" },
+    });
+    expect(sent.map(({ method }) => method)).not.toContain(
+      "session.git.status",
+    );
+    expect(sent.map(({ method }) => method)).not.toContain("session.diff");
+    expect(reading.worktreePath).toBeUndefined();
+  });
+
+  it("clears removed worktree details even while lineage is busy", async () => {
+    const { reading } = await readOnce(
+      { ...CODING, worktree: { ...CODING.worktree, state: "removed" } },
+      { "session.list": "busy" },
+    );
+    expect(reading).toMatchObject({
+      diff: undefined,
+      git: undefined,
+      placement: { capacity: { activeSessions: 2 } },
+    });
+    expect(reading.worktreePath).toBeUndefined();
+  });
+
+  it("clears invalid worktree details even when the other Git read fails", async () => {
+    const { reading } = await readOnce(
+      { ...CODING, worktree: { ...CODING.worktree, path: "/worktrees/one" } },
+      { "session.diff": "offline", "session.git.status": "repository" },
+    );
+    expect(reading.diff).toBeUndefined();
+    expect(reading.git).toBeUndefined();
+    expect(reading.worktreePath).toBeUndefined();
+    expect(reading.children?.running).toHaveLength(1);
+  });
+
   it("fails the read when a part finds the Node busy or silent, so the tab keeps its last reading", async () => {
     await expect(
       faultOf(CODING, { "session.git.status": "offline" }),
@@ -240,6 +318,79 @@ describe("readSessionTab", () => {
     expect(reading.children).toBeUndefined();
     expect(reading.git?.branch).toBe("maia/one");
   });
+
+  it.each(["browser", "desktop", "iOS"] as const)(
+    "keeps the Session tab usable when an older Node refuses the path opt-in over the %s transport",
+    async (transport) => {
+      const answer = nodeOf(CODING);
+      const page = fakePage((sent) => {
+        const { parameters } = payloadOf(sent);
+        if (Reflect.get(parameters, "includeWorktreePath") !== true)
+          return answer(sent);
+        return Response.json(
+          {
+            kind: "response",
+            messageId: "response_refused",
+            payload: {
+              error: {
+                code: "frame_invalid",
+                message: "Invalid frame.",
+                retryable: false,
+              },
+              ok: false,
+            },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          },
+          { status: 400 },
+        );
+      });
+      const connection =
+        transport === "browser"
+          ? makeConnection(page.platform)
+          : makeShellConnection({
+              command: () => Promise.reject(new Error("Unexpected command.")),
+              openChannel: () => {
+                throw new Error("Unexpected channel.");
+              },
+              request: (command, { envelope }) => {
+                if (command !== "node_request")
+                  return Promise.reject(new Error("Unexpected cancel."));
+                return Effect.runPromise(
+                  Effect.promise(() =>
+                    page.fetch(`${ORIGIN}/api/v1/operations`, {
+                      body: JSON.stringify(envelope),
+                      method: "POST",
+                    }),
+                  ).pipe(
+                    Effect.flatMap((response) =>
+                      transport === "desktop" && response.status === 400
+                        ? Effect.fail({ reason: "request_denied" })
+                        : Effect.promise(() => response.json()),
+                    ),
+                  ),
+                );
+              },
+            });
+      const reading = await Effect.runPromise(
+        readSessionTab("session_one").pipe(
+          Effect.provide(Layer.succeed(Connection, connection)),
+        ),
+      );
+      expect(reading.git?.branch).toBe("maia/one");
+      expect(reading.worktreePath).toBeUndefined();
+      expect(
+        page.sent
+          .map(payloadOf)
+          .filter(({ method }) => method === "session.show"),
+      ).toEqual([
+        {
+          method: "session.show",
+          parameters: { includeWorktreePath: true, sessionId: "session_one" },
+        },
+        { method: "session.show", parameters: { sessionId: "session_one" } },
+      ]);
+    },
+  );
 
   it("fails with the Node's fault when it refuses the Session itself", async () => {
     await expect(faultOf({}, { "session.show": "denied" })).resolves.toBe(

@@ -106,6 +106,7 @@ export {
   TAB,
   TextLink,
   TONE_TEXT,
+  WARNING_SURFACE,
 } from "./parts";
 export { SectionPage } from "./section-page";
 export { SettingsSourceProvider, useSettingsData } from "./source";

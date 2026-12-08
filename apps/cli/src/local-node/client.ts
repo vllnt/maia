@@ -818,7 +818,7 @@ const statusOf = (
 ) =>
   includeHostHealth === true
     ? Effect.flatMap(newCliIdentifier("request"), (messageId) =>
-        client.status({ hostHealth: true, messageId }),
+        client.status({ hostHealth: "pressure", messageId }),
       ).pipe(Effect.orElseSucceed(() => status))
     : Effect.succeed(status);
 

@@ -198,6 +198,7 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
   };
   const show = (
     usage: typeof tokenUsage & {
+      cacheWriteTokens?: number;
       contextTokens?: number;
       contextWindow?: number;
       modelCallCount?: number;
@@ -233,6 +234,52 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
     "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\ncontext: 150 of 1000 tokens (15%)\n",
   );
   assert.equal(show({ ...tokenUsage, contextTokens: 150 }), show(tokenUsage));
+  assert.equal(
+    show({ ...tokenUsage, cacheWriteTokens: 5 }),
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40, cache writes 5), output 10 (reasoning 2), total 250\n",
+  );
+});
+
+/** `turn show` of a completed turn that recorded `run` and no tokens. */
+const showRun = (run: {
+  harness?: string;
+  model?: string;
+  reportedCostUsd?: number;
+}) =>
+  formatTurnShow({
+    command: "turn.show",
+    result: {
+      contentIncluded: false,
+      method: "turn.show",
+      turn: {
+        id: "turn_a",
+        inputBytes: 4,
+        responseBytes: 4,
+        revision: "4",
+        sessionId: "session_a",
+        sessionRevision: "7",
+        state: "completed",
+        ...run,
+      },
+    },
+  });
+
+void test("turn show prints what ran a completed turn and its reported cost, only what it recorded", () => {
+  const fields =
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\n";
+  assert.equal(
+    showRun({
+      harness: "claude-code",
+      model: "claude-model",
+      reportedCostUsd: 0.0125,
+    }),
+    `${fields}run: harness claude-code, model claude-model, reported cost $0.0125\n`,
+  );
+  assert.equal(
+    showRun({ model: "gpt-model" }),
+    `${fields}run: model gpt-model\n`,
+  );
+  assert.equal(showRun({}), fields);
 });
 
 const createdAt = "2026-10-23T08:00:00.000Z";

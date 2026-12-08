@@ -247,7 +247,7 @@
   white-space: pre;
 }
 .ascii-run {
-  width: 1ch;
+  min-width: 1ch;
 }
 .ascii-run::before {
   content: "⠋";
