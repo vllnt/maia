@@ -43,7 +43,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Arm a trigger that wakes your own Session (sessionId): source session with target.sessionId of another Session of your Project and topics (turn.settled, question), or source time with at (a UTC instant) or everyMinutes (5 to 10080). Optional delivery (queue, the default, or steer), expiresInMinutes, maxFires, repeat and note. Reuse a commandId to retry.",
+          "Arm a trigger that wakes your Session (sessionId): source session with target.sessionId (another Session of your Project) and topics, or source time with at (UTC) or everyMinutes. Optional delivery (steer, or queue by default), expiresInMinutes, maxFires, repeat, note. Reuse a commandId to retry.",
         destructive: false,
         group: "triggers",
         readOnly: false,
@@ -75,7 +75,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Your own Session's triggers, newest first, or with projectId your Project's; optional state and limit (1 to 200).",
+          "Your Session's triggers, newest first; with projectId, your Project's.",
         group: "triggers",
         readOnly: true,
       },
@@ -106,7 +106,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "One trigger of your own Session (triggerId) with its newest fires: each fire's topic, time and outcome.",
+          "One trigger on your Session (triggerId) with its newest fires.",
         group: "triggers",
         readOnly: true,
       },
@@ -137,7 +137,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Cancel triggers of your own Session by their exact IDs (triggerIds, 1 to 16); a trigger that already ended keeps its state. Reuse a commandId to retry.",
+          "Cancel triggers you armed (triggerIds). Reuse a commandId to retry.",
         destructive: false,
         group: "triggers",
         readOnly: false,

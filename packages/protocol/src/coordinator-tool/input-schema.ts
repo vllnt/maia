@@ -8,7 +8,11 @@ import {
 } from "../project-page/effect-schema.js";
 import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
 import { sessionToolsShowParametersEffectSchema } from "../session-tool/effect-schema.js";
-import { triggerCreateToolInputEffectSchema } from "../trigger/effect-schema.js";
+import {
+  triggerCancelToolInputEffectSchema,
+  triggerCreateToolInputEffectSchema,
+  triggerListToolInputEffectSchema,
+} from "../trigger/effect-schema.js";
 
 const collectParameters = (
   schema: unknown,
@@ -60,8 +64,8 @@ export const coordinatorToolInputEffectSchemas: ReadonlyMap<
 
 /**
  * Session tools also use compact schemas for structured Project page inputs
- * and one object for a trigger create, and a Session lists its own tools, so
- * its listing names no Session.
+ * and the trigger tools, and a Session lists its own tools and triggers, so
+ * neither listing names a Session.
  */
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
@@ -74,5 +78,7 @@ export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
         load: sessionToolsShowParametersEffectSchema.fields.load,
       }),
     ],
+    ["trigger.cancel", triggerCancelToolInputEffectSchema],
     ["trigger.create", triggerCreateToolInputEffectSchema],
+    ["trigger.list", triggerListToolInputEffectSchema],
   ]);

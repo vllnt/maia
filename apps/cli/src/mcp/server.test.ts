@@ -549,10 +549,11 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
- * SESSION-TRIGGERS B names the on-demand `triggers` group in
- * `session_tools_show`, so every starting list grows by its measured
- * 21 to 32 B: 4,312 B, 7,532 B, 10,634 B and 17,188 B. Its four tools
- * take the lists-once budgets to the measured 46,632 B and 68,661 B.
+ * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
+ * group; `session_tools_show` names it in fewer bytes than before, so no
+ * starting list grows. The tools list their IDs as plain text, which the
+ * Node checks, and take the lists-once budgets to the measured 45,760 B
+ * and 67,789 B (+2,467 B and +2,478 B).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -560,43 +561,43 @@ const STARTING_TOOLS: readonly (readonly [
   tools: readonly string[],
   budget: number,
 ])[] = [
-  ["a Session of a Project", LEAF, DEFAULT, 4312],
-  ["a Session with no Project", { ...LEAF, project: false }, DEFAULT, 4312],
+  ["a Session of a Project", LEAF, DEFAULT, 4291],
+  ["a Session with no Project", { ...LEAF, project: false }, DEFAULT, 4291],
   [
     "an orchestrator at the depth limit",
     { ...MAIN, canCreateChild: false, manager: false },
     DEFAULT,
-    4312,
+    4291,
   ],
   [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...DEFAULT, ...SPAWN],
-    7532,
+    7500,
   ],
   [
     "a Project's main Session",
     MAIN,
     [...DEFAULT, ...PROJECT, ...SPAWN],
-    10_634,
+    10_602,
   ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
-    17_188,
+    17_156,
   ],
   [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    46_632,
+    45_760,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    68_661,
+    67_789,
   ],
 ];
 
