@@ -212,10 +212,13 @@ const NODE_HELP_BUDGET_BYTES = 6272;
  * and #317 (tree help 141,665 B).
  * 8 Dec: +2 KiB for the `trigger` group's `create`, `list`, `show` and
  * `cancel` leaves (SESSION-TRIGGERS D; tree help 143,491 B).
- * 8 Dec: the `session read`, `snooze` and `unsnooze` leaves and the list's
- * `--snoozed` fit within it (SESSION-TRIAGE; tree help 144,369 B).
+ * 8 Dec: +1 KiB for `project link`, `project unlink` and the `project
+ * links` group (PROJECT-LINKS) beside SESSION-TRIGGERS D (tree help
+ * 144,954 B).
+ * 8 Dec: +1 KiB for the `session read`, `snooze` and `unsnooze` leaves and
+ * the list's `--snoozed` (SESSION-TRIAGE; tree help 145,869 B).
  */
-const TREE_HELP_BUDGET_BYTES = 141 * 1024;
+const TREE_HELP_BUDGET_BYTES = 143 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

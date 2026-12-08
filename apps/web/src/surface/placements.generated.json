@@ -101,7 +101,10 @@
     "pr.status": ["shell-data/review/programs.ts"],
     "pr.unlink": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],
-    "project.discover": ["shell-data/new-project/commands.ts"],
+    "project.discover": [
+      "shell-data/new-project/commands.ts",
+      "shell-data/project-links/commands.ts"
+    ],
     "project.guard.show": ["shell-data/project-settings/commands.ts"],
     "project.instructions.change.confirm": [
       "shell-data/project-settings/commands.ts"
@@ -120,6 +123,9 @@
     "project.knowledge.remove.preview": [
       "shell-data/project-settings/commands.ts"
     ],
+    "project.links.change.confirm": ["shell-data/project-links/commands.ts"],
+    "project.links.change.preview": ["shell-data/project-links/commands.ts"],
+    "project.links.list": ["shell-data/project-links/commands.ts"],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.page.history": ["shell-data/project-page/programs.ts"],
     "project.page.list": ["shell-data/project-page/programs.ts"],

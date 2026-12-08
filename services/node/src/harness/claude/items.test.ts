@@ -579,7 +579,7 @@ const resultWith = (entries: readonly (readonly [string, unknown])[]) =>
   ]) as unknown as Extract<SDKMessage, { type: "result" }>;
 
 /** A synthetic credential with no label or known prefix in front of it. */
-const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+const UNLABELLED_CREDENTIAL = `fake${"0a".repeat(10)}`;
 
 const sdkMessage = (entries: readonly (readonly [string, unknown])[]) =>
   Object.fromEntries(entries) as unknown as SDKMessage;

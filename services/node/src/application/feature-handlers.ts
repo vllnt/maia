@@ -73,6 +73,7 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
+import { executeProjectLinksRequest } from "../project-links/index.js";
 import {
   executeProjectPageRequest,
   withLiveBlocks,
@@ -163,6 +164,10 @@ import type {
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
+import {
+  sessionToolReads,
+  showSessionToolsAsOperator,
+} from "./session-request.js";
 import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
@@ -1119,6 +1124,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  projectLinks: (services, request, context) =>
+    executeProjectLinksRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
   projectPage: (services, request, context) =>
@@ -1187,13 +1201,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
-  sessionTools: () =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
-      ),
-    ),
+  sessionTools: ({ database }, request) =>
+    showSessionToolsAsOperator(sessionToolReads(database), request.parameters),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   sourceControl: ({ githubHost }, request) => {

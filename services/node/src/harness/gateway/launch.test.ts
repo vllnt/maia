@@ -22,7 +22,7 @@ import {
   resolveGatewayLaunch,
 } from "./launch.js";
 
-const KEY = "gw_launch_key_0123456789";
+const KEY = `fake${"0a".repeat(10)}`;
 const launch: GatewayLaunch = {
   baseUrl: "https://gateway.example.com/team",
   key: Redacted.make(KEY),

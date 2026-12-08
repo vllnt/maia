@@ -24,7 +24,7 @@ export const sessionPathOn = (
   sessionId: string,
 ): Effect.Effect<string> =>
   choice
-    .readOn(
+    .runOn(
       entry,
       readNode((client, options) => client.showSession({ sessionId }, options)),
     )
