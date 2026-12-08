@@ -42,6 +42,7 @@ import {
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -129,6 +130,14 @@ ALTER TABLE sessions DROP COLUMN executor_effort;
 export const dropSessionUsageLimitSql = `DROP TABLE session_usage_limits;
 ALTER TABLE session_turns DROP COLUMN usage_limit_retry_snoozed;
 ALTER TABLE session_turns DROP COLUMN usage_limit_retry_count;`;
+
+/** Removes migration 144's turn usage record, for fixtures that restore an older shape. */
+export const dropTurnUsageRecordSql = `DROP INDEX session_turns_state_updated;
+ALTER TABLE session_turns DROP COLUMN reported_session_cost_usd;
+ALTER TABLE session_turns DROP COLUMN reported_cost_usd;
+ALTER TABLE session_turns DROP COLUMN model;
+ALTER TABLE session_turns DROP COLUMN connection_id;
+ALTER TABLE session_turns DROP COLUMN harness;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -231,7 +240,8 @@ const writerRelationsSql =
   migrationOneHundredTwentyEightSql +
   addSessionExecutorSettingsSql +
   migrationOneHundredFortySql +
-  migrationOneHundredFortyOneSql;
+  migrationOneHundredFortyOneSql +
+  migrationOneHundredFortyFourSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -243,6 +253,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}
     DROP TABLE session_tool_selections;
     DROP TABLE mcp_server_previews;
