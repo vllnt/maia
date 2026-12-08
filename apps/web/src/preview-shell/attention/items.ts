@@ -13,7 +13,9 @@ const SESSION_NOTICE = new Map<NodeInboxEntry["kind"], string>([
   ["approval", "Asks for your approval"],
   ["failed_turn", FAILED_VERB],
   ["finished_session", "Finished"],
+  ["must_read", "Asks you to read something"],
   ["question", "Asked you a question"],
+  ["secret_request", "Asks for a secret"],
 ]);
 
 export const sessionAttentionOf = (
