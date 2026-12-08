@@ -1005,7 +1005,12 @@ void test("B4: every current person's operation has a Session tool or a named ex
     operations
       .filter(({ personConfirms }) => personConfirms)
       .map(({ method }) => method),
-    ["session.fork.preview", "session.switch.preview"],
+    [
+      "session.fork.preview",
+      "session.switch.preview",
+      "session.git.ship.preview",
+      "pr.merge.preview",
+    ],
   );
 });
 

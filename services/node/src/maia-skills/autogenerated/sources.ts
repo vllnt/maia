@@ -267,8 +267,10 @@ Tools below load by group.
 - \`pr_link\`: link your pull request by \`url\`.
 - \`pr_status\`: your pull requests' state.
 - \`pr_unlink\`: \`linkId\`, \`expectedRevision\` from \`pr_status\`.
-- \`session_fork_preview\`: propose a fork; your user confirms.
+- \`session_fork_preview\`: a fork for your user to confirm.
 - \`session_switch_preview\`
+- \`session_git_ship_preview\`
+- \`pr_merge_preview\`
 - \`browser_open\`
 - \`browser_navigate\`
 - \`browser_snapshot\`
@@ -287,10 +289,9 @@ Board work:
 - Never hold work without a task. \`board_task_release\` a task you will not
   finish.
 
-Git: in a coding Session the worktree's Git directory is read-only, so
-\`git commit\` fails. Leave changes uncommitted: \`session_git_ship_preview\`
-or \`session archive\` commits them. Never fail a task or ask for Git access
-for it.
+Git: a coding Session's Git directory is read-only, so \`git commit\`
+fails. Leave changes uncommitted: a ship or \`session archive\` commits
+them. Never fail a task or ask for Git access.
 
 Task changes pass \`expectedRevision\`; settles also pass \`claimToken\`. On
 \`claim_lost\` someone else holds the task: stop.
@@ -339,6 +340,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
       "sha256:d54d791329f6ccfee198e7ac3683c63bec418fe5fdc125f5fc764be17f3d46f2",
+      "sha256:7223799cd09eb47ec360ca6d43570fddf47a23904b34c87a460bbc29fb5357c0",
     ],
   },
 } satisfies Record<
