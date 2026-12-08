@@ -176,6 +176,11 @@ native helper reports it. Use a private `XDG_RUNTIME_DIR` outside it, or set
 folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
 the corrected setting.
 
+A sandboxed Codex Session is refused the same way, before it launches, with
+`host_read_denial_in_tmp` when the runtime folder or Maia's auth file lies
+inside `/tmp`; `maia status` shows it as `read denials: inside /tmp`. See
+[Codex CLI](../executors/codex-cli.mdx).
+
 `runtime.root` puts all of a profile's files in one folder you can remove:
 
 ```toml

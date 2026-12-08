@@ -612,6 +612,13 @@ const localNodeExecutorHostEffectSchema = Schema.Struct({
       }),
     ]),
   ),
+  /**
+   * Where the Node's worker read denials (its runtime folder and the provider
+   * auth file) lie: `inside_tmp` when one lies inside `/tmp`, which Codex's
+   * sandbox hides before it mounts the denial, so the Node refuses sandboxed
+   * Codex Sessions until the owner moves it. A Node that reads none sends none.
+   */
+  readDenials: Schema.optional(Schema.Literals(["inside_tmp", "outside_tmp"])),
   socat: Schema.Literals(["found", "missing"]),
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });

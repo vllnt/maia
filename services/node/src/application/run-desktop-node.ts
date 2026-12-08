@@ -130,7 +130,6 @@ import {
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
-  defaultProviderPoolUserRoot,
   makeProviderPoolService,
   makeProviderPoolStore,
   type ProviderPoolService,
@@ -271,6 +270,7 @@ import {
   configuredStatus,
   type NodeBuild,
   nodeExecutorHost,
+  workerReadDenials,
 } from "./node-status.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
@@ -1238,29 +1238,19 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
 );
 
 /** Vendor executor registry; each vendor adapter is one entry. */
-/**
- * What no worker tree reads on Linux: the profile runtime directory (its
- * connection descriptor and the operator's bearer) and the Maia auth file.
- */
-const workerReadDenials = (
-  input: RuntimeInput,
-  environment: NodeJS.ProcessEnv,
-): readonly string[] => [
-  input.paths.runtimeDirectory,
-  join(defaultProviderPoolUserRoot(environment), "auth.json"),
-];
-
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   const environment = input.executorEnvironment;
   return {
     approvals: base.storage.database.approvals,
     environment,
-    executorHost: nodeExecutorHost,
+    executorHost: nodeExecutorHost(
+      workerReadDenials(input.paths.runtimeDirectory, environment),
+    ),
     leasedPorts: base.portLeases.leasedPorts,
     maiaVersion: input.options.version ?? "0.0.0",
     manager: base.processResources.manager,
     readConnection: base.storage.database.readConnection,
-    readDenials: workerReadDenials(input, environment),
+    readDenials: workerReadDenials(input.paths.runtimeDirectory, environment),
     recordLimit: base.storage.database.recordConnectionLimit,
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
@@ -1508,7 +1498,7 @@ const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
     return yield* makeSkillsListService({
       environment,
       manager: yield* ProcessResourceManager,
-      readDenials: workerReadDenials(input, environment),
+      readDenials: workerReadDenials(input.paths.runtimeDirectory, environment),
     });
   }).pipe(
     Effect.provide(remotePlatformLayer),

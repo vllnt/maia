@@ -47,6 +47,8 @@ When the Node cannot run a Codex Session, `maia executors show codex-cli` and `m
 
 When Codex rejects the Session's start, the Session's error keeps a short copy of what Codex said: control characters removed, home folders shown as `~`, values of `NAME=value` pairs, tokens, keys and long opaque strings replaced with `[redacted]`, and at most 240 characters. The Node's log keeps the same copy. A sandbox failure points at `maia status`, which shows whether the host gives Codex `bwrap` and user namespaces; any other reason points at `maia doctor`.
 
+On Linux, Codex's sandbox mounts `/tmp` unwritable before it mounts Maia's denials of the Node's runtime folder and Maia's auth file, so bubblewrap cannot make a mount point inside `/tmp` (`Can't mkdir parents for /tmp/...`, measured on Codex 0.153.4 and 0.172.0). The Node keeps every denial and refuses a sandboxed Codex Session up front instead: `session.create` fails with `host_read_denial_in_tmp` while either path, as named or where its links lead, lies inside `/tmp`. That is the default when `XDG_RUNTIME_DIR` is unset, since the runtime folder then falls back to `<tmp>/maia-<uid>`. `maia status` shows the same condition as `read denials: inside /tmp`. Set `XDG_RUNTIME_DIR` or `runtime.root` (and `MAIA_HOME`, if the auth file is there) to a private folder outside `/tmp`, then restart the Node. A host-authority Session runs no sandbox and is not refused.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).

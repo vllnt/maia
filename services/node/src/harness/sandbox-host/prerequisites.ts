@@ -1,4 +1,4 @@
-import { delimiter, isAbsolute, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 
 import {
   EXECUTOR_HOST_ERROR_CODES,
@@ -20,6 +20,8 @@ export type ExecutorHostSources = {
   /** The Node's own PATH, which every vendor launch inherits; empty when unset. */
   readonly path: string;
   readonly profiles?: string;
+  /** The paths every worker profile denies; none read, none reported. */
+  readonly readDenials?: readonly string[];
   readonly restrictSysctl?: string;
 };
 
@@ -105,6 +107,60 @@ export const readUserNamespaces = (
 ) => userNamespaces(fileSystem, sources);
 
 /**
+ * Where a path lies: its deepest existing ancestor with links resolved,
+ * then the part that does not exist yet.
+ */
+const realLocation = (
+  fileSystem: FileSystemService,
+  path: string,
+): Effect.Effect<string> =>
+  fileSystem
+    .realPath(path)
+    .pipe(
+      Effect.catch(() =>
+        dirname(path) === path
+          ? Effect.succeed(path)
+          : realLocation(fileSystem, dirname(path)).pipe(
+              Effect.map((parent) => join(parent, basename(path))),
+            ),
+      ),
+    );
+
+/**
+ * The read denials as named and where they lie, so a link in either
+ * path (macOS's `/var`, a linked home folder or auth file) cannot route a
+ * read around a vendor sandbox's `deny` entry.
+ */
+export const denialLocations = (
+  fileSystem: FileSystemService,
+  denials: readonly string[],
+): Effect.Effect<readonly string[]> =>
+  Effect.forEach(denials, (path) =>
+    realLocation(fileSystem, path).pipe(
+      Effect.map((real) => (real === path ? [path] : [path, real])),
+    ),
+  ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
+
+/**
+ * Codex's Linux sandbox mounts `/tmp` unwritable before it mounts a denial, so
+ * bubblewrap cannot make the mount point of one inside it ("Can't mkdir
+ * parents for /tmp/...", measured on Codex 0.153.4 and 0.172.0).
+ */
+const insideTemporaryRoot = (path: string): boolean => path.startsWith("/tmp/");
+
+const readDenialsOnHost = (
+  fileSystem: FileSystemService,
+  denials: readonly string[],
+) =>
+  denialLocations(fileSystem, denials).pipe(
+    Effect.map((paths) =>
+      paths.some(insideTemporaryRoot)
+        ? ("inside_tmp" as const)
+        : ("outside_tmp" as const),
+    ),
+  );
+
+/**
  * What a Linux host gives the vendors' own sandboxes, read without running
  * or writing anything, on every call.
  */
@@ -113,8 +169,12 @@ export const readExecutorHost = Effect.fn("ExecutorHost.read")(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const directories = absoluteDirectories(sources.path);
+  const denials = sources.readDenials ?? [];
   return {
     bubblewrap: yield* onPath(fileSystem, directories, "bwrap"),
+    ...(denials.length === 0
+      ? {}
+      : { readDenials: yield* readDenialsOnHost(fileSystem, denials) }),
     socat: yield* onPath(fileSystem, directories, "socat"),
     userNamespaces: yield* userNamespaces(fileSystem, sources),
   } satisfies ExecutorHost;
@@ -137,6 +197,23 @@ const missingProgram = (who: string, program: "bwrap" | "socat") =>
     `${who} on this Linux Node need ${program === "bwrap" ? "bubblewrap" : "socat"}, and no ${program} is on the Node's PATH: install the ${program === "bwrap" ? "bubblewrap" : "socat"} package, then retry.`,
   );
 
+/** Codex confines every command with bubblewrap, at any access, and mounts Maia's read denials. */
+const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
+  if (host.bubblewrap === "missing")
+    return missingProgram("Codex Sessions", "bwrap");
+  if (host.userNamespaces === "restricted")
+    return refusal(
+      EXECUTOR_HOST_ERROR_CODES.userNamespaces,
+      "Codex Sessions on this Linux Node need user namespaces for bubblewrap, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile.",
+    );
+  return host.readDenials === "inside_tmp"
+    ? refusal(
+        EXECUTOR_HOST_ERROR_CODES.readDenials,
+        "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node.",
+      )
+    : undefined;
+};
+
 /**
  * Why this host cannot run the executor's own sandbox at this access, or
  * nothing: Codex confines every command with bubblewrap, and a coding
@@ -149,16 +226,7 @@ export const executorHostRefusal = (
   access: "read" | "write",
 ): NodeRuntimeError | undefined => {
   if (host === undefined) return undefined;
-  if (executor === EXECUTOR_IDS.codex) {
-    if (host.bubblewrap === "missing")
-      return missingProgram("Codex Sessions", "bwrap");
-    return host.userNamespaces === "restricted"
-      ? refusal(
-          EXECUTOR_HOST_ERROR_CODES.userNamespaces,
-          "Codex Sessions on this Linux Node need user namespaces for bubblewrap, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile.",
-        )
-      : undefined;
-  }
+  if (executor === EXECUTOR_IDS.codex) return codexHostRefusal(host);
   if (access === "read") return undefined;
   const who = "Coding Claude Code Sessions";
   if (host.bubblewrap === "missing") return missingProgram(who, "bwrap");

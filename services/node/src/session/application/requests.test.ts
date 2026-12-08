@@ -651,3 +651,55 @@ it.effect(
       expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
     }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "creation refuses a sandboxed Codex Session whose Node keeps a read denial inside /tmp, with the fix, before writing",
+  () =>
+    Effect.gen(function* () {
+      const { database, paths, root } = yield* acquireTestNode;
+      // A Linux host with no XDG_RUNTIME_DIR: the runtime folder is under /tmp.
+      const host = Effect.succeed({
+        bubblewrap: "found",
+        readDenials: "inside_tmp",
+        socat: "found",
+        userNamespaces: "allowed",
+      } as const);
+      const codex = {
+        activateSession: () => Effect.die("must not activate"),
+        interruptRunningTurn: () => Effect.die("must not interrupt"),
+        observeSessions: Effect.succeed([]),
+        requireUsable: (access: "host" | "read" | "write") =>
+          access === "host"
+            ? Effect.void
+            : requireExecutorHost(host, "codex-cli", access),
+        steerRunningTurn: steerUnsupported,
+        stopSession: () => Effect.succeed(true),
+        wakeSession: () => Effect.void,
+      };
+      const failure = yield* executeSessionRequest(
+        {
+          database,
+          executors: testExecutorRegistry({ ["codex-cli"]: codex }),
+          inspector,
+          runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+        },
+        {
+          method: "session.create",
+          parameters: {
+            commandId: "command_codex_tmp",
+            executor: "codex-cli",
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+          },
+        },
+      ).pipe(Effect.flip);
+
+      expect(failure).toMatchObject({
+        code: "host_read_denial_in_tmp",
+        message: expect.stringContaining(
+          "Set XDG_RUNTIME_DIR or runtime.root",
+        ) as string,
+      });
+      expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
+    }).pipe(Effect.scoped),
+);

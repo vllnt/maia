@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reachText, storageText, updateView } from "./node-health";
+import { reachText, sandboxText, storageText, updateView } from "./node-health";
 
 import type { NodeStatus, UpdateCheck } from "..";
 
@@ -38,6 +38,25 @@ describe("storageText", () => {
         storage: { integrity: "unavailable", schemaVersion: 7 },
       }),
     ).toBe("Unavailable, schema 7");
+  });
+});
+
+describe("sandboxText", () => {
+  const HOST = {
+    bubblewrap: "found",
+    socat: "found",
+    userNamespaces: "allowed",
+  } as const;
+
+  it("warns when a read denial lies inside /tmp, where Codex cannot mount it", () => {
+    expect(
+      sandboxText({ executorHost: { ...HOST, readDenials: "inside_tmp" } }),
+    ).toBe(
+      "bubblewrap found · socat found · user namespaces allowed · read denials inside /tmp (refuses Codex)",
+    );
+    expect(
+      sandboxText({ executorHost: { ...HOST, readDenials: "outside_tmp" } }),
+    ).toBe("bubblewrap found · socat found · user namespaces allowed");
   });
 });
 

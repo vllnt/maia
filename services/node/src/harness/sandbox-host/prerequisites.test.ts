@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, PlatformError } from "effect";
 import { describe, expect } from "vitest";
 
 import {
@@ -122,6 +122,58 @@ describe("executor host read", () => {
   );
 });
 
+/** A host whose links the test names: each key resolves to its value, any other path does not exist. */
+const readDenialsOn = (
+  links: Readonly<Record<string, string>>,
+  readDenials: readonly string[],
+) =>
+  readExecutorHost({ path: "", readDenials }).pipe(
+    Effect.provide(
+      FileSystem.layerNoop({
+        realPath: (path) =>
+          path in links
+            ? Effect.succeed(links[path] ?? path)
+            : Effect.fail(
+                PlatformError.systemError({
+                  _tag: "NotFound",
+                  method: "realPath",
+                  module: "FileSystem",
+                  pathOrDescriptor: path,
+                }),
+              ),
+      }),
+    ),
+    Effect.map((host) => host.readDenials),
+  );
+
+describe("worker read denials", () => {
+  it.effect(
+    "lie inside /tmp when a denial, as named or where its links lead, is inside it",
+    () =>
+      Effect.gen(function* () {
+        const runtime = "/home/user/.cache/run/maia/0123456789abcdef";
+        const auth = "/home/user/.maia/auth.json";
+        expect(yield* readDenialsOn({}, [runtime, auth])).toBe("outside_tmp");
+        // The default runtime root with no XDG_RUNTIME_DIR.
+        expect(
+          yield* readDenialsOn({}, ["/tmp/maia-1000/0123456789abcdef", auth]),
+        ).toBe("inside_tmp");
+        // A runtime folder outside /tmp whose parent links into it.
+        expect(
+          yield* readDenialsOn({ "/home/user/.cache/run": "/tmp/run" }, [
+            runtime,
+            auth,
+          ]),
+        ).toBe("inside_tmp");
+        // /tmp itself is Codex's own mask, and a sibling folder is not inside it.
+        expect(yield* readDenialsOn({}, ["/tmp", "/tmpfoo/x"])).toBe(
+          "outside_tmp",
+        );
+        expect(yield* readDenialsOn({}, [])).toBeUndefined();
+      }),
+  );
+});
+
 const READY: ExecutorHost = {
   bubblewrap: "found",
   socat: "found",
@@ -200,6 +252,33 @@ describe("executor host refusal", () => {
       });
     });
     expect(refusalOf(READY, "claude-code", "write")).toBeUndefined();
+  });
+
+  it("refuses Codex at any access while a read denial lies inside /tmp, and names the fix", () => {
+    (["read", "write"] as const).forEach((access) => {
+      expect(
+        refusalOf({ ...READY, readDenials: "inside_tmp" }, "codex-cli", access),
+      ).toEqual({
+        code: "host_read_denial_in_tmp",
+        message:
+          "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node. The owner applies the fix; Maia never changes the host. 'maia status' lists every prerequisite.",
+      });
+      expect(
+        refusalOf(
+          { ...READY, readDenials: "outside_tmp" },
+          "codex-cli",
+          access,
+        ),
+      ).toBeUndefined();
+    });
+    // Claude Code's sandbox mounts its own denials, so this never refuses it.
+    expect(
+      refusalOf(
+        { ...READY, readDenials: "inside_tmp" },
+        "claude-code",
+        "write",
+      ),
+    ).toBeUndefined();
   });
 
   it("refuses nothing where the Node reads no host, off Linux", () => {

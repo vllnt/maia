@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
@@ -15,6 +16,7 @@ import {
   readExecutorHost,
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
+import { defaultProviderPoolUserRoot } from "../provider/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
 import { readHostStatus } from "../session/admission/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
@@ -34,16 +36,34 @@ const procEnvironMitigationOnHost = FileSystem.FileSystem.pipe(
 );
 
 /**
- * What this Linux host gives the vendor executors' own sandboxes, read on
- * each use from the Node's PATH and the kernel; nothing on other platforms.
+ * What no worker tree reads on Linux: the profile runtime directory (its
+ * connection descriptor and the operator's bearer) and the Maia auth file.
  */
-export const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
+export const workerReadDenials = (
+  runtimeDirectory: string,
+  environment: NodeJS.ProcessEnv,
+): readonly string[] => [
+  runtimeDirectory,
+  join(defaultProviderPoolUserRoot(environment), "auth.json"),
+];
+
+/**
+ * What this Linux host gives the vendor executors' own sandboxes, read on
+ * each use from the Node's PATH, the kernel and where the worker read
+ * denials lie; nothing on other platforms.
+ */
+export const nodeExecutorHost = (
+  readDenials: readonly string[],
+): Effect.Effect<ExecutorHost | undefined> =>
   process.platform === "linux"
     ? Config.String("PATH").pipe(
         Config.withDefault(""),
         Effect.orElseSucceed(() => ""),
         Effect.flatMap((path) =>
-          Effect.all([readExecutorHost({ path }), procEnvironMitigationOnHost]),
+          Effect.all([
+            readExecutorHost({ path, readDenials }),
+            procEnvironMitigationOnHost,
+          ]),
         ),
         Effect.map(([host, procEnvironMitigation]): ExecutorHost => ({
           ...host,
@@ -130,6 +150,8 @@ export type StatusInput = {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
   };
+  /** The environment worker launches inherit; with a `runtimeDirectory`, status reads where the worker read denials lie. */
+  readonly executorEnvironment?: Readonly<NodeJS.ProcessEnv>;
   readonly options?: NodeBuild & {
     readonly headlessApprovals?: "off" | "on";
     readonly hostAuthority?: HostAuthoritySetting;
@@ -137,10 +159,20 @@ export type StatusInput = {
   /** With a `stateDirectory`, status reads the host's load, memory and disk there. */
   readonly paths: {
     readonly profile: string;
+    readonly runtimeDirectory?: string;
     readonly stateDirectory?: string;
   };
   readonly startedAt: string;
 };
+
+/** The worker read denials status reads, when it knows the Node's runtime folder and environment. */
+const statusReadDenials = ({
+  executorEnvironment,
+  paths,
+}: StatusInput): readonly string[] =>
+  paths.runtimeDirectory === undefined || executorEnvironment === undefined
+    ? []
+    : workerReadDenials(paths.runtimeDirectory, executorEnvironment);
 
 /** What `node.status` says of the build: each of its facts the build has. */
 const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
@@ -167,7 +199,7 @@ export const createStatus = (
 ) =>
   Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
-    const executorHost = yield* nodeExecutorHost;
+    const executorHost = yield* nodeExecutorHost(statusReadDenials(input));
     const host = yield* statusOfHost(input.paths.stateDirectory, detail);
     const hostName = yield* readHostName;
     return {

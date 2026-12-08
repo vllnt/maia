@@ -74,4 +74,7 @@ export const sandboxText = ({
         `bubblewrap ${executorHost.bubblewrap}`,
         `socat ${executorHost.socat}`,
         USER_NAMESPACES[executorHost.userNamespaces],
+        ...(executorHost.readDenials === "inside_tmp"
+          ? ["read denials inside /tmp (refuses Codex)"]
+          : []),
       ].join(" · ");
