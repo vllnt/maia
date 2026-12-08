@@ -89,6 +89,8 @@ const SOURCE_PATHS = {
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  sessionBackgroundContract:
+    "packages/protocol/src/session/background/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -433,6 +435,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
+ *   sessionBackgroundContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -2490,6 +2493,7 @@ const loadRegistrySources = (root) => {
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2734,6 +2738,7 @@ const parseLoadedSources = (required) => ({
     ...parseContractMethods(requiredText(required.contract)),
     ...parseContractMethods(requiredText(required.mcpServersContract)),
     ...parseContractMethods(requiredText(required.projectLinksContract)),
+    ...parseContractMethods(requiredText(required.sessionBackgroundContract)),
   ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
