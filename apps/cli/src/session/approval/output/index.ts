@@ -12,4 +12,5 @@ export {
   formatMergedInbox,
   type InboxCliResult,
   isApprovalResult,
+  proposerOf,
 } from "./format.js";

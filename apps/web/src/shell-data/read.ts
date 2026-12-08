@@ -18,6 +18,7 @@ import type {
 import type { GoalThread, ProjectBoard } from "./goals";
 import { gatewaysOf, type ModelLists } from "./models";
 import type { TurnWords } from "./project";
+import { readApprovalHistory } from "./requests";
 import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
@@ -493,6 +494,20 @@ export const shownTranscripts = (
 };
 
 /**
+ * A Session's stream read beside its approval history (`approval.list`),
+ * which a Session with no history yet has none of.
+ */
+const withApprovals = <TStream, TError, TNeeds>(
+  sessionId: string,
+  history: boolean,
+  stream: Effect.Effect<TStream, TError, TNeeds>,
+) =>
+  Effect.all(
+    [stream, history ? readApprovalHistory(sessionId) : Effect.succeed([])],
+    { concurrency: 2 },
+  );
+
+/**
  * The transcript of one Session and whether a turn runs on it now; `history`
  * as `hasHistory` reads the Session. The page's `histories` hold what it read,
  * so the next read asks for the newer messages alone. A busy Node fails the read,
@@ -503,10 +518,18 @@ export const readTranscript = (
   history: boolean,
   histories?: HeldHistories,
 ) =>
-  readStream(sessionId, history, histories).pipe(
+  withApprovals(
+    sessionId,
+    history,
+    readStream(sessionId, history, histories),
+  ).pipe(
     Effect.map(
-      ({ activeTurn, earlier, fault, messages, queue }): ReadTranscript => ({
+      ([
+        { activeTurn, earlier, fault, messages, queue },
+        approvals,
+      ]): ReadTranscript => ({
         ...(activeTurn === undefined ? {} : { activeTurnId: activeTurn.id }),
+        ...(approvals.length === 0 ? {} : { approvals }),
         ...(earlier === undefined || earlier === 0 ? {} : { earlier }),
         ...(fault === undefined ? {} : { fault }),
         messages,

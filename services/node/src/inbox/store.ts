@@ -81,6 +81,7 @@ export const inboxItemIdOf = (posting: InboxPosting): string =>
 
 const rowSchema = Schema.Struct({
   approvalId: Schema.NullOr(Schema.String),
+  botName: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   itemId: Schema.String,
   kind: Schema.String,
@@ -100,10 +101,13 @@ const SELECT = `SELECT i.item_id AS itemId, i.principal_id AS principalId,
     i.kind AS kind, i.state AS state, i.approval_id AS approvalId,
     i.secret_name AS secretName, i.session_id AS sessionId, i.turn_id AS turnId,
     i.snoozed_until AS snoozedUntil, i.title AS title, i.created_at AS createdAt,
-    i.updated_at AS updatedAt, CAST(r.revision AS TEXT) AS revision
+    i.updated_at AS updatedAt, CAST(r.revision AS TEXT) AS revision,
+    p.name AS botName
   FROM inbox_items i
   JOIN aggregate_revisions r
-    ON r.aggregate_type = '${INBOX_AGGREGATE_TYPE}' AND r.aggregate_id = i.item_id`;
+    ON r.aggregate_type = '${INBOX_AGGREGATE_TYPE}' AND r.aggregate_id = i.item_id
+  LEFT JOIN inbox_confirmations c ON c.item_id = i.item_id
+  LEFT JOIN node_principals p ON p.principal_id = c.bot_principal_id`;
 
 /** The fields a value holds, without the ones it leaves empty. */
 const present = (
@@ -124,6 +128,7 @@ const itemOf = (raw: unknown, now: string): InboxItem => {
     return inboxItemSchema.parse({
       ...present({
         approvalId: row.approvalId,
+        botName: row.botName,
         secretName: row.secretName,
         sessionId: row.sessionId,
         snoozedUntil: woke ? undefined : row.snoozedUntil,

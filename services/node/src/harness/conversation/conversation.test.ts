@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
+import {
+  declineFeedbackMessage,
+  type WorkerApprovalOutcome,
+} from "./approvals.js";
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
   activation,
@@ -235,5 +239,26 @@ describe("shared Session conversation scheduler", () => {
         true,
       );
     });
+  });
+});
+
+describe("decline feedback", () => {
+  it("hands the person's words over for a decline that carries them alone", () => {
+    const outcomes: readonly (undefined | WorkerApprovalOutcome)[] = [
+      {
+        decision: "deny",
+        feedback: "Use the staging Node.",
+        reason: "Use the staging Node.",
+      },
+      { decision: "deny", reason: "No person answered in time." },
+      { decision: "approve", forSession: false },
+      undefined,
+    ];
+    expect(outcomes.map(declineFeedbackMessage)).toEqual([
+      "I declined that request. My feedback: Use the staging Node.",
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

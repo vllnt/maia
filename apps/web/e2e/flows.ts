@@ -326,7 +326,7 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-answer",
-    operations: ["approval.respond", "approval.show"],
+    operations: ["approval.list", "approval.respond", "approval.show"],
     routeKinds: ["session"],
     title: "A person answers a Session's question",
     userFlow: "F4",
@@ -603,6 +603,7 @@ export const FLOWS: readonly Flow[] = [
     operations: [
       "approval.show",
       "inbox.list",
+      "inbox.respond",
       "inbox.settle",
       "inbox.show",
       "inbox.snooze",

@@ -156,6 +156,27 @@ void test("inbox text names the secret a request asks for and the command that s
   );
 });
 
+void test("inbox text names the bot whose proposal an item holds", () => {
+  const proposal = {
+    botName: "front-desk",
+    createdAt: at,
+    itemId: `inbox_${"d".repeat(32)}`,
+    kind: "confirmation",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    state: "open",
+    updatedAt: at,
+  } as const;
+  assert.match(
+    formatInboxResult({
+      command: "inbox.list",
+      result: { items: [proposal], method: "inbox.list" },
+    }),
+    / {2}confirmation from front-desk {2}open /u,
+  );
+});
+
 void test("inbox text names a must-read item's title, prints its text and how to mark it read (MUSTREAD-1)", () => {
   const mustRead = {
     createdAt: at,

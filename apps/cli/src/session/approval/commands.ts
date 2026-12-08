@@ -44,6 +44,7 @@ import {
   formatMergedApprovals,
   formatMergedInbox,
   type InboxCliResult,
+  proposerOf,
 } from "./output/index.js";
 
 type ApprovalVerb = "answer" | "approve" | "deny";
@@ -661,7 +662,7 @@ const proposalConfirmed = (
   if (prompt === undefined) return Effect.succeed(false);
   return Effect.map(
     prompt(
-      `Run ${proposal.operation} as you, as ${proposal.principalId} proposed? [y/N] `,
+      `Run ${proposal.operation} as you, as ${proposerOf(proposal)} proposed? [y/N] `,
     ),
     (answer) => ["y", "yes"].includes((answer ?? "").toLowerCase()),
   );

@@ -9,6 +9,7 @@ import { type Principal, PrincipalAvatar } from "../people";
 import { RequestPeekCard } from "../requests";
 import { SecretAnswer } from "../secrets";
 
+import { BotProposal } from "./confirmation";
 import type { InboxItem } from "./model";
 import { MustRead } from "./must-read";
 import { snoozeUntilOf } from "./triage";
@@ -51,7 +52,9 @@ export const Crumbs = ({
           key={crumb.href}
         >
           {index === 0 ? null : <span aria-hidden="true">›</span>}
-          <span className="truncate">{crumb.label}</span>
+          <span className="truncate" title={crumb.label}>
+            {crumb.label}
+          </span>
         </span>
       ))}
     </span>
@@ -151,13 +154,17 @@ const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
 
 /**
  * What the person can do from the Inbox: answer the request the Session
- * waits on (`approval.respond`, through the request book), set the secret
+ * waits on (`approval.respond`, through the request book), approve or deny
+ * a bot's proposal (`inbox.respond`), set the secret
  * it asked for, mark the Node's item done or snooze it, archive the
  * Session, or open it.
  */
 const Actions = ({ item }: { readonly item: InboxItem }) => (
   <div className="flex flex-col gap-y-3">
     {item.wait === undefined ? null : <RequestPeekCard wait={item.wait} />}
+    {item.kind === "proposal" && item.node !== undefined ? (
+      <BotProposal itemId={item.node.id} />
+    ) : null}
     {item.secretName === undefined ? null : (
       <SecretAnswer name={item.secretName} />
     )}
