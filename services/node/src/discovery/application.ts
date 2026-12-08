@@ -17,6 +17,7 @@ import {
   type DiscoveryServices,
   listDiscoveredSessions,
   readSessionHistory,
+  searchSessionHistory,
 } from "./sessions/index.js";
 
 export type DiscoveryRequestServices = DetachServices &
@@ -61,6 +62,8 @@ const dispatch = (
       return previewDetach(services, actorId, request.parameters);
     case "session.history.read":
       return readSessionHistory(services, request.parameters);
+    case "session.history.search":
+      return searchSessionHistory(services, request.parameters);
   }
 };
 

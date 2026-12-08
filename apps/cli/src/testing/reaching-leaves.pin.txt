@@ -194,6 +194,7 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session interaction list
 session interaction show
 session list

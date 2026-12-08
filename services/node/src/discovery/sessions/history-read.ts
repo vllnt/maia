@@ -2,8 +2,14 @@ import type {
   SessionHistoryMessage,
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
+  SessionHistorySearchParameters,
+  SessionHistorySearchResult,
 } from "@maiaos/protocol";
-import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  MAX_HISTORY_PAGE_SIZE,
+  VENDOR_EXECUTOR_IDS,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -164,29 +170,52 @@ const mapped = <TEntry>(
     return [turnId === undefined ? message : { ...message, turnId }];
   });
 
+type ClaudeEntries = Effect.Success<
+  ReturnType<HistoryServices["claude"]["messages"]>
+>;
+
+const claudeMessages = (
+  entries: ClaudeEntries,
+  target: Target,
+  offset: number,
+) =>
+  mapped(entries, {
+    key: ({ uuid }) => uuid,
+    map: (index, entry) =>
+      claudeHistoryMessage(
+        index,
+        entry,
+        entry.uuid === target.handoff?.key ? target.handoff.from : undefined,
+      ),
+    offset,
+    turns: target.turns,
+  });
+
 /** The SDK pages Claude transcripts itself. */
 const claudePage = (services: HistoryServices, target: Target, page: Page) =>
   services.claude.messages(target.nativeId, page, target.configRoot).pipe(
     Effect.map((entries) => ({
-      messages: mapped(entries, {
-        key: ({ uuid }) => uuid,
-        map: (index, entry) =>
-          claudeHistoryMessage(
-            index,
-            entry,
-            entry.uuid === target.handoff?.key
-              ? target.handoff.from
-              : undefined,
-          ),
-        offset: page.offset,
-        turns: target.turns,
-      }),
+      messages: claudeMessages(entries, target, page.offset),
       more: entries.length === page.limit,
     })),
   );
 
+/** Take one snapshot, so a search neither parses the whole file per page
+ * nor mixes pages from different versions of a transcript. */
+const claudeHistory = (services: HistoryServices, target: Target) =>
+  services.claude.messages(target.nativeId, {}, target.configRoot).pipe(
+    Effect.map((entries) => ({ limit, offset }: Page) => ({
+      messages: claudeMessages(
+        entries.slice(offset, offset + limit),
+        target,
+        offset,
+      ),
+      more: offset + limit < entries.length,
+    })),
+  );
+
 /** Codex returns the thread's items; Maia keeps the requested slice. */
-const codexPage = (services: HistoryServices, target: Target, page: Page) =>
+const codexHistory = (services: HistoryServices, target: Target) =>
   services.codex.items(target.nativeId, target.configRoot).pipe(
     Effect.map((items) => {
       /** The first item of the handoff's turn: the message it started with. */
@@ -195,7 +224,7 @@ const codexPage = (services: HistoryServices, target: Target, page: Page) =>
         handoff === undefined
           ? -1
           : items.findIndex(({ turnId }) => turnId === handoff.key);
-      return {
+      return (page: Page) => ({
         messages: mapped(items.slice(page.offset, page.offset + page.limit), {
           key: ({ turnId }) => turnId,
           map: (index, { item }) =>
@@ -208,7 +237,7 @@ const codexPage = (services: HistoryServices, target: Target, page: Page) =>
           turns,
         }),
         more: page.offset + page.limit < items.length,
-      };
+      });
     }),
   );
 
@@ -226,7 +255,7 @@ export const readSessionHistory = Effect.fn("Discovery.readHistory")(function* (
   const read =
     target.executor === EXECUTOR_IDS.claudeCode
       ? yield* claudePage(services, target, page)
-      : yield* codexPage(services, target, page);
+      : (yield* codexHistory(services, target))(page);
   return {
     executor: target.executor,
     messages: read.messages,
@@ -236,3 +265,89 @@ export const readSessionHistory = Effect.fn("Discovery.readHistory")(function* (
     offset: page.offset,
   };
 });
+
+type SearchMatch = SessionHistorySearchResult["matches"][number];
+
+const excerptOf = (
+  message: SessionHistoryMessage,
+  match: string,
+  start: number,
+): SearchMatch => ({
+  after: message.text.slice(start + match.length, start + match.length + 60),
+  before: message.text.slice(Math.max(0, start - 60), start),
+  match,
+  messageIndex: message.index,
+  start,
+});
+
+type RecordMatch = (
+  message: SessionHistoryMessage,
+  match: string,
+  index: number,
+) => void;
+
+const collectMatches = (
+  messages: readonly SessionHistoryMessage[],
+  literal: RegExp,
+  record: RecordMatch,
+) => {
+  messages.forEach((message) => {
+    // The conversation renders a compaction marker without its summary.
+    if (message.role === "compaction") return;
+    [...message.text.matchAll(literal)].forEach(({ 0: match, index }) => {
+      record(message, match, index);
+    });
+  });
+};
+
+type HistoryPage = {
+  messages: readonly SessionHistoryMessage[];
+  more: boolean;
+};
+
+const countMatches = (
+  read: (page: Page) => HistoryPage,
+  literal: RegExp,
+  { limit, offset }: { readonly limit: number; readonly offset: number },
+) => {
+  const matches: SearchMatch[] = [];
+  let total = 0;
+  let more = true;
+  let startAt = 0;
+  const scanPage = () =>
+    read({ limit: MAX_HISTORY_PAGE_SIZE, offset: startAt });
+  const record: RecordMatch = (message, match, index) => {
+    if (total >= offset && matches.length < limit)
+      matches.push(excerptOf(message, match, index));
+    total += 1;
+  };
+  return Effect.whileLoop({
+    body: () => Effect.yieldNow.pipe(Effect.map(scanPage)),
+    step: (page) => {
+      collectMatches(page.messages, literal, record);
+      more = page.more;
+      startAt += MAX_HISTORY_PAGE_SIZE;
+    },
+    while: () => more,
+  }).pipe(Effect.map(() => ({ matches, total })));
+};
+
+/** Counts occurrences in transcript order and returns the requested page. */
+export const searchSessionHistory = Effect.fn("Discovery.searchHistory")(
+  function* (
+    services: HistoryServices,
+    { limit, offset = 0, query, sessionId }: SessionHistorySearchParameters,
+  ): Effect.fn.Return<SessionHistorySearchResult, NodeRuntimeError> {
+    const target = yield* sessionTarget(services, sessionId);
+    const read =
+      target.executor === EXECUTOR_IDS.codex
+        ? yield* codexHistory(services, target)
+        : yield* claudeHistory(services, target);
+    const literal = new RegExp(
+      query.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+      "giu",
+    );
+    const result = yield* countMatches(read, literal, { limit, offset });
+    return { ...result, method: "session.history.search", offset, sessionId };
+  },
+);

@@ -774,6 +774,7 @@ const makeDefaultCliDependencies = (
       names: [
         "listDiscoveredSessions",
         "readSessionHistory",
+        "searchSessionHistory",
         "previewSessionAdopt",
         "confirmSessionAdopt",
       ],

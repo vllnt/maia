@@ -502,6 +502,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session history search <session-id> <text> [--offset <n>] [--limit <1..50>]",
+      1,
+      "session.history.search",
+      "Find literal text in a Session's history.",
+      {
+        example: 'maia session history search session_1 "build failed"',
+        route: "<session-id>",
+        run: [discovery, "runHistorySearch"],
+      },
+    ],
+    [
       "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],

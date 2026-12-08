@@ -31,6 +31,8 @@ import {
   sessionHistoryMessageEffectSchema,
   sessionHistoryReadParametersEffectSchema,
   sessionHistoryReadResultEffectSchema,
+  sessionHistorySearchParametersEffectSchema,
+  sessionHistorySearchResultEffectSchema,
   sessionWriterEffectSchema,
 } from "./effect-schema.js";
 
@@ -67,6 +69,18 @@ export const sessionHistoryReadResultSchema = makeEffectRuntimeSchema(
 );
 export type SessionHistoryReadResult = InferRuntimeSchema<
   typeof sessionHistoryReadResultSchema
+>;
+export const sessionHistorySearchParametersSchema = makeEffectRuntimeSchema(
+  sessionHistorySearchParametersEffectSchema,
+);
+export type SessionHistorySearchParameters = InferRuntimeSchema<
+  typeof sessionHistorySearchParametersSchema
+>;
+export const sessionHistorySearchResultSchema = makeEffectRuntimeSchema(
+  sessionHistorySearchResultEffectSchema,
+);
+export type SessionHistorySearchResult = InferRuntimeSchema<
+  typeof sessionHistorySearchResultSchema
 >;
 export const sessionHistoryMessageSchema = makeEffectRuntimeSchema(
   sessionHistoryMessageEffectSchema,
