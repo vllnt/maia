@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { bridgeScript } from "@maiaos/sdk/node/effect";
+import { Effect, Random } from "effect";
 
 import { MANAGED_HEADER } from "./facts.js";
 import {
@@ -1136,6 +1137,13 @@ export const renderCheckDatabaseScript = (
   ].join("\n");
 
 /** The restore point `release use` keeps in a Maia home: the one its newest switch took. */
+/** 32 hexadecimal digits that name one run of a script: the holder of an install lock, or a step's temporary files. */
+export const scriptNonce = Effect.forEach(Array.from({ length: 32 }), () =>
+  Random.nextIntBetween(0, 15),
+).pipe(
+  Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")),
+);
+
 export const LOCAL_RESTORE_POINT = ".restore-point";
 
 /** The one database of the profile whose state directory is `$sd`. */

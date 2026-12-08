@@ -1,17 +1,10 @@
 import { dirname, join } from "node:path";
 
-import {
-  Config,
-  DateTime,
-  Effect,
-  FileSystem,
-  Option,
-  Random,
-  Schema,
-} from "effect";
+import { Config, DateTime, Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import { scriptNonce } from "../remote/host/index.js";
 import {
   acquireProcessOwnedLock,
   makeNodeRuntimeError,
@@ -329,13 +322,6 @@ const scriptRunner = Effect.map(
         RESTORE_DEADLINE,
       ).pipe(Effect.provideService(ChildProcessSpawner, spawner)),
 );
-
-/** A one-use name for a script's temporary files: 32 hex digits. */
-const scriptNonce = Effect.forEach([0, 1, 2, 3], () =>
-  Random.nextIntBetween(0, 2 ** 32 - 1).pipe(
-    Effect.map((value) => value.toString(16).padStart(8, "0")),
-  ),
-).pipe(Effect.map((parts) => parts.join("")));
 
 /** What a restore script needs of this profile: the home, its state directory and the runtime that reads SQLite. */
 const restoreStep = (

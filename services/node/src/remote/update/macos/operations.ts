@@ -28,12 +28,12 @@ import {
 import { readDatabaseFile } from "../../../storage/database/index.js";
 import { getAggregateRevision } from "../../../storage/journal/index.js";
 import { RemoteCommand } from "../../command/index.js";
+import { scriptNonce } from "../../host/index.js";
 import {
   type CrashRollback,
   DEFAULT_DRAIN,
   type DrainOptions,
   drainToIdle,
-  lockNonce,
   reconnecting,
   RemoteInstallError,
   type RemoteInstallErrorCode,
@@ -622,7 +622,7 @@ const liveAccess: MacNodeAccess = {
       const open = openBridge(yield* RemoteCommand, node, temporary);
       yield* drainToIdle(
         reconnecting((use) => open((bridge) => use(bridge.client))),
-        yield* lockNonce,
+        yield* scriptNonce,
         { ...DEFAULT_DRAIN, ...options },
       );
     }),
