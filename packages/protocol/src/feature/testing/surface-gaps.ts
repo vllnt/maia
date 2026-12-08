@@ -140,6 +140,8 @@ export const MAIA_SURFACE_GAPS = [
   ["session.setup.preview", "pending-ask", "SP-R38"],
   ["session.spawn-caps.confirm", "pending-ask", "SP-R38"],
   ["session.spawn-caps.preview", "pending-ask", "SP-R38"],
+  ["session.tools.set.confirm", "pending-ask", "SP-R38"],
+  ["session.tools.set.preview", "pending-ask", "SP-R38"],
   ["session.tools.show", "node-internal"],
   ["terminal.controller.renew", "release-disabled"],
   ["terminal.mutation.reconcile", "release-disabled"],

@@ -180,6 +180,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.fork.confirm",
       "session.switch.confirm",
       "session.setup.confirm",
+      "session.tools.set.confirm",
       "turn.send",
       "turn.steer.confirm",
       "turn.queue.edit",
@@ -689,6 +690,8 @@ test("pins the exact set of methods the private-network listener never serves", 
       "routine.trigger.create.confirm",
       "secret.set.confirm",
       "secret.set.preview",
+      "session.tools.set.confirm",
+      "session.tools.set.preview",
     ],
   );
 });

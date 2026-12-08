@@ -139,6 +139,7 @@ import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
   executeTurnRequest,
   type TurnRequestServices,
+  wakeSessionQueue,
 } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
 import { executeSkillsSyncRequest } from "../skills-sync/index.js";
@@ -160,6 +161,7 @@ import type {
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
+import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
@@ -302,7 +304,7 @@ export const sessionRequestServices = (
   ...sessionModelDefaultsOf(services, inspector),
 });
 
-type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
+type SessionControlRequest = FeatureControlRequest<"session">;
 
 /** Resuming an adopted Session first proves its native session idle (D-078). */
 const requireResumable = (services: ControlServices, sessionId: string) =>
@@ -312,6 +314,24 @@ const requireResumable = (services: ControlServices, sessionId: string) =>
         { ...services.discovery, database: services.database },
         sessionId,
       );
+
+const withWorktreePath = Effect.fn("LocalControl.sessionWorktreePath")(
+  function* (session: SessionRequestServices, request: SessionControlRequest) {
+    if (
+      request.method === "session.show" &&
+      request.parameters.includeWorktreePath === true &&
+      session.worktrees !== undefined
+    ) {
+      const caller = yield* CallerOperations;
+      if (
+        caller.kind === "operator" ||
+        (caller.kind === "role" && caller.role === "operator")
+      )
+        return { ...session, readWorktreePath: session.worktrees.path };
+    }
+    return session;
+  },
+);
 
 export const executeSessionControlRequest = Effect.fn(
   "LocalControl.executeSession",
@@ -323,26 +343,21 @@ export const executeSessionControlRequest = Effect.fn(
   NodeRuntimeError,
   RepositoryInspector
 > {
+  if (
+    request.method === "session.tools.set.preview" ||
+    request.method === "session.tools.set.confirm"
+  )
+    return yield* executeSessionTools(services.database, request, (sessionId) =>
+      wakeSessionQueue(turnRequestServices(services), sessionId),
+    );
   if (request.method === "session.resume")
     yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
   const session = sessionRequestServices(services, inspector);
-  if (
-    request.method === "session.show" &&
-    request.parameters.includeWorktreePath === true &&
-    session.worktrees !== undefined
-  ) {
-    const caller = yield* CallerOperations;
-    if (
-      caller.kind === "operator" ||
-      (caller.kind === "role" && caller.role === "operator")
-    )
-      return yield* executeSessionRequest(
-        { ...session, readWorktreePath: session.worktrees.path },
-        request,
-      );
-  }
-  return yield* executeSessionRequest(session, request);
+  return yield* executeSessionRequest(
+    yield* withWorktreePath(session, request),
+    request,
+  );
 });
 
 /** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */

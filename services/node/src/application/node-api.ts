@@ -289,7 +289,7 @@ const sessionToolFacts = (
   capsAdmitChild: resources.database.capsAdmitChildOf,
   readLineage: resources.database.readSessionLineage,
   readSubtree: resources.database.readSessionSubtree,
-  readToolSelection: resources.database.readSessionToolSelection,
+  readToolSelection: resources.database.readSessionWorkerToolSelection,
 });
 
 const sessionPrincipalServices = (

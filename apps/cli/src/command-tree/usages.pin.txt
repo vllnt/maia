@@ -295,6 +295,8 @@ session spawn-caps show
 session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]
 session stop <session-id> --expected-revision <revision> [--command-id <id>] [--children]
 session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session tools set (<session-id> [--tools <groups|core|defaults>] [--mcp <servers> | --clear-mcp] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session tools show <session-id>
 session turn cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]
 session turn check <session-id>
 session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]

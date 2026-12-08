@@ -162,6 +162,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.spawn.record",
   "session.start",
   "session.stop",
+  "session.tools.set.confirm",
   "session.unarchive",
   "session.usage-limit.set",
   "skills.sync.confirm",

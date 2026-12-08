@@ -282,6 +282,7 @@ import {
 import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimSessionToolRefresh,
   completeSessionActivation,
   createSession,
   type CreateSessionInput,
@@ -341,6 +342,7 @@ import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
   checkTurnSend,
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
@@ -646,7 +648,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly claimNextQueuedTurn: (
       sessionId: string,
       /** Claims nothing when this reads true, read inside the database lock. */
-      refuseWhen?: Effect.Effect<boolean>,
+      refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
+      adoptedTurnId?: string,
     ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
     readonly claimPreparedTurnInterrupt: (
       commandId: string,
@@ -656,6 +659,13 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
     readonly claimReadySessionRecovery: (
       sessionId: string,
+    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
+    readonly claimSessionToolRefresh: (
+      sessionId: string,
+      refresh: Omit<
+        Parameters<typeof claimSessionToolRefresh>[2],
+        "recordedAt"
+      >,
     ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
     readonly commit: (
       input: PersistedCommand,
@@ -1421,6 +1431,7 @@ type SessionActivationOperations = Pick<
   NodeDatabaseResource,
   | "claimQueuedSessionActivation"
   | "claimReadySessionRecovery"
+  | "claimSessionToolRefresh"
   | "completeSessionActivation"
   | "failSessionActivation"
   | "failSessionActivationRejectingTurns"
@@ -1494,7 +1505,23 @@ const makeSyncedSkillsOperation = (
     ),
 });
 
-const makeSessionRecoveryReasonOperation = (
+const makeSessionToolRefresh = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionActivationOperations, "claimSessionToolRefresh"> => ({
+  claimSessionToolRefresh: (sessionId, refresh) =>
+    withSessionWrite(
+      semaphore,
+      "The Session tool refresh could not be claimed.",
+      (recordedAt) =>
+        claimSessionToolRefresh(database, sessionId, {
+          ...refresh,
+          recordedAt,
+        }),
+    ),
+});
+
+const makeSessionRecoveryOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionActivationOperations, "setRecoveryExhausted"> => ({
@@ -1581,7 +1608,8 @@ const makeSessionActivationOperations = (
   ...makeSessionActivationClaimOperations(database, semaphore),
   ...makeSessionActivationCompletionOperations(database, semaphore),
   ...makeSessionActivationRejectionOperation(database, semaphore),
-  ...makeSessionRecoveryReasonOperation(database, semaphore),
+  ...makeSessionRecoveryOperations(database, semaphore),
+  ...makeSessionToolRefresh(database, semaphore),
   ...makeSyncedSkillsOperation(database, semaphore),
   ...makeSessionActivationReadOperations(database),
   listSessionActivations: (status, limit) =>
@@ -1626,28 +1654,30 @@ type SessionTurnLifecycleOperations = Pick<
 const noTurn: Turn | undefined = undefined;
 
 /** Reads the refusal after taking the lock, so a claim that waited for the lock obeys it. */
-const claimUnlessRefused = (
-  context: {
-    readonly database: DatabaseSync;
-    readonly semaphore: Semaphore.Semaphore;
-  },
-  sessionId: string,
-  refuseWhen: Effect.Effect<boolean>,
-): Effect.Effect<Turn | undefined, NodeRuntimeError> =>
-  context.semaphore.withPermit(
-    refuseWhen.pipe(
-      Effect.flatMap(
-        (refused): Effect.Effect<Turn | undefined, NodeRuntimeError> =>
+const makeClaimNextTurn =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): SessionTurnLifecycleOperations["claimNextQueuedTurn"] =>
+  (sessionId, refuseWhen = Effect.succeed(false), adoptedTurnId) =>
+    semaphore.withPermit(
+      refuseWhen.pipe(
+        Effect.flatMap((refused) =>
           refused
             ? Effect.succeed(noTurn)
             : writeSession(
                 "The queued turn could not be claimed.",
                 (recordedAt) =>
-                  claimNextQueuedTurn(context.database, sessionId, recordedAt),
+                  adoptedTurnId === undefined
+                    ? claimNextQueuedTurn(database, sessionId, recordedAt)
+                    : claimAdoptedQueuedTurn(database, sessionId, {
+                        adoptedTurnId,
+                        recordedAt,
+                      }),
               ),
+        ),
       ),
-    ),
-  );
+    );
 
 const makeTurnDispatchOperations = (
   database: DatabaseSync,
@@ -1656,8 +1686,7 @@ const makeTurnDispatchOperations = (
   SessionTurnLifecycleOperations,
   "claimNextQueuedTurn" | "markTurnRunning" | "reconcileInFlightTurns"
 > => ({
-  claimNextQueuedTurn: (sessionId, refuseWhen = Effect.succeed(false)) =>
-    claimUnlessRefused({ database, semaphore }, sessionId, refuseWhen),
+  claimNextQueuedTurn: makeClaimNextTurn(database, semaphore),
   markTurnRunning: (input) =>
     withSessionWrite(
       semaphore,
@@ -2817,29 +2846,31 @@ const makeSessionStorageOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
-) => ({
-  deferUsageLimit: (input: Parameters<typeof deferUsageLimit>[1]) =>
-    withSessionWrite(
-      semaphore,
-      "The Session usage limit could not be rescheduled.",
-      (now) => {
-        deferUsageLimit(database, input, now);
-      },
+) => {
+  const previewProofs = makePreviewProofs();
+  return {
+    deferUsageLimit: (input: Parameters<typeof deferUsageLimit>[1]) =>
+      withSessionWrite(
+        semaphore,
+        "The Session usage limit could not be rescheduled.",
+        (now) => {
+          deferUsageLimit(database, input, now);
+        },
+      ),
+    dueUsageLimitTurns: Effect.flatMap(DateTime.now, (now) =>
+      wrapSessionRead(() =>
+        readDueUsageLimitTurns(database, DateTime.formatIso(now)),
+      ),
     ),
-  dueUsageLimitTurns: Effect.flatMap(DateTime.now, (now) =>
-    wrapSessionRead(() =>
-      readDueUsageLimitTurns(database, DateTime.formatIso(now)),
-    ),
-  ),
-  ...makeSessionOperations(database, semaphore, settings),
-  ...makeSessionLifecycleDatabaseOperations(
-    database,
-    semaphore,
-    settings.caps.maximumActiveSessions,
-  ),
-  ...makeSessionStreamDatabaseOperations(database, semaphore),
-  previewProofs: makePreviewProofs(),
-});
+    ...makeSessionOperations(database, semaphore, settings),
+    ...makeSessionLifecycleDatabaseOperations(database, semaphore, {
+      maximumActiveSessions: settings.caps.maximumActiveSessions,
+      proofs: previewProofs,
+    }),
+    ...makeSessionStreamDatabaseOperations(database, semaphore),
+    previewProofs,
+  };
+};
 
 /** Project instructions and spawn caps confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
 const makeSessionContextOperations = (
@@ -2893,7 +2924,7 @@ const makeProjectPolicyOperations = (
   ...makeMcpServersDatabaseOperations(database, semaphore),
   ...makeProjectLinksDatabaseOperations(database, semaphore),
   ...makeEditorDatabaseOperations(database, semaphore),
-  ...makeToolSelectionDatabaseOperations(database),
+  ...makeToolSelectionDatabaseOperations(database, semaphore),
 });
 
 type ContextConfiguration = SessionSettings & {

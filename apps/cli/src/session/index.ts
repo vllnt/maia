@@ -45,3 +45,4 @@ export {
   runSessionUnarchive,
   runSessionUsageLimit,
 } from "./marks/index.js";
+export { runSessionToolsSet, runSessionToolsShow } from "./tool-set.js";

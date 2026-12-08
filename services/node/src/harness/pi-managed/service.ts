@@ -23,7 +23,8 @@ export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
   /** Claims nothing when `refuseWhen` reads true, read inside the claim's lock. */
   readonly claimNext: (
-    refuseWhen?: Effect.Effect<boolean>,
+    refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
+    adoptedTurnId?: string,
   ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
   readonly onCompleted: (input: {
     /** The model that answered, when the runtime reported it. */

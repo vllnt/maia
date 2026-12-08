@@ -588,7 +588,7 @@ describe("must-read items (MUSTREAD-1)", () => {
     });
   });
 
-  it("is posted by a Session alone, offered to every Session, and its event carries no text", () => {
+  it("is posted by a Session alone, loaded for every Session, and its event carries no text", () => {
     const descriptor = INBOX_FEATURE.operations.find(
       ({ method }) => method === "inbox.post",
     );
@@ -609,7 +609,7 @@ describe("must-read items (MUSTREAD-1)", () => {
         project: false,
         relists: true,
         role: "worker",
-      }).offered.map(({ group }) => group),
+      }).loaded,
     ).toContain("inbox");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("inbox.post");
     expect(

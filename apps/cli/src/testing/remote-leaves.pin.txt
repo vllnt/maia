@@ -274,6 +274,8 @@ session spawn-caps show
 session start
 session stop
 session switch
+session tools set
+session tools show
 session turn cancel
 session turn check
 session turn interrupt

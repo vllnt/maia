@@ -50,10 +50,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
  * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
  * 2,370,912 B.
- * The Project links scope (PROJECT-LINKS) brings it to 2,384,428 B.
+ * The Project links scope (PROJECT-LINKS) brings it to 2,391,339 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_384_428 + 8 * 1024;
+const maximumGraphBytes = 2_391_339 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -178,15 +178,18 @@ const maximumGraphBytes = 2_384_428 + 8 * 1024;
  * to both, measured (263 and 228).
  * The trigger scope (entry, contract, policy, sources and descriptor) adds
  * five more to both, measured (268 and 233).
+ * The Node lifecycle, status and shutdown schemas leave the local Node
+ * contract at its size limit for the Session tool-set edit, one more file
+ * on the package entry, measured (269 and 233).
  * The Project links scope (entry, contract and descriptor) adds three
- * more to both, measured (271 and 236).
+ * more to both, measured (272 and 236).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 271,
+      ["."]: 272,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
