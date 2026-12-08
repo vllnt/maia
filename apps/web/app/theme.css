@@ -329,3 +329,13 @@
     animation: none;
   }
 }
+
+::highlight(maia-find) {
+  background-color: oklch(0.88 0.13 92);
+  color: oklch(0.23 0.02 75);
+}
+
+::highlight(maia-find-active) {
+  background-color: oklch(0.78 0.17 65);
+  color: oklch(0.23 0.02 75);
+}

@@ -150,6 +150,8 @@ import type {
   SessionDetachPreviewResult,
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
+  SessionHistorySearchParameters,
+  SessionHistorySearchResult,
 } from "../discovery/index.js";
 import type {
   EditorListParameters,
@@ -1292,6 +1294,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.fork.preview", SessionForkPreviewParameters>
   | LocalNodeRequest<"session.git.status", SessionGitStatusParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
+  | LocalNodeRequest<"session.history.search", SessionHistorySearchParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>
   | LocalNodeRequest<"session.list", SessionListParameters>
@@ -1747,6 +1750,7 @@ export type LocalNodeSuccessResult =
   | SessionDetachConfirmResult
   | SessionDetachPreviewResult
   | SessionHistoryReadResult
+  | SessionHistorySearchResult
   | SessionPauseConfirmResult
   | SessionPausePreviewResult
   | SessionResult

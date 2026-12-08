@@ -100,6 +100,16 @@ describe("controlPortOf", () => {
     ).toEqual({ stopped: true });
   });
 
+  it("carries the listed goal's state, which moves without the Session's revision", () => {
+    const { port } = portOn(() => ({ ...STOPPED, goal: "active" }));
+    expect(port.snapshotOf(ROUTE)).toEqual({
+      goal: "active",
+      revision: "9",
+      sessionId: STOPPED.id,
+      starting: false,
+    });
+  });
+
   it("carries the Node's stopping state", async () => {
     expect(await readOf(() => ({ ...STOPPED, state: "stopping" }))).toEqual({
       stopped: false,

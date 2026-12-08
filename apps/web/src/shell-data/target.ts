@@ -93,10 +93,26 @@ export const targetOf = (
   }
 };
 
+/** The listed Session whose transcript the centre shows for a target, if it has one yet. */
+const transcriptEntryOf = (target: Target | undefined) => {
+  if (target?.kind === "session") return target.entry;
+  return target?.kind === "manager" ? target.manager : undefined;
+};
+
 /** The Session whose transcript the centre shows for a target, if it has one yet. */
-export const transcriptSessionOf = (target: Target | undefined) => {
-  if (target?.kind === "session") return target.entry.session;
-  return target?.kind === "manager" ? target.manager?.session : undefined;
+export const transcriptSessionOf = (target: Target | undefined) =>
+  transcriptEntryOf(target)?.session;
+
+/**
+ * The Session that Pause and Resume act on for a target, with the state of
+ * the open goal the Session list carries: a goal moves without the
+ * Session's revision, so the bar reads again when this state moves.
+ */
+export const controlSessionOf = (target: Target | undefined) => {
+  const entry = transcriptEntryOf(target);
+  if (entry === undefined) return;
+  const { goal, session } = entry;
+  return goal === undefined ? session : { ...session, goal: goal.state };
 };
 
 /** The id of the Session whose transcript the centre shows for a target. */

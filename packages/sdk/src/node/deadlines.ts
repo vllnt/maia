@@ -51,6 +51,7 @@ const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "session.adopt.confirm",
   "session.adopt.preview",
   "session.history.read",
+  "session.history.search",
   "session.resume",
 ] satisfies readonly LocalNodeRequestMethod[]);
 
