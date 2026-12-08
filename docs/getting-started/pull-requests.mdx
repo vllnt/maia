@@ -76,7 +76,7 @@ The Node refuses a ship, and changes nothing, when:
 - the checkout has no github.com `origin` remote;
 - nothing is left to commit, push or change on the pull request.
 
-The confirmation is bound to the preview: its digest, the person, the head commit and the tree it read, and an expiry of 30 seconds. A worktree that changed since the preview is refused; preview again. The confirmation journals one receipt and links the pull request to the Session. A retry with the same command ID answers with that receipt and commits, pushes and opens nothing twice. A retry after a step failed, such as a push the network dropped, finishes the steps still owed and keeps the commit it made.
+The confirmation is bound to the preview: its digest, the person, the head commit and the tree it read, and an expiry of 30 seconds. A worktree that changed since the preview is refused; preview again. The confirmation journals one receipt and links the pull request to the Session. A retry with the same command ID answers with that receipt and commits, pushes and opens nothing twice. A second confirmation of a command that is still running is refused as retryable. When a step's answer went missing, such as a pull request create the network dropped, a retry records what landed; any write still owed needs a preview again, which shows the same command with a new expiry. A step GitHub refused, or one that failed before any write, leaves nothing to resume: preview again.
 
 The Session tab of the web app has a Ship action beside the Session's branch. It shows the same preview in a dialog, then the pull request and the receipt.
 
@@ -91,7 +91,7 @@ maia pr merge https://github.com/example-org/example-repo/pull/7 --dry-run
 maia pr merge --repository example-org/example-repo --number 7 --method squash
 ```
 
-The preview shows the pull request's title, base and head, its head commit, its merge state as GitHub names it, and the merge methods the repository allows. Without `--method` the Node takes squash when the repository allows it, and otherwise the method it allows. The confirmation merges at the head commit the preview read: if anyone pushed since, GitHub refuses the merge and nothing merges. A person always confirms a merge; no Project rule lets an agent confirm one.
+The preview shows the pull request's title, base and head, its head commit, its merge state as GitHub names it, and the merge methods the repository allows. Without `--method` the Node takes squash when the repository allows it, and otherwise the method it allows. The confirmation merges at the head commit the preview read: if anyone pushed since, GitHub refuses the merge and nothing merges. A merge someone else made first is recorded as observed. A person always confirms a merge; no Project rule lets an agent confirm one.
 
 ## What an agent may propose
 

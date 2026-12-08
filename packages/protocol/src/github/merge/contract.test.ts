@@ -132,9 +132,7 @@ describe("pr.merge", () => {
     expect(localNodeSuccessResultSchema.safeParse(merged).success).toBe(true);
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("pr.merge.confirm");
     expect(findEventKind("pr.merged")).toBeDefined();
-    expect(findEventKind("pr.claimed")).toMatchObject({
-      exposure: "internal",
-    });
+    expect(findEventKind("pr.claimed")).toBeUndefined();
     expect(of("pr.merge.preview")?.projections).toMatchObject({
       agent: { access: "human-only" },
       session: { confirmedBy: "person", group: "pulls" },

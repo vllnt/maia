@@ -192,7 +192,6 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   [
     "pr",
     [
-      "claimed",
       "linked",
       "merged",
       "shipped",

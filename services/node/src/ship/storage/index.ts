@@ -1,5 +1,6 @@
 export {
   makeShipDatabaseOperations,
+  type ShipClaim,
   type ShipDatabaseOperations,
   type ShipIdentity,
   type ShipRecord,

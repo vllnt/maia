@@ -459,3 +459,138 @@ describe("confirming a ship", () => {
       }),
   );
 });
+
+/** The fixture's services with a push credential the signed-out `gh` refuses. */
+const signedOut = (fixture: ShipFixture) => ({
+  ...fixture.services,
+  host: {
+    ...fixture.services.host,
+    pushAccess: Effect.fail(
+      makeNodeRuntimeError("configuration_invalid", "Signed out."),
+    ),
+  },
+});
+
+describe("a ship's claim on its command", () => {
+  it.effect(
+    "refuses a confirmation that starts while another of its command reads the code host, and ships once",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const entered = yield* Deferred.make<boolean>();
+        const release = yield* Deferred.make<boolean>();
+        fixture.codeHost.state.holds.push({
+          match: /^GET repos\/acme\/app\/pulls\?head=/u,
+          until: Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+          ),
+        });
+        const first = yield* Effect.forkChild(confirm(fixture, confirmation));
+        yield* Deferred.await(entered);
+        const second = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(second).toMatchObject({
+          code: "storage_conflict",
+          retryable: true,
+        });
+        yield* Deferred.succeed(release, true);
+        expect(yield* Fiber.join(first)).toMatchObject({ delivery: "new" });
+        expect(writes(fixture)).toEqual(["POST repos/acme/app/pulls"]);
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "refuses on the first confirmation a commit someone else made on the previewed head",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        fixture.worktree.state.snapshot = {
+          ...fixture.worktree.state.snapshot,
+          files: [],
+          headRevision: revisionOf("9"),
+          headTree: WORK_TREE,
+          parentRevision: HEAD,
+        };
+        const error = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(error.message).toContain("changed since the ship preview");
+        expect(fixture.worktree.state.pushes).toEqual([]);
+        expect(writes(fixture)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "takes a new preview of a command whose pull request create failed, and opens it",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const first = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.refusals.push({
+          match: /^POST /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirm(fixture, first));
+        yield* TestClock.adjust("1 second");
+        const again = confirmationOf(yield* preview(fixture));
+        expect(again.proof).not.toBe(first.proof);
+        expect(yield* confirm(fixture, again)).toMatchObject({
+          committed: true,
+          delivery: "new",
+          pullRequest: { action: "created", number: 7 },
+        });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(fixture.worktree.state.pushes).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "leaves no claim after a ship refused before any write, so a late replay needs its seal",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        yield* Effect.flip(
+          confirmShip(signedOut(fixture), OPERATOR, confirmation),
+        );
+        yield* TestClock.adjust("1 hour");
+        const error = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(error.message).toContain("no longer matches its preview");
+        expect(fixture.worktree.state.commits).toEqual([]);
+        expect(fixture.worktree.state.pushes).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses a retry of a claimed command once the pull request moved to another base",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture({
+          worktree: { files: [], remoteRevision: HEAD, tree: HEAD_TREE },
+        });
+        const open = {
+          base: "main",
+          body: "Body",
+          draft: false,
+          head: BRANCH,
+          headRevision: HEAD,
+          number: 4,
+          state: "open" as const,
+          title: "Old",
+        };
+        fixture.codeHost.state.pulls.set(4, open);
+        const confirmation = confirmationOf(
+          yield* preview(fixture, { title: "New" }),
+        );
+        fixture.codeHost.state.refusals.push({
+          match: /^PATCH /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirm(fixture, confirmation));
+        fixture.codeHost.state.pulls.set(4, { ...open, base: "release" });
+        const error = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(error.message).toContain("target changed");
+        expect(writes(fixture)).toEqual(["PATCH repos/acme/app/pulls/4"]);
+      }),
+  );
+});

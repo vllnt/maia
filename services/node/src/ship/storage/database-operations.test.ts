@@ -47,7 +47,7 @@ describe("ship and merge receipts in the Node's store", () => {
   );
 
   it.effect(
-    "claims a command once, refuses it while it runs, reads it back after and refuses other input",
+    "holds a command for one confirmation at a time, until its scope closes",
     () =>
       Effect.gen(function* () {
         const { ship } = makeShipDatabaseOperations({
@@ -55,38 +55,67 @@ describe("ship and merge receipts in the Node's store", () => {
           previewProofs: makePreviewProofs(),
           semaphore: yield* Semaphore.make(1),
         });
-        const claim = {
-          identity: IDENTITY,
-          targetId: "session_01",
-          targetJson: '{"base":"main"}',
-          targetType: "session",
-        };
-        expect(yield* ship.findClaim(IDENTITY)).toBeUndefined();
-        const first = yield* Effect.scoped(
+        yield* Effect.scoped(
           Effect.gen(function* () {
-            const held = yield* ship.claim(claim);
-            const busy = yield* Effect.flip(Effect.scoped(ship.claim(claim)));
-            expect(busy.message).toContain("running");
-            return held;
+            yield* ship.hold("command_ship");
+            const busy = yield* Effect.flip(
+              Effect.scoped(ship.hold("command_ship")),
+            );
+            expect(busy).toMatchObject({
+              code: "storage_conflict",
+              retryable: true,
+            });
+            yield* Effect.scoped(ship.hold("command_other"));
           }),
         );
-        expect(first).toEqual({ retry: false, targetJson: '{"base":"main"}' });
-        expect(
-          yield* Effect.scoped(
-            ship.claim({ ...claim, targetJson: '{"base":"release"}' }),
-          ),
-        ).toEqual({ retry: true, targetJson: '{"base":"main"}' });
-        expect(yield* ship.findClaim(IDENTITY)).toBe('{"base":"main"}');
+        yield* Effect.scoped(ship.hold("command_ship"));
+      }),
+  );
+
+  it.effect(
+    "keeps a claim apart from the receipts, refuses other input, and drops it on release or receipt",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const { ship } = makeShipDatabaseOperations({
+          database,
+          previewProofs: makePreviewProofs(),
+          semaphore: yield* Semaphore.make(1),
+        });
+        const claim = {
+          identity: IDENTITY,
+          inputJson: '{"title":"Fix"}',
+          targetJson: '{"base":"main"}',
+        };
+        expect(yield* ship.findClaim("command_ship")).toBeUndefined();
+        yield* ship.claim(claim);
+        yield* ship.claim({ ...claim, targetJson: '{"base":"release"}' });
+        expect(yield* ship.findClaim("command_ship")).toEqual(claim);
         const other = yield* Effect.flip(
-          Effect.scoped(
-            ship.claim({
-              ...claim,
-              identity: { ...IDENTITY, requestDigest: "b".repeat(64) },
-            }),
-          ),
+          ship.claim({
+            ...claim,
+            identity: { ...IDENTITY, requestDigest: "b".repeat(64) },
+          }),
         );
-        expect(other.code).toBe("storage_conflict");
-        expect(yield* ship.findReceipt(IDENTITY)).toBeUndefined();
+        expect(other.message).toContain("different input");
+        expect(
+          database.prepare("SELECT count(*) AS n FROM command_receipts").get(),
+        ).toEqual({ n: 0 });
+        yield* ship.release("command_ship");
+        expect(yield* ship.findClaim("command_ship")).toBeUndefined();
+        yield* ship.claim(claim);
+        yield* ship.record({
+          ...IDENTITY,
+          aggregateType: "session-ship",
+          eventPayloadJson: "{}",
+          eventType: "pr.shipped",
+          resultJson: "{}",
+          targetId: "session_01",
+          targetType: "session",
+        });
+        expect(yield* ship.findClaim("command_ship")).toBeUndefined();
+        const finished = yield* Effect.flip(ship.claim(claim));
+        expect(finished.retryable).toBe(true);
       }),
   );
 });
