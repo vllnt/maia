@@ -1436,6 +1436,7 @@ export {
   projectLinkTargetSchema,
 } from "./project-links/index.js";
 export {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH,
   MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,
   MAX_PROJECT_PAGE_EDITORS,

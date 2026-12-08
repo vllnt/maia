@@ -94,13 +94,18 @@ const withBlocks = (
 const addBlock = (
   draft: Draft,
   op: Extract<ProjectPagePatchOp, { op: "block.add" }>,
+  keeper: string,
 ): Draft => {
   if (Object.hasOwn(draft.blockRevisions, op.block.id))
     throw makeNodeRuntimeError(
       "page_block_id_taken",
       `The Page used the block id ${op.block.id} before; pick another one.`,
     );
-  const block = { ...op.block, revision: "1" } as const;
+  const block = {
+    ...op.block,
+    keeper: op.block.keeper ?? keeper,
+    revision: "1",
+  } as const;
   return withBlocks(draft, placed(draft.snapshot.blocks, block, op), block);
 };
 
@@ -127,13 +132,17 @@ const moveOne = (
   return withBlocks(draft, placed(without(draft, op.blockId), block, op));
 };
 
-/** One change on the draft; the conflict check ran before any of them. */
-const applyOne = (draft: Draft, op: ProjectPagePatchOp): Draft => {
+/** One change on the draft; the conflict check ran before any of them. A new block without a keeper gets `keeper`. */
+const applyOne = (
+  draft: Draft,
+  op: ProjectPagePatchOp,
+  keeper: string,
+): Draft => {
   switch (op.op) {
     case "block.set":
       return setOne(draft, op);
     case "block.add":
-      return addBlock(draft, op);
+      return addBlock(draft, op, keeper);
     case "block.move":
       return moveOne(draft, op);
     case "block.archive":
@@ -165,12 +174,20 @@ const describe = (op: ProjectPagePatchOp): string =>
     ? `set the Page's ${op.title === undefined ? "purpose" : "title"}`
     : `${VERBS[op.op]} ${op.op === "block.add" ? op.block.id : op.blockId}`;
 
-/** The changes in order. A change to the layout or the Page moves the structure revision once. */
+/**
+ * The changes in order. A change to the layout or the Page moves the
+ * structure revision once. An added block that names no keeper gets
+ * `keeper`, the writer's own grant.
+ */
 export const applyPatch = (
   current: Draft,
   ops: readonly ProjectPagePatchOp[],
+  keeper: string,
 ): PageChange => {
-  const applied = ops.reduce(applyOne, current);
+  const applied = ops.reduce(
+    (draft, op) => applyOne(draft, op, keeper),
+    current,
+  );
   const structural = ops.some((op) => op.op !== "block.set");
   return {
     blockIds: ops.flatMap((op) => {
