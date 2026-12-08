@@ -118,6 +118,7 @@ session.fork.confirm
 session.fork.preview
 session.git.status
 session.history.read
+session.history.search
 session.list
 session.observe
 session.pin

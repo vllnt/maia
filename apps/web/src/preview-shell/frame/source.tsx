@@ -6,7 +6,55 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { AttentionItem, PreviewData, SendMode, SettingsChange } from "..";
+import type {
+  AttentionItem,
+  ConversationMessage,
+  PreviewData,
+  SendMode,
+  SettingsChange,
+} from "..";
+
+/** One occurrence the Node found: its message, its offset there and its excerpt. */
+export type HistoryMatch = {
+  readonly after: string;
+  readonly before: string;
+  readonly match: string;
+  readonly messageIndex: number;
+  readonly start: number;
+};
+
+/** A page of occurrences, `offset` of them before it, out of `total`. */
+export type HistoryMatchPage = {
+  readonly matches: readonly HistoryMatch[];
+  readonly offset: number;
+  readonly total: number;
+};
+
+/** What the find bar shows of one read: loading, failed, or its value. */
+export type FindLoaded<TValue> =
+  | { readonly fault: string; readonly status: "failed" }
+  | {
+      readonly refreshFault?: string;
+      readonly status: "ready";
+      readonly value: TValue;
+    }
+  | { readonly status: "loading" };
+
+/** One read the find bar subscribes to with `useSyncExternalStore`. */
+export type FindRead<TValue> = {
+  readonly current: () => FindLoaded<TValue>;
+  readonly refresh: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+export type HistoryFindReader = {
+  readonly around: (offset: number) => FindRead<readonly ConversationMessage[]>;
+  readonly search: (
+    query: string,
+    offset: number,
+  ) => FindRead<HistoryMatchPage>;
+  readonly sessionId: string;
+};
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -330,6 +378,8 @@ export type ShellSource = {
   readonly dataOf: (workspaceId?: string) => PreviewData;
   /** Lists the editors on the Node's machine and opens a Session's worktree in one; absent where the page cannot. */
   readonly editor?: EditorPort;
+  /** Finds text and loads match context for the Session shown by this source. */
+  readonly historyFind?: HistoryFindReader;
   /**
    * The Node's Inbox item commands, each at the revision the page read:
    * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They

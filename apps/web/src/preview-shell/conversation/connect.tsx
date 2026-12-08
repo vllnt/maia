@@ -776,10 +776,12 @@ export const Conversation = ({
 }: ConversationProps) => {
   const subject = subjectOf(data, show);
   const source = useShellSource();
-  const nodeKey =
-    conversationSessionOf(data, show) === undefined
-      ? undefined
-      : source?.nodeKey;
+  const sessionId = conversationSessionOf(data, show);
+  const nodeKey = sessionId === undefined ? undefined : source?.nodeKey;
+  const historyFind =
+    source?.historyFind?.sessionId === sessionId
+      ? source?.historyFind
+      : undefined;
   if (subject === undefined)
     return (
       <section
@@ -802,7 +804,8 @@ export const Conversation = ({
       {...rest}
       data={data}
       drafts={drafts}
-      key={subject.key}
+      historyFind={historyFind}
+      key={JSON.stringify([nodeKey, subject.key, sessionId])}
       {...(nodeKey === undefined ? {} : { nodeKey })}
       onPickerChange={onPickerChange}
       onSend={onSend}

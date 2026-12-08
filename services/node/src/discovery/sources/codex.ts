@@ -188,7 +188,6 @@ const decodeTurnPage = Schema.decodeUnknownEffect(
   }),
   decodeOptions,
 );
-const MAXIMUM_TURN_PAGES = 50;
 
 const invalidAnswer = () =>
   makeNodeRuntimeError(
@@ -436,28 +435,29 @@ const turnPage = (
     })
     .pipe(Effect.flatMap(decodeTurnPage), Effect.mapError(schemaFailure));
 
-type TurnPages = {
-  readonly cursor?: string;
-  readonly items: readonly CodexThreadItem[];
-  readonly page: number;
-};
-
-/** A paginated thread's turns, oldest first, with every item. */
-const turnPages = (
-  channel: CodexSessionChannel,
-  threadId: string,
-  state: TurnPages,
-): Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError> =>
-  turnPage(channel, threadId, state.cursor).pipe(
-    Effect.flatMap((answer) => {
-      const items = [...state.items, ...turnItems(answer.data)];
-      const cursor = answer.nextCursor ?? undefined;
-      const page = state.page + 1;
-      return cursor === undefined || page >= MAXIMUM_TURN_PAGES
-        ? Effect.succeed(items)
-        : turnPages(channel, threadId, { cursor, items, page });
-    }),
-  );
+/** Reads until the harness ends the history or the shared channel deadline expires. */
+const turnPages = (channel: CodexSessionChannel, threadId: string) =>
+  Effect.suspend(() => {
+    const seen = new Set<string>();
+    const items: CodexThreadItem[] = [];
+    let cursor: string | undefined;
+    let more = true;
+    return Effect.whileLoop({
+      body: () => {
+        if (cursor !== undefined) {
+          if (seen.has(cursor)) return Effect.fail(invalidAnswer());
+          seen.add(cursor);
+        }
+        return turnPage(channel, threadId, cursor);
+      },
+      step: (answer) => {
+        items.push(...turnItems(answer.data));
+        cursor = answer.nextCursor ?? undefined;
+        more = cursor !== undefined;
+      },
+      while: () => more,
+    }).pipe(Effect.as(items));
+  });
 
 /**
  * Paginated threads page through `thread/turns/list`; a legacy thread has no
@@ -469,7 +469,7 @@ const threadItems = (channel: CodexSessionChannel, threadId: string) =>
     Effect.mapError(schemaFailure),
     Effect.flatMap(({ thread }) =>
       thread.historyMode === "paginated"
-        ? turnPages(channel, threadId, { items: [], page: 0 })
+        ? turnPages(channel, threadId)
         : readThread(channel, threadId, true).pipe(
             Effect.flatMap(decodeTurns),
             Effect.map((answer) => turnItems(answer.thread.turns)),

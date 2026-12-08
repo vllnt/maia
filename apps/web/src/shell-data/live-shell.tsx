@@ -86,7 +86,7 @@ import {
   SettingsSourceProvider,
 } from "../preview-shell/settings";
 import { FleetHealthProvider } from "../preview-shell/settings/machines";
-import { hasHistory } from "../stream";
+import { canFindHistory, hasHistory } from "../stream";
 import {
   archiveCurrent,
   pinCurrent,
@@ -122,6 +122,7 @@ import {
   stopTurn,
 } from "./commands";
 import { controlPortOf, type Fork } from "./control";
+import { historyFindOf } from "./conversation";
 import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import {
@@ -244,40 +245,22 @@ const useOpened = (
     : undefined;
 };
 
-/**
- * The Node's snapshot at each change the Node commits and when the window
- * regains focus, with the record the address names read by its id when the
- * lists lack it, and the transcript of the conversation `route` shows at
- * each new item of its Session. While a stream is down they read every 10
- * and every 3 seconds, as before the streams.
- */
-const useLiveReads = (
-  signIn: ReturnType<typeof useSignInState>,
-  route: Route | undefined,
+const useHistoryFind = (sessionId: string | undefined, signedIn: boolean) => {
+  const { runtime } = useHost();
+  return useMemo(
+    () =>
+      sessionId === undefined || !signedIn
+        ? undefined
+        : historyFindOf(sessionId, runtime),
+    [runtime, sessionId, signedIn],
+  );
+};
+
+const useTranscriptRead = (
+  transcriptId: string | undefined,
+  history: boolean,
+  cache: ReturnType<typeof makeReadCache>,
 ) => {
-  const signedIn = signIn === "signed-in";
-  const node = useHost().nodes?.current;
-  const polled = node?.live === false;
-  const cache = useMemo(() => makeReadCache(), []);
-  const snapshotProgram = useMemo(
-    () => snapshotOf(cache, signedIn),
-    [cache, signedIn],
-  );
-  const snapshot = useFollowed(snapshotProgram, "offline", {
-    ...EVERY_CHANGE,
-    wake: polled ? POLLED_SNAPSHOT_WAKE : SNAPSHOT_WAKE,
-  });
-  const listed =
-    signedIn && snapshot.state.status === "ready"
-      ? Option.getOrUndefined(snapshot.state.value)
-      : undefined;
-  const opened = useOpened(route, listed);
-  const live = listed === undefined ? undefined : withOpened(listed, opened);
-  const transcribed = transcriptSessionOf(
-    live === undefined ? live : targetOf(route, live),
-  );
-  const transcriptId = transcribed?.id;
-  const history = transcribed !== undefined && hasHistory(transcribed);
   // The last transcript the Node gave whole: a busy read shows it again, marked busy.
   const transcriptProgram = useMemo(
     () =>
@@ -301,6 +284,55 @@ const useLiveReads = (
     transcriptId,
     history,
   );
+  return { transcript, transcripts };
+};
+
+/**
+ * The Node's snapshot at each change the Node commits and when the window
+ * regains focus, with the record the address names read by its id when the
+ * lists lack it, and the transcript of the conversation `route` shows at
+ * each new item of its Session. While a stream is down they read every 10
+ * and every 3 seconds, as before the streams.
+ */
+const useLiveReads = (
+  signIn: ReturnType<typeof useSignInState>,
+  route: Route | undefined,
+) => {
+  const signedIn = signIn === "signed-in";
+  const { nodes } = useHost();
+  const node = nodes?.current;
+  const polled = node?.live === false;
+  const cache = useMemo(() => makeReadCache(), []);
+  const snapshotProgram = useMemo(
+    () => snapshotOf(cache, signedIn),
+    [cache, signedIn],
+  );
+  const snapshot = useFollowed(snapshotProgram, "offline", {
+    ...EVERY_CHANGE,
+    wake: polled ? POLLED_SNAPSHOT_WAKE : SNAPSHOT_WAKE,
+  });
+  const listed =
+    signedIn && snapshot.state.status === "ready"
+      ? Option.getOrUndefined(snapshot.state.value)
+      : undefined;
+  const opened = useOpened(route, listed);
+  const live = listed === undefined ? undefined : withOpened(listed, opened);
+  const transcribed = transcriptSessionOf(
+    live === undefined ? live : targetOf(route, live),
+  );
+  const transcriptId = transcribed?.id;
+  const history = transcribed !== undefined && hasHistory(transcribed);
+  const historyFind = useHistoryFind(
+    transcribed !== undefined && canFindHistory(transcribed)
+      ? transcriptId
+      : undefined,
+    signedIn,
+  );
+  const { transcript, transcripts } = useTranscriptRead(
+    transcriptId,
+    history,
+    cache,
+  );
   const refresh = () => {
     snapshot.refresh();
     transcript.refresh();
@@ -311,6 +343,7 @@ const useLiveReads = (
     ...(fault === undefined
       ? {}
       : { failure: { retry: refresh, text: FAULT_MESSAGES[fault] } }),
+    historyFind,
     live,
     nodeKey: node?.key ?? LOCAL_SHELL_NODE.key,
     refresh,
@@ -509,6 +542,7 @@ const goalSourceOf = ({
 type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
+  readonly historyFind?: ShellSource["historyFind"];
   readonly live: LiveSnapshot;
   readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
@@ -649,6 +683,7 @@ const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
 const sourceWithFiles = (parts: SourceParts): ShellSource => ({
   ...sourceOf(parts),
   attachments: attachmentPortOf(parts.fork, parts.live),
+  historyFind: parts.historyFind,
 });
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */

@@ -981,6 +981,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.fork.preview",
       "session.git.status",
       "session.history.read",
+      "session.history.search",
       "session.list",
       "session.observe",
       "session.pause.confirm",

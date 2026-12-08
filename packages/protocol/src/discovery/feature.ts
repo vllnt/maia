@@ -192,6 +192,35 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "readSessionHistory" },
   },
+  {
+    method: "session.history.search",
+    nodeHandler: "discovery",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person searches their Session transcript from the web or CLI.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "searchSessionHistory" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const DISCOVERY_FEATURE: MaiaOperationsFeature<

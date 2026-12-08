@@ -34,12 +34,19 @@ import {
   readImportPlan,
   readManifestFile,
 } from "./batch/index.js";
-import { readAdopt, readAttach, readHistory, readScan } from "./input.js";
+import {
+  readAdopt,
+  readAttach,
+  readHistory,
+  readHistorySearch,
+  readScan,
+} from "./input.js";
 import {
   type ClaimLeaf,
   formatAdoptConfirm,
   formatAdoptPreview,
   formatHistory,
+  formatHistorySearch,
   formatImportPreview,
   formatImportResult,
   formatScan,
@@ -118,6 +125,19 @@ export const runHistoryRead = (
     return write(yield* read(input), context, {
       command: "session.history.read",
       format: formatHistory,
+    });
+  }).pipe(Effect.catch(failed(context)));
+
+export const runHistorySearch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = readHistorySearch(tokens);
+    const search = yield* required(context, "searchSessionHistory");
+    return write(yield* search(input), context, {
+      command: "session.history.search",
+      format: formatHistorySearch,
     });
   }).pipe(Effect.catch(failed(context)));
 

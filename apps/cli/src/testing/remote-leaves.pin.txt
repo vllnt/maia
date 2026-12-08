@@ -242,6 +242,7 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session import
 session inbox ack
 session inbox check

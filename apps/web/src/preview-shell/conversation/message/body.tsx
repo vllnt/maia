@@ -167,7 +167,10 @@ export const MessageBody = ({
   readonly context: LinkContext;
   readonly text: string;
 }) => (
-  <div className={`${TEXT} flex flex-col gap-y-2 ${className}`}>
+  <div
+    className={`${TEXT} flex flex-col gap-y-2 ${className}`}
+    data-history-text=""
+  >
     {blocksOf(text).flatMap((block) =>
       block.kind === "code"
         ? [<Fenced block={block} key={block.at} />]
