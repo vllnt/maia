@@ -99,7 +99,7 @@ The snapshot does not match its digest sha256:3f1c…: its payload holds 4096 of
 
 ## Who can run them
 
-Both commands read the whole store and name files on the Node's disk, so the profile's operator alone runs them, on the Node's own machine. A paired client, a coordinator and an Agent cannot call them, and neither works over `--remote`. Both are part of the protocol registry as `node.snapshot.create` and `node.snapshot.restore.preview`, with the SDK methods `createNodeSnapshot` and `previewNodeSnapshotRestore`.
+Both commands read the whole store and name files on the Node's disk, so the profile's operator alone runs them: over loopback, or with the operator's credential on the Node's private-network listener. Either way, the path names a file on the Node's machine. A paired client, a coordinator and an Agent cannot call them, and neither works over `--remote`. Both are part of the protocol registry as `node.snapshot.create` and `node.snapshot.restore.preview`, with the SDK methods `createNodeSnapshot` and `previewNodeSnapshotRestore`.
 
 Exit codes:
 
