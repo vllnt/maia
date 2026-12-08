@@ -645,6 +645,7 @@ void test("the typed call previews and confirms a ship and a merge, and refuses 
     mergeRevision: "c".repeat(40),
     method: "pr.merge.confirm",
     number: 7,
+    outcome: "merged",
     receipt: {
       ...renamed.receipt,
       commandId: "command_merge",

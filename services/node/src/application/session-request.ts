@@ -1114,11 +1114,35 @@ const proposalAnswer = (
   };
 };
 
+/** What a ship proposal pins: the head, the tree, the texts and the target its preview read. */
+const shipPins = (
+  preview: Extract<
+    LocalNodeSuccessResult,
+    { readonly method: "session.git.ship.preview" }
+  >,
+) => {
+  const { base, number } = preview.pullRequest;
+  return {
+    body: preview.body,
+    draft: preview.draft,
+    expectedHeadRevision: preview.headRevision,
+    expectedTarget: {
+      base,
+      branch: preview.branch,
+      ...(number === undefined ? {} : { pullRequest: number }),
+      repository: preview.push.repository,
+    },
+    expectedTree: preview.tree,
+    ...(preview.message === undefined ? {} : { message: preview.message }),
+    title: preview.title,
+  };
+};
+
 /**
  * The parameters a proposal stores: the request with what its preview read
  * pinned, so the person confirms the work the Session saw or nothing. A
- * fork pins its turn; a ship pins the head, the tree and the texts it
- * previewed; a merge pins the head and the method.
+ * fork pins its turn; a ship pins the head, the tree, the texts and the
+ * target it previewed; a merge pins the head, the branches and the method.
  */
 const pinnedParameters = (
   request: PersonProposal,
@@ -1127,18 +1151,12 @@ const pinnedParameters = (
   if (preview.method === "session.fork.preview")
     return { ...request.parameters, turnId: preview.turnId };
   if (preview.method === "session.git.ship.preview")
-    return {
-      ...request.parameters,
-      body: preview.body,
-      draft: preview.draft,
-      expectedHeadRevision: preview.headRevision,
-      expectedTree: preview.tree,
-      ...(preview.message === undefined ? {} : { message: preview.message }),
-      title: preview.title,
-    };
+    return { ...request.parameters, ...shipPins(preview) };
   if (preview.method === "pr.merge.preview")
     return {
       ...request.parameters,
+      expectedBase: preview.base,
+      expectedHead: preview.head,
       expectedHeadRevision: preview.headRevision,
       mergeMethod: preview.mergeMethod,
     };

@@ -47,16 +47,23 @@ const target = {
   repository,
 };
 
-/**
- * A person previews merging an open pull request. `mergeMethod` picks one the
- * repository allows; absent, the Node takes squash when allowed, else the
- * one the repository allows. A Session's proposal pins
- * `expectedHeadRevision`, so the person merges the head it saw or nothing.
- */
-export const prMergePreviewParametersEffectSchema = Schema.Struct({
+/** A Session's merge tool: the pull request, the method and the head it saw. */
+export const prMergeToolInputEffectSchema = Schema.Struct({
   ...target,
   expectedHeadRevision: Schema.optional(revision),
   mergeMethod: Schema.optional(mergeMethod),
+});
+
+/**
+ * A person previews merging an open pull request. `mergeMethod` picks one the
+ * repository allows; absent, the Node takes squash when allowed, else the
+ * one the repository allows. A Session's proposal pins the head, the base
+ * and the head branch it saw, so the person merges that or nothing.
+ */
+export const prMergePreviewParametersEffectSchema = Schema.Struct({
+  ...prMergeToolInputEffectSchema.fields,
+  expectedBase: Schema.optional(branch),
+  expectedHead: Schema.optional(branch),
 });
 
 /** What a merge preview seals and its confirmation repeats: the head is the compare-and-set. */
@@ -97,7 +104,11 @@ export const prMergePreviewResultEffectSchema = Schema.Struct({
   ),
 );
 
-/** The merged pull request under its receipt: the head it merged and the commit the merge made. */
+/**
+ * The merged pull request under its receipt: the head it merged and the
+ * merge commit. `outcome` is `observed` when the code host already held a
+ * merge of that head before this command first ran: someone else merged it.
+ */
 export const prMergeConfirmResultEffectSchema = Schema.Struct({
   ...target,
   delivery: Schema.Literals(["new", "duplicate"]),
@@ -105,6 +116,7 @@ export const prMergeConfirmResultEffectSchema = Schema.Struct({
   mergeMethod,
   mergeRevision: revision,
   method: Schema.Literal("pr.merge.confirm"),
+  outcome: Schema.Literals(["merged", "observed"]),
   receipt: commandReceiptEffectSchema,
   url: webUrl,
 });

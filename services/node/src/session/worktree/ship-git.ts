@@ -76,18 +76,12 @@ export type ShipWorktree = {
 
 /**
  * What a ship reads through the Session worktree service: the live worktree,
- * refused when archived or off its branch, and a private index file seeded
- * from the worktree's own, removed when the read's scope closes. The service
- * passes it in, so this module imports none of the service's own files.
+ * refused when archived or off its branch, and a private index file path,
+ * removed when the read's scope closes. The service passes it in, so this
+ * module imports none of the service's own files.
  */
 export type ShipWorktreeAccess = {
-  readonly index: (
-    gitDirectory: string,
-  ) => Effect.Effect<
-    { readonly file: string; readonly seeded: boolean },
-    NodeRuntimeError,
-    Scope.Scope
-  >;
+  readonly index: () => Effect.Effect<string, NodeRuntimeError, Scope.Scope>;
   readonly live: (
     sessionId: string,
   ) => Effect.Effect<ShipWorktree, NodeRuntimeError>;
@@ -177,20 +171,23 @@ const readTemplate = (live: Live) =>
     ),
   );
 
-/** The tree a commit of the worktree would hold, and the files it changes against HEAD. */
+/**
+ * The tree a commit of the worktree would hold, and the files it changes
+ * against HEAD. The private index starts from HEAD, never from the
+ * worktree's own: a copied file staged there would otherwise ship.
+ */
 const stagedSnapshot = Effect.fn("SessionShip.stagedSnapshot")(function* (
   access: ShipWorktreeAccess,
   live: Live,
   headRevision: string,
 ) {
-  const index = yield* access.index(live.gitDirectory);
-  const indexFile = index.file;
+  const indexFile = yield* access.index();
   const files = yield* diffFiles(live.git, {
     baseRevision: headRevision,
     excluded: yield* live.excluded,
     gitDirectory: live.gitDirectory,
     indexFile,
-    indexSeeded: index.seeded,
+    indexSeeded: false,
     kind: "worktree",
     rootPath: live.rootPath,
   });

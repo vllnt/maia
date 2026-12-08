@@ -50,6 +50,7 @@ const merged = {
   mergeMethod: "squash",
   mergeRevision: "e".repeat(40),
   method: "pr.merge.confirm",
+  outcome: "merged",
   receipt: {
     actorId: "actor_local_user",
     aggregateRevision: "1",

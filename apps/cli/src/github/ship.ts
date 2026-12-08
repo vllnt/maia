@@ -328,6 +328,7 @@ const mergedText = (merged: Merged): string =>
     ["Pull request", `${merged.repository}#${String(merged.number)}`],
     ["Method", merged.mergeMethod],
     ["Merge commit", merged.mergeRevision],
+    ["Outcome", merged.outcome],
     ["Receipt", merged.receipt.receiptId],
     ["Delivery", merged.delivery],
   ]);

@@ -10,6 +10,7 @@ import {
   makeCodingFixture,
   makeRoot,
   removeRoot,
+  type RepositoryFiles,
   runGit,
 } from "./testing/fixture.js";
 
@@ -40,10 +41,12 @@ const git = (root: string, ...arguments_: string[]) =>
 
 /** A coding Session whose checkout names a github.com remote, and the root of its worktree. */
 const makeShipFixture = async (
-  committed: readonly (readonly [string, string])[] = [],
+  committed: RepositoryFiles = [],
+  ignored: RepositoryFiles = [],
 ) => {
   const fixture = await makeCodingFixture({
     committed: [["README.md", "fixture\n"], ...committed],
+    ignored,
     root: await newRoot(),
   });
   releases.push(fixture.release);
@@ -138,6 +141,24 @@ describe("a Session's ship through Git", () => {
     expect(snapshot.files.map(({ path, status }) => [path, status])).toEqual([
       ["README.md", "modified"],
     ]);
+  });
+
+  it("leaves a copied file out of the snapshot even when the worktree's own index staged it", async () => {
+    const fixture = await makeShipFixture(
+      [
+        [".gitignore", ".env\n"],
+        [".maia/worktree.json", '{"copy":[".env"],"schemaVersion":1}'],
+      ],
+      [[".env", "TOKEN=fixture\n"]],
+    );
+    await git(fixture.root, "add", "--force", ".env");
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    expect(snapshot.files).toEqual([]);
+    expect(
+      await git(fixture.root, "ls-tree", "-r", "--name-only", snapshot.tree),
+    ).not.toContain(".env");
   });
 
   it("reads the snapshot a commit would hold and leaves the worktree's own index alone", async () => {

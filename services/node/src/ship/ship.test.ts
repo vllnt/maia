@@ -3,7 +3,7 @@ import {
   sessionGitShipConfirmResultSchema,
   sessionGitShipPreviewResultSchema,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -337,6 +337,94 @@ describe("confirming a ship", () => {
         expect(shipped).toMatchObject({ committed: true, revision: COMMITTED });
         expect(fixture.worktree.state.commits).toHaveLength(1);
         expect(fixture.worktree.state.pushes).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "opens one pull request when its answer was lost, and records it as created on the retry",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.refusals.push({
+          lost: true,
+          match: /^POST /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirm(fixture, confirmation));
+        yield* TestClock.adjust("1 hour");
+        expect(yield* confirm(fixture, confirmation)).toMatchObject({
+          delivery: "new",
+          pullRequest: { action: "created", number: 7 },
+        });
+        expect(writes(fixture)).toEqual(["POST repos/acme/app/pulls"]);
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+      }),
+  );
+
+  it.effect("ships once when two confirmations of one command overlap", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeShipFixture();
+      const confirmation = confirmationOf(yield* preview(fixture));
+      const entered = yield* Deferred.make<boolean>();
+      const release = yield* Deferred.make<boolean>();
+      fixture.codeHost.state.holds.push({
+        match: /^POST /u,
+        until: Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release)),
+        ),
+      });
+      const first = yield* Effect.forkChild(confirm(fixture, confirmation));
+      yield* Deferred.await(entered);
+      const second = yield* Effect.flip(confirm(fixture, confirmation));
+      expect(second).toMatchObject({
+        code: "storage_conflict",
+        retryable: true,
+      });
+      yield* Deferred.succeed(release, true);
+      expect(yield* Fiber.join(first)).toMatchObject({ delivery: "new" });
+      expect(writes(fixture)).toEqual(["POST repos/acme/app/pulls"]);
+      expect(fixture.worktree.state.commits).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    "refuses a pull request retargeted since the preview, and a proposal whose target moved",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture({
+          worktree: { files: [], remoteRevision: HEAD, tree: HEAD_TREE },
+        });
+        const open = {
+          base: "main",
+          body: "Body",
+          draft: false,
+          head: BRANCH,
+          headRevision: HEAD,
+          number: 4,
+          state: "open" as const,
+          title: "Old",
+        };
+        fixture.codeHost.state.pulls.set(4, open);
+        const confirmation = confirmationOf(
+          yield* preview(fixture, { title: "New" }),
+        );
+        fixture.codeHost.state.pulls.set(4, { ...open, base: "release" });
+        const error = yield* Effect.flip(confirm(fixture, confirmation));
+        expect(error.message).toContain("no longer matches its preview");
+        const pinned = yield* Effect.flip(
+          preview(fixture, {
+            expectedTarget: {
+              base: "main",
+              branch: BRANCH,
+              pullRequest: 4,
+              repository: REPOSITORY,
+            },
+            title: "New",
+          }),
+        );
+        expect(pinned.message).toContain("target changed");
+        expect(writes(fixture)).toEqual([]);
       }),
   );
 

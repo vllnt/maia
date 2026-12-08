@@ -551,7 +551,42 @@ it.effect(
           },
         },
       ];
-      const refused = [...runRoutine, ...reach, ...secretSetting];
+      const sealed = {
+        headRevision: "a".repeat(40),
+        inputDigest: "a".repeat(64),
+        proof: "p".repeat(43),
+        validUntil: "2026-11-19T10:00:30.000Z",
+      };
+      const personConfirms = [
+        {
+          method: "session.git.ship.confirm",
+          parameters: {
+            ...sealed,
+            body: "Body",
+            commandId: "command_ship",
+            draft: false,
+            sessionId: "session_01",
+            title: "Ship",
+            tree: "b".repeat(40),
+          },
+        },
+        {
+          method: "pr.merge.confirm",
+          parameters: {
+            ...sealed,
+            commandId: "command_merge",
+            mergeMethod: "squash",
+            number: 7,
+            repository: "acme/app",
+          },
+        },
+      ];
+      const refused = [
+        ...runRoutine,
+        ...reach,
+        ...secretSetting,
+        ...personConfirms,
+      ];
       expect(
         yield* Effect.forEach(refused, (request) =>
           postFor(origin, [bearer, coordinator], request),

@@ -83,13 +83,22 @@ const shipEdits = {
 /**
  * A person previews shipping a coding Session's worktree. Its command ID
  * leaves room for the `.link` step the Node derives. A Session's proposal
- * pins `expectedHeadRevision` and `expectedTree`, so the person confirms the
- * work it proposed or nothing.
+ * pins the head, the tree and the target it saw: the repository, the branch,
+ * the base and the open pull request (absent when the ship opens one), so
+ * the person confirms that or nothing.
  */
 export const sessionGitShipPreviewParametersEffectSchema = Schema.Struct({
   ...shipEdits,
   commandId: id.check(Schema.isMaxLength(118)),
   expectedHeadRevision: Schema.optional(revision),
+  expectedTarget: Schema.optional(
+    Schema.Struct({
+      base: branch,
+      branch,
+      pullRequest: Schema.optional(pullNumber),
+      repository,
+    }),
+  ),
   expectedTree: Schema.optional(revision),
   sessionId: id,
 });

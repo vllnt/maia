@@ -44,14 +44,23 @@ export type FakePull = {
   readonly title: string;
 };
 
-/** What the fake code host holds: one repository, its pull requests, every call, and refusals a test queues. */
+/**
+ * What the fake code host holds: one repository, its pull requests, every
+ * call, refusals a test queues and calls it holds. A `lost` refusal answers
+ * after the call took effect, as a connection that drops does.
+ */
 export type FakeCodeHostState = {
   allowed: { merge: boolean; rebase: boolean; squash: boolean };
   readonly calls: GhRestRequest[];
   readonly defaultBranch: string;
+  readonly holds: {
+    readonly match: RegExp;
+    readonly until: Effect.Effect<void>;
+  }[];
   nextNumber: number;
   readonly pulls: Map<number, FakePull>;
   readonly refusals: {
+    readonly lost?: true;
     readonly match: RegExp;
     readonly reason: GhWriteReason;
   }[];
@@ -172,20 +181,47 @@ const ROUTES: readonly (readonly [RegExp, Route])[] = [
   [/^PUT repos\/acme\/app\/pulls\/\d+\/merge$/u, mergePull],
 ];
 
-/** One call: the first queued refusal that matches it, else its route. */
+const route = (state: FakeCodeHostState, request: GhRestRequest) => {
+  const key = `${request.method} ${request.path}`;
+  const found = ROUTES.find(([match]) => match.test(key));
+  return found === undefined
+    ? Effect.fail(notFound())
+    : found[1](state, request);
+};
+
+/** Takes the first queued entry that matches the call, if any. */
+const takeMatch = <TEntry extends { readonly match: RegExp }>(
+  entries: TEntry[],
+  key: string,
+): TEntry | undefined => {
+  const entry = entries.find(({ match }) => match.test(key));
+  if (entry !== undefined) entries.splice(entries.indexOf(entry), 1);
+  return entry;
+};
+
+/** The route's answer, or the refusal: before the call takes effect, or after it, losing the answer. */
+const refusedOr = (
+  state: FakeCodeHostState,
+  request: GhRestRequest,
+  refusal: FakeCodeHostState["refusals"][number] | undefined,
+) => {
+  if (refusal === undefined) return route(state, request);
+  const failure = Effect.fail(new GhWriteFailure({ reason: refusal.reason }));
+  return refusal.lost === true
+    ? route(state, request).pipe(Effect.andThen(failure))
+    : failure;
+};
+
+/** One call: held while a matching hold waits, then the first queued refusal that matches it, else its route. */
 const answer = (state: FakeCodeHostState, request: GhRestRequest) =>
   Effect.suspend(() => {
     state.calls.push(request);
     const key = `${request.method} ${request.path}`;
-    const refusal = state.refusals.find(({ match }) => match.test(key));
-    if (refusal !== undefined) {
-      state.refusals.splice(state.refusals.indexOf(refusal), 1);
-      return Effect.fail(new GhWriteFailure({ reason: refusal.reason }));
-    }
-    const route = ROUTES.find(([match]) => match.test(key));
-    return route === undefined
-      ? Effect.fail(notFound())
-      : route[1](state, request);
+    const hold = takeMatch(state.holds, key);
+    const answered = refusedOr(state, request, takeMatch(state.refusals, key));
+    return hold === undefined
+      ? answered
+      : hold.until.pipe(Effect.andThen(answered));
   });
 
 /**
@@ -197,6 +233,7 @@ export const makeFakeCodeHost = () => {
     allowed: { merge: false, rebase: false, squash: true },
     calls: [],
     defaultBranch: "main",
+    holds: [],
     nextNumber: 7,
     pulls: new Map(),
     refusals: [],

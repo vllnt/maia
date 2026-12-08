@@ -181,7 +181,7 @@ export const GITHUB_FEATURE_OPERATIONS = [
       session: {
         confirmedBy: "person",
         description:
-          "Propose merging an open pull request (repository, number) by a method it allows (mergeMethod); refused if the head moved.",
+          "Propose merging an open pull request by a method its repository allows; refused if its head moved.",
         group: "pulls",
       },
       voice: false,

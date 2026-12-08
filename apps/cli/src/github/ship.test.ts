@@ -108,6 +108,7 @@ const merged = {
   mergeRevision: "f".repeat(40),
   method: "pr.merge.confirm",
   number: 7,
+  outcome: "merged",
   receipt: receiptOf("pr.merge.confirm", "command_merge", {
     id: "acme:app:7",
     type: "pull-request",
@@ -324,6 +325,7 @@ void test("pr merge reads the pull request from its address and merges at the he
     { method: "pr.merge.confirm", parameters: mergeConfirmation },
   ]);
   assert.match(output.stdout(), /^Merge commit: +f{40}$/mu);
+  assert.match(output.stdout(), /^Outcome: +merged$/mu);
 });
 
 void test("pr merge takes a repository and number with a method, and refuses a method no repository has", async () => {

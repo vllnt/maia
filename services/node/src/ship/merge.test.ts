@@ -3,7 +3,7 @@ import {
   prMergeConfirmResultSchema,
   prMergePreviewResultSchema,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -105,6 +105,10 @@ describe("previewing a merge", () => {
             preview(fixture, { expectedHeadRevision: revisionOf("f") }),
           )).message,
         ).toContain("head moved");
+        expect(
+          (yield* Effect.flip(preview(fixture, { expectedBase: "release" })))
+            .message,
+        ).toContain("base or head branch changed");
         const closed = yield* withPull({ state: "closed" });
         expect((yield* Effect.flip(preview(closed))).message).toContain(
           "not open",
@@ -190,7 +194,7 @@ describe("confirming a merge", () => {
   );
 
   it.effect(
-    "records the merge the code host already made at the head when the first answer was lost",
+    "records a merge someone else made at the head before this command ran as observed",
     () =>
       Effect.gen(function* () {
         const fixture = yield* withPull();
@@ -202,8 +206,118 @@ describe("confirming a merge", () => {
         });
         expect(
           yield* confirmMerge(fixture.services, OPERATOR, confirmation),
-        ).toMatchObject({ delivery: "new", mergeRevision: MERGED });
+        ).toMatchObject({
+          delivery: "new",
+          mergeRevision: MERGED,
+          outcome: "observed",
+        });
         expect(merges(fixture)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "records its own merge as merged when the first answer was lost",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.refusals.push({
+          lost: true,
+          match: /^PUT /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(
+          confirmMerge(fixture.services, OPERATOR, confirmation),
+        );
+        yield* TestClock.adjust("1 hour");
+        expect(
+          yield* confirmMerge(fixture.services, OPERATOR, confirmation),
+        ).toMatchObject({
+          delivery: "new",
+          mergeRevision: MERGED,
+          outcome: "merged",
+        });
+        expect(merges(fixture)).toHaveLength(1);
+      }),
+  );
+
+  it.effect("merges once when two confirmations of one command overlap", () =>
+    Effect.gen(function* () {
+      const fixture = yield* withPull();
+      const confirmation = confirmationOf(yield* preview(fixture));
+      const entered = yield* Deferred.make<boolean>();
+      const release = yield* Deferred.make<boolean>();
+      fixture.codeHost.state.holds.push({
+        match: /^PUT /u,
+        until: Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release)),
+        ),
+      });
+      const first = yield* Effect.forkChild(
+        confirmMerge(fixture.services, OPERATOR, confirmation),
+      );
+      yield* Deferred.await(entered);
+      const second = yield* Effect.flip(
+        confirmMerge(fixture.services, OPERATOR, confirmation),
+      );
+      expect(second).toMatchObject({
+        code: "storage_conflict",
+        retryable: true,
+      });
+      expect(second.message).toContain("running");
+      yield* Deferred.succeed(release, true);
+      expect(yield* Fiber.join(first)).toMatchObject({ delivery: "new" });
+      expect(merges(fixture)).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    "refuses a pull request retargeted to another base since the preview, and merges nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.pulls.set(7, { ...OPEN, base: "release" });
+        const error = yield* Effect.flip(
+          confirmMerge(fixture.services, OPERATOR, confirmation),
+        );
+        expect(error.message).toContain("no longer matches its preview");
+        expect(merges(fixture)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "answers a replay with its stored receipt and refuses an edited pull request or method under its command",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const merged = yield* confirmMerge(
+          fixture.services,
+          OPERATOR,
+          confirmation,
+        );
+        const edited = [
+          yield* Effect.flip(
+            confirmMerge(fixture.services, OPERATOR, {
+              ...confirmation,
+              number: 8,
+            }),
+          ),
+          yield* Effect.flip(
+            confirmMerge(fixture.services, OPERATOR, {
+              ...confirmation,
+              mergeMethod: "merge",
+            }),
+          ),
+        ];
+        edited.forEach((error) => {
+          expect(error.message).toContain("different input");
+        });
+        expect(
+          yield* confirmMerge(fixture.services, OPERATOR, confirmation),
+        ).toEqual({ ...merged, delivery: "duplicate" });
+        expect(merges(fixture)).toHaveLength(1);
       }),
   );
 

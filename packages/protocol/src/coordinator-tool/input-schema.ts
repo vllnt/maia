@@ -1,6 +1,7 @@
 import { Predicate } from "effect";
 import * as Schema from "effect/Schema";
 
+import { prMergeToolInputEffectSchema } from "../github/merge/effect-schema.js";
 import { localNodeRequestPayloadEffectSchema } from "../local-node/effect-schema.js";
 import {
   projectPageCreateToolInputEffectSchema,
@@ -66,6 +67,7 @@ export const coordinatorToolInputEffectSchemas: ReadonlyMap<
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
     ...coordinatorToolInputEffectSchemas,
+    ["pr.merge.preview", prMergeToolInputEffectSchema],
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],
     ["session.git.ship.preview", sessionGitShipToolInputEffectSchema],

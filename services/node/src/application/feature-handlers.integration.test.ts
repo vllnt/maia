@@ -1198,7 +1198,7 @@ describe("a Session proposes shipping its work or a merge, and a person confirms
   );
 
   it.effect(
-    "merges at the head the Session saw once the person approves, and refuses a head that moved since",
+    "merges at the head the Session saw once the person approves, and refuses a head or a base that moved since",
     () =>
       Effect.gen(function* () {
         const shipping = yield* shipFixture;
@@ -1227,6 +1227,15 @@ describe("a Session proposes shipping its work or a merge, and a person confirms
           ),
         ).toBe("storage_conflict");
         expect(codeHost.state.pulls.get(4)?.state).toBe("open");
+        const moved = { ...open, headRevision: revisionOf("f") };
+        const retargeted = yield* merge("command_merge_retargeted");
+        codeHost.state.pulls.set(4, { ...moved, base: "release" });
+        expect(
+          yield* errorOf(
+            approve(shipping, "command_person_merges_retargeted", retargeted),
+          ),
+        ).toBe("storage_conflict");
+        codeHost.state.pulls.set(4, moved);
         const fresh = yield* merge("command_merge_fresh");
         yield* approve(shipping, "command_person_merges", fresh);
         expect(codeHost.state.pulls.get(4)).toMatchObject({

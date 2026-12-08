@@ -51,7 +51,7 @@ import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
  * copy keeps the index's modification time, read first: Git rehashes an
  * entry as new as its index, and a newer copy would hide a same-size edit.
  */
-export const seedIndex = (
+const seedIndex = (
   input: SessionWorktreeServiceInput,
   gitDirectory: string,
   indexFile: string,
@@ -316,18 +316,13 @@ const liveShipWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
   } satisfies ShipWorktree;
 });
 
-/** A ship's view of the Session worktree service: its live worktree and a seeded private index. */
+/** A ship's view of the Session worktree service: its live worktree and a private index file. */
 export const shipWorktreeAccess = (
   input: SessionWorktreeServiceInput,
 ): ShipWorktreeAccess => ({
-  index: (gitDirectory) =>
+  index: () =>
     privateIndexFolder(input).pipe(
       Effect.map((folder) => join(folder, "index")),
-      Effect.flatMap((file) =>
-        seedIndex(input, gitDirectory, file).pipe(
-          Effect.map((seeded) => ({ file, seeded })),
-        ),
-      ),
     ),
   live: (sessionId) => liveShipWorktree(input, sessionId),
 });
