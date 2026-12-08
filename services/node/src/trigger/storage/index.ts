@@ -9,6 +9,7 @@ export {
   cancelTriggers,
   createTrigger,
   replayCancel,
+  TRIGGER_CANCELLED_CODE,
   type TriggerCommandContext,
 } from "./commands.js";
 export { recordSessionTriggerFires, recordTriggerFire } from "./fire.js";

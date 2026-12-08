@@ -475,9 +475,10 @@ export const TRIGGER_CANCELLED_CODE = "trigger_cancelled";
 
 /**
  * Cancels the named triggers that are still armed, refuses every fire of
- * theirs still waiting to wake the Session, so a cancelled trigger never
- * wakes it, and settles their Session's status. A trigger that already
- * ended keeps its state and its waiting wake.
+ * theirs that waits for a wake no claim holds, so a cancelled trigger wakes
+ * the Session no more, and settles their Session's status. A fire the
+ * sender already claimed goes out with its batch: the claim came first. A
+ * trigger that already ended keeps its state and its waiting wake.
  */
 const cancelArmed = (
   database: DatabaseSync,
@@ -495,7 +496,7 @@ const cancelArmed = (
   const refuse = database.prepare(
     `UPDATE trigger_fires SET outcome = 'refused', refusal_code = ?,
       updated_at = ?
-    WHERE trigger_id = ? AND outcome = 'pending'`,
+    WHERE trigger_id = ? AND outcome = 'pending' AND batch_key IS NULL`,
   );
   input.triggerIds.forEach((triggerId) => {
     if (cancel.run(input.now, triggerId).changes > 0)

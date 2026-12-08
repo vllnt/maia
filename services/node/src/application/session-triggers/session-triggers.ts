@@ -12,7 +12,7 @@ import {
 /** The trigger storage a Session's own requests reach. */
 export type SessionTriggerServices = Pick<
   TriggerDatabaseOperations,
-  "executeTriggerRequest" | "readTriggerSessions" | "replayTriggerCancel"
+  "executeTriggerRequest" | "readTriggerOwners" | "replayTriggerCancel"
 >;
 
 /** The Session a request acts for: its actor, its own Session and Project, and how its refusal reads. */
@@ -35,25 +35,44 @@ export const isOwnTriggerRequest = (
 ): request is TriggerRequest => request.method.startsWith("trigger.");
 
 const OWN_TRIGGERS =
-  "arms, shows and cancels its own Session's triggers, and lists its own Project's; no other.";
+  "arms its own Session's triggers, shows them, cancels the ones it armed, and lists its own Project's; no other.";
+
+type OwnerRecord = Effect.Success<
+  ReturnType<SessionTriggerServices["readTriggerOwners"]>
+>[number];
+
+/** A trigger on the owner's Session, whoever armed it. */
+const wakesOwner =
+  (owner: TriggerOwner) =>
+  (record: OwnerRecord): boolean =>
+    record?.sessionId === owner.sessionId;
+
+/** A trigger the owner armed itself, which its cancel may end; never one a person armed on it. */
+const armedByOwner =
+  (owner: TriggerOwner) =>
+  (record: OwnerRecord): boolean =>
+    wakesOwner(owner)(record) &&
+    record?.origin === "agent" &&
+    record.createdBy === owner.actorId;
 
 /**
- * Passes when every named trigger wakes the owner's Session. Another
- * Session's trigger and an unknown one are `role_denied` alike, so a
- * refusal reveals nothing about other Sessions.
+ * Passes when `owns` holds for every named trigger. Another Session's
+ * trigger and an unknown one are `role_denied` alike, so a refusal reveals
+ * nothing about other Sessions; one refused ID refuses the whole request.
  */
 const requireOwnTriggers = (
   triggers: SessionTriggerServices,
-  owner: TriggerOwner,
-  triggerIds: readonly string[],
+  owns: (record: OwnerRecord) => boolean,
+  input: {
+    readonly owner: TriggerOwner;
+    readonly triggerIds: readonly string[];
+  },
 ) =>
   triggers
-    .readTriggerSessions(triggerIds)
+    .readTriggerOwners(input.triggerIds)
     .pipe(
-      Effect.flatMap((sessions) =>
-        sessions.every((sessionId) => sessionId === owner.sessionId)
-          ? Effect.void
-          : owner.deny(OWN_TRIGGERS),
+      Effect.flatMap((records) =>
+        records.every(owns) ? Effect.void : input.owner.deny(OWN_TRIGGERS),
       ),
     );
 
@@ -88,7 +107,8 @@ const asAgent = (
   );
 
 /**
- * A cancel of the owner's triggers. A retried cancel replays its first
+ * A cancel of the triggers the owner armed itself: a trigger a person armed
+ * on its Session is the person's to end. A retried cancel replays its first
  * result before the ownership check, as a person's retry does.
  */
 const cancelOwnTriggers = (
@@ -96,24 +116,21 @@ const cancelOwnTriggers = (
   owner: TriggerOwner,
   request: CancelRequest,
 ) =>
-  triggers
-    .replayTriggerCancel(owner.actorId, request)
-    .pipe(
-      Effect.flatMap((replayed) =>
-        replayed === undefined
-          ? requireOwnTriggers(
-              triggers,
-              owner,
-              request.parameters.triggerIds,
-            ).pipe(Effect.andThen(asAgent(triggers, owner, request)))
-          : Effect.succeed(replayed),
-      ),
-    );
+  triggers.replayTriggerCancel(owner.actorId, request).pipe(
+    Effect.flatMap((replayed) =>
+      replayed === undefined
+        ? requireOwnTriggers(triggers, armedByOwner(owner), {
+            owner,
+            triggerIds: request.parameters.triggerIds,
+          }).pipe(Effect.andThen(asAgent(triggers, owner, request)))
+        : Effect.succeed(replayed),
+    ),
+  );
 
 /**
  * A Session's own triggers, as the Session, with `agent` as their origin:
- * it arms one on itself, lists its own or its Project's, and shows and
- * cancels its own.
+ * it arms one on itself, lists its own or its Project's, shows its own, and
+ * cancels the ones it armed.
  */
 export const executeOwnTriggers = (
   triggers: SessionTriggerServices,
@@ -134,8 +151,9 @@ export const executeOwnTriggers = (
         : asAgent(triggers, owner, owned);
     }
     case "trigger.show":
-      return requireOwnTriggers(triggers, owner, [
-        request.parameters.triggerId,
-      ]).pipe(Effect.andThen(asAgent(triggers, owner, request)));
+      return requireOwnTriggers(triggers, wakesOwner(owner), {
+        owner,
+        triggerIds: [request.parameters.triggerId],
+      }).pipe(Effect.andThen(asAgent(triggers, owner, request)));
   }
 };

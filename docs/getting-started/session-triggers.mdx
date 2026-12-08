@@ -56,9 +56,11 @@ A Session's reach is its own:
 - It arms triggers on itself: `sessionId` names its own Session.
 - `trigger_list` lists its own triggers by default. With `projectId` it
   reads its own Project's, to see what the other Sessions wait on.
-- It shows and cancels its own triggers. Another Session's trigger and an
-  unknown trigger ID are both refused with `role_denied`, so a refusal
-  says nothing about other Sessions.
+- It shows the triggers on its own Session, and cancels the ones it armed
+  itself. A trigger a person armed on it is the person's to cancel.
+  Another Session's trigger and an unknown trigger ID are both refused
+  with `role_denied`, so a refusal says nothing about other Sessions. A
+  cancel that names one trigger the Session may not cancel cancels none.
 - A retried cancel returns its first result, even after the trigger ended.
 
 The operator's credential reaches every trigger, as before.
@@ -86,22 +88,31 @@ A person's stop wins over the Session's own triggers. While a Session is
 stopped, the fires of the triggers it armed itself wait, and it stays
 stopped; once a person resumes it, they arrive in one wake turn. A
 trigger a person armed resumes a stopped Session to hear it, as a
-person's message does.
+person's message does. A wake turn the stop withdrew before it ran is
+not sent again: the stop ended it.
+
+A Session takes at most 30 wakes of its own triggers in a rolling hour.
+Past that, their fires wait for the hour to roll on, so a trigger the
+Session arms again from each wake cannot wake it without end. A person's
+trigger never waits for this allowance.
 
 A Session that can never run the turn refuses the fire for good: an
 archived Session, one whose goal spent its budget, or one that takes a
-person's prompts alone. Any other failure waits for the next pass. If a
-stop withdraws the wake turn before it runs, its fires wait again: a
-person's trigger sends them again, and the Session's own wait until it
-runs. A turn whose runtime failed to start stays delivered. One pass
-sends at most 16 wake turns and serves the Sessions it skipped first on
-the next pass.
+person's prompts alone. Any other refusal waits for the next pass. A turn
+whose runtime failed to start stays delivered. One pass sends at most 16
+wake turns and serves the Sessions it skipped first on the next pass.
 
-The Node checks for an earlier turn of a wake before it sends one, so a
-restart or a retry never delivers a fire twice. A cancelled trigger never
-wakes its Session: the cancel refuses its waiting fires with
-`trigger_cancelled`, and the Node reads a batch again just before it sends
-it. A trigger that already ended keeps its state and its waiting wake.
+Right before it sends a wake, the Node claims its fires and records the
+command and the Session revision the send binds. A cancel refuses the
+waiting fires no claim holds, with `trigger_cancelled`; a claimed wake
+goes out whole, since its claim came first. A trigger that already ended
+keeps its state and its waiting wake. A wake whose send may have reached
+the Session goes again under its own command, so a restart or a retry
+delivers no fire twice and still runs the interrupt a `steer` owes. If a
+Node stopped after it handed a `steer` to the running turn and before it
+recorded the receipt, no one knows whether the turn took it: the Node
+sends it no second time and refuses its fires with
+`trigger_wake_unknown`.
 
 ## From the CLI
 
@@ -163,7 +174,7 @@ repeating one fires once for the latest slot it missed, not once per slot,
 then waits for its next slot.
 
 A trigger that ended stays readable with its fires for 7 days, then the
-Node removes it.
+Node removes it, unless a fire of it still waits to wake its Session.
 
 A parent that opted in to its children's wakes holds a default trigger on
 each child, and a Session holds one on each pull request it watches (see

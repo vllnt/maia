@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { TriggerCancelResult, TriggerOrigin } from "@maiaos/protocol";
-import { Effect, type Semaphore } from "effect";
+import { Clock, Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
@@ -10,10 +10,10 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type { TriggerRequest, TriggerResult } from "./contract.js";
 import {
-  assignTriggerWakeBatches,
+  claimTriggerWake,
   findTriggerWakeTurn,
-  listPendingTriggerWakes,
-  reviveUnreadTriggerWakes,
+  listTriggerWakeSessions,
+  releaseTriggerWake,
   settleTriggerWake,
   type TriggerWakeStore,
 } from "./sender/index.js";
@@ -28,6 +28,7 @@ import {
   readTrigger,
   replayCancel,
   requireTrigger,
+  TRIGGER_CANCELLED_CODE,
   type TriggerCommandContext,
 } from "./storage/index.js";
 
@@ -51,10 +52,13 @@ export type TriggerDatabaseOperations = TriggerWakeStore & {
   ) => Effect.Effect<TriggerResult, NodeRuntimeError>;
   /** Deletes the triggers that ended over a week ago, with their fires. */
   readonly pruneEndedTriggers: () => Effect.Effect<number, NodeRuntimeError>;
-  /** The Session each trigger wakes, in order; none for an ID this Node does not hold. */
-  readonly readTriggerSessions: (
+  /** Who armed each trigger and the Session it wakes, in order; none for an ID this Node does not hold. */
+  readonly readTriggerOwners: (
     triggerIds: readonly string[],
-  ) => Effect.Effect<readonly (string | undefined)[], NodeRuntimeError>;
+  ) => Effect.Effect<
+    readonly (TriggerOwnerRecord | undefined)[],
+    NodeRuntimeError
+  >;
   /** The first result of a cancel `actorId` already ran under its command ID; none for a new one. */
   readonly replayTriggerCancel: (
     actorId: string,
@@ -67,6 +71,13 @@ export type TriggerDatabaseOperations = TriggerWakeStore & {
   >;
 };
 
+/** Who armed a trigger, as what, and the Session it wakes. */
+export type TriggerOwnerRecord = {
+  readonly createdBy: string;
+  readonly origin: TriggerOrigin;
+  readonly sessionId: string;
+};
+
 type TriggerStore = {
   readonly database: DatabaseSync;
   /** What makes a wake batch's key unguessable: 64 random bits unless a test gives its own. */
@@ -75,6 +86,31 @@ type TriggerStore = {
 };
 
 const randomNonce = (): string => randomBytes(8).toString("hex");
+
+/** Who armed a trigger and the Session it wakes; none for an ID this Node does not hold. */
+const ownerOf = (
+  database: DatabaseSync,
+  triggerId: string,
+): TriggerOwnerRecord | undefined => {
+  const trigger = readTrigger(database, triggerId);
+  if (trigger === undefined) return;
+  const { createdBy, origin, sessionId } = trigger;
+  return { createdBy, origin, sessionId };
+};
+
+/** The Sessions with a wake to send at the clock's now; see `listTriggerWakeSessions`. */
+const wakeSessionsOf =
+  (database: DatabaseSync): TriggerWakeStore["listTriggerWakeSessions"] =>
+  ({ after, limit }) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      wrapStoreRead(() =>
+        listTriggerWakeSessions(database, {
+          after,
+          limit,
+          now: new Date(now).toISOString(),
+        }),
+      ),
+    );
 
 /** One trigger request against the store: changes under the write semaphore, reads beside it. */
 const executeRequest = (
@@ -113,24 +149,27 @@ const writeWith =
       inImmediateTransaction(database, () => change(now)),
     );
 
-/** The sender's wakes: revived, batched and listed in one write, matched to a turn, and settled. */
+/** The sender's wakes: Sessions listed, a batch claimed right before its send, matched to a turn, and settled or released. */
 const wakeOperations = (store: TriggerStore): TriggerWakeStore => {
   const { database, nonce = randomNonce } = store;
   const write = writeWith(store);
   return {
-    currentTriggerWake: ({ batchKey }) =>
-      wrapStoreRead(() => listPendingTriggerWakes(database, batchKey)[0]),
+    claimTriggerWake: (sessionId) =>
+      write((now) => claimTriggerWake(database, { nonce, now, sessionId })),
     findTriggerWakeTurn: (wake) =>
       wrapStoreRead(() => findTriggerWakeTurn(database, wake)),
-    nextTriggerWakes: () =>
-      write((now) => {
-        reviveUnreadTriggerWakes(database, now);
-        assignTriggerWakeBatches(database, nonce);
-        return listPendingTriggerWakes(database);
-      }),
-    settleTriggerWake: ({ batchKey, rowIds }, outcome) =>
+    listTriggerWakeSessions: wakeSessionsOf(database),
+    releaseTriggerWake: ({ batchKey }) =>
       write((recordedAt) => {
-        settleTriggerWake(database, { batchKey, outcome, recordedAt, rowIds });
+        releaseTriggerWake(database, {
+          batchKey,
+          cancelledCode: TRIGGER_CANCELLED_CODE,
+          recordedAt,
+        });
+      }),
+    settleTriggerWake: ({ batchKey }, outcome) =>
+      write((recordedAt) => {
+        settleTriggerWake(database, { batchKey, outcome, recordedAt });
       }),
   };
 };
@@ -146,11 +185,9 @@ export const makeTriggerDatabaseOperations = (
     executeTriggerRequest: (actorId, request, origin) =>
       executeRequest(store, { actorId, origin }, request),
     pruneEndedTriggers: () => write((now) => pruneEndedTriggers(database, now)),
-    readTriggerSessions: (triggerIds) =>
+    readTriggerOwners: (triggerIds) =>
       wrapStoreRead(() =>
-        triggerIds.map(
-          (triggerId) => readTrigger(database, triggerId)?.sessionId,
-        ),
+        triggerIds.map((triggerId) => ownerOf(database, triggerId)),
       ),
     replayTriggerCancel: (actorId, request) =>
       wrapStoreRead(() => replayCancel(database, actorId, request.parameters)),

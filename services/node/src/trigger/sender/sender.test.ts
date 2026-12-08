@@ -28,14 +28,20 @@ import {
   TRIGGER_WAKES_PER_PASS,
   type TriggerWakeSend,
 } from "./sender.js";
-import { triggerWakeCommandId } from "./storage.js";
+import { TRIGGER_AGENT_WAKES_PER_HOUR } from "./storage.js";
 
 const operator = "actor_local_user";
 const atStart = TestClock.setTime(Date.parse(sessionTestRecordedAt));
 
-type SendCall = Parameters<TriggerWakeSend>[0] & { readonly commandId: string };
-/** How the fake turn path answers: queues a turn, fails for now, or refuses an archived Session for good. */
-type Answer = "archived" | "fail" | "queued";
+type SendCall = Parameters<TriggerWakeSend>[0];
+/**
+ * How the fake turn path answers: queues a turn, fails for now, or refuses
+ * an archived Session for good. `lost` hands the wake over and then fails,
+ * as a Node that stops between a native steer and its receipt does;
+ * `queuedLost` queues the turn and then fails, as one that stops before the
+ * interrupt a `now` send owes.
+ */
+type Answer = "archived" | "fail" | "lost" | "queued" | "queuedLost";
 
 const createTopSession = (database: DatabaseSync, suffix: string): string => {
   const parameters = {
@@ -54,7 +60,7 @@ const createTopSession = (database: DatabaseSync, suffix: string): string => {
   ).session.id;
 };
 
-/** A queued turn row under `commandId`, as a send the Node finished leaves it. */
+/** A queued turn row under `commandId`, as a send the Node finished leaves it; a replay of that command finds the same row. */
 const insertTurn = (
   database: DatabaseSync,
   input: { commandId: string; sessionId: string; state?: string },
@@ -63,7 +69,7 @@ const insertTurn = (
   database.exec("PRAGMA foreign_keys = OFF");
   database
     .prepare(
-      `INSERT INTO session_turns(turn_id, session_id, command_id, state,
+      `INSERT OR IGNORE INTO session_turns(turn_id, session_id, command_id, state,
          input_text, revision, session_revision, created_at, updated_at)
        VALUES (?, ?, ?, ?, 'wake', 1, 1, ?, ?)`,
     )
@@ -132,8 +138,8 @@ describe("trigger wakes", () => {
     const answer = { next: "queued" as Answer };
     const send: TriggerWakeSend = (wake) =>
       Effect.suspend(() => {
-        const commandId = wake.commandIdAt("1");
-        sent.push({ ...wake, commandId });
+        const { commandId, sessionId } = wake;
+        sent.push(wake);
         if (answer.next === "archived")
           return Effect.fail(
             makeNodeRuntimeError(
@@ -141,11 +147,13 @@ describe("trigger wakes", () => {
               "Archived.",
             ),
           );
-        if (answer.next === "fail")
+        if (answer.next === "fail" || answer.next === "lost")
           return Effect.fail(makeNodeRuntimeError("storage_failed", "Busy."));
-        return Effect.succeed(
-          insertTurn(database, { commandId, sessionId: wake.sessionId }),
-        );
+        if (answer.next === "queuedLost") {
+          insertTurn(database, { commandId, sessionId });
+          return Effect.fail(makeNodeRuntimeError("storage_failed", "Lost."));
+        }
+        return Effect.succeed(insertTurn(database, { commandId, sessionId }));
       });
     const cursor = yield* Ref.make("");
     const pass = deliverTriggerWakes({ send, store }, cursor);
@@ -257,10 +265,10 @@ describe("trigger wakes", () => {
           repeat: true,
         });
         settleTurn(database, watched, "turn_watched_01");
-        const [wake] = yield* store.nextTriggerWakes();
+        const wake = yield* store.claimTriggerWake(owner);
         if (wake === undefined) return yield* Effect.die("No wake.");
         const queued = insertTurn(database, {
-          commandId: triggerWakeCommandId(wake.batchKey, "1"),
+          commandId: wake.commandId,
           sessionId: owner,
         });
         yield* pass;
@@ -292,6 +300,19 @@ describe("trigger wakes", () => {
       "person",
     );
 
+  const stateTo = (state: string) =>
+    database
+      .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
+      .run(state, owner);
+
+  /** A stop withdraws the wake turn the queue still held, as a person's stop does. */
+  const withdraw = (turnId: unknown) =>
+    database
+      .prepare(
+        "UPDATE session_turns SET state = 'failed', failure_reason = 'turn_rejected' WHERE turn_id = ?",
+      )
+      .run(String(turnId));
+
   it.effect(
     "refuses a cancelled trigger's pending fire and never sends it, and keeps the wake of one that already ended",
     () =>
@@ -320,7 +341,7 @@ describe("trigger wakes", () => {
   );
 
   it.effect(
-    "sends nothing for a batch whose trigger a cancel ended after the pass listed it",
+    "sends nothing for a fire whose trigger a cancel ended after the pass listed its Session, before the claim",
     () =>
       Effect.gen(function* () {
         const { arm, send, sent, store } = yield* setup;
@@ -331,9 +352,11 @@ describe("trigger wakes", () => {
         settleTurn(database, watched, "turn_watched_01");
         const racing = {
           ...store,
-          nextTriggerWakes: () =>
+          listTriggerWakeSessions: (
+            input: Parameters<typeof store.listTriggerWakeSessions>[0],
+          ) =>
             store
-              .nextTriggerWakes()
+              .listTriggerWakeSessions(input)
               .pipe(Effect.tap(() => cancelOf(store, triggerId))),
         };
         yield* deliverTriggerWakes(
@@ -343,29 +366,6 @@ describe("trigger wakes", () => {
         expect(sent).toEqual([]);
         expect(firesOf(database, triggerId)).toMatchObject([
           { outcome: "refused" },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "sends a wake again in a new round when a stop ended its turn before it ran",
-    () =>
-      Effect.gen(function* () {
-        const { arm, pass, sent } = yield* setup;
-        const triggerId = yield* arm("command_arm_01");
-        settleTurn(database, watched, "turn_watched_01");
-        yield* pass;
-        database
-          .prepare(
-            "UPDATE session_turns SET state = 'failed', failure_reason = 'turn_rejected' WHERE turn_id = ?",
-          )
-          .run(String(firesOf(database, triggerId)[0]?.wakeTurnId));
-        yield* pass;
-        expect(sent).toHaveLength(2);
-        expect(sent[1]?.commandId).not.toBe(sent[0]?.commandId);
-        expect(sent[1]?.text).toBe(sent[0]?.text);
-        expect(firesOf(database, triggerId)).toMatchObject([
-          { outcome: "delivered" },
         ]);
       }),
   );
@@ -417,9 +417,9 @@ describe("trigger wakes", () => {
           "agent",
         );
         settleTurn(database, watched, "turn_watched_01");
-        const [wake] = yield* store.nextTriggerWakes();
+        const wake = yield* store.claimTriggerWake(owner);
         expect(wake?.batchKey).toMatch(
-          new RegExp(`^trg:${owner}:\\d+:0:n0nce$`, "u"),
+          new RegExp(`^trg:${owner}:\\d+:n0nce$`, "u"),
         );
       }),
   );
@@ -428,15 +428,10 @@ describe("trigger wakes", () => {
     "while a stop holds the Session, sends a person's fire alone with a resume, and the Session's own fire after it runs again",
     () =>
       Effect.gen(function* () {
-        const { arm, pass, sent, store } = yield* setup;
+        const { arm, pass, sent } = yield* setup;
         const own = yield* arm("command_arm_01");
         const persons = yield* arm("command_arm_02", {}, "person");
         settleTurn(database, watched, "turn_watched_01");
-        yield* store.nextTriggerWakes();
-        const stateTo = (state: string) =>
-          database
-            .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
-            .run(state, owner);
         stateTo("stopped");
         yield* pass;
         expect(sent).toHaveLength(1);
@@ -465,7 +460,7 @@ describe("trigger wakes", () => {
         const first = yield* arm("command_arm_01");
         const second = yield* arm("command_arm_02");
         settleTurn(database, watched, "turn_watched_01");
-        yield* store.nextTriggerWakes();
+        yield* store.claimTriggerWake(owner);
         const third = yield* arm("command_arm_03");
         settleTurn(database, watched, "turn_watched_02");
         yield* pass;
@@ -512,6 +507,178 @@ describe("trigger wakes", () => {
         expect(skipped).toHaveLength(1);
         yield* pass;
         expect(sent[TRIGGER_WAKES_PER_PASS]?.sessionId).toBe(skipped[0]);
+      }),
+  );
+
+  it.effect(
+    "in one stop and resume: a wake the stop withdrew is never sent again, and a fire that waited through the stop is sent once",
+    () =>
+      Effect.gen(function* () {
+        const { arm, pass, sent } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", {
+          maxFires: 3,
+          repeat: true,
+        });
+        settleTurn(database, watched, "turn_watched_01");
+        yield* pass;
+        const [queued] = firesOf(database, triggerId);
+        stateTo("stopped");
+        withdraw(queued?.wakeTurnId);
+        settleTurn(database, watched, "turn_watched_02");
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        stateTo("running");
+        yield* pass;
+        yield* pass;
+        expect(sent).toHaveLength(2);
+        expect(sent[1]?.text).toContain("turn turn_watched_02");
+        expect(sent[1]?.text).not.toContain("turn turn_watched_01");
+        expect(firesOf(database, triggerId)).toEqual([
+          queued,
+          {
+            outcome: "delivered",
+            refusalCode: undefined,
+            wakeTurnId: expect.any(String),
+          },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "settles only the fires a turn carried when a stop lands between the listing and the send",
+    () =>
+      Effect.gen(function* () {
+        const { arm, send, sent, store } = yield* setup;
+        const own = yield* arm("command_arm_01");
+        const persons = yield* arm("command_arm_02", {}, "person");
+        settleTurn(database, watched, "turn_watched_01");
+        const racing = {
+          ...store,
+          listTriggerWakeSessions: (
+            input: Parameters<typeof store.listTriggerWakeSessions>[0],
+          ) =>
+            store
+              .listTriggerWakeSessions(input)
+              .pipe(Effect.tap(() => Effect.sync(() => stateTo("stopped")))),
+        };
+        yield* deliverTriggerWakes(
+          { send, store: racing },
+          yield* Ref.make(""),
+        );
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.text).toContain(persons);
+        const carried = sent[0]?.text.includes(own) === true;
+        expect(firesOf(database, own)).toMatchObject([
+          { outcome: carried ? "delivered" : "pending" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a cancel that lands after the batch is claimed leaves its fire delivered with the wake, never refused beside a sent wake",
+    () =>
+      Effect.gen(function* () {
+        const { arm, send, sent, store } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", {
+          maxFires: 3,
+          repeat: true,
+        });
+        settleTurn(database, watched, "turn_watched_01");
+        const racing: TriggerWakeSend = (wake) =>
+          cancelOf(store, triggerId).pipe(Effect.andThen(send(wake)));
+        yield* deliverTriggerWakes(
+          { send: racing, store },
+          yield* Ref.make(""),
+        );
+        expect(sent).toHaveLength(1);
+        expect(firesOf(database, triggerId)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "never sends a steer again whose outcome a stopped Node left unknown, and records it",
+    () =>
+      Effect.gen(function* () {
+        const { answer, arm, pass, sent } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", { delivery: "steer" });
+        settleTurn(database, watched, "turn_watched_01");
+        answer.next = "lost";
+        yield* pass;
+        answer.next = "queued";
+        yield* pass;
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        expect(firesOf(database, triggerId)).toEqual([
+          {
+            outcome: "refused",
+            refusalCode: "trigger_wake_unknown",
+            wakeTurnId: undefined,
+          },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "sends a steer whose turn queued before a stop again under its first command, so the interrupt it owes runs",
+    () =>
+      Effect.gen(function* () {
+        const { answer, arm, pass, sent } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", { delivery: "steer" });
+        settleTurn(database, watched, "turn_watched_01");
+        answer.next = "queuedLost";
+        yield* pass;
+        answer.next = "queued";
+        yield* pass;
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).toMatchObject({
+          commandId: sent[0]?.commandId,
+          delivery: "now",
+        });
+        expect(firesOf(database, triggerId)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "holds a Session's own wakes past its rolling allowance, and sends them once the hour rolls on",
+    () =>
+      Effect.gen(function* () {
+        const { arm, pass, sent } = yield* setup;
+        const rounds = TRIGGER_AGENT_WAKES_PER_HOUR + 1;
+        yield* Effect.forEach(
+          Array.from({ length: rounds }, (_, index) => String(index)),
+          (round) =>
+            Effect.gen(function* () {
+              yield* arm(`command_loop_${round}`);
+              settleTurn(database, watched, `turn_loop_${round}`);
+              yield* pass;
+            }),
+        );
+        expect(sent).toHaveLength(TRIGGER_AGENT_WAKES_PER_HOUR);
+        yield* TestClock.adjust("61 minutes");
+        yield* pass;
+        expect(sent).toHaveLength(rounds);
+      }),
+  );
+
+  it.effect(
+    "keeps a fire that waits through a stop longer than the retention, and sends it once the Session runs",
+    () =>
+      Effect.gen(function* () {
+        const { arm, pass, sent, store } = yield* setup;
+        const triggerId = yield* arm("command_arm_01");
+        stateTo("stopped");
+        settleTurn(database, watched, "turn_watched_01");
+        yield* pass;
+        yield* TestClock.adjust("8 days");
+        yield* store.pruneEndedTriggers();
+        stateTo("running");
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.text).toContain(triggerId);
       }),
   );
 });

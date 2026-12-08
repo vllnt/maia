@@ -9,7 +9,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 import {
   type PendingTriggerWake,
-  triggerWakeCommandId,
+  TRIGGER_WAKE_UNKNOWN_CODE,
   type TriggerWakeOutcome,
 } from "./storage.js";
 
@@ -18,32 +18,30 @@ export const TRIGGER_WAKE_EVERY: Duration.Duration = Duration.seconds(5);
 /** The most batches one pass sends. */
 export const TRIGGER_WAKES_PER_PASS = 16;
 
-/** Sends one batch as a turn on its Session and returns the turn, under the command the Session's revision names. */
-export type TriggerWakeSend = (wake: {
-  readonly commandIdAt: (revision: string) => string;
-  readonly delivery: "now" | "queue";
-  /** Whether the send may resume a stopped Session: a person's trigger may, a Session's own may not. */
-  readonly resume: boolean;
-  readonly sessionId: string;
-  readonly text: string;
-  readonly triggerId: string;
-}) => Effect.Effect<string, NodeRuntimeError>;
+/** Sends one claimed batch as a turn on its Session under the batch's command and revision, and returns the turn. */
+export type TriggerWakeSend = (
+  wake: PendingTriggerWake,
+) => Effect.Effect<string, NodeRuntimeError>;
 
-/** The wake rows the sender reads and settles. */
+/** The wake rows the sender reads, claims and settles. */
 export type TriggerWakeStore = {
-  /** The batch as it stands now, with the fires that still wait and their text; none once every fire settled, by a cancel or otherwise. */
-  readonly currentTriggerWake: (
-    wake: PendingTriggerWake,
+  /** Claims the Session's next batch right before its send; none when no fire waits for one. */
+  readonly claimTriggerWake: (
+    sessionId: string,
   ) => Effect.Effect<PendingTriggerWake | undefined, NodeRuntimeError>;
   /** Finds the turn an earlier send of the batch reached, if any. */
   readonly findTriggerWakeTurn: (
     wake: PendingTriggerWake,
   ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-  /** Revives unread wakes, names new batches, and lists every batch in flight, oldest first. */
-  readonly nextTriggerWakes: () => Effect.Effect<
-    readonly PendingTriggerWake[],
-    NodeRuntimeError
-  >;
+  /** The Sessions with a wake to send, those after `after` first, at most `limit`. */
+  readonly listTriggerWakeSessions: (input: {
+    readonly after: string;
+    readonly limit: number;
+  }) => Effect.Effect<readonly string[], NodeRuntimeError>;
+  /** Gives a batch the Node refused outright back to the fires that wait. */
+  readonly releaseTriggerWake: (
+    wake: PendingTriggerWake,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly settleTriggerWake: (
     wake: PendingTriggerWake,
     outcome: TriggerWakeOutcome,
@@ -59,14 +57,24 @@ export type TriggerSenderInput = {
  * The refusals no later pass changes: a host-authority Session takes a
  * person's prompts alone, an archived Session never runs again, and a
  * Session whose goal spent its budget stays stopped until a person sets a
- * new goal. Any other refusal waits for the next pass, so a wake is never
- * lost to a passing state.
+ * new goal.
  */
 const FINAL_REFUSALS: ReadonlySet<string> = new Set([
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   SESSION_RESUME_REFUSED_ERROR_CODES.archived,
   SESSION_ROLE_DENIED_ERROR_CODE,
 ]);
+
+/**
+ * The failures after which the send may have reached the Session: a write
+ * that failed, which may be the receipt after a native steer, and an
+ * outcome the executor could not know. Every other failure is a refusal the
+ * Node gave before it handed anything over.
+ */
+const mayHaveReached = (code: string): boolean =>
+  code === "outcome_unknown" ||
+  code === "internal_error" ||
+  (code.startsWith("storage_") && code !== "storage_conflict");
 
 const logged =
   (event: string) =>
@@ -76,56 +84,62 @@ const logged =
       new Map<string, unknown>([["code", error.code]]),
     );
 
-/** Sends the batch as it stands now, re-read at once before the send, so a cancel earlier in the pass leaves its fires out; nothing when none still waits. */
-const sendCurrent = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
+/**
+ * The turn that carries a batch. A batch an earlier send left uncertain
+ * goes again under its own command, so the turn path replays its receipt
+ * and finishes an interrupt it still owes; a queued turn it already made
+ * settles it at once. An uncertain steer with no receipt and no turn may
+ * have reached the running turn, so the Node sends it no second time and
+ * returns none.
+ */
+const sendOrRecover = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
   Effect.gen(function* () {
-    const current = yield* input.store.currentTriggerWake(wake);
-    if (current === undefined) return;
-    return yield* input.send({
-      commandIdAt: (revision) =>
-        triggerWakeCommandId(current.batchKey, revision),
-      delivery: current.delivery,
-      resume: current.resume,
-      sessionId: current.sessionId,
-      text: current.text,
-      triggerId: current.triggerId,
-    });
+    if (!wake.uncertain) return yield* input.send(wake);
+    const found = yield* input.store.findTriggerWakeTurn(wake);
+    if (found === undefined && wake.delivery === "now") return;
+    if (found !== undefined && wake.delivery === "queue") return found;
+    return yield* input.send(wake);
   });
 
-/**
- * Delivers one batch: finds the turn an earlier send reached, or sends one,
- * then settles the batch with it. A refusal no retry changes settles it
- * refused; any other failure leaves it pending for the next pass.
- */
+/** What a failed send leaves: a final refusal settles the batch, an uncertain one keeps its claim, any other releases it. */
+const afterFailure =
+  (input: TriggerSenderInput, wake: PendingTriggerWake) =>
+  (error: NodeRuntimeError): Effect.Effect<void, NodeRuntimeError> => {
+    if (FINAL_REFUSALS.has(error.code))
+      return input.store
+        .settleTriggerWake(wake, { refusalCode: error.code })
+        .pipe(Effect.andThen(logged("trigger_wake_refused")(error)));
+    const kept = mayHaveReached(error.code)
+      ? Effect.void
+      : input.store.releaseTriggerWake(wake);
+    return kept.pipe(Effect.andThen(logged("trigger_wake_deferred")(error)));
+  };
+
+/** Delivers one claimed batch and settles it with the turn that carries it. */
 const deliverWake = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
-  Effect.gen(function* () {
-    const wakeTurnId =
-      (yield* input.store.findTriggerWakeTurn(wake)) ??
-      (yield* sendCurrent(input, wake));
-    if (wakeTurnId !== undefined)
-      yield* input.store.settleTriggerWake(wake, { wakeTurnId });
-  }).pipe(
-    Effect.catch((error) =>
-      FINAL_REFUSALS.has(error.code)
-        ? input.store
-            .settleTriggerWake(wake, { refusalCode: error.code })
-            .pipe(Effect.andThen(logged("trigger_wake_refused")(error)))
-        : logged("trigger_wake_deferred")(error),
+  sendOrRecover(input, wake).pipe(
+    Effect.flatMap((wakeTurnId) =>
+      input.store.settleTriggerWake(
+        wake,
+        wakeTurnId === undefined
+          ? { refusalCode: TRIGGER_WAKE_UNKNOWN_CODE }
+          : { wakeTurnId },
+      ),
+    ),
+    Effect.catch(afterFailure(input, wake)),
+  );
+
+/** Claims the Session's batch and delivers it. */
+const deliverSession = (input: TriggerSenderInput, sessionId: string) =>
+  input.store.claimTriggerWake(sessionId).pipe(
+    Effect.flatMap((wake) =>
+      wake === undefined ? Effect.void : deliverWake(input, wake),
     ),
     Effect.catch(logged("trigger_wake_failed")),
     Effect.catchDefect(() =>
       Effect.logWarning("maia.node.trigger_wake_defect"),
     ),
   );
-
-/** The batches of the Sessions after `cursor` first, then the rest, so no Session waits behind the others for long. */
-const fromCursor = (
-  wakes: readonly PendingTriggerWake[],
-  cursor: string,
-): readonly PendingTriggerWake[] => [
-  ...wakes.filter(({ sessionId }) => sessionId > cursor),
-  ...wakes.filter(({ sessionId }) => sessionId <= cursor),
-];
 
 /**
  * One pass: at most `TRIGGER_WAKES_PER_PASS` batches, one per Session,
@@ -136,18 +150,17 @@ export const deliverTriggerWakes = (
   cursor: Ref.Ref<string>,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
-    const wakes = yield* input.store.nextTriggerWakes();
-    const turn = fromCursor(
-      wakes.toSorted((left, right) =>
-        left.sessionId < right.sessionId ? -1 : 1,
-      ),
-      yield* Ref.get(cursor),
-    ).slice(0, TRIGGER_WAKES_PER_PASS);
-    yield* Effect.forEach(turn, (wake) => deliverWake(input, wake), {
-      discard: true,
+    const sessions = yield* input.store.listTriggerWakeSessions({
+      after: yield* Ref.get(cursor),
+      limit: TRIGGER_WAKES_PER_PASS,
     });
-    const last = turn.at(-1);
-    if (last !== undefined) yield* Ref.set(cursor, last.sessionId);
+    yield* Effect.forEach(
+      sessions,
+      (sessionId) => deliverSession(input, sessionId),
+      { discard: true },
+    );
+    const last = sessions.at(-1);
+    if (last !== undefined) yield* Ref.set(cursor, last);
   }).pipe(Effect.catch(logged("trigger_wake_list_failed")));
 
 /**

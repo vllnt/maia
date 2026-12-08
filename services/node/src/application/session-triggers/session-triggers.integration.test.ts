@@ -182,4 +182,38 @@ describe("a Session's own triggers (SESSION-TRIGGERS-B)", () => {
         });
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "is refused a cancel that names a trigger a person armed on it, and both triggers stay armed",
+    () =>
+      Effect.gen(function* () {
+        const { join, node } = yield* triggerSetup;
+        const own = yield* join("own");
+        const mine = triggerIdOf(
+          yield* own.as(yield* timeTriggerOn(own.sessionId, "command_arm_own")),
+        );
+        const armed = yield* node.operator(
+          yield* timeTriggerOn(own.sessionId, "command_arm_person"),
+        );
+        const persons = triggerIdOf({ result: armed });
+        const cancel = (triggerIds: readonly string[], commandId: string) =>
+          errorOf(
+            own.as({
+              method: "trigger.cancel",
+              parameters: { commandId, triggerIds: [...triggerIds] },
+            }),
+          );
+        expect([
+          yield* cancel([mine, persons], "command_cancel_both"),
+          yield* cancel([persons], "command_cancel_person"),
+        ]).toEqual(["role_denied", "role_denied"]);
+        const states = yield* Effect.forEach([mine, persons], (triggerId) =>
+          own.as({ method: "trigger.show", parameters: { triggerId } }),
+        );
+        expect(states).toMatchObject([
+          { result: { trigger: { state: "armed" } } },
+          { result: { trigger: { state: "armed" } } },
+        ]);
+      }).pipe(Effect.scoped),
+  );
 });

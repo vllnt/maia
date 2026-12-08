@@ -8,13 +8,15 @@ export {
   type TriggerWakeStore,
 } from "./sender.js";
 export {
-  assignTriggerWakeBatches,
+  claimTriggerWake,
   findTriggerWakeTurn,
-  listPendingTriggerWakes,
+  listTriggerWakeSessions,
   MAX_TRIGGER_WAKE_BYTES,
   type PendingTriggerWake,
-  reviveUnreadTriggerWakes,
+  releaseTriggerWake,
   settleTriggerWake,
+  TRIGGER_AGENT_WAKES_PER_HOUR,
+  TRIGGER_WAKE_UNKNOWN_CODE,
   triggerWakeCommandId,
   type TriggerWakeOutcome,
 } from "./storage.js";

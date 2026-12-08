@@ -115,14 +115,21 @@ export const expireTriggers = (database: DatabaseSync, now: string): number =>
       return triggerId;
     }).length;
 
-/** Deletes the person's and agents' triggers that ended over a week ago, with their fires; returns the count of triggers. */
+/**
+ * Deletes the person's and agents' triggers that ended over a week ago,
+ * with their fires; returns the count of triggers. A trigger with a fire
+ * that still waits stays, so a wake held through a long stop still reaches
+ * its Session.
+ */
 export const pruneEndedTriggers = (
   database: DatabaseSync,
   now: string,
 ): number => {
   const before = iso(Date.parse(now) - TRIGGER_RETENTION_MILLISECONDS);
   const ended = `SELECT trigger_id FROM triggers
-    WHERE state <> 'armed' AND origin <> 'default' AND updated_at < ?`;
+    WHERE state <> 'armed' AND origin <> 'default' AND updated_at < ?
+      AND NOT EXISTS (SELECT 1 FROM trigger_fires f
+        WHERE f.trigger_id = triggers.trigger_id AND f.outcome = 'pending')`;
   database
     .prepare(`DELETE FROM trigger_fires WHERE trigger_id IN (${ended})`)
     .run(before);
