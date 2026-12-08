@@ -799,9 +799,13 @@ const SECURE_COOKIE =
   /^maia-panel=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/panel\/; Secure; Max-Age=43200$/u;
 
 /** A sign-in through the configured origin: its session and the cookie the Node set. */
-const signedInRemote = (node: Node, commandId = "command_pair_remote") =>
+const signedInRemote = (
+  node: Node,
+  commandId = "command_pair_remote",
+  role: "operator" | "reader" = "operator",
+) =>
   Effect.gen(function* () {
-    const { code, pairingId } = yield* mintCode(node, commandId);
+    const { code, pairingId } = yield* mintCode(node, commandId, role);
     const reply = yield* signInVia(node.loopback, code, viaRemote());
     expect(reply.status).toBe(200);
     const setCookie = String(reply.headers["set-cookie"]);
@@ -1558,42 +1562,75 @@ describe("panel stream roles", () => {
   });
 });
 
-const editorList = JSON.stringify({
-  kind: "request",
-  messageId: "request_panel_editor",
-  payload: { method: "editor.list", parameters: {} },
-  protocolVersion: MAIA_PROTOCOL_VERSION,
-});
+const editorList = { method: "editor.list", parameters: {} };
+const editorOpen = {
+  method: "editor.open",
+  parameters: { commandId: "command_editor_open", sessionId: "session_01" },
+};
+
+/** Posts one operation with `headers`: a session's factors, and the configured origin's Host and Origin when they say so. */
+const postOperation = (
+  node: Node,
+  payload: object,
+  headers: readonly Header[],
+) =>
+  send(node.loopback, {
+    body: JSON.stringify({
+      kind: "request",
+      messageId: "request_panel_loopback",
+      payload,
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    }),
+    headers: [JSON_CONTENT, ...headers],
+    method: "POST",
+    path: "/panel/api/operations",
+  });
+
+const ROLE_DENIED = {
+  payload: { error: { code: SESSION_ROLE_DENIED_ERROR_CODE }, ok: false },
+};
 
 describe("panel remote origin: loopback-only operations", () => {
-  it("refuses a loopback-only operation through the configured origin before it runs, and runs it from the Node's own origin", async () => {
+  it("refuses a loopback-only action through the configured origin before it runs, serves an operator its loopback-only reads there, and runs the action from the Node's own origin", async () => {
     await runNode((database) =>
       Effect.gen(function* () {
         const seen: Seen[] = [];
         const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
-        const remote = yield* signedInRemote(node);
-        const refused = yield* send(node.loopback, {
-          body: editorList,
-          headers: [JSON_CONTENT, ...viaRemote(), ...factors(remote)],
-          method: "POST",
-          path: "/panel/api/operations",
-        });
-        expect(JSON.parse(refused.body)).toMatchObject({
-          payload: {
-            error: { code: SESSION_ROLE_DENIED_ERROR_CODE },
-            ok: false,
-          },
-        });
+        const remote = [
+          ...viaRemote(),
+          ...factors(yield* signedInRemote(node)),
+        ];
+        const refused = yield* postOperation(node, editorOpen, remote);
+        expect(JSON.parse(refused.body)).toMatchObject(ROLE_DENIED);
         expect(seen).toEqual([]);
-        const local = yield* signedIn(node, "command_pair_local");
-        const ran = yield* send(node.loopback, {
-          body: editorList,
-          headers: [JSON_CONTENT, ...factors(local)],
-          method: "POST",
-          path: "/panel/api/operations",
-        });
-        expect(ran.status).toBe(200);
+        const read = yield* postOperation(node, editorList, remote);
+        expect(read.status).toBe(200);
         expect(seen).toHaveLength(1);
+        const local = factors(yield* signedIn(node, "command_pair_local"));
+        expect((yield* postOperation(node, editorOpen, local)).status).toBe(
+          200,
+        );
+        expect(seen).toHaveLength(2);
+      }),
+    );
+  });
+
+  it("refuses a reader's loopback-only read through the configured origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const seen: Seen[] = [];
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
+        const reader = yield* signedInRemote(
+          node,
+          "command_pair_reader",
+          "reader",
+        );
+        const refused = yield* postOperation(node, editorList, [
+          ...viaRemote(),
+          ...factors(reader),
+        ]);
+        expect(JSON.parse(refused.body)).toMatchObject(ROLE_DENIED);
+        expect(seen).toEqual([]);
       }),
     );
   });

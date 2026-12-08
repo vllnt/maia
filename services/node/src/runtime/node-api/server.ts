@@ -151,8 +151,15 @@ const PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const FEATURE_OPERATIONS: readonly MaiaFeatureOperationDescriptor[] =
   MAIA_FEATURE_OPERATIONS;
 /** The operations a feature descriptor serves on loopback alone (D-230, D-340): access setup and every request that carries a secret value. */
+const LOOPBACK_ONLY = FEATURE_OPERATIONS.filter(
+  ({ projections }) => projections.loopbackOnly,
+);
 const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set(
-  FEATURE_OPERATIONS.filter(({ projections }) => projections.loopbackOnly).map(
+  LOOPBACK_ONLY.map(({ method }) => method),
+);
+/** The loopback operations that act; the configured panel origin may still read. */
+const LOOPBACK_ONLY_ACTIONS: ReadonlySet<string> = new Set(
+  LOOPBACK_ONLY.filter(({ policy }) => policy.risk !== "read").map(
     ({ method }) => method,
   ),
 );
@@ -631,22 +638,24 @@ const requireOperatorBearerAlone = (request: IncomingMessage) =>
 
 /**
  * The registry's loopback operations come from the Node's own origin or over
- * SSH: a request that crossed the private network, on the reach listener or
- * through the panel's configured origin, cannot widen where the Node listens,
- * mint access to it, carry a value in or act on its screen.
+ * SSH: a request on the reach listener runs none, and one through the panel's
+ * configured origin may read but never widen where the Node listens, mint
+ * access to it, carry a value in or act on its screen.
  */
 const requireLoopbackForAccess = (
   bind: ListenerBind,
   authentication: RequestAuthentication,
   method: string,
 ) => {
-  const crossed =
-    bind.reach ||
-    (authentication.kind === "panel" && authentication.authority !== "own");
+  const refused = bind.reach
+    ? LOOPBACK_ONLY_METHODS.has(method)
+    : authentication.kind === "panel" &&
+      authentication.authority !== "own" &&
+      LOOPBACK_ONLY_ACTIONS.has(method);
   const where = bind.reach
     ? "on the private-network listener"
     : "through the panel's configured origin";
-  return crossed && LOOPBACK_ONLY_METHODS.has(method)
+  return refused
     ? Effect.fail(
         makeNodeRuntimeError(
           SESSION_ROLE_DENIED_ERROR_CODE,

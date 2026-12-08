@@ -142,9 +142,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   be the loopback listener, `X-Forwarded-*` and `Forwarded` are never read, the
   private-network listener still serves no panel, and the operation API, the
   observation socket and the triggers keep their own guard. A request through
-  the configured origin is refused every operation the registry marks
-  `loopbackOnly`, as on the private-network listener, before it runs; the
-  Node's own origin alone runs them. A sign-in through
+  the configured origin may read operator-visible state, within its role, but
+  is refused every operation the registry marks `loopbackOnly` whose risk is
+  not `read` before it runs; the Node's own origin alone runs those actions.
+  The private-network listener refuses every `loopbackOnly` operation. A
+  sign-in through
   the configured origin sets the cookie with `Secure`, and sign-out clears it
   the same way. Use a dedicated hostname for the panel: the session cookie is
   scoped to the host, not the port, so another service on the same hostname
