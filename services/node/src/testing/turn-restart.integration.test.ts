@@ -65,6 +65,32 @@ const expectHarnessResumed = ({ requests }: RestartResult): void => {
   );
 };
 
+const decodeTaken = Schema.decodeUnknownSync(
+  Schema.Struct({
+    resume: Schema.optional(Schema.String),
+    text: Schema.String,
+    uuid: Schema.optional(Schema.String),
+  }),
+);
+
+/**
+ * Claude reopens its thread by ID and takes the resume marker as a new
+ * message: it never carries a UUID the thread already holds, which Claude
+ * would take for the message it already has.
+ */
+const expectClaudeTookNote = ({ requests }: RestartResult): void => {
+  const taken = requests.map((line) => decodeTaken(JSON.parse(line)));
+  expect(taken.map(({ text }) => text)).toEqual([
+    expect.stringContaining("Stream a long answer."),
+    expect.stringContaining("Maia Node restarted, turn resumed"),
+  ]);
+  const [first, note] = taken;
+  expect(first?.resume).toBeUndefined();
+  expect(note?.resume).toEqual(expect.any(String));
+  expect(first?.uuid).toEqual(expect.any(String));
+  expect(note?.uuid).not.toBe(first?.uuid);
+};
+
 /** The turn ends as cut once: one failure, one interrupted completion, its output kept. */
 const expectSettledOnce = ({ events, stream, turns }: RestartResult): void => {
   expect(turns.map(({ state }) => state)).toEqual(["outcome-unknown"]);
@@ -89,9 +115,21 @@ describe("A turn that runs while the Node restarts", () => {
     "continues as the same turn, with its output and one completion",
     () =>
       runRestart(
-        Effect.map(restartWhileStreaming, (result) => {
+        Effect.map(restartWhileStreaming("codex-cli"), (result) => {
           expectJournal(result, expectOneTurn(result));
           expectHarnessResumed(result);
+        }),
+      ),
+    RESTART_TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "continues as the same turn on Claude, whose note reaches Claude as a new message",
+    () =>
+      runRestart(
+        Effect.map(restartWhileStreaming("claude-code"), (result) => {
+          expectOneTurn(result);
+          expectClaudeTookNote(result);
         }),
       ),
     RESTART_TIMEOUT_MILLISECONDS,
@@ -101,7 +139,7 @@ describe("A turn that runs while the Node restarts", () => {
     "settles the turn as cut, once, when no automatic resume may go",
     () =>
       runRestart(
-        Effect.map(restartWhileStreaming, expectSettledOnce).pipe(
+        Effect.map(restartWhileStreaming("codex-cli"), expectSettledOnce).pipe(
           Effect.provideService(CurrentNodeSettings, {
             ...defaultNodeSettings,
             autoResumeLimit: 0,

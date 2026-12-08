@@ -348,8 +348,13 @@ export const setUpWorkspace = (root: string) =>
     return workspace?.id ?? "";
   });
 
-/** Starts a Session in the Workspace with its first message. */
-export const startSession = (root: string, workspaceId: string, text: string) =>
+/** Starts a Session in the Workspace with its first message, on Codex unless `harness` names another. */
+export const startSession = (
+  root: string,
+  workspaceId: string,
+  text: string,
+  harness: AskingExecutor = "codex-cli",
+) =>
   Effect.gen(function* () {
     const [created] = Schema.decodeUnknownSync(createdSessions)(
       yield* cliResultOf(root, [
@@ -358,7 +363,7 @@ export const startSession = (root: string, workspaceId: string, text: string) =>
         "--workspace",
         workspaceId,
         "--harness",
-        "codex-cli",
+        harness,
         "--text",
         text,
       ]),

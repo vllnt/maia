@@ -14,6 +14,8 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
+import { makeClaudeExecutorRegistration } from "../harness/claude/index.js";
+import { streamingClaudeQuery } from "../harness/claude/testing/streaming-query.js";
 import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
 import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
@@ -29,14 +31,21 @@ import {
   startSession,
 } from "./restart-session.js";
 
-const connection = (connectionId: string, root: string): Connection => ({
+/** The harnesses a restart scenario runs: each streams a long answer from a stand-in. */
+export type StreamingHarness = "claude-code" | "codex-cli";
+
+const connection = (
+  connectionId: string,
+  root: string,
+  executor: StreamingHarness,
+): Connection => ({
   configRoot: { kind: "maia-managed", path: join(root, "account") },
   connectionId,
   createdAt: "2026-10-03T00:00:00.000Z",
-  executor: "codex-cli",
+  executor,
   limitedUntil: JSON.parse("null") as null,
   maxConcurrentSessions: 2,
-  name: "codex-1",
+  name: executor === "codex-cli" ? "codex-1" : "claude-1",
   revision: "1",
   schemaVersion: "maia.connection/v1",
   state: "enabled",
@@ -56,7 +65,7 @@ const streamingCodexInput =
     environment: process.env,
     maiaVersion: "0.0.0",
     readConnection: (connectionId) =>
-      Effect.succeed(connection(connectionId, root)),
+      Effect.succeed(connection(connectionId, root, "codex-cli")),
     recordLimit: () => Effect.void,
     resolveExecutable: () =>
       Effect.succeed({
@@ -92,8 +101,44 @@ const streamingCodex = (
     });
 };
 
-/** One whole Node over the real process host, whose Codex is the streaming fake app server. */
-const startNode = (root: string) =>
+/**
+ * The fake executors, with the real Claude adapter over a stand-in Agent SDK
+ * whose Claude streams its answer and logs each message it takes.
+ */
+const streamingClaude =
+  (root: string, manager: CodexHost["manager"]): MakeExecutorRuntimes =>
+  (admission, services) =>
+    Effect.gen(function* () {
+      const claude = yield* makeClaudeExecutorRegistration(
+        {
+          approvals: services.approvals,
+          environment: { HOME: root, PATH: "/usr/bin:/bin" },
+          maiaVersion: "0.0.0",
+          manager,
+          query: streamingClaudeQuery(join(root, "claude.log")),
+          readConnection: (connectionId) =>
+            Effect.succeed(connection(connectionId, root, "claude-code")),
+          recordLimit: () => Effect.void,
+          resolveExecutable: () =>
+            Effect.succeed({ executable: join(root, "claude") }),
+          sessionCredential: services.sessionCredential,
+          workerCli: ownWorkerCli(process.execPath),
+        },
+        {
+          admission,
+          ...(services.streams === undefined
+            ? {}
+            : { streams: services.streams }),
+        },
+      );
+      const fakes = yield* makeFakeExecutorRuntimes(admission, services);
+      return fakes.map((registration) =>
+        registration.id === "claude-code" ? claude : registration,
+      );
+    });
+
+/** One whole Node over the real process host, whose harness streams from its stand-in. */
+const startNode = (root: string, harness: StreamingHarness) =>
   Effect.gen(function* () {
     const { manager, processes } = makeTestProcessResourceManager();
     yield* Effect.addFinalizer(() =>
@@ -104,9 +149,23 @@ const startNode = (root: string) =>
     const fileSystem = yield* FileSystem.FileSystem;
     yield* startFakeExecutorNode(
       root,
-      streamingCodex(root, { fileSystem, manager }),
+      harness === "codex-cli"
+        ? streamingCodex(root, { fileSystem, manager })
+        : streamingClaude(root, manager),
     );
   });
+
+/** The stand-in a harness launches: Codex's fake app server, or an idle process the Claude stand-in owns. */
+const writeStandIn = (root: string, harness: StreamingHarness) =>
+  Effect.promise(() =>
+    harness === "codex-cli"
+      ? writeFile(join(root, "codex.mjs"), FAKE_CODEX_APP_SERVER_SOURCE)
+      : writeFile(
+          join(root, "claude"),
+          `#!/bin/sh\nexec '${process.execPath}' -e 'process.stdin.resume()'\n`,
+          { encoding: "utf8", mode: 0o700 },
+        ),
+  );
 
 const lines = (path: string) =>
   Effect.promise(() =>
@@ -169,12 +228,16 @@ const until = <TError>(
   );
 
 /** Starts a Node whose harness streams a long answer, and stops it while the turn streams. */
-const stopWhileStreaming = (root: string, log: string) =>
+const stopWhileStreaming = (
+  root: string,
+  harness: StreamingHarness,
+  log: string,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
-      yield* startNode(root);
+      yield* startNode(root, harness);
       const workspaceId = yield* setUpWorkspace(root);
-      yield* startSession(root, workspaceId, "Stream a long answer.");
+      yield* startSession(root, workspaceId, "Stream a long answer.", harness);
       expect(
         yield* until(
           Effect.map(lines(`${log}.emitted`), (all) => all.length >= 10),
@@ -185,10 +248,10 @@ const stopWhileStreaming = (root: string, log: string) =>
   );
 
 /** Starts the Node again and waits until every turn settled. */
-const startUntilSettled = (root: string) =>
+const startUntilSettled = (root: string, harness: StreamingHarness) =>
   Effect.scoped(
     Effect.gen(function* () {
-      yield* startNode(root);
+      yield* startNode(root, harness);
       yield* until(
         Effect.map(sessionTurns(root), (turns) =>
           turns.every(({ state }) =>
@@ -203,30 +266,35 @@ const startUntilSettled = (root: string) =>
 /**
  * Starts a Node whose harness streams a long answer, stops the Node while
  * the turn streams, and starts it again until the turn settles. Answers the
- * turns, their events and journal, and every request the harness got.
+ * turns, their events and journal, and every request the harness got: each
+ * line Codex read, or each message the Claude stand-in took.
  */
-export const restartWhileStreaming = Effect.gen(function* () {
-  const filesystem = yield* FileSystem.FileSystem;
-  const root = yield* filesystem.makeTempDirectoryScoped({
-    directory: "/tmp",
-    prefix: "maia-turn-restart-",
+export const restartWhileStreaming = (harness: StreamingHarness) =>
+  Effect.gen(function* () {
+    const filesystem = yield* FileSystem.FileSystem;
+    const root = yield* filesystem.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "maia-turn-restart-",
+    });
+    yield* writeStandIn(root, harness);
+    const log = join(
+      root,
+      harness === "codex-cli" ? "codex.log" : "claude.log",
+    );
+    yield* stopWhileStreaming(root, harness, log);
+    yield* startUntilSettled(root, harness);
+    return {
+      events: yield* sessionEvents(root),
+      requests: yield* lines(log),
+      stream: yield* streamRecords(root),
+      turns: yield* sessionTurns(root),
+    };
   });
-  yield* Effect.promise(() =>
-    writeFile(join(root, "codex.mjs"), FAKE_CODEX_APP_SERVER_SOURCE),
-  );
-  const log = join(root, "codex.log");
-  yield* stopWhileStreaming(root, log);
-  yield* startUntilSettled(root);
-  return {
-    events: yield* sessionEvents(root),
-    requests: yield* lines(log),
-    stream: yield* streamRecords(root),
-    turns: yield* sessionTurns(root),
-  };
-});
 
 /** What a restart scenario left: turns, their events and journal, and the harness requests. */
-export type RestartResult = Effect.Success<typeof restartWhileStreaming>;
+export type RestartResult = Effect.Success<
+  ReturnType<typeof restartWhileStreaming>
+>;
 
 /** Runs a restart scenario on the real platform, with its own scope. */
 export const runRestart = <TValue, TError>(
