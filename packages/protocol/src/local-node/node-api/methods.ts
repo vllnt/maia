@@ -322,6 +322,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.stop",
   "session.switch.confirm",
   "session.switch.preview",
+  "session.tools.set.confirm",
+  "session.tools.set.preview",
   "session.tools.show",
   "session.unarchive",
   "session.usage-limit.set",

@@ -2,10 +2,8 @@ import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  localNodeOperationErrorCodeSchema,
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
-  localNodeStatusResultSchema,
   localNodeSuccessResultSchema,
   monitorBootstrapCreateResultSchema,
   nodeApiInvocationAuthenticationSchema,
@@ -15,6 +13,10 @@ import {
   RECEIPT_LIST_NON_FILTER_METHODS,
 } from "./index.js";
 import { LOCAL_NODE_REQUEST_METHODS } from "./node-api/index.js";
+import {
+  localNodeOperationErrorCodeSchema,
+  localNodeStatusResultSchema,
+} from "./status.js";
 
 const unavailableObservations = {
   cpuTimeMilliseconds: {

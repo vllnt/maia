@@ -86,6 +86,21 @@ const FULL: SessionTabReading = {
 };
 
 describe("sessionTabOf", () => {
+  it("shows the saved tool set and registered MCP names", () => {
+    expect(
+      sessionTabOf({
+        now: NOW,
+        toolSet: { mcpServers: ["docs"], tools: ["board", "mailbox"] },
+      }).details,
+    ).toEqual([["Tool set", "board, mailbox · MCP: docs"]]);
+    expect(sessionTabOf({ now: NOW, toolSet: { tools: [] } }).details).toEqual([
+      ["Tool set", "Core only"],
+    ]);
+    expect(sessionTabOf({ now: NOW, toolSet: {} }).details).toEqual([
+      ["Tool set", "Node defaults"],
+    ]);
+  });
+
   it("builds every section from what the Node gave", () => {
     expect(sessionTabOf(FULL, "build-box", [PR])).toEqual({
       branch: [
@@ -98,6 +113,7 @@ describe("sessionTabOf", () => {
         ["Lines", "+16 −4"],
         ["Files", "3"],
       ],
+      details: [],
       lineage: {
         earlier: [["2 d ago", "Old run"]],
         more: false,

@@ -124,7 +124,7 @@ const Lineage = ({
 
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
-  tab: { branch, changes, lineage, node, pullRequests },
+  tab: { branch, changes, details, lineage, node, pullRequests },
   worktree,
 }: {
   readonly tab: SessionTab;
@@ -136,6 +136,7 @@ const TabView = ({
       {(
         [
           ["Node", node],
+          ["Details", details],
           ["Branch", branch],
         ] as const
       ).map(([title, lines]) =>

@@ -20,6 +20,7 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
 } from "../v140-v149/index.js";
 
@@ -249,6 +250,7 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     database.exec(migrationOneHundredFortySql);
     database.exec(migrationOneHundredFortyOneSql);
     database.exec(migrationOneHundredFortyFourSql);
+    database.exec(migrationOneHundredFortySixSql);
     database.exec(seedTriggersTableSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",

@@ -26,6 +26,7 @@ export type SessionTabReading = {
   /** The clock at the read, in milliseconds. */
   readonly now: number;
   readonly placement?: Pick<SessionPlacementShowResult, "capacity"> | undefined;
+  readonly toolSet?: Pick<Session, "mcpServers" | "tools">;
   readonly worktreePath?: string | undefined;
 };
 
@@ -86,34 +87,46 @@ export const earlierPageOf = <TRow>(earlier: readonly TRow[], page: number) => {
 
 /** The tab's sections, each line from what the Node gave, with the page's name for its Node and the Session's pull requests. */
 export const sessionTabOf = (
-  { children, diff, git, now, placement }: SessionTabReading,
+  { children, diff, git, now, placement, toolSet }: SessionTabReading,
   node?: string,
   pullRequests: readonly PrBadge[] = [],
-) => {
-  const capacity = placement?.capacity;
-  return {
-    branch: branchOf(git),
-    changes: linesOf([
-      [
-        "Lines",
-        diff && `+${String(diff.insertions)} −${String(diff.deletions)}`,
-      ],
-      ["Files", diff && String(diff.totalFiles)],
-    ]),
-    lineage: lineageOf(children, now),
-    node: linesOf([
-      ["Name", node?.trim()],
-      [
-        "Sessions",
-        capacity &&
-          `${String(capacity.activeSessions)} of ${String(capacity.maximumActiveSessions)} active`,
-      ],
-    ]),
-    pullRequests: pullRequests.map((pr) => ({
-      ...cardPullRequestOf(pr),
-      checks: checksToneOf(pr),
-    })),
-  };
+) => ({
+  branch: branchOf(git),
+  changes: linesOf([
+    ["Lines", diff && `+${String(diff.insertions)} −${String(diff.deletions)}`],
+    ["Files", diff && String(diff.totalFiles)],
+  ]),
+  details: linesOf([["Tool set", toolSet && toolSetOf(toolSet)]]),
+  lineage: lineageOf(children, now),
+  node: placementLines(node, placement?.capacity),
+  pullRequests: pullRequests.map((pr) => ({
+    ...cardPullRequestOf(pr),
+    checks: checksToneOf(pr),
+  })),
+});
+
+const placementLines = (
+  node?: string,
+  capacity?: NonNullable<SessionTabReading["placement"]>["capacity"],
+) =>
+  linesOf([
+    ["Name", node?.trim()],
+    [
+      "Sessions",
+      capacity &&
+        `${String(capacity.activeSessions)} of ${String(capacity.maximumActiveSessions)} active`,
+    ],
+  ]);
+
+const toolSetOf = ({
+  mcpServers,
+  tools,
+}: NonNullable<SessionTabReading["toolSet"]>) => {
+  const groups =
+    tools === undefined ? "Node defaults" : tools.join(", ") || "Core only";
+  return (mcpServers?.length ?? 0) === 0
+    ? groups
+    : `${groups} · MCP: ${mcpServers?.join(", ") ?? ""}`;
 };
 
 export type SessionTab = ReturnType<typeof sessionTabOf>;
