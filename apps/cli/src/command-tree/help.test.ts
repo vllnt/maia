@@ -210,10 +210,12 @@ const NODE_HELP_BUDGET_BYTES = 6016;
  * (WORKBENCH E1) beside #302 (tree help 140,748 B).
  * 8 Dec: +1 KiB for the `session tools show` and `set` leaves beside #315
  * and #317 (tree help 141,665 B).
+ * 8 Dec: +2 KiB for the `trigger` group's `create`, `list`, `show` and
+ * `cancel` leaves (SESSION-TRIGGERS D; tree help 143,491 B).
  * 8 Dec: +1 KiB for the `session background list` and `stop` leaves beside
- * #318 (BACKGROUND-WORK; tree help 142,933 B).
+ * #318 and the `trigger` leaves (BACKGROUND-WORK; tree help 144,424 B).
  */
-const TREE_HELP_BUDGET_BYTES = 140 * 1024;
+const TREE_HELP_BUDGET_BYTES = 142 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

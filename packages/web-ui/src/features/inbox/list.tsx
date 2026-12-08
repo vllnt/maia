@@ -6,10 +6,11 @@ import type { Fault } from "../../host/index.js";
 import { FaultNotice, Loading } from "../../records/index.js";
 import { Heading, Moment } from "../../screens/index.js";
 
+import { useFocusWhen } from "./decision/index.js";
 import { ApprovalDetail } from "./detail.js";
-import { useFocusWhen } from "./focus.js";
 import { MUST_READ_LABEL, MustReadDetail } from "./must-read.js";
 import { NotificationPrompt } from "./notifications/index.js";
+import { PROPOSAL_LABEL, ProposalDetail } from "./proposal/index.js";
 import {
   askersOf,
   nameOf,
@@ -32,7 +33,10 @@ const STALE_TEXT: Readonly<Record<Fault, string>> = {
   unavailable: "The Node no longer serves this list, so it may be out of date.",
 };
 
-/** What a person opens from the Inbox: a request to answer, or a text to read. */
+/**
+ * What a person opens from the Inbox: a request to answer, or an Inbox item:
+ * a text to read (`must_read`) or a bot's proposal to decide (`confirmation`).
+ */
 type Opened = { readonly approval: Approval } | { readonly item: InboxItem };
 
 const idOf = (opened: Opened): string =>
@@ -41,17 +45,41 @@ const idOf = (opened: Opened): string =>
 const atOf = (opened: Opened): string =>
   "approval" in opened ? opened.approval.createdAt : opened.item.createdAt;
 
-/** The requests and the texts to read, newest first. */
-const rowsOf = (
-  items: readonly Approval[],
-  mustRead: readonly InboxItem[],
-): readonly Opened[] =>
+/** The requests, the texts to read and the bots' proposals, newest first. */
+const rowsOf = ({
+  items,
+  mustRead,
+  proposals,
+}: Pick<
+  ApprovalsSnapshot,
+  "items" | "mustRead" | "proposals"
+>): readonly Opened[] =>
   [
     ...items.map((approval) => ({ approval })),
-    ...mustRead.map((item) => ({ item })),
+    ...[...mustRead, ...proposals].map((item) => ({ item })),
   ].toSorted((left, right) => atOf(right).localeCompare(atOf(left)));
 
-/** What a row shows of a request or a text: its kind, state, words, who and when. */
+/** What a row shows of an Inbox item: a bot's proposal names the bot, a text its Session. */
+const itemWordsOf = (item: InboxItem, labels: SessionLabels) =>
+  item.kind === "confirmation"
+    ? {
+        at: "Proposed",
+        from: item.botName ?? "A bot",
+        kind: PROPOSAL_LABEL,
+        state: "pending",
+        status: "Waiting",
+        summary: "An operation waits for your approval.",
+      }
+    : {
+        at: "Posted",
+        from: nameOf(labels, item.sessionId ?? ""),
+        kind: MUST_READ_LABEL,
+        state: "pending",
+        status: "Unread",
+        summary: item.title,
+      };
+
+/** What a row shows of a request, a text or a proposal: its kind, state, words, who and when. */
 const wordsOf = (opened: Opened, labels: SessionLabels) =>
   "approval" in opened
     ? {
@@ -62,14 +90,7 @@ const wordsOf = (opened: Opened, labels: SessionLabels) =>
         status: STATUS_LABEL[opened.approval.status],
         summary: opened.approval.summary,
       }
-    : {
-        at: "Posted",
-        from: nameOf(labels, opened.item.sessionId ?? ""),
-        kind: MUST_READ_LABEL,
-        state: "pending",
-        status: "Unread",
-        summary: opened.item.title,
-      };
+    : itemWordsOf(opened.item, labels);
 
 const Row = ({
   focus,
@@ -127,7 +148,8 @@ const Notices = ({
     )}
     {textsFault === undefined ? null : (
       <p className="notice" data-state="offline" role="status">
-        The Node did not list the texts to read, so some may be missing.
+        The Node did not list the texts to read or the proposals of bots, so
+        some may be missing.
       </p>
     )}
     {truncated ? (
@@ -164,8 +186,7 @@ export const ApprovalListView = ({
         unavailable="The Node must serve approval.list."
       />
     );
-  const { items, mustRead } = state.value;
-  const rows = rowsOf(items, mustRead);
+  const rows = rowsOf(state.value);
   return (
     <>
       <Notices state={state.value} />
@@ -191,17 +212,40 @@ export const ApprovalListView = ({
 
 const NOTHING: readonly Opened[] = [];
 
-/** The Sessions the rows name, so each shows its title. */
+/** The Sessions the rows name, so each shows its title: a proposal names a bot, not a Session. */
 const askersOfRows = (rows: readonly Opened[]): readonly string[] =>
   askersOf(
-    rows.map((row) =>
-      "approval" in row
-        ? row.approval
-        : { sessionId: row.item.sessionId ?? "" },
-    ),
+    rows.flatMap((row) => {
+      if ("approval" in row) return [row.approval];
+      const { kind, sessionId } = row.item;
+      return kind === "must_read" && sessionId !== undefined
+        ? [{ sessionId }]
+        : [];
+    }),
   );
 
-/** The request or text a person opened, after the way back to the list. */
+/** The Inbox item a person opened: a bot's proposal, or a text to read. */
+const ItemView = ({
+  item,
+  labels,
+  onChanged,
+}: {
+  readonly item: InboxItem;
+  readonly labels: SessionLabels;
+  readonly onChanged: () => void;
+}) =>
+  item.kind === "confirmation" ? (
+    <ProposalDetail focusHeading itemId={item.itemId} onDecided={onChanged} />
+  ) : (
+    <MustReadDetail
+      focusHeading
+      item={item}
+      labels={labels}
+      onSettled={onChanged}
+    />
+  );
+
+/** The request, text or proposal a person opened, after the way back to the list. */
 const OpenedView = ({
   labels,
   onBack,
@@ -210,7 +254,7 @@ const OpenedView = ({
 }: {
   readonly labels: SessionLabels;
   readonly onBack: () => void;
-  /** Reads the list again: after an answer or a mark. */
+  /** Reads the list again: after an answer, a decision or a mark. */
   readonly onChanged: () => void;
   readonly opened: Opened;
 }) => (
@@ -227,31 +271,28 @@ const OpenedView = ({
         onAnswered={onChanged}
       />
     ) : (
-      <MustReadDetail
-        focusHeading
+      <ItemView
         item={opened.item}
         key={idOf(opened)}
         labels={labels}
-        onSettled={onChanged}
+        onChanged={onChanged}
       />
     )}
   </>
 );
 
 /**
- * The Inbox screen: what the workers of the Node wait on a person for, and
- * the texts its Sessions posted for them to read, newest first, and a way to
- * read and answer or mark read each. The panel's `InboxWatch` reads the
+ * The Inbox screen: what the workers of the Node wait on a person for, the
+ * operations bots outside it propose, and the texts its Sessions posted for
+ * them to read, newest first, and a way to read and answer, decide or mark
+ * read each. The panel's `InboxWatch` reads the
  * list and opens the request a notification names.
  */
 export const InboxScreen = () => {
   const { refresh, requested, settleRequest, state } = useWatch();
   const [opened, setOpened] = useState<Opened | undefined>();
   const [returnedId, setReturnedId] = useState<string | undefined>();
-  const listed =
-    state.status === "ready"
-      ? rowsOf(state.value.items, state.value.mustRead)
-      : NOTHING;
+  const listed = state.status === "ready" ? rowsOf(state.value) : NOTHING;
   const openedApproval =
     opened !== undefined && "approval" in opened ? opened.approval : undefined;
   if (requested !== undefined && requested !== openedApproval) {
@@ -267,7 +308,7 @@ export const InboxScreen = () => {
   return (
     <>
       <Heading
-        summary={`What the workers of this Node wait on a person for, and what its Sessions posted to read, read again every ${String(INBOX_POLL_SECONDS)} seconds.`}
+        summary={`What the workers of this Node wait on a person for, what bots propose to it, and what its Sessions posted to read, read again every ${String(INBOX_POLL_SECONDS)} seconds.`}
         title="Inbox"
       />
       <NotificationPrompt />

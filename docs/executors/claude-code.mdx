@@ -39,6 +39,13 @@ Sign in through the Node: `maia connection login start <connection> --pasted-cod
 
 When the Node cannot run a Claude Code Session, `maia executors show claude-code` and `maia executors list --json` say why in `unavailable.reason`: no approved executable, or one fenced after a cleanup Maia could not prove. `maia migrate plan` refuses an agent or routine on this executor for the same reason.
 
+## On a Linux host
+
+A coding Session runs its commands in the agent CLI's own sandbox, which needs `bwrap`, `socat` and unprivileged user namespaces.
+
+- **The `/proc` race.** The vendor sandbox can fail a command with `bwrap: Can't create file at /proc/<pid>/environ` when a host process exits while the sandbox starts. Maia narrows that race for a gateway Connection with its own base URL, when the approved CLI's version is from 2.1.302 up to, not including, 2.2.0. It withholds the mitigation when an administrator settings file (`/etc/claude-code/managed-settings.json` or a file in `managed-settings.d`) sets anything but `hooks`, `permissions` or a `sandbox` that leaves the weaker nested mode off, when a file there cannot be read, or on WSL. When the race strikes, the Session shows an error that says so and, when Maia withheld the mitigation, why. `maia status` shows the host's side on the `sandbox /proc mitigation` line.
+- **Socket paths.** The sandbox's sockets sit in the Session's temporary folder, beside the Node's runtime folder. When that path would pass the 107-byte limit for a socket path, the Session uses `/tmp/maia-<uid>/ct-<12 hex>` instead: a folder of the Node's user with mode 0700, never a link. `/tmp/maia-<uid>` is also the runtime root a Linux Node uses without `XDG_RUNTIME_DIR`.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/claude`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/claude).

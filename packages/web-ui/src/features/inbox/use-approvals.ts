@@ -34,9 +34,11 @@ export type ApprovalsSnapshot = {
   readonly items: readonly Approval[];
   /** The texts a Session posted for its person that are not read yet (MUSTREAD-1), newest first. */
   readonly mustRead: readonly InboxItem[];
+  /** The open proposals of bots outside the Node (`confirmation` items, B4), newest first. */
+  readonly proposals: readonly InboxItem[];
   /** Why the latest read failed, while the list comes from an earlier read. */
   readonly stale?: Fault;
-  /** Why the latest `inbox.list` failed: the requests are current, the texts may be missing or old. */
+  /** Why the latest `inbox.list` failed: the requests are current, the texts and proposals may be missing or old. */
   readonly textsFault?: Fault;
   /** Whether the Node may hold more waiting requests or texts: it serves one page of each and no cursor. */
   readonly truncated: boolean;
@@ -58,8 +60,9 @@ export type ApprovalsSink = {
 };
 
 /**
- * The open must-read texts (`inbox.list`). A failed read never hides the
- * requests: it keeps the texts of the last read and says why.
+ * The open must-read texts and bots' proposals (`inbox.list`). A failed read
+ * never hides the requests: it keeps the texts and proposals of the last read
+ * and says why.
  */
 const readTexts = (client: LocalNodeClient, kept?: ApprovalsSnapshot) =>
   readOnce((options) =>
@@ -69,16 +72,18 @@ const readTexts = (client: LocalNodeClient, kept?: ApprovalsSnapshot) =>
       onFailure: (textsFault) => ({
         full: false,
         mustRead: kept?.mustRead ?? [],
+        proposals: kept?.proposals ?? [],
         textsFault,
       }),
       onSuccess: ({ items }) => ({
         full: items.length >= MAX_INBOX_PAGE_SIZE,
         mustRead: items.filter(({ kind }) => kind === "must_read"),
+        proposals: items.filter(({ kind }) => kind === "confirmation"),
       }),
     }),
   );
 
-/** The waiting requests (`approval.list`) and the open must-read texts, read together. */
+/** The waiting requests (`approval.list`), and the open must-read texts and proposals, read together. */
 const readBoth = (client: LocalNodeClient, kept?: ApprovalsSnapshot) =>
   Effect.all(
     [

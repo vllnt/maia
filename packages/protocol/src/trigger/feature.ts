@@ -36,7 +36,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     primitives: ["receipt", "schedule"],
     projections: {
       agent: NO_SESSION_TOOL_YET,
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -61,7 +61,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: NO_SESSION_TOOL_YET,
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -86,7 +86,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: NO_SESSION_TOOL_YET,
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
@@ -111,7 +111,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     primitives: ["receipt"],
     projections: {
       agent: NO_SESSION_TOOL_YET,
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,

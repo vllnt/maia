@@ -20,6 +20,7 @@ const ApproveButtons = ({
 }) => (
   <div className="inbox-actions">
     <button
+      className="inbox-primary"
       disabled={busy}
       onClick={() => {
         onChoose({ decision: "approve" });
@@ -137,7 +138,7 @@ const DenyForm = ({
       }}
     >
       <div className="inbox-field">
-        <label htmlFor={id}>Reason for denying (optional)</label>
+        <label htmlFor={id}>Reason for declining (optional)</label>
         <input
           id={id}
           onChange={(event) => {
@@ -149,7 +150,7 @@ const DenyForm = ({
       </div>
       <div className="inbox-actions">
         <button disabled={busy} type="submit">
-          Deny
+          Decline
         </button>
       </div>
     </form>
@@ -174,8 +175,9 @@ const statusOf = (state: CommandState<ApprovalRespondResult>): string => {
 };
 
 /**
- * What a person does with a request: approve it, answer it when it asks a
- * question, or deny it, and what came of the last answer. A request that is
+ * What a person does with a request: approve it (the primary choice), answer
+ * it when it asks a question, or decline it with the reason the worker
+ * receives, and what came of the last answer. A request that is
  * no longer waiting offers no decision. Every control is off while an answer
  * is in flight, and a retry follows an answer the Node did not acknowledge.
  */

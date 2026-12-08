@@ -42,6 +42,7 @@ import {
   type ClaudeQueryFunction,
   openClaudeConversation,
 } from "./session.js";
+import { removeTestFolder } from "./testing/session-fixture.js";
 
 const DRIVER_SOURCE = `
 import { readFileSync, statSync, writeFileSync } from "node:fs";
@@ -74,7 +75,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(directory, { force: true, recursive: true });
+  await removeTestFolder(directory);
 });
 
 /** The flags the Agent SDK writes for a host-authority Session's options. */

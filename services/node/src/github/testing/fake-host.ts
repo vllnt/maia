@@ -21,6 +21,7 @@ export type Route =
   | "pull"
   | "review-comments"
   | "reviews"
+  | "timeline"
   | "token";
 
 export type SeenRequest = {
@@ -44,6 +45,8 @@ export type FakeHostState = {
   pull: ReturnType<typeof pullPayload>;
   reviewComments: readonly CommentFixture[];
   reviews: readonly ReturnType<typeof reviewPayload>[];
+  /** The issue timeline's entries, oldest first. */
+  timeline: readonly unknown[];
   tokenLifetimeSeconds: number;
 };
 
@@ -70,6 +73,7 @@ const ROUTES: readonly (readonly [Route, string, RegExp])[] = [
   ["issue-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u],
   ["review-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/comments$/u],
   ["reviews", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/reviews$/u],
+  ["timeline", "GET", /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/timeline$/u],
 ];
 
 /** The route a request names, or none. */
@@ -163,6 +167,8 @@ export const answerRead = (
       return commentsSince(state.reviewComments, url);
     case "reviews":
       return { body: state.reviews, status: 200 };
+    case "timeline":
+      return { body: state.timeline, status: 200 };
   }
 };
 
@@ -218,6 +224,7 @@ export const initialHostState = (): FakeHostState => ({
   pull: pullPayload(),
   reviewComments: [],
   reviews: [],
+  timeline: [],
   tokenLifetimeSeconds: 3600,
 });
 
@@ -229,7 +236,7 @@ const makeHost = (publicKey: KeyObject): Host => ({
 });
 
 /**
- * A GitHub API that answers the Node's four reads and its token request, and
+ * A GitHub API that answers the Node's reads and its token request, and
  * refuses anything else with 404. It verifies the App's JWT with the public
  * half of the key, and each read's bearer token against the tokens it issued.
  */

@@ -6,6 +6,7 @@ import type {
   RequestReply,
 } from "../../preview-shell/conversation/answer";
 
+import type { ApprovalRecord } from "./history";
 import { decisionOf, heldOf, type ReadRequest } from "./map";
 
 /** Reads one approval (`approval.show`); a fault becomes its words, so one unreadable request never hides the others. */
@@ -46,4 +47,23 @@ export const respondTo = (
       },
       options,
     ),
+  );
+
+/** The most approvals one `approval.list` page returns. */
+const HISTORY_LIMIT = 50;
+
+/**
+ * A Session's latest approvals, settled ones too (`approval.list`), for the
+ * transcript's history. A refused read shows none, so the transcript never
+ * waits on it.
+ */
+export const readApprovalHistory = (sessionId: string) =>
+  readNode((client, options) =>
+    client.listApprovals(
+      { limit: HISTORY_LIMIT, pendingOnly: false, sessionId },
+      options,
+    ),
+  ).pipe(
+    Effect.map(({ items }): readonly ApprovalRecord[] => items),
+    Effect.orElseSucceed((): readonly ApprovalRecord[] => []),
   );
