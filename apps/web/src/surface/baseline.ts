@@ -16,7 +16,6 @@ export const SURFACE_BASELINE: Partial<
   Readonly<Record<MaiaFeatureOperationMethod, `SP-${"R" | "W"}${number}`>>
 > = {
   ["agents.detect"]: "SP-W3",
-  ["approval.list"]: "SP-W8",
   ["board.message.post"]: "SP-W28",
   ["board.message.reply"]: "SP-W28",
   ["board.path.read"]: "SP-W28",
@@ -76,7 +75,6 @@ export const SURFACE_BASELINE: Partial<
   ["hold.place.preview"]: "SP-R18",
   ["hold.release.confirm"]: "SP-R18",
   ["hold.release.preview"]: "SP-R18",
-  ["inbox.respond"]: "SP-R10",
   ["integration.apply.antigravity"]: "SP-R28",
   ["integration.apply.claude-code"]: "SP-R28",
   ["integration.apply.codex"]: "SP-R28",

@@ -6,7 +6,7 @@ export {
   SAFETY_EVERY,
   ticksWhile,
 } from "./changes";
-export type { ConnectionService, Reconnecting } from "./connection";
+export type { ConnectionService, Rechecker } from "./connection";
 export { Connection, makeConnection } from "./connection";
 export type { Pace } from "./follow";
 export {
@@ -17,6 +17,8 @@ export {
   sessionChanges,
 } from "./follow";
 export { makeReadGate } from "./gate";
+export type { ConnectionState, Retrying } from "./link-state";
+export { CONNECTED } from "./link-state";
 export type { NodeEntry, NodeRoute, NodeSwitch } from "./nodes";
 export { LOCAL_SHELL_NODE, makeNodeSwitch } from "./nodes";
 export type { BrowserPage, PageConnection, PageRuntime } from "./page";

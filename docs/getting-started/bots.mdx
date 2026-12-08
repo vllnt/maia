@@ -78,6 +78,8 @@ maia inbox approve inbox_c3b5c9d9288c5140d9e7890c26666f46
 maia inbox deny inbox_c3b5c9d9288c5140d9e7890c26666f46
 ```
 
+The Maia app's Inbox and the Node's local panel at `/panel/` show the same proposal as a card that names the bot, the operation and the exact input, with Approve and Deny. `maia inbox` lists it as `confirmation from <bot name>`, and `show` and `approve` name the bot as `<bot name> (<principal ID>)`.
+
 `approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`, also when the operation answers without a receipt, such as `node.update.pause`: the Node takes the receipt it stored under the proposal's command ID. `deny` runs nothing and writes only the `inbox.respond` receipt. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
 
 A bot reads a receipt with `receipt_get` only when it is the receipt's `actorId` or its `proposedBy`, such as the two receipts of its own confirmed proposal. Any other receipt, a person's or another bot's, answers `resource_not_found` exactly as an unknown command ID does, so a bot cannot learn that the receipt exists ([D-335](https://maia-os.vllnt.com/en/docs/decisions#d-335)). People and the operator read every receipt, and `receipt.get` names the bot as `proposedBy` when it proposed the command.
@@ -86,10 +88,23 @@ No bot decides a proposal. No MCP tool answers an inbox item, a bot token opens 
 
 ## Connect a client
 
+A complete request, listing the bot's tools:
+
+```sh
+curl -sS http://127.0.0.1:<port>/mcp \
+  -H "Authorization: Bearer $MAIA_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "mcp-protocol-version: 2026-07-28" \
+  -H "mcp-method: tools/list" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
 The endpoint is `/mcp` on the Node's loopback address, on the same port as the Node API. It speaks the stateless `2026-07-28` MCP revision.
 
 - Send `Authorization: Bearer <token>` with every request. The token is the bot's alone: a request that also carries a Session credential, a coordinator mark or an Invocation attachment is refused, and the Node's own operator token does not work here.
 - Each request is one JSON-RPC message in a POST body, with `Content-Type: application/json`, `Accept: application/json, text/event-stream` and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. A `tools/call` also carries `mcp-name`.
+- Each message's `params._meta` carries two keys: `io.modelcontextprotocol/protocolVersion`, equal to the `mcp-protocol-version` header, and `io.modelcontextprotocol/clientCapabilities`, an object (`{}` is enough). The Node answers HTTP 400 without them: JSON-RPC error `-32602` when a key is missing, `-32020` when the version differs from the header. `io.modelcontextprotocol/clientInfo` and `io.modelcontextprotocol/logLevel` are optional.
 - The Node answers each message once. It refuses a batch and `subscriptions/listen`, so a bot holds no stream open, and a GET answers 405.
 
 The private-network listener serves no MCP endpoint ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230): it serves the operator's bearer alone). A bot on another machine reaches the loopback port through a port forward that you run yourself.

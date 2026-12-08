@@ -14,6 +14,7 @@ import {
   bellRowsOf,
   commandPathOf,
   newGoalPathOf,
+  nodeStateOf,
   titleOf,
 } from "./top-row";
 
@@ -188,5 +189,34 @@ describe("answersCommand", () => {
     expect(
       run.filter((id) => !answersCommand(id, undefined, "maia-labs")),
     ).toEqual([]);
+  });
+});
+
+describe("nodeStateOf", () => {
+  it("reads reconnecting from the connection, whatever the last read found", () => {
+    expect(
+      nodeStateOf("ready", { state: "reconnecting", unreachable: true }),
+    ).toBe("reconnecting");
+  });
+
+  it("reads offline while the connection calls the Node offline or the sign-in expired", () => {
+    expect(nodeStateOf("ready", { state: "offline", unreachable: false })).toBe(
+      "offline",
+    );
+    expect(
+      nodeStateOf("ready", { state: "authExpired", unreachable: false }),
+    ).toBe("offline");
+  });
+
+  it("reads the last read while the connection is connected", () => {
+    expect(
+      nodeStateOf("ready", { state: "connected", unreachable: false }),
+    ).toBe("connected");
+    expect(
+      nodeStateOf("ready", { state: "connected", unreachable: true }),
+    ).toBe("offline");
+    expect(
+      nodeStateOf("starting", { state: "connected", unreachable: false }),
+    ).toBe("offline");
   });
 });

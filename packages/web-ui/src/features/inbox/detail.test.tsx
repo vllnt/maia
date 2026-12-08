@@ -59,19 +59,68 @@ describe("a request's detail while it waits", () => {
     expect(view(makeApproval(1))).not.toContain("<dt>Agent</dt>");
   });
 
-  it("shows the worker's reason only when the worker gave one", () => {
-    expect(view(makeApproval(1, { reason: "Needs the test run." }))).toContain(
-      "<dt>Worker&#x27;s reason</dt><dd>Needs the test run.</dd>",
-    );
-    expect(view(makeApproval(1))).not.toContain("Worker");
-  });
-
   it.each([
     [makeApproval(1, { kind: "file_change" }), "File change"],
     [makeApproval(1, { kind: "tool" }), "Tool call"],
     [makeQuestion(1), "Question"],
   ])("words the kind of %#", (approval, words) => {
     expect(view(approval)).toContain(`>${words}</h2>`);
+  });
+});
+
+describe("the approval card in a request's detail", () => {
+  it("says it waits for approval, or for an answer to a question", () => {
+    expect(view(makeApproval(1))).toContain(
+      '<p class="inbox-waiting">Waiting for approval</p>',
+    );
+    expect(view(makeQuestion(1))).toContain(
+      '<p class="inbox-waiting">Waiting for your answer</p>',
+    );
+    expect(view(decided(makeApproval(1), "approved"))).not.toContain(
+      "inbox-waiting",
+    );
+  });
+
+  it("shows the first line of the rule that asked as one muted line, and none without a rule", () => {
+    const markup = view(
+      makeApproval(1, {
+        reason: "  Runs outside the worktree.\nIt writes to /tmp.",
+      }),
+    );
+    expect(markup).toContain(
+      '<p class="inbox-risk" data-risk-note="" title="Runs outside the worktree.">Runs outside the worktree.</p>',
+    );
+    expect(view(makeApproval(1))).not.toContain("data-risk-note");
+    expect(view(makeApproval(1, { reason: "  " }))).not.toContain(
+      "data-risk-note",
+    );
+  });
+
+  it("says why the person is asked: the agent, the kind of request and the whole rule", () => {
+    const markup = view(
+      makeApproval(1, {
+        reason: "Runs outside the worktree.\nIt writes to /tmp.",
+      }),
+    );
+    expect(markup).toContain(
+      '<details class="inbox-why"><summary>Why am I being asked this?</summary><p>claude-code asks to run a command.</p>',
+    );
+    expect(markup).toContain(
+      '<p class="inbox-why-rule">The rule that asked: Runs outside the worktree.\nIt writes to /tmp.</p>',
+    );
+    expect(view(makeApproval(1))).toContain(
+      "The Node named no rule for this request.",
+    );
+    expect(view(makeApproval(1, { kind: "file_change" }))).toContain(
+      "claude-code asks to change files.",
+    );
+    expect(view(makeQuestion(1))).toContain("claude-code asks you a question.");
+  });
+
+  it("no longer lists the rule among the facts: the disclosure holds it", () => {
+    expect(
+      view(makeApproval(1, { reason: "Needs the test run." })),
+    ).not.toContain("<dt>Worker");
   });
 });
 

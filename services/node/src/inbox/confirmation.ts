@@ -54,6 +54,7 @@ export type BotProposal = {
 };
 
 const rowSchema = Schema.Struct({
+  botName: Schema.NullOr(Schema.String),
   botPrincipalId: Schema.String,
   createdAt: Schema.String,
   executedReceiptId: Schema.NullOr(Schema.String),
@@ -72,14 +73,15 @@ const decodeRow = Schema.decodeUnknownSync(rowSchema);
 type Row = typeof rowSchema.Type;
 
 const SELECT = `SELECT c.item_id AS itemId, c.bot_principal_id AS botPrincipalId,
-    c.operation AS operation, c.input_json AS input,
+    p.name AS botName, c.operation AS operation, c.input_json AS input,
     c.expected_revision AS expectedRevision, c.targets_json AS targets,
     c.request_digest AS requestDigest, c.status AS status,
     c.created_at AS createdAt, c.expires_at AS expiresAt,
     c.resolved_by AS resolvedBy, c.resolved_at AS resolvedAt,
     r.receipt_id AS executedReceiptId
   FROM inbox_confirmations c
-  LEFT JOIN command_receipts r ON r.command_id = c.executed_command_id`;
+  LEFT JOIN command_receipts r ON r.command_id = c.executed_command_id
+  LEFT JOIN node_principals p ON p.principal_id = c.bot_principal_id`;
 
 const TARGET_KEY = /^[a-z][A-Za-z]*Id$/u;
 const snakeCase = (name: string): string =>
@@ -200,6 +202,7 @@ const confirmationOf = (row: Row, now: string): InboxConfirmation => {
     itemId: row.itemId,
     operation: row.operation,
     principalId: row.botPrincipalId,
+    ...(row.botName === null ? {} : { principalName: row.botName }),
     requestDigest: row.requestDigest,
     ...(row.resolvedBy === null || row.resolvedAt === null
       ? {}
