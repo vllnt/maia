@@ -36,7 +36,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
     ["session setup", "Worktree setup scripts."],
-    ["session tools", "A Session's saved tools."],
+    ["session tools", "A Session's tools."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
     ["session usage-limit", "Usage-limit recovery."],
@@ -143,10 +143,10 @@ export const SESSION_TREE: TreeFragment = {
     [
       "session tools show <session-id>",
       0,
-      "session.show",
-      "Show the saved tool groups and MCP servers.",
+      ["session.tools.show", "session.show"],
+      "Show a Session's tools: its saved groups or the Node's defaults.",
       {
-        kind: "shortcut",
+        kind: "composite",
         route: "<session-id>",
         run: [session, "runSessionToolsShow"],
       },

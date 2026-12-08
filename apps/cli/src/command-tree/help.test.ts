@@ -216,7 +216,7 @@ const NODE_HELP_BUDGET_BYTES = 6016;
  * links` group (PROJECT-LINKS) beside SESSION-TRIGGERS D (tree help
  * 144,954 B).
  * 8 Dec: +1 KiB for the `session ship` and `pr merge` leaves (tree help
- * 145,871 B).
+ * 145,908 B).
  */
 const TREE_HELP_BUDGET_BYTES = 143 * 1024;
 const ESCAPE = "\u001B";

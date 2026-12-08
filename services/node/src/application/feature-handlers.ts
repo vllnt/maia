@@ -163,6 +163,10 @@ import type {
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
+import {
+  sessionToolReads,
+  showSessionToolsAsOperator,
+} from "./session-request.js";
 import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
@@ -1312,13 +1316,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
-  sessionTools: () =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
-      ),
-    ),
+  sessionTools: ({ database }, request) =>
+    showSessionToolsAsOperator(sessionToolReads(database), request.parameters),
   ship: executeShipControlRequest,
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),

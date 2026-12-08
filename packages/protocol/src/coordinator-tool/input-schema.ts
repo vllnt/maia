@@ -8,6 +8,7 @@ import {
 } from "../project-page/effect-schema.js";
 import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
 import { sessionGitShipToolInputEffectSchema } from "../session/ship/effect-schema.js";
+import { sessionToolsShowParametersEffectSchema } from "../session-tool/effect-schema.js";
 
 const collectParameters = (
   schema: unknown,
@@ -57,11 +58,21 @@ export const coordinatorToolInputEffectSchemas: ReadonlyMap<
   ],
 ]);
 
-/** Session tools also use compact schemas for structured Project page inputs and a ship. */
+/**
+ * Session tools also use compact schemas for structured Project page inputs
+ * and a ship, and a Session lists its own tools, so its listing names no
+ * Session.
+ */
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
     ...coordinatorToolInputEffectSchemas,
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],
     ["session.git.ship.preview", sessionGitShipToolInputEffectSchema],
+    [
+      "session.tools.show",
+      Schema.Struct({
+        load: sessionToolsShowParametersEffectSchema.fields.load,
+      }),
+    ],
   ]);

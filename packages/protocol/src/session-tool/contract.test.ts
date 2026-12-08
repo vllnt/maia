@@ -39,8 +39,11 @@ const shown = {
 } as const;
 
 describe("session.tools.show parameters", () => {
-  it("takes no argument or the groups to load, and nothing else", () => {
+  it("takes no argument, the groups to load or the Session to read, and nothing else", () => {
     expect(parameters.safeParse({}).success).toBe(true);
+    expect(parameters.safeParse({ sessionId: "session_01" }).success).toBe(
+      true,
+    );
     expect(parameters.safeParse({ load: [] }).success).toBe(true);
     expect(
       parameters.safeParse({ load: [...SESSION_TOOL_GROUP_IDS] }).success,
@@ -49,25 +52,24 @@ describe("session.tools.show parameters", () => {
       { load: ["everything"] },
       { load: "board" },
       { load: [...SESSION_TOOL_GROUP_IDS, "board"] },
-      { sessionId: "session_01" },
+      { sessionId: "" },
+      { session: "session_01" },
     ].forEach((input) => {
       expect(parameters.safeParse(input).success).toBe(false);
     });
   });
 
-  it("is a Node request that names no Session: the credential says whose tools", () => {
-    expect(
-      localNodeRequestPayloadSchema.safeParse({
-        method: "session.tools.show",
-        parameters: { load: ["board"] },
-      }).success,
-    ).toBe(true);
-    expect(
-      localNodeRequestPayloadSchema.safeParse({
-        method: "session.tools.show",
-        parameters: { load: ["board"], sessionId: "session_01" },
-      }).success,
-    ).toBe(false);
+  it("is a Node request a Session sends bare and an operator sends with the Session", () => {
+    [{ load: ["board"] }, { load: ["board"], sessionId: "session_01" }].forEach(
+      (parameters) => {
+        expect(
+          localNodeRequestPayloadSchema.safeParse({
+            method: "session.tools.show",
+            parameters,
+          }).success,
+        ).toBe(true);
+      },
+    );
   });
 });
 
@@ -75,6 +77,13 @@ describe("session.tools.show result", () => {
   it("names the tool list, the loaded groups and what stays on offer", () => {
     expect(result.safeParse(shown).success).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(shown).success).toBe(true);
+  });
+
+  it("marks the source of the groups, and accepts a Node that predates it", () => {
+    ["node-defaults", "saved"].forEach((source) => {
+      expect(result.safeParse({ ...shown, source }).success).toBe(true);
+    });
+    expect(result.safeParse({ ...shown, source: "agent" }).success).toBe(false);
   });
 
   it("refuses an unknown group, a name no MCP tool has and a missing list", () => {
@@ -93,10 +102,10 @@ describe("session.tools.show result", () => {
 describe("the Session tool descriptor", () => {
   const [operation] = SESSION_TOOL_FEATURE.operations;
 
-  it("is a read both Session roles hold and no other surface carries", () => {
+  it("is a read both Session roles hold and the CLI carries for an operator", () => {
     expect(operation.policy.risk).toBe("read");
     expect(operation.projections).toMatchObject({
-      cli: false,
+      cli: true,
       coordinator: false,
       paired: false,
       session: { group: "core", readOnly: true },
@@ -127,6 +136,7 @@ describe("the Session tool descriptor", () => {
     expect(JSON.stringify(tool?.inputSchema)).toContain(
       JSON.stringify(SESSION_TOOL_GROUP_IDS),
     );
+    expect(JSON.stringify(tool?.inputSchema)).not.toContain("sessionId");
     SESSION_TOOL_GROUP_IDS.filter((group) => group !== "core").forEach(
       (group) => {
         expect(tool?.description).toContain(group);

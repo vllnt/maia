@@ -43,6 +43,7 @@ const SOURCE_PATHS = {
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
+  mergeContract: "packages/protocol/src/github/merge/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
@@ -89,6 +90,7 @@ const SOURCE_PATHS = {
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -432,7 +434,9 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
+ *   mergeContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
+ *   shipContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -2487,9 +2491,11 @@ const loadRegistrySources = (root) => {
     features: FEATURE_SOURCE_PATHS.map(read),
     inventory: read(SOURCE_PATHS.inventory),
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
+    mergeContract: read(SOURCE_PATHS.mergeContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2734,6 +2740,8 @@ const parseLoadedSources = (required) => ({
     ...parseContractMethods(requiredText(required.contract)),
     ...parseContractMethods(requiredText(required.mcpServersContract)),
     ...parseContractMethods(requiredText(required.projectLinksContract)),
+    ...parseContractMethods(requiredText(required.mergeContract)),
+    ...parseContractMethods(requiredText(required.shipContract)),
   ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
