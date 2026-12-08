@@ -335,8 +335,8 @@ const gates = [
   "Growth, secrets, file size and subject",
   "Secrets in the commits of the change",
   "Package tests (tooling and packages)",
-  ...["1", "2", "3", "4", "5", "6", "7"].map(
-    (shard) => `Package tests (node ${shard}/7)`,
+  ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(
+    (shard) => `Package tests (node ${shard}/9)`,
   ),
   "Release tarballs hold no test switch",
   "Package tests (web)",

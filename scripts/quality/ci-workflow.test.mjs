@@ -1599,15 +1599,63 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
   });
 });
 
-void test("the Node tests run in seven shards, so a run stays under 8 minutes", () => {
-  // Six shards with fresh weights still left the slowest shard at 342 to
-  // 432 s of Vitest time in three runs of 5 December: the suite held 33 to
-  // 38 minutes of it, and the hosted runner's speed moved the total by 16%.
-  // An 8-minute run leaves 360 s; seven shards held 293 to 341 s
+void test("the Node tests run in nine shards, so a run stays under 8 minutes", () => {
+  // The suite holds 33 to 38 minutes of Vitest time, and the hosted runner's
+  // speed moves the total by 16%. Seven shards took 5.3 to 9.0 minutes per
+  // job with the setup and the build in ten runs of 8 December, so the run
+  // missed its 8-minute median even with the browser flows in shards
   // (docs/contributing/testing.mdx#test-shards).
-  assert.equal(matrixEntries("test-node").length, 7);
+  assert.equal(matrixEntries("test-node").length, 9);
   assert.equal(workflowJob("test-node")["runs-on"], hosted);
   assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
+});
+
+void test("the browser flows run in three Playwright shards and the primitives beside them", () => {
+  // In one job they took 7.8 to 10.2 minutes on 8 December, over the
+  // 10-minute limit of a required job: the browser flows held 6.4 of them.
+  const job = workflowJob("web-e2e");
+  assert.equal(job.name, "Web start-Session E2E (${{ matrix.part }})");
+  assert.equal(job["runs-on"], hosted);
+  assert.equal(job["timeout-minutes"], 20);
+  const entries = matrixEntries("web-e2e");
+  const browsers = entries.filter(({ part }) => part !== "primitives");
+  assert.deepEqual(
+    browsers.map(({ part, shard }) => [part, shard]),
+    browsers.map((_, index) => {
+      const shard = `${String(index + 1)}/${String(browsers.length)}`;
+      return [`browser ${shard}`, shard];
+    }),
+  );
+  assert.equal(browsers.length, 3);
+  assert.deepEqual(
+    entries.filter(({ part }) => part === "primitives"),
+    [{ artifact: "primitives", part: "primitives" }],
+  );
+  // Every instance uploads under its own name: upload-artifact refuses a
+  // name another instance of the run already took.
+  const artifacts = entries.map(({ artifact }) => artifact);
+  assert.equal(new Set(artifacts).size, entries.length);
+});
+
+void test("each web E2E instance runs only its part and names its artifacts", () => {
+  const job = workflowJob("web-e2e");
+  const flows = workflowStep(job, "Run the Session and Machines browser flows");
+  assert.equal(flows.if, "${{ matrix.part != 'primitives' }}");
+  assert.match(String(flows.run), / --shard=\$\{\{ matrix\.shard \}\}$/u);
+  assert.equal(
+    workflowStep(job, "Run the agent collaboration primitives").if,
+    "${{ matrix.part == 'primitives' }}",
+  );
+  [
+    "Keep composer action screenshots",
+    "Keep the traces of a failed run",
+  ].forEach((name) => {
+    assert.match(
+      String(requireRecord(workflowStep(job, name).with).name),
+      /-\$\{\{ matrix\.artifact \}\}$/u,
+      name,
+    );
+  });
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {
