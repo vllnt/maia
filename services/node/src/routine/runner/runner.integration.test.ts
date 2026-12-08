@@ -220,6 +220,7 @@ const fires = (root: string) =>
 const turnRows = Schema.Array(
   Schema.Struct({
     commandId: Schema.String,
+    resumes: Schema.Number,
     sessionId: Schema.String,
     state: Schema.String,
     turnId: Schema.String,
@@ -231,8 +232,11 @@ const turns = (root: string) =>
     Schema.decodeUnknownSync(turnRows)(
       database
         .prepare(
-          `SELECT command_id AS commandId, session_id AS sessionId, state,
-             turn_id AS turnId FROM session_turns ORDER BY sequence`,
+          `SELECT command_id AS commandId,
+             (SELECT count(*) FROM session_turn_resumes AS resumes
+              WHERE resumes.turn_id = turns.turn_id) AS resumes,
+             session_id AS sessionId, state, turn_id AS turnId
+           FROM session_turns AS turns ORDER BY sequence`,
         )
         .all(),
     ),
@@ -284,8 +288,9 @@ describe("a scheduled fire across a real Node restart", () => {
           rows.some((row) => row.outcome === "started"),
         );
         expect(fire?.outcome).toBe("started");
+        const started = yield* turns(root);
         expect(
-          (yield* turns(root)).map(({ state }) => state),
+          started.map(({ state }) => state),
           "the fire's first turn runs",
         ).toEqual(["running"]);
 
@@ -293,15 +298,18 @@ describe("a scheduled fire across a real Node restart", () => {
         yield* TestClock.setTime(Date.parse("2027-01-04T10:05:00.000Z"));
         const second = yield* startNode(root, { executors: holdingExecutors });
         const resumed = yield* settledRead(turns(root), (rows) =>
-          rows.some(
-            ({ commandId, state }) =>
-              commandId.startsWith("auto-resume.") && state === "running",
-          ),
+          rows.some(({ resumes, state }) => resumes > 0 && state === "running"),
         );
         expect(
-          resumed.map(({ state }) => state),
-          "the restart cut the first turn and the Node resumed it in the same Session",
-        ).toEqual(["outcome-unknown", "running"]);
+          resumed.map(({ resumes, state, turnId }) => ({
+            resumes,
+            state,
+            turnId,
+          })),
+          "the restart cut the first turn and the Node continued it as the same turn",
+        ).toEqual([
+          { resumes: 1, state: "running", turnId: started[0]?.turnId },
+        ]);
 
         yield* advanceTo("2027-01-04T10:15:06.000Z");
         const skipped = yield* settledRead(
@@ -319,7 +327,7 @@ describe("a scheduled fire across a real Node restart", () => {
           "running",
         ]);
 
-        const live = resumed[1];
+        const live = resumed[0];
         const shown = Schema.decodeUnknownSync(
           Schema.Struct({
             session: Schema.Struct({ revision: Schema.String }),

@@ -633,6 +633,10 @@ const down = (recording: Recording) =>
         sessionId: String(sessionId),
         turnId: String(turnId),
       }));
+    // A cut turn continues as itself: a new handle says it runs again.
+    recording.cut.forEach(({ sessionId }) =>
+      recording.stage.turns.delete(sessionId),
+    );
     yield* Effect.forEach(
       recording.nodes.splice(0),
       (node) => Scope.close(node, Exit.void),
@@ -644,7 +648,7 @@ const down = (recording: Recording) =>
 const OPEN_REQUEST =
   "SELECT 1 AS found FROM session_approvals WHERE turn_id = ? AND status = 'pending' AND expires_at > ?";
 
-/** The start kept the cut turn's request open and sent that Session nothing. */
+/** The start kept the cut turn's request open and its turn queued, ahead of the Session's other work. */
 const untilLeftWaiting = (
   recording: Recording,
   {
@@ -654,7 +658,7 @@ const untilLeftWaiting = (
   at: string,
 ) =>
   until(`the start to leave ${sessionId} waiting on its request`, () =>
-    turnState(recording, turnId) === "outcome-unknown" &&
+    turnState(recording, turnId) === "queued" &&
     one(recording, OPEN_REQUEST, turnId, at) !== undefined &&
     one(
       recording,
@@ -668,9 +672,9 @@ const untilLeftWaiting = (
   );
 
 /**
- * Starts the Node again and waits, for each Session its stop cut, for the turn
- * the start sends it, so those land in this minute; a cut turn with an open
- * request instead stays waiting for the person's answer.
+ * Starts the Node again and waits, for each Session its stop cut, for the cut
+ * turn to run again, so those land in this minute; a cut turn with an open
+ * request instead stays queued for the person's answer.
  */
 const restart = (recording: Recording) =>
   Effect.gen(function* () {
@@ -688,7 +692,7 @@ const restart = (recording: Recording) =>
       (cut) =>
         waiting.has(cut)
           ? Effect.asVoid(untilLeftWaiting(recording, cut, at))
-          : Effect.asVoid(untilTurnRuns(recording, cut.sessionId, cut.turnId)),
+          : Effect.asVoid(untilTurnRuns(recording, cut.sessionId)),
       { discard: true },
     );
   });
@@ -789,8 +793,7 @@ const expiries = (recording: Recording) =>
     recording.waiting = recording.waiting.filter((cut) => !due.includes(cut));
     return Effect.forEach(
       due,
-      ({ sessionId, turnId }) =>
-        Effect.asVoid(untilTurnRuns(recording, sessionId, turnId)),
+      ({ sessionId }) => Effect.asVoid(untilTurnRuns(recording, sessionId)),
       { discard: true },
     );
   });

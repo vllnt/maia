@@ -30,9 +30,33 @@ export type ResumeSender = (resume: {
   readonly text: string;
 }) => string;
 
+/**
+ * Puts a cut turn back at the head of its Session's queue as the same turn,
+ * with the note in place of its input. Turn storage owns it, so the Node
+ * passes it in. A refusal throws the Node's error.
+ */
+export type CutTurnContinuer = (input: {
+  readonly sessionId: string;
+  readonly text: string;
+  readonly turnId: string;
+}) => void;
+
+/** Rewrites the note of a continued turn that still waits in its queue; answers whether it did. */
+export type ResumeTextWriter = (input: {
+  readonly text: string;
+  readonly turnId: string;
+}) => boolean;
+
+/** How a resume writes: a cut turn continues as itself; one an older Node settled gets a note turn. */
+export type ResumeWriters = {
+  readonly continueTurn: CutTurnContinuer;
+  readonly rewriteNote: ResumeTextWriter;
+  readonly send: ResumeSender;
+};
+
 const cutTurnSchema = Schema.Struct({
   commandId: Schema.String,
-  /** When the start that found the turn cut settled it. */
+  /** When the stop cut the turn, as this Node knows it: the start that found it, or the settle of an older Node. */
   cutAt: Schema.String,
   /** The Session revision when the stop cut the turn. */
   cutRevision: Schema.BigInt,
@@ -41,6 +65,8 @@ const cutTurnSchema = Schema.Struct({
   sessionId: Schema.String,
   /** The Session revision now. */
   sessionRevision: Schema.BigInt,
+  /** `dispatching` or `running` when this start found it cut; `queued` once it continues; `outcome-unknown` when an older Node settled it. */
+  state: Schema.String,
   turnId: Schema.String,
 });
 type CutTurn = typeof cutTurnSchema.Type;
@@ -55,21 +81,25 @@ const actionSchema = Schema.Struct({
 });
 const decodeActions = Schema.decodeUnknownSync(Schema.Array(actionSchema));
 
+/** A turn an older Node settled as cut: its runtime ended and its outcome is unknown. */
+const SETTLED_CUT = `turn.state = 'outcome-unknown' AND turn.failure_reason = 'runtime_exited'`;
+
+/** A cut turn that continues as itself and still waits in its queue. */
+const CONTINUED = `turn.state = 'queued' AND turn.resume_text IS NOT NULL`;
+
 /**
- * The newest turn of a Session that a stop cut: its runtime ended and its
- * outcome is unknown, with the turns queued behind it counted. A turn with a
- * later turn that is not queued is not a candidate.
+ * Turns of a Session that a stop cut, with the turns queued behind each
+ * counted. A turn with a later turn that is not queued is not a candidate.
  */
 const CUT_TURNS = `SELECT turn.turn_id AS turnId, turn.session_id AS sessionId,
-     turn.command_id AS commandId, turn.updated_at AS cutAt,
+     turn.command_id AS commandId, turn.updated_at AS cutAt, turn.state AS state,
      turn.session_revision AS cutRevision, session.revision AS sessionRevision,
      (SELECT count(*) FROM session_turns AS later
        WHERE later.session_id = turn.session_id AND later.sequence > turn.sequence
      ) AS laterTurns
    FROM session_turns AS turn
    JOIN sessions AS session ON session.session_id = turn.session_id
-   WHERE turn.state = 'outcome-unknown' AND turn.failure_reason = 'runtime_exited'
-     AND NOT EXISTS (
+   WHERE NOT EXISTS (
        SELECT 1 FROM session_turns AS later
        WHERE later.session_id = turn.session_id AND later.sequence > turn.sequence
          AND later.state != 'queued'
@@ -92,22 +122,27 @@ const readCutTurns = (
   );
 };
 
-/** The turns this start cut: a turn an earlier start cut gets no second try. */
-const listCutTurns = (database: DatabaseSync, since: string) =>
-  readCutTurns(database, "turn.updated_at >= ?", since);
+/**
+ * The turns the stop before this start cut: they were dispatching or running
+ * when their runtime ended with the Node, and nothing has settled them. The
+ * stop cut them now, as far as their approvals tell.
+ */
+const listCutTurns = (database: DatabaseSync, now: string) =>
+  readCutTurns(database, "turn.state IN ('dispatching', 'running')").map(
+    (cut) => ({ ...cut, cutAt: now }),
+  );
 
 /**
  * Turns an earlier start cut that still hold an open request: they wait for
  * the person's answer, so this start keeps their requests open too.
  */
-const listStillWaiting = (database: DatabaseSync, since: string, now: string) =>
+const listStillWaiting = (database: DatabaseSync, now: string) =>
   readCutTurns(
     database,
-    `turn.updated_at < ? AND EXISTS (
+    `(${SETTLED_CUT} OR ${CONTINUED}) AND EXISTS (
        SELECT 1 FROM session_approvals AS request
        WHERE request.turn_id = turn.turn_id AND request.status = 'pending'
          AND request.expires_at > ?)`,
-    since,
     now,
   );
 
@@ -123,7 +158,9 @@ const writtenSince = (
   cut: CutTurn,
   answered: boolean,
 ): boolean =>
-  (!answered && cut.sessionRevision !== cut.cutRevision) ||
+  (!answered &&
+    cut.state === "outcome-unknown" &&
+    cut.sessionRevision !== cut.cutRevision) ||
   database
     .prepare(
       `SELECT 1 AS found FROM command_receipts
@@ -163,6 +200,7 @@ const dispatchedByLedger = (database: DatabaseSync, turnId: string): boolean =>
     .prepare(`SELECT 1 AS found FROM run_ledger_dispatches WHERE turn_id = ?`)
     .get(turnId) !== undefined;
 
+/** The Session's automatic resumes in the window: cut turns that continued, and note turns an older Node sent. */
 const resumesSince = (
   database: DatabaseSync,
   sessionId: string,
@@ -171,12 +209,22 @@ const resumesSince = (
   decodeCount(
     database
       .prepare(
-        `SELECT count(*) AS value FROM session_turns AS turn
-         JOIN command_receipts AS receipt ON receipt.command_id = turn.command_id
-         WHERE turn.session_id = ? AND receipt.actor_id = ?
-           AND receipt.method = 'turn.send' AND turn.created_at > ?`,
+        `SELECT
+           (SELECT count(*) FROM session_turn_resumes
+             WHERE session_id = ? AND resumed_at > ?) +
+           (SELECT count(*) FROM session_turns AS turn
+             JOIN command_receipts AS receipt ON receipt.command_id = turn.command_id
+             WHERE turn.session_id = ? AND receipt.actor_id = ?
+               AND receipt.method = 'turn.send' AND turn.created_at > ?)
+           AS value`,
       )
-      .get(sessionId, AUTO_RESUME_ACTOR_ID, windowStart),
+      .get(
+        sessionId,
+        windowStart,
+        sessionId,
+        AUTO_RESUME_ACTOR_ID,
+        windowStart,
+      ),
   ).value;
 
 /**
@@ -271,8 +319,8 @@ type ResumeContext = {
   readonly answered: boolean;
   readonly limit: number;
   readonly now: string;
-  readonly send: ResumeSender;
   readonly windowStart: string;
+  readonly writers: ResumeWriters;
 };
 
 /** What leaves the cut turn to a person, or `undefined` when a resume may go ahead. */
@@ -288,25 +336,23 @@ const blockedBy = (
     : undefined;
 };
 
-/** The note and the exact Session revision of one resume. */
-const resumeRequest = (
+/** The note of one resume, the `resumeNumber`th in the rolling hour. */
+const noteFor = (
   database: DatabaseSync,
   cut: CutTurn,
-  { earlier, limit, now }: ResumeContext & { readonly earlier: number },
-): Parameters<ResumeSender>[0] => ({
-  commandId: autoResumeCommandId(cut.turnId),
-  expectedRevision: cut.sessionRevision.toString(),
-  // The note runs before a message a person queued behind the cut turn.
-  first: cut.laterTurns > 0n,
-  sessionId: cut.sessionId,
-  text: resumeNote({
+  {
+    limit,
+    now,
+    resumeNumber,
+  }: { limit: number; now: string; resumeNumber: number },
+): string =>
+  resumeNote({
     actions: approvedActions(database, cut),
     answered: answeredActions(database, cut),
     limit,
-    resumeNumber: earlier + 1,
+    resumeNumber,
     stop: stopOf(database, cut.turnId, now),
-  }),
-});
+  });
 
 /**
  * The cap, then an open request. The order keeps a request open for a Session
@@ -323,6 +369,61 @@ const heldBack = (
     : undefined;
 };
 
+/**
+ * Writes one resume and answers the turn that carries it on: the cut turn
+ * itself, which continues; or, for a turn an older Node settled as cut, a
+ * note turn ahead of any message queued behind it, whose end wakes a waiting
+ * parent instead of the settled turn.
+ */
+const writeResume = (
+  database: DatabaseSync,
+  {
+    context,
+    cut,
+    text,
+  }: { context: ResumeContext; cut: CutTurn; text: string },
+): string => {
+  if (cut.state !== "outcome-unknown") {
+    context.writers.continueTurn({
+      sessionId: cut.sessionId,
+      text,
+      turnId: cut.turnId,
+    });
+    return cut.turnId;
+  }
+  const resumeTurnId = context.writers.send({
+    commandId: autoResumeCommandId(cut.turnId),
+    expectedRevision: cut.sessionRevision.toString(),
+    first: cut.laterTurns > 0n,
+    sessionId: cut.sessionId,
+    text,
+  });
+  refuseResumedTurnWakes(database, {
+    childTurnId: cut.turnId,
+    recordedAt: context.now,
+  });
+  return resumeTurnId;
+};
+
+/**
+ * A cut turn whose request waits for a person continues now and waits in its
+ * queue, gated like a running turn that asks, until the answer or the expiry
+ * rewrites its note. A turn an older Node settled stays settled until then.
+ */
+const waitForPerson = (
+  cut: CutTurn,
+  context: ResumeContext,
+  text: string,
+): AutoResumeOutcome => {
+  if (cut.state !== "outcome-unknown")
+    context.writers.continueTurn({
+      sessionId: cut.sessionId,
+      text,
+      turnId: cut.turnId,
+    });
+  return skipped(cut, "waiting_on_person");
+};
+
 const resumeOne = (
   database: DatabaseSync,
   cut: CutTurn,
@@ -332,24 +433,22 @@ const resumeOne = (
   if (blocked !== undefined) return skipped(cut, blocked);
   const earlier = resumesSince(database, cut.sessionId, context.windowStart);
   const held = heldBack(database, cut, { ...context, earlier });
-  if (held !== undefined) return skipped(cut, held);
+  if (held === "limit_reached") return skipped(cut, held);
   try {
-    const resumeTurnId = context.send(
-      resumeRequest(database, cut, { ...context, earlier }),
-    );
-    refuseResumedTurnWakes(database, {
-      childTurnId: cut.turnId,
-      recordedAt: context.now,
+    const text = noteFor(database, cut, {
+      ...context,
+      resumeNumber: earlier + 1,
     });
+    if (held === "waiting_on_person") return waitForPerson(cut, context, text);
     return {
       outcome: "resumed",
-      resumeTurnId,
+      resumeTurnId: writeResume(database, { context, cut, text }),
       sessionId: cut.sessionId,
       turnId: cut.turnId,
     };
   } catch (error) {
-    // A hold, a limited account or a Session that is not running refuses the
-    // send like any other: the Session stays cut for a person to decide.
+    // A hold, a limited account or a Session that is not running refuses a
+    // resume like a send: the Session stays cut for a person to decide.
     if (error instanceof NodeRuntimeError)
       return skipped(cut, "refused", error.code);
     throw error;
@@ -358,16 +457,16 @@ const resumeOne = (
 
 const contextAt = (
   input: { readonly limit: number; readonly recordedAt: string },
-  send: ResumeSender,
+  writers: ResumeWriters,
   answered = false,
 ): ResumeContext => ({
   answered,
   limit: input.limit,
   now: input.recordedAt,
-  send,
   windowStart: new Date(
     Date.parse(input.recordedAt) - AUTO_RESUME_WINDOW_MILLISECONDS,
   ).toISOString(),
+  writers,
 });
 
 const resumeOrQueued = (
@@ -381,48 +480,76 @@ const resumeOrQueued = (
     : outcome;
 };
 
+const stillWaiting = (cut: CutTurn): AutoResumeOutcome =>
+  cut.laterTurns > 0n
+    ? queuedBehind(skipped(cut, "waiting_on_person"))
+    : skipped(cut, "waiting_on_person");
+
 /**
- * Queues a resume note behind each Session whose turn this start cut (turns
- * changed at or after `since`), when nobody wrote since, no request on the
- * turn waits for a person and the Session has had fewer than `limit`
- * automatic resumes in the rolling hour. A turn that waits for a person is
- * skipped with `waiting_on_person`, and so is a turn an earlier start cut that
- * still holds an open request: the start keeps those requests open, and the
- * answer resumes the Session. When a person queued a turn behind the cut one,
- * the note goes first and their message runs after it, unchanged; when no note
- * may go, the message runs as written, and the outcome says so. It refuses a
- * resumed turn's waiting parent wake, so the parent wakes when the note's turn
- * ends. It reads durable state alone, so it needs no surviving helper.
+ * Continues each turn the stop before this start cut, as the same turn first
+ * in its Session's queue with a note in place of its input, when nobody named
+ * the turn since, the Node cancelled no request on it, no Run ledger
+ * dispatched it and the Session has had fewer than `limit` automatic resumes
+ * in the rolling hour. A turn whose request waits for a person continues too,
+ * but waits in the queue for the answer or the expiry, as `waiting_on_person`;
+ * so does a turn an earlier start left waiting, and the start keeps their
+ * requests open. A turn it does not continue stays in flight for the start to
+ * settle as cut; when a person queued a turn behind it, that message runs as
+ * written, and the outcome says so. It reads durable state alone, so it needs
+ * no surviving helper.
  */
 export const queueResumesAfterStop = (
   database: DatabaseSync,
-  input: {
-    readonly limit: number;
-    readonly recordedAt: string;
-    readonly since: string;
-  },
-  send: ResumeSender,
+  input: { readonly limit: number; readonly recordedAt: string },
+  writers: ResumeWriters,
 ): readonly AutoResumeOutcome[] => {
-  const context = contextAt(input, send);
+  const context = contextAt(input, writers);
+  const waiting = listStillWaiting(database, input.recordedAt).map(
+    stillWaiting,
+  );
   return [
-    ...listCutTurns(database, input.since).map((cut) =>
+    ...listCutTurns(database, input.recordedAt).map((cut) =>
       resumeOrQueued(database, cut, context),
     ),
-    ...listStillWaiting(database, input.since, input.recordedAt).map((cut) =>
-      cut.laterTurns > 0n
-        ? queuedBehind(skipped(cut, "waiting_on_person"))
-        : skipped(cut, "waiting_on_person"),
-    ),
+    ...waiting,
   ];
+};
+
+/**
+ * The continued turn whose last open request settled: its note now lists the
+ * answers, and the queue runs it. Its resume counted when it continued.
+ */
+const releaseContinued = (
+  database: DatabaseSync,
+  cut: CutTurn,
+  context: ResumeContext,
+): AutoResumeOutcome | undefined => {
+  if (openRequest(database, cut.turnId, context.now))
+    return skipped(cut, "waiting_on_person");
+  const earlier = resumesSince(database, cut.sessionId, context.windowStart);
+  const text = noteFor(database, cut, {
+    ...context,
+    resumeNumber: Math.max(earlier, 1),
+  });
+  if (!context.writers.rewriteNote({ text, turnId: cut.turnId }))
+    return undefined;
+  return {
+    outcome: "resumed",
+    resumeTurnId: cut.turnId,
+    sessionId: cut.sessionId,
+    turnId: cut.turnId,
+  };
 };
 
 /**
  * Resumes a Session whose cut turn waited for a person, once the turn's last
  * open request settled: the person answered it, or it expired unanswered, as
- * a request that expired while the Node was down. The same rules and cap as a
- * start, one resume per cut turn, with the answers listed in the note. The
- * worker asks again and gets each stored answer. It answers nothing when the
- * turn is not a cut turn, already resumed, or still has an open request.
+ * a request that expired while the Node was down. A continued turn takes the
+ * answers into its note and runs. A turn an older Node settled as cut gets a
+ * note turn, under the same rules and cap as a start, once. The worker asks
+ * again and gets each stored answer. It answers `waiting_on_person` while
+ * the turn still has an open request, and nothing when the turn is not a cut
+ * turn or this resume already happened.
  */
 export const resumeWaitingTurn = (
   database: DatabaseSync,
@@ -431,13 +558,19 @@ export const resumeWaitingTurn = (
     readonly recordedAt: string;
     readonly turnId: string;
   },
-  send: ResumeSender,
+  writers: ResumeWriters,
 ): AutoResumeOutcome | undefined => {
-  const [cut] = readCutTurns(database, "turn.turn_id = ?", input.turnId);
+  const [cut] = readCutTurns(
+    database,
+    `(${SETTLED_CUT} OR ${CONTINUED}) AND turn.turn_id = ?`,
+    input.turnId,
+  );
   if (cut === undefined) return undefined;
+  const context = contextAt(input, writers, true);
+  if (cut.state === "queued") return releaseContinued(database, cut, context);
   const resumed = database
     .prepare("SELECT 1 AS found FROM command_receipts WHERE command_id = ?")
     .get(autoResumeCommandId(cut.turnId));
   if (resumed !== undefined) return undefined;
-  return resumeOrQueued(database, cut, contextAt(input, send, true));
+  return resumeOrQueued(database, cut, context);
 };

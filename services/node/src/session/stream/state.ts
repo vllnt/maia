@@ -81,8 +81,8 @@ type RecordInput =
       readonly itemId: string;
       readonly type: "item.started";
     }
-  | { readonly status: SessionTurnStatus; readonly type: "turn.completed" }
-  | { readonly type: "turn.started" };
+  | { readonly resumed?: "node_restart"; readonly type: "turn.started" }
+  | { readonly status: SessionTurnStatus; readonly type: "turn.completed" };
 
 /** The live position an attachment synchronizes to. */
 export type SessionStreamPosition = {
@@ -193,6 +193,20 @@ export class SessionStreamState {
     if (this.#turnId !== undefined) this.turnCompleted("interrupted");
   }
 
+  /**
+   * Closes the items a stopping Node cuts, with the text they streamed, and
+   * leaves their turn open: the next start continues it as the same turn or
+   * settles it.
+   */
+  suspend(): void {
+    if (this.#turnId === undefined) return;
+    this.#flushDeltas();
+    [...this.#open.keys()].forEach((key) => {
+      this.#closeOpen(key, "interrupted");
+    });
+    this.#turnId = undefined;
+  }
+
   readonly sink: SessionItemSink = {
     itemCompleted: (input) => {
       this.itemCompleted(input);
@@ -205,11 +219,15 @@ export class SessionStreamState {
     },
   };
 
-  turnStarted(turnId: string): void {
+  /** With `resumed`, the turn a Node stop cut starts again as itself. */
+  turnStarted(turnId: string, resumed?: "node_restart"): void {
     if (this.#turnId !== undefined) this.turnCompleted("interrupted");
     this.#closed.clear();
     this.#turnId = turnId;
-    this.#record(turnId, { type: "turn.started" });
+    this.#record(turnId, {
+      ...(resumed === undefined ? {} : { resumed }),
+      type: "turn.started",
+    });
   }
 
   turnCompleted(status: SessionTurnStatus, failure?: FailureDetail): void {

@@ -9,6 +9,7 @@ import {
   type HostFacts,
   type InstallPlan,
   type InstallRequest,
+  keyValues,
   PANEL_DIRECTORY,
   planInstall,
   type ReleaseArtifacts,
@@ -39,7 +40,6 @@ import {
 } from "./restore.js";
 import { logStep } from "./step-log.js";
 import {
-  keyValues,
   listedValues,
   NodeHealth,
   probeHost,

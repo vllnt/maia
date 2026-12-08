@@ -87,19 +87,26 @@ const makeRuntime = (): PiManagedRuntimeService => ({
   wakeSession: () => Effect.void,
 });
 
+/** The Node's start reconciliation, over a fresh runtime. */
+const reconcileAt = (
+  paths: ResolvedProfilePaths,
+  database: NodeDatabaseResource,
+) =>
+  reconcileSessionActivations({
+    database,
+    inspector: healthyInspector,
+    pi: makeRuntime(),
+    runtime: {
+      maiaVersion: "0.0.0-test",
+      runtimeDirectory: paths.runtimeDirectory,
+    },
+  });
+
 /** What `reconcileBeforeAccept` does at a start: the Node's own cut, resume and request settling. */
 const startNode = (paths: ResolvedProfilePaths) =>
   inNode(paths, (database) =>
     Effect.gen(function* () {
-      yield* reconcileSessionActivations({
-        database,
-        inspector: healthyInspector,
-        pi: makeRuntime(),
-        runtime: {
-          maiaVersion: "0.0.0-test",
-          runtimeDirectory: paths.runtimeDirectory,
-        },
-      });
+      yield* reconcileAt(paths, database);
       yield* Effect.yieldNow;
     }),
   );
@@ -221,6 +228,7 @@ const queueFollowUp = (database: NodeDatabaseResource, sessionId: string) =>
 const turnRows = Schema.Array(
   Schema.Struct({
     commandId: Schema.String,
+    resumeText: Schema.NullOr(Schema.String),
     state: Schema.String,
     text: Schema.String,
     turnId: Schema.String,
@@ -235,7 +243,8 @@ const readTurns = (paths: ResolvedProfilePaths) =>
       return Schema.decodeUnknownSync(turnRows)(
         reader
           .prepare(
-            `SELECT command_id AS commandId, state, input_text AS text, turn_id AS turnId
+            `SELECT command_id AS commandId, resume_text AS resumeText, state,
+                    input_text AS text, turn_id AS turnId
              FROM session_turns ORDER BY sequence`,
           )
           .all(),
@@ -274,20 +283,15 @@ const readApprovals = (paths: ResolvedProfilePaths) =>
     }
   });
 
-/** Who sent each automatic resume, read from the command receipts. */
-const readResumeActors = (paths: ResolvedProfilePaths) =>
+/** The continuations of cut turns, which the cap per hour counts. */
+const readResumeCount = (paths: ResolvedProfilePaths) =>
   Effect.sync(() => {
     const reader = new DatabaseSync(paths.databasePath, { readOnly: true });
     try {
-      return Schema.decodeUnknownSync(
-        Schema.Array(Schema.Struct({ actorId: Schema.String })),
-      )(
+      return Number(
         reader
-          .prepare(
-            `SELECT DISTINCT actor_id AS actorId FROM command_receipts
-             WHERE command_id LIKE 'auto-resume.%' AND method = 'turn.send'`,
-          )
-          .all(),
+          .prepare("SELECT count(*) AS count FROM session_turn_resumes")
+          .get()?.count,
       );
     } finally {
       reader.close();
@@ -310,10 +314,14 @@ const scene = Effect.gen(function* () {
 
 const minutes = (count: number) => TestClock.adjust(Duration.minutes(count));
 
+/** The first line of the note each continued turn gives its runtime. */
 const notes = (rows: Schema.Schema.Type<typeof turnRows>) =>
-  rows
-    .filter((row) => row.commandId.startsWith("auto-resume."))
-    .map((row) => row.text.split("\n")[0]);
+  rows.flatMap((row) =>
+    row.resumeText === null ? [] : [row.resumeText.split("\n")[0]],
+  );
+
+const marker = (count: number) =>
+  `Maia Node restarted, turn resumed: automatic resume ${String(count)} of 3 allowed in the last hour.`;
 
 /** A worker asks to push, then its Node ends; `stopping` tells how that end looks to the worker. */
 const askThenEnd = (
@@ -346,9 +354,16 @@ const askThenEnd = (
     options,
   );
 
+const commandStates = (paths: ResolvedProfilePaths) =>
+  readTurns(paths).pipe(
+    Effect.map((rows) =>
+      rows.map(({ commandId, state }) => ({ commandId, state })),
+    ),
+  );
+
 describe("a Session cut by a hard stop", () => {
   it.effect(
-    "resumes with a note three times in an hour from durable state alone, and not a fourth",
+    "continues the cut turn as itself three times in an hour from durable state alone, and not a fourth",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -361,44 +376,33 @@ describe("a Session cut by a hard stop", () => {
           yield* minutes(10);
           yield* startNode(paths);
           const first = yield* readTurns(paths);
-          expect(first.map(({ state }) => state)).toEqual([
-            "outcome-unknown",
-            "dispatching",
+          expect(first).toMatchObject([
+            {
+              commandId: "command_work_1",
+              state: "dispatching",
+              text: "Refactor the parser.",
+              turnId: cutId,
+            },
           ]);
-          expect(first[1]).toMatchObject({
-            commandId: `auto-resume.${cutId}`,
-            text: expect.stringContaining(
-              "Maia automatic resume 1 of 3 allowed in the last hour.",
-            ),
-          });
+          expect(notes(first)).toEqual([marker(1)]);
 
           yield* minutes(10);
           yield* startNode(paths);
           yield* minutes(10);
           yield* startNode(paths);
-          const third = yield* readTurns(paths);
-          expect(notes(third)).toEqual([
-            "Maia automatic resume 1 of 3 allowed in the last hour.",
-            "Maia automatic resume 2 of 3 allowed in the last hour.",
-            "Maia automatic resume 3 of 3 allowed in the last hour.",
-          ]);
+          expect(notes(yield* readTurns(paths))).toEqual([marker(3)]);
+          expect(yield* readResumeCount(paths)).toBe(3);
 
           yield* minutes(10);
           yield* startNode(paths);
           const fourth = yield* readTurns(paths);
-          expect(fourth).toHaveLength(4);
-          expect(yield* readResumeActors(paths)).toEqual([{ actorId: "node" }]);
-          expect(fourth.map(({ state }) => state)).toEqual([
-            "outcome-unknown",
-            "outcome-unknown",
-            "outcome-unknown",
-            "outcome-unknown",
-          ]);
+          expect(fourth.map(({ state }) => state)).toEqual(["outcome-unknown"]);
+          expect(yield* readResumeCount(paths)).toBe(3);
         }),
       ),
   );
 
-  it.effect("resumes again once the first resume is an hour old", () =>
+  it.effect("continues again once the first resume is an hour old", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { paths, sessionId } = yield* scene;
@@ -406,29 +410,29 @@ describe("a Session cut by a hard stop", () => {
         yield* Effect.forEach([10, 10, 10, 10], (step) =>
           minutes(step).pipe(Effect.andThen(startNode(paths))),
         );
-        expect(notes(yield* readTurns(paths))).toHaveLength(3);
+        expect(yield* readResumeCount(paths)).toBe(3);
 
         // 69 minutes after the start: the first resume, made at minute 10, still counts.
         yield* minutes(29);
         yield* inNode(paths, (database) => workOn(database, sessionId));
         yield* startNode(paths);
-        expect(notes(yield* readTurns(paths))).toHaveLength(3);
+        expect(yield* readResumeCount(paths)).toBe(3);
 
         yield* minutes(1);
         yield* inNode(paths, (database) => workOn(database, sessionId));
         yield* startNode(paths);
-        expect(notes(yield* readTurns(paths))).toHaveLength(4);
+        expect(yield* readResumeCount(paths)).toBe(4);
       }),
     ),
   );
 
   it.effect(
-    "runs the note before a message a person queued behind the cut turn, and the message after it, unchanged",
+    "runs the cut turn before a message a person queued behind it, and the message after it, unchanged",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const { paths, sessionId } = yield* scene;
-          const cutId = yield* inNode(paths, (database) =>
+          yield* inNode(paths, (database) =>
             Effect.tap(workOn(database, sessionId), () =>
               queueFollowUp(database, sessionId),
             ),
@@ -438,24 +442,19 @@ describe("a Session cut by a hard stop", () => {
           yield* startNode(paths);
 
           const rows = yield* readTurns(paths);
-          expect(
-            rows.map(({ commandId, state }) => ({ commandId, state })),
-          ).toEqual([
-            { commandId: "command_work_1", state: "outcome-unknown" },
-            { commandId: `auto-resume.${cutId}`, state: "dispatching" },
+          expect(yield* commandStates(paths)).toEqual([
+            { commandId: "command_work_1", state: "dispatching" },
             { commandId: "command_follow_up", state: "queued" },
           ]);
-          expect(notes(rows)).toEqual([
-            "Maia automatic resume 1 of 3 allowed in the last hour.",
-          ]);
-          expect(rows[2]?.text).toBe("Also update the docs.");
+          expect(notes(rows)).toEqual([marker(1)]);
+          expect(rows[1]?.text).toBe("Also update the docs.");
         }),
       ),
   );
 
   describe("with a request waiting for a person", () => {
     it.effect(
-      "keeps the request open and leaves the Session for the person's answer",
+      "keeps the request open and the cut turn queued for the person's answer",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -467,8 +466,8 @@ describe("a Session cut by a hard stop", () => {
             yield* startNode(paths);
 
             const rows = yield* readTurns(paths);
-            expect(notes(rows)).toEqual([]);
-            expect(rows.map(({ state }) => state)).toEqual(["outcome-unknown"]);
+            expect(rows.map(({ state }) => state)).toEqual(["queued"]);
+            expect(notes(rows)).toEqual([marker(1)]);
             expect(yield* readApprovals(paths)).toEqual([before]);
             expect(before).toMatchObject({ status: "pending", turnId: cutId });
           }),
@@ -488,10 +487,10 @@ describe("a Session cut by a hard stop", () => {
           expect(notes(rows)).toEqual([]);
           expect(rows.map(({ state }) => state)).toEqual(["outcome-unknown"]);
           expect(yield* readApprovals(paths)).toMatchObject([
-            { reason: "The Node restarted before a person answered." },
-          ]);
-          expect(yield* readApprovals(paths)).toMatchObject([
-            { status: "cancelled" },
+            {
+              reason: "The Node restarted before a person answered.",
+              status: "cancelled",
+            },
           ]);
         }),
       ),
@@ -519,7 +518,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "keeps the request, and holds a message queued behind its turn until the request expires",
+      "keeps the request, and holds the cut turn and a message queued behind it until the request expires",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -533,14 +532,8 @@ describe("a Session cut by a hard stop", () => {
             yield* minutes(2);
             yield* startNode(paths);
 
-            const states = () =>
-              readTurns(paths).pipe(
-                Effect.map((rows) =>
-                  rows.map(({ commandId, state }) => ({ commandId, state })),
-                ),
-              );
-            expect(yield* states()).toEqual([
-              { commandId: "command_work_1", state: "outcome-unknown" },
+            expect(yield* commandStates(paths)).toEqual([
+              { commandId: "command_work_1", state: "queued" },
               { commandId: "command_follow_up", state: "queued" },
             ]);
             expect(yield* readApprovals(paths)).toEqual([before]);
@@ -550,9 +543,9 @@ describe("a Session cut by a hard stop", () => {
             yield* inNode(paths, (database) =>
               database.claimNextQueuedTurn(sessionId),
             );
-            expect(yield* states()).toEqual([
-              { commandId: "command_work_1", state: "outcome-unknown" },
-              { commandId: "command_follow_up", state: "dispatching" },
+            expect(yield* commandStates(paths)).toEqual([
+              { commandId: "command_work_1", state: "dispatching" },
+              { commandId: "command_follow_up", state: "queued" },
             ]);
             expect((yield* readTurns(paths))[1]?.text).toBe(
               "Also update the docs.",
@@ -562,7 +555,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "resumes when the kept request expires unanswered after the start, the note before the held message",
+      "continues when the kept request expires unanswered after the start, before the held message",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -575,32 +568,21 @@ describe("a Session cut by a hard stop", () => {
 
             const claimed = yield* inNode(paths, (database) =>
               Effect.gen(function* () {
-                yield* reconcileSessionActivations({
-                  database,
-                  inspector: healthyInspector,
-                  pi: makeRuntime(),
-                  runtime: {
-                    maiaVersion: "0.0.0-test",
-                    runtimeDirectory: paths.runtimeDirectory,
-                  },
-                });
+                yield* reconcileAt(paths, database);
                 yield* Effect.forkChild(database.approvals.expireKept);
                 yield* Effect.yieldNow;
                 yield* minutes(9);
                 const first = yield* database.claimNextQueuedTurn(sessionId);
-                return first?.id;
+                return first;
               }),
             );
 
-            const rows = yield* readTurns(paths);
-            expect(rows.map(({ commandId }) => commandId)).toEqual([
-              "command_work_1",
-              `auto-resume.${cutId}`,
-              "command_follow_up",
+            expect(claimed?.id).toBe(cutId);
+            expect(claimed?.input.text).toContain(marker(1));
+            expect(yield* commandStates(paths)).toEqual([
+              { commandId: "command_work_1", state: "dispatching" },
+              { commandId: "command_follow_up", state: "queued" },
             ]);
-            expect(claimed).toBe(rows[1]?.turnId);
-            expect(rows[1]?.text).toContain("Maia automatic resume 1 of");
-            expect(rows[2]?.state).toBe("queued");
             expect(yield* readApprovals(paths)).toMatchObject([
               { reason: "No person answered in time.", status: "expired" },
             ]);
@@ -609,7 +591,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "resumes on the answer after the start reactivated the Session, the note before the held message",
+      "continues on the answer after the start reactivated the Session, before the held message",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -623,15 +605,7 @@ describe("a Session cut by a hard stop", () => {
 
             const claimed = yield* inNode(paths, (database) =>
               Effect.gen(function* () {
-                yield* reconcileSessionActivations({
-                  database,
-                  inspector: healthyInspector,
-                  pi: makeRuntime(),
-                  runtime: {
-                    maiaVersion: "0.0.0-test",
-                    runtimeDirectory: paths.runtimeDirectory,
-                  },
-                });
+                yield* reconcileAt(paths, database);
                 yield* Effect.yieldNow;
                 yield* database.approvals.respond(actorId, {
                   approvalId: asked?.approvalId ?? "",
@@ -639,19 +613,15 @@ describe("a Session cut by a hard stop", () => {
                   decision: "approve",
                   requestDigest: asked?.requestDigest ?? "",
                 });
-                const first = yield* database.claimNextQueuedTurn(sessionId);
-                return first?.id;
+                return yield* database.claimNextQueuedTurn(sessionId);
               }),
             );
 
-            const rows = yield* readTurns(paths);
-            expect(rows.map(({ commandId }) => commandId)).toEqual([
-              "command_work_1",
-              `auto-resume.${cutId}`,
-              "command_follow_up",
+            expect(claimed?.id).toBe(cutId);
+            expect(yield* commandStates(paths)).toEqual([
+              { commandId: "command_work_1", state: "dispatching" },
+              { commandId: "command_follow_up", state: "queued" },
             ]);
-            expect(claimed).toBe(rows[1]?.turnId);
-            expect(rows[2]?.state).toBe("queued");
           }),
         ),
     );
@@ -662,7 +632,7 @@ describe("a Session cut by a hard stop", () => {
         Effect.scoped(
           Effect.gen(function* () {
             const { paths, sessionId } = yield* scene;
-            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
+            yield* askThenEnd(paths, sessionId, stoppingNode);
             yield* inNode(paths, (database) =>
               queueFollowUp(database, sessionId),
             );
@@ -670,12 +640,9 @@ describe("a Session cut by a hard stop", () => {
             yield* minutes(11);
             yield* startNode(paths);
 
-            expect(
-              (yield* readTurns(paths)).map(({ commandId }) => commandId),
-            ).toEqual([
-              "command_work_1",
-              `auto-resume.${cutId}`,
-              "command_follow_up",
+            expect(yield* commandStates(paths)).toEqual([
+              { commandId: "command_work_1", state: "dispatching" },
+              { commandId: "command_follow_up", state: "queued" },
             ]);
             expect(yield* readApprovals(paths)).toMatchObject([
               { reason: "No person answered in time.", status: "expired" },
@@ -694,11 +661,9 @@ describe("a Session cut by a hard stop", () => {
           yield* startNode(paths);
 
           const rows = yield* readTurns(paths);
-          expect(rows.map(({ state }) => state)).toEqual([
-            "outcome-unknown",
-            "dispatching",
-          ]);
-          expect(rows[1]?.text).not.toContain("git push origin feature");
+          expect(rows.map(({ state }) => state)).toEqual(["dispatching"]);
+          expect(notes(rows)).toEqual([marker(1)]);
+          expect(rows[0]?.resumeText).not.toContain("git push origin feature");
           expect(yield* readApprovals(paths)).toMatchObject([
             { reason: "No person answered in time.", status: "expired" },
           ]);
@@ -718,6 +683,7 @@ describe("a Session cut by a hard stop", () => {
 
         const rows = yield* readTurns(paths);
         expect(rows.map(({ state }) => state)).toEqual(["outcome-unknown"]);
+        expect(yield* readResumeCount(paths)).toBe(0);
       }),
     ),
   );

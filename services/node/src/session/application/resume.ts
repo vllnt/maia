@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { Effect } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -10,16 +10,13 @@ import {
 } from "../resume/index.js";
 
 /**
- * Reads the cap and marks the start of this recovery. Call it before the start
- * settles any cut turn, so an invalid setting stops the start before any turn
- * changes. A limit of 0 turns automatic resumes off.
+ * Reads the cap. Call it before the start settles any cut turn, so an invalid
+ * setting stops the start before any turn changes. A limit of 0 turns
+ * automatic resumes off.
  */
 export const planAutoResume = Effect.fn("Session.planAutoResume")(
   function* (): Effect.fn.Return<AutoResumeRequest, NodeRuntimeError> {
-    return {
-      limit: yield* readAutoResumeLimit,
-      since: DateTime.formatIso(yield* DateTime.now),
-    };
+    return { limit: yield* readAutoResumeLimit };
   },
 );
 
@@ -46,13 +43,15 @@ const turnsWhere = (
   );
 
 /**
- * Queues a resume note behind each Session this start cut, within the plan's
- * cap. It reads durable state alone, so it works after the process that held
- * the turn has ended. A Session it leaves cut waits for `maia session resume`
- * or a new turn. It answers the cut turns whose requests stay open: resumed,
- * with the note ahead of any message queued behind the cut turn; with no note,
- * behind that message, which runs as written; or waiting for a person, whose
- * answer, or the request's expiry, resumes the Session.
+ * Continues each turn the stop cut as the same turn, first in its Session's
+ * queue with a resume note for its runtime, within the plan's cap. Call it
+ * before the start settles in-flight turns: a turn it does not continue stays
+ * in flight for that settle. It reads durable state alone, so it works after
+ * the process that held the turn has ended. A Session it leaves cut waits for
+ * `maia session resume` or a new turn. It answers the cut turns whose requests
+ * stay open: continued; with no resume, behind a queued message, which runs
+ * as written; or waiting for a person, whose answer, or the request's expiry,
+ * resumes the turn.
  */
 export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
   function* (

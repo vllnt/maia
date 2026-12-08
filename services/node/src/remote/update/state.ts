@@ -36,9 +36,9 @@ const nodeStateSchema = Schema.Struct({
   ),
   failed: Schema.optionalKey(Schema.String),
   /**
-   * Why the updater holds a release it never started to install, such as one
-   * that would migrate the profile's data. It explains `failed` while both
-   * name the same version.
+   * Why the updater holds a release it never started to install. An older
+   * updater held a release that would migrate the profile's data. It
+   * explains `failed` while both name the same version.
    */
   held: Schema.optionalKey(
     Schema.Struct({ reason: Schema.String, version: Schema.String }),

@@ -20,11 +20,16 @@ In the app, a Project's page shows the same state where you work. Under the Proj
 
 The Inbox page lists only what waits on you. Under **All**, the Sessions whose turn runs follow in a **Working** section of their own: no count takes them, the keys pass them by, and one press opens one. A Session leaves the section when its turn ends, and comes into the list above if it then needs you.
 
-The browser tab counts open approvals, questions, finished Sessions and
-failed turns reported by the current Node, plus warnings and overloads
-from connected machines. Turn on browser notifications from the Inbox
-bell or **Settings → Notifications**. The browser asks once, from that
-click. New items can notify you while the tab is in the background.
+The browser tab counts open approvals, questions, secret requests,
+must-read texts, finished Sessions and failed turns reported by the
+current Node, plus warnings and overloads from connected machines. On
+macOS, Desktop shows the same count on its Dock icon. Turn on browser
+notifications from the Inbox bell or **Settings → Notifications**. The
+browser asks once, from that click. Each new item notifies once. While
+the tab is in the background, any new item notifies; while it is in
+front, only an item from a Session you are not looking at does.
+Clicking a notification opens its Session, or **Settings → Machines**
+for a machine.
 
 ## Answer a request
 
@@ -137,6 +142,8 @@ The `session.list` operation itself lists every Session unless it is asked with 
 After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
 
 When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it with **Resume** inside the Session's empty composer, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
+
+A turn that was running when the Node stopped, for an update or any other reason, continues after the restart as the same turn, within the `auto_resume_limit` [Node setting](./node-settings.mdx). It keeps the output it streamed before the stop, its agent reopens its conversation with a note that starts `Maia Node restarted, turn resumed`, and it completes once; it is never marked failed. `maia session attach` prints `## turn <turn-id> resumed after a Node restart` where it goes on. A turn the Node may not continue ends as `outcome-unknown`, as before.
 
 A question the Session asked before the Node stopped stays open after the restart, and the resume note lists it. If the agent asks it again unchanged, it takes the same request, so you are not asked twice. If it does not ask again, your answer still reaches it: once no turn of the Session runs or waits, the Node sends it as a message to the Session, in the Node's words, with only the request's ID and your answer. A refused message, such as one for a held Project, is tried again later. The Node keeps that answer in memory until it sends it: if the Node stops again first, the request keeps your answer but the Session does not get it. A host-authority Session takes that message too. The Node admits it only while it holds the answer to that Session's own question; it refuses any other prompt from the Node to a host-authority Session, as before. An approval of a command the agent does not ask for again is not sent; it waits for the request until it expires.
 
