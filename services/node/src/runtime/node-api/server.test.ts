@@ -1032,6 +1032,10 @@ const faultOf = {
     }),
   failure: () =>
     Effect.fail(makeNodeRuntimeError("transport_failed", FAULT_WORDS)),
+  interval: () =>
+    Effect.fail(
+      makeNodeRuntimeError("routine_interval_too_short", FAULT_WORDS),
+    ),
   refusal: () =>
     Effect.fail(makeNodeRuntimeError("resource_not_found", FAULT_WORDS)),
 } as const;
@@ -1042,6 +1046,7 @@ describe("Node API server-fault warning (#218)", () => {
     { code: "internal_error", fault: "envelope", status: 500 },
     { code: "defect", fault: "defect", status: "no answer" },
     { code: undefined, fault: "refusal", status: 404 },
+    { code: undefined, fault: "interval", status: 422 },
   ] as const)(
     "a handler $fault: answer $status, one warning with code $code, no payload",
     ({ code, fault, status }) =>
