@@ -41,8 +41,8 @@ export const TRIGGER_WAKE_UNKNOWN_CODE = "trigger_wake_unknown";
 const FIRE_JOIN = `trigger_fires f JOIN triggers t ON t.trigger_id = f.trigger_id
   JOIN sessions s ON s.session_id = f.session_id`;
 
-/** The turns that carried the Session's own fires since `?1`, the start of its rolling hour. */
-const OWN_WAKES_SQL = `(SELECT count(DISTINCT d.wake_turn_id) FROM trigger_fires d
+/** The wakes that carried the Session's own fires since `?1`, the start of its rolling hour: each batch once, a steer into a running turn included. */
+const OWN_WAKES_SQL = `(SELECT count(DISTINCT d.batch_key) FROM trigger_fires d
     JOIN triggers dt ON dt.trigger_id = d.trigger_id
   WHERE d.session_id = f.session_id AND d.outcome = 'delivered'
     AND dt.origin = 'agent' AND d.updated_at >= ?1)`;

@@ -39,9 +39,18 @@ type SendCall = Parameters<TriggerWakeSend>[0];
  * an archived Session for good. `lost` hands the wake over and then fails,
  * as a Node that stops between a native steer and its receipt does;
  * `queuedLost` queues the turn and then fails, as one that stops before the
- * interrupt a `now` send owes.
+ * interrupt a `now` send owes; `queuedRefused` queues it and then meets a
+ * refusal, as an interrupt a moved revision refuses. `steered` hands the
+ * wake to the one running turn, which a native steer names.
  */
-type Answer = "archived" | "fail" | "lost" | "queued" | "queuedLost";
+type Answer =
+  | "archived"
+  | "fail"
+  | "lost"
+  | "queued"
+  | "queuedLost"
+  | "queuedRefused"
+  | "steered";
 
 const createTopSession = (database: DatabaseSync, suffix: string): string => {
   const parameters = {
@@ -153,6 +162,19 @@ describe("trigger wakes", () => {
           insertTurn(database, { commandId, sessionId });
           return Effect.fail(makeNodeRuntimeError("storage_failed", "Lost."));
         }
+        if (answer.next === "queuedRefused") {
+          insertTurn(database, { commandId, sessionId });
+          return Effect.fail(
+            makeNodeRuntimeError("storage_conflict", "Moved."),
+          );
+        }
+        if (answer.next === "steered")
+          return Effect.succeed(
+            insertTurn(database, {
+              commandId: "command_running_turn",
+              sessionId,
+            }),
+          );
         return Effect.succeed(insertTurn(database, { commandId, sessionId }));
       });
     const cursor = yield* Ref.make("");
@@ -661,6 +683,46 @@ describe("trigger wakes", () => {
         yield* TestClock.adjust("61 minutes");
         yield* pass;
         expect(sent).toHaveLength(rounds);
+      }),
+  );
+
+  it.effect(
+    "counts each steer into one running turn against the allowance",
+    () =>
+      Effect.gen(function* () {
+        const { answer, arm, pass, sent } = yield* setup;
+        answer.next = "steered";
+        yield* Effect.forEach(
+          Array.from({ length: TRIGGER_AGENT_WAKES_PER_HOUR + 1 }, (_, index) =>
+            String(index),
+          ),
+          (round) =>
+            Effect.gen(function* () {
+              yield* arm(`command_steer_${round}`, { delivery: "steer" });
+              settleTurn(database, watched, `turn_steer_${round}`);
+              yield* pass;
+            }),
+        );
+        expect(sent).toHaveLength(TRIGGER_AGENT_WAKES_PER_HOUR);
+      }),
+  );
+
+  it.effect(
+    "keeps the claim of a steer whose turn queued before a refusal, so the retry replays it and queues no second turn",
+    () =>
+      Effect.gen(function* () {
+        const { answer, arm, pass, sent } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", { delivery: "steer" });
+        settleTurn(database, watched, "turn_watched_01");
+        answer.next = "queuedRefused";
+        yield* pass;
+        answer.next = "queued";
+        yield* pass;
+        expect(sent).toHaveLength(2);
+        expect(sent[1]?.commandId).toBe(sent[0]?.commandId);
+        expect(firesOf(database, triggerId)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
       }),
   );
 

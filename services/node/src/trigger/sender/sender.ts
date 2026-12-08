@@ -101,7 +101,23 @@ const sendOrRecover = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
     return yield* input.send(wake);
   });
 
-/** What a failed send leaves: a final refusal settles the batch, an uncertain one keeps its claim, any other releases it. */
+/**
+ * Releases a batch whose send left nothing behind. A send that queued its
+ * turn and then met a refusal, as an interrupt a moved revision refuses,
+ * keeps its claim, so the retry replays that turn and queues no second.
+ */
+const releaseUnsent = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
+  input.store
+    .findTriggerWakeTurn(wake)
+    .pipe(
+      Effect.flatMap((found) =>
+        found === undefined
+          ? input.store.releaseTriggerWake(wake)
+          : Effect.void,
+      ),
+    );
+
+/** What a failed send leaves: a final refusal settles the batch, an uncertain one keeps its claim, any other releases it unless it left a turn. */
 const afterFailure =
   (input: TriggerSenderInput, wake: PendingTriggerWake) =>
   (error: NodeRuntimeError): Effect.Effect<void, NodeRuntimeError> => {
@@ -111,7 +127,7 @@ const afterFailure =
         .pipe(Effect.andThen(logged("trigger_wake_refused")(error)));
     const kept = mayHaveReached(error.code)
       ? Effect.void
-      : input.store.releaseTriggerWake(wake);
+      : releaseUnsent(input, wake);
     return kept.pipe(Effect.andThen(logged("trigger_wake_deferred")(error)));
   };
 
