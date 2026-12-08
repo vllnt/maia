@@ -7,10 +7,14 @@ import { describe, expect, it } from "vitest";
 const APP = resolve(import.meta.dirname, "../..");
 const FORBIDDEN_PACKAGES = ["@maiaos/sdk", "@maiaos/client-core"];
 /**
- * The status tones: plain data the web app and the CLI share, with no
- * client, connection or Effect program behind it.
+ * The status tones and the Markdown reader: plain data the web app, the
+ * panel and the CLI share, with no client, connection or Effect program
+ * behind it.
  */
-const ALLOWED_PACKAGES = new Set(["@maiaos/client-core/status-tone"]);
+const ALLOWED_PACKAGES = new Set([
+  "@maiaos/client-core/markdown",
+  "@maiaos/client-core/status-tone",
+]);
 const FORBIDDEN_SCOPES = ["connection", "host", "sign-in"].map((scope) =>
   resolve(APP, "src", scope),
 );

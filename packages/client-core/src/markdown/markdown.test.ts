@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 
-import { inlineOf, markdownOf } from "./markdown";
+import { inlineOf, markdownOf } from "./markdown.js";
 
-describe("markdownOf", () => {
-  it("reads headings, lists, quotes, rules and paragraphs in order", () => {
+void describe("markdownOf", () => {
+  void it("reads headings, lists, quotes, rules and paragraphs in order", () => {
     const blocks = markdownOf(
       [
         "## Plan",
@@ -22,7 +23,7 @@ describe("markdownOf", () => {
         "Really.",
       ].join("\n"),
     );
-    expect(blocks).toEqual([
+    assert.deepEqual(blocks, [
       { kind: "heading", level: 2, text: "Plan" },
       {
         items: [
@@ -45,16 +46,16 @@ describe("markdownOf", () => {
     ]);
   });
 
-  it("keeps raw HTML as text, so a reply never injects markup", () => {
-    expect(markdownOf("<script>alert(1)</script>")).toEqual([
+  void it("keeps raw HTML as text, so a reply never injects markup", () => {
+    assert.deepEqual(markdownOf("<script>alert(1)</script>"), [
       { kind: "paragraph", text: "<script>alert(1)</script>" },
     ]);
   });
 });
 
-describe("inlineOf", () => {
-  it("splits inline code first, so its content stays literal, then bold", () => {
-    expect(inlineOf("Run `pnpm **test**` then **check** it")).toEqual([
+void describe("inlineOf", () => {
+  void it("splits inline code first, so its content stays literal, then bold", () => {
+    assert.deepEqual(inlineOf("Run `pnpm **test**` then **check** it"), [
       { kind: "text", text: "Run " },
       { kind: "code", text: "pnpm **test**" },
       { kind: "text", text: " then " },
@@ -63,7 +64,7 @@ describe("inlineOf", () => {
     ]);
   });
 
-  it("leaves a lone backtick as text", () => {
-    expect(inlineOf("a ` b")).toEqual([{ kind: "text", text: "a ` b" }]);
+  void it("leaves a lone backtick as text", () => {
+    assert.deepEqual(inlineOf("a ` b"), [{ kind: "text", text: "a ` b" }]);
   });
 });

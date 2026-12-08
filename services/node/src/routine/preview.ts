@@ -8,7 +8,11 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { readAgent, sessionHarness } from "../agents/record/index.js";
+import {
+  findAgent,
+  readAgent,
+  sessionHarness,
+} from "../agents/record/index.js";
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
@@ -174,6 +178,15 @@ export const templateExecutor = (
     ? undefined
     : servedExecutor(stored.connection, template);
 };
+
+/** The executor a fire launches: its Agent's harness, since an Agent supplies the route, or the template's own. */
+export const fireExecutor = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+): string | undefined =>
+  template.agentId === undefined
+    ? templateExecutor(database, template)
+    : findAgent(database, template.agentId)?.spec.harness;
 
 /** Active and paused routines count; a disabled one frees its slot. */
 export const requireLiveCapacity = (

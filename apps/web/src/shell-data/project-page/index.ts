@@ -1,1 +1,5 @@
-export { useLivePageNow, useLiveProjectPage } from "./live";
+export {
+  useLivePageNow,
+  useLiveProjectPage,
+  useLiveProjectPages,
+} from "./live";

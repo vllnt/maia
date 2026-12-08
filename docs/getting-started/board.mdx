@@ -97,7 +97,7 @@ A renew sets the lease to end one lease from now, and moves the task to revision
 
 A claim whose lease ended reads as `ready` at once, so anyone may claim the task again at its current revision. A settle with the old token is refused with `claim_lost` and changes nothing. So is a settle after another claim took the task. A claim a Session holds also ends when the Session stops, fails or is deleted, and an ended Session cannot claim. A settle checks the token first and the revision second.
 
-A Session shows the tasks it holds: `maia session show` and `maia session wait` print a `held-tasks:` count and a table of up to 10 held tasks, newest claim first, and `maia session list` adds a `HELD` count column. When a Session holds more than the table lists, the output names `maia board tasks list --session <session-id>` for the rest.
+A Session shows the tasks it holds: `maia session show` and `maia session wait` print a `held-tasks:` count and a table of up to 10 held tasks, newest claim first, and `maia session list` adds a `HELD` count column. When a Session holds more than the table lists, the output names `maia board tasks list --session <session-id>` for the rest. The Node's web panel shows the same tasks on each row of its Sessions list and in a Session's detail, from `board.task.list` with the Project's id, and the list follows the Node's changes: a claim, a release or a Session rename shows within about a second.
 
 ## Claim the oldest ready task
 

@@ -38,6 +38,18 @@ export const toolResultFrame: SDKMessage = frame([
   ["uuid", "00000000-0000-4000-8000-000000000001"],
 ]);
 
+/** A compact boundary whose `compact_metadata` holds `metadata`'s entries. */
+export const compactBoundary = (
+  metadata: readonly (readonly [string, unknown])[],
+): SDKMessage =>
+  frame([
+    ["compact_metadata", Object.fromEntries(metadata)],
+    ["session_id", "session_fixture"],
+    ["subtype", "compact_boundary"],
+    ["type", "system"],
+    ["uuid", "00000000-0000-4000-8000-000000000003"],
+  ]);
+
 /** A successful result whose loop read `inputTokens`. */
 export const successResult = (text: string, inputTokens: number): SDKMessage =>
   frame([

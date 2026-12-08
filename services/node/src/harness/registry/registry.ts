@@ -6,7 +6,7 @@ import {
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -96,6 +96,21 @@ export type ExecutorRegistration<TRuntime> = {
    */
   readonly unavailable?: () => Effect.Effect<string | undefined>;
 };
+
+/**
+ * A registration's `unavailable` from what the executor needs before it runs
+ * a Session, such as an approved binary: the check's failure message, and
+ * undefined while it passes.
+ */
+export const unavailableUnless =
+  (check: () => Effect.Effect<unknown, NodeRuntimeError>) =>
+  (): Effect.Effect<string | undefined> =>
+    check().pipe(
+      Effect.flip,
+      Effect.map(({ message }) => message),
+      Effect.option,
+      Effect.map(Option.getOrUndefined),
+    );
 
 const VERSION_CORE = /^(\d+)\.(\d+)\.(\d+)/u;
 

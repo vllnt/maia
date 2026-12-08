@@ -176,6 +176,78 @@ void test("the digest binds a refused item by its code and needs, not by the Nod
   ]);
 });
 
+/** A fresh Node's time to inspect one new Project's folder; it checks one item at a time. */
+const INSPECTION_MS = 350;
+/** The deadline of a `migration.plan.check` request (`packages/sdk/src/node/deadlines.ts`). */
+const REQUEST_DEADLINE_MS = 5000;
+
+/** The items of a check request. */
+const checkedOf = (payload: unknown): readonly unknown[] => {
+  const items = field(field(payload, "parameters"), "items");
+  return Array.isArray(items) ? items : [];
+};
+
+/** A Node that takes INSPECTION_MS per item: a check past the deadline ends with its outcome unknown, as the SDK reports it. */
+const slowCheck = (payload: unknown) =>
+  field(payload, "method") === "migration.plan.check" &&
+  checkedOf(payload).length * INSPECTION_MS > REQUEST_DEADLINE_MS
+    ? {
+        error: {
+          code: "outcome_unknown",
+          message: "Local request outcome unknown.",
+          retryable: false,
+        },
+        ok: false as const,
+      }
+    : nodeHolding({
+        ...EMPTY,
+        forecast: (item) =>
+          field(item, "rootPath") === "/srv/project-13" ? NOT_GIT : undefined,
+      })(payload);
+
+const NOT_GIT = {
+  code: "repository_invalid",
+  fix: "Point 'path' at the folder of a Git repository.",
+  forecast: "refuse",
+  reason: "The selected directory is not an inspectable Git repository.",
+};
+
+void test("plans 60 new Projects on a Node that inspects each in 0.35 s: checks of 8 in order, each inside the request deadline", async () => {
+  const projects = Array.from({ length: 60 }, (_, index) => ({
+    name: `Project ${String(index)}`,
+    path: `/srv/project-${String(index)}`,
+    sourceId: `project-${String(index)}`,
+  }));
+  const run = await plan(
+    { origin: MIGRATION.origin, projects, schema: MIGRATION.schema },
+    { answer: slowCheck },
+  );
+  assert.equal(run.code, 0, run.stdout);
+  const checks = run.requests.filter(
+    (payload) => field(payload, "method") === "migration.plan.check",
+  );
+  assert.deepEqual(
+    checks.map((payload) => checkedOf(payload).length),
+    [8, 8, 8, 8, 8, 8, 8, 4],
+  );
+  assert.deepEqual(
+    checks.flatMap((payload) =>
+      checkedOf(payload).map((item) => field(item, "rootPath")),
+    ),
+    projects.map(({ path }) => path),
+  );
+  const planned = classOf(run, "projects");
+  assert.equal(field(planned, "create"), 59);
+  const { forecast: _refuse, ...refused } = NOT_GIT;
+  assert.deepEqual(field(field(planned, "items"), "13"), {
+    ...refused,
+    action: "refuse",
+    commandId: "<commandId>",
+    contentHash: "<contentHash>",
+    sourceId: "project-13",
+  });
+});
+
 void test("a plan fails when the Node's check answers a forecast count other than the items sent", async () => {
   const run = await plan(MIGRATION, {
     answer: (payload) =>

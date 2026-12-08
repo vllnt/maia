@@ -1,7 +1,13 @@
-import { Deferred, Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
-import { type Loaded, LOADING, makeResource, type Resource } from "./resource";
+import {
+  type Loaded,
+  LOADING,
+  makeResource,
+  type Resource,
+  stepOf,
+} from "./resource";
 
 const runtime = ManagedRuntime.make(Layer.empty);
 
@@ -269,5 +275,37 @@ describe("a repeating resource on a hidden page", () => {
       expect(reads).toBeGreaterThan(1);
     });
     unsubscribe();
+  });
+});
+
+describe("passes of one read that overlap", () => {
+  it("never let an earlier pass that answers last put back the older value", async () => {
+    const slowStarted = Deferred.makeUnsafe<true>();
+    const release = Deferred.makeUnsafe<true>();
+    let passes = 0;
+    // The first pass read the Node before a change and answers late; the second read it after.
+    const program = Effect.suspend(() => {
+      passes += 1;
+      return passes === 1
+        ? Deferred.succeed(slowStarted, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as("before the change"),
+          )
+        : Effect.succeed("after the change");
+    });
+    let held: Loaded<string, string> = LOADING;
+    const step = stepOf<string, string, never>(program, (update) => {
+      held = update(held);
+    });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const slow = yield* Effect.forkChild(step);
+        yield* Deferred.await(slowStarted);
+        yield* step;
+        yield* Deferred.succeed(release, true);
+        yield* Fiber.join(slow);
+      }),
+    );
+    expect(held).toStrictEqual({ status: "ready", value: "after the change" });
   });
 });

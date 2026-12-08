@@ -367,6 +367,7 @@ import {
   readTurnQueue,
   reconcileInFlightTurnInterrupts,
   reconcileInFlightTurns,
+  recordTurnCompaction,
   requireContinuableSession,
   rewriteResumeText,
   sendTurn,
@@ -375,6 +376,7 @@ import {
   setTurnSignal,
   showTurn,
   type TurnAttachmentContent,
+  type TurnCompactionRecord,
   type TurnInterruptClaim,
   type TurnInterruptCommand,
   type TurnInterruptParameters,
@@ -987,6 +989,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       sessionId: string,
       syncedSkills?: Session["syncedSkills"],
     ) => Effect.Effect<void, NodeRuntimeError>;
+    /** Records one compaction the harness reported for a running turn as `turn.compacted`. */
+    readonly recordTurnCompaction: (
+      input: TurnCompactionRecord,
+    ) => Effect.Effect<boolean, NodeRuntimeError>;
     /** Names, ID prefixes and folders resolved to exact IDs. */
     readonly references: ReferenceStore;
     readonly release: Effect.Effect<void, NodeRuntimeError>;
@@ -1649,6 +1655,7 @@ type SessionTurnLifecycleOperations = Pick<
   | "prepareTurnInterrupt"
   | "readTurnInterrupt"
   | "reconcileInFlightTurns"
+  | "recordTurnCompaction"
   | "resumeCutSessions"
   | "settleRuntimeTurnInterrupt"
   | "settleTurnInterrupt"
@@ -1767,7 +1774,16 @@ const makeTurnResumeOperation = (
 const makeTurnSignalOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): Pick<SessionTurnLifecycleOperations, "setTurnSignal"> => ({
+): Pick<
+  SessionTurnLifecycleOperations,
+  "recordTurnCompaction" | "setTurnSignal"
+> => ({
+  recordTurnCompaction: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The turn compaction could not be persisted.",
+      (recordedAt) => recordTurnCompaction(database, input, recordedAt),
+    ),
   setTurnSignal: (input) =>
     withSessionWrite(
       semaphore,

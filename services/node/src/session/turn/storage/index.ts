@@ -40,9 +40,11 @@ export {
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  recordTurnCompaction,
   rejectPendingSessionTurns,
   rewriteResumeText,
   setTurnSignal,
+  type TurnCompactionRecord,
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";

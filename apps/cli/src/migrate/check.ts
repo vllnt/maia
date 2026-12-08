@@ -186,11 +186,19 @@ const MISCOUNTED: ProtocolError = {
   retryable: false,
 };
 
-/** The Node's forecasts of the items sent, one per item, from one request. */
-const forecastsOf = (
+/**
+ * The items of one `migration.plan.check` request. The Node takes them one at
+ * a time, and a new Project's folder inspection takes about 0.35 s on a fresh
+ * Node, so a whole file of them outlasts the 5 s request deadline; 8 stay
+ * well inside it.
+ */
+const CHECK_BATCH = 8;
+
+/** The Node's forecasts of one batch, one per item. */
+const batchForecasts = (
   context: PlanContext,
   accountable: string | undefined,
-  sent: readonly Sent[],
+  batch: readonly Sent[],
 ): Read<readonly MigrationPlanForecast[]> =>
   Effect.flatMap(
     ask(
@@ -198,16 +206,36 @@ const forecastsOf = (
         ...(accountable === undefined
           ? {}
           : { accountableActorId: accountable }),
-        items: sent.map(({ item }) => item),
+        items: batch.map(({ item }) => item),
       }),
     ),
     ({ items }) =>
-      items.length === sent.length
+      items.length === batch.length
         ? Effect.succeed(items)
         : Effect.fail(MISCOUNTED),
   );
 
-/** The refusals of the Node's checks, by class and source id, from one request. */
+/**
+ * The Node's forecasts of the items sent, one per item, in order: one
+ * request per batch, one after another. The Node checks each item on its
+ * own, so the forecasts match those of a single request.
+ */
+const forecastsOf = (
+  context: PlanContext,
+  accountable: string | undefined,
+  sent: readonly Sent[],
+): Read<readonly MigrationPlanForecast[]> =>
+  Effect.map(
+    Effect.forEach(
+      Array.from({ length: Math.ceil(sent.length / CHECK_BATCH) }, (_, index) =>
+        sent.slice(index * CHECK_BATCH, (index + 1) * CHECK_BATCH),
+      ),
+      (batch) => batchForecasts(context, accountable, batch),
+    ),
+    (batches) => batches.flat(),
+  );
+
+/** The refusals of the Node's checks, by class and source id. */
 const refusalsOf = (
   context: PlanContext,
   accountable: string | undefined,
@@ -336,8 +364,8 @@ const settle = (
   );
 
 /**
- * Asks the Node, in one read, whether it would take each item the plan
- * would create: the checks each class's create runs, with no preview and no
+ * Asks the Node, in reads of at most 8 items each, whether it would take each
+ * item the plan would create: the checks each class's create runs, with no preview and no
  * write. An item the Node would refuse is `refuse`, with its code, reason,
  * fix and needs, and so is an item that refers to it.
  */

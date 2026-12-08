@@ -3,6 +3,7 @@ import { sessionPermissionModes } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
   steerUnsupported,
@@ -29,6 +30,7 @@ import {
   declaredCommands,
   isDeclaredCommandLine,
   makeExecutorRegistry,
+  unavailableUnless,
 } from "./index.js";
 
 const runtime: ExecutorRuntimeService = {
@@ -464,5 +466,20 @@ it.effect(
         at("codex-cli", "unreadable"),
         at("maia-agent", "1.0.0"),
       ]).toEqual([[], [], [], [], []]);
+    }),
+);
+
+it.effect(
+  "reports why an executor cannot run from the check it needs, and nothing once that check passes",
+  () =>
+    Effect.gen(function* () {
+      const reason = "Codex is not authorized on this node.";
+      const refused = unavailableUnless(() =>
+        Effect.fail(makeNodeRuntimeError("command_not_implemented", reason)),
+      );
+      expect(yield* refused()).toBe(reason);
+      expect(yield* unavailableUnless(() => Effect.succeed("path"))()).toBe(
+        undefined,
+      );
     }),
 );

@@ -181,23 +181,29 @@ export const receiptOf = (
   updatedAt: AT,
 });
 
-/** The board task states, as the protocol's `boardTaskStateEffectSchema` names them. */
-export type HeldTaskState =
-  | "blocked"
-  | "cancelled"
-  | "claimed"
-  | "completed"
-  | "failed"
-  | "ready"
-  | "waiting";
-
-/** A board task a Session holds, as `board.tasks.list` answers it. PENDING(BRD-1h): the board lane has not published the real shape. */
+/** A board task a Session holds, as one item of `board.task.list` by Project: claimed, with the claim of that Session. */
 export type HeldTask = {
-  readonly claim: { readonly leaseExpiresAt: string };
-  readonly holderSessionId: string;
+  readonly claim: {
+    readonly claimant: {
+      readonly agent: string;
+      readonly kind: "session";
+      readonly sessionId: string;
+      readonly via: { readonly id: string; readonly kind: "person" };
+    };
+    readonly claimedAt: string;
+    readonly leaseExpiresAt: string;
+  };
+  readonly createdAt: string;
   readonly id: string;
-  readonly state: HeldTaskState;
+  readonly labels: readonly [];
+  readonly ownedBy: "board";
+  readonly path: string;
+  readonly revision: string;
+  readonly schemaVersion: "maia.board/v1";
+  readonly state: "claimed";
   readonly title: string;
+  readonly updatedAt: string;
+  readonly workspaceId: string;
 };
 
 /** A lease that ends long after any run of the specs. */
@@ -206,25 +212,40 @@ export const LEASE_LATER = "2099-01-01T00:05:00.000Z";
 /** A lease that ended before any run of the specs. */
 export const LEASE_ENDED = "2026-01-01T00:00:00.000Z";
 
-/** A task `holderSessionId` holds, with the lease of its claim. */
+/** A task `holderSessionId` claimed, with the lease of its claim. */
 export const heldTask = (
   holderSessionId: string,
   words: {
     readonly id: string;
     readonly leaseExpiresAt: string;
-    readonly state: HeldTaskState;
     readonly title: string;
   },
 ): HeldTask => ({
-  claim: { leaseExpiresAt: words.leaseExpiresAt },
-  holderSessionId,
+  claim: {
+    claimant: {
+      agent: "coder",
+      kind: "session",
+      sessionId: holderSessionId,
+      via: { id: "person_panel", kind: "person" },
+    },
+    claimedAt: AT,
+    leaseExpiresAt: words.leaseExpiresAt,
+  },
+  createdAt: AT,
   id: words.id,
-  state: words.state,
+  labels: [],
+  ownedBy: "board",
+  path: "dev",
+  revision: "2",
+  schemaVersion: "maia.board/v1",
+  state: "claimed",
   title: words.title,
+  updatedAt: AT,
+  workspaceId: "workspace_panel",
 });
 
-/** What `board.tasks.list` answers with the tasks Sessions hold. */
+/** What `board.task.list` by Project answers with the tasks its Sessions hold. */
 export const heldTasksResult = (items: readonly HeldTask[]) => ({
   items,
-  method: "board.tasks.list",
+  method: "board.task.list",
 });

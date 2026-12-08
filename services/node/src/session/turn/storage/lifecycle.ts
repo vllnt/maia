@@ -6,6 +6,7 @@ import {
   type FailureDetail,
   MAX_TURN_RESPONSE_BYTES,
   type Session,
+  type SessionEvent,
   type Turn,
   type TurnTokenUsage,
 } from "@maiaos/protocol";
@@ -1048,6 +1049,48 @@ export const reconcileInFlightTurns = (
   const count = rows.length + reconcileFailedSessionTurns(database, recordedAt);
   reconcileSessionActivity(database, recordedAt);
   return count;
+};
+
+/** A compaction the executor reported for a turn, as `turn.compacted` records it. */
+export type TurnCompactionRecord = Extract<
+  SessionEvent,
+  { eventType: "turn.compacted" }
+>["payload"];
+
+/**
+ * Appends one `turn.compacted` event for a turn that has started and not
+ * ended; a late report for an ended turn records nothing. Returns whether it
+ * recorded the event.
+ */
+export const recordTurnCompaction = (
+  database: DatabaseSync,
+  input: TurnCompactionRecord,
+  recordedAt: string,
+): boolean => {
+  const row = readTurnRow(database, input.turnId);
+  if (row.state !== "dispatching" && row.state !== "running") return false;
+  appendTurnEvent(database, {
+    eventPayload: { ...input, turnId: row.id },
+    eventType: "turn.compacted",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      const result = database
+        .prepare(
+          `UPDATE session_turns SET revision = ?, session_revision = ?,
+           updated_at = ? WHERE turn_id = ? AND revision = ?`,
+        )
+        .run(
+          nextRevision,
+          nextSessionRevision,
+          recordedAt,
+          row.id,
+          row.revision,
+        );
+      requireChanged(result.changes);
+    },
+    recordedAt,
+    row,
+  });
+  return true;
 };
 
 /**

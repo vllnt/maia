@@ -10,6 +10,8 @@ import type { AttentionItem } from "..";
 export const NOTICE_LIMIT = 3;
 
 export type AttentionSnapshot = {
+  /** The Session the page shows, whose items never notify while the tab is in sight. */
+  readonly focused?: string | undefined;
   readonly hosts: readonly AttentionItem[];
   readonly sessions?: {
     readonly items: readonly AttentionItem[];
@@ -55,7 +57,21 @@ const changesOf = (
     .slice(0, NOTICE_LIMIT);
 };
 
-/** Show new Node items while the tab is away. The first Inbox read on each connection is a quiet baseline. */
+/**
+ * In sight, a notice is for another Session alone: the focused Session and
+ * the machines already show on the page. Away, every new item notifies.
+ */
+const shownWhile = (away: boolean, focused: string | undefined) =>
+  away
+    ? () => true
+    : ({ item }: NewNotice) =>
+        item.sessionId !== undefined && item.sessionId !== focused;
+
+/**
+ * Shows each new item once: every item while the tab is away, and a
+ * background Session's while the tab is in sight. The first Inbox read on
+ * each connection is a quiet baseline.
+ */
 export const notifyChanges = (
   last: Ref.Ref<AttentionSnapshot>,
   snapshot: AttentionSnapshot,
@@ -74,9 +90,9 @@ export const notifyChanges = (
     if (changes.length === 0 || !(yield* readNotifyOn)) return;
     const notifier = yield* Notifier;
     if ((yield* notifier.permission) !== "granted") return;
-    if (!(yield* notifier.away)) return;
+    const shown = shownWhile(yield* notifier.away, snapshot.focused);
     yield* Effect.forEach(
-      changes,
+      changes.filter(shown),
       ({ item, nodeKey }) =>
         notifier.show(item, () => {
           open(item, nodeKey);
