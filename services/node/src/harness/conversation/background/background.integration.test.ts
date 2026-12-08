@@ -3,17 +3,21 @@ import type { Turn } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { BackgroundJobSink } from "./background.js";
-import type { ExecutorSessionActivationInput } from "./executor.js";
-import { makeConversationRuntimeService } from "./scheduler.js";
+import {
+  type ConversationWakeSink,
+  type ExecutorSessionActivationInput,
+  makeConversationRuntimeService,
+  type QueueConversationWake,
+} from "../index.js";
 import {
   activation,
   conversation,
   type Harness,
   harness,
   turn,
-} from "./testing/scheduler-fixture.js";
-import type { ConversationWakeSink, QueueConversationWake } from "./wake.js";
+} from "../testing/scheduler-fixture.js";
+
+import type { BackgroundJobSink } from "./background.js";
 
 /**
  * One Session whose first turn starts a background job. The test drives the

@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { BackgroundJobSink } from "../../conversation/index.js";
+import type { BackgroundJobSink } from "../../conversation/background/index.js";
 
 const commandRecordSchema = Schema.Struct({
   item: Schema.Struct({

@@ -57,7 +57,7 @@ import {
   backgroundJobId,
   BackgroundJobs,
   type BackgroundJobSink,
-} from "./background.js";
+} from "./background/index.js";
 import type {
   ConversationObservation,
   RuntimeSessionObservation,

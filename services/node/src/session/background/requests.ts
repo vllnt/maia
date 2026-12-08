@@ -5,7 +5,7 @@ import type {
 } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
-import type { BackgroundJob } from "../../harness/conversation/index.js";
+import type { BackgroundJob } from "../../harness/conversation/background/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

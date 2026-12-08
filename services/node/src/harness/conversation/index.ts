@@ -16,7 +16,7 @@ export {
   BackgroundJobs,
   type BackgroundJobSink,
   type BackgroundJobStart,
-} from "./background.js";
+} from "./background/index.js";
 export {
   type ExecutorEffort,
   type ExecutorKind,
