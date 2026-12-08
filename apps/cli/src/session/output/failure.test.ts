@@ -66,11 +66,37 @@ const items: SessionEventsListResult["items"] = [
     },
     sessionCursor: "3",
   },
+  {
+    ...event,
+    eventType: "turn.compacted",
+    globalCursor: "6",
+    payload: {
+      tokensAfter: 63_000,
+      tokensBefore: 274_000,
+      trigger: "auto",
+      turnId: "turn_01",
+    },
+    sessionCursor: "4",
+  },
+  {
+    ...event,
+    eventType: "turn.compacted",
+    globalCursor: "7",
+    payload: { trigger: "manual", turnId: "turn_02" },
+    sessionCursor: "5",
+  },
 ];
 
-void test("adds the reason and detail to failure events only", () => {
+void test("adds the reason and detail to failure and compaction events only", () => {
   assert.equal(
     formatSessionEvents(items),
-    "CURSOR  EVENT                   GLOBAL  REASON             FAILURE\n2       session.stopped         4\n3       session.runtime.failed  5       activation_failed  executor_unavailable: Codex is not authorized on this node.\n",
+    [
+      "CURSOR  EVENT                   GLOBAL  REASON             DETAIL",
+      "2       session.stopped         4",
+      "3       session.runtime.failed  5       activation_failed  executor_unavailable: Codex is not authorized on this node.",
+      "4       turn.compacted          6       auto               274000 -> 63000 tokens",
+      "5       turn.compacted          7       manual",
+      "",
+    ].join("\n"),
   );
 });

@@ -281,6 +281,8 @@ const makePiTurnOperations = (
       refuseWhen,
       adoptedTurnId,
     ),
+  onCompacted: (input) =>
+    services.database.recordTurnCompaction(input).pipe(Effect.asVoid),
   onCompleted: (input) =>
     services.database.completeTurn(input).pipe(Effect.asVoid),
   onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),

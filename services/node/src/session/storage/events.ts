@@ -46,6 +46,7 @@ const SESSION_EVENT_TYPES = new Set([
   "session.unarchived",
   "session.usage-limit.changed",
   "session.worktree.removed",
+  "turn.compacted",
   "turn.completed",
   "turn.dispatching",
   "turn.failed",

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { TurnSignalReport } from "../conversation/index.js";
 
 import { claudeSignal } from "./messages.js";
+import { compactBoundary } from "./testing/sdk-frames.js";
 import { ClaudeTurns } from "./turns.js";
 
 const frame = (value: object): SDKMessage => value as unknown as SDKMessage;
@@ -42,8 +43,53 @@ const FIXTURES: readonly (readonly [
     { clear: "compacting" },
   ],
   [
-    "the boundary arrives",
+    "a boundary without metadata",
     system("compact_boundary"),
+    { clear: "compacting", compacted: true },
+  ],
+  [
+    "an automatic compaction's boundary",
+    compactBoundary([
+      ["duration_ms", 41_000],
+      ["post_tokens", 63_000],
+      ["pre_tokens", 274_000],
+      ["trigger", "auto"],
+    ]),
+    {
+      clear: "compacting",
+      compacted: {
+        tokensAfter: 63_000,
+        tokensBefore: 274_000,
+        trigger: "auto",
+      },
+    },
+  ],
+  [
+    "a manual compaction's boundary without the count after",
+    compactBoundary([
+      ["pre_tokens", 120_000],
+      ["trigger", "manual"],
+    ]),
+    {
+      clear: "compacting",
+      compacted: { tokensBefore: 120_000, trigger: "manual" },
+    },
+  ],
+  [
+    "a boundary with counts that are not token counts",
+    compactBoundary([
+      ["post_tokens", -1],
+      ["pre_tokens", 1.5],
+      ["trigger", "auto"],
+    ]),
+    { clear: "compacting", compacted: { trigger: "auto" } },
+  ],
+  [
+    "a boundary with a trigger it does not know",
+    compactBoundary([
+      ["pre_tokens", 1],
+      ["trigger", "scheduled"],
+    ]),
     { clear: "compacting", compacted: true },
   ],
   ["a 429 retry", retry("429"), { set: "rate_limited" }],

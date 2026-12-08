@@ -37,7 +37,12 @@ export {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
-export { type TurnSignalReport, type TurnSignalSink } from "./signal.js";
+export {
+  makeTurnSignalSink,
+  type TurnCompaction,
+  type TurnSignalReport,
+  type TurnSignalSink,
+} from "./signal.js";
 export {
   type ConversationWake,
   type ConversationWakeSink,
