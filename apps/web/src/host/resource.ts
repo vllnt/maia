@@ -150,18 +150,31 @@ const settles = <TValue, TFault>(
 /**
  * One pass of a read: the program, then its answer folded into the held
  * state. It answers whether the answer settled the read (`settles`).
+ *
+ * Passes overlap: the schedule, a wake and a refresh each start one. The
+ * page drops an answer from a pass that started before the pass whose
+ * answer it holds, since that answer is older, and the pass answers nothing
+ * (`undefined`): the page never goes back to what the Node said before.
  */
 export const stepOf = <TValue, TFault, TContext>(
   program: Effect.Effect<TValue, TFault, TContext>,
   put: Put<Loaded<TValue, TFault>>,
   unsettled: Unsettled<TValue, TFault> = {},
-): Effect.Effect<boolean, never, TContext> =>
-  answerOf(program).pipe(
-    Effect.map((answer) => {
-      put((held) => afterAnswer(held, answer, unsettled.retried));
-      return settles(answer, unsettled);
-    }),
-  );
+): Effect.Effect<boolean | undefined, never, TContext> => {
+  const passes = { applied: 0, started: 0 };
+  return Effect.suspend(() => {
+    passes.started += 1;
+    const pass = passes.started;
+    return answerOf(program).pipe(
+      Effect.map((answer) => {
+        if (pass < passes.applied) return;
+        passes.applied = pass;
+        put((held) => afterAnswer(held, answer, unsettled.retried));
+        return settles(answer, unsettled);
+      }),
+    );
+  });
+};
 
 /** A read's schedule: the first pass at once, and with `every`, each later pass that long after, once the page shows. */
 const scheduledOf = <TContext>(
@@ -175,6 +188,19 @@ const scheduledOf = <TContext>(
         first,
         Effect.forever(Effect.andThen(Effect.sleep(every), shown)),
       );
+
+/** A pass that records whether its answer left the read open; a dropped pass leaves the record unchanged. */
+const trackedOf = <TContext>(
+  step: Effect.Effect<unknown, never, TContext>,
+  open: SubscriptionRef.SubscriptionRef<boolean>,
+) =>
+  step.pipe(
+    Effect.flatMap((settled) =>
+      settled === undefined
+        ? Effect.void
+        : SubscriptionRef.set(open, settled === false),
+    ),
+  );
 
 /**
  * The reads of a resource: its schedule, and the events of `wake` that run it
@@ -204,9 +230,7 @@ export const readsOf = <TContext>(
 ) =>
   Effect.gen(function* () {
     const open = yield* SubscriptionRef.make(false);
-    const tracked = step.pipe(
-      Effect.flatMap((settled) => SubscriptionRef.set(open, settled === false)),
-    );
+    const tracked = trackedOf(step, open);
     const shown = Effect.andThen(whenShown, tracked);
     const scheduled = scheduledOf(tracked, shown, every);
     if (wake === undefined && retry === undefined) return yield* scheduled;
