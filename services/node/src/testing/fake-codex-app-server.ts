@@ -39,7 +39,7 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "initialize" && mode === "exit-at-start") {
       process.exit(3);
     } else if (message.method === "initialize") {
-      const version = mode === "old" ? "0.147.0" : "0.153.4";
+      const version = mode === "old" ? "0.147.0" : mode === "tmp-qualified" ? "0.172.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });

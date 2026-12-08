@@ -74,6 +74,7 @@ import {
   codexTurnBudget,
 } from "./session-channel.js";
 import {
+  CODEX_TEMPORARY_MASK_QUALIFIED,
   CODEX_WORKER_GIT_CONFIG,
   CODEX_WORKER_SKILL_INSTRUCTIONS,
   codexAdmittedMcpServers,
@@ -89,6 +90,7 @@ import {
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   codexSyncedSkillsInstructions,
+  codexTemporaryMaskQualified,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -253,10 +255,34 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
   },
 );
 
+/**
+ * A profile that left a denial to Codex's `/tmp` mask needs a build whose
+ * mask Maia qualified; any other build fails before a thread starts.
+ */
+const requireQualifiedTemporaryMask = (
+  version: string,
+  maskedDenials: readonly string[],
+): Effect.Effect<void, NodeRuntimeError> =>
+  maskedDenials.length === 0 || codexTemporaryMaskQualified(version)
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `Codex ${version} is not qualified to hide the Node's runtime folder inside /tmp; Maia qualified ${CODEX_TEMPORARY_MASK_QUALIFIED}. Set XDG_RUNTIME_DIR to a folder outside /tmp, or use a qualified Codex.`,
+        ),
+      );
+
+/** A started app-server and the denials its profile left to Codex's `/tmp` mask. */
+type StartedCodex = {
+  readonly channel: CodexSessionChannel;
+  readonly maskedDenials: readonly string[];
+};
+
 const handshake = Effect.fn("CodexSession.handshake")(function* (
-  channel: CodexSessionChannel,
+  started: StartedCodex,
   maiaVersion: string,
 ) {
+  const { channel, maskedDenials } = started;
   const initialized = yield* channel.request({
     method: "initialize",
     params: {
@@ -268,6 +294,7 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
     },
   });
   const version = yield* requireSupportedCodexVersion(initialized);
+  yield* requireQualifiedTemporaryMask(version, maskedDenials);
   channel.notify("initialized", {});
   yield* requireCodexAccount(
     yield* channel.request({
@@ -1264,7 +1291,10 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
 type PreparedLaunch = Omit<
   Parameters<typeof codexSessionLaunch>[0],
   "disabledMcpServers"
->;
+> & {
+  /** The denials the profile left to Codex's `/tmp` mask. */
+  readonly maskedDenials: readonly string[];
+};
 
 /** A short-lived app-server names the MCP servers from its configuration; nothing starts them. */
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
@@ -1275,7 +1305,10 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
         codexSessionLaunch({ ...launch, disabledMcpServers: [] }),
       );
       const channel = new CodexSessionChannel(owned.transport);
-      yield* handshake(channel, input.dependencies.maiaVersion);
+      yield* handshake(
+        { channel, maskedDenials: launch.maskedDenials },
+        input.dependencies.maiaVersion,
+      );
       /*
        * Names from the configuration alone: listing the servers' status
        * starts each one and returns its whole tool catalog, which a large
@@ -1317,6 +1350,20 @@ const grantedPaths = (grants: CodexWriteGrants): readonly string[] => [
     : [grants.gitRead.commonDirectory, grants.gitRead.gitDirectory]),
 ];
 
+/** What a coding worker may write, and the Git metadata it may read when its preparation allowed it. */
+const workerGrants = (
+  input: OpenInput,
+  platform: NodeJS.Platform,
+): CodexWriteGrants => {
+  const gitRead = input.preparation?.gitRead;
+  return {
+    cacheDirectory: codexSessionCacheDirectory(input.activation),
+    gitConfigFile: codexSessionGitConfigFile(input.activation),
+    ...(gitRead === undefined ? {} : { gitRead }),
+    platform,
+  };
+};
+
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
  * preparation allowed it, reading its Project's Git metadata. It asks a
@@ -1329,19 +1376,16 @@ const workerProfile = (
 ): CodexWorkerProfile => {
   const platform = input.dependencies.platform ?? process.platform;
   const reads = codexProgramReads(executable, platform);
-  const gitRead = input.preparation?.gitRead;
-  const grants = {
-    cacheDirectory: codexSessionCacheDirectory(input.activation),
-    gitConfigFile: codexSessionGitConfigFile(input.activation),
-    ...(gitRead === undefined ? {} : { gitRead }),
-    platform,
-  };
+  const grants = workerGrants(input, platform);
   const exposed = [
     input.activation.workingDirectory,
     ...reads,
     ...(input.activation.access === "write" ? grantedPaths(grants) : []),
   ];
-  const sandbox = { denials: codexProfileDenials({ denials, exposed }), reads };
+  const sandbox = {
+    denials: codexProfileDenials({ denials, exposed, platform }),
+    reads,
+  };
   return input.activation.access === "write"
     ? {
         access: "write",
@@ -1450,6 +1494,8 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const denials = yield* profileDenials(input);
+  const profile = workerProfile(input, resolved.executable, denials);
+  yield* acquireSessionFiles(input.dependencies.fileSystem, profile);
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
@@ -1460,7 +1506,10 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
-    profile: workerProfile(input, resolved.executable, denials),
+    maskedDenials: denials.filter(
+      (path) => !profile.sandbox.denials.includes(path),
+    ),
+    profile,
   };
 });
 
@@ -1528,6 +1577,7 @@ const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
       true,
     ),
     gateway: false,
+    maskedDenials: [],
     owned,
   };
 });
@@ -1538,7 +1588,6 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   if (input.activation.hostAuthority !== undefined)
     return yield* launchHostProcess(input);
   const launch = yield* prepareLaunch(input);
-  yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
   const mcpServers = yield* discoverMcpServers(input, launch);
   // Discovery starts no thread and gets no credential.
   const workerMcp = yield* workerMcpFor(
@@ -1560,6 +1609,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
     ),
     gateway: launch.gateway !== undefined,
+    maskedDenials: launch.maskedDenials,
     owned,
   };
 });
@@ -1622,8 +1672,9 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
   const { activation, dependencies } = input;
-  const { channel, gateway, owned } = yield* launchCodexProcess(input);
-  const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
+  const started = yield* launchCodexProcess(input);
+  const { channel, gateway, owned } = started;
+  const executableVersion = yield* handshake(started, dependencies.maiaVersion);
   const thread = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({

@@ -559,7 +559,7 @@ describe("Claude coding sandbox", () => {
     });
     expect(sandbox.filesystem?.allowRead).toContain("/proc/[0-9]*/environ");
     expect(sandbox.filesystem?.allowRead).toContain(
-      "/proc/[0-9]*/task/[0-9]*/environ",
+      "/proc/self/task/*/environ",
     );
     expect(sandbox.enableWeakerNestedSandbox).toBe(false);
     expect(sandbox.filesystem?.denyRead).toContain("/home");

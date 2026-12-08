@@ -5,14 +5,16 @@ and the installed Claude version, kept apart from the launch options in
 `session-launch.ts`.
 
 `procEnvironMitigation` decides whether a coding launch re-allows the
-per-process and per-thread `environ` files with `/proc/[0-9]*/environ` and
-`/proc/[0-9]*/task/[0-9]*/environ`. Claude expands its built-in denial
+per-process `environ` files and Claude's own per-thread ones with
+`/proc/[0-9]*/environ` and `/proc/self/task/*/environ`. Claude expands its built-in denial
 (`Read(//proc/**/environ)`) into one bind per host process, and bwrap fails
 the command when it cannot make one: the process exited, or its `/proc` entry
 is out of reach (another Claude Code process on the host was one, live). With
 the per-process allow, a run with Claude 2.1.302 went from 531 such arguments
 to one, Claude's own thread; with 2.1.325 bwrap failed every command on that
-one, so the per-thread files are re-allowed too. Every such bind lands before
+one. Claude resolves `/proc/self` to its own process, so the second allow
+lifts that bind and reaches no other process's threads; a measured run kept
+no per-thread bind. Every such bind lands before
 bwrap's `--proc /proc`, whose fresh procfs covers it, so none of them hid
 anything from the command. It is a mitigation: Claude expands the allow and
 the denial at slightly different moments, so a process born in between, which

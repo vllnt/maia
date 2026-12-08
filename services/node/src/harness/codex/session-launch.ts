@@ -90,22 +90,57 @@ const atOrUnder = (path: string, folder: string): boolean =>
  * empty folder nothing may write before it masks a denied path, so a denied
  * path inside `/tmp` (a Node whose `XDG_RUNTIME_DIR` is there) has no mount
  * point and bwrap fails the whole sandbox (`Can't mkdir parents for /tmp/…`).
- * The `/tmp` mask already hides such a path, so the profile leaves it out,
- * unless a granted folder above it shows it again: there the mount point
- * exists and the denial still hides it.
+ * On Linux the `/tmp` mask already hides such a path, so the profile leaves
+ * it out, unless a granted folder above it shows it again: there the mount
+ * point exists and the denial still hides it. The Session then needs a build
+ * `codexTemporaryMaskQualified` names. Elsewhere every denial stays.
  * @param input.denials The paths the worker must not read.
  * @param input.exposed The worktree and every path the profile grants.
+ * @param input.platform The host the sandbox runs on.
  * @returns The denials the profile names.
  */
 export const codexProfileDenials = (input: {
   readonly denials: readonly string[];
   readonly exposed: readonly string[];
+  readonly platform: NodeJS.Platform;
 }): readonly string[] =>
-  input.denials.filter(
-    (path) =>
-      !atOrUnder(path, SLASH_TMP) ||
-      input.exposed.some((folder) => atOrUnder(path, folder)),
+  input.platform === "linux"
+    ? input.denials.filter(
+        (path) =>
+          !atOrUnder(path, SLASH_TMP) ||
+          input.exposed.some((folder) => atOrUnder(path, folder)),
+      )
+    : input.denials;
+
+/** The Codex builds whose Linux `/tmp` mask hid a decoy bearer in a runtime folder there. */
+const MASK_QUALIFIED_FROM = [0, 172, 0] as const;
+const MASK_QUALIFIED_BEFORE = [0, 173, 0] as const;
+
+/** The qualified builds, as a person reads them. */
+export const CODEX_TEMPORARY_MASK_QUALIFIED =
+  "0.172.0 up to, not including, 0.173.0";
+
+const comparedTo = (parts: readonly number[], bound: readonly number[]) =>
+  bound.reduce(
+    (result, part, index) =>
+      result === 0 ? Math.sign((parts[index] ?? 0) - part) : result,
+    0,
   );
+
+/**
+ * Whether a Codex build may run a profile that left a denial to the `/tmp`
+ * mask. Widen the range after the Linux decoy check in
+ * `session-launch.integration.test.ts` passes on the new build, and not before.
+ * @param version Codex's `major.minor.patch` from its handshake.
+ * @returns True for a build in the qualified range.
+ */
+export const codexTemporaryMaskQualified = (version: string): boolean => {
+  const parts = version.split(".").map(Number);
+  return (
+    comparedTo(parts, MASK_QUALIFIED_FROM) >= 0 &&
+    comparedTo(parts, MASK_QUALIFIED_BEFORE) < 0
+  );
+};
 
 const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
   ...BASE_ENTRIES,

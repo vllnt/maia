@@ -921,7 +921,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         filesystem: {
           allowRead: expect.arrayContaining([
             "/proc/[0-9]*/environ",
-            "/proc/[0-9]*/task/[0-9]*/environ",
+            "/proc/self/task/*/environ",
           ]),
         },
       },

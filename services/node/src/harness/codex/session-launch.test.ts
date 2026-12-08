@@ -16,6 +16,7 @@ import {
   codexProfileDenials,
   codexSessionLaunch,
   codexSyncedSkillsInstructions,
+  codexTemporaryMaskQualified as codexTemporaryMaskQualified,
   codexWorkerArguments,
 } from "./session-launch.js";
 
@@ -316,6 +317,7 @@ describe("Codex profile denials", () => {
           "/home/u/.maia/auth.json",
         ],
         exposed: ["/tmp/work", "/home/u/checkout"],
+        platform: "linux",
       }),
     ).toEqual([
       "/tmp/work/.maia/auth.json",
@@ -323,5 +325,20 @@ describe("Codex profile denials", () => {
       "/run/user/1000/maia/abc",
       "/home/u/.maia/auth.json",
     ]);
+  });
+
+  it("keeps every denial outside Linux, where no /tmp mask was qualified", () => {
+    const denials = ["/tmp/run/maia/abc", "/private/tmp/run/maia/abc"];
+    expect(
+      codexProfileDenials({ denials, exposed: [], platform: "darwin" }),
+    ).toEqual(denials);
+  });
+
+  it("trusts the /tmp mask only for the Codex builds whose decoy check passed", () => {
+    expect(
+      ["0.171.9", "0.172.0", "0.172.5", "0.173.0", "1.172.0"].map(
+        codexTemporaryMaskQualified,
+      ),
+    ).toEqual([false, true, true, false, false]);
   });
 });

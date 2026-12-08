@@ -809,3 +809,81 @@ describe("Codex's own turn ID", () => {
     expect(nativeTurnId).toBe("turn_native");
   });
 });
+
+/** The coding profile's filesystem entries from the last launch. */
+const launchedFilesystem = async (log: string) => {
+  const launches = await readFile(`${log}.launches`, "utf8");
+  return launches
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { argv: string[] })
+    .at(-1)
+    ?.argv.find((argument) =>
+      argument.startsWith("permissions.maia-write.filesystem="),
+    );
+};
+
+describe("Codex worker denials inside /tmp", () => {
+  it("leaves out a denial inside /tmp, which the /tmp mask already hides, and keeps one a granted folder shows again", async () => {
+    const { dependencies, harness } = await setup("tmp-qualified");
+    const coding = { ...activation(harness.root), access: "write" as const };
+    const underWorktree = join(coding.workingDirectory, ".maia", "auth.json");
+    const readDenials = ["/tmp/maia-run/maia/abc", underWorktree];
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: coding,
+          dependencies: { ...dependencies, platform: "linux", readDenials },
+        }),
+      ),
+    );
+    const filesystem = await launchedFilesystem(harness.log);
+    expect(filesystem).toContain('":slash_tmp"="deny"');
+    expect(filesystem).not.toContain("/tmp/maia-run");
+    expect(filesystem).toContain(`${JSON.stringify(underWorktree)}="deny"`);
+  });
+
+  it("refuses a Codex build whose /tmp mask Maia has not qualified when that mask alone would hide a denial", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const coding = { ...activation(harness.root), access: "write" as const };
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: coding,
+            dependencies: {
+              ...dependencies,
+              platform: "linux",
+              readDenials: ["/tmp/maia-run/maia/abc"],
+            },
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringMatching(/0\.153\.4.*not qualified/u),
+    });
+    expect(await received(harness.log)).not.toContainEqual(
+      expect.objectContaining({ method: "thread/start" }),
+    );
+  });
+
+  it("keeps a denial inside /tmp on macOS, whose sandbox has no qualified /tmp mask", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const coding = { ...activation(harness.root), access: "write" as const };
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: coding,
+          dependencies: {
+            ...dependencies,
+            platform: "darwin",
+            readDenials: ["/tmp/maia-run/maia/abc"],
+          },
+        }),
+      ),
+    );
+    const filesystem = await launchedFilesystem(harness.log);
+    expect(filesystem).toContain('"/tmp/maia-run/maia/abc"="deny"');
+  });
+});

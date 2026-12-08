@@ -11,9 +11,11 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  * arguments to a handful and shrinks the window: a run with Claude 2.1.302
  * went from 531 such arguments to one, the launching process's own thread.
  * Claude 2.1.325 failed every command on that one: bwrap could not make
- * `/proc/<claude pid>/task/<same id>/environ`, so the per-thread files are
- * re-allowed too. Those binds land before bwrap's fresh `/proc` mount covers
- * them, so they never hid anything from the command.
+ * `/proc/<claude pid>/task/<same id>/environ`. Claude resolves `/proc/self`
+ * to its own process, so `/proc/self/task/*` re-allows that file and no
+ * other process's threads: a measured run kept no per-thread bind. Those
+ * binds land before bwrap's fresh `/proc` mount covers them, so they never
+ * hid anything from the command.
  *
  * The allow is safe while Claude gives the sandbox a fresh procfs (the
  * `--unshare-pid` and `--proc` arguments). `enableWeakerNestedSandbox` swaps
@@ -27,7 +29,7 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  */
 export const PROC_ENVIRON_ALLOWS = [
   "/proc/[0-9]*/environ",
-  "/proc/[0-9]*/task/[0-9]*/environ",
+  "/proc/self/task/*/environ",
 ] as const;
 
 /**

@@ -110,7 +110,7 @@ const HOOKS_AND_PERMISSIONS = String.raw`{
 }`;
 
 describe("proc environment mitigation", () => {
-  it("names the per-process and per-thread files and skips self and thread-self", () => {
+  it("names every per-process file and only the launching process's own threads", () => {
     expect(
       [
         "/proc/1/environ",
@@ -125,7 +125,7 @@ describe("proc environment mitigation", () => {
       ].map((path) =>
         PROC_ENVIRON_ALLOWS.some((allow) => matchesGlob(path, allow)),
       ),
-    ).toEqual([true, true, true, true, false, false, false, false, false]);
+    ).toEqual([true, true, false, false, false, false, true, false, false]);
   });
 
   it("applies on Linux to a gateway Connection, an approved version and no administrator policy", async () => {
