@@ -65,7 +65,7 @@ import {
 } from "../worker-mcp/index.js";
 
 import { TOOL_SEARCH, toolsFor } from "./policy.js";
-import { PROC_ENVIRON_ALLOW } from "./sandbox/index.js";
+import { PROC_ENVIRON_ALLOWS } from "./sandbox/index.js";
 import { sdkNull } from "./sdk-values.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
 
@@ -241,7 +241,7 @@ const SANDBOX_DENIED_VARIABLES = [
 export const claudeWorkerSandbox = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
-  /** Re-allow the per-process environment files (see `PROC_ENVIRON_ALLOW`) and pin Claude's own procfs. */
+  /** Re-allow the per-process environment files (see `PROC_ENVIRON_ALLOWS`) and pin Claude's own procfs. */
   readonly procEnvironMitigation?: boolean;
   readonly readDenials?: readonly string[];
 }): NonNullable<Options["sandbox"]> => {
@@ -259,7 +259,7 @@ export const claudeWorkerSandbox = (input: {
       allowRead: [
         worktree,
         temporary,
-        ...(mitigated ? [PROC_ENVIRON_ALLOW] : []),
+        ...(mitigated ? PROC_ENVIRON_ALLOWS : []),
       ],
       allowWrite: [worktree, temporary],
       denyRead: sandboxReadDenials(input),

@@ -79,6 +79,34 @@ const BASE_ENTRIES = [
   '":slash_tmp"="deny"',
 ] as const;
 
+/** The shared temporary folder every profile denies as `:slash_tmp`. */
+const SLASH_TMP = "/tmp";
+
+const atOrUnder = (path: string, folder: string): boolean =>
+  path === folder || path.startsWith(`${folder}/`);
+
+/**
+ * The denials a profile names. Codex's Linux sandbox seals `/tmp` as an
+ * empty folder nothing may write before it masks a denied path, so a denied
+ * path inside `/tmp` (a Node whose `XDG_RUNTIME_DIR` is there) has no mount
+ * point and bwrap fails the whole sandbox (`Can't mkdir parents for /tmp/…`).
+ * The `/tmp` mask already hides such a path, so the profile leaves it out,
+ * unless a granted folder above it shows it again: there the mount point
+ * exists and the denial still hides it.
+ * @param input.denials The paths the worker must not read.
+ * @param input.exposed The worktree and every path the profile grants.
+ * @returns The denials the profile names.
+ */
+export const codexProfileDenials = (input: {
+  readonly denials: readonly string[];
+  readonly exposed: readonly string[];
+}): readonly string[] =>
+  input.denials.filter(
+    (path) =>
+      !atOrUnder(path, SLASH_TMP) ||
+      input.exposed.some((folder) => atOrUnder(path, folder)),
+  );
+
 const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
   ...BASE_ENTRIES,
   ...sandbox.reads.map((path) => `${tomlPath(path)}="read"`),

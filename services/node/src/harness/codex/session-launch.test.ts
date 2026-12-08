@@ -13,6 +13,7 @@ import {
   codexAdmittedMcpServers,
   codexHostLaunch,
   codexInstructions,
+  codexProfileDenials,
   codexSessionLaunch,
   codexSyncedSkillsInstructions,
   codexWorkerArguments,
@@ -299,5 +300,28 @@ describe("Codex selected MCP servers", () => {
     expect([
       ...codexAdmittedMcpServers({ ...activation, executor }, false),
     ]).toEqual([]);
+  });
+});
+
+describe("Codex profile denials", () => {
+  it("leaves out what the /tmp mask hides and keeps what a granted folder shows again", () => {
+    expect(
+      codexProfileDenials({
+        denials: [
+          "/tmp/run/maia/abc",
+          "/tmp",
+          "/tmp/work/.maia/auth.json",
+          "/tmpfolder/x",
+          "/run/user/1000/maia/abc",
+          "/home/u/.maia/auth.json",
+        ],
+        exposed: ["/tmp/work", "/home/u/checkout"],
+      }),
+    ).toEqual([
+      "/tmp/work/.maia/auth.json",
+      "/tmpfolder/x",
+      "/run/user/1000/maia/abc",
+      "/home/u/.maia/auth.json",
+    ]);
   });
 });

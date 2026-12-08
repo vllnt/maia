@@ -5,17 +5,28 @@ and the installed Claude version, kept apart from the launch options in
 `session-launch.ts`.
 
 `procEnvironMitigation` decides whether a coding launch re-allows the
-per-process `environ` files with `/proc/[0-9]*/environ`. Claude expands its
-built-in denial of them into one bind per host process, and bwrap fails the
-command when a process exits in the meantime. With the allow, a run with Claude
-2.1.302 went from 531 such arguments to one. It is a mitigation: a smaller
-window remains.
+per-process and per-thread `environ` files with `/proc/[0-9]*/environ` and
+`/proc/[0-9]*/task/[0-9]*/environ`. Claude expands its built-in denial
+(`Read(//proc/**/environ)`) into one bind per host process, and bwrap fails
+the command when it cannot make one: the process exited, or its `/proc` entry
+is out of reach (another Claude Code process on the host was one, live). With
+the per-process allow, a run with Claude 2.1.302 went from 531 such arguments
+to one, Claude's own thread; with 2.1.325 bwrap failed every command on that
+one, so the per-thread files are re-allowed too. Every such bind lands before
+bwrap's `--proc /proc`, whose fresh procfs covers it, so none of them hid
+anything from the command. It is a mitigation: Claude expands the allow and
+the denial at slightly different moments, so a process born in between, which
+parallel tool calls make likely, still gets a bind and may exit first.
 
 The allow is withheld, never refused, unless all of these hold: Linux outside
 WSL (Claude's own test: `microsoft` or `wsl` in the lowercased
-`/proc/version`, so `6.12.10-WSL2-custom` counts); a gateway Connection whose base URL is not Claude's first-party host (the
+`/proc/version`, so `6.12.10-WSL2-custom` counts); a Connection with its own
+base URL that is not Claude's first-party host, a gateway's or the one a
+CLI-config account's Claude settings name beside an `apiKeyHelper` (the
 accounts Claude fetches remote managed settings for are subscription and
-API-key accounts on that host); no administrator Claude settings file or
+API-key accounts on that host; for a settings file with a custom base URL,
+Claude 2.1.325's `claude doctor` reports remote managed settings "not
+available with a custom ANTHROPIC_BASE_URL"); no administrator Claude settings file or
 drop-in that could turn the weaker nested mode on; and a Claude version from
 2.1.302 up to, not including, 2.2.0. A managed policy outranks the inline
 `enableWeakerNestedSandbox: false` the launch pins beside the allow, and that
@@ -45,7 +56,7 @@ recognize gives no version, and the launch keeps today's settings.
   policy in between invalidates it, and no check closes that gap.
 - The approved range, 2.1.302 up to 2.2.0, is a compatibility assumption
   beyond the 2.1.302 evidence. Widen it only after a real canary run.
-- The allowance trusts the gateway. Claude 2.1.302 decides in this order
+- The allowance trusts the gateway, the one a CLI-config account names too. Claude 2.1.302 decides in this order
   whether an account may fetch remote managed settings: a hermetic remote
   session is ineligible; an entrypoint that sets its own rule follows it; a
   host-credential gateway slot is eligible only when pinned; any

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   inApprovedRange,
-  PROC_ENVIRON_ALLOW,
+  PROC_ENVIRON_ALLOWS,
   procEnvironMitigation,
 } from "./proc-environ.js";
 
@@ -75,7 +75,7 @@ const probe = (version: "absent" | Option.Option<string> | undefined) =>
       };
 
 type Decision = Host & {
-  readonly gatewayBaseUrl?: string;
+  readonly baseUrl?: string;
   readonly noGateway?: boolean;
   readonly platform?: NodeJS.Platform;
   readonly version?: "absent" | Option.Option<string>;
@@ -89,7 +89,7 @@ const decision = (input: Decision = {}) =>
       platform: input.platform ?? "linux",
       ...(input.noGateway === true
         ? {}
-        : { gatewayBaseUrl: input.gatewayBaseUrl ?? GATEWAY }),
+        : { baseUrl: input.baseUrl ?? GATEWAY }),
       ...probe(input.version),
     }),
   );
@@ -110,17 +110,22 @@ const HOOKS_AND_PERMISSIONS = String.raw`{
 }`;
 
 describe("proc environment mitigation", () => {
-  it("names the per-process files and skips self and thread-self", () => {
+  it("names the per-process and per-thread files and skips self and thread-self", () => {
     expect(
       [
         "/proc/1/environ",
         "/proc/4242/environ",
+        "/proc/4242/task/4242/environ",
+        "/proc/4242/task/4243/environ",
         "/proc/self/environ",
         "/proc/thread-self/environ",
-        "/proc/4242/task/4243/environ",
+        "/proc/self/task/4243/environ",
         "/proc/4242/cmdline",
-      ].map((path) => matchesGlob(path, PROC_ENVIRON_ALLOW)),
-    ).toEqual([true, true, false, false, false, false]);
+        "/proc/4242/task/4243/cmdline",
+      ].map((path) =>
+        PROC_ENVIRON_ALLOWS.some((allow) => matchesGlob(path, allow)),
+      ),
+    ).toEqual([true, true, true, true, false, false, false, false, false]);
   });
 
   it("applies on Linux to a gateway Connection, an approved version and no administrator policy", async () => {
@@ -153,10 +158,10 @@ describe("proc environment mitigation", () => {
     await expect(
       Effect.runPromise(
         procEnvironMitigation({
+          baseUrl: GATEWAY,
           executable: "/opt/claude",
           executableVersion: () => Effect.succeed(Option.some("2.1.302")),
           files: host({}),
-          gatewayBaseUrl: GATEWAY,
           platform: "linux",
         }),
       ).then((result) => result.applies),
@@ -169,12 +174,12 @@ describe("proc environment mitigation", () => {
     expect(seen).toEqual([]);
   });
 
-  it("withholds for a Session without a gateway Connection or with Claude's first-party host", async () => {
+  it("withholds for a Connection without its own base URL or with Claude's first-party host", async () => {
     await expect(decide({ noGateway: true })).resolves.toBe(false);
     await expect(
-      decide({ gatewayBaseUrl: "https://api.anthropic.com" }),
+      decide({ baseUrl: "https://api.anthropic.com" }),
     ).resolves.toBe(false);
-    await expect(decide({ gatewayBaseUrl: "not a url" })).resolves.toBe(false);
+    await expect(decide({ baseUrl: "not a url" })).resolves.toBe(false);
   });
 
   it("withholds on WSL or when the kernel banner cannot be read", async () => {
@@ -256,7 +261,7 @@ describe("proc environment mitigation", () => {
 
   it("says why it withholds for a Connection or a version", async () => {
     await expect(withheld({ noGateway: true })).resolves.toMatch(
-      /not a gateway with its own base URL/u,
+      /names no base URL of its own/u,
     );
     await expect(withheld({ version: Option.some("2.1.285") })).resolves.toBe(
       "the approved agent CLI's version (2.1.285) is outside 2.1.302 up to, not including, 2.2.0",

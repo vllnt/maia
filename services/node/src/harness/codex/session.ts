@@ -81,6 +81,7 @@ import {
   codexHostLaunch,
   codexInstructions,
   codexLaunchDirectory,
+  codexProfileDenials,
   codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
@@ -1307,6 +1308,15 @@ const workerInstructions = (
     input.activation.executor.instruction,
   ]);
 
+/** Every path a coding worker's grants let it read or write. */
+const grantedPaths = (grants: CodexWriteGrants): readonly string[] => [
+  grants.cacheDirectory,
+  grants.gitConfigFile,
+  ...(grants.gitRead === undefined
+    ? []
+    : [grants.gitRead.commonDirectory, grants.gitRead.gitDirectory]),
+];
+
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
  * preparation allowed it, reading its Project's Git metadata. It asks a
@@ -1318,19 +1328,25 @@ const workerProfile = (
   denials: readonly string[],
 ): CodexWorkerProfile => {
   const platform = input.dependencies.platform ?? process.platform;
-  const sandbox = { denials, reads: codexProgramReads(executable, platform) };
+  const reads = codexProgramReads(executable, platform);
+  const gitRead = input.preparation?.gitRead;
+  const grants = {
+    cacheDirectory: codexSessionCacheDirectory(input.activation),
+    gitConfigFile: codexSessionGitConfigFile(input.activation),
+    ...(gitRead === undefined ? {} : { gitRead }),
+    platform,
+  };
+  const exposed = [
+    input.activation.workingDirectory,
+    ...reads,
+    ...(input.activation.access === "write" ? grantedPaths(grants) : []),
+  ];
+  const sandbox = { denials: codexProfileDenials({ denials, exposed }), reads };
   return input.activation.access === "write"
     ? {
         access: "write",
         asks: input.dependencies.approvals !== undefined,
-        grants: {
-          cacheDirectory: codexSessionCacheDirectory(input.activation),
-          gitConfigFile: codexSessionGitConfigFile(input.activation),
-          ...(input.preparation?.gitRead === undefined
-            ? {}
-            : { gitRead: input.preparation.gitRead }),
-          platform,
-        },
+        grants,
         ...workerInstructions(input),
         sandbox,
       }

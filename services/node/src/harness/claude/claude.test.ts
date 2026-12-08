@@ -16,8 +16,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, FileSystem, Option } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -37,6 +38,7 @@ import {
   claudeCodeRegistration,
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
+import { hostWithheldReason } from "./sandbox/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -249,6 +251,8 @@ type HostRun = {
   readonly dependencies?: Partial<ClaudeExecutorDependencies>;
   /** The custom endpoint `maia setup` recorded from the CLI's own settings. */
   readonly endpoint?: NonNullable<Connection["endpoint"]>;
+  /** The approved binary's digest, which lets the launch read its version. */
+  readonly executableSha256?: string;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
   /** What the launch's preparation gave it. */
@@ -290,7 +294,13 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
         ...(input.endpoint === undefined ? {} : { endpoint: input.endpoint }),
       }),
     recordLimit: () => Effect.void,
-    resolveExecutable: () => Effect.succeed({ executable: claude }),
+    resolveExecutable: () =>
+      Effect.succeed({
+        executable: claude,
+        ...(input.executableSha256 === undefined
+          ? {}
+          : { executableSha256: input.executableSha256 }),
+      }),
     ...input.dependencies,
   };
   return Effect.runPromise(
@@ -877,6 +887,46 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       expect(await presence(dirname(file))).toBe("removed");
     },
   );
+
+  it("re-allows the /proc environment files for a coding worker whose CLI names its own base URL, as for a gateway", async () => {
+    const { environment } = await cliHome();
+    const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+    const launch = await launchHost({
+      activation: { runtimeDirectory: join(socketRoom, "r") },
+      dependencies: {
+        environment,
+        executableVersion: () => Effect.succeed(Option.some("2.1.325")),
+        platform: "linux",
+        sessionCredential: launchCredential,
+        workerCli: ownWorkerCli(process.execPath),
+      },
+      endpoint: recorded,
+      executableSha256: "a".repeat(64),
+      initialization: () => Promise.resolve({ account: {} }),
+      worker: "write",
+    }).finally(() => rm(socketRoom, { force: true, recursive: true }));
+    const host = await Effect.runPromise(
+      FileSystem.FileSystem.pipe(
+        Effect.flatMap(hostWithheldReason),
+        Effect.provide(NodeFileSystem.layer),
+      ),
+    );
+    if (Option.isSome(host)) {
+      expect(JSON.stringify(launch.flagSettings)).not.toContain("/environ");
+      return;
+    }
+    expect(launch.flagSettings).toMatchObject({
+      sandbox: {
+        enableWeakerNestedSandbox: false,
+        filesystem: {
+          allowRead: expect.arrayContaining([
+            "/proc/[0-9]*/environ",
+            "/proc/[0-9]*/task/[0-9]*/environ",
+          ]),
+        },
+      },
+    });
+  });
 
   /**
    * The refusal of a coding worker whose launch must fail before Maia

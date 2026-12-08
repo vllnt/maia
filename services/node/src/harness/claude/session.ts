@@ -779,9 +779,10 @@ type PreparedQuery = QueryLaunch & {
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
 const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   input: OpenInput,
-  gateway: GatewayLaunch | undefined,
+  account: ClaudeAccount,
 ) {
   const { executableVersion, platform, resolveExecutable } = input.dependencies;
+  const baseUrl = account.gateway?.baseUrl ?? account.endpoint?.baseUrl;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
   const decision: ProcEnvironDecision =
@@ -790,7 +791,7 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
           executable,
           files,
           platform: platform ?? process.platform,
-          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+          ...(baseUrl === undefined ? {} : { baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
           ...(executableVersion === undefined ? {} : { executableVersion }),
         })
@@ -817,7 +818,7 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.connection,
         account.gateway,
       ),
-      ...(yield* executableLaunch(input, account.gateway)),
+      ...(yield* executableLaunch(input, account)),
       // Each Session's credential file too: the guard refuses a Read of
       // another Session's file outright and asks no person (G1).
       readDenials: deniedLocations([

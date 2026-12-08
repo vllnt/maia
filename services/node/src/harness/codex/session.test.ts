@@ -925,6 +925,33 @@ describe("Codex app-server Session conversation", () => {
     );
   });
 
+  it("leaves out a denial inside /tmp, which the /tmp mask already hides, and keeps one a granted folder shows again", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const coding = { ...activation(harness.root), access: "write" as const };
+    const underWorktree = join(coding.workingDirectory, ".maia", "auth.json");
+    const readDenials = ["/tmp/maia-run/maia/abc", underWorktree];
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: coding,
+          dependencies: { ...dependencies, platform: "linux", readDenials },
+        }),
+      ),
+    );
+    const launchText = await readFile(`${harness.log}.launches`, "utf8");
+    const filesystem = launchText
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { argv: string[] })
+      .at(-1)
+      ?.argv.find((argument) =>
+        argument.startsWith("permissions.maia-write.filesystem="),
+      );
+    expect(filesystem).toContain('":slash_tmp"="deny"');
+    expect(filesystem).not.toContain("/tmp/maia-run");
+    expect(filesystem).toContain(`${JSON.stringify(underWorktree)}="deny"`);
+  });
+
   it("resumes the recorded thread after a restart", async () => {
     const { harness, value } = await withConversation(
       "happy",

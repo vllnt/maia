@@ -588,8 +588,9 @@ const localNodeExecutorHostEffectSchema = Schema.Struct({
   bubblewrap: Schema.Literals(["found", "missing"]),
   /**
    * The coding agent CLI sandbox's `/proc` race mitigation on this host:
-   * `gateway_only` when the host allows it, which a gateway Connection with
-   * its own base URL and an approved CLI version then gets; `withheld` with
+   * `gateway_only` when the host allows it, which a Connection with its own
+   * base URL (a gateway, or a CLI configured with one) and an approved CLI
+   * version then gets; `withheld` with
    * the reason, a WSL kernel or an administrator setting, when the host
    * withholds it from every Connection.
    */

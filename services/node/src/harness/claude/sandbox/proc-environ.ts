@@ -10,6 +10,10 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  * per-process files makes Claude skip that expansion, which cuts the
  * arguments to a handful and shrinks the window: a run with Claude 2.1.302
  * went from 531 such arguments to one, the launching process's own thread.
+ * Claude 2.1.325 failed every command on that one: bwrap could not make
+ * `/proc/<claude pid>/task/<same id>/environ`, so the per-thread files are
+ * re-allowed too. Those binds land before bwrap's fresh `/proc` mount covers
+ * them, so they never hid anything from the command.
  *
  * The allow is safe while Claude gives the sandbox a fresh procfs (the
  * `--unshare-pid` and `--proc` arguments). `enableWeakerNestedSandbox` swaps
@@ -21,7 +25,10 @@ import type { ExecutableVersionReader } from "./executable-version.js";
  * Maia does not check. `[0-9]*` leaves
  * `self` and `thread-self` alone, which `*` would also re-allow.
  */
-export const PROC_ENVIRON_ALLOW = "/proc/[0-9]*/environ";
+export const PROC_ENVIRON_ALLOWS = [
+  "/proc/[0-9]*/environ",
+  "/proc/[0-9]*/task/[0-9]*/environ",
+] as const;
 
 /**
  * Claude Code versions that get the allow: 2.1.302, the version of the
@@ -148,8 +155,11 @@ const FIRST_PARTY_HOST = "api.anthropic.com";
  * Claude fetches remote managed settings for subscription and API-key
  * accounts, which override inline settings, and skips them when
  * `ANTHROPIC_BASE_URL` names another host (Claude 2.1.302 marks that
- * `custom_base_url`). A gateway Connection with its own base URL gets the
- * allow, and no other kind does.
+ * `custom_base_url`; 2.1.325's `claude doctor` says "not available with a
+ * custom ANTHROPIC_BASE_URL" for a settings file that names one beside an
+ * `apiKeyHelper`). A Connection with its own base URL gets the allow: a
+ * gateway, or a CLI-config account whose Claude settings name one. A
+ * subscription signed in to Claude's own host does not.
  */
 const ownsBaseUrl = (baseUrl: string | undefined): boolean =>
   baseUrl !== undefined &&
@@ -171,12 +181,12 @@ const onWsl = (files: FileSystem.FileSystem) =>
   ).pipe(Effect.map((answers) => answers.includes(true)));
 
 type Input = {
+  /** The Connection's own base URL, a gateway's or a CLI-config account's; none for a subscription or API-key Session. */
+  readonly baseUrl?: string;
   readonly executable: string;
   readonly executableSha256?: string;
   readonly executableVersion?: ExecutableVersionReader;
   readonly files: FileSystem.FileSystem;
-  /** The gateway Connection's base URL; none for a subscription or API-key Session. */
-  readonly gatewayBaseUrl?: string;
   readonly platform: NodeJS.Platform;
 };
 
@@ -207,9 +217,9 @@ export const hostWithheldReason = Effect.fn("ClaudeSandbox.hostWithheldReason")(
 const withheldBecause = Effect.fn("ClaudeSandbox.withheldBecause")(function* (
   input: Input,
 ) {
-  if (!ownsBaseUrl(input.gatewayBaseUrl))
+  if (!ownsBaseUrl(input.baseUrl))
     return Option.some(
-      "the Session's Connection is not a gateway with its own base URL, so a remote administrator policy could turn on the vendor sandbox's weaker nested mode",
+      "the Session's Connection names no base URL of its own (a gateway, or a CLI configured with one), so a remote administrator policy could turn on the vendor sandbox's weaker nested mode",
     );
   const host = yield* hostWithheldReason(input.files);
   if (Option.isSome(host)) return host;
@@ -228,7 +238,7 @@ export type ProcEnvironDecision =
 
 /**
  * Whether a coding launch re-allows the per-process environment files: on
- * Linux, outside WSL, for a gateway Connection with its own base URL, with no
+ * Linux, outside WSL, for a Connection with its own base URL, with no
  * conflicting administrator setting, and for a version in the approved range
  * read from digest-matched bytes. Anything else keeps today's settings, logs
  * one line and hands the reason back, so the Session can say why when the
