@@ -115,6 +115,30 @@ void test("forecasts an adoption for a native session the Node lists, and skips 
   );
 });
 
+void test("forecasts a refusal for a native session that still runs, as its adoption refuses", async () => {
+  const run = await plan(MIGRATION, {
+    flags: ACCOUNTABLE,
+    held: {
+      natives: [
+        { ...native, liveness: "live", livenessEvidence: "pid-record" },
+      ],
+    },
+  });
+  assert.equal(run.code, 0);
+  assert.deepEqual(
+    classOf(run, "sessions"),
+    counted([
+      item("session-41", {
+        action: "refuse",
+        code: "adoption_refused",
+        fix: "End it in the app that runs it, then plan again.",
+        reason: "The session is running (pid-record).",
+      }),
+      SESSION_FILE,
+    ]),
+  );
+});
+
 void test("reads every page of the Node's native sessions", async () => {
   const run = await plan(MIGRATION, {
     held: { natives: [{ ...native, nativeId: "thread-9" }, adoption] },
