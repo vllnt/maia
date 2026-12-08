@@ -58,10 +58,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * `node.snapshot.restore.preview` with the manifest) beside it brings it
  * to 2,407,127 B.
  * A Session's background jobs (`session.background.list`, `.mark` and
- * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,427 B.
+ * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_426_427 + 8 * 1024;
+const maximumGraphBytes = 2_426_369 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

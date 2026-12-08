@@ -762,7 +762,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List the background jobs a Session's harness still runs after its turn ended (shell commands, monitors, tasks): kind, label, start time, state, whether the Session waits on it and whether it can be stopped.",
+          "List a Session's background jobs, still running after its turn: kind, label, start, state, whether the Session waits on it, and whether it can stop.",
         destructive: false,
         readOnly: true,
       },
