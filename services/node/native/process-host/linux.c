@@ -258,6 +258,7 @@ typedef struct {
   uint64_t next_sample_milliseconds;
   uint64_t cleanup_deadline_milliseconds;
   const char *prepare_diagnostic;
+  char prepare_diagnostic_buffer[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
 } maia_host;
 
 static uint64_t maia_monotonic_nanoseconds(void) {
@@ -1399,9 +1400,8 @@ static bool maia_normalized_path(const char *path) {
  * every program, so such a denial fails the launch: the runtime directory
  * belongs under $XDG_RUNTIME_DIR on Linux.
  */
-static bool maia_has_shared_ancestor(const char *path) {
-  char ancestor[PATH_MAX];
-  (void)snprintf(ancestor, sizeof(ancestor), "%s", path);
+static bool maia_shared_ancestor(const char *path, char ancestor[PATH_MAX]) {
+  (void)snprintf(ancestor, PATH_MAX, "%s", path);
   for (char *slash = strrchr(ancestor, '/'); slash != NULL && slash != ancestor;
        slash = strrchr(ancestor, '/')) {
     *slash = '\0';
@@ -1593,8 +1593,15 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     return -1;
   }
   for (size_t index = 0U; index < denials.count; index += 1U) {
-    if (maia_has_shared_ancestor(denials.paths[index])) {
-      host->prepare_diagnostic = "read_denial_shared_ancestor";
+    char ancestor[PATH_MAX];
+    if (maia_shared_ancestor(denials.paths[index], ancestor)) {
+      const int length = snprintf(host->prepare_diagnostic_buffer,
+                                  sizeof(host->prepare_diagnostic_buffer),
+                                  "read_denial_shared_ancestor:%s", ancestor);
+      host->prepare_diagnostic =
+          length > 0 && (size_t)length < sizeof(host->prepare_diagnostic_buffer)
+              ? host->prepare_diagnostic_buffer
+              : "read_denial_shared_ancestor";
       return -1;
     }
   }

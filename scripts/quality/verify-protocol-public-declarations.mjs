@@ -47,11 +47,17 @@ const maximumDeclarationBytes = 256 * 1024;
  * to 2,335,949 B.
  * A routine's target `sessionId` on its template and `routine.update` bring
  * it to 2,344,935 B.
+ * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
+ * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
+ * 2,370,912 B.
+ * The saved Session tool-set edit (`session.tools.*`, #316) and find in a
+ * Session's history (`session.history.search`) each fit the headroom alone;
+ * landed together they bring it to 2,381,188 B.
  * Shipping a Session's work and merging a pull request behind a person's
- * confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to 2,362,231 B.
+ * confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to 2,402,975 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_362_231 + 8 * 1024;
+const maximumGraphBytes = 2_402_975 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -174,19 +180,24 @@ const maximumGraphBytes = 2_362_231 + 8 * 1024;
  * three more to both, measured (259 and 224).
  * The editor scope (entry, contract, policy and descriptor) adds four more
  * to both, measured (263 and 228).
+ * The trigger scope (entry, contract, policy, sources and descriptor) adds
+ * five more to both, measured (268 and 233).
+ * The Node lifecycle, status and shutdown schemas leave the local Node
+ * contract at its size limit for the Session tool-set edit, one more file
+ * on the package entry, measured (269 and 233).
  * The ship and merge sub-scopes (`session/ship`, `github/merge`: entry and
- * contract each) add four more to both, measured (267 and 232).
+ * contract each) add four more to both, measured (273 and 237).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 267,
+      ["."]: 273,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 232,
+      ["./feature-registry"]: 237,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

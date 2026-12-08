@@ -68,6 +68,9 @@ export {
 export {
   type BusyBound,
   DEFAULT_BUSY_BOUND,
+  keyValues,
+  LOCAL_RESTORE_POINT,
+  type LocalRestoreStep,
   type LockedStep,
   MAIA_ROOT_ENTRIES,
   refusalReason,
@@ -78,6 +81,9 @@ export {
   renderCheckDatabaseScript,
   renderCommitScript,
   renderCrashLedgerScript,
+  renderLocalCheckDatabaseScript,
+  renderLocalMarkRestorePointScript,
+  renderLocalRestoreStateScript,
   renderLockScript,
   renderMarkRestorePointScript,
   renderPackageUploadScript,
@@ -89,5 +95,7 @@ export {
   renderUploadScript,
   RESTORE_INCOMPLETE,
   RESTORE_POINT_BUSY,
+  rolledBackName,
+  scriptNonce,
 } from "./script.js";
 export { NODE_ENVIRONMENT } from "./unit.js";

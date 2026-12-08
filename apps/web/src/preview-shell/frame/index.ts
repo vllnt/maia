@@ -79,6 +79,7 @@ export type {
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
+  BadgeSetter,
   BuildFacts,
   ControlPort,
   ControlSnapshot,
@@ -109,9 +110,17 @@ export type {
   StartedSession,
   WriteOutcome,
 } from "./source";
+export type {
+  FindLoaded,
+  FindRead,
+  HistoryFindReader,
+  HistoryMatch,
+  HistoryMatchPage,
+} from "./source";
 export {
   CommandNotice,
   ShellSourceProvider,
+  useShellBadge,
   useShellBoot,
   useShellBuild,
   useShellChannel,

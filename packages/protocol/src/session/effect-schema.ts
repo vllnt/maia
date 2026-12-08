@@ -17,7 +17,6 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { hasControlCharacter } from "../envelope/index.js";
 import {
   sessionActivityEffectSchema,
   sessionStatusEffectSchema,
@@ -40,6 +39,15 @@ import {
 } from "../turn/effect-schema.js";
 
 import {
+  sessionLabelsEffectSchema,
+  sessionPreviewProof,
+  sessionTitleEffectSchema,
+  sessionToolSetChange,
+  sessionToolsSetConfirmParametersEffectSchema,
+  sessionToolsSetPreviewParametersEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
+} from "./fields/effect-schema.js";
+import {
   sessionInboxAckParametersEffectSchema,
   sessionInboxAckResultEffectSchema,
   sessionInboxCheckParametersEffectSchema,
@@ -54,13 +62,9 @@ import {
 } from "./observation-effect-schema.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
-  MAX_SESSION_LABEL_KEY_LENGTH,
-  MAX_SESSION_LABEL_VALUE_LENGTH,
-  MAX_SESSION_LABELS,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_SPAWN_CHILD_COUNT,
   MAX_SESSION_SPAWN_DEPTH,
-  MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
@@ -103,52 +107,6 @@ import {
 const MAX_PAGE_SIZE = 100;
 const MAX_EVENT_PAGE_SIZE = 32;
 const revisionEffectSchema = aggregateRevisionEffectSchema;
-
-/**
- * A person-readable Session name: one line of 1 to 80 characters without
- * surrounding spaces. Titles need not be unique; a reference to one fails
- * when it matches more than one Session.
- */
-export const sessionTitleEffectSchema = Schema.String.check(
-  Schema.isBetweenLength(1, MAX_SESSION_TITLE_LENGTH),
-  Schema.makeFilter(
-    (value) => value.trim() === value && !hasControlCharacter(value),
-    {
-      expected:
-        "a one-line title of 1 to 80 characters without surrounding spaces",
-    },
-  ),
-);
-
-/**
- * Up to 8 labels that tell a person or a bot which lane a Session belongs to
- * (owner, lane, goal). A key is a lower-case name of up to 32 characters; a
- * value is 1 to 64 printable ASCII characters without spaces or commas. A
- * label is not a place for secrets: it shows in every Session list.
- */
-export const sessionLabelsEffectSchema = Schema.Record(
-  Schema.String.check(
-    Schema.isPattern(
-      new RegExp(
-        `^[a-z][a-z0-9_-]{0,${String(MAX_SESSION_LABEL_KEY_LENGTH - 1)}}$`,
-        "u",
-      ),
-    ),
-  ),
-  Schema.String.check(
-    Schema.isPattern(
-      new RegExp(
-        `^[\\x21-\\x2b\\x2d-\\x7e]{1,${String(MAX_SESSION_LABEL_VALUE_LENGTH)}}$`,
-        "u",
-      ),
-    ),
-  ),
-).check(
-  Schema.makeFilter(
-    (value) => Object.keys(value).length <= MAX_SESSION_LABELS,
-    { expected: "at most 8 labels" },
-  ),
-);
 
 /** 1 to 100 items. */
 export const pageSizeEffectSchema = Schema.Int.check(
@@ -441,6 +399,12 @@ const sessionArchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   sessionArchiveEffectSchema,
 );
 
+const sessionToolsChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.tools.changed",
+    sessionToolSetChange,
+  );
+
 /** A person or coordinator renamed the Session. */
 const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.renamed",
@@ -503,6 +467,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
   sessionSettingsChangedEventEffectSchema,
+  sessionToolsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
   sessionUsageLimitChangedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
@@ -732,13 +697,6 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
 /** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
 const sessionSuccessorCommandIdEffectSchema =
   protocolIdentifierEffectSchema.check(Schema.isMaxLength(122));
-
-/** What a preview seals and its confirmation repeats: the input digest, its proof and the instant the proof expires. */
-const sessionPreviewProof = {
-  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
-  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
-  validUntil: recordedAtEffectSchema,
-};
 
 /**
  * What a person repeats to confirm a fork: the preview's digest and proof,
@@ -1070,6 +1028,22 @@ export const sessionSpawnPreviewParametersEffectSchema = Schema.Struct(
 export const sessionSpawnConfirmParametersEffectSchema = Schema.Struct(
   sessionSpawnConfirmation,
 ).check(sessionSpawnGrantFilter);
+
+export const sessionToolsSetConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.tools.set.confirm"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id &&
+      result.receipt.aggregateRevision === result.session.revision,
+    { expected: "a Session matching its tool set receipt" },
+  ),
+);
 
 /** A new title at the Session's current revision. */
 export const sessionRenameParametersEffectSchema = Schema.Struct({
@@ -1583,6 +1557,14 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.tools.set.preview"),
+    parameters: sessionToolsSetPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.tools.set.confirm"),
+    parameters: sessionToolsSetConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.settings.set"),
     parameters: sessionSettingsSetParametersEffectSchema,
   }),
@@ -1646,6 +1628,8 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
   sessionSettingsSetResultEffectSchema,
+  sessionToolsSetConfirmResultEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
   sessionPinResultEffectSchema,
   sessionUsageLimitSetResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
@@ -1662,6 +1646,10 @@ export {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
 } from "./agent-permission-effect-schema.js";
+export {
+  sessionLabelsEffectSchema,
+  sessionTitleEffectSchema,
+} from "./fields/effect-schema.js";
 export {
   sessionDeliveryEffectSchema,
   sessionInboxAckParametersEffectSchema,

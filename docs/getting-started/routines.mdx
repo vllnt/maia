@@ -113,7 +113,17 @@ A routine can send its prompt into one exact Session at each fire instead of sta
 
 Each fire delivers the prompt as a message to that Session, the way `maia session turn send --queue` does: a Session in the middle of a turn runs it after that turn and the turns queued before it, and an idle Session runs it at once. A fire never interrupts a running turn. A stopped Session is resumed first. Without `sessionId`, a `continue` routine sends into its Agent's home Session, as before.
 
-The Node takes only an exact Session: one of the routine's own Project that is neither archived nor failed. It never picks another Session. A create or an update that names a missing, archived, failed or other Project's Session is refused with `home_session_unavailable` and a message that names the Session and why. A fire into a Session archived since is recorded `failed` with the reason `home_session_unavailable`, and sends nothing.
+The target must be a sandboxed Session in the routine's own Project. A create
+or an update refuses a missing, archived, failed, host-authority or other
+Project's Session with `home_session_unavailable` and a message that explains
+why. The same authority check applies to an Agent's home Session. If the
+target becomes unavailable after confirmation, the fire records
+`home_session_unavailable` and sends nothing.
+
+A stopped child of a local orchestrator can resume when its parent has an
+available child slot. An older child whose parent requires reconciliation
+across Nodes needs a person to run `maia session resume` before the routine
+can deliver to it.
 
 ## Change a routine in place
 

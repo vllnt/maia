@@ -122,6 +122,7 @@ session.git.ship.confirm
 session.git.ship.preview
 session.git.status
 session.history.read
+session.history.search
 session.list
 session.observe
 session.pin

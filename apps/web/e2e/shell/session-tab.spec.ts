@@ -124,6 +124,7 @@ const worktreeSession = async (key: string, title: string) => {
       executor: EXECUTOR_IDS.codex,
       expectedRevision: "0",
       title,
+      tools: ["inbox", "secrets"],
       workspaceId: stack.seeded.workspaces.docs,
       worktree: { baseRef: "main" },
     },
@@ -203,6 +204,7 @@ const expectSections = async (panel: Locator, branch: string) => {
     worktree.getByRole("button", { name: "Copy path" }),
   ).toBeVisible();
   await expect(line("Node", "Sessions")).toHaveText(/^\d+ of \d+ active$/u);
+  await expect(line("Details", "Tool set")).toHaveText("inbox, secrets");
   await expect(line("Branch", "Branch")).toHaveText(branch);
   await expect(line("Branch", "Head")).toHaveText(/^[0-9a-f]{7}$/u);
   // A new worktree tracks no upstream: that line stays out.

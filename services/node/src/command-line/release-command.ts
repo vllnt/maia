@@ -97,6 +97,7 @@ export type NodeReleaseResult =
       readonly applied: boolean;
       readonly command: "release.use";
       readonly plan: UsePlan;
+      readonly restored?: string;
       readonly schema: typeof RELEASE_SCHEMA;
     }
   | {
@@ -494,8 +495,12 @@ const useResult = (
     target: command.target,
     ...root,
   }).pipe(
-    Effect.map(({ applied, plan }) =>
-      envelope("release.use", { applied, plan }),
+    Effect.map(({ applied, plan, restored }) =>
+      envelope("release.use", {
+        applied,
+        plan,
+        ...(restored === undefined ? {} : { restored }),
+      }),
     ),
   );
 
@@ -585,23 +590,27 @@ const formatStatus = (
 const formatUse = (
   result: Extract<NodeReleaseResult, { command: "release.use" }>,
 ): string => {
-  const { applied, plan } = result;
+  const { applied, plan, restored } = result;
   if (plan.unchanged) {
     return `${plan.to} is already selected for profile ${plan.profile}; nothing was changed.\n`;
   }
   if (applied) {
-    return `Selected ${plan.to} for profile ${plan.profile} (was ${plan.from ?? "none"}). Start the Node again through the launcher in bin/.\n`;
+    return `${restored === undefined ? "" : `${restored}\n`}Selected ${plan.to} for profile ${plan.profile} (was ${plan.from ?? "none"}). Start the Node again through the launcher in bin/.\n`;
   }
   const schema =
     plan.state.schemaVersion === undefined
       ? ""
       : ` (schema ${String(plan.state.schemaVersion)})`;
+  const restore =
+    plan.restore === undefined
+      ? ""
+      : `\n  restore      migration-backups/${plan.restore.backup} (schema ${String(plan.restore.schemaVersion)}), before the switch`;
   return `Preview, nothing was changed.
   profile      ${plan.profile}
   from         ${plan.from ?? "none"}
   to           ${plan.to}
   interpreter  ${plan.interpreter}
-  data         ${plan.state.verdict}${schema}
+  data         ${plan.state.verdict}${schema}${restore}
   digest       ${plan.digest}
 Apply it with '--yes', pipe this preview (with '--json') to '--confirm-stdin', or confirm this exact plan:
   maia-node release use ${plan.to} --profile ${plan.profile} --confirm-digest ${plan.digest}

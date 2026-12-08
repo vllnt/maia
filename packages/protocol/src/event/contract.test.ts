@@ -263,6 +263,13 @@ describe("event kind registry", () => {
       kinds.map(() => ({ exposure: "internal", source: "turn" })),
     );
   });
+  it("registers a turn's compaction as an internal turn kind", () => {
+    expect(findEventKind("turn.compacted")).toMatchObject({
+      exposure: "internal",
+      source: "turn",
+      version: 1,
+    });
+  });
   it("registers the pairing change as an internal node kind", () => {
     expect(findEventKind("node.pairing.changed")).toMatchObject({
       exposure: "internal",
@@ -337,6 +344,10 @@ describe("event kind registry", () => {
       "admission.refused",
       "approval.requested",
       "approval.resolved",
+      "trigger.cancelled",
+      "trigger.created",
+      "trigger.expired",
+      "trigger.fired",
       "drift.raised",
       "drift.settled",
       "goal.changed",

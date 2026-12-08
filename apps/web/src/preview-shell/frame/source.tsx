@@ -6,7 +6,55 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { AttentionItem, PreviewData, SendMode, SettingsChange } from "..";
+import type {
+  AttentionItem,
+  ConversationMessage,
+  PreviewData,
+  SendMode,
+  SettingsChange,
+} from "..";
+
+/** One occurrence the Node found: its message, its offset there and its excerpt. */
+export type HistoryMatch = {
+  readonly after: string;
+  readonly before: string;
+  readonly match: string;
+  readonly messageIndex: number;
+  readonly start: number;
+};
+
+/** A page of occurrences, `offset` of them before it, out of `total`. */
+export type HistoryMatchPage = {
+  readonly matches: readonly HistoryMatch[];
+  readonly offset: number;
+  readonly total: number;
+};
+
+/** What the find bar shows of one read: loading, failed, or its value. */
+export type FindLoaded<TValue> =
+  | { readonly fault: string; readonly status: "failed" }
+  | {
+      readonly refreshFault?: string;
+      readonly status: "ready";
+      readonly value: TValue;
+    }
+  | { readonly status: "loading" };
+
+/** One read the find bar subscribes to with `useSyncExternalStore`. */
+export type FindRead<TValue> = {
+  readonly current: () => FindLoaded<TValue>;
+  readonly refresh: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+export type HistoryFindReader = {
+  readonly around: (offset: number) => FindRead<readonly ConversationMessage[]>;
+  readonly search: (
+    query: string,
+    offset: number,
+  ) => FindRead<HistoryMatchPage>;
+  readonly sessionId: string;
+};
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -218,6 +266,11 @@ export type ResumeOutcome =
 
 /** The Session snapshot the composer uses for sending. */
 export type ControlSnapshot = {
+  /**
+   * The open goal's state as the page's Session list holds it. A goal moves
+   * without the Session's revision, so its change reads the bar again.
+   */
+  readonly goal?: SessionControl["goal"];
   readonly revision: string;
   readonly sessionId: string;
   readonly starting: boolean;
@@ -325,6 +378,8 @@ export type ShellSource = {
   readonly dataOf: (workspaceId?: string) => PreviewData;
   /** Lists the editors on the Node's machine and opens a Session's worktree in one; absent where the page cannot. */
   readonly editor?: EditorPort;
+  /** Finds text and loads match context for the Session shown by this source. */
+  readonly historyFind?: HistoryFindReader;
   /**
    * The Node's Inbox item commands, each at the revision the page read:
    * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
@@ -462,6 +517,11 @@ export type MenuBinder = (
 
 const MenuBinderContext = createContext<MenuBinder | undefined>(undefined);
 
+/** Shows the number of items that need the person on a shell's app icon; zero clears it. */
+export type BadgeSetter = (count: number) => void;
+
+const BadgeContext = createContext<BadgeSetter | undefined>(undefined);
+
 const NO_BUILD: BuildFacts = {};
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
@@ -473,6 +533,7 @@ export const ShellSourceProvider = ({
   checkout,
   children,
   failure,
+  setBadge,
   source,
   status = source === undefined ? "starting" : "ready",
   unconfirmedSignOut = false,
@@ -490,6 +551,8 @@ export const ShellSourceProvider = ({
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
+  /** A shell's app icon badge; none in a browser. */
+  readonly setBadge?: BadgeSetter;
   readonly source?: ShellSource;
   readonly status?: ShellStatus;
   /**
@@ -506,7 +569,9 @@ export const ShellSourceProvider = ({
             <FailureContext value={failure}>
               <UnconfirmedSignOutContext value={unconfirmedSignOut}>
                 <MenuBinderContext value={bindMenu}>
-                  <SourceContext value={source}>{children}</SourceContext>
+                  <BadgeContext value={setBadge}>
+                    <SourceContext value={source}>{children}</SourceContext>
+                  </BadgeContext>
                 </MenuBinderContext>
               </UnconfirmedSignOutContext>
             </FailureContext>
@@ -525,6 +590,9 @@ export const useShellChannel = () => use(ChannelContext);
 
 /** A shell's native menu bar; none in a browser. */
 export const useShellMenuBinder = () => use(MenuBinderContext);
+
+/** A shell's app icon badge; none in a browser. */
+export const useShellBadge = () => use(BadgeContext);
 
 /** The checkout a dev Node runs from; none on any other build. */
 export const useShellCheckout = () => use(CheckoutContext);

@@ -9,7 +9,8 @@
 //! (`MAIA_DESKTOP_SYNC_LAUNCH`: `hidden` or `minimized`), and answers the
 //! harness on a Unix socket: `watch <json text>` stamps, inside the page, the
 //! epoch milliseconds at which the page's text first holds that text,
-//! `read` returns every stamp and `source` returns the stamping script. The
+//! `read` returns every stamp, `source` returns the stamping script and
+//! `pick <json key>` picks a Node in the page's Node field. The
 //! socket thread blocks in `accept`, so the probe adds no timer or wakeup to
 //! the app while it waits.
 use std::{
@@ -49,6 +50,29 @@ const WATCH: &str = r#"((text) => {
   probe.observer ??= new MutationObserver(check);
   probe.observer.observe(document, { characterData: true, childList: true, subtree: true });
   check();
+})"#;
+
+/// Picks the Node whose key the harness names in the page's Node field, as
+/// a person does, and answers whether the field offered it. The page reads
+/// its Node list only while shown, and the window never shows: until the
+/// pick, the page's own code sees a shown page (the window stays hidden),
+/// and 10 s after it, its real state again, before the run measures.
+const PICK: &str = r#"((key) => {
+  const visibility = () => document.dispatchEvent(new Event("visibilitychange"));
+  const field = [...document.querySelectorAll("select")].find((select) =>
+    [...select.options].some((option) => option.value === key));
+  if (field === undefined) {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    visibility();
+    return JSON.stringify(false);
+  }
+  field.value = key;
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  setTimeout(() => {
+    delete document.visibilityState;
+    visibility();
+  }, 10000);
+  return JSON.stringify(true);
 })"#;
 
 const READ: &str = "JSON.stringify(window.__maiaSyncProbe?.seen ?? {})";
@@ -167,6 +191,13 @@ fn command(app: &AppHandle, line: &str) -> String {
             Ok(()) => r#"{"ok":true}"#.into(),
             Err(_) => r#"{"error":"eval_failed"}"#.into(),
         };
+    }
+    if let Some(key) = line.strip_prefix("pick ") {
+        let Ok(key) = serde_json::from_str::<String>(key) else {
+            return r#"{"error":"bad_key"}"#.into();
+        };
+        let script = format!("{PICK}({})", serde_json::Value::String(key));
+        return evaluated(&window, &script);
     }
     match line {
         "source" => serde_json::Value::String(WATCH.into()).to_string(),

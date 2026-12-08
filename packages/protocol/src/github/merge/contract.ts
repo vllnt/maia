@@ -48,3 +48,5 @@ export const prMergeConfirmResultSchema = makeEffectRuntimeSchema(
 export type PrMergeConfirmResult = InferRuntimeSchema<
   typeof prMergeConfirmResultSchema
 >;
+/** Either merge result, as the Node answers it. */
+export type PrMergeResult = PrMergeConfirmResult | PrMergePreviewResult;

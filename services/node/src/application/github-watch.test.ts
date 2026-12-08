@@ -108,32 +108,25 @@ const makeNode = (session: {
   return { sent, wake };
 };
 
-const wakeInput = (eventKeys: readonly string[] = ["check:11"]) => ({
-  eventKeys,
+const wakeInput = () => ({
+  commandIdAt: (revision: string) => `prwake_batch_${revision}`,
   linkId: LINK_ID,
   sessionId: "session_01",
   text: "A check failed.",
 });
 
 describe("waking a Session for its pull request", () => {
-  it.effect("queues nothing for a Session that is not running", () =>
-    Effect.gen(function* () {
-      const { sent, wake } = makeNode({ revision: "3", state: "idle" });
-      expect(yield* wake(wakeInput())).toBe("not_running");
-      expect(sent).toEqual([]);
-    }),
-  );
-
   it.effect(
-    "sends one turn to a running Session as the watcher, at the Session's revision",
+    "sends one turn as the watcher, under the batch's command, at the Session's revision",
     () =>
       Effect.gen(function* () {
         const { sent, wake } = makeNode({ revision: "3", state: "running" });
-        expect(yield* wake(wakeInput())).toBe("delivered");
+        expect(yield* wake(wakeInput())).toBe("turn_wake");
         expect(sent).toHaveLength(1);
         expect(sent[0]).toMatchObject({
           actorId: `actor_node-automation_pr-watcher_${LINK_ID}`,
           parameters: {
+            commandId: "prwake_batch_3",
             expectedRevision: "3",
             input: { text: "A check failed.", type: "text" },
             sessionId: "session_01",
@@ -144,28 +137,14 @@ describe("waking a Session for its pull request", () => {
   );
 
   it.effect(
-    "keys the command by link, events and Session revision, so a retried wake replays",
+    "sends to a Session that does not run, so the send's resume or start brings it back",
     () =>
       Effect.gen(function* () {
-        const commandIds = yield* Effect.forEach(
-          [
-            { events: ["check:11"], revision: "3" },
-            { events: ["check:11"], revision: "3" },
-            { events: ["check:12"], revision: "3" },
-            { events: ["check:11"], revision: "4" },
-          ],
-          ({ events, revision }) =>
-            Effect.gen(function* () {
-              const { sent, wake } = makeNode({ revision, state: "running" });
-              yield* wake(wakeInput(events));
-              return sent[0]?.parameters.commandId ?? "";
-            }),
-        );
-        const [first, same, otherEvent, otherRevision] = commandIds;
-        expect(first).toMatch(/^prwake_[0-9a-f]{48}$/u);
-        expect(same).toBe(first);
-        expect(otherEvent).not.toBe(first);
-        expect(otherRevision).not.toBe(first);
+        const { sent, wake } = makeNode({ revision: "2", state: "idle" });
+        yield* wake(wakeInput());
+        expect(
+          sent.map(({ parameters }) => parameters.expectedRevision),
+        ).toEqual(["2"]);
       }),
   );
 

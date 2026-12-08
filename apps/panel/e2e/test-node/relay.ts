@@ -1,4 +1,6 @@
 import {
+  NODE_API_PANEL_OBSERVATION_PATH,
+  NODE_API_PANEL_OBSERVATION_TICKET_PATH,
   NODE_API_PANEL_OPERATION_PATH,
   nodeApiHttpRequestSchema,
 } from "@maiaos/protocol";
@@ -7,6 +9,12 @@ import type { Page, Route } from "@playwright/test";
 
 /** The panel's operation path, matched on any origin the page loads from. */
 const OPERATIONS = `**${NODE_API_PANEL_OPERATION_PATH}`;
+
+/** The panel's observation ticket path, matched on any origin the page loads from. */
+const TICKETS = `**${NODE_API_PANEL_OBSERVATION_TICKET_PATH}`;
+
+/** A ticket in the Node's format; the relay's observation socket never checks it. */
+const RELAY_TICKET = "r".repeat(43);
 
 /** The envelope the panel posted, checked against the Node API's request schema. */
 const envelopeOf = (route: Route) =>
@@ -18,6 +26,10 @@ const envelopeOf = (route: Route) =>
  * transport adds the test Node's credential in place of the panel's session,
  * so a relay spec drives the screens without a sign-in. `served.spec.ts`
  * proves the sign-in and the session against the Node's own panel route.
+ *
+ * The relay carries no change feed: it hands the page a ticket and holds its
+ * observation socket open without a frame, so the screens read on their
+ * timers. `served.spec.ts` proves the live feed against the Node itself.
  */
 export const relayToNode = async (page: Page, transport: MaiaTransport) => {
   await page.route(OPERATIONS, async (route) => {
@@ -26,6 +38,15 @@ export const relayToNode = async (page: Page, transport: MaiaTransport) => {
       .then((json) => route.fulfill({ json }))
       .catch(() => route.abort("failed"));
   });
+  await page.route(TICKETS, (route) =>
+    route.fulfill({ json: { ticket: RELAY_TICKET } }),
+  );
+  await page.routeWebSocket(
+    (url) => url.pathname === NODE_API_PANEL_OBSERVATION_PATH,
+    (socket) => {
+      socket.onClose(() => socket.close());
+    },
+  );
 };
 
 /** What a spec answers one method with, in place of the Node. */

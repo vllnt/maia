@@ -23,6 +23,7 @@ export {
   PAD_X,
   PRIMARY,
   ROW_TEXT,
+  SELECTED,
 } from "./styles";
 export { checkSummaryOf, overallOf, webLinkOf } from "./summary";
 export { TERMINAL_ID, TerminalPane } from "./terminal";

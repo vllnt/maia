@@ -1227,6 +1227,11 @@ const operatorRecordRequests = [
   ],
   ["discovery.sessions.list", {}, /operator/u],
   ["session.history.read", { sessionId: "session_01" }, /operator/u],
+  [
+    "session.history.search",
+    { limit: 5, query: "text", sessionId: "session_01" },
+    /operator/u,
+  ],
   ["interaction.list", { limit: 10 }, /^External interactions require/u],
   ["port.lease.list", { limit: 10 }, /^Port leases require/u],
   [

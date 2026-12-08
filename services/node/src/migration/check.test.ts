@@ -10,8 +10,10 @@ import { beforeEach, describe, expect } from "vitest";
 
 import { makeAgentsDatabaseOperations } from "../agents/index.js";
 import { makeDiscoveryDatabaseOperations } from "../discovery/index.js";
+import { declareCapabilities } from "../harness/registry/index.js";
 import { makeRoutineDatabaseOperations } from "../routine/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { seedTestAgent } from "../testing/agent.js";
 import {
   grantTestConnection,
   seedTestConnection,
@@ -85,6 +87,12 @@ const agent = (project?: string): MigrationPlanCheckItem => ({
   instruction: "Review each pull request.",
   name: "Reviewer",
   ...(project === undefined ? {} : { projectId: project }),
+});
+
+/** An Agent of the Project with an effort, a model or a Connection. */
+const routed = (route: object): MigrationPlanCheckItem => ({
+  ...agent(projectId),
+  ...route,
 });
 
 const session = (project?: string): MigrationPlanCheckItem => ({
@@ -185,6 +193,106 @@ describe("migration.plan.check", () => {
         ]);
         const other = yield* check([agent(projectId)], "actor_someone_else");
         expect(codesOf(other)).toEqual(["configuration_invalid"]);
+      }),
+  );
+
+  it.effect(
+    "refuses an Agent or a routine whose executor cannot run on this Node yet, naming the integration to approve",
+    () =>
+      Effect.gen(function* () {
+        const reason =
+          "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.";
+        let approved = false;
+        const executors = {
+          registrations: [
+            { capabilities: declareCapabilities({}), id: "claude-code" },
+            {
+              capabilities: declareCapabilities({}),
+              id: "codex-cli",
+              unavailable: () =>
+                Effect.sync(() => (approved ? undefined : reason)),
+            },
+          ],
+          runtime: () => Effect.void,
+        };
+        const services = servicesOf((base) => ({ ...base, executors }));
+        const agentId = `agent_${"c".repeat(32)}`;
+        seedTestAgent(database, { agentId, projectId });
+        const items: readonly MigrationPlanCheckItem[] = [
+          agent(projectId),
+          routed({ harness: "claude-code" }),
+          agent("project_missing"),
+          { class: "routines", schedule: hourly, template },
+          { class: "routines", schedule: hourly },
+          { class: "routines", schedule: everyFourMinutes, template },
+          {
+            class: "routines",
+            schedule: hourly,
+            template: { agentId, projectId, prompt: "Check the queue." },
+          },
+        ];
+        const forecasts = yield* check(items, actorId, services);
+        const unavailable = {
+          code: "executor_unavailable",
+          fix: "If no one approved the codex-cli binary on this Node, run 'maia integration plan codex' and 'maia integration apply codex --plan <plan-id>'; otherwise do what the reason says. Then plan again.",
+          forecast: "refuse",
+          reason,
+        };
+        expect(forecasts).toEqual([
+          unavailable,
+          { forecast: "create" },
+          expect.objectContaining({ code: "resource_not_found" }),
+          unavailable,
+          { forecast: "create" },
+          expect.objectContaining({ code: "routine_interval_too_short" }),
+          unavailable,
+        ]);
+        approved = true;
+        expect(codesOf(yield* check(items, actorId, services))).toEqual([
+          "create",
+          "create",
+          "resource_not_found",
+          "create",
+          "create",
+          "routine_interval_too_short",
+          "create",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "checks an Agent's effort, model and Connection as its create does",
+    () =>
+      Effect.gen(function* () {
+        const served = seedTestConnection(database, "codex-default", {
+          systemDefault: true,
+        });
+        const other = seedTestConnection(database, "claude-default", {
+          executor: "claude-code",
+          systemDefault: true,
+        });
+        const forecasts = yield* check(
+          [
+            routed({ connectionId: served, effort: "high", model: "model-a" }),
+            routed({ effort: "high" }),
+            routed({ effort: "high", harness: "maia-agent" }),
+            routed({ model: "model-a" }),
+            routed({ connectionId: other, model: "model-a" }),
+            routed({ connectionId: "connection_missing", model: "model-a" }),
+          ],
+          actorId,
+        );
+        expect(codesOf(forecasts)).toEqual([
+          "create",
+          "create",
+          "invalid_argument",
+          "invalid_argument",
+          "configuration_invalid",
+          "resource_not_found",
+        ]);
+        expect(forecasts[2]).toMatchObject({
+          fix: expect.stringMatching(/takes its effort and model/u),
+        });
       }),
   );
 

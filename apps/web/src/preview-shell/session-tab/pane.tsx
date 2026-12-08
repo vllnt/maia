@@ -155,7 +155,7 @@ const Branch = ({
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
   sessionId,
-  tab: { branch, changes, lineage, node, pullRequests },
+  tab: { branch, changes, details, lineage, node, pullRequests },
   worktree,
 }: {
   readonly sessionId: string;
@@ -165,10 +165,17 @@ const TabView = ({
   const dock = useDock();
   return (
     <div className="h-full overflow-y-auto pb-4">
-      {node.length === 0 ? null : (
-        <Section title="Node">
-          <Lines lines={node} />
-        </Section>
+      {(
+        [
+          ["Node", node],
+          ["Details", details],
+        ] as const
+      ).map(([title, lines]) =>
+        lines.length === 0 ? null : (
+          <Section key={title} title={title}>
+            <Lines lines={lines} />
+          </Section>
+        ),
       )}
       <Branch lines={branch} sessionId={sessionId} />
       {changes.length === 0 ? null : (

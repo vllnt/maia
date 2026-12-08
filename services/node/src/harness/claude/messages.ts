@@ -4,7 +4,10 @@ import type {
   SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import type { TurnSignalReport } from "../conversation/index.js";
+import type {
+  TurnCompaction,
+  TurnSignalReport,
+} from "../conversation/index.js";
 
 import { sdkNull } from "./sdk-values.js";
 
@@ -120,11 +123,37 @@ const unreadable = (name: string): TurnSignalReport => ({
   set: "unknown",
 });
 
+const tokenCount = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+
+/**
+ * What a compact boundary says of its compaction: why it ran and the
+ * context's tokens before and after, each where Claude Code reports it; `true`
+ * alone when it names no trigger this version reads.
+ */
+const compactionOf = (
+  message: Extract<SDKMessage, { subtype: "compact_boundary" }>,
+): true | TurnCompaction => {
+  const metadata: unknown = message.compact_metadata;
+  if (typeof metadata !== "object" || metadata === null) return true;
+  const trigger: unknown = Reflect.get(metadata, "trigger");
+  if (trigger !== "auto" && trigger !== "manual") return true;
+  const tokensBefore = tokenCount(Reflect.get(metadata, "pre_tokens"));
+  const tokensAfter = tokenCount(Reflect.get(metadata, "post_tokens"));
+  return {
+    trigger,
+    ...(tokensBefore === undefined ? {} : { tokensBefore }),
+    ...(tokensAfter === undefined ? {} : { tokensAfter }),
+  };
+};
+
 const systemSignal = (
   message: Extract<SDKMessage, { type: "system" }>,
 ): TurnSignalReport | undefined => {
   if (message.subtype === "compact_boundary")
-    return { clear: "compacting", compacted: true };
+    return { clear: "compacting", compacted: compactionOf(message) };
   if (message.subtype === "api_retry")
     return message.error_status === 429 ? { set: "rate_limited" } : undefined;
   if (message.subtype !== "status") return undefined;

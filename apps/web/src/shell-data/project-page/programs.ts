@@ -7,20 +7,26 @@ import type { PageView } from "../../preview-shell/project-page";
 export const HISTORY_SIZE = 20;
 
 /**
- * A Project's Home page (`project.page.show` by the slug `home`) and its
- * latest revisions (`project.page.history`; the Home's id is its Project's),
- * read together so the tab never shows a page beside another page's history.
- * The Node evaluates the live blocks and metric freshness in the same show.
+ * One of a Project's pages (`project.page.show` by its id, or the Home by
+ * the slug `home` when the tab names none) and its latest revisions
+ * (`project.page.history`; the Home's id is its Project's), read together so
+ * the tab never shows a page beside another page's history. The Node
+ * evaluates the live blocks and metric freshness in the same show.
  */
-export const readProjectPage = (projectId: string) =>
+export const readProjectPage = (projectId: string, pageId?: string) =>
   Effect.all(
     [
       readNode((client, options) =>
-        client.showProjectPage({ projectId, slug: "home" }, options),
+        client.showProjectPage(
+          pageId === undefined
+            ? { projectId, slug: "home" }
+            : { pageId, projectId },
+          options,
+        ),
       ),
       readNode((client, options) =>
         client.listProjectPageHistory(
-          { limit: HISTORY_SIZE, pageId: projectId, projectId },
+          { limit: HISTORY_SIZE, pageId: pageId ?? projectId, projectId },
           options,
         ),
       ),
@@ -35,3 +41,9 @@ export const readProjectPage = (projectId: string) =>
       page: shown.page,
     })),
   );
+
+/** A Project's active pages (`project.page.list`), for the tab's page list. */
+export const readProjectPages = (projectId: string) =>
+  readNode((client, options) =>
+    client.listProjectPages({ projectId }, options),
+  ).pipe(Effect.map(({ pages }) => pages));

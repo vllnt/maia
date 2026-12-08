@@ -128,6 +128,8 @@ export type DesktopApp = {
   readonly expectBehind: () => void;
   /** Opens `path` in the app's page. */
   readonly go: (path: string) => Promise<void>;
+  /** Picks the Node `key` names in the page's Node field; false while the field does not offer it. */
+  readonly pick: (key: string) => Promise<boolean>;
   /** The app's process. */
   readonly pid: number;
   /** The epoch milliseconds the page's text first held each watched text. */
@@ -171,6 +173,12 @@ const opened = async (
   return opened(child, socket, until);
 };
 
+/** Fails when `child` sits in front: the run must never take focus. */
+const expectBehindOf = (child: ChildProcess) => () => {
+  if (frontPid() === child.pid)
+    throw new Error("Desktop came in front during the run; it stops.");
+};
+
 /** The harness's handle on a launched app. */
 const appOf = (
   child: ChildProcess,
@@ -179,13 +187,12 @@ const appOf = (
 ): Omit<DesktopApp, "pid" | "stop"> => {
   const command = async (line: string) => askProbe(socket, line);
   return {
-    expectBehind: () => {
-      if (frontPid() === child.pid)
-        throw new Error("Desktop came in front during the run; it stops.");
-    },
+    expectBehind: expectBehindOf(child),
     go: async (path) => {
       await command(`go ${JSON.stringify(path)}`);
     },
+    pick: async (key) =>
+      (await command(`pick ${JSON.stringify(key)}`)) === true,
     seen: async () => stampsOf(await command("read")),
     source: async () => String(await command("source")),
     state: async () => {

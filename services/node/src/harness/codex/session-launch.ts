@@ -8,6 +8,7 @@ import {
 
 import { mcpServerKey } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexGatewayArguments,
@@ -277,6 +278,12 @@ export const CODEX_WORKER_PROMPT_ARGUMENTS = [
   "-c",
   "agents.enabled=false",
 ] as const;
+
+/**
+ * The worker Skill as developer instructions, under a line naming it, for
+ * a Codex Session whose own Skills list cannot show it.
+ */
+export const CODEX_WORKER_SKILL_INSTRUCTIONS = `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`;
 
 /** The instructions a profile carries: each present part, in order. */
 export const codexInstructions = (
@@ -628,6 +635,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(
     codexInstructions([
+      CODEX_WORKER_SKILL_INSTRUCTIONS,
       input.activation.projectInstructions,
       input.activation.executor.instruction,
     ]),
@@ -639,8 +647,9 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
  * A host-authority app-server: no profile, prompt or worker override, so
  * Codex runs with the user's own configuration plus the model the Session
  * names and the question tool outside Plan mode, whose questions reach a
- * person; as developer instructions, its Project's instructions
- * ahead of its Agent's, as every Codex Session gets them; and, when the
+ * person; as developer instructions, the worker Skill, then its Project's
+ * instructions ahead of its Agent's, which replace any the user's own
+ * configuration sets, for this launch alone; and, when the
  * launch has one, Maia's worker MCP server reading the Session's own
  * credential file, as a sandboxed Session gets it (G1). Its environment is
  * the host allow-list, which never carries the credential. The thread's

@@ -4,7 +4,6 @@ import { Effect, FileSystem, Layer, Ref, type Scope } from "effect";
 
 import {
   encodeSelection,
-  MIGRATES_REFUSAL,
   readSelection,
   type ReleaseLayout,
 } from "../../../release/index.js";
@@ -45,12 +44,8 @@ export type MacWorldOptions = {
    * (an unfinished update), or `release use`.
    */
   readonly fail?: "install" | "stop" | "update" | "updateAfterSwitch" | "use";
-  /**
-   * `release update` refuses, as it does for a release that migrates the
-   * profile's data: its preview and its `--yes` (`always`), or its `--yes`
-   * alone after the preview passed (`confirmed`).
-   */
-  readonly refuseUpdate?: "always" | "confirmed";
+  /** `release update` refuses before it changes anything, as it does for data the release cannot read. */
+  readonly refuseUpdate?: boolean;
   /** The version whose Node never answers ready. */
   readonly unready?: string;
 };
@@ -85,15 +80,10 @@ const answer = (exitCode: number, stderr = "") =>
 const refusal = (exitCode: number, message: string) =>
   answer(exitCode, JSON.stringify({ error: { message }, ok: false }));
 
-/** Whether a release refuses as migrating: a `release use --dry-run` preview, or `release update --yes` when `preview` is false. */
-const refusesUpdate = (options: MacWorldOptions, preview: boolean) =>
-  options.refuseUpdate === "always" ||
-  (options.refuseUpdate === "confirmed" && !preview);
-
-const migrating = (version: string) =>
+const unreadable = (version: string) =>
   refusal(
     69,
-    `Profile default is migrates for ${version}: ${MIGRATES_REFUSAL}. Nothing was changed.`,
+    `Profile default is unreadable for ${version}: the target cannot read it. Nothing was changed.`,
   );
 
 /** `release update <version> --yes` as the real command answers it, or as `options` makes it fail. */
@@ -106,7 +96,7 @@ const playUpdate = (
     current: version,
     previous: current,
   }));
-  if (refusesUpdate(options, false)) return migrating(version);
+  if (options.refuseUpdate === true) return unreadable(version);
   if (options.fail === "update") {
     return refusal(75, "Another release command holds the install lock.");
   }
@@ -135,9 +125,6 @@ const playRelease = (
   }
   if (verb === "update" && version !== undefined) {
     return playUpdate(selection, options, version);
-  }
-  if (verb === "use" && words.includes("--dry-run")) {
-    return refusesUpdate(options, true) ? migrating(version ?? "") : answer(0);
   }
   if (verb === "use" && options.fail === "use") {
     return refusal(70, "The launcher could not be replaced.");

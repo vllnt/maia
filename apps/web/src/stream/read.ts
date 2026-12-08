@@ -1,3 +1,4 @@
+import { isVendorExecutorId } from "@maiaos/protocol";
 import {
   classifyClientError,
   type Session,
@@ -47,6 +48,10 @@ export const hasHistory = ({
   latestTurnId,
 }: Pick<Session, "executor" | "latestTurnId">): boolean =>
   executor !== undefined && latestTurnId !== undefined;
+
+/** Find reads an adopted transcript before the Session runs its first Maia turn. */
+export const canFindHistory = ({ executor }: Pick<Session, "executor">) =>
+  executor !== undefined && isVendorExecutorId(executor.kind);
 
 const NO_HISTORY: Pick<Stream, "earlier" | "messages"> = {
   earlier: 0,

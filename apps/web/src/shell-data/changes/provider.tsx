@@ -54,7 +54,11 @@ import {
   useLiveGithubNow,
   useLiveGithubWorkspace,
 } from "../project-github";
-import { useLivePageNow, useLiveProjectPage } from "../project-page";
+import {
+  useLivePageNow,
+  useLiveProjectPage,
+  useLiveProjectPages,
+} from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -78,6 +82,7 @@ const GITHUB_READER: GithubReader = {
 const PAGE_READER: PageReader = {
   useNow: useLivePageNow,
   usePage: useLiveProjectPage,
+  usePages: useLiveProjectPages,
 };
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */

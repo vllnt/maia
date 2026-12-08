@@ -5,12 +5,13 @@ import type {
   ProjectPageHistoryResult,
   ProjectPageLive,
   ProjectPageShowResult,
+  ProjectPageSummary,
 } from "@maiaos/protocol";
 
 export type PageHistoryEntry = ProjectPageHistoryResult["entries"][number];
 
 /**
- * A Project's Home page at its current revision, its latest revisions,
+ * A Project's page at its current revision, its latest revisions,
  * newest first, and what the Node read for its live and metric blocks as
  * this reader.
  */
@@ -125,14 +126,48 @@ export type PageRead =
     }
   | { readonly status: "loading" };
 
-/** Who made a revision: the Agent and its Session when one did, else the person or the Node. */
-export const actorText = ({
-  agent,
-  principal,
-  sessionId,
-}: ProjectPageActor): string => {
+/** The Project's pages the tab can open, or why it has no list. */
+export type PagesRead =
+  | {
+      /** Reads again now; absent where there is no Node to ask. */
+      readonly retry?: () => void;
+      readonly status: "failed";
+      readonly text: string;
+    }
+  | {
+      readonly pages: readonly ProjectPageSummary[];
+      readonly status: "ready";
+    }
+  | { readonly status: "loading" };
+
+/** The Home's slug: the one page each Project has from its start. */
+export const HOME_SLUG = "home";
+
+/** The pages the tab offers: the active ones, the Home first, then the others by title. */
+export const pageChoicesOf = (
+  pages: readonly ProjectPageSummary[],
+): readonly ProjectPageSummary[] =>
+  pages
+    .filter(({ state }) => state === "active")
+    .sort(
+      (left, right) =>
+        Number(right.slug === HOME_SLUG) - Number(left.slug === HOME_SLUG) ||
+        left.title.localeCompare(right.title),
+    );
+
+/**
+ * Who made a revision, by name: the Session's title when the page knows
+ * that Session, else its Agent, else the person, a bot or the Node. The
+ * Session's id stays out of the text; the tab offers it on hover.
+ */
+export const authorOf = (
+  { agent, principal, sessionId }: ProjectPageActor,
+  sessionTitle?: string,
+): string => {
+  if (sessionId !== undefined && sessionTitle !== undefined)
+    return sessionTitle;
   if (agent !== undefined) return `Agent ${agent}`;
-  if (sessionId !== undefined) return `Session ${sessionId}`;
+  if (sessionId !== undefined) return "A Session";
   if (principal.kind === "node") return "Maia";
   return principal.kind === "bot" ? `Bot ${principal.id}` : "A person";
 };

@@ -292,6 +292,7 @@ session.git.ship.confirm
 session.git.ship.preview
 session.git.status
 session.history.read
+session.history.search
 session.inbox.ack
 session.inbox.check
 session.list
@@ -318,6 +319,8 @@ session.start
 session.stop
 session.switch.confirm
 session.switch.preview
+session.tools.set.confirm
+session.tools.set.preview
 session.tools.show
 session.unarchive
 session.usage-limit.set
@@ -350,6 +353,10 @@ terminal.session.resize
 terminal.session.restart
 terminal.session.signal
 terminal.show
+trigger.cancel
+trigger.create
+trigger.list
+trigger.show
 turn.attachment.policy
 turn.attachment.read
 turn.cancel

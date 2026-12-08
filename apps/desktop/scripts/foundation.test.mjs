@@ -76,6 +76,7 @@ const MAIN_PERMISSIONS = [
   "allow-page-busy-set",
   "allow-shell-update-apply",
   "allow-shell-menu-bind",
+  "allow-shell-badge-set",
   "allow-shell-ready",
 ];
 
@@ -83,7 +84,7 @@ const MAIN_PERMISSIONS = [
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, the app icon badge's count, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -112,6 +113,7 @@ const DESKTOP_COMMANDS = [
   "page_busy_set",
   "shell_update_apply",
   "shell_menu_bind",
+  "shell_badge_set",
   "shell_ready",
 ];
 
@@ -133,6 +135,7 @@ const desktopRustSources = () =>
     "src/folder_picker.rs",
     "src/shell_update.rs",
     "src/shell_menu.rs",
+    "src/app_badge.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -573,6 +576,26 @@ void test("Desktop compiles the sync timing probe only into a dev-sync-probe bui
   });
 });
 
+void test("only a dev-sync-probe build reads the ssh override", () => {
+  const remote = readTauriSource("src/node_remote.rs");
+  const production = remote.slice(
+    0,
+    remote.indexOf("#[cfg(test)]\nmod tests {"),
+  );
+  assert.equal(
+    [...production.matchAll(/MAIA_DESKTOP_SYNC_SSH"\)/gu)].length,
+    1,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*fn ssh_program\(\) -> PathBuf \{\s*std::env::var_os\("MAIA_DESKTOP_SYNC_SSH"\)/u,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(not\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\)\]\s*fn ssh_program\(\) -> PathBuf \{\s*PathBuf::from\(SSH_PROGRAM\)\s*\}/u,
+  );
+});
+
 void test("Desktop reads the voice credential from the login store only", () => {
   const voice = readTauriSource("src/voice_bridge.rs");
   const production = voice.slice(0, voice.indexOf("#[cfg(test)]"));
@@ -687,6 +710,7 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "page_busy_set",
     "session_attach",
     "session_detach",
+    "shell_badge_set",
     "shell_capabilities",
     "shell_menu_bind",
     "shell_pair",

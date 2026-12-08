@@ -243,6 +243,7 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session import
 session inbox ack
 session inbox check
@@ -273,6 +274,8 @@ session spawn-caps show
 session start
 session stop
 session switch
+session tools set
+session tools show
 session turn cancel
 session turn check
 session turn interrupt

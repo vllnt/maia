@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { hasControlCharacter } from "../envelope/index.js";
 import {
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
@@ -288,6 +289,45 @@ export const sessionHistoryReadResultEffectSchema = Schema.Struct({
   offset: count,
 });
 
+/** A literal search in the visible text of one Session's history. */
+export const sessionHistorySearchParametersEffectSchema = Schema.Struct({
+  limit: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_HISTORY_PAGE_SIZE, minimum: 1 }),
+  ),
+  offset: Schema.optional(count),
+  query: Schema.String.check(
+    Schema.isBetweenLength(1, 256),
+    Schema.makeFilter(
+      (value) => value.trim() === value && !hasControlCharacter(value),
+      { expected: "a trimmed one-line query" },
+    ),
+  ),
+  sessionId: id,
+});
+
+export const sessionHistorySearchResultEffectSchema = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      after: text(60),
+      before: text(60),
+      match: Schema.String.check(Schema.isBetweenLength(1, 256)),
+      messageIndex: count,
+      start: count.check(Schema.isLessThan(MAX_HISTORY_TEXT_CHARACTERS)),
+    }),
+  ).check(Schema.isMaxLength(MAX_HISTORY_PAGE_SIZE)),
+  method: Schema.Literal("session.history.search"),
+  /** Number of matches before this page, in transcript order. */
+  offset: count,
+  sessionId: id,
+  total: count,
+}).check(
+  Schema.makeFilter(
+    ({ matches, offset, total }) =>
+      matches.length <= Math.max(0, total - offset),
+    { expected: "a page within the total match count" },
+  ),
+);
+
 /** An opaque handle naming one stored adoption preview. */
 export const adoptionPreviewIdEffectSchema = Schema.String.check(
   Schema.isPattern(/^adopt_[A-Za-z0-9_-]{43}$/u),
@@ -534,6 +574,10 @@ export const discoveryRequestEffectSchema = Schema.Union([
     parameters: sessionHistoryReadParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.history.search"),
+    parameters: sessionHistorySearchParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.adopt.preview"),
     parameters: sessionAdoptPreviewParametersEffectSchema,
   }),
@@ -554,6 +598,7 @@ export const discoveryRequestEffectSchema = Schema.Union([
 export const discoveryResultEffectSchema = Schema.Union([
   discoverySessionsListResultEffectSchema,
   sessionHistoryReadResultEffectSchema,
+  sessionHistorySearchResultEffectSchema,
   sessionAdoptPreviewResultEffectSchema,
   sessionAdoptAlreadyAdoptedEffectSchema,
   sessionAdoptConfirmResultEffectSchema,

@@ -144,7 +144,7 @@ if (command === "--version") {
   let schemaVersion;
   let declared = true;
   try {
-    const root = /^root = "(.+)"$/mu.exec(readFileSync(join(process.env.MAIA_HOME, "config.toml"), "utf8"))[1];
+    const root = process.env.XDG_STATE_HOME ?? /^root = "(.+)"$/mu.exec(readFileSync(join(process.env.MAIA_HOME, "config.toml"), "utf8"))[1];
     const [found, schema] = readFileSync(join(root, "verdict"), "utf8").trim().split(" ");
     verdict = found;
     schemaVersion = schema === undefined ? undefined : Number(schema);

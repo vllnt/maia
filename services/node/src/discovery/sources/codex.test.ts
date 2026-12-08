@@ -343,6 +343,34 @@ describe("Codex threads through app-server", () => {
     ]);
   });
 
+  it("reads the final turn even when history spans more than fifty pages", async () => {
+    const id = "thread_long";
+    await writeFile(
+      join(root, "long.json"),
+      JSON.stringify({
+        items: {
+          [id]: Array.from({ length: 51 }, (_, index) => ({
+            id: `item_${String(index)}`,
+            text: "reply",
+            type: "agentMessage",
+          })),
+        },
+        threads: [
+          codexThread({
+            cwd: "/work/app",
+            historyMode: "paginated",
+            id,
+            updatedAt: now,
+          }),
+        ],
+      }),
+    );
+    const codex = await store("long.json");
+    const items = await Effect.runPromise(codex.items(id, own));
+    expect(items).toHaveLength(51);
+    expect(items.at(-1)?.item).toMatchObject({ id: "item_50" });
+  });
+
   it("pages a paginated thread through thread/turns/list, oldest first", async () => {
     const codex = await store();
     const items = await Effect.runPromise(codex.items("thread_paged", own));
@@ -356,7 +384,11 @@ describe("Codex threads through app-server", () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as { method: string; params: unknown })
-      .filter((request) => request.method === "thread/turns/list");
+      .filter(
+        (request) =>
+          request.method === "thread/turns/list" &&
+          (request.params as { threadId?: string }).threadId === "thread_paged",
+      );
     expect(pages).toHaveLength(3);
     expect(pages[0]?.params).toMatchObject({
       itemsView: "full",

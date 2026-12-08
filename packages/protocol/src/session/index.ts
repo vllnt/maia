@@ -101,6 +101,14 @@ export {
   type SessionSwitchConfirmParameters,
   sessionSwitchConfirmParametersSchema,
   type SessionSwitchPreviewParameters,
+  type SessionToolsSetConfirmParameters,
+  sessionToolsSetConfirmParametersSchema,
+  type SessionToolsSetConfirmResult,
+  sessionToolsSetConfirmResultSchema,
+  type SessionToolsSetPreviewParameters,
+  sessionToolsSetPreviewParametersSchema,
+  type SessionToolsSetPreviewResult,
+  sessionToolsSetPreviewResultSchema,
   type SessionUsageLimit,
   sessionUsageLimitSchema,
   type SessionUsageLimitSetParameters,
@@ -226,6 +234,7 @@ export {
   sessionGitShipPreviewParametersSchema,
   type SessionGitShipPreviewResult,
   sessionGitShipPreviewResultSchema,
+  type SessionGitShipResult,
 } from "./ship/index.js";
 export {
   type SessionRemoteChild,

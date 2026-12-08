@@ -8,6 +8,7 @@ export {
   prMergePreviewParametersSchema,
   type PrMergePreviewResult,
   prMergePreviewResultSchema,
+  type PrMergeResult,
   PULL_REQUEST_TARGET_TYPE,
   pullRequestTargetId,
 } from "./contract.js";

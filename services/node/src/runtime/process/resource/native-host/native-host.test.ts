@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Fiber, Ref, Stream } from "effect";
+import { Effect, Fiber, Logger, Ref, Stream } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { processResourcePolicy } from "../contract/index.js";
@@ -150,6 +150,53 @@ describe("native process-host hostile stream parser", () => {
 });
 
 describe("native process-host bounded output", () => {
+  it.each([
+    ["read_denial_shared_ancestor", undefined],
+    [
+      "read_denial_shared_ancestor:/tmp/example-projects",
+      "/tmp/example-projects",
+    ],
+  ])("explains how to recover from %s", async (diagnostic, folder) => {
+    const log: string[] = [];
+    const logger = Logger.make(({ message }) => log.push(String(message)));
+    const { exit, refusal } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const output = yield* makeNativeProcessHostOutput(4);
+        const state = yield* NativeProcessHostState.make(output, Effect.void);
+        yield* state.handle(
+          {
+            body: {
+              code: "path_invalid",
+              diagnostic,
+              phase: "prepare",
+            },
+            type: processHostMessageType.failed,
+          },
+          Effect.succeed(false),
+        );
+        const refusal = yield* Effect.flip(state.prepared);
+        const exit = yield* state.exit;
+        return { exit, refusal };
+      }).pipe(Effect.provide(Logger.layer([logger]))),
+    );
+    expect(refusal.message).toContain("a shared sticky directory");
+    expect(refusal.message).toContain(
+      "Set XDG_RUNTIME_DIR, runtime.root, or MAIA_HOME",
+    );
+    expect(exit).toMatchObject({
+      hostFailure: { diagnostic: refusal.message },
+    });
+    if (folder === undefined) {
+      expect(refusal.message).not.toContain(
+        "Check the Node log for the folder",
+      );
+    } else {
+      expect(refusal.message).toContain("Check the Node log for the folder");
+      expect(refusal.message).not.toContain(folder);
+      expect(log.join("\n")).toContain(folder);
+    }
+  });
+
   it("fails explicitly before bytes can exceed the combined pending budget", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

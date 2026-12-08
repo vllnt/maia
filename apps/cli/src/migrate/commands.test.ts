@@ -115,6 +115,30 @@ void test("forecasts an adoption for a native session the Node lists, and skips 
   );
 });
 
+void test("forecasts a refusal for a native session that still runs, as its adoption refuses", async () => {
+  const run = await plan(MIGRATION, {
+    flags: ACCOUNTABLE,
+    held: {
+      natives: [
+        { ...native, liveness: "live", livenessEvidence: "pid-record" },
+      ],
+    },
+  });
+  assert.equal(run.code, 0);
+  assert.deepEqual(
+    classOf(run, "sessions"),
+    counted([
+      item("session-41", {
+        action: "refuse",
+        code: "adoption_refused",
+        fix: "End it in the app that runs it, then plan again.",
+        reason: "The session is running (pid-record).",
+      }),
+      SESSION_FILE,
+    ]),
+  );
+});
+
 void test("reads every page of the Node's native sessions", async () => {
   const run = await plan(MIGRATION, {
     held: { natives: [{ ...native, nativeId: "thread-9" }, adoption] },
@@ -362,7 +386,7 @@ void test("skips an agent whose namesake is disabled or runs on another executor
         item(
           "agent-reviewer",
           unmatchedSkip(
-            "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
+            "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
           ),
         ),
       ]),
@@ -460,7 +484,7 @@ void test("skips an agent of the same name and another instruction, and a routin
       item(
         "agent-reviewer",
         unmatchedSkip(
-          "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
         ),
       ),
     ]),
@@ -602,6 +626,9 @@ void test("skips hosts under '--node': a host registers on this machine's Node",
   );
 });
 
+/** The reads of a plan whose agents name no model: it reads no Connection. */
+const UNMODELLED = READS.filter((method) => !method.startsWith("connection."));
+
 void test("sends the Node reads and nothing else, whatever it holds", async () => {
   const runs = await Promise.all([
     plan(MIGRATION),
@@ -623,8 +650,8 @@ void test("sends the Node reads and nothing else, whatever it holds", async () =
         "project.list",
         "receipt.get",
       ],
-      READS,
-      READS.filter((method) => method !== "node.remote.list"),
+      UNMODELLED,
+      UNMODELLED.filter((method) => method !== "node.remote.list"),
       [],
     ],
   );

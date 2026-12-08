@@ -48,7 +48,6 @@ export {
 export { type ReleaseDefault, releaseManifestOf } from "./release-default.js";
 export {
   awaitNodeReady,
-  lockNonce,
   NodeHealth,
   probeHost,
   readServiceState,

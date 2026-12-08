@@ -18,14 +18,14 @@ describe("automatic resume note", () => {
       stop: "unplanned",
     });
     expect(note.split("\n")[0]).toBe(
-      "Maia automatic resume 2 of 3 allowed in the last hour.",
+      "Maia Node restarted, turn resumed: automatic resume 2 of 3 allowed in the last hour.",
     );
-    expect(note).toContain("its result is unknown");
+    expect(note).toContain("the result of what was running is unknown");
     expect(note).toContain("Nobody has written to this Session since.");
     expect(note).toContain("Do not repeat an action that changes something");
   });
 
-  it("says that a stop nobody planned came without warning", () => {
+  it("says that the Node stopped when nobody planned the stop", () => {
     const note = resumeNote({
       actions: [],
       answered: [],
@@ -34,7 +34,7 @@ describe("automatic resume note", () => {
       stop: "unplanned",
     });
     expect(note).toContain(
-      "Maia stopped without warning while your previous turn was running.",
+      "The Maia Node stopped while your turn was running.",
     );
     expect(note).not.toContain("update");
   });
@@ -48,9 +48,9 @@ describe("automatic resume note", () => {
       stop: "update",
     });
     expect(note.split("\n")[2]).toBe(
-      "An update restarted the Maia Node while this Session was busy with your previous turn. That turn was cut off, so its result is unknown. Nobody has written to this Session since.",
+      "An update restarted the Maia Node while this Session was busy with your turn. Your work on it was cut off, so the result of what was running is unknown. Nobody has written to this Session since.",
     );
-    expect(note).not.toContain("without warning");
+    expect(note).not.toContain("stopped while");
   });
 
   it("admits that actions without approval are not recorded", () => {
@@ -141,9 +141,7 @@ describe("automatic resume note", () => {
       expect(note.indexOf("Run step 1")).toBeLessThan(
         note.indexOf("answered these requests"),
       );
-      expect(
-        note.endsWith("Then continue the work of your previous turn."),
-      ).toBe(true);
+      expect(note.endsWith("Then continue the work of this turn.")).toBe(true);
     });
 
     it("lists at most five answered requests and says when there are more", () => {

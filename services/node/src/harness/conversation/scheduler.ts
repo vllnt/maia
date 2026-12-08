@@ -107,9 +107,14 @@ export type ConversationActivation = Omit<
   readonly isCommandLine?: (text: string) => boolean;
   /** Starts fresh when the runtime definitively cannot resume, after its failed scope and slot close. */
   readonly onResumeUnavailable?: Effect.Effect<void, NodeRuntimeError>;
+  readonly onToolsRefreshed?: Effect.Effect<void, NodeRuntimeError>;
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
   /** Queues the wakes the runtime reports as turns on this Session; none takes no wake. */
   readonly queueWake?: QueueConversationWake;
+  /** At a turn boundary, claims recovery if the runtime's tool set is stale. */
+  readonly refreshTools?: (
+    refuseWhen: () => boolean,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
 };
 
 /** Terminal outcome of one accepted prompt, already mapped to Node errors. */
@@ -712,9 +717,9 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
 
 const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
   context: TurnContext,
-): Effect.fn.Return<void, NodeRuntimeError> {
+): Effect.fn.Return<boolean, NodeRuntimeError> {
   // A stopping Node claims nothing: a queued turn stays queued for the next start.
-  if (yield* context.state.sharedAdmission.stopping) return;
+  if (yield* context.state.sharedAdmission.stopping) return false;
   yield* context.activation.turns.beforeDispatch();
   yield* queuePendingWakes(
     context.wakes,
@@ -722,11 +727,15 @@ const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
     context.activation.sessionId,
   );
   // The validation above is asynchronous, so look again right before the claim.
-  if (yield* context.state.sharedAdmission.stopping) return;
+  if (yield* context.state.sharedAdmission.stopping) return false;
   const turn = yield* context.activation.turns.claimNext(
     context.state.sharedAdmission.stopping,
+    context.wakes.adopted.keys().next().value,
   );
-  if (turn === undefined) return;
+  if (turn === undefined)
+    return yield* context.activation.refreshTools?.(
+      () => context.wakes.adopted.size > 0 || context.wakes.pending.length > 0,
+    ) ?? Effect.succeed(false);
   const revalidated = yield* Effect.result(
     context.activation.turns.beforeDispatch(),
   );
@@ -739,8 +748,9 @@ const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
 });
 
 const runTurnWorker = (context: TurnContext, wake: Queue.Queue<boolean>) =>
-  Effect.forever(
-    Queue.take(wake).pipe(Effect.andThen(() => drainNextTurn(context))),
+  Queue.take(wake).pipe(
+    Effect.andThen(() => drainNextTurn(context)),
+    Effect.repeat({ until: (refresh) => refresh }),
   );
 
 type ActivationRun = {
@@ -795,6 +805,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
     conversation.failure,
     runTurnWorker(turnContextOf(run, conversation, delivered), run.wake),
   );
+  return "refresh-tools" as const;
 });
 
 type StartTracker = { invoked: boolean; started: boolean };
@@ -922,6 +933,7 @@ const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
       `maia.node.${run.state.runtimeName}_launch_withdrawn`,
       new Map([["sessionId", run.activation.sessionId]]),
     );
+    return;
   },
 );
 
@@ -938,7 +950,7 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
         activation: trackStart(run.activation, tracker),
       }),
     );
-    if (outcome._tag === "Success") return void 0;
+    if (outcome._tag === "Success") return outcome.success;
     const { invoked, started } = tracker;
     if (
       !invoked &&
@@ -1046,6 +1058,15 @@ const runTry = (target: ActivationTarget, token: symbol) =>
     Effect.ensuring(cleanupActivation(target.state, target.activation)),
     Effect.flatMap((unavailable) => {
       if (unavailable === undefined) return Effect.void;
+      if (unavailable === "refresh-tools")
+        return Effect.gen(function* () {
+          const { activation, state } = target;
+          if (
+            state.generations.get(activation.sessionId) === token &&
+            !(yield* state.sharedAdmission.stopping)
+          )
+            yield* activation.onToolsRefreshed ?? Effect.void;
+        });
       if (unavailable.code === "native_resume_unavailable")
         return handoffResumeUnavailable(target, token);
       return retryAfterWait(target.state, target.activation, {

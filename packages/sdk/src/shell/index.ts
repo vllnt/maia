@@ -1,3 +1,8 @@
+export {
+  MAX_SHELL_BADGE_COUNT,
+  setShellBadge,
+  type ShellBadgeInvoke,
+} from "./badge.js";
 export { pickShellFolder, type ShellFolderInvoke } from "./folder.js";
 export {
   readShellCapabilities,

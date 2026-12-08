@@ -47,7 +47,7 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
-import { ensureDefaultSubscription } from "../parent-wake/storage/index.js";
+import { ensureDefaultTrigger } from "../parent-wake/storage/index.js";
 import {
   capsAdmitChildAt,
   requireSessionChildCaps,
@@ -579,7 +579,7 @@ type PersistInput = Pick<
 
 /**
  * Links a new Session to its parent, if any: its lineage, its delegation, and
- * the default subscription a parent that opted in to its children's wakes
+ * the default trigger a parent that opted in to its children's wakes
  * holds on it (SUB-1), all in the create transaction.
  */
 const linkSessionParent = (
@@ -589,7 +589,7 @@ const linkSessionParent = (
 ): void => {
   insertSessionLineage(database, input.session.id, lineage);
   insertSessionDelegation(database, input.session, input.delegation);
-  ensureDefaultSubscription(database, {
+  ensureDefaultTrigger(database, {
     childSessionId: input.session.id,
     recordedAt: input.recordedAt,
   });

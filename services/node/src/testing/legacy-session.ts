@@ -44,10 +44,14 @@ import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
+  migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
+
+import { seedTriggersTableSql } from "./database.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [
@@ -138,6 +142,15 @@ ALTER TABLE session_turns DROP COLUMN reported_cost_usd;
 ALTER TABLE session_turns DROP COLUMN model;
 ALTER TABLE session_turns DROP COLUMN connection_id;
 ALTER TABLE session_turns DROP COLUMN harness;`;
+
+/** Drops what migration 147 adds, for a test that wrote rows with today's turn code before it. */
+export const dropTurnResumesSql = `DROP TABLE session_turn_resumes;
+ALTER TABLE session_turns DROP COLUMN resume_text;`;
+
+/** Removes migration 146's editable tool selection columns. */
+const dropToolSelectionRevisionSql = `
+ALTER TABLE sessions DROP COLUMN in_flight_tool_selection_json;
+ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -241,7 +254,10 @@ const writerRelationsSql =
   addSessionExecutorSettingsSql +
   migrationOneHundredFortySql +
   migrationOneHundredFortyOneSql +
-  migrationOneHundredFortyFourSql;
+  migrationOneHundredFortyFourSql +
+  migrationOneHundredFortySixSql +
+  migrationOneHundredFortySevenSql +
+  seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -253,8 +269,11 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropTurnResumesSql}
+    ${dropToolSelectionRevisionSql}
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}
+    DROP TABLE triggers;
     DROP TABLE session_tool_selections;
     DROP TABLE mcp_server_previews;
     DROP TABLE mcp_servers;

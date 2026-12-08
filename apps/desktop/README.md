@@ -64,7 +64,7 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** 21 Tauri commands (`node_request`,
+- **Narrow native bridge.** 22 Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
@@ -72,13 +72,14 @@ text works and microphone startup fails closed.
   `microphone_permission`, the three [dictation](#dictation) commands,
   [`folder_pick`](#folder-chooser), the three [update](#updates) commands
   `shell_update_status`, `page_busy_set` and `shell_update_apply`,
-  [`shell_menu_bind`](#menu-bar-macos), and `shell_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins. The web renderer calls fifteen
+  [`shell_menu_bind`](#menu-bar-macos), [`shell_badge_set`](#app-badge),
+  and `shell_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins. The web renderer calls sixteen
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 180 operations whose protocol feature
+  `node_request` admits only the 181 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -300,6 +301,21 @@ and the shortcuts sheet read. Desktop holds no list of commands.
   focus moves keep their keys, and the Workspace switcher offers
   Personal.
 
+## App badge
+
+The Dock icon shows how many items need the person: the count the page
+puts in front of its tab title, open Inbox items (approvals, questions,
+secret requests, must-reads, failed and finished turns) and machine
+health incidents. The page sends the count through `shell_badge_set`
+each time it changes; Desktop keeps no count of its own.
+
+- **Bounded.** A whole count from 0 to 9999; zero clears the badge, a
+  larger count is refused as `bounds_exceeded`, and the SDK sends a
+  larger one as 9999.
+- **Core API only.** The badge uses the window's own badge call, with no
+  plugin. Desktop shows no native OS notifications: those would need a
+  notification plugin, which needs its own review.
+
 ## Updates
 
 **Source candidate, with no update source yet.** The shell's own updates
@@ -394,7 +410,9 @@ when it quits, with at most 5 minutes and 1 MiB of answer per step:
    layout as `release install`, without a download or `pnpm`.
 3. `maia-node release use <version> --profile <profile> --yes --json`, run
    by the installed tree's own Node.js, so the selection never points into
-   the app.
+   the app. A version that migrates the profile's data is selected: the
+   switch records a restore point, and the Node migrates the data at its
+   first start, after a backup, which `release use previous` restores.
 4. `maia-node service install --profile <profile> --yes --json`: the
    per-user LaunchAgent that starts the Node now and at each login
    (`maia-node service remove` undoes it). The shell waits up to 30 seconds
@@ -477,6 +495,10 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   build does. Such a build launches on macOS without taking focus. It then
   hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
   that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
+  Such a build also reads `MAIA_DESKTOP_SYNC_SSH`, an absolute path that
+  replaces `/usr/bin/ssh` for remote Nodes: the harness's `--remote` case
+  points it at a stand-in that runs a second test Node's bridge on this Mac.
+  Every other build runs `/usr/bin/ssh` alone.
 
 ## Release channels
 

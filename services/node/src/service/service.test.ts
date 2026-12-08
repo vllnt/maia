@@ -398,7 +398,7 @@ layer(NodeFileSystem.layer)("the per-user service of a profile", (it) => {
           expect(second.plan.digest).not.toBe(first.plan.digest);
           expect("notice" in first.plan).toBe(false);
           expect(second.plan.notice).toMatch(
-            /^Applying restarts the Node: a turn .* is cut off and its result is unknown\. When the Node next starts it resumes that Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn .*\. The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, .* answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume\. In each case that sends no note, a message queued behind the turn still runs as written\.$/u,
+            /^Applying restarts the Node: a turn .* is cut off and its result is unknown\. When the Node next starts that turn continues as the same turn, with a note to its agent, before any message queued behind it, unless a Run dispatched the turn .*\. The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, .* answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume\. In each case the turn ends as cut, and a message queued behind it still runs as written\.$/u,
           );
           expect(second.plan.replaces).toMatch(/^[0-9a-f]{64}$/u);
           expect(second.plan.pinnedPath).toContain(`:${localBinOf(made)}:`);

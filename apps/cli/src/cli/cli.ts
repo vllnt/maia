@@ -5,7 +5,7 @@ import * as References from "effect/References";
 import type * as Scope from "effect/Scope";
 
 import {
-  argumentsAreBounded,
+  argumentLimitBreach,
   CliArgumentError,
   type CliDependencies,
   type CliIo,
@@ -91,7 +91,11 @@ type ParsedInvocation =
 
 const invalidInvocation = (
   message: string,
-  output: { readonly io: CliIo; readonly json: boolean },
+  output: {
+    readonly hint?: string;
+    readonly io: CliIo;
+    readonly json: boolean;
+  },
 ): ParsedInvocation => ({
   exitCode: reportError(createArgumentError(message), output),
   ok: false,
@@ -99,8 +103,9 @@ const invalidInvocation = (
 
 const parseInvocation = (input: CliInvocation): ParsedInvocation => {
   const output = { io: input.io, json: input.arguments_.includes("--json") };
-  if (!argumentsAreBounded(input.arguments_))
-    return invalidInvocation("Command arguments exceed the limit.", output);
+  const breach = argumentLimitBreach(input.arguments_);
+  if (breach !== undefined)
+    return invalidInvocation(breach.message, { ...output, hint: breach.hint });
   try {
     const parsed = parseArguments(input.arguments_);
     return parsed.jsonFlagCount > 1
@@ -774,6 +779,7 @@ const makeDefaultCliDependencies = (
       names: [
         "listDiscoveredSessions",
         "readSessionHistory",
+        "searchSessionHistory",
         "previewSessionAdopt",
         "confirmSessionAdopt",
       ],
@@ -1155,6 +1161,7 @@ const makeDefaultCliDependencies = (
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",
+        "showWatchedSession",
         "unlinkPullRequest",
         "watchPullRequest",
       ],

@@ -37,15 +37,41 @@ export class CliArgumentError extends Data.TaggedError("CliArgumentError")<{
   }
 }
 
-export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
-  arguments_.length <= MAX_ARGUMENT_COUNT &&
-  arguments_.every(
-    (argument) => Buffer.byteLength(argument, "utf8") <= MAX_TOKEN_BYTES,
-  ) &&
-  arguments_.reduce(
-    (total, argument) => total + Buffer.byteLength(argument, "utf8"),
-    0,
-  ) <= MAX_ARGUMENT_BYTES;
+/**
+ * The first limit a command line breaks, named with its number, and how to
+ * pass long text instead; none when the line is within bounds. The check runs
+ * before the CLI reads the command, so the advice names the options that carry text
+ * and leaves the command's own `--help` to say which it has. The message
+ * never repeats an argument.
+ */
+export const argumentLimitBreach = (
+  arguments_: readonly string[],
+): undefined | { readonly hint: string; readonly message: string } => {
+  const hint =
+    "Pass long text on standard input or from a file with --prompt-stdin, --from-file or --input-stdin, where the command has one. Run 'maia <command> --help' to see which.";
+  if (arguments_.length > MAX_ARGUMENT_COUNT)
+    return {
+      hint,
+      message: `Too many arguments: ${String(arguments_.length)} given, the limit is ${String(MAX_ARGUMENT_COUNT)}.`,
+    };
+  const sized = arguments_.map((argument, index) => ({
+    bytes: Buffer.byteLength(argument, "utf8"),
+    position: index + 1,
+  }));
+  const oversized = sized.find(({ bytes }) => bytes > MAX_TOKEN_BYTES);
+  if (oversized !== undefined)
+    return {
+      hint,
+      message: `Argument ${String(oversized.position)} is too long: ${String(oversized.bytes)} bytes, the limit for one argument is ${String(MAX_TOKEN_BYTES)} bytes.`,
+    };
+  const total = sized.reduce((sum, { bytes }) => sum + bytes, 0);
+  return total > MAX_ARGUMENT_BYTES
+    ? {
+        hint,
+        message: `The arguments are too long together: ${String(total)} bytes, the limit is ${String(MAX_ARGUMENT_BYTES)} bytes (${String(MAX_ARGUMENT_BYTES / 1024)} KiB).`,
+      }
+    : undefined;
+};
 
 /** The name `--node` and every Node label give this machine's own Node. */
 export const LOCAL_NODE = "local";

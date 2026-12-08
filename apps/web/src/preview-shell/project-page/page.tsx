@@ -1,16 +1,36 @@
 "use client";
 
-import type { ProjectPageBlock, ProjectPageLive } from "@maiaos/protocol";
+import { useState } from "react";
+
+import type {
+  ProjectPageActor,
+  ProjectPageBlock,
+  ProjectPageLive,
+  ProjectPageSummary,
+} from "@maiaos/protocol";
 import { cn } from "@vllnt/ui";
 
-import { HomeSection, META_TEXT, MUTED, PAD_X, ROW_TEXT } from "../dock";
+import {
+  FOCUS_RING,
+  HomeSection,
+  HOVER,
+  META_TEXT,
+  MUTED,
+  PAD_X,
+  ROW_TEXT,
+  SELECTED,
+} from "../dock";
+import { useFrameData } from "../frame";
 import { SkeletonRows } from "../onboarding";
+import { listedSessionOf, SessionHoverCard } from "../session-card";
 import { ActionButton, Notice, StatusChip } from "../settings";
 
 import {
-  actorText,
   agoOf,
+  authorOf,
+  HOME_SLUG,
   liveRowsOf,
+  pageChoicesOf,
   type PageHistoryEntry,
   type PageView,
   refusalText,
@@ -246,6 +266,29 @@ const Block = ({
   </article>
 );
 
+/**
+ * Who made a change, by name, with the Session's id on hover; a Session the
+ * page lists also opens its card, as in every Session list.
+ */
+const Author = ({ actor }: { readonly actor: ProjectPageActor }) => {
+  const data = useFrameData();
+  const { sessionId } = actor;
+  const session =
+    sessionId === undefined || data === undefined
+      ? undefined
+      : listedSessionOf(data, sessionId);
+  const name = authorOf(actor, session?.title);
+  return (
+    <span className="inline-block" data-author={sessionId} title={sessionId}>
+      {session === undefined ? (
+        name
+      ) : (
+        <SessionHoverCard session={session}>{name}</SessionHoverCard>
+      )}
+    </span>
+  );
+};
+
 const Revision = ({
   entry,
   now,
@@ -257,7 +300,7 @@ const Revision = ({
     <span className="tabular-nums">Revision {entry.revision}</span>
     <span className={MUTED}>
       {" "}
-      · {actorText(entry.actor)}
+      · <Author actor={entry.actor} />
       {now === undefined ? "" : ` · ${agoOf(entry.at, now)}`}
     </span>
     <p className={cn(META_TEXT, MUTED, "break-words")}>{entry.diffSummary}</p>
@@ -277,12 +320,13 @@ const Ready = ({
       <header className={cn(PAD_X, "space-y-1 py-3")}>
         <h3 className="text-base font-medium">{page.title}</h3>
         <p className={cn(META_TEXT, MUTED)}>{page.purpose}</p>
-        <p className={META_TEXT} data-testid="page-updated">
-          Revision {page.revision}, last changed by {actorText(page.updatedBy)}{" "}
+        <div className={META_TEXT} data-testid="page-updated">
+          Revision {page.revision}, last changed by{" "}
+          <Author actor={page.updatedBy} />{" "}
           <time dateTime={page.updatedAt} title={page.updatedAt}>
             {agoOf(page.updatedAt, now)}
           </time>
-        </p>
+        </div>
       </header>
       {page.blocks.map((block) => (
         <Block
@@ -310,14 +354,95 @@ const Ready = ({
   );
 };
 
+/** The Project's pages as rows, the open one marked; a row opens its page. */
+const PageList = ({
+  onPick,
+  open,
+  pages,
+}: {
+  readonly onPick: (pageId: string) => void;
+  /** The open page's id; the Home's until the person picks another. */
+  readonly open?: string;
+  readonly pages: readonly ProjectPageSummary[];
+}) => {
+  const selected =
+    open ?? pages.find(({ slug }) => slug === HOME_SLUG)?.id ?? "";
+  return (
+    <HomeSection count={pages.length} title="Pages">
+      <ul className={cn(PAD_X, "space-y-0.5")}>
+        {pages.map((page) => (
+          <li key={page.id}>
+            <button
+              aria-current={page.id === selected ? "page" : undefined}
+              className={cn(
+                ROW_TEXT,
+                HOVER,
+                FOCUS_RING,
+                "flex min-h-8 w-full items-center rounded-[var(--radius-control)] px-2 text-left",
+                page.id === selected ? SELECTED : undefined,
+              )}
+              onClick={() => {
+                onPick(page.id);
+              }}
+              type="button"
+            >
+              <span className="min-w-0 truncate">{page.title}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </HomeSection>
+  );
+};
+
 /**
- * A Project's Page tab: its Home page as people and agents keep it, when and
- * by whom it last changed, and its latest revisions. The page reads again
- * while the tab shows, so a routine's rebuild appears without a reload.
+ * The page list above the open page, when the Project has more than its
+ * Home; while it loads, nothing, and when the Node could not list, why.
  */
-export const ProjectPage = ({ projectId }: { readonly projectId: string }) => {
+const Pages = ({
+  onPick,
+  open,
+  projectId,
+}: {
+  readonly onPick: (pageId: string) => void;
+  readonly open?: string;
+  readonly projectId: string;
+}) => {
+  const read = usePageReader().usePages(projectId);
+  if (read.status === "loading") return null;
+  if (read.status === "failed") {
+    const { retry, text } = read;
+    return (
+      <div className={cn(PAD_X, "space-y-2 pt-3")}>
+        <Notice live>
+          {`Maia could not list the Project's pages. ${text}`}
+        </Notice>
+        {retry === undefined ? null : (
+          <ActionButton onClick={retry}>Try again</ActionButton>
+        )}
+      </div>
+    );
+  }
+  const pages = pageChoicesOf(read.pages);
+  return pages.length < 2 ? null : (
+    <PageList
+      onPick={onPick}
+      pages={pages}
+      {...(open === undefined ? {} : { open })}
+    />
+  );
+};
+
+/** One page: a read in flight, why there is none, or the page itself. */
+const OpenPage = ({
+  pageId,
+  projectId,
+}: {
+  readonly pageId?: string;
+  readonly projectId: string;
+}) => {
   const reader = usePageReader();
-  const read = reader.usePage(projectId);
+  const read = reader.usePage(projectId, pageId);
   const now = reader.useNow();
   if (read.status === "loading") return <SkeletonRows />;
   if (read.status === "failed") {
@@ -332,4 +457,35 @@ export const ProjectPage = ({ projectId }: { readonly projectId: string }) => {
     );
   }
   return <Ready view={read.view} {...(now === undefined ? {} : { now })} />;
+};
+
+/**
+ * A Project's Page tab: its pages as people and agents keep them, the Home
+ * first, then the open page, when and by whom it last changed, and its
+ * latest revisions. The tab reads again while it shows, so a routine's
+ * rebuild appears without a reload.
+ */
+export const ProjectPage = ({ projectId }: { readonly projectId: string }) => {
+  const [picked, setPicked] = useState<{
+    readonly pageId: string;
+    readonly projectId: string;
+  }>();
+  // A page picked in another Project does not follow the tab to this one.
+  const pageId = picked?.projectId === projectId ? picked.pageId : undefined;
+  return (
+    <>
+      <Pages
+        onPick={(next) => {
+          setPicked({ pageId: next, projectId });
+        }}
+        projectId={projectId}
+        {...(pageId === undefined ? {} : { open: pageId })}
+      />
+      <OpenPage
+        key={pageId ?? "home"}
+        projectId={projectId}
+        {...(pageId === undefined ? {} : { pageId })}
+      />
+    </>
+  );
 };

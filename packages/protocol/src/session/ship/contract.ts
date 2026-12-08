@@ -39,3 +39,6 @@ export const sessionGitShipConfirmResultSchema = makeEffectRuntimeSchema(
 export type SessionGitShipConfirmResult = InferRuntimeSchema<
   typeof sessionGitShipConfirmResultSchema
 >;
+/** Either ship result, as the Node answers it. */
+export type SessionGitShipResult =
+  SessionGitShipConfirmResult | SessionGitShipPreviewResult;

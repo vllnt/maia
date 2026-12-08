@@ -501,7 +501,7 @@ const secretRequests = (
 const lineageReads = (database: NodeDatabaseResource) => ({
   readLineage: database.readSessionLineage,
   readSubtree: database.readSessionSubtree,
-  readToolSelection: database.readSessionToolSelection,
+  readToolSelection: database.readSessionWorkerToolSelection,
 });
 
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({

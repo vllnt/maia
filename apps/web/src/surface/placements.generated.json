@@ -117,6 +117,7 @@
     ],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.page.history": ["shell-data/project-page/programs.ts"],
+    "project.page.list": ["shell-data/project-page/programs.ts"],
     "project.page.show": ["shell-data/project-page/programs.ts"],
     "project.register": ["shell-data/new-project/commands.ts"],
     "receipt.get": ["shell-data/chat/programs.ts"],
@@ -158,6 +159,7 @@
       "shell-data/usage-stats/read.ts",
       "stream/history.ts"
     ],
+    "session.history.search": ["shell-data/conversation.ts"],
     "session.list": [
       "sessions/sessions.ts",
       "shell-data/session-tab/programs.ts"

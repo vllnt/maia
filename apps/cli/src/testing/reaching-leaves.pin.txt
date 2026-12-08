@@ -194,6 +194,7 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session interaction list
 session interaction show
 session list
@@ -216,6 +217,8 @@ session spawn-caps show
 session start
 session stop
 session switch
+session tools set
+session tools show
 session turn cancel
 session turn check
 session turn interrupt

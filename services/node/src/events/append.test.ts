@@ -113,6 +113,22 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     '{"holder":"maia","nativeId":"native_1","reason":"detach","runtime":"codex-cli","sessionId":"session_1"}',
   ],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
+  [
+    "trigger.cancelled",
+    `{"sessionId":"session_1","state":"cancelled","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.created",
+    `{"sessionId":"session_1","state":"armed","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.expired",
+    `{"sessionId":"session_1","state":"expired","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.fired",
+    `{"sessionId":"session_1","state":"fired","topic":"due","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [
     "update.rolled_back",
