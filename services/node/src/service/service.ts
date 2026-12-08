@@ -265,17 +265,17 @@ const targetOf = (service: UserService, uid: number): ServiceTarget => ({
 
 /**
  * What a Node does for the Sessions a stop cut, as its start recovery in
- * `session/resume` does it. The words name every outcome of that code: a
- * resume with a note, which goes ahead of a queued message, the Run that owns
+ * `session/resume` does it. The words name every outcome of that code: the
+ * cut turn that continues with a note, ahead of a queued message, the Run that owns
  * its retry (`ledger_dispatch`), the four that leave it to a person
  * (`written_since`, which a steer, an interrupt request or a cancel request of
  * the turn gives as a later write to the Session does, `waiting_on_person`,
  * `limit_reached`, `refused`), and the queued message that carries the
- * Session on whenever no note goes (`queued_behind`). A cut turn with a later turn that is not queued
+ * Session on whenever the turn does not continue (`queued_behind`). A cut turn with a later turn that is not queued
  * is no candidate of that code at all, so it waits for a person too.
  */
 const CUT_SESSIONS =
-  "a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts it resumes that Session with a note, which runs before any message queued behind the turn, unless a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume. In each case that sends no note, a message queued behind the turn still runs as written.";
+  "a turn that a Session of this profile is running is cut off and its result is unknown. When the Node next starts that turn continues as the same turn, with a note to its agent, before any message queued behind it, unless a Run dispatched the turn (the Run owns the retry). The Session waits for a person when the turn was steered or someone asked to interrupt or cancel it, a message sent behind it was cancelled or rejected, the Session changed after the cut, the turn was waiting on a person's answer that the Node cancelled, the Session is past its hourly resume cap, or the Node refuses the resume. In each case the turn ends as cut, and a message queued behind it still runs as written.";
 
 const STOP_NOTICES = {
   install: `Applying restarts the Node: ${CUT_SESSIONS}`,

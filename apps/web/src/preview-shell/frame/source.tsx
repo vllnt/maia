@@ -517,6 +517,11 @@ export type MenuBinder = (
 
 const MenuBinderContext = createContext<MenuBinder | undefined>(undefined);
 
+/** Shows the number of items that need the person on a shell's app icon; zero clears it. */
+export type BadgeSetter = (count: number) => void;
+
+const BadgeContext = createContext<BadgeSetter | undefined>(undefined);
+
 const NO_BUILD: BuildFacts = {};
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
@@ -528,6 +533,7 @@ export const ShellSourceProvider = ({
   checkout,
   children,
   failure,
+  setBadge,
   source,
   status = source === undefined ? "starting" : "ready",
   unconfirmedSignOut = false,
@@ -545,6 +551,8 @@ export const ShellSourceProvider = ({
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
+  /** A shell's app icon badge; none in a browser. */
+  readonly setBadge?: BadgeSetter;
   readonly source?: ShellSource;
   readonly status?: ShellStatus;
   /**
@@ -561,7 +569,9 @@ export const ShellSourceProvider = ({
             <FailureContext value={failure}>
               <UnconfirmedSignOutContext value={unconfirmedSignOut}>
                 <MenuBinderContext value={bindMenu}>
-                  <SourceContext value={source}>{children}</SourceContext>
+                  <BadgeContext value={setBadge}>
+                    <SourceContext value={source}>{children}</SourceContext>
+                  </BadgeContext>
                 </MenuBinderContext>
               </UnconfirmedSignOutContext>
             </FailureContext>
@@ -580,6 +590,9 @@ export const useShellChannel = () => use(ChannelContext);
 
 /** A shell's native menu bar; none in a browser. */
 export const useShellMenuBinder = () => use(MenuBinderContext);
+
+/** A shell's app icon badge; none in a browser. */
+export const useShellBadge = () => use(BadgeContext);
 
 /** The checkout a dev Node runs from; none on any other build. */
 export const useShellCheckout = () => use(CheckoutContext);

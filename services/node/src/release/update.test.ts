@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
@@ -7,6 +7,8 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
+import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
+import { migratedTo, writeDatabase } from "../testing/database-files.js";
 import {
   CANARY_2,
   crashingServices,
@@ -1180,32 +1182,88 @@ layer(platformLayer)("maia-node release update disk admission", (it) => {
 });
 
 layer(platformLayer)("maia-node release update refusals", (it) => {
-  (["migrates", "newer", "diverged", "unreadable"] as const).forEach(
-    (verdict) => {
-      it.effect(
-        `still refuses a profile whose verdict is ${verdict} for the target, names it and records nothing`,
-        () =>
-          Effect.gen(function* () {
-            const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2]);
-            yield* setVerdict(world, verdict, 7);
-            const pointer = yield* pointerOf(world);
+  it.effect(
+    "selects a release that migrates the profile's data and records the restore point first",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2]);
+        yield* setVerdict(world, "migrates", 7);
 
-            const refusals = [
-              yield* refusalOf(updateOn(world)(NIGHTLY_2, yes)),
-              yield* refusalOf(updateOn(world)(NIGHTLY_2, none)),
-            ];
+        const done = yield* updateOn(world)(NIGHTLY_2, yes);
 
-            refusals.forEach((error) => {
-              expect(error).toMatchObject({ code: "release_refused" });
-              expect(error.message).toContain(verdict);
-              expect(error.message).toContain("Nothing was changed");
-            });
-            expect(yield* pointerOf(world)).toBe(pointer);
-            expect(yield* recordsOf(world)).toEqual([]);
-          }),
-      );
-    },
+        expect(done).toMatchObject({ applied: true });
+        expect(done.plan?.state.verdict).toBe("migrates");
+        expect((yield* selectionOf(world))?.current).toBe(NIGHTLY_2);
+        const marker = yield* FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.readFileString(join(world.home, ".restore-point")),
+        );
+        expect(marker).toContain(`release=${NIGHTLY_1}\nto=${NIGHTLY_2}\n`);
+        expect(marker.endsWith("end\n")).toBe(true);
+      }),
   );
+
+  it.effect(
+    "refuses to go back to a build that cannot read migrated data, even with its backup there, and leaves the restore to release use",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
+        const database = yield* databasePathOf(world);
+        const backups = join(dirname(database), "migration-backups");
+        yield* fileSystem.makeDirectory(backups, {
+          mode: 0o700,
+          recursive: true,
+        });
+        yield* writeDatabase(database, migratedTo(LATEST_SCHEMA_VERSION - 1));
+        yield* useAt(world, NIGHTLY_1);
+        yield* setVerdict(world, "migrates", LATEST_SCHEMA_VERSION - 1);
+        yield* updateOn(world)(NIGHTLY_2, yes);
+        yield* fileSystem.copyFile(
+          database,
+          join(
+            backups,
+            `migration-v${String(LATEST_SCHEMA_VERSION - 1)}-${"a".repeat(32)}.sqlite`,
+          ),
+        );
+        yield* writeDatabase(database, migratedTo(LATEST_SCHEMA_VERSION));
+        yield* setVerdict(world, "newer", LATEST_SCHEMA_VERSION);
+        const pointer = yield* pointerOf(world);
+        const migrated = yield* fileSystem.readFile(database);
+
+        const error = yield* refusalOf(updateOn(world)(NIGHTLY_1, yes));
+
+        expect(error).toMatchObject({ code: "release_refused" });
+        expect(error.message).toContain("release update does not restore data");
+        expect(error.message).toContain("Nothing was changed");
+        expect(yield* pointerOf(world)).toBe(pointer);
+        expect(yield* fileSystem.readFile(database)).toEqual(migrated);
+      }),
+  );
+
+  (["newer", "diverged", "unreadable"] as const).forEach((verdict) => {
+    it.effect(
+      `still refuses a profile whose verdict is ${verdict} for the target, names it and records nothing`,
+      () =>
+        Effect.gen(function* () {
+          const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2]);
+          yield* setVerdict(world, verdict, 7);
+          const pointer = yield* pointerOf(world);
+
+          const refusals = [
+            yield* refusalOf(updateOn(world)(NIGHTLY_2, yes)),
+            yield* refusalOf(updateOn(world)(NIGHTLY_2, none)),
+          ];
+
+          refusals.forEach((error) => {
+            expect(error).toMatchObject({ code: "release_refused" });
+            expect(error.message).toContain(verdict);
+            expect(error.message).toContain("Nothing was changed");
+          });
+          expect(yield* pointerOf(world)).toBe(pointer);
+          expect(yield* recordsOf(world)).toEqual([]);
+        }),
+    );
+  });
 
   it.effect(
     "stops with node_running while a Node holds the profile, and the preview stays confirmable",

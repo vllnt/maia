@@ -101,6 +101,8 @@ export type SessionActivationServices = {
   /** How a Session's own background work queues its wake turn; absent means it takes none. */
   readonly queueWake?: (sessionId: string) => QueueConversationWake;
   readonly runtime: SessionActivationRuntime;
+  /** Settles the journal turns of cut turns the start did not continue; absent without a stream hub. */
+  readonly settleCutStreams?: Effect.Effect<void, NodeRuntimeError>;
   /** The synced Skills a Session launching now gets; absent without a skills sync. */
   readonly syncedSkills?: Effect.Effect<SessionSkills, NodeRuntimeError>;
   readonly worktrees?: SessionWorktreePreparation;
@@ -111,6 +113,7 @@ type PiActivationRequest = Parameters<
 >[0]["request"];
 
 const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
+  database: NodeDatabaseResource,
   activation: SessionRuntimeActivation,
   attempt: number,
 ) {
@@ -125,9 +128,13 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
       ),
     );
   }
+  // A cut turn that continues as itself reached the conversation it reopens.
+  const empty =
+    activation.empty === true &&
+    !(yield* database.holdsContinuedTurn(activation.sessionId));
   return {
     ...(attempt > 1 ? { attempt } : {}),
-    ...(activation.empty === true ? { empty: true as const } : {}),
+    ...(empty ? { empty: true as const } : {}),
     kind: "resume" as const,
     runtimeSessionId: activation.runtimeSessionId,
     runtimeThreadId: activation.runtimeThreadId,
@@ -944,7 +951,7 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
     const request =
       activation.status === "launching"
         ? ({ kind: "start" } as const)
-        : yield* resumeRequest(activation, attempt);
+        : yield* resumeRequest(services.database, activation, attempt);
     return activation.runtime === EXECUTOR_IDS.pi
       ? yield* activatePiSession(services, activation, request)
       : yield* activateExecutorSession(services, activation, request);
@@ -1335,9 +1342,10 @@ const scheduleQueuedActivations = Effect.fn(
 });
 
 /**
- * Settles cut turns and launches, takes back the resumable Sessions, settles
- * the open requests of the Sessions that go on, then starts the workers, so a
- * worker that asks again finds its open request.
+ * Settles cut launches, continues the cut turns that may resume as the same
+ * turns, settles the rest as cut, settles the open requests of the Sessions
+ * that go on, then starts the workers, so a worker that asks again finds its
+ * open request.
  */
 export const reconcileSessionActivations = Effect.fn(
   "Session.reconcileActivations",
@@ -1345,9 +1353,10 @@ export const reconcileSessionActivations = Effect.fn(
   services: SessionActivationServices,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resume = yield* planAutoResume();
-  yield* failUncertainTurns(services.database);
   yield* failUncertainLaunches(services.database);
   const kept = yield* resumeSessionsCut(services.database, resume);
+  yield* failUncertainTurns(services.database);
+  if (services.settleCutStreams !== undefined) yield* services.settleCutStreams;
   yield* services.database.approvals.reconcileAtStart(
     kept.continuing,
     kept.waiting,

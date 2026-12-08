@@ -36,6 +36,7 @@ export type AutoResumeOutcome =
     }
   | {
       readonly outcome: "resumed";
+      /** The turn that carries the resume: the cut turn itself, or a note turn for one an older Node settled. */
       readonly resumeTurnId: string;
       readonly sessionId: string;
       readonly turnId: string;
@@ -45,8 +46,6 @@ export type AutoResumeOutcome =
 export type AutoResumeRequest = {
   /** Automatic resumes allowed per Session in a rolling hour. */
   readonly limit: number;
-  /** The start of this recovery: a turn it cuts changes at or after this instant. */
-  readonly since: string;
 };
 
 export type AutoResumeOperation = (

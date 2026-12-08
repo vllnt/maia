@@ -988,6 +988,7 @@ const acquireSessionStreams = (
   makeSessionStreamHub({
     epoch: input.context.instanceId,
     readFile: readFileInside,
+    stopping: Deferred.isDone(input.context.stopped),
     store: storage.database,
   });
 
@@ -1649,6 +1650,7 @@ const sessionActivationServices = (
       | "discovery"
       | "executors"
       | "inspector"
+      | "sessionStreams"
       | "sessionWorktrees"
       | "skillsSync"
     >,
@@ -1665,6 +1667,7 @@ const sessionActivationServices = (
     runtimeDirectory: input.paths.runtimeDirectory,
     stateDirectory: input.paths.stateDirectory,
   },
+  settleCutStreams: resources.sessionStreams.settleCut,
   syncedSkills: resources.skillsSync.sessionSkills,
   worktrees: resources.sessionWorktrees,
 });
@@ -1681,6 +1684,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
         | "inspector"
         | "portLeases"
         | "sessionCredentials"
+        | "sessionStreams"
         | "sessionWorktrees"
         | "skillsSync"
       >,

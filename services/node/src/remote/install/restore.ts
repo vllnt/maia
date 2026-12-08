@@ -4,11 +4,13 @@ import type { RemoteCommand } from "../command/index.js";
 import {
   type BusyBound,
   type InstallPlan,
+  keyValues,
   renderCheckDatabaseScript,
   renderMarkRestorePointScript,
   renderRestoreStateScript,
   RESTORE_INCOMPLETE,
   RESTORE_POINT_BUSY,
+  rolledBackName,
   RUNTIME_FILE,
   type ServiceLocation,
 } from "../host/index.js";
@@ -16,7 +18,7 @@ import {
 import { RemoteInstallError } from "./error.js";
 import type { Releases } from "./recovery.js";
 import { logStep } from "./step-log.js";
-import { keyValues, runStep } from "./steps.js";
+import { runStep } from "./steps.js";
 
 const BACKUP_NAME = /^migration-v\d{1,6}-[a-f0-9]{32}\.sqlite$/u;
 const KEPT_NAME = /^rolled-back-\d{8}T\d{6}Z$/u;
@@ -207,13 +209,6 @@ const outcomeOf = (stdout: string) => {
   );
 };
 
-/** The folder name for a restore at `millis`: `rolled-back-<YYYYMMDDTHHMMSSZ>`, UTC. */
-const keptNameAt = (millis: number): string =>
-  `rolled-back-${new Date(millis)
-    .toISOString()
-    .replaceAll(/[-:]/gu, "")
-    .replace(/\.\d{3}Z$/u, "Z")}`;
-
 /** A failed restore step as the rollback reports it: the incomplete undo gets its own remedy. */
 const restoreFailure = (
   error: RemoteInstallError,
@@ -243,7 +238,7 @@ export const restoreBeforeRollback = (
   latest = false,
 ): Effect.Effect<string | undefined, RemoteInstallError, RemoteCommand> =>
   Clock.currentTimeMillis.pipe(
-    Effect.map(keptNameAt),
+    Effect.map(rolledBackName),
     Effect.flatMap((kept) =>
       runStep(
         "Restore database",

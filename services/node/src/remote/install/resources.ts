@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 
 import type { RemoteCommand } from "../command/index.js";
+import { keyValues } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
-import { keyValues, runStep } from "./steps.js";
+import { runStep } from "./steps.js";
 
 /** A restart waits when less than a tenth of the memory is available. */
 export const MIN_MEMORY_AVAILABLE_RATIO = 0.1;

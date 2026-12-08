@@ -206,6 +206,8 @@ export const sessionItemStatusEffectSchema = Schema.Literals([
 
 const turnStartedRecord = Schema.Struct({
   ...recordFields,
+  /** Set when a turn a Node stop cut starts again as itself: the transcript marks where it resumed. */
+  resumed: Schema.optional(Schema.Literal("node_restart")),
   type: Schema.Literal("turn.started"),
 });
 const turnCompletedRecord = Schema.Struct({

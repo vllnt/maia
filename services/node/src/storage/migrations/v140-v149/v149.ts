@@ -3,7 +3,7 @@
  * stands the Session reads as working; the turn worker drops it once the
  * job's end no longer holds the wait.
  */
-export const migrationOneHundredFortyEightSql = `
+export const migrationOneHundredFortyNineSql = `
 CREATE TABLE session_background_marks (
   session_id TEXT NOT NULL REFERENCES sessions(session_id),
   job_id TEXT NOT NULL,

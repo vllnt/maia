@@ -12,7 +12,6 @@ import {
   Duration,
   Effect,
   FileSystem,
-  Random,
   Schedule,
 } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -30,6 +29,7 @@ import {
   type FileTree,
   type HostFacts,
   type InstallLock,
+  keyValues,
   parseProbeOutput,
   refusalReason,
   renderBridgeScript,
@@ -38,6 +38,7 @@ import {
   renderServiceStateScript,
   renderUnlockScript,
   type RootSpec,
+  scriptNonce,
   type ServiceDefinition,
   unitNameFor,
 } from "../host/index.js";
@@ -52,17 +53,6 @@ import {
 } from "./recovery.js";
 
 const READY_DEADLINE = Duration.seconds(90);
-
-const pair = (line: string): readonly [string, string] => {
-  const separator = line.indexOf("=");
-  return separator < 0
-    ? ["", line]
-    : [line.slice(0, separator), line.slice(separator + 1)];
-};
-
-/** The `key=value` lines a step prints, last value per key. */
-export const keyValues = (stdout: string): ReadonlyMap<string, string> =>
-  new Map(stdout.split("\n").map(pair));
 
 /**
  * Every value a step printed for a repeated key, such as `removed`, that the
@@ -174,13 +164,6 @@ export const probeHost = (input: {
     }),
   );
 
-/** 32 hexadecimal digits that name the holder of the install lock. */
-export const lockNonce = Effect.forEach(Array.from({ length: 32 }), () =>
-  Random.nextIntBetween(0, 15),
-).pipe(
-  Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")),
-);
-
 /**
  * Runs `use` while holding the root's install lock under a fresh nonce,
  * which every locked step checks. Taking the lock fails when `install.json`
@@ -197,7 +180,7 @@ export const withInstallLock = <TValue, TError, TContext>(
   RemoteInstallError | TError,
   RemoteCommand | TContext
 > =>
-  lockNonce.pipe(
+  scriptNonce.pipe(
     Effect.flatMap((nonce) =>
       Effect.uninterruptible(
         runStep("Lock", renderLockScript({ ...lock, nonce })),

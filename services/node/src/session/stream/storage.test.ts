@@ -138,7 +138,7 @@ describe("Session stream storage", () => {
         epoch: "instance_new",
         recordedAt: "2026-10-02T10:00:00.000Z",
       }),
-    ).toBe(2);
+    ).toEqual({ kept: [], records: 2 });
     const settled = listSessionStreamRecords(database, {
       afterSequence: 7,
       limit: 10,
@@ -165,7 +165,51 @@ describe("Session stream storage", () => {
         epoch: "instance_newer",
         recordedAt: "2026-10-02T10:00:00.000Z",
       }),
-    ).toBe(0);
+    ).toEqual({ kept: [], records: 0 });
+  });
+
+  it("keeps the turn a stop cut open while it may continue, and settles it once it may not", () => {
+    const database = setup();
+    database.exec("PRAGMA foreign_keys = OFF");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state,
+         input_text, resume_text, revision, session_revision, created_at, updated_at)
+         VALUES ('turn_02', 'session_stream', 'command_02', 'queued', 'Go on.',
+           'Continue.', 1, 1, ?, ?)`,
+      )
+      .run("2026-10-02T10:00:00.000Z", "2026-10-02T10:00:00.000Z");
+    const settle = () =>
+      settleDanglingSessionStreams(database, {
+        epoch: "instance_new",
+        recordedAt: "2026-10-02T10:00:00.000Z",
+      });
+
+    expect(settle()).toEqual({ kept: ["turn_02"], records: 1 });
+    appendSessionStreamRecords(database, [
+      streamRecord(9, {
+        resumed: "node_restart",
+        turnId: "turn_02",
+        type: "turn.started",
+      }),
+    ]);
+    expect(settle()).toEqual({ kept: ["turn_02"], records: 0 });
+    database.exec("UPDATE session_turns SET resume_text = NULL");
+
+    expect(settle()).toEqual({ kept: [], records: 1 });
+    expect(
+      listSessionStreamRecords(database, {
+        afterSequence: 7,
+        limit: 10,
+        sessionId: "session_stream",
+        throughSequence: 100,
+      }).map(({ sequence, type }) => [sequence, type]),
+    ).toEqual([
+      [8, "item.completed"],
+      [9, "turn.started"],
+      [10, "turn.completed"],
+    ]);
+    expect(settle()).toEqual({ kept: [], records: 0 });
   });
 
   it("answers whether the attached Session exists", () => {

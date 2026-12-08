@@ -27,7 +27,7 @@ import type { NodeInboxEntry } from "..";
 const AT = "2026-11-26T10:00:00.000Z";
 const session = (kind: NodeInboxEntry["kind"], id: string, revision = "1") => {
   const item = sessionAttentionOf(
-    { at: AT, id, kind, revision },
+    { at: AT, id, kind, revision, sessionId: `session_${id}` },
     {
       href: `/s/${id}`,
       title: `Session ${id}`,
@@ -159,14 +159,42 @@ describe("browser attention", () => {
     expect(browser.shown).toEqual([]);
   });
 
-  it("stays quiet in sight, without permission or when turned off", () => {
-    const quiet = [browserOf("granted", false), browserOf("denied", true)];
-    expect(
-      quiet.map((browser) => {
-        tell(browser, [first, next]);
-        return browser.shown;
-      }),
-    ).toEqual([[], []]);
+  it("tells each kind that needs the person, and counts it once", () => {
+    const browser = browserOf("granted", true);
+    const needs = {
+      hosts: [disk],
+      sessions: sessions(
+        session("secret_request", "secret"),
+        session("must_read", "read"),
+      ),
+    };
+    tell(browser, [first, needs, needs]);
+    expect(attentionCountOf(needs)).toBe(3);
+    expect(browser.shown.map(([{ body }]) => body)).toEqual([
+      "disk",
+      "Asks for a secret",
+      "Asks you to read something",
+    ]);
+  });
+
+  it("in sight, tells a background Session's item alone, never the focused Session's or a machine's", () => {
+    const browser = browserOf("granted", false);
+    const focused = { ...next, focused: "session_approve" };
+    const opened = tell(browser, [first, focused]);
+    expect(browser.shown.map(([{ body }]) => body)).toEqual([
+      "Asked you a question",
+    ]);
+    browser.shown[0]?.[1]();
+    expect(opened).toEqual(["local:/s/question"]);
+    const away = browserOf("granted", true);
+    tell(away, [first, focused]);
+    expect(away.shown).toHaveLength(3);
+  });
+
+  it("stays quiet without permission or when turned off", () => {
+    const denied = browserOf("denied", true);
+    tell(denied, [first, next]);
+    expect(denied.shown).toEqual([]);
     const off = browserOf("granted", true);
     tell(off, [first, next], false);
     expect(off.shown).toEqual([]);

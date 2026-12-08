@@ -43,7 +43,6 @@ export {
 } from "./update.js";
 export { type Actor, listUpdates } from "./update-record.js";
 export {
-  MIGRATES_REFUSAL,
   type UseConfirmation,
   type UsePlan,
   useRelease,

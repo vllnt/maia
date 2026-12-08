@@ -265,6 +265,38 @@ describe("Session stream state", () => {
     ]);
   });
 
+  it("keeps a turn open when the Node stops, with the text its items streamed, and marks where it resumes", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: message(""), key: "msg" });
+    state.itemDelta({ key: "msg", text: "chunk 1;" });
+    state.suspend();
+    state.suspend();
+    const cut = state.drain();
+    state.turnStarted("turn_01", "node_restart");
+    state.turnCompleted("completed");
+    const resumed = state.drain();
+    expect(shape(cut)).toEqual([
+      "1:turn.started",
+      "2:item.started",
+      "3:item.delta",
+      "4:item.completed",
+    ]);
+    expect(cut[3]).toMatchObject({
+      item: { text: "chunk 1;" },
+      status: "interrupted",
+    });
+    expect(resumed).toMatchObject([
+      { resumed: "node_restart", sequence: 5, type: "turn.started" },
+      { sequence: 6, status: "completed", type: "turn.completed" },
+    ]);
+    expect(
+      [...cut, ...resumed].map((record) =>
+        sessionStreamRecordSchema.parse(record),
+      ),
+    ).toEqual([...cut, ...resumed]);
+  });
+
   it("completes a terminal sequence split across deltas and strips invisible characters", () => {
     const state = makeState();
     state.turnStarted("turn_01");

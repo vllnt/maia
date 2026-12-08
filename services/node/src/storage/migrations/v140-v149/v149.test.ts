@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
-describe("migration 148 Session background marks", () => {
+describe("migration 149 Session background marks", () => {
   it("keeps one mark per Session and job, for an existing Session only", () => {
     const database = new DatabaseSync(":memory:");
     configureDatabase(database);
     const now = "2026-12-07T12:00:00.000Z";
-    applyMigrations(database, 147, now);
+    applyMigrations(database, 148, now);
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(
@@ -19,7 +19,7 @@ describe("migration 148 Session background marks", () => {
       )
       .run(now, now);
     database.exec("PRAGMA foreign_keys = ON");
-    applyMigrations(database, 148, now);
+    applyMigrations(database, 149, now);
     const mark = database.prepare(
       `INSERT INTO session_background_marks(session_id, job_id, command_id, marked_at)
        VALUES (?, 'job_01', 'command_01', ?)`,

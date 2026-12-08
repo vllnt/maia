@@ -178,10 +178,11 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
-  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -1087,10 +1088,16 @@ const migrations: readonly Migration[] = [
     version: 146,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFortyEightSql),
+    checksum: migrationChecksum(migrationOneHundredFortySevenSql),
+    name: "turn-resumes",
+    sql: migrationOneHundredFortySevenSql,
+    version: 147,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyNineSql),
     name: "session-background-marks",
-    sql: migrationOneHundredFortyEightSql,
-    version: 148,
+    sql: migrationOneHundredFortyNineSql,
+    version: 149,
   },
 ];
 

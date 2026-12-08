@@ -42,9 +42,10 @@ import {
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
 import {
-  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -142,6 +143,10 @@ ALTER TABLE session_turns DROP COLUMN reported_cost_usd;
 ALTER TABLE session_turns DROP COLUMN model;
 ALTER TABLE session_turns DROP COLUMN connection_id;
 ALTER TABLE session_turns DROP COLUMN harness;`;
+
+/** Drops what migration 147 adds, for a test that wrote rows with today's turn code before it. */
+export const dropTurnResumesSql = `DROP TABLE session_turn_resumes;
+ALTER TABLE session_turns DROP COLUMN resume_text;`;
 
 /** Removes migration 146's editable tool selection columns. */
 const dropToolSelectionRevisionSql = `
@@ -252,7 +257,8 @@ const writerRelationsSql =
   migrationOneHundredFortyOneSql +
   migrationOneHundredFortyFourSql +
   migrationOneHundredFortySixSql +
-  migrationOneHundredFortyEightSql +
+  migrationOneHundredFortySevenSql +
+  migrationOneHundredFortyNineSql +
   seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
@@ -265,6 +271,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropTurnResumesSql}
     DROP TABLE session_background_marks;
     ${dropToolSelectionRevisionSql}
     ${dropTurnUsageRecordSql}

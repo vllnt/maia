@@ -13,7 +13,7 @@ import {
 } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
-import { migrationOneHundredFortyEightSql } from "./v148.js";
+import { migrationOneHundredFortyNineSql } from "./v149.js";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -26,7 +26,7 @@ const openBelow = () => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, VERSION - 1, now);
-  database.exec(seedTriggersTableSql + migrationOneHundredFortyEightSql);
+  database.exec(seedTriggersTableSql + migrationOneHundredFortyNineSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
