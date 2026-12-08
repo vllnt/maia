@@ -173,6 +173,13 @@ const FIRST_PARTY_HOST = "api.anthropic.com";
 /** An `http://` or `https://` start, then an authority with no user info, ended by a path, query, fragment or the end. */
 const PLAIN_ORIGIN = /^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/iu;
 
+/** Whether a value holds a space or an ASCII control character, which a URL parser strips or drops before it reads the host. */
+const hasSpaceOrControl = (value: string): boolean =>
+  Array.from(
+    { length: value.length },
+    (_, index) => value.codePointAt(index) ?? 0,
+  ).some((code) => code <= 32 || code === 127);
+
 /**
  * Claude fetches remote managed settings for subscription and API-key
  * accounts, which override inline settings, and skips them when
@@ -180,19 +187,19 @@ const PLAIN_ORIGIN = /^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/iu;
  * `custom_base_url`). A gateway Connection with its own base URL gets the
  * allow, and no other kind does: a CLI-config account keeps the user's own
  * Claude folder, whose cached state Maia does not read. The base URL must be
- * trimmed, start with `http://` or `https://`, carry no user info and name
- * a host with no empty label; Claude's host with a trailing dot or any port
- * is still Claude's host.
+ * free of spaces and control characters, start with `http://` or
+ * `https://`, carry no user info and name a host with no empty label;
+ * Claude's host with one trailing dot or any port is still Claude's host.
  */
 const ownsBaseUrl = (baseUrl: string | undefined): boolean => {
   if (
-    baseUrl?.trim() !== baseUrl ||
     baseUrl === undefined ||
+    hasSpaceOrControl(baseUrl) ||
     !PLAIN_ORIGIN.test(baseUrl) ||
     !URL.canParse(baseUrl)
   )
     return false;
-  const host = new URL(baseUrl).hostname.replace(/\.+$/u, "");
+  const host = new URL(baseUrl).hostname.replace(/\.$/u, "");
   return (
     host.split(".").every((label) => label !== "") && host !== FIRST_PARTY_HOST
   );

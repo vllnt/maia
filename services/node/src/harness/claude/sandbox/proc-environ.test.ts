@@ -223,11 +223,21 @@ describe("proc environment mitigation", () => {
         "https://.gateway.example.test/v1",
         "https://gateway..example.test/v1",
         "https://.api.anthropic.com/v1",
+        "https://gate\tway.example.test/v1",
+        "https://gateway.example.test/v1\u0001",
+        "https://gateway.example.test\u0000",
+        "https://gateway.example.test/v1\u007F",
+        "https://us\ter@gateway.example.test/v1",
+        "https://user\n:secret@gateway.example.test/v1",
+        "https://gateway.example.test../v1",
       ].map((gatewayBaseUrl) => decide({ gatewayBaseUrl })),
     );
     expect(answers).toEqual(answers.map(() => false));
     await expect(
       decide({ gatewayBaseUrl: "HTTPS://Gateway.Example.Test/v1" }),
+    ).resolves.toBe(true);
+    await expect(
+      decide({ gatewayBaseUrl: "https://gateway.example.test./v1" }),
     ).resolves.toBe(true);
   });
 

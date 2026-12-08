@@ -33,8 +33,9 @@ const sha256 = (value: unknown): string =>
 
 /**
  * What a confirmation must find again: the actor, command and CLI, and the
- * exact plan the person saw. A new release, another folder or a CLI that
- * changed since makes another plan, and the confirmation fails.
+ * exact plan the person saw, its npm command included. A new release,
+ * another folder, a CLI that changed since or another mode makes another
+ * plan, and the confirmation fails.
  */
 export const changeDigest = (
   actorId: string,
@@ -56,6 +57,7 @@ export const changeDigest = (
     plan.version,
     plan.prefix,
     plan.from ?? "",
+    plan.command,
   ])}`;
 
 /** One confirmation: install or update, with the parameters the person sent. */

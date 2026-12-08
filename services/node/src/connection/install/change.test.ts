@@ -493,6 +493,32 @@ describe("harness install and update", () => {
   );
 
   it.live(
+    "refuses a confirmation whose mode differs from its preview's, so an unattended plan never installs with scripts",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0", CLAUDE);
+        const parameters = { commandId: "command_mode", executor: CLAUDE };
+        const previewed = yield* previewChange(target.services, ACTOR, {
+          kind: "update",
+          mode: "unattended",
+          parameters,
+        });
+        if (previewed.state !== "ready")
+          return yield* Effect.die(`blocked: ${previewed.reason}`);
+        const { inputDigest, proof } = previewed;
+        const code = yield* refusal(
+          confirmChange(target.services, ACTOR, {
+            kind: "update",
+            parameters: { ...parameters, inputDigest, proof },
+          }),
+        );
+        expect(code).toBe("storage_conflict");
+        expect(yield* Ref.get(target.installs)).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
     "runs one change of a CLI at a time, so two confirmations run npm once",
     () =>
       Effect.gen(function* () {
