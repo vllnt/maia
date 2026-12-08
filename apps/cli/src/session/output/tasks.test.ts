@@ -62,7 +62,40 @@ void test("session list --snoozed asks for the person's snoozed Sessions alone",
       afterCursor: "0",
       limit: 20,
       projectId: "project_01",
-      snoozed: "only",
+      snoozed: true,
     },
   ]);
+});
+
+void test("session list leaves out a snoozed Session itself and sends no filter, so an older Node takes it", async () => {
+  const sent: unknown[] = [];
+  const output: string[] = [];
+  const listSessions: CliDependencies["listSessions"] = (input) =>
+    Effect.sync(() => {
+      sent.push(input);
+      return {
+        ok: true as const,
+        value: {
+          items: [
+            { ...session, unread: true },
+            { ...session, id: "session_02", snoozedUntil: until },
+          ],
+          method: "session.list" as const,
+        },
+      };
+    });
+  const code = await makeTestCli({ listSessions } as CliDependencies)(
+    ["session", "list", "--project", "project_01"],
+    "0.0.0",
+    {
+      stderr: (text) => output.push(text),
+      stdout: (text) => output.push(text),
+    },
+  );
+  assert.equal(code, 0, output.join(""));
+  assert.deepEqual(sent, [
+    { afterCursor: "0", limit: 20, projectId: "project_01" },
+  ]);
+  assert.match(output.join(""), /session_01/u);
+  assert.doesNotMatch(output.join(""), /session_02/u);
 });

@@ -433,11 +433,8 @@ export type ShellSource = {
       pinned: boolean,
       onFailed: (text: string) => void,
     ) => void;
-    /** Marks the Session read for the person (`session.read.mark`). */
-    readonly read: (
-      sessionId: string,
-      onFailed: (text: string) => void,
-    ) => void;
+    /** Marks the Session read for the person (`session.read.mark`) once the page shows; the function it returns stops a mark not sent yet. */
+    readonly read: (sessionId: string) => () => void;
     readonly rename: (
       sessionId: string,
       title: string,

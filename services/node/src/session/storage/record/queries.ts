@@ -137,20 +137,20 @@ const parentClauses = (
       ];
 
 /**
- * The reader's snoozed Sessions alone, the rest (`exclude`), or by
- * default every Session, so a drain or a count never misses a running one.
- * A reader with no person, such as an agent, has snoozed nothing.
+ * The reader's snoozed Sessions alone, or by default every Session, so a
+ * drain or a count never misses a running one; a client leaves them out by
+ * `snoozedUntil`. A reader with no person, such as an agent, has snoozed
+ * nothing.
  */
 const snoozeClauses = (
   { snoozed }: SessionListParameters,
   context: SessionListAttentionContext | undefined,
 ): readonly Clause[] => {
-  if (snoozed === undefined) return [];
-  if (context?.reader === undefined)
-    return snoozed === "only" ? [{ sql: "0", values: [] }] : [];
+  if (snoozed !== true) return [];
+  if (context?.reader === undefined) return [{ sql: "0", values: [] }];
   return [
     {
-      sql: `${snoozed === "only" ? "" : "NOT "}${sessionSnoozedSql("sessions.session_id")}`,
+      sql: sessionSnoozedSql("sessions.session_id"),
       values: [context.reader, context.now],
     },
   ];

@@ -643,8 +643,8 @@ export const sessionListParametersEffectSchema = Schema.Struct({
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   /** Keeps non-archived Sessions that stopped, failed or sat idle for `idleForSeconds`. */
   settled: Schema.optional(Schema.Literal(true)),
-  /** Leaves out the reader's snoozed Sessions (`exclude`) or lists them alone; by default, every Session. */
-  snoozed: Schema.optional(Schema.Literals(["exclude", "only"])),
+  /** Lists the reader's snoozed Sessions alone; by default, every Session. */
+  snoozed: Schema.optional(Schema.Literal(true)),
   states: Schema.optional(
     Schema.Array(sessionStateEffectSchema).check(
       Schema.isMinLength(1),

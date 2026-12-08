@@ -1727,7 +1727,6 @@ void test("session list --label sends every label and refuses a malformed or com
       afterCursor: "0",
       labels: { lane: "main", owner: "ana" },
       limit: 20,
-      snoozed: "exclude",
     },
   ]);
   const refusals = await Promise.all(
@@ -1759,7 +1758,6 @@ void test("session list --parent sends the parent's ID, alone or with a Project,
       afterCursor: "0",
       limit: 20,
       parentSessionId: "session_parent",
-      snoozed: "exclude",
     },
   ]);
   const scoped = await runList([
@@ -1776,13 +1774,10 @@ void test("session list --parent sends the parent's ID, alone or with a Project,
       limit: 20,
       parentSessionId: "session_parent",
       projectId: "project_01",
-      snoozed: "exclude",
     },
   ]);
   const plain = await runList(["session", "list", "--all"]);
-  assert.deepEqual(plain.calls, [
-    { afterCursor: "0", limit: 20, snoozed: "exclude" },
-  ]);
+  assert.deepEqual(plain.calls, [{ afterCursor: "0", limit: 20 }]);
   const missing = await runList(["session", "list", "--all", "--parent"]);
   assert.deepEqual([missing.code, missing.calls.length], [64, 0]);
 });
@@ -1803,12 +1798,11 @@ void test("session list --settled sends the filter and the idle time, and refuse
       idleForSeconds: 7200,
       limit: 20,
       settled: true,
-      snoozed: "exclude",
     },
   ]);
   const plain = await runList(["session", "list", "--all", "--settled"]);
   assert.deepEqual(plain.calls, [
-    { afterCursor: "0", limit: 20, settled: true, snoozed: "exclude" },
+    { afterCursor: "0", limit: 20, settled: true },
   ]);
   const refusals = await Promise.all(
     [
@@ -1844,7 +1838,6 @@ void test("session list --all filters the whole Node by state and attention and 
       afterCursor: "0",
       attention: true,
       limit: 20,
-      snoozed: "exclude",
       states: ["failed", "running"],
     },
   ]);
@@ -1858,7 +1851,6 @@ void test("session list --all filters the whole Node by state and attention and 
       afterCursor: "0",
       limit: 20,
       projectId: "project_01",
-      snoozed: "exclude",
     },
   ]);
   const ambiguous = await Promise.all(

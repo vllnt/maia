@@ -130,7 +130,7 @@ const listed = (
     snoozed,
   }: {
     readonly reader?: false | string;
-    readonly snoozed?: "exclude" | "only";
+    readonly snoozed?: true;
   } = {},
 ) =>
   listSessions(database, snoozed === undefined ? {} : { snoozed }, {
@@ -211,26 +211,21 @@ describe("a person's Session triage", () => {
     });
     snooze(database, asking, { minutes: 1, until: 60 });
 
-    const excluded = { snoozed: "exclude" } as const;
-    expect(listed(database, 2, excluded)).toEqual([]);
-    expect(listed(database, 2, { snoozed: "only" })).toEqual([
+    const only = { snoozed: true } as const;
+    expect(listed(database, 2, only)).toEqual([
       { id: quiet, snoozedUntil: at(60), unread: false },
       { id: asking, snoozedUntil: at(60), unread: false },
     ]);
     // By default the list keeps every Session, snoozed or not.
-    expect(listed(database, 2)).toEqual(
-      listed(database, 2, { snoozed: "only" }),
-    );
+    expect(listed(database, 2)).toEqual(listed(database, 2, only));
     // A list read by no person has snoozed nothing.
-    expect(listed(database, 2, { reader: false, snoozed: "only" })).toEqual([]);
-    // A Session's own list, and another person's, keep every Session.
-    expect(listed(database, 2, { reader: false, ...excluded })).toEqual([
+    expect(listed(database, 2, { reader: false, ...only })).toEqual([]);
+    // A Session's own list, and another person's, carry no snooze.
+    expect(listed(database, 2, { reader: false })).toEqual([
       { id: quiet, snoozedUntil: undefined, unread: undefined },
       { id: asking, snoozedUntil: undefined, unread: undefined },
     ]);
-    expect(
-      listed(database, 2, { reader: OTHER, ...excluded }).map(({ id }) => id),
-    ).toEqual([quiet, asking]);
+    expect(listed(database, 2, { reader: OTHER, ...only })).toEqual([]);
 
     postInboxItem(
       database,
@@ -243,18 +238,18 @@ describe("a person's Session triage", () => {
       },
       at(3),
     );
-    expect(listed(database, 4, excluded)).toEqual([
-      { id: asking, snoozedUntil: undefined, unread: true },
+    expect(listed(database, 4, only)).toEqual([
+      { id: quiet, snoozedUntil: at(60), unread: false },
     ]);
+    expect(listed(database, 4).find(({ id }) => id === asking)).toEqual({
+      id: asking,
+      snoozedUntil: undefined,
+      unread: true,
+    });
 
     // The snooze ends at its exact time.
-    expect(listed(database, 59, excluded).map(({ id }) => id)).toEqual([
-      asking,
-    ]);
-    expect(listed(database, 60, excluded).map(({ id }) => id)).toEqual([
-      quiet,
-      asking,
-    ]);
+    expect(listed(database, 59, only).map(({ id }) => id)).toEqual([quiet]);
+    expect(listed(database, 60, only)).toEqual([]);
     database.close();
   });
 
@@ -276,9 +271,7 @@ describe("a person's Session triage", () => {
       at(2),
     );
     expect(cleared.triage).toEqual({ sessionId, unread: false });
-    expect(
-      listed(database, 3, { snoozed: "exclude" }).map(({ id }) => id),
-    ).toEqual([sessionId]);
+    expect(listed(database, 3, { snoozed: true })).toEqual([]);
     expect(() => snooze(database, sessionId, { minutes: 5, until: 5 })).toThrow(
       /has not passed/u,
     );

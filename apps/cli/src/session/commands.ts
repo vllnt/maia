@@ -718,11 +718,33 @@ const readParent = (
   return parentSessionId === undefined ? {} : { parentSessionId };
 };
 
-/** The `--attention` filter, and the person's snoozed Sessions alone with `--snoozed` or else left out. */
+/** The `--attention` and `--snoozed` filters as the list takes them. */
 const readListFlags = (flags: ReadonlySet<string>) => ({
   ...(flags.has("--attention") ? { attention: true as const } : {}),
-  snoozed: flags.has("--snoozed") ? ("only" as const) : ("exclude" as const),
+  ...(flags.has("--snoozed") ? { snoozed: true as const } : {}),
 });
+
+/**
+ * The person's list without the Sessions they snoozed, unless `--snoozed`
+ * asked for those alone. It leaves them out here, from `snoozedUntil`, so a
+ * Node of an older release still takes the request it knows.
+ */
+const keptOf =
+  (input: { readonly snoozed?: true }) =>
+  (
+    result: CliNodeResult<SessionListResult>,
+  ): CliNodeResult<SessionListResult> =>
+    input.snoozed === true || !result.ok
+      ? result
+      : {
+          ...result,
+          value: {
+            ...result.value,
+            items: result.value.items.filter(
+              ({ snoozedUntil }) => snoozedUntil === undefined,
+            ),
+          },
+        };
 
 const SESSION_LIST_FLAGS = new Set([
   "--all",
@@ -784,15 +806,17 @@ export const runSessionList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const input = readSessionList(tokens);
+    const kept = keptOf(input);
     if (input.projectId !== undefined)
       return writeSessionList(
-        yield* context.dependencies.listSessions(input),
+        kept(yield* context.dependencies.listSessions(input)),
         context,
       );
     return yield* listEach<SessionListResult>(context, {
       merged: (answers) => writeMergedSessions(context, answers),
       paged: input.afterCursor !== "0",
-      read: (dependencies) => dependencies.listSessions(input),
+      read: (dependencies) =>
+        Effect.map(dependencies.listSessions(input), kept),
       sole: (result) => writeSessionList(result, context),
     });
   });

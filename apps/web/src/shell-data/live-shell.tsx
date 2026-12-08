@@ -15,7 +15,7 @@ import {
   BOARD_TASK_AGGREGATE_TYPE,
   BOARD_THREAD_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 
 import { runInBrowser } from "../browser-store";
 import {
@@ -743,16 +743,19 @@ const runTelling =
 
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 const sessionEditsOf = (
-  { command, refresh }: Pick<SourceParts, "command" | "refresh">,
+  { command, fork, refresh }: Pick<SourceParts, "command" | "fork" | "refresh">,
   run: ReturnType<typeof runTelling>,
 ): NonNullable<ShellSource["sessions"]> => ({
   pin: (sessionId, pinned, onFailed) => {
     run(pinCurrent(sessionId, pinned), onFailed);
   },
-  read: (sessionId, onFailed) => {
-    // A Session in a hidden tab reads unread until the person sees it.
-    run(Effect.andThen(whenShown, markRead(sessionId)), onFailed);
-  },
+  // Its own fiber, off the page's command: a Session in a hidden tab reads
+  // unread until the person sees it, and a refused mark says nothing.
+  read: (sessionId) =>
+    fork(
+      Effect.ignore(Effect.andThen(whenShown, markRead(sessionId))),
+      refresh,
+    ),
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
@@ -846,7 +849,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: sessionEditsOf({ command, refresh }, run),
+    sessions: sessionEditsOf({ command, fork, refresh }, run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),
@@ -863,7 +866,7 @@ const useCommands = () => {
   const { runtime } = useHost();
   const fork = useCallback<Fork>(
     (program, onDone) => {
-      runtime.runFork(
+      const fiber = runtime.runFork(
         program.pipe(
           Effect.flatMap((value) =>
             Effect.sync(() => {
@@ -872,6 +875,9 @@ const useCommands = () => {
           ),
         ),
       );
+      return () => {
+        Effect.runFork(Fiber.interrupt(fiber));
+      };
     },
     [runtime],
   );

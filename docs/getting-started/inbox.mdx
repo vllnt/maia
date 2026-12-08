@@ -119,7 +119,7 @@ The Node keeps two marks of yours on each Session: whether something arrived sin
 
 A Session is **unread** when a new transcript item or a new Inbox item about it, such as a question, an approval or a text to read, arrived after you last read it. In the app its title shows bold. Opening the Session marks it read once its page is on screen; one that runs a turn while it shows reads as read once the turn ends.
 
-A **snoozed** Session leaves your Sessions list, the Needs you counts and the app's Inbox until the time you gave. It comes back sooner when it needs you: a question, an approval, a secret request, a proposal to confirm or a failed turn after you snoozed it ends the snooze. It never wakes on a timer of its own: the next read after its time lists it again. Snooze moves no revision of the Session and archives nothing.
+A **snoozed** Session leaves your Sessions list, the Needs you counts, the tab and Dock counts, desktop notifications and the app's Inbox until the time you gave; a text it left for you to read stays in the Inbox. It comes back sooner when it needs you: a question, an approval, a secret request, a proposal to confirm or a failed turn after you snoozed it ends the snooze. It never wakes on a timer of its own: the next read after its time lists it again. Snooze moves no revision of the Session and archives nothing.
 
 In the app, open a row's **…** menu, choose **Snooze**, then **1 hour**, **Tonight** (19:00, while that is more than an hour away), **Tomorrow** (9:00) or **Custom time…**. The Session's header has the same choices behind its clock button. The toast offers **Undo**. Snoozed Sessions list under **Snoozed**, folded at the end of the panel before **Archived**; the panel's **Filter → Snoozed** shows them alone. **Unsnooze** on the row or in the header brings one back.
 
@@ -133,9 +133,9 @@ maia session unsnooze session_0123456789abcdef0123456789abcdef
 maia session list --project project_0123456789abcdef0123456789abcdef --snoozed
 ```
 
-Each prints the Session, `awake` or `snoozed until <time>`, and `read` or `unread`; `--json` prints the receipt as well. `session list` prints `UNREAD` and `SNOOZED UNTIL` columns, leaves your snoozed Sessions out, and lists them alone with `--snoozed`. A time that has passed is refused. A retry with the same `--command-id` and the same time returns the first receipt; a duration counts from each run, so retry with the exact time the first answer printed.
+Each prints the Session, `awake` or `snoozed until <time>`, and `read` or `unread`; `--json` prints the receipt as well. `session list` prints an `UNREAD` column, leaves your snoozed Sessions out, and lists them alone, with a `SNOOZED UNTIL` column, with `--snoozed`. A time that has passed is refused. A retry with the same `--command-id` and the same time returns the first receipt; a duration counts from each run, so retry with the exact time the first answer printed.
 
-The `session.list` operation itself lists every Session unless it is asked with `snoozed: "exclude"` or `snoozed: "only"`, so an update's drain or a count of running Sessions never misses a snoozed one. Agents and Session credentials have no marks: `exclude` leaves their lists whole and `only` lists nothing.
+The `session.list` operation itself lists every Session, each with its `snoozedUntil`, so an update's drain or a count of running Sessions never misses a snoozed one; the CLI and the app leave snoozed Sessions out on their side, and an older Node takes the CLI's request as before. With `snoozed: true` it lists the person's snoozed Sessions alone. Agents and Session credentials have no marks, so `snoozed: true` lists nothing for them.
 
 ## See a Session the Node recovers
 

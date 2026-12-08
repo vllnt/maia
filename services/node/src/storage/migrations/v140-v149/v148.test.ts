@@ -2,11 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../schema/index.js";
+import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 const now = "2026-12-08T12:00:00.000Z";
 
@@ -14,7 +10,7 @@ describe("Session triage", () => {
   it("reads every existing Session as of the upgrade, so none turns unread", () => {
     using database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    applyMigrations(database, 146, now);
+    applyMigrations(database, 147, now);
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(
@@ -25,7 +21,7 @@ describe("Session triage", () => {
       .run(now, now);
     database.exec("PRAGMA foreign_keys = ON");
 
-    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
+    applyMigrations(database, 148, now);
     const row = database
       .prepare(
         `SELECT actor_id AS actorId, session_id AS sessionId,

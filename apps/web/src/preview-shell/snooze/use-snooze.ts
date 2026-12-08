@@ -82,11 +82,6 @@ export const useSessionSnooze = () => {
   };
 };
 
-/** A mark-read refusal says nothing: the next read that lists the Session unread marks it again. */
-const ignoreRefusal = () => {
-  // Nothing to show.
-};
-
 /**
  * Marks the Session on screen read for the person whenever the Node lists
  * it unread and no turn runs in it, so what arrived while it showed never
@@ -104,6 +99,7 @@ export const useReadOnView = (
   const due = session?.unread === true && session.status !== "running";
   useEffect(() => {
     if (id === undefined || !due) return;
-    latest.current?.(id, ignoreRefusal);
+    // Leaving the Session, or the Node listing it read, stops a mark not sent yet.
+    return latest.current?.(id);
   }, [due, id]);
 };

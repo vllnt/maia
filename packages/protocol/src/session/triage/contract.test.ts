@@ -144,15 +144,12 @@ describe("session triage contract", () => {
       { ...session, unread: "yes" },
       { ...session, snoozedUntil: "later" },
     ]);
-    expect(sessionListParametersSchema.parse({ snoozed: "only" })).toEqual({
-      snoozed: "only",
-    });
-    expect(sessionListParametersSchema.parse({ snoozed: "exclude" })).toEqual({
-      snoozed: "exclude",
+    expect(sessionListParametersSchema.parse({ snoozed: true })).toEqual({
+      snoozed: true,
     });
     refuses(sessionListParametersSchema, [
-      { snoozed: true },
-      { snoozed: "all" },
+      { snoozed: false },
+      { snoozed: "only" },
     ]);
   });
 });

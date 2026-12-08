@@ -1094,11 +1094,8 @@ it.effect(
         receipt: { target: { id: "session_beta", type: "session" } },
         triage: { sessionId: "session_beta", snoozedUntil: TRIAGE_UNTIL },
       });
-      const excluded = { snoozed: "exclude" };
-      expect((yield* personList(served, excluded)).map(({ id }) => id)).toEqual(
-        ["session_alpha", "session_beta_second", "session_alpha_second"],
-      );
-      expect(yield* personList(served, { snoozed: "only" })).toEqual([
+      const only = { snoozed: true };
+      expect(yield* personList(served, only)).toEqual([
         { id: "session_beta", snoozedUntil: TRIAGE_UNTIL, unread: false },
       ]);
 
@@ -1120,9 +1117,7 @@ it.effect(
         commandId: "command_unsnooze",
         sessionId: "session_beta",
       });
-      expect(
-        (yield* personList(served, excluded)).map(({ id }) => id),
-      ).toContain("session_beta");
+      expect(yield* personList(served, only)).toEqual([]);
       expect(sessionRevision(served, "session_beta")).toBe(before);
       expect(
         served.fixture.raw
@@ -1174,7 +1169,7 @@ it.effect(
         ),
       );
       const own = yield* client.listSessions(
-        { afterCursor: "0", limit: 10, snoozed: "exclude" },
+        { afterCursor: "0", limit: 10 },
         { messageId: "request_own" },
       );
       expect(

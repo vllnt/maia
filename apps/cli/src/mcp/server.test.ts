@@ -550,7 +550,7 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
  * SESSION-TRIAGE's `snoozed` filter on `session_list` takes those two to
- * the measured 10,656 B and 17,210 B.
+ * the measured 10,645 B and 17,199 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -576,13 +576,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Project's main Session",
     MAIN,
     [...DEFAULT, ...PROJECT, ...SPAWN],
-    10_656,
+    10_645,
   ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
-    17_210,
+    17_199,
   ],
   [
     "a Session whose executor lists tools once",
