@@ -296,6 +296,80 @@ describe("a live read on a hidden page", () => {
   });
 });
 
+/** The Node's interval with no stream to carry its changes, as `UNSTREAMED_EVERY` sets it. */
+const UNSTREAMED = "3 seconds";
+
+/**
+ * A feed for a Node whose changes no stream carries, as the shell builds one
+ * for a remote Node: every subscription fails at once, and the instance read
+ * answers while `up` holds.
+ */
+const unstreamedFeedOf = (up: Ref.Ref<boolean>) =>
+  makeChangeFeed({
+    forget: Effect.void,
+    instanceId: Ref.get(up).pipe(
+      Effect.flatMap((answers) =>
+        answers
+          ? Effect.succeed("instance_one")
+          : Effect.fail(failureOf("transport_failure")),
+      ),
+    ),
+    link: makeLink(),
+    signedIn: Stream.concat(Stream.make(true), Stream.never),
+    source: {
+      watchNodeChanges: () => Stream.fail(failureOf("transport_failure")),
+      watchSession: () => Stream.never,
+    },
+    streams: false,
+  });
+
+/** Moves the test clock on by `UNSTREAMED`, `count` times. */
+const passTimes = (count: number) =>
+  Effect.forEach(Array.from({ length: count }), () => pass(UNSTREAMED), {
+    discard: true,
+  });
+
+// SYNC-HIDDEN, remote Node: the Desktop shell relays no change from a remote
+// Node, so its pages poll it, and keep polling while a person hides the window.
+describe("a live read of a Node no stream carries, on a hidden page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads again every few seconds while hidden", async () => {
+    hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const up = yield* Ref.make(true);
+        const read = yield* follow(unstreamedFeedOf(up), {});
+        expect(yield* read.reads).toBe(1);
+        yield* pass(UNSTREAMED);
+        expect(yield* read.reads).toBe(2);
+        yield* pass(UNSTREAMED);
+        expect(yield* read.reads).toBe(3);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+
+  it("reads nothing while the Node does not answer, and reads again once it does", async () => {
+    hiddenPage();
+    await onTestClock(
+      Effect.gen(function* () {
+        const up = yield* Ref.make(false);
+        const read = yield* follow(unstreamedFeedOf(up), {});
+        yield* passTimes(10);
+        expect(yield* read.reads).toBe(1);
+        yield* Ref.set(up, true);
+        // The instance read tries again on the stream's backoff, at most 30 s apart.
+        yield* passTimes(11);
+        expect(yield* read.reads).toBeGreaterThan(1);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+});
+
 /** How long a transcript waits before it reads again after a busy answer: its interval before the stream. */
 const TRANSCRIPT_RETRY = "3 seconds";
 

@@ -1,7 +1,7 @@
 import type { NodeChange, StreamRelay } from "@maiaos/sdk";
 import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
 import {
-  type Duration,
+  Duration,
   Effect,
   Queue,
   Schedule,
@@ -35,6 +35,13 @@ export const RETRY_MOST = "30 seconds";
  * and the stream must not wait on it for good.
  */
 export const INSTANCE_READ_DEADLINE = "10 seconds";
+
+/**
+ * The longest wait between two reads of a Node no stream carries changes
+ * from (a remote Node in the shell), shown or hidden: a change there shows
+ * within about this long plus the read, as SYNC-HIDDEN asks (p95 5 s).
+ */
+export const UNSTREAMED_EVERY = "3 seconds";
 
 const RETRY = Schedule.min([
   Schedule.exponential(RETRY_FIRST),
@@ -86,6 +93,12 @@ export type FeedInput = {
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
+  /**
+   * False for a Node whose changes no stream carries (a remote Node in the
+   * shell): its reads poll at most `UNSTREAMED_EVERY` apart, shown or
+   * hidden, while the Node answers. Streams by default.
+   */
+  readonly streams?: boolean;
 };
 
 /**
@@ -220,6 +233,36 @@ const whileDown = (
     fallback,
   );
 
+/**
+ * The wakes of a Node no stream carries changes from: one at most
+ * `UNSTREAMED_EVERY` apart (or `fallback`, when shorter), shown or hidden,
+ * each once the Node answers its instance read. While it does not answer,
+ * the read tries again with the stream's backoff and wakes nothing, so a
+ * Node that is unreachable pauses the reads, and the first answer after it
+ * wakes them.
+ */
+const polledOf = (
+  instanceId: FeedInput["instanceId"],
+  fallback: Duration.Input,
+): Stream.Stream<Wake> =>
+  Stream.fromSchedule(
+    Schedule.spaced(
+      Duration.min(
+        Duration.fromInputUnsafe(fallback),
+        Duration.fromInputUnsafe(UNSTREAMED_EVERY),
+      ),
+    ),
+  ).pipe(
+    Stream.mapEffect(() =>
+      instanceId.pipe(
+        Effect.timeout(INSTANCE_READ_DEADLINE),
+        Effect.retry(RETRY),
+        Effect.orDie,
+        Effect.as(WAKE),
+      ),
+    ),
+  );
+
 /** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
 const kept = <TValue>(
   stream: Stream.Stream<TValue, unknown>,
@@ -329,6 +372,15 @@ const bothUp = (one: Link, other: Link): Stream.Stream<boolean> =>
  * answers first, so the read it wakes asks the Node and not the gate.
  */
 export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
+  if (input.streams === false) {
+    // No stream to open: each read polls the Node, shown or hidden.
+    const polled = (fallback: Duration.Input) =>
+      polledOf(input.instanceId, fallback).pipe(Stream.tap(() => input.forget));
+    return {
+      wakeOf: (_interest, fallback) => polled(fallback),
+      wakeOfSession: (_sessionId, fallback) => polled(fallback),
+    };
+  }
   const shared = sharedChanges(input);
   const fresh = (signals: Stream.Stream<unknown>, gap?: Duration.Input) =>
     settled(signals, gap).pipe(Stream.tap(() => input.forget));

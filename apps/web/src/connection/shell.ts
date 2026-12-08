@@ -184,8 +184,11 @@ export const makeShellConnection = (
   const client = createLocalNodeClient(transport);
   const gate = makeReadGate(transport);
   return {
-    changes: changeFeedOf({ client, gate, status }, () =>
-      shellChangeSourceOf(bridge, target),
+    // A remote Node's changes ride no stream: its reads poll, shown or hidden.
+    changes: changeFeedOf(
+      { client, gate, status },
+      () => shellChangeSourceOf(bridge, target),
+      target === "local",
     ),
     client,
     forgetReads: gate.forget,
