@@ -289,8 +289,9 @@ const requireDispatchableSession = (
 
 /**
  * A turn a Node stop cut holds an open request: the queue waits behind it, as
- * it waits behind a running turn that asks. The answer queues the cut turn's
- * resume, which runs first; the expiry lets the queue go on.
+ * it waits behind a running turn that asks. The cut turn continues once the
+ * person answers or the request expires; a turn an older Node settled as cut
+ * resumes with a note then.
  */
 const waitsOnPerson = (
   database: DatabaseSync,
@@ -301,7 +302,9 @@ const waitsOnPerson = (
     .prepare(
       `SELECT 1 AS found FROM session_turns AS turn
        JOIN session_approvals AS approval ON approval.turn_id = turn.turn_id
-       WHERE turn.session_id = ? AND turn.state = 'outcome-unknown'
+       WHERE turn.session_id = ?
+         AND (turn.state = 'outcome-unknown' OR
+           (turn.state = 'queued' AND turn.resume_text IS NOT NULL))
          AND approval.status = 'pending' AND approval.expires_at > ?
        LIMIT 1`,
     )
@@ -316,6 +319,28 @@ const waitsOnUsageLimit = (
       "SELECT 1 FROM session_usage_limits WHERE session_id = ? AND retry_at IS NOT NULL",
     )
     .get(sessionId) !== undefined;
+
+/**
+ * Dispatches the oldest queued turn. A turn that continues after a Node stop
+ * gives its runtime the note; the row keeps the input.
+ */
+const dispatchOldestQueued = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): Turn | undefined => {
+  const raw = statementWithBigInts(
+    database,
+    `${turnSelect} WHERE session_id = ? AND state = 'queued'
+     ORDER BY sequence LIMIT 1`,
+  ).get(sessionId);
+  if (raw === undefined) return undefined;
+  const row = decodeTurnRow(raw);
+  const turn = setDispatching(database, row, recordedAt);
+  return row.resumeText === null
+    ? turn
+    : { ...turn, input: { ...turn.input, text: row.resumeText } };
+};
 
 export const claimNextQueuedTurn = (
   database: DatabaseSync,
@@ -337,15 +362,120 @@ export const claimNextQueuedTurn = (
     return;
   }
   if (waitsOnUsageLimit(database, sessionId)) return;
-  const raw = statementWithBigInts(
-    database,
-    `${turnSelect} WHERE session_id = ? AND state = 'queued'
-     ORDER BY sequence LIMIT 1`,
-  ).get(sessionId);
-  return raw === undefined
-    ? undefined
-    : setDispatching(database, decodeTurnRow(raw), recordedAt);
+  return dispatchOldestQueued(database, sessionId, recordedAt);
 };
+
+/**
+ * Puts a turn a Node stop cut back at the head of its Session's queue as the
+ * same turn, never settling it: its runtime gets `text` in place of the input,
+ * which the row keeps. One `turn.queued` event, marked `resumed`, records the
+ * continuation. A later stop may cut it again; each continuation writes its
+ * own note.
+ */
+/**
+ * The Session holds a cut turn that continues as itself: its runtime
+ * conversation holds that turn, so a resume reopens the conversation even
+ * when no other turn reached the runtime.
+ */
+export const holdsContinuedTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM session_turns
+       WHERE session_id = ? AND state = 'queued' AND resume_text IS NOT NULL
+       LIMIT 1`,
+    )
+    .get(sessionId) !== undefined;
+
+/** Puts the cut turn back in its queue with the note, at the revisions its event takes. */
+const requeueCutTurn = (
+  database: DatabaseSync,
+  input: {
+    readonly nextRevision: bigint;
+    readonly nextSessionRevision: bigint;
+    readonly recordedAt: string;
+    readonly row: { readonly id: string; readonly revision: bigint };
+    readonly text: string;
+  },
+): void => {
+  const result = database
+    .prepare(
+      `UPDATE session_turns SET state = 'queued', runtime_turn_id = NULL,
+       signal = NULL, resume_text = ?, revision = ?, session_revision = ?,
+       updated_at = ?
+       WHERE turn_id = ? AND state IN ('dispatching', 'running')
+         AND revision = ?`,
+    )
+    .run(
+      input.text,
+      input.nextRevision,
+      input.nextSessionRevision,
+      input.recordedAt,
+      input.row.id,
+      input.row.revision,
+    );
+  requireChanged(result.changes);
+};
+
+/** One continuation of a cut turn, which the cap on automatic resumes per hour counts. */
+const recordResume = (
+  database: DatabaseSync,
+  row: { readonly id: string; readonly sessionId: string },
+  recordedAt: string,
+): void => {
+  database
+    .prepare(
+      "INSERT INTO session_turn_resumes(turn_id, session_id, resumed_at) VALUES (?, ?, ?)",
+    )
+    .run(row.id, row.sessionId, recordedAt);
+};
+
+export const continueCutTurn = (
+  database: DatabaseSync,
+  input: { readonly text: string; readonly turnId: string },
+  recordedAt: string,
+): Turn => {
+  const row = requireState(database, input.turnId, ["dispatching", "running"]);
+  return appendTurnEvent(database, {
+    eventPayload: {
+      inputDigest: createHash("sha256").update(input.text).digest("hex"),
+      resumed: "node_restart",
+      turnId: row.id,
+    },
+    eventType: "turn.queued",
+    mutateTurn: (revisions) => {
+      requeueCutTurn(database, {
+        ...revisions,
+        recordedAt,
+        row,
+        text: input.text,
+      });
+      recordResume(database, row, recordedAt);
+    },
+    recordedAt,
+    row,
+  });
+};
+
+/**
+ * Rewrites the note of a continued turn that still waits in the queue, such
+ * as when the person answers the request it waited for. It changes what the
+ * runtime gets, not the turn, so it writes no event. Answers whether it
+ * changed the note: the same note again is no rewrite.
+ */
+export const rewriteResumeText = (
+  database: DatabaseSync,
+  input: { readonly text: string; readonly turnId: string },
+): boolean =>
+  database
+    .prepare(
+      `UPDATE session_turns SET resume_text = ?
+       WHERE turn_id = ? AND state = 'queued' AND resume_text IS NOT NULL
+         AND resume_text != ?`,
+    )
+    .run(input.text, input.turnId, input.text).changes === 1;
 
 type RunningInput = {
   readonly nativeTurnId?: string;

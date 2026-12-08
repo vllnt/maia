@@ -1,0 +1,245 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { Connection } from "@maiaos/protocol";
+import {
+  Effect,
+  FileSystem,
+  Metric,
+  Schedule,
+  Schema,
+  type Scope,
+} from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { expect } from "vitest";
+
+import type { MakeExecutorRuntimes } from "../application/index.js";
+import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
+import { ownWorkerCli } from "../harness/worker-mcp/index.js";
+import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
+
+import { interactionTestPlatform } from "./built-interaction.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
+import { startFakeExecutorNode } from "./fake-executor-node.js";
+import { makeFakeExecutorRuntimes } from "./fake-executors.js";
+import {
+  readNodeDatabase,
+  sessionTurns,
+  setUpWorkspace,
+  startSession,
+} from "./restart-session.js";
+
+const connection = (connectionId: string, root: string): Connection => ({
+  configRoot: { kind: "maia-managed", path: join(root, "account") },
+  connectionId,
+  createdAt: "2026-10-03T00:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex-1",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-10-03T00:00:00.000Z",
+});
+
+type CodexInput = Parameters<typeof makeCodexExecutorRegistration>[0];
+
+type CodexHost = Pick<CodexInput, "fileSystem" | "manager">;
+
+/** The real Codex adapter's input, whose executable is the fake app server in its streaming mode. */
+const streamingCodexInput =
+  (root: string, host: CodexHost) =>
+  (services: Parameters<MakeExecutorRuntimes>[1]): CodexInput => ({
+    ...host,
+    approvals: services.approvals,
+    environment: process.env,
+    maiaVersion: "0.0.0",
+    readConnection: (connectionId) =>
+      Effect.succeed(connection(connectionId, root)),
+    recordLimit: () => Effect.void,
+    resolveExecutable: () =>
+      Effect.succeed({
+        executable: process.execPath,
+        prefixArguments: [
+          join(root, "codex.mjs"),
+          join(root, "codex.log"),
+          "stream",
+        ],
+      }),
+    sessionCredential: services.sessionCredential,
+    workerCli: ownWorkerCli(process.execPath),
+  });
+
+/** The fake executors, with the real Codex adapter over the streaming fake app server. */
+const streamingCodex = (
+  root: string,
+  host: CodexHost,
+): MakeExecutorRuntimes => {
+  const options = streamingCodexInput(root, host);
+  return (admission, services) =>
+    Effect.gen(function* () {
+      const codex = yield* makeCodexExecutorRegistration(options(services), {
+        admission,
+        ...(services.streams === undefined
+          ? {}
+          : { streams: services.streams }),
+      });
+      const fakes = yield* makeFakeExecutorRuntimes(admission, services);
+      return fakes.map((registration) =>
+        registration.id === "codex-cli" ? codex : registration,
+      );
+    });
+};
+
+/** One whole Node over the real process host, whose Codex is the streaming fake app server. */
+const startNode = (root: string) =>
+  Effect.gen(function* () {
+    const { manager, processes } = makeTestProcessResourceManager();
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        processes.forEach((child) => child.kill("SIGKILL"));
+      }),
+    );
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* startFakeExecutorNode(
+      root,
+      streamingCodex(root, { fileSystem, manager }),
+    );
+  });
+
+const lines = (path: string) =>
+  Effect.promise(() =>
+    readFile(path, "utf8").then(
+      (text) => text.split("\n").filter((line) => line !== ""),
+      () => [],
+    ),
+  );
+
+const decodeStreamRecord = Schema.decodeUnknownSync(
+  Schema.Struct({
+    item: Schema.optional(
+      Schema.Struct({ text: Schema.optional(Schema.String) }),
+    ),
+    resumed: Schema.optional(Schema.String),
+    status: Schema.optional(Schema.String),
+    turnId: Schema.String,
+    type: Schema.String,
+  }),
+);
+
+const streamRecords = (root: string) =>
+  readNodeDatabase(root, (database) =>
+    database
+      .prepare(
+        "SELECT record_json AS recordJson FROM session_stream_records ORDER BY sequence",
+      )
+      .all()
+      .map((row) => decodeStreamRecord(JSON.parse(String(row.recordJson)))),
+  );
+
+const decodeResumed = Schema.decodeUnknownSync(
+  Schema.Struct({ resumed: Schema.optional(Schema.String) }),
+);
+
+const sessionEvents = (root: string) =>
+  readNodeDatabase(root, (database) =>
+    database
+      .prepare(
+        `SELECT event_type AS eventType, payload_json AS payload FROM domain_events
+         WHERE aggregate_type = 'session' AND event_type LIKE 'turn.%'
+         ORDER BY global_sequence`,
+      )
+      .all()
+      .map((row) => ({
+        eventType: String(row.eventType),
+        resumed: decodeResumed(JSON.parse(String(row.payload))).resumed,
+      })),
+  );
+
+const until = <TError>(
+  check: Effect.Effect<boolean, TError>,
+  attempts: number,
+) =>
+  check.pipe(
+    Effect.flatMap((holds) => (holds ? Effect.void : Effect.fail("not yet"))),
+    Effect.retry({ schedule: Schedule.spaced("250 millis"), times: attempts }),
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+/** Starts a Node whose harness streams a long answer, and stops it while the turn streams. */
+const stopWhileStreaming = (root: string, log: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      const workspaceId = yield* setUpWorkspace(root);
+      yield* startSession(root, workspaceId, "Stream a long answer.");
+      expect(
+        yield* until(
+          Effect.map(lines(`${log}.emitted`), (all) => all.length >= 10),
+          120,
+        ),
+      ).toBe(true);
+    }),
+  );
+
+/** Starts the Node again and waits until every turn settled. */
+const startUntilSettled = (root: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root);
+      yield* until(
+        Effect.map(sessionTurns(root), (turns) =>
+          turns.every(({ state }) =>
+            ["completed", "failed", "outcome-unknown"].includes(state),
+          ),
+        ),
+        120,
+      );
+    }),
+  );
+
+/**
+ * Starts a Node whose harness streams a long answer, stops the Node while
+ * the turn streams, and starts it again until the turn settles. Answers the
+ * turns, their events and journal, and every request the harness got.
+ */
+export const restartWhileStreaming = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-turn-restart-",
+  });
+  yield* Effect.promise(() =>
+    writeFile(join(root, "codex.mjs"), FAKE_CODEX_APP_SERVER_SOURCE),
+  );
+  const log = join(root, "codex.log");
+  yield* stopWhileStreaming(root, log);
+  yield* startUntilSettled(root);
+  return {
+    events: yield* sessionEvents(root),
+    requests: yield* lines(log),
+    stream: yield* streamRecords(root),
+    turns: yield* sessionTurns(root),
+  };
+});
+
+/** What a restart scenario left: turns, their events and journal, and the harness requests. */
+export type RestartResult = Effect.Success<typeof restartWhileStreaming>;
+
+/** Runs a restart scenario on the real platform, with its own scope. */
+export const runRestart = <TValue, TError>(
+  effect: Effect.Effect<
+    TValue,
+    TError,
+    ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
+  >,
+) =>
+  effect.pipe(
+    Effect.scoped,
+    Effect.provide(interactionTestPlatform),
+    Effect.provideService(Metric.MetricRegistry, new Map()),
+  );
+
+export const RESTART_TIMEOUT_MILLISECONDS = 180_000;

@@ -25,6 +25,8 @@ const turnRowSchema = Schema.Struct({
   id: Schema.String,
   inputText: Schema.String,
   responseText: Schema.NullOr(Schema.String),
+  /** What the runtime gets instead of the input when the turn continues after a Node stop cut it. */
+  resumeText: Schema.NullOr(Schema.String),
   revision: Schema.BigInt,
   runtimeTurnId: Schema.NullOr(Schema.String),
   sequence: Schema.BigInt,
@@ -52,6 +54,7 @@ export const turnSelect = `SELECT sequence, turn_id AS id,
   session_id AS sessionId, command_id AS commandId, state, input_text AS inputText,
   runtime_turn_id AS runtimeTurnId, response_text AS responseText,
   token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
+  resume_text AS resumeText,
   failure_code AS failureCode, failure_message AS failureMessage,
   revision, session_revision AS sessionRevision, created_at AS createdAt,
   updated_at AS updatedAt FROM session_turns`;

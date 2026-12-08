@@ -14,7 +14,6 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 import { makeReadySession as makeTestSession } from "../../testing/ready-session.js";
-import { TURN_RESUMED_CODE } from "../parent-wake/storage/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -27,10 +26,13 @@ import {
 import {
   claimNextQueuedTurn,
   completeTurn,
+  continueCutTurn,
   failTurn,
   markTurnRunning,
   prepareTurnInterrupt,
   reconcileInFlightTurns,
+  requireContinuableSession,
+  rewriteResumeText,
   sendTurn,
   turnInterruptRequestDigest,
   turnSendRequestDigest,
@@ -41,6 +43,7 @@ import {
   queueResumesAfterStop,
   type ResumeSender,
   resumeWaitingTurn,
+  type ResumeWriters,
 } from "./index.js";
 import { resumeNote } from "./note.js";
 import { AUTO_RESUME_ACTOR_ID, autoResumeCommandId } from "./policy.js";
@@ -164,10 +167,9 @@ const queueFollowUp = (minute: number): string => {
   ).turn.id;
 };
 
-/** The runtime takes the oldest queued turn, as it does after a start. */
-const takeUp = (minute: number): void => {
-  claimNextQueuedTurn(database, sessionId, at(minute));
-};
+/** The runtime takes the oldest queued turn, as it does after a start, and answers the text it gets. */
+const takeUp = (minute: number): string | undefined =>
+  claimNextQueuedTurn(database, sessionId, at(minute))?.input.text;
 
 /** The Node's sender: the resume goes through turn storage as the Node. */
 const sendAsNode =
@@ -191,21 +193,36 @@ const sendAsNode =
     ).turn.id;
   };
 
-/** The check a Node start runs after settling the cut turns, at `minute`. */
+/** The Node's writers: a cut turn continues through turn storage as the Node. */
+const writersAt = (recordedAt: string): ResumeWriters => ({
+  continueTurn: ({ sessionId: target, text, turnId }) => {
+    requireContinuableSession(database, {
+      actorId: AUTO_RESUME_ACTOR_ID,
+      recordedAt,
+      sessionId: target,
+    });
+    continueCutTurn(database, { text, turnId }, recordedAt);
+  },
+  rewriteNote: (input) => rewriteResumeText(database, input),
+  send: sendAsNode(recordedAt),
+});
+
+/** The check a Node start runs before it settles the cut turns, at `minute`. */
 const queueAt = (minute: number, limit = LIMIT) =>
   queueResumesAfterStop(
     database,
-    { limit, recordedAt: at(minute), since: at(minute) },
-    sendAsNode(at(minute)),
+    { limit, recordedAt: at(minute) },
+    writersAt(at(minute)),
   );
 
-/** One Node start after a hard stop: it settles the cut turns, then resumes. */
+/** One Node start after a hard stop: it continues the cut turns it may, then settles the rest. */
 const restart = (
   minute: number,
   limit = LIMIT,
 ): readonly AutoResumeOutcome[] => {
+  const outcomes = queueAt(minute, limit);
   reconcileInFlightTurns(database, at(minute));
-  return queueAt(minute, limit);
+  return outcomes;
 };
 
 /** A hard stop and a start, for a Session whose turn the runtime keeps taking up. */
@@ -218,7 +235,8 @@ const crashAndRestart = (minute: number) => {
 const turnRow = (turnId: string) =>
   database
     .prepare(
-      "SELECT state, command_id AS commandId, input_text AS text FROM session_turns WHERE turn_id = ?",
+      `SELECT state, command_id AS commandId, input_text AS text,
+         resume_text AS resumeText FROM session_turns WHERE turn_id = ?`,
     )
     .get(turnId);
 
@@ -314,12 +332,25 @@ const seedReleasedHold = ({
     .run(holdId, projectId);
 };
 
-/** The note text of the one resume a start queued. */
+/** The note of the one resume a start wrote: the cut turn's own, or a note turn's input. */
 const noteOf = (outcomes: readonly AutoResumeOutcome[]): unknown => {
   const [outcome] = outcomes;
   if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-  return turnRow(outcome.resumeTurnId)?.text;
+  const row = turnRow(outcome.resumeTurnId);
+  return row?.resumeText ?? row?.text;
 };
+
+/** The note the cut turn continued with, read back from its row. */
+const resumeTextOf = (turnId: string): unknown => turnRow(turnId)?.resumeText;
+
+const NOTE = (resumeNumber = 1) =>
+  resumeNote({
+    actions: [],
+    answered: [],
+    limit: LIMIT,
+    resumeNumber,
+    stop: "unplanned",
+  });
 
 /** A person approves or answers the request at `minute`. */
 const decide = (
@@ -346,7 +377,7 @@ const resumeAt = (minute: number, turnId: string, limit = LIMIT) =>
   resumeWaitingTurn(
     database,
     { limit, recordedAt: at(minute), turnId },
-    sendAsNode(at(minute)),
+    writersAt(at(minute)),
   );
 
 const waitOn = (
@@ -364,33 +395,26 @@ const waitOn = (
 };
 
 describe("automatic resume after a hard stop", () => {
-  it("queues one resume note behind the turn the stop cut", () => {
+  it("continues the turn the stop cut as itself, with a note for its runtime", () => {
     const cutId = startWork(1);
 
-    const outcomes = restart(5);
-
-    const [outcome] = outcomes;
-    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-    expect(outcomes).toEqual([resumed(cutId, outcome.resumeTurnId)]);
-    expect(turnRow(cutId)).toMatchObject({ state: "outcome-unknown" });
-    expect(turnRow(outcome.resumeTurnId)).toEqual({
-      commandId: autoResumeCommandId(cutId),
+    expect(restart(5)).toEqual([resumed(cutId, cutId)]);
+    expect(turnCount()).toBe(1);
+    expect(turnRow(cutId)).toEqual({
+      commandId: "command_work_1",
+      resumeText: NOTE(),
       state: "queued",
-      text: resumeNote({
-        actions: [],
-        answered: [],
-        limit: LIMIT,
-        resumeNumber: 1,
-        stop: "unplanned",
-      }),
+      text: "Refactor the parser.",
     });
     expect(
       database
         .prepare(
-          "SELECT actor_id AS actorId FROM command_receipts WHERE command_id = ?",
+          "SELECT turn_id AS turnId, resumed_at AS resumedAt FROM session_turn_resumes",
         )
-        .get(autoResumeCommandId(cutId)),
-    ).toEqual({ actorId: "node" });
+        .all(),
+    ).toEqual([{ resumedAt: at(5), turnId: cutId }]);
+    expect(takeUp(6)).toBe(NOTE());
+    expect(turnRow(cutId)).toMatchObject({ state: "dispatching" });
   });
 
   it("says in the note that an update restarted the busy Node when its hold went ahead with the turn running", () => {
@@ -447,41 +471,41 @@ describe("automatic resume after a hard stop", () => {
 
     const again = queueAt(5);
 
-    expect(again).toEqual([queuedBehind(cutId, "written_since")]);
+    expect(again).toEqual([]);
     expect(turnCount()).toBe(turns);
+    expect(turnRow(cutId)).toMatchObject({ state: "queued" });
   });
 
   it("resumes three times an hour and leaves the fourth stop for a person", () => {
-    startWork(1);
+    const cutId = startWork(1);
 
-    const results = [10, 20, 30, 40].map((minute) => crashAndRestart(minute));
+    const results = [10, 20, 30, 40].map((minute) => {
+      const [outcome] = restart(minute);
+      const note = String(resumeTextOf(cutId)).split("\n")[0];
+      takeUp(minute);
+      return { note, outcome: outcome?.outcome };
+    });
 
-    expect(results.map(([outcome]) => outcome?.outcome)).toEqual([
-      "resumed",
-      "resumed",
-      "resumed",
-      "skipped",
+    expect(results).toEqual([
+      {
+        note: "Maia Node restarted, turn resumed: automatic resume 1 of 3 allowed in the last hour.",
+        outcome: "resumed",
+      },
+      {
+        note: "Maia Node restarted, turn resumed: automatic resume 2 of 3 allowed in the last hour.",
+        outcome: "resumed",
+      },
+      {
+        note: "Maia Node restarted, turn resumed: automatic resume 3 of 3 allowed in the last hour.",
+        outcome: "resumed",
+      },
+      {
+        note: "Maia Node restarted, turn resumed: automatic resume 3 of 3 allowed in the last hour.",
+        outcome: "skipped",
+      },
     ]);
-    expect(results[3]).toMatchObject([{ reason: "limit_reached" }]);
-    const notes = database
-      .prepare(
-        "SELECT input_text AS text FROM session_turns WHERE command_id LIKE 'auto-resume.%' ORDER BY sequence",
-      )
-      .all();
-    expect(
-      notes.map(({ ["text"]: text }) => String(text).split("\n")[0]),
-    ).toEqual([
-      "Maia automatic resume 1 of 3 allowed in the last hour.",
-      "Maia automatic resume 2 of 3 allowed in the last hour.",
-      "Maia automatic resume 3 of 3 allowed in the last hour.",
-    ]);
-    expect(
-      database
-        .prepare(
-          "SELECT count(*) AS value FROM session_turns WHERE state = 'queued'",
-        )
-        .get(),
-    ).toEqual({ value: 0 });
+    expect(turnCount()).toBe(1);
+    expect(turnRow(cutId)).toMatchObject({ state: "outcome-unknown" });
   });
 
   it("counts a rolling hour: the first resume still counts at 69 minutes, not at 70", () => {
@@ -500,7 +524,7 @@ describe("automatic resume after a hard stop", () => {
     expect(
       database
         .prepare(
-          "SELECT input_text AS text FROM session_turns ORDER BY sequence DESC LIMIT 1",
+          "SELECT resume_text AS text FROM session_turns ORDER BY sequence DESC LIMIT 1",
         )
         .get()?.text,
     ).toContain("automatic resume 3 of 3");
@@ -534,26 +558,16 @@ describe("automatic resume after a hard stop", () => {
     expect(queueAt(5)).toEqual([]);
   });
 
-  it("puts the note ahead of a message a person queued behind the cut turn, which then runs unchanged", () => {
+  it("continues the cut turn ahead of a message a person queued behind it, which then runs unchanged", () => {
     const cutId = startWork(1);
     const followUpId = queueFollowUp(2);
 
-    const outcomes = restart(5);
-    const [outcome] = outcomes;
-    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-
-    expect(outcomes).toEqual([resumed(cutId, outcome.resumeTurnId)]);
-    expect(queueOrder()).toEqual([cutId, outcome.resumeTurnId, followUpId]);
-    expect(noteOf(outcomes)).toEqual(
-      expect.stringContaining("Maia automatic resume 1 of"),
-    );
+    expect(restart(5)).toEqual([resumed(cutId, cutId)]);
+    expect(queueOrder()).toEqual([cutId, followUpId]);
+    expect(takeUp(5)).toBe(NOTE());
     expect(turnRow(followUpId)).toMatchObject({
       state: "queued",
       text: "Also update the docs.",
-    });
-    takeUp(5);
-    expect(turnRow(outcome.resumeTurnId)).toMatchObject({
-      state: "dispatching",
     });
   });
 
@@ -565,7 +579,7 @@ describe("automatic resume after a hard stop", () => {
     expect(turnCount()).toBe(2);
   });
 
-  it("lets a message queued behind a cut turn that waits for a person run as written, and keeps the request open", () => {
+  it("holds a message queued behind a cut turn that waits for a person, and keeps the request open", () => {
     const cutId = startWork(1);
     openApproval(database, opening(cutId, "approval_pending_02"), {
       expiresAt: at(120),
@@ -576,6 +590,7 @@ describe("automatic resume after a hard stop", () => {
     expect(restart(5)).toEqual([queuedBehind(cutId, "waiting_on_person")]);
     expect(queueOrder()).toEqual([cutId, followUpId]);
     expect(approvalStatus("approval_pending_02")).toBe("pending");
+    expect(takeUp(6)).toBeUndefined();
   });
 
   it("leaves a cut turn alone when a later turn is not queued", () => {
@@ -588,20 +603,6 @@ describe("automatic resume after a hard stop", () => {
       .run(laterId);
 
     expect(restart(5)).toEqual([]);
-  });
-
-  it("does not resume after another write to the Session since the cut", () => {
-    const cutId = startWork(1);
-    reconcileInFlightTurns(database, at(5));
-    database
-      .prepare(
-        "UPDATE sessions SET revision = revision + 1 WHERE session_id = ?",
-      )
-      .run(sessionId);
-
-    const outcomes = queueAt(5);
-
-    expect(outcomes).toEqual([skipped(cutId, "written_since")]);
   });
 
   it("does not resume a turn a person asked to interrupt", () => {
@@ -629,7 +630,7 @@ describe("automatic resume after a hard stop", () => {
     expect(restart(5)).toEqual([skipped(cutId, "written_since")]);
   });
 
-  it("does not resume while an approval waits for a person, and keeps it open", () => {
+  it("continues a turn whose approval waits for a person, but holds it in its queue, and keeps the request open", () => {
     const cutId = startWork(1);
     openApproval(database, opening(cutId, "approval_pending_01"), {
       expiresAt: at(120),
@@ -639,6 +640,8 @@ describe("automatic resume after a hard stop", () => {
     expect(restart(5)).toEqual([skipped(cutId, "waiting_on_person")]);
     expect(turnCount()).toBe(1);
     expect(approvalStatus("approval_pending_01")).toBe("pending");
+    expect(turnRow(cutId)).toMatchObject({ state: "queued" });
+    expect(takeUp(6)).toBeUndefined();
   });
 
   it("closes the request of a Session already at its cap, as before", () => {
@@ -651,7 +654,7 @@ describe("automatic resume after a hard stop", () => {
     expect(restart(5, 0)).toEqual([skipped(cutId, "limit_reached")]);
   });
 
-  it("does not resume while a question waits for a person", () => {
+  it("holds a continued turn while a question waits for a person", () => {
     const cutId = startWork(1);
     openApproval(database, asking(cutId, "approval_question_01"), {
       expiresAt: at(120),
@@ -681,18 +684,8 @@ describe("automatic resume after a hard stop", () => {
       now: at(2),
     });
 
-    const [outcome] = restart(5);
-
-    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-    expect(turnRow(outcome.resumeTurnId)?.text).toBe(
-      resumeNote({
-        actions: [],
-        answered: [],
-        limit: LIMIT,
-        resumeNumber: 1,
-        stop: "unplanned",
-      }),
-    );
+    expect(restart(5)).toEqual([resumed(cutId, cutId)]);
+    expect(resumeTextOf(cutId)).toBe(NOTE());
   });
 
   it("does not resume when the Node cancelled the request nobody was there to answer", () => {
@@ -716,22 +709,16 @@ describe("automatic resume after a hard stop", () => {
       const { approval, cutId } = waitOn(1);
       decide(approval, 10);
 
-      const outcome = resumeAt(10, cutId);
-
-      if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-      const text = String(turnRow(outcome.resumeTurnId)?.text);
-      expect(text).toBe(
-        resumeNote({
-          actions: [],
-          answered: [{ kind: "command", summary: "git push origin feature" }],
-          limit: LIMIT,
-          resumeNumber: 1,
-          stop: "unplanned",
-        }),
-      );
-      expect(turnRow(outcome.resumeTurnId)?.commandId).toBe(
-        autoResumeCommandId(cutId),
-      );
+      expect(resumeAt(10, cutId)).toEqual(resumed(cutId, cutId));
+      const note = resumeNote({
+        actions: [],
+        answered: [{ kind: "command", summary: "git push origin feature" }],
+        limit: LIMIT,
+        resumeNumber: 1,
+        stop: "unplanned",
+      });
+      expect(resumeTextOf(cutId)).toBe(note);
+      expect(takeUp(10)).toBe(note);
     });
 
     it("resumes on the answer to a question", () => {
@@ -747,7 +734,7 @@ describe("automatic resume after a hard stop", () => {
       resumeAt(10, cutId);
 
       expect(resumeAt(11, cutId)).toBeUndefined();
-      expect(turnCount()).toBe(2);
+      expect(turnCount()).toBe(1);
     });
 
     it("waits for the last open request of the turn", () => {
@@ -764,28 +751,47 @@ describe("automatic resume after a hard stop", () => {
       expect(resumeAt(11, cutId)?.outcome).toBe("resumed");
     });
 
-    it("counts toward the hourly cap", () => {
-      startWork(1);
-      const [first] = restart(2);
-      if (first?.outcome !== "resumed") throw new Error("Expected a resume.");
+    it("counts toward the hourly cap, for a turn an older Node settled as cut", () => {
+      const cutId = startWork(1);
+      restart(2);
       takeUp(2);
       const approval = openApproval(
         database,
-        opening(first.resumeTurnId, "approval_after_resume"),
+        opening(cutId, "approval_after_resume"),
         { expiresAt: at(120), now: at(3) },
       );
-      restart(6);
+      reconcileInFlightTurns(database, at(6));
       decide(approval, 10);
 
-      expect(resumeAt(10, first.resumeTurnId, 1)).toEqual(
-        skipped(first.resumeTurnId, "limit_reached"),
+      expect(resumeAt(10, cutId, 1)).toEqual(skipped(cutId, "limit_reached"));
+    });
+
+    it("gives a turn an older Node settled as cut a note turn, once a person answers", () => {
+      const cutId = startWork(1);
+      const approval = openApproval(
+        database,
+        opening(cutId, "approval_settled_01"),
+        { expiresAt: at(120), now: at(2) },
       );
+      reconcileInFlightTurns(database, at(4));
+      decide(approval, 10);
+
+      const outcome = resumeAt(10, cutId);
+
+      if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+      expect(outcome.resumeTurnId).not.toBe(cutId);
+      expect(turnRow(outcome.resumeTurnId)).toMatchObject({
+        commandId: autoResumeCommandId(cutId),
+        state: "queued",
+      });
+      expect(turnRow(cutId)).toMatchObject({ state: "outcome-unknown" });
+      expect(resumeAt(11, cutId)).toBeUndefined();
     });
 
     it("still resumes a cut turn that waited on nobody, as before", () => {
       const cutId = startWork(1);
 
-      expect(restart(5)).toEqual([resumed(cutId, queueOrder()[1] as string)]);
+      expect(restart(5)).toEqual([resumed(cutId, cutId)]);
     });
   });
 
@@ -811,10 +817,8 @@ describe("automatic resume after a hard stop", () => {
       },
     });
 
-    const [outcome] = restart(5);
-
-    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-    const text = String(turnRow(outcome.resumeTurnId)?.text);
+    expect(restart(5)).toEqual([resumed(cutId, cutId)]);
+    const text = String(resumeTextOf(cutId));
     expect(text).toBe(
       resumeNote({
         actions: [{ kind: "command", summary: "git push origin feature" }],
@@ -900,34 +904,25 @@ const wakes = (): readonly unknown[] =>
     .map((row) => ({ ...row }));
 
 describe("the parent of a Session whose turn a stop cut", () => {
-  it("refuses the wake of a cut turn it resumes, so the parent wakes when the note's turn ends instead", () => {
+  it("wakes the parent once, when the continued turn ends", () => {
     linkParent();
     const cutId = startWork(1);
 
-    const [outcome] = restart(5);
-
-    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
-    expect(wakes()).toEqual([
-      { outcome: "refused", refusalCode: TURN_RESUMED_CODE, turnId: cutId },
-    ]);
+    expect(restart(5)).toEqual([resumed(cutId, cutId)]);
+    expect(wakes()).toEqual([]);
     takeUp(6);
     markTurnRunning(
       database,
-      { runtimeTurnId: "runtime_turn_note", turnId: outcome.resumeTurnId },
+      { runtimeTurnId: "runtime_turn_continued", turnId: cutId },
       at(6),
     );
-    completeTurn(
-      database,
-      { responseText: "Done.", turnId: outcome.resumeTurnId },
-      at(7),
-    );
+    completeTurn(database, { responseText: "Done.", turnId: cutId }, at(7));
     expect(wakes()).toEqual([
-      { outcome: "refused", refusalCode: TURN_RESUMED_CODE, turnId: cutId },
-      { outcome: "pending", refusalCode: "", turnId: outcome.resumeTurnId },
+      { outcome: "pending", refusalCode: "", turnId: cutId },
     ]);
   });
 
-  it("keeps the wake of a cut turn no note resumes", () => {
+  it("keeps the wake of a cut turn that does not continue", () => {
     linkParent();
     const cutId = startWork(1);
 
@@ -937,7 +932,7 @@ describe("the parent of a Session whose turn a stop cut", () => {
     ]);
   });
 
-  it("keeps the wake of a cut turn whose queued message runs without a note", () => {
+  it("keeps the wake of a cut turn whose queued message runs as written", () => {
     linkParent();
     const cutId = startWork(1);
     queueFollowUp(2);

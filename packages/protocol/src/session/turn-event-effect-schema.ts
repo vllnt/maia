@@ -82,6 +82,8 @@ const turnQueuedEventEffectSchema = Schema.Struct({
   eventType: Schema.Literal("turn.queued"),
   payload: turnEventPayload({
     inputDigest: digestEffectSchema,
+    /** Set when a turn a Node stop cut queues again to continue as itself; the digest is then the resume note's. */
+    resumed: Schema.optional(Schema.Literal("node_restart")),
   }),
 });
 
