@@ -136,6 +136,12 @@ export type ClaudeExecutorDependencies = {
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
+  /**
+   * The host files the sandbox's proc mitigation reads: the kernel banner
+   * and the administrator's Claude policy. The Node's own file system when
+   * absent.
+   */
+  readonly hostFiles?: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -784,14 +790,15 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   input: OpenInput,
   gateway: GatewayLaunch | undefined,
 ) {
-  const { executableVersion, platform, resolveExecutable } = input.dependencies;
+  const { executableVersion, hostFiles, platform, resolveExecutable } =
+    input.dependencies;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
   const decision: ProcEnvironDecision =
     input.activation.access === "write"
       ? yield* procEnvironMitigation({
           executable,
-          files,
+          files: hostFiles ?? files,
           platform: platform ?? process.platform,
           ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
