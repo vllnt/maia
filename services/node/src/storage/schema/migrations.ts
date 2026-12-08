@@ -183,6 +183,7 @@ import {
   migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
+import { migrationOneHundredFiftySql } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1064,9 +1065,15 @@ const migrations: readonly Migration[] = [
     sql: migrationOneHundredFortyThreeSql,
     version: 143,
   },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftySql),
+    name: "editable-session-tool-selections",
+    sql: migrationOneHundredFiftySql,
+    version: 150,
+  },
 ];
 
-export const LATEST_SCHEMA_VERSION = migrations.length;
+export const LATEST_SCHEMA_VERSION = migrations.at(-1)?.version ?? 0;
 
 export const schemaTagForVersion = (version: number): string =>
   `maia.node-storage/v${String(version)}`;

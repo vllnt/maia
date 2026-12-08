@@ -969,6 +969,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.setup.preview",
     "session.setup.confirm",
     "session.rename",
+    "session.tools.set.preview",
+    "session.tools.set.confirm",
     "session.settings.set",
     "session.pin",
     "session.unarchive",

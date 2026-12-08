@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   EXECUTOR_IDS,
+  isVendorExecutorId,
   type McpServerSpec,
   SESSION_EFFORT_LEVELS,
 } from "@maiaos/protocol";
@@ -11,7 +12,10 @@ import { activeServersNamed } from "../../mcp-servers/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionEffort } from "./executor/index.js";
-import { readToolSelection } from "./tool-selection/index.js";
+import {
+  readToolSelection,
+  type SessionToolSelection,
+} from "./tool-selection/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -76,6 +80,9 @@ export type SessionRuntimeActivation = {
    * moves the revision and makes the writes of this attempt stale.
    */
   readonly stopRevision?: string;
+  /** The tool selection acquired with this launch's executor configuration. */
+  readonly toolSelection?: SessionToolSelection;
+  readonly toolSelectionRevision?: string;
   readonly updatedAt: string;
   readonly workingDirectory: string;
   readonly workspaceId: string;
@@ -125,6 +132,7 @@ const activationRowSchema = Schema.Struct({
     "stopped",
   ]),
   stopRevision: Schema.String,
+  toolSelectionRevision: Schema.String,
   updatedAt: Schema.String,
   workingDirectory: Schema.String,
   workspaceId: Schema.String,
@@ -267,6 +275,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     ...startDirectoryFromRow(value.startDirectory),
     status: value.status,
     stopRevision: value.stopRevision,
+    toolSelectionRevision: value.toolSelectionRevision,
     updatedAt: value.updatedAt,
     workingDirectory: value.workingDirectory,
     workspaceId: value.workspaceId,
@@ -281,6 +290,7 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
   sessions.start_directory AS startDirectory,
+  CAST(sessions.tool_selection_revision AS TEXT) AS toolSelectionRevision,
   CAST(COALESCE(sessions.stop_revision, 0) AS TEXT) AS stopRevision,
   sessions.host_authority AS hostAuthority,
   sessions.permission_mode AS permission,
@@ -357,20 +367,45 @@ const withAgentInstruction = (
  * Adds the MCP servers the Session selected that the registry still holds
  * active; this launch drops one removed since creation.
  */
+const activeToolSelection = (database: DatabaseSync, sessionId: string) => {
+  const { mcpServers, ...selection } =
+    readToolSelection(database, sessionId) ?? {};
+  const servers =
+    mcpServers === undefined
+      ? undefined
+      : activeServersNamed(database, mcpServers).map(({ name, transport }) => ({
+          name,
+          transport,
+        }));
+  return { selection, servers };
+};
+
 const withMcpServers = (
   database: DatabaseSync,
   activation: SessionRuntimeActivation,
 ): SessionRuntimeActivation => {
-  if (activation.executor === undefined) return activation;
-  const names = readToolSelection(database, activation.sessionId)?.mcpServers;
-  if (names === undefined || names.length === 0) return activation;
+  if (
+    activation.executor === undefined ||
+    !isVendorExecutorId(activation.executor.kind)
+  )
+    return activation;
+  const { selection, servers } = activeToolSelection(
+    database,
+    activation.sessionId,
+  );
   return {
     ...activation,
     executor: {
       ...activation.executor,
-      mcpServers: activeServersNamed(database, names).map(
-        ({ name, transport }) => ({ name, transport }),
-      ),
+      ...(servers === undefined || servers.length === 0
+        ? {}
+        : { mcpServers: servers }),
+    },
+    toolSelection: {
+      ...selection,
+      ...(servers === undefined
+        ? {}
+        : { mcpServers: servers.map(({ name }) => name) }),
     },
   };
 };

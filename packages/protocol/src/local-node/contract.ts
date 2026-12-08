@@ -585,6 +585,8 @@ import type {
   SessionStopParameters,
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
+  SessionToolsSetConfirmParameters,
+  SessionToolsSetPreviewParameters,
   SessionUnarchiveParameters,
   SessionUsageLimitSetParameters,
   SessionWaitParameters,
@@ -1312,6 +1314,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
+  | LocalNodeRequest<
+      "session.tools.set.confirm",
+      SessionToolsSetConfirmParameters
+    >
+  | LocalNodeRequest<
+      "session.tools.set.preview",
+      SessionToolsSetPreviewParameters
+    >
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
   | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
   | LocalNodeRequest<"session.usage-limit.set", SessionUsageLimitSetParameters>

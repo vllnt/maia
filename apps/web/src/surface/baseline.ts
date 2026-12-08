@@ -184,6 +184,8 @@ export const SURFACE_BASELINE: Partial<
   ["session.spawn.confirm"]: "SP-W14",
   ["session.spawn.preview"]: "SP-W14",
   ["session.spawn.record"]: "SP-W14",
+  ["session.tools.set.confirm"]: "SP-R38",
+  ["session.tools.set.preview"]: "SP-R38",
   ["team-workspace.bootstrap.apply"]: "SP-W35",
   ["team-workspace.bootstrap.preview"]: "SP-W35",
   ["terminal.controller.request.show"]: "SP-W9",

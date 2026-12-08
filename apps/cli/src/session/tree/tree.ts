@@ -35,6 +35,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
     ["session setup", "Worktree setup scripts."],
+    ["session tools", "A Session's saved tools."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
     ["session usage-limit", "Usage-limit recovery."],
@@ -136,6 +137,28 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [setup, "runSessionSetupApply"],
+      },
+    ],
+    [
+      "session tools show <session-id>",
+      0,
+      "session.show",
+      "Show the saved tool groups and MCP servers.",
+      {
+        kind: "shortcut",
+        route: "<session-id>",
+        run: [session, "runSessionToolsShow"],
+      },
+    ],
+    [
+      "session tools set (<session-id> [--tools <groups|core|defaults>] [--mcp <servers> | --clear-mcp] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.tools.set.preview", "session.tools.set.confirm"],
+      "Change the tool set for the next turn.",
+      {
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [session, "runSessionToolsSet"],
       },
     ],
     [
