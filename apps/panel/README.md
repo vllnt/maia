@@ -93,10 +93,20 @@ and shows "Sign in again", even when the request fails (offline, a 5xx, no
 answer): the Node's cookie lasts until it expires, but the Node needs the
 cookie and the session value together, and the page holds none.
 
-`PENDING(#389)`: the lists read again on a timer. The Node serves the
-observation ticket (`POST /panel/api/observation-ticket`) and socket
-(`/panel/api/observations`); the screens' reads in `@maiaos/web-ui` do not
-subscribe yet.
+## Live changes
+
+The panel passes `MaiaHost` the SDK's `createBrowserNodeChangeSource` over the
+same origin and session as its transport. Each subscription takes a one-use
+ticket from `POST /panel/api/observation-ticket` and opens the socket at
+`/panel/api/observations`; the operator's bearer never reaches the page. The
+Sessions list reads `session.list` and `board.task.list` again about half a
+second after the Node commits a change of a Session or a board task, and every
+10 seconds as a net. On a test Node, a `session.rename` shows on the list
+within about a second of its receipt (`e2e/served.spec.ts` writes each
+measured latency to `.artifacts/app-2-3x/live-rename-<project>.json`).
+
+`PENDING(#389)`: the other lists, the transcript and the Inbox still read
+again on a timer.
 
 ## Test
 
@@ -133,7 +143,10 @@ expected 401 refusals, and zero axe violations. Screenshots land in
 
 The other specs serve `dist` from a static site with the #389 content policy,
 and Playwright's `page.route` relays each operation envelope the page posts to
-`/panel/api/operations` to the test Node with the test Node's own credential;
+`/panel/api/operations` to the test Node with the test Node's own credential.
+The relay carries no change feed: it answers the ticket request with a
+placeholder and holds the observation socket open without a frame, so those
+screens read on their timers;
 the page starts with a placeholder session value, so it skips the sign-in.
 **The relay is test infrastructure. It is not shipped.** The relay specs
 check each screen's record or truthful state, keyboard and history

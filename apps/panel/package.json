@@ -32,6 +32,7 @@
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "dependencies": {
+    "@maiaos/client-core": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@maiaos/web-ui": "workspace:*",

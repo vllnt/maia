@@ -295,6 +295,9 @@ importers:
 
   apps/panel:
     dependencies:
+      '@maiaos/client-core':
+        specifier: workspace:*
+        version: link:../../packages/client-core
       '@maiaos/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

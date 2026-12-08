@@ -42,6 +42,15 @@ a check against it refuses.
 `references` holds the issue numbers a host tracks each missing Node request
 under. The package holds none.
 
+`changes` is optional: the Node's change feed over the host's own relay, any
+value with `watchNodeChanges(instanceId)` (the `NodeChanges` type), such as the
+SDK's `createBrowserNodeChangeSource` or `createShellNodeChangeSource`. With
+it, the Sessions list reads again about half a second (`CHANGE_SETTLE`) after
+the Node commits a change of a Session or a board task, and its 10 second
+timer stays only as a net. It follows the instance `node.status` names and
+opens the feed again with backoff after a failure. Without it, the list reads
+on its timer alone.
+
 `AppShell` takes one optional prop, `signOut: () => Promise<void>`. With it the
 header shows a `Sign out` control that runs it once through `useCommand` and
 stays disabled while it runs; without it the header shows none, so a host with

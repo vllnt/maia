@@ -1,16 +1,22 @@
-import type { Session } from "@maiaos/sdk";
-import { Effect } from "effect";
+import type { MaiaClientError, NodeChange, Session } from "@maiaos/sdk";
+import { Duration, Effect, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { PROJECT, SESSION } from "../../../testing/fixture-node.js";
+import type { NodeChanges } from "../../../host/index.js";
+import {
+  PROJECT,
+  SESSION,
+  STATUS_RESULT,
+} from "../../../testing/fixture-node.js";
 import { scriptedReads } from "../../../testing/scripted-reads.js";
 import {
   answerWith,
   type Script,
 } from "../../../testing/scripted-transport.js";
 
+import { TASKS_PAGE_SIZE } from "./held-tasks.js";
 import {
   followSessions,
   SessionListView,
@@ -20,8 +26,8 @@ import {
   type SessionsState,
 } from "./list.js";
 import {
+  heldReply,
   heldTask,
-  heldTasksReply,
   tasksRead,
 } from "./testing/held-task-fixtures.js";
 import {
@@ -169,21 +175,66 @@ const wait = (seconds: number) =>
     discard: true,
   });
 
-const follow = async (script: Script, seconds: number) => {
-  const { client, request, requests } = scriptedReads(answerWith(script));
+const BOARD = "board.task.list";
+
+/** A change feed the test drives: each change it pushes reaches the read as the Node's feed would deliver it. */
+const fakeFeed = () => {
+  const changes = Effect.runSync(
+    Queue.unbounded<NodeChange, MaiaClientError>(),
+  );
+  const watched: string[] = [];
+  const source: NodeChanges = {
+    watchNodeChanges: (instanceId) => {
+      watched.push(instanceId);
+      return Stream.fromQueue(changes);
+    },
+  };
+  return {
+    push: (change: NodeChange) => Queue.offer(changes, change),
+    source,
+    watched,
+  };
+};
+
+type Feed = ReturnType<typeof fakeFeed>;
+
+/** A change the Node committed to records of these types. */
+const committed = (...aggregateTypes: string[]): NodeChange => ({
+  aggregateTypes,
+  kind: "records",
+});
+
+/**
+ * Follows the Sessions over a scripted Node for `seconds` of test time; with
+ * a feed, `during` runs beside the read, to push changes at set times.
+ */
+const follow = async (
+  script: Script,
+  seconds: number,
+  feed?: { readonly during: Effect.Effect<void>; readonly feed: Feed },
+) => {
+  const { client, request, requests } = scriptedReads(
+    answerWith({ "node.status": { result: STATUS_RESULT }, ...script }),
+  );
+  const host = {
+    client,
+    request,
+    ...(feed === undefined ? {} : { changes: feed.feed.source }),
+  };
   const seen: SessionsState[] = [];
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* Effect.forkScoped(
-        followSessions({ client, request }, PROJECT, (state) => {
+        followSessions(host, PROJECT, (state) => {
           seen.push(state);
         }),
       );
+      if (feed !== undefined) yield* Effect.forkScoped(feed.during);
       yield* wait(seconds);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
   return {
-    boardReads: requests.filter(({ method }) => method === "board.tasks.list"),
+    boardReads: requests.filter(({ method }) => method === BOARD),
     requests: requests.filter(({ method }) => method === "session.list"),
     seen,
   };
@@ -264,15 +315,13 @@ describe("the Sessions read of a Node that fails", () => {
   });
 });
 
-const BOARD = "board.tasks.list";
-
 const tasksOf = (state: SessionsState | undefined) => valueOf(state).tasks;
 
 describe("the held tasks read of the Sessions poll", () => {
   it("reads the Project's held tasks once per poll, with the Sessions, and groups them by holder", async () => {
     const { boardReads, requests, seen } = await follow(
       {
-        [BOARD]: heldTasksReply([
+        [BOARD]: heldReply([
           heldTask("task_a", SESSION),
           heldTask("task_b", "session_02"),
           heldTask("task_c", SESSION),
@@ -284,7 +333,7 @@ describe("the held tasks read of the Sessions poll", () => {
     expect(boardReads).toHaveLength(3);
     expect(requests).toHaveLength(3);
     expect(boardReads[0]).toMatchObject({
-      parameters: { held: true, projectId: PROJECT },
+      parameters: { limit: TASKS_PAGE_SIZE, projectId: PROJECT },
     });
     expect(statuses(seen)).toEqual(["loading", "ready", "ready", "ready"]);
     const tasks = tasksOf(seen[1]);
@@ -298,7 +347,7 @@ describe("the held tasks read of the Sessions poll", () => {
 
   it("holds the tasks of a Session that holds none as an absent holder", async () => {
     const { seen } = await follow(
-      { [BOARD]: heldTasksReply([]), "session.list": { result: page } },
+      { [BOARD]: heldReply([]), "session.list": { result: page } },
       5,
     );
     const tasks = tasksOf(seen[1]);
@@ -336,10 +385,7 @@ describe("the held tasks read of the Sessions poll that fails", () => {
   it("recovers the tasks at the next poll after a read that failed", async () => {
     const { seen } = await follow(
       {
-        [BOARD]: [
-          { silence: true },
-          heldTasksReply([heldTask("task_a", SESSION)]),
-        ],
+        [BOARD]: [{ silence: true }, heldReply([heldTask("task_a", SESSION)])],
         "session.list": { result: page },
       },
       SESSIONS_POLL_SECONDS + 5,
@@ -353,7 +399,7 @@ describe("the held tasks read of the Sessions poll that fails", () => {
     const { seen } = await follow(
       {
         [BOARD]: [
-          heldTasksReply([heldTask("task_a", SESSION)]),
+          heldReply([heldTask("task_a", SESSION)]),
           { refusal: "unsupported_method" },
         ],
         "session.list": [{ result: page }, { silence: true }],
@@ -369,7 +415,7 @@ describe("the held tasks read of the Sessions poll that fails", () => {
   it("reports the Sessions fault when the first Sessions read fails, whatever the task read says", async () => {
     const { seen } = await follow(
       {
-        [BOARD]: heldTasksReply([]),
+        [BOARD]: heldReply([]),
         "session.list": { refusal: "unsupported_method" },
       },
       5,
@@ -382,23 +428,117 @@ describe("the end of the Sessions read", () => {
   it("stops reading when it is interrupted", async () => {
     const { calls, client, request } = scriptedReads(
       answerWith({
-        "board.tasks.list": heldTasksReply([]),
+        [BOARD]: heldReply([]),
         "session.list": { result: page },
       }),
     );
+    const host = { client, request };
     await Effect.runPromise(
       Effect.gen(function* () {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* Effect.forkScoped(
-              followSessions({ client, request }, PROJECT, vi.fn()),
-            );
+            yield* Effect.forkScoped(followSessions(host, PROJECT, vi.fn()));
             yield* wait(2);
           }),
         );
         yield* wait(SESSIONS_POLL_SECONDS * 3);
       }).pipe(Effect.provide(TestClock.layer())),
     );
-    expect(calls.toSorted()).toEqual(["board.tasks.list", "session.list"]);
+    expect(calls.toSorted()).toEqual([BOARD, "session.list"]);
+  });
+});
+
+/** Waits `millis` of test time: a step of a feed's script. */
+const at = (millis: number) => Effect.sleep(Duration.millis(millis));
+
+describe("the Sessions read that follows the Node's changes", () => {
+  it("reads again within the settle of a Session change (CHANGE_SETTLE), long before the timer", async () => {
+    const feed = fakeFeed();
+    const { requests, seen } = await follow(
+      { "session.list": { result: page } },
+      4,
+      {
+        during: at(3000).pipe(Effect.andThen(feed.push(committed("session")))),
+        feed,
+      },
+    );
+    expect(feed.watched).toEqual([STATUS_RESULT.instanceId]);
+    expect(requests).toHaveLength(2);
+    expect(statuses(seen)).toEqual(["loading", "ready", "ready"]);
+  });
+
+  it("shows the renamed title the read after the change answers", async () => {
+    const feed = fakeFeed();
+    const renamed = { ...codingSession(), title: "Renamed from the CLI" };
+    const { seen } = await follow(
+      {
+        "session.list": [
+          { result: page },
+          { result: { ...page, items: [renamed] } },
+        ],
+      },
+      2,
+      {
+        during: at(1000).pipe(Effect.andThen(feed.push(committed("session")))),
+        feed,
+      },
+    );
+    expect(valueOf(seen.at(-1)).items[0]?.title).toBe("Renamed from the CLI");
+  });
+
+  it("reads once for a burst of changes inside the settle", async () => {
+    const feed = fakeFeed();
+    const { requests } = await follow({ "session.list": { result: page } }, 3, {
+      during: at(1000).pipe(
+        Effect.andThen(feed.push(committed("session"))),
+        Effect.andThen(at(100)),
+        Effect.andThen(feed.push(committed("board_task"))),
+        Effect.andThen(at(100)),
+        Effect.andThen(feed.push(committed("session"))),
+      ),
+      feed,
+    });
+    expect(requests).toHaveLength(2);
+  });
+});
+
+describe("the Sessions read that follows the Node's changes, by kind of change", () => {
+  it("reads again on a board task change and on a resync", async () => {
+    const feed = fakeFeed();
+    const { boardReads, requests } = await follow(
+      { [BOARD]: heldReply([]), "session.list": { result: page } },
+      5,
+      {
+        during: at(1000).pipe(
+          Effect.andThen(feed.push(committed("board_task"))),
+          Effect.andThen(at(2000)),
+          Effect.andThen(feed.push({ kind: "resync" })),
+        ),
+        feed,
+      },
+    );
+    expect(requests).toHaveLength(3);
+    expect(boardReads).toHaveLength(3);
+  });
+
+  it("does not read again for a change of records the list does not show", async () => {
+    const feed = fakeFeed();
+    const { requests } = await follow({ "session.list": { result: page } }, 5, {
+      during: at(1000).pipe(
+        Effect.andThen(feed.push(committed("routine", "approval"))),
+      ),
+      feed,
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("still reads on the timer when no change comes", async () => {
+    const feed = fakeFeed();
+    const { requests } = await follow(
+      { "session.list": { result: page } },
+      SESSIONS_POLL_SECONDS + 1,
+      { during: Effect.void, feed },
+    );
+    expect(requests).toHaveLength(2);
   });
 });
