@@ -10,6 +10,7 @@
       "shell-data/agents/commands.ts",
       "shell-data/opened/opened.ts"
     ],
+    "approval.list": ["shell-data/requests/programs.ts"],
     "approval.respond": ["shell-data/requests/programs.ts"],
     "approval.show": ["shell-data/requests/programs.ts"],
     "board.task.assign": ["shell-data/goals/commands.ts"],
@@ -61,8 +62,12 @@
     "harness.update.confirm": ["shell-data/cli-change/commands.ts"],
     "harness.update.preview": ["shell-data/cli-change/commands.ts"],
     "inbox.list": ["shell-data/read.ts"],
+    "inbox.respond": ["shell-data/confirmations/programs.ts"],
     "inbox.settle": ["shell-data/commands.ts"],
-    "inbox.show": ["shell-data/commands.ts"],
+    "inbox.show": [
+      "shell-data/commands.ts",
+      "shell-data/confirmations/programs.ts"
+    ],
     "inbox.snooze": ["shell-data/commands.ts"],
     "mcp.servers.list": ["shell-data/read.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
@@ -96,7 +101,10 @@
     "pr.status": ["shell-data/review/programs.ts"],
     "pr.unlink": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],
-    "project.discover": ["shell-data/new-project/commands.ts"],
+    "project.discover": [
+      "shell-data/new-project/commands.ts",
+      "shell-data/project-links/commands.ts"
+    ],
     "project.guard.show": ["shell-data/project-settings/commands.ts"],
     "project.instructions.change.confirm": [
       "shell-data/project-settings/commands.ts"
@@ -115,6 +123,9 @@
     "project.knowledge.remove.preview": [
       "shell-data/project-settings/commands.ts"
     ],
+    "project.links.change.confirm": ["shell-data/project-links/commands.ts"],
+    "project.links.change.preview": ["shell-data/project-links/commands.ts"],
+    "project.links.list": ["shell-data/project-links/commands.ts"],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.page.history": ["shell-data/project-page/programs.ts"],
     "project.page.list": ["shell-data/project-page/programs.ts"],

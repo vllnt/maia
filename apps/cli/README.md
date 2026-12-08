@@ -51,6 +51,10 @@ Node's registry of MCP servers, which `maia session create --mcp` and
 `maia agents create --mcp` give a Claude Code or Codex Session; `--tools`
 picks the Maia tool groups it starts with.
 
+`maia project link|unlink` links a repository or a folder to a Project on the
+Node `--node` names, and `maia project links list` reads that Node's links. A
+folder link names a folder on that Node's own machine, which the Node checks.
+
 ## Status
 
 **Source candidate.** Every Node-facing command goes through

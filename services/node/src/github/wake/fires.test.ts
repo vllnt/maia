@@ -62,6 +62,36 @@ describe("a watched pull request's wake fires", () => {
     expect(listFiredKeys(database, LINK)).toEqual([passed.key, merged.key]);
   });
 
+  it("records each new head, base and queue event as one pending fire, and a re-poll adds none", () => {
+    const { database, sessionId } = makeWatchingSession();
+    const events = [
+      "checks_awaiting:abc",
+      "checks_done:abc",
+      "checks_none:abc",
+      "rebase_required:abc",
+      "queue_removed:9002",
+    ].map((key) => ({ key, kind: key.split(":")[0] ?? "", line: `- ${key}` }));
+    const poll = () =>
+      recordPrWakes(database, { events, linkId: LINK, now: AT, sessionId });
+    expect(poll()).toBe(true);
+    expect(poll()).toBe(false);
+    const fires = database
+      .prepare(
+        "SELECT event_key AS key, topic, outcome FROM trigger_fires ORDER BY rowid",
+      )
+      .all();
+    expect(fires).toEqual(
+      events.map(({ key, kind }) => ({ key, outcome: "pending", topic: kind })),
+    );
+    const topics = database
+      .prepare("SELECT topics_json AS topics FROM triggers")
+      .all()
+      .map(({ topics }) => JSON.parse(String(topics)) as unknown);
+    expect(topics).toEqual([
+      expect.arrayContaining(events.map(({ kind }) => kind)),
+    ]);
+  });
+
   it("batches a link's pending fires into one turn and keeps the batch until it settles", () => {
     const { database, sessionId } = makeWatchingSession();
     recordPrWakes(database, {

@@ -30,6 +30,7 @@ import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PRINCIPAL_FEATURE } from "../principal/index.js";
+import { PROJECT_LINKS_FEATURE } from "../project-links/index.js";
 import { PROJECT_PAGE_FEATURE } from "../project-page/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
@@ -135,6 +136,7 @@ type RegisteredFeatures = readonly [
   typeof MCP_SERVERS_FEATURE,
   typeof EDITOR_FEATURE,
   typeof TRIGGER_FEATURE,
+  typeof PROJECT_LINKS_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -188,6 +190,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   MCP_SERVERS_FEATURE,
   EDITOR_FEATURE,
   TRIGGER_FEATURE,
+  PROJECT_LINKS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

@@ -1,5 +1,7 @@
 import type { SendMode, TurnState } from "../..";
 
+import { DECLINE_PLACEHOLDER } from "./decline";
+
 export type ComposerBusy = "resuming" | "sending" | "stopping";
 
 export type ComposerAction =
@@ -79,11 +81,13 @@ export const enterIntent = (
 /** The text a send delivers: the draft without the blank space around it. */
 export const textToSend = (draft: string): string => draft.trim();
 
-/** A question awaiting an answer, or a running turn, changes what the field invites. */
+/** An approval the text declines (`declining`), a question awaiting an answer, or a running turn, changes what the field invites. */
 export const placeholderOf = (
   turn: TurnState,
   mode: SendMode = "queue",
+  declining = false,
 ): string => {
+  if (declining) return DECLINE_PLACEHOLDER;
   if (turn.kind === "question") return ANSWER_PLACEHOLDER;
   return turn.kind === "working"
     ? RUNNING_PLACEHOLDERS[mode]

@@ -51,6 +51,10 @@ export type PrReading = {
   readonly comments: readonly PrComment[];
   readonly headSha: string;
   readonly mergeable?: boolean;
+  /** GitHub's merge state: `behind` needs an update from the base, `dirty` conflicts. */
+  readonly mergeableState?: string;
+  /** The merge queue removed the open pull request last: that timeline event's id. Absent when this poll read no timeline. */
+  readonly queueRemovedId?: number;
   readonly reviews: readonly PrReview[];
   readonly state: "closed" | "merged" | "open";
   /** The pull request's address as GitHub gave it; absent when it gave none a client may open. */
@@ -60,6 +64,12 @@ export type PrReading = {
 /** The pull request a poll reads, and the time from which its comments count. */
 export type PrTarget = {
   readonly number: number;
+  /**
+   * When the poll also reads the timeline for merge queue events: on a due
+   * poll, or when the head moved from `lastHeadSha`, while the pull request
+   * is open. Absent, it never reads it.
+   */
+  readonly queue?: { readonly due: boolean; readonly lastHeadSha?: string };
   readonly repository: string;
   readonly since: string;
 };
@@ -96,6 +106,7 @@ const pullSchema = Schema.Struct({
   /** Any value decodes: `webUrlOf` leaves out a bad address, so it never costs the reading. */
   ["html_url"]: Schema.optional(Schema.Unknown),
   mergeable: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  ["mergeable_state"]: Schema.optional(Schema.String),
   merged: Schema.optional(Schema.Boolean),
   state: Schema.Literals(["closed", "open"]),
 });
@@ -129,6 +140,18 @@ const reviewsSchema = Schema.Array(
     user: author,
   }),
 );
+/** A timeline entry; the Node reads the merge queue's two events alone, and other entries may lack every field. */
+const timelineSchema = Schema.Array(
+  Schema.Struct({
+    ["created_at"]: Schema.optional(Schema.NullOr(Schema.String)),
+    event: Schema.optional(Schema.NullOr(Schema.String)),
+    id: Schema.optional(Schema.NullOr(Schema.Number)),
+  }),
+);
+const QUEUE_EVENTS: ReadonlySet<string> = new Set([
+  "added_to_merge_queue",
+  "removed_from_merge_queue",
+]);
 const tokenSchema = Schema.Struct({
   ["expires_at"]: Schema.String,
   token: Schema.String,
@@ -365,14 +388,55 @@ const readingOf = (
   ],
   headSha: pull.head.sha,
   ...(typeof pull.mergeable === "boolean" ? { mergeable: pull.mergeable } : {}),
+  ...(pull.mergeable_state === undefined
+    ? {}
+    : { mergeableState: pull.mergeable_state }),
   reviews: reviewsOf(written.reviews),
   state: pull.merged === true ? "merged" : pull.state,
   ...webUrlOf(pull.html_url),
 });
 
+/** The id of the merge queue's last event when that event removed the pull request; none after an addition or with no queue event. */
+const queueRemovalOf = (
+  timeline: typeof timelineSchema.Type,
+): number | undefined => {
+  const [last] = timeline
+    .flatMap(({ created_at: at, event, id }) =>
+      typeof event === "string" &&
+      QUEUE_EVENTS.has(event) &&
+      typeof id === "number" &&
+      typeof at === "string"
+        ? [{ at: Date.parse(at), event, id }]
+        : [],
+    )
+    .toSorted((left, right) => right.at - left.at || right.id - left.id);
+  return last?.event === "removed_from_merge_queue" ? last.id : undefined;
+};
+
+/** Reads the first page of the timeline for the merge queue's events: the id of a removal that came last. */
+export const readQueueEvents = (
+  getText: GithubGetText,
+  target: Pick<PrTarget, "number" | "repository">,
+): Effect.Effect<number | undefined, GithubReadFailure> =>
+  getJson(getText)(
+    timelineSchema,
+    `/repos/${target.repository}/issues/${String(target.number)}/timeline?per_page=${String(READ_PAGE_SIZE)}`,
+  ).pipe(Effect.map(queueRemovalOf));
+
+/** Whether this poll reads the timeline: an open pull request, on a due poll or a new head. */
+const readsQueue = (
+  { queue }: PrTarget,
+  pull: typeof pullSchema.Type,
+): boolean =>
+  queue !== undefined &&
+  pull.state === "open" &&
+  pull.merged !== true &&
+  (queue.due || queue.lastHeadSha !== pull.head.sha);
+
 /**
  * The five REST reads of one poll, decoded alike whichever way they travel:
- * the pull request, its head's check runs, both comment lists and its reviews.
+ * the pull request, its head's check runs, both comment lists and its
+ * reviews; and a sixth, the timeline, when the target asks for it.
  */
 export const readPullRequestWith = (
   getText: GithubGetText,
@@ -389,7 +453,12 @@ export const readPullRequestWith = (
       checkRunsSchema,
       `${base}/commits/${pull.head.sha}/check-runs?per_page=${String(READ_PAGE_SIZE)}`,
     );
-    return readingOf(pull, runs, yield* readWritten(getText, target));
+    const reading = readingOf(pull, runs, yield* readWritten(getText, target));
+    if (!readsQueue(target, pull)) return reading;
+    const queueRemovedId = yield* readQueueEvents(getText, target);
+    return queueRemovedId === undefined
+      ? reading
+      : { ...reading, queueRemovedId };
   });
 
 const getWith =

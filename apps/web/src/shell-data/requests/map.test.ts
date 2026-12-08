@@ -30,10 +30,12 @@ describe("heldOf", () => {
     expect(heldOf(approvalOf({ reason: "Runs the suite" }))).toEqual({
       digest: DIGEST,
       request: {
+        asker: "Claude Code",
         detail: "Runs the suite",
         forSession: true,
         id: "approval_one",
         kind: "approval",
+        requestKind: "command",
         summary: "pnpm test",
       },
       status: "open",
@@ -232,6 +234,10 @@ describe("decisionOf", () => {
       decision: "approve_for_session",
     });
     expect(decisionOf({ kind: "deny" })).toEqual({ decision: "deny" });
+    expect(decisionOf({ kind: "deny", reason: "Use a branch." })).toEqual({
+      decision: "deny",
+      reason: "Use a branch.",
+    });
   });
 });
 

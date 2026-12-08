@@ -187,6 +187,8 @@ project instructions show --project <project-id>
 project knowledge add <project-id> <path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
 project knowledge list --project <project-id>
 project knowledge rm <project-id> <knowledge-path>... [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes | --confirm-stdin]
+project link (--project <project-id> --container <container-id> (--repo <host>/<owner>/<name> | --folder <absolute-path> [--label <text>]) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+project links list --project <project-id> --container <container-id>
 project list [--limit <1..100>] [--after <cursor>]
 project page archive --project <project-id> [--file <path>] [--command-id <id>]
 project page create --project <project-id> [--file <path>] [--command-id <id>]
@@ -200,6 +202,7 @@ project propose [--query <text>]
 project register <path> [--name <name>] [--command-id <id>]
 project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 project show <project-id>
+project unlink (--project <project-id> --container <container-id> <link-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 provider pool list
 receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 receipt show <command-id>
@@ -330,6 +333,10 @@ terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
 terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 terminal show <terminal-id>
 terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+trigger cancel <trigger-id>... [--command-id <id>]
+trigger create <session-id> --source <session|time> [--target <session-id>] [--topic <topic>...] [--at <timestamp>] [--every <duration>] [--max-fires <1..100>] [--repeat] [--delivery <steer|queue>] [--expires <duration>] [--note <text>] [--command-id <id>]
+trigger list [--session <session-id> | --project <project-id>] [--state <state>] [--limit <1..200>]
+trigger show <trigger-id>
 version
 webhooks add (--url <http-url> --secret-env <MAIA_WEBHOOK_SECRET_NAME> --event <kind>... [--label <key=value>...] [--project <project-id>] [--node-id <node-id>] [--allow-private] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 webhooks deliveries [--webhook <webhook-id>] [--failed] [--limit <1..100>] [--after <cursor>]

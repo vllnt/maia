@@ -155,6 +155,24 @@ export type ForkPoint = {
   readonly turnId: string;
 };
 
+/**
+ * A request the Session held open for a person, once it settled: what it
+ * asked, how it ended, who decided and when, and the feedback a decline
+ * carried. A question ends as answered.
+ */
+export type SettledApproval = {
+  /** When it settled (ISO). */
+  readonly at: string;
+  /** Who decided, in words: "You", "the Node" for an expiry or a stop, else the principal id. */
+  readonly by: string;
+  readonly outcome:
+    "answered" | "approved" | "cancelled" | "declined" | "expired";
+  /** The feedback a decline carried, when it carried one. */
+  readonly reason?: string;
+  /** The exact command, change, tool call or question it asked about. */
+  readonly summary: string;
+};
+
 export type ConversationMessage =
   | {
       /** The Agent that wrote it, by principal id; its square avatar sits beside the reply. Absent shows no face. */
@@ -192,6 +210,12 @@ export type ConversationMessage =
       readonly truncated?: boolean;
       /** The Maia turn it started, when the Node names it: Fork and Edit start there; a steer names none. */
       readonly turnId?: string;
+    }
+  /** A request the Session held open, as it settled. */
+  | {
+      readonly approval: SettledApproval;
+      readonly id: string;
+      readonly kind: "approval";
     }
   | {
       readonly id: string;
@@ -527,6 +551,8 @@ export type PreviewData = {
 export type NodeInboxEntry = {
   /** When the item last changed (ISO). */
   readonly at: string;
+  /** The display name of the bot whose proposal a `confirmation` item holds. */
+  readonly botName?: string;
   readonly id: string;
   readonly kind:
     | "approval"

@@ -395,6 +395,10 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectLinksRequestPayload,
+  ProjectLinksResultPayload,
+} from "../project-links/index.js";
+import type {
   ProjectPageArchiveParameters,
   ProjectPageCreateParameters,
   ProjectPageHistoryParameters,
@@ -1468,7 +1472,8 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
-  | McpServersRequestPayload;
+  | McpServersRequestPayload
+  | ProjectLinksRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1676,6 +1681,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectLinksResultPayload
   | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult

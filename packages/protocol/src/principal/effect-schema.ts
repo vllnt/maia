@@ -6,6 +6,7 @@ import {
   recordedAtEffectSchema as at,
 } from "../envelope/effect-schema.js";
 import {
+  botNameEffectSchema as name,
   botProposalOperationEffectSchema,
   inboxConfirmationPreviewFields,
   inboxItemIdEffectSchema,
@@ -13,9 +14,6 @@ import {
 
 /** The N3 role names, so one word means one thing for a paired client and a bot. */
 const role = Schema.Literals(["operator", "reader"]);
-
-/** A bot's name: lowercase letters, digits and hyphens, starting with a letter. */
-const name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u));
 
 /** What a person changes: a new bot with one role, or the end of one bot by its exact ID. */
 const change = Schema.Union([
