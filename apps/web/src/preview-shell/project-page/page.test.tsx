@@ -1,12 +1,17 @@
-import type { ProjectPage as Page } from "@maiaos/protocol";
+import type { ProjectPage as Page, ProjectPageSummary } from "@maiaos/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { PreviewStoreProvider } from "../frame";
+import { PREVIEW_DATA } from "../testing/workspace";
+
 import {
-  actorText,
   agoOf,
+  authorOf,
   liveRowsOf,
+  pageChoicesOf,
   type PageRead,
+  type PagesRead,
   refusalText,
 } from "./model";
 import { ProjectPage } from "./page";
@@ -160,9 +165,26 @@ const STALE: PageRead = {
   },
 };
 
-const markupOf = (read: PageRead) =>
+const summaryOf = ({ blocks: _blocks, ...page }: Page): ProjectPageSummary =>
+  page;
+const pageNamed = (
+  slug: string,
+  title: string,
+  state: ProjectPageSummary["state"] = "active",
+): ProjectPageSummary => ({
+  ...summaryOf(HOME),
+  id: `page_${slug}`,
+  slug,
+  state,
+  title,
+});
+const ONLY_HOME: PagesRead = { pages: [summaryOf(HOME)], status: "ready" };
+
+const markupOf = (read: PageRead, pages: PagesRead = ONLY_HOME) =>
   renderToStaticMarkup(
-    <PageReaderProvider reader={{ useNow: () => NOW, usePage: () => read }}>
+    <PageReaderProvider
+      reader={{ useNow: () => NOW, usePage: () => read, usePages: () => pages }}
+    >
       <ProjectPage projectId={PROJECT} />
     </PageReaderProvider>,
   );
@@ -170,7 +192,7 @@ const markupOf = (read: PageRead) =>
 describe("the Page tab", () => {
   it("says which revision shows, who last changed it and how long ago", () => {
     expect(markupOf(READY)).toMatch(
-      /data-testid="page-updated">Revision 3, last changed by Agent Triage <time[^>]*dateTime="2026-12-05T10:15:00.000Z"[^>]*>5 min ago<\/time>/u,
+      /data-testid="page-updated">Revision 3, last changed by <span class="inline-block" data-author="session_keeper" title="session_keeper">Agent Triage<\/span> <time[^>]*dateTime="2026-12-05T10:15:00.000Z"[^>]*>5 min ago<\/time>/u,
     );
   });
 
@@ -189,7 +211,7 @@ describe("the Page tab", () => {
       html.indexOf('data-revision="2"'),
     );
     expect(html).toMatch(
-      /Revision 2<\/span><span[^>]*> · A person · 20 min ago/u,
+      /Revision 2<\/span><span[^>]*> · <span class="inline-block">A person<\/span> · 20 min ago/u,
     );
   });
 
@@ -204,6 +226,100 @@ describe("the Page tab", () => {
     expect(
       markupOf({ status: "failed", text: "Not connected." }),
     ).not.toContain("Try again");
+  });
+});
+
+describe("the Page tab's author", () => {
+  it("names a Session the frame lists by its title, opens its card, and keeps its id on hover", () => {
+    const listed = PREVIEW_DATA.projects.flatMap(({ sessions }) => sessions)[0];
+    if (listed === undefined) throw new Error("The sample lists no Session.");
+    const read: PageRead = {
+      ...READY,
+      view: {
+        ...READY.view,
+        page: { ...HOME, updatedBy: { ...AGENT, sessionId: listed.id } },
+      },
+    };
+    const html = renderToStaticMarkup(
+      <PreviewStoreProvider
+        store={{
+          data: PREVIEW_DATA,
+          drafts: { read: () => "", write: vi.fn() },
+          openLauncher: vi.fn(),
+          panelOpen: true,
+          send: vi.fn(),
+          togglePanel: vi.fn(),
+          toggleSession: vi.fn(),
+        }}
+      >
+        <PageReaderProvider
+          reader={{
+            useNow: () => NOW,
+            usePage: () => read,
+            usePages: () => ONLY_HOME,
+          }}
+        >
+          <ProjectPage projectId={PROJECT} />
+        </PageReaderProvider>
+      </PreviewStoreProvider>,
+    );
+    const updated = /data-testid="page-updated">([^]*?)<time/u.exec(html)?.[1];
+    expect(updated).toContain(`title="${listed.id}"`);
+    expect(updated).toContain(`data-session-card-trigger="${listed.id}"`);
+    expect(updated).toContain(`>${listed.title}</div>`);
+    expect(updated).not.toContain(">Agent Triage<");
+  });
+});
+
+describe("the Page tab's page list", () => {
+  it("lists the Home first, then the other active pages by title, the Home open", () => {
+    const html = markupOf(READY, {
+      pages: [
+        pageNamed("zeta", "Zeta board"),
+        pageNamed("old", "Old notes", "archived"),
+        summaryOf(HOME),
+        pageNamed("alpha", "Alpha dashboard"),
+      ],
+      status: "ready",
+    });
+    expect(html).toMatch(/aria-label="Pages"[^]*Pages<span[^>]*>3<\/span>/u);
+    const titles = [...html.matchAll(/<button[^>]*><span[^>]*>([^<]+)</gu)].map(
+      ([, title]) => title,
+    );
+    expect(titles).toEqual(["Home", "Alpha dashboard", "Zeta board"]);
+    expect(html).toMatch(/aria-current="page"[^>]*><span[^>]*>Home</u);
+    expect(html).not.toContain("Old notes");
+  });
+
+  it("shows no list for a Project with only its Home, or while the list loads", () => {
+    expect(markupOf(READY)).not.toContain('aria-label="Pages"');
+    expect(markupOf(READY, { status: "loading" })).not.toContain(
+      'aria-label="Pages"',
+    );
+  });
+
+  it("says why there is no list, offers a retry, and still shows the open page", () => {
+    const html = markupOf(READY, {
+      retry: vi.fn(),
+      status: "failed",
+      text: "The Node did not answer.",
+    });
+    expect(html).toContain(
+      "Maia could not list the Project&#x27;s pages. The Node did not answer.",
+    );
+    expect(html).toContain("Try again");
+    expect(html).toContain('data-testid="page-updated"');
+  });
+
+  it("orders pages by title alone after the Home, and keeps no archived page", () => {
+    expect(
+      pageChoicesOf([
+        pageNamed("b", "Beta"),
+        pageNamed("a", "Alpha"),
+        summaryOf(HOME),
+      ]).map(({ title }) => title),
+    ).toEqual(["Home", "Alpha", "Beta"]);
+    expect(pageChoicesOf([pageNamed("gone", "Gone", "archived")])).toEqual([]);
   });
 });
 
@@ -276,13 +392,17 @@ describe("the Page words", () => {
     );
   });
 
-  it("names an Agent first, then a Session, the Node or a person", () => {
-    expect(actorText(AGENT)).toBe("Agent Triage");
+  it("names a known Session by its title, else its Agent, else the Node or a person, never by its id", () => {
+    expect(authorOf(AGENT, "Rebuild the dashboard")).toBe(
+      "Rebuild the dashboard",
+    );
+    expect(authorOf(AGENT)).toBe("Agent Triage");
     expect(
-      actorText({ principal: PERSON.principal, sessionId: "session_x" }),
-    ).toBe("Session session_x");
-    expect(actorText({ principal: { id: "node", kind: "node" } })).toBe("Maia");
-    expect(actorText(PERSON)).toBe("A person");
+      authorOf({ principal: PERSON.principal, sessionId: "session_x" }),
+    ).toBe("A Session");
+    expect(authorOf(PERSON, "A title without a Session")).toBe("A person");
+    expect(authorOf({ principal: { id: "node", kind: "node" } })).toBe("Maia");
+    expect(authorOf(PERSON)).toBe("A person");
   });
 
   it("says how long ago in minutes, hours or days, and nothing without a clock", () => {

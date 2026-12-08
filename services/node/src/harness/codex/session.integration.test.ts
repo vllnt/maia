@@ -418,10 +418,9 @@ describe("Codex native commands", () => {
         params: { threadId: "thread_01" },
       },
     ]);
-    expect(compacted.signals).toContainEqual({
-      clear: "compacting",
-      compacted: true,
-    });
+    expect(compacted.signals.filter((report) => "compacted" in report)).toEqual(
+      [{ clear: "compacting", compacted: { trigger: "manual" } }],
+    );
   });
 
   it("refuses instructions after /compact, which Codex does not take, and starts nothing", async () => {

@@ -142,6 +142,10 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "helper:updateSessionRevision",
   ],
   [
+    "session/turn/storage/lifecycle.ts#recordTurnCompaction",
+    "helper:updateSessionRevision",
+  ],
+  [
     "session/turn/storage/lifecycle.ts#setDispatching",
     "helper:updateSessionRevision",
   ],

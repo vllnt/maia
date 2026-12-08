@@ -737,19 +737,25 @@ const isStaleRecord = (
     : turnId !== state.turnId;
 };
 
-/** Reports a turn notification's signal, then hands the record on. */
+/**
+ * Reports a turn notification's signal, then hands the record on. A
+ * compaction that ends in a turn `/compact` started is `manual`.
+ */
 const reportingSignals =
   (
     context: PromptContext,
-    turnId: string,
+    turn: { readonly compaction: boolean; readonly id: string },
     handler: (record: CodexRpcRecord) => void,
   ) =>
   (record: CodexRpcRecord): void => {
     const report =
       record.kind === "notification"
-        ? codexSignal(record.method, record.params, context.threadId)
+        ? codexSignal(record.method, record.params, {
+            compaction: turn.compaction,
+            threadId: context.threadId,
+          })
         : undefined;
-    if (report !== undefined) context.signals?.(turnId, report);
+    if (report !== undefined) context.signals?.(turn.id, report);
     handler(record);
   };
 
@@ -1000,13 +1006,11 @@ const startTurn = (
   const state = freshTurnState(context.usage, turnModel(context, input));
   const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
+  const compaction = isCompaction(input.message);
   const handler = reportingSignals(
     context,
-    input.turnId,
-    turnRouteHandler(state, deferreds, {
-      compaction: isCompaction(input.message),
-      id: startId,
-    }),
+    { compaction, id: input.turnId },
+    turnRouteHandler(state, deferreds, { compaction, id: startId }),
   );
   const route = context.channel.route({
     budget: codexTurnBudget,

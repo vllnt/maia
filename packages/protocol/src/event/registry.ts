@@ -300,6 +300,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "promoted",
       "promote.lost",
       "edited",
+      "compacted",
     ],
   ],
   [

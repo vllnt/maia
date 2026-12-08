@@ -435,11 +435,20 @@ const itemTypeSchema = Schema.Struct({
   item: Schema.Struct({ type: Schema.String }),
 });
 
+/** Why a compaction ran: on its own as the context filled, or after a confirmed `/compact`. */
+type CompactionTrigger = "auto" | "manual";
+
+/** The turn a Codex frame reports on: its thread, and whether `/compact` started it. */
+type CodexSignalTurn = {
+  readonly compaction?: boolean;
+  readonly threadId: string;
+};
+
 /** What a Codex frame says about the running turn's signal; the conversation module's report has the same shape. */
 type TurnSignalReport =
   | {
       readonly clear: "compacting" | "rate_limited" | "unknown";
-      readonly compacted?: true;
+      readonly compacted?: { readonly trigger: CompactionTrigger };
     }
   | {
       readonly name?: string;
@@ -471,12 +480,13 @@ const KNOWN_THREAD_STATUSES: ReadonlySet<string> = new Set([
 const itemSignal = (
   method: string,
   parameters: unknown,
+  trigger: CompactionTrigger,
 ): TurnSignalReport | undefined => {
   const type = decodeWith(itemTypeSchema)(parameters)?.item.type;
   if (type === "contextCompaction") {
     if (method === "item/started") return { set: "compacting" };
     return method === "item/completed"
-      ? { clear: "compacting", compacted: true }
+      ? { clear: "compacting", compacted: { trigger } }
       : { clear: "compacting" };
   }
   return type !== undefined && ACTIVITY_ITEM_TYPES.has(type)
@@ -487,17 +497,18 @@ const itemSignal = (
 /**
  * What a turn notification says about the running turn's signal, or nothing.
  * Codex starts and ends a `contextCompaction` item around a compaction (its
- * end marks the conversation compacted), and
+ * end marks the conversation compacted, by `trigger`: `manual` in a turn
+ * that `/compact` started, else `auto`; Codex reports no token counts), and
  * reports a retried 429 as an `error` that will retry; a recognized item after
  * that means the limit passed. A usage limit stays a terminal error. A thread
  * status this version knows ends an unreadable signal and one it does not know
  * reads as `unknown`, with its name. A status frame that names another thread
- * than `threadId`, and a frame it cannot read, change nothing.
+ * than the turn's thread, and a frame it cannot read, change nothing.
  */
 export const codexSignal = (
   method: string,
   parameters: unknown,
-  threadId: string,
+  { compaction = false, threadId }: CodexSignalTurn,
 ): TurnSignalReport | undefined => {
   if (method === "error") {
     const reported = codexErrorNotification(parameters);
@@ -517,6 +528,6 @@ export const codexSignal = (
       : { name: `thread_status:${type}`, set: "unknown" };
   }
   return method.startsWith("item/")
-    ? itemSignal(method, parameters)
+    ? itemSignal(method, parameters, compaction ? "manual" : "auto")
     : undefined;
 };

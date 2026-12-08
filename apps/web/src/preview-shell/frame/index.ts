@@ -79,6 +79,7 @@ export type {
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
+  BadgeSetter,
   BotConfirmation,
   BuildFacts,
   ConfirmationRead,
@@ -122,6 +123,7 @@ export type {
 export {
   CommandNotice,
   ShellSourceProvider,
+  useShellBadge,
   useShellBoot,
   useShellBuild,
   useShellChannel,

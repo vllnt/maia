@@ -137,7 +137,6 @@ export const SURFACE_BASELINE: Partial<
   ["project.knowledge.add.preview"]: "SP-W18",
   ["project.page.archive"]: "SP-W43",
   ["project.page.create"]: "SP-W43",
-  ["project.page.list"]: "SP-W43",
   ["project.page.move"]: "SP-W43",
   ["project.page.patch"]: "SP-W43",
   ["project.page.restore"]: "SP-W43",
