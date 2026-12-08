@@ -421,7 +421,7 @@ const terminalScenario = Effect.gen(function* () {
 
 /**
  * A person's message queues behind a turn whose worker asked a question; the
- * Node stops with both unanswered and a second starts. The resume note runs
+ * Node stops with both unanswered and a second starts. The cut turn continues
  * first and its worker asks again, which takes the kept request; the queued
  * message runs after it and asks anew, and a person answers each.
  */
@@ -455,7 +455,7 @@ const pendingWorkScenario = Effect.gen(function* () {
       const dispatched = yield* reaches(
         Effect.map(
           sessionTurns(root),
-          (turns) => turns[1]?.state === "running",
+          (turns) => turns[0]?.state === "running",
         ),
         30,
       );
@@ -467,7 +467,7 @@ const pendingWorkScenario = Effect.gen(function* () {
       const finished = yield* reaches(
         Effect.map(
           sessionTurns(root),
-          (turns) => turns[1]?.state === "completed",
+          (turns) => turns[0]?.state === "completed",
         ),
         30,
       );
@@ -481,7 +481,7 @@ const pendingWorkScenario = Effect.gen(function* () {
       const followedUp = yield* reaches(
         Effect.map(
           sessionTurns(root),
-          (turns) => turns[2]?.state === "completed",
+          (turns) => turns[1]?.state === "completed",
         ),
         30,
       );
@@ -512,7 +512,10 @@ const pendingWorkScenario = Effect.gen(function* () {
   };
 });
 
-const AUTO_RESUME = "auto-resume.";
+/** A turn a start continued after a Node stop, which then completed. */
+const resumedAndCompleted = (
+  turns: readonly { readonly resumes: number; readonly state: string }[],
+) => turns.some(({ resumes, state }) => resumes > 0 && state === "completed");
 
 /** A turn is running when the Node stops; a second Node resumes it, and a third finds nothing to resume. */
 const busyRestartScenario = Effect.gen(function* () {
@@ -549,12 +552,7 @@ const busyRestartScenario = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* startNode(root);
       return yield* reaches(
-        Effect.map(sessionTurns(root), (turns) =>
-          turns.some(
-            ({ commandId, state }) =>
-              commandId.startsWith(AUTO_RESUME) && state === "completed",
-          ),
-        ),
+        Effect.map(sessionTurns(root), resumedAndCompleted),
         30,
       );
     }),
@@ -763,12 +761,7 @@ const updateRestartScenario = Effect.gen(function* () {
   const forced = yield* Fiber.join(forcedRun);
   const afterForcedState = yield* savedState;
   const resumed = yield* reaches(
-    Effect.map(sessionTurns(root), (turns) =>
-      turns.some(
-        ({ commandId, state }) =>
-          commandId.startsWith(AUTO_RESUME) && state === "completed",
-      ),
-    ),
+    Effect.map(sessionTurns(root), resumedAndCompleted),
     40,
   );
   const afterForcedTurns = yield* sessionTurns(root);
@@ -1401,7 +1394,7 @@ describeHost("What a Node stop and start keeps", () => {
   );
 
   it.live(
-    "keeps a queued message, which runs once as written after the resume note and is connected to the turn it waited behind",
+    "keeps a queued message, which runs once as written after the cut turn continues and is connected to the turn it waited behind",
     () =>
       Effect.gen(function* () {
         const run = yield* Effect.promise(pendingWork);
@@ -1443,7 +1436,7 @@ describeHost("What a Node stop and start keeps", () => {
               turnId: queuedTurnId,
             },
           ],
-          states: ["outcome-unknown", "completed", "completed"],
+          states: ["completed", "completed"],
         });
       }),
     TIMEOUT_MILLISECONDS,
@@ -1468,7 +1461,7 @@ describeHost("What a Node stop and start keeps", () => {
           ),
         }).toEqual({
           answered: true,
-          // The note's worker takes the kept request; the queued message's asks anew.
+          // The continued turn's worker takes the kept request; the queued message's asks anew.
           answerReceipts: 2,
           events: ["approval.requested", "approval.resolved"],
           finished: true,
@@ -1486,69 +1479,55 @@ describeHost("What a Node stop and start keeps", () => {
   );
 
   it.live(
-    "resumes a Session whose turn was running at the stop by its ID, once, with the note, and a third Node does not resume it again",
+    "continues a turn that was running at the stop as the same turn, once, with the note, and a third Node does not continue it again",
     () =>
       Effect.gen(function* () {
         const { afterSecondStart, afterThirdStart, first, resumed } =
           yield* Effect.promise(busyRestart);
-        const resumesOf = (turns: typeof afterSecondStart) =>
-          turns.filter(({ commandId }) => commandId.startsWith(AUTO_RESUME));
-        const [cut] = afterSecondStart;
         expect({
           busyAtTheStop: first.running,
-          cutTurn: cut?.state,
-          resumeAfterTheSecondStart: resumesOf(afterSecondStart).map(
-            ({ commandId, sessionId, state, text }) => ({
-              commandId,
-              noted: text.startsWith("Maia automatic resume 1 of"),
+          resumed,
+          turnsAfterTheSecondStart: afterSecondStart.map(
+            ({ note, resumes, sessionId, state }) => ({
+              noted:
+                note?.startsWith(
+                  "Maia Node restarted, turn resumed: automatic resume 1 of",
+                ) === true,
+              resumes,
               sameSession: sessionId === first.sessionId,
               state,
             }),
           ),
-          resumed,
-          resumesAfterTheThirdStart: resumesOf(afterThirdStart).length,
+          turnsAfterTheThirdStart: afterThirdStart.map(
+            ({ resumes, state }) => ({ resumes, state }),
+          ),
         }).toEqual({
           busyAtTheStop: true,
-          cutTurn: "outcome-unknown",
-          resumeAfterTheSecondStart: [
-            {
-              commandId: `${AUTO_RESUME}${cut?.turnId ?? ""}`,
-              noted: true,
-              sameSession: true,
-              state: "completed",
-            },
-          ],
           resumed: true,
-          resumesAfterTheThirdStart: 1,
+          turnsAfterTheSecondStart: [
+            { noted: true, resumes: 1, sameSession: true, state: "completed" },
+          ],
+          turnsAfterTheThirdStart: [{ resumes: 1, state: "completed" }],
         });
       }),
     TIMEOUT_MILLISECONDS,
   );
 
   it.live(
-    "lets a turn run with no hold until the busy cap, then restarts the Node once at the cap, and the cut turn resumes once with a note that names the update",
+    "lets a turn run with no hold until the busy cap, then restarts the Node once at the cap, and the cut turn continues once with a note that names the update",
     () =>
       Effect.gen(function* () {
         const run = yield* Effect.promise(updateRestart);
         const view = (turns: typeof run.afterForced) =>
-          turns.map(({ commandId, state, text }) => ({
-            commandId: commandId.startsWith(AUTO_RESUME)
-              ? `${AUTO_RESUME}<cut turn>`
-              : "first",
+          turns.map(({ note, resumes, state }) => ({
+            resumes,
             state,
-            update: text.includes(
-              "An update restarted the Maia Node while this Session was busy",
-            ),
+            update:
+              note?.includes(
+                "An update restarted the Maia Node while this Session was busy",
+              ) === true,
           }));
-        const once = [
-          { commandId: "first", state: "outcome-unknown", update: false },
-          {
-            commandId: `${AUTO_RESUME}<cut turn>`,
-            state: "completed",
-            update: true,
-          },
-        ];
-        const [cut] = run.afterForced;
+        const once = [{ resumes: 1, state: "completed", update: true }];
         expect({
           afterForced: view(run.afterForced),
           afterFurtherStart: view(run.afterFurtherStart),
@@ -1563,10 +1542,6 @@ describeHost("What a Node stop and start keeps", () => {
           installs: run.installs,
           nodeStarts: run.nodeStarts,
           resumed: run.resumed,
-          resumeNamesTheCutTurn: run.afterForced.some(
-            ({ commandId }) =>
-              commandId === `${AUTO_RESUME}${cut?.turnId ?? ""}`,
-          ),
           running: run.running,
           second: run.second,
         }).toEqual({
@@ -1577,19 +1552,18 @@ describeHost("What a Node stop and start keeps", () => {
             holds: [
               { reason: "Node update", running: "keep", state: "released" },
             ],
-            turns: [{ commandId: "first", state: "running", update: false }],
+            turns: [{ resumes: 0, state: "running", update: false }],
           },
           beforeCap: {
             holds: [],
             reports: ["a:busy (busy)", "a:busy (busy)", "a:busy (busy)"],
-            turns: [{ commandId: "first", state: "running", update: false }],
+            turns: [{ resumes: 0, state: "running", update: false }],
           },
           forced:
             "a:updated (restarted while busy after 30 minutes (busy Sessions: 1); those Sessions resume with a note)",
           installs: [false, false, false, true],
           nodeStarts: 3,
           resumed: true,
-          resumeNamesTheCutTurn: true,
           running: true,
           second: "a:current",
         });

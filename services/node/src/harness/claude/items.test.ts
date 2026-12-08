@@ -19,12 +19,15 @@ import {
   claudeModelCall,
   claudeTurnUsage,
   failedExitCode,
+  sandboxRaceMessage,
+  type SandboxRaceNote,
 } from "./items.js";
 import {
   type ClaudeRecording,
   loadClaudeRecording as loadFixture,
 } from "./testing/agent-sdk.js";
 import {
+  failedToolResultFrame,
   promptEcho,
   successResult,
   toolResultFrame,
@@ -576,7 +579,7 @@ const resultWith = (entries: readonly (readonly [string, unknown])[]) =>
   ]) as unknown as Extract<SDKMessage, { type: "result" }>;
 
 /** A synthetic credential with no label or known prefix in front of it. */
-const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+const UNLABELLED_CREDENTIAL = `fake${"0a".repeat(10)}`;
 
 const sdkMessage = (entries: readonly (readonly [string, unknown])[]) =>
   Object.fromEntries(entries) as unknown as SDKMessage;
@@ -1061,5 +1064,63 @@ describe("the exit code of a failed command", () => {
     expect(failedExitCode(output)).toEqual(
       expected === undefined ? {} : { exitCode: expected },
     );
+  });
+});
+
+const RACE_OUTPUT =
+  "Exit code 1\nbwrap: Can't create file at /proc/1325375/environ: No such file or directory";
+
+/** The ID of a failed tool result in a frame, if it carries one. */
+const failedToolUseId = (message: SDKMessage): string | undefined => {
+  if (message.type !== "user" || !Array.isArray(message.message.content))
+    return undefined;
+  const failed = message.message.content.find(
+    (block) => block.type === "tool_result" && block.is_error === true,
+  );
+  return failed?.type === "tool_result" ? failed.tool_use_id : undefined;
+};
+
+/** The bash-failed recording with every failed result replaced by the sandbox's `/proc` race. */
+const racedRecording = async (): Promise<readonly SDKMessage[]> => {
+  const recording = await loadFixture("bash-failed");
+  return recording.messages.map((message) => {
+    const toolUseId = failedToolUseId(message);
+    return toolUseId === undefined
+      ? message
+      : failedToolResultFrame(toolUseId, RACE_OUTPUT);
+  });
+};
+
+const raceErrors = async (note?: SandboxRaceNote) => {
+  const messages = await racedRecording();
+  const { viewed } = await streamTurn((items) =>
+    Effect.sync(() => {
+      const stream = new ClaudeItemStream(items, undefined, note);
+      messages.forEach((message) => {
+        stream.observe(message);
+      });
+      return "completed" as const;
+    }),
+  );
+  return completedItems(viewed).flatMap((record) =>
+    record.item.kind === "error" ? [record.item.message] : [],
+  );
+};
+
+describe("a coding Session's sandbox hitting the /proc race", () => {
+  it("says once, in Maia's words, why Maia withheld its mitigation", async () => {
+    const reason =
+      "/etc/claude-code/managed-settings.d/50-x.json sets 'env', which Maia does not check";
+    const errors = await raceErrors({ kind: "withheld", reason });
+    expect(errors).toEqual([sandboxRaceMessage({ kind: "withheld", reason })]);
+    expect(errors[0]).toContain(`Maia withheld its mitigation: ${reason}.`);
+    expect(errors[0]).not.toContain("1325375");
+  });
+
+  it("says the race remains when the mitigation applied, and nothing where no race can happen", async () => {
+    expect(await raceErrors({ kind: "narrowed" })).toEqual([
+      sandboxRaceMessage({ kind: "narrowed" }),
+    ]);
+    expect(await raceErrors()).toEqual([]);
   });
 });

@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 177] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 181] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -73,6 +73,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 177] = [
     ("harness.update.confirm", DesktopRisk::Consequential),
     ("harness.update.preview", DesktopRisk::Reversible),
     ("inbox.list", DesktopRisk::Read),
+    ("inbox.respond", DesktopRisk::Consequential),
     ("inbox.settle", DesktopRisk::Reversible),
     ("inbox.show", DesktopRisk::Read),
     ("inbox.snooze", DesktopRisk::Reversible),
@@ -118,6 +119,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 177] = [
     ("project.knowledge.list", DesktopRisk::Read),
     ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
+    ("project.links.change.confirm", DesktopRisk::Consequential),
+    ("project.links.change.preview", DesktopRisk::Reversible),
+    ("project.links.list", DesktopRisk::Read),
     ("project.list", DesktopRisk::Read),
     ("project.page.history", DesktopRisk::Read),
     ("project.page.show", DesktopRisk::Read),
@@ -332,10 +336,12 @@ pub(crate) mod tests {
                 "container.create.confirm",
                 "harness.install.confirm",
                 "harness.update.confirm",
+                "inbox.respond",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
+                "project.links.change.confirm",
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
@@ -388,10 +394,12 @@ pub(crate) mod tests {
                 "container.create.confirm",
                 "harness.install.confirm",
                 "harness.update.confirm",
+                "inbox.respond",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
+                "project.links.change.confirm",
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",

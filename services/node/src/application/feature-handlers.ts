@@ -74,6 +74,7 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
+import { executeProjectLinksRequest } from "../project-links/index.js";
 import {
   executeProjectPageRequest,
   withLiveBlocks,
@@ -1116,6 +1117,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  projectLinks: (services, request, context) =>
+    executeProjectLinksRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
   projectPage: (services, request, context) =>

@@ -1,5 +1,5 @@
 import { createLocalNodeClient, type MaiaTransport } from "@maiaos/sdk";
-import { Effect, Fiber } from "effect";
+import { Duration, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -21,7 +21,7 @@ const checksOf = (found: readonly Check[]) => {
 };
 
 const recheck = (check: Effect.Effect<Check>) =>
-  Effect.runPromise(recheckSession(check, "1 millis"));
+  Effect.runPromise(recheckSession(check, undefined, "1 millis"));
 
 describe("a check of the session after a 401", () => {
   it("ends the session only once the Node refuses it again and again", async () => {
@@ -38,6 +38,22 @@ describe("a check of the session after a 401", () => {
 
   it("keeps the session while the Node does not answer at all", async () => {
     expect(await recheck(checksOf(["unreachable"]).check)).toBe("holds");
+  });
+
+  it("tells each wait with its attempt, doubling from the first wait", async () => {
+    const waits: string[] = [];
+    const found = await Effect.runPromise(
+      recheckSession(
+        checksOf(["refused"]).check,
+        (attempt, wait) =>
+          Effect.sync(() => {
+            waits.push(`${String(attempt)}:${String(Duration.toMillis(wait))}`);
+          }),
+        "2 seconds",
+      ),
+    );
+    expect(found).toBe("ended");
+    expect(waits).toEqual(["1:2000", "2:4000", "3:8000"]);
   });
 
   it("counts refusals across a Node that did not answer between them", async () => {

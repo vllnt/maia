@@ -326,7 +326,7 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-answer",
-    operations: ["approval.respond", "approval.show"],
+    operations: ["approval.list", "approval.respond", "approval.show"],
     routeKinds: ["session"],
     title: "A person answers a Session's question",
     userFlow: "F4",
@@ -550,6 +550,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-links",
+    operations: [
+      "project.links.change.confirm",
+      "project.links.change.preview",
+      "project.links.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "Link a repository or a folder on a machine to a Project, and unlink it",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-github",
     operations: [
       "workspace.code-host.access.show",
@@ -591,6 +603,7 @@ export const FLOWS: readonly Flow[] = [
     operations: [
       "approval.show",
       "inbox.list",
+      "inbox.respond",
       "inbox.settle",
       "inbox.show",
       "inbox.snooze",

@@ -106,7 +106,7 @@ const othersIn = (
       .filter(({ reachable }) => reachable)
       .map((entry): OtherRead => ({
         node: { key: entry.key, label: entry.label },
-        read: choice.readOn(entry, searchOf(query)),
+        read: choice.runOn(entry, searchOf(query)),
       })),
     unasked: others
       .filter(({ reachable }) => !reachable)

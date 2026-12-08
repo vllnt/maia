@@ -23,11 +23,16 @@ export const prTriggerId = (linkId: string): string => `trg_pr_${linkId}`;
 /** Every kind of event a watched pull request reports. */
 const PR_TOPICS: readonly string[] = [
   "check_failed",
+  "checks_awaiting",
+  "checks_done",
+  "checks_none",
   "checks_passed",
   "closed",
   "comment",
   "conflict",
   "merged",
+  "queue_removed",
+  "rebase_required",
   "review_approved",
   "review_changes_requested",
 ];

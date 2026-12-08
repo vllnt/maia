@@ -207,6 +207,10 @@ import {
   type ProjectKnowledgeDatabaseOperations,
 } from "../../project-knowledge/index.js";
 import {
+  makeProjectLinksDatabaseOperations,
+  type ProjectLinksDatabaseOperations,
+} from "../../project-links/index.js";
+import {
   makeProjectPageDatabaseOperations,
   type ProjectPageDatabaseOperations,
 } from "../../project-page/index.js";
@@ -270,6 +274,7 @@ import {
   queueResumesAfterStop,
   type ResumeSender,
   resumeWaitingTurn,
+  type ResumeWriters,
 } from "../../session/resume/index.js";
 import {
   makeSpawnCapsDatabaseOperations,
@@ -342,11 +347,13 @@ import {
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
+  continueCutTurn,
   editQueuedTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
   failTurn,
   fenceTurnInterruptUnknown,
+  holdsContinuedTurn,
   interruptTurn,
   listCompletedTurns,
   listManagedPiHistory,
@@ -365,6 +372,8 @@ import {
   reconcileInFlightTurnInterrupts,
   reconcileInFlightTurns,
   recordTurnCompaction,
+  requireContinuableSession,
+  rewriteResumeText,
   sendTurn,
   settleRuntimeTurnInterrupt,
   settleTurnInterrupt,
@@ -538,6 +547,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
   McpServersDatabaseOperations &
+  ProjectLinksDatabaseOperations &
   EditorDatabaseOperations &
   ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
@@ -762,6 +772,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
     /** Reads the connection now: a closed one is not healthy. */
     readonly health: (nowMs?: number) => DatabaseHealth;
+    /** Whether the Session holds a cut turn that continues as itself, so its runtime conversation is not empty. */
+    readonly holdsContinuedTurn: (
+      sessionId: string,
+    ) => Effect.Effect<boolean, NodeRuntimeError>;
     /** What waits for each principal, answered, settled or snoozed (IN1). */
     readonly inbox: InboxService;
     readonly interruptTurn: (
@@ -1733,6 +1747,23 @@ const sendResumeAsNode =
     ).turn.id;
   };
 
+/** How an automatic resume writes, as the Node: the cut turn continues as itself; a settled one gets a note turn. */
+const resumeWritersOf = (
+  database: DatabaseSync,
+  recordedAt: string,
+): ResumeWriters => ({
+  continueTurn: ({ sessionId, text, turnId }) => {
+    requireContinuableSession(database, {
+      actorId: AUTO_RESUME_ACTOR_ID,
+      recordedAt,
+      sessionId,
+    });
+    continueCutTurn(database, { text, turnId }, recordedAt);
+  },
+  rewriteNote: (input) => rewriteResumeText(database, input),
+  send: sendResumeAsNode(database, recordedAt),
+});
+
 const makeTurnResumeOperation = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1745,7 +1776,7 @@ const makeTurnResumeOperation = (
         queueResumesAfterStop(
           database,
           { ...input, recordedAt },
-          sendResumeAsNode(database, recordedAt),
+          resumeWritersOf(database, recordedAt),
         ),
     ),
 });
@@ -2165,6 +2196,7 @@ type TurnQueueOperations = Pick<
   NodeDatabaseResource,
   | "cancelTurn"
   | "editTurn"
+  | "holdsContinuedTurn"
   | "promoteTurn"
   | "readTurnAttachments"
   | "readTurnQueue"
@@ -2186,6 +2218,8 @@ const makeTurnQueueOperations = (
       "The Maia turn edit could not be persisted.",
       (recordedAt) => editQueuedTurn(database, input, recordedAt),
     ),
+  holdsContinuedTurn: (sessionId) =>
+    wrapSessionRead(() => holdsContinuedTurn(database, sessionId)),
   promoteTurn: (input) =>
     withSessionWrite(
       semaphore,
@@ -2773,7 +2807,7 @@ const resumeKeptTurn =
         resumeWaitingTurn(
           input.database,
           { limit, recordedAt, turnId },
-          sendResumeAsNode(input.database, recordedAt),
+          resumeWritersOf(input.database, recordedAt),
         ),
     ).pipe(
       Effect.flatMap((outcome) =>
@@ -2939,6 +2973,7 @@ const makeProjectPolicyOperations = (
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
+  ...makeProjectLinksDatabaseOperations(database, semaphore),
   ...makeEditorDatabaseOperations(database, semaphore),
   ...makeToolSelectionDatabaseOperations(database, semaphore),
 });

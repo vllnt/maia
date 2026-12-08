@@ -181,6 +181,33 @@ void test("session attach renders a turn's items as they stream and stops when s
   );
 });
 
+void test("session attach marks where a turn a Node restart cut resumed", async () => {
+  const run = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          { ...fields(2), resumed: "node_restart", type: "turn.started" },
+          { ...fields(3), status: "completed", type: "turn.completed" },
+        ),
+        synchronized(3),
+      ],
+    ],
+  );
+  assert.equal(run.code, 0);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      "## turn turn_01 resumed after a Node restart",
+      "## turn turn_01 completed",
+      "",
+    ].join("\n"),
+  );
+});
+
 void test("session attach prints a turn's tokens with its model calls, when counted", async () => {
   const usage = {
     cachedInputTokens: 40,

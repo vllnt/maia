@@ -136,6 +136,10 @@ import {
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
 import {
+  projectLinksRequestEffectSchema,
+  projectLinksResultEffectSchema,
+} from "../project-links/effect-schema.js";
+import {
   projectPageRequestEffectSchema,
   projectPageResultEffectSchema,
 } from "../project-page/effect-schema.js";
@@ -362,6 +366,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
   mcpServersRequestEffectSchema,
+  projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
   sourceControlRequestEffectSchema,
@@ -586,6 +591,22 @@ const localNodeProcessResourcesEffectSchema =
  */
 const localNodeExecutorHostEffectSchema = Schema.Struct({
   bubblewrap: Schema.Literals(["found", "missing"]),
+  /**
+   * The coding agent CLI sandbox's `/proc` race mitigation on this host:
+   * `gateway_only` when the host allows it, which a gateway Connection with
+   * its own base URL and an approved CLI version then gets; `withheld` with
+   * the reason, a WSL kernel or an administrator setting, when the host
+   * withholds it from every Connection.
+   */
+  procEnvironMitigation: Schema.optional(
+    Schema.Union([
+      Schema.Struct({ state: Schema.Literal("gateway_only") }),
+      Schema.Struct({
+        reason: Schema.String.check(Schema.isBetweenLength(1, 512)),
+        state: Schema.Literal("withheld"),
+      }),
+    ]),
+  ),
   socat: Schema.Literals(["found", "missing"]),
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
@@ -791,6 +812,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
   typeof mcpServersResultEffectSchema,
+  typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
   typeof sourceControlResultEffectSchema,
@@ -862,6 +884,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
     mcpServersResultEffectSchema,
+    projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
     sourceControlResultEffectSchema,

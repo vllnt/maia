@@ -13,9 +13,13 @@ import { commitCommand } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
-import { proposeBotChange, requireDecidable } from "./confirmation.js";
+import {
+  proposeBotChange,
+  readConfirmation,
+  requireDecidable,
+} from "./confirmation.js";
 import { makeInboxService } from "./service.js";
-import { INBOX_PERSON_PRINCIPAL } from "./store.js";
+import { INBOX_PERSON_PRINCIPAL, readInboxItem } from "./store.js";
 
 // B4: a bot's change waits for the person who added the bot. These tests run
 // the store and the inbox service over a migrated in-memory database; the
@@ -189,6 +193,15 @@ describe("bot proposals (B4)", () => {
           },
         ]);
         expect(receipts(database)).toEqual([]);
+        expect(
+          readConfirmation(database, required.confirmation.itemId, NOW),
+        ).toMatchObject({
+          principalId: bot.principalId,
+          principalName: "front-desk",
+        });
+        expect(
+          readInboxItem(database, required.confirmation.itemId, NOW),
+        ).toMatchObject({ botName: "front-desk", kind: "confirmation" });
       }),
   );
 

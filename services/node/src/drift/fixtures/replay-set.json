@@ -4509,14 +4509,6 @@
         {
           "at": 11,
           "do": "record",
-          "session": "session_a",
-          "state": "interrupted",
-          "turn": "turn_a1",
-          "type": "turn.completed"
-        },
-        {
-          "at": 11,
-          "do": "record",
           "item": "item_d1",
           "kind": "approval_request",
           "session": "session_d",
@@ -4524,58 +4516,34 @@
           "turn": "turn_d1",
           "type": "item.completed"
         },
-        {
-          "at": 11,
-          "do": "record",
-          "session": "session_d",
-          "state": "interrupted",
-          "turn": "turn_d1",
-          "type": "turn.completed"
-        },
         { "at": 11, "do": "down" },
         { "at": 20, "do": "restart" },
         {
           "at": 20,
           "do": "row",
           "session": "session_a",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_a1"
         },
         {
           "at": 20,
-          "by": "node",
-          "do": "row",
-          "session": "session_a",
-          "state": "running",
-          "turn": "turn_a2"
-        },
-        {
-          "at": 20,
           "do": "row",
           "session": "session_d",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_d1"
-        },
-        {
-          "at": 20,
-          "by": "node",
-          "do": "row",
-          "session": "session_d",
-          "state": "running",
-          "turn": "turn_d2"
         },
         {
           "at": 20,
           "do": "record",
           "session": "session_a",
-          "turn": "turn_a2",
+          "turn": "turn_a1",
           "type": "turn.started"
         },
         {
           "at": 20,
           "do": "record",
           "session": "session_d",
-          "turn": "turn_d2",
+          "turn": "turn_d1",
           "type": "turn.started"
         },
         {
@@ -4591,7 +4559,7 @@
           "kind": "command",
           "session": "session_a",
           "to": 27,
-          "turn": "turn_a2"
+          "turn": "turn_a1"
         },
         {
           "at": 23,
@@ -4621,14 +4589,14 @@
           "do": "row",
           "session": "session_a",
           "state": "completed",
-          "turn": "turn_a2"
+          "turn": "turn_a1"
         },
         {
           "at": 28,
           "do": "record",
           "session": "session_a",
           "state": "completed",
-          "turn": "turn_a2",
+          "turn": "turn_a1",
           "type": "turn.completed"
         },
         { "at": 28, "do": "mark", "line": 1, "session": "session_a" },
@@ -4789,81 +4757,41 @@
           "turn": "turn_b1",
           "type": "item.completed"
         },
-        {
-          "at": 10,
-          "do": "record",
-          "session": "session_b",
-          "state": "interrupted",
-          "turn": "turn_b1",
-          "type": "turn.completed"
-        },
-        {
-          "at": 10,
-          "do": "record",
-          "session": "session_c",
-          "state": "interrupted",
-          "turn": "turn_c1",
-          "type": "turn.completed"
-        },
-        {
-          "at": 10,
-          "do": "record",
-          "session": "session_d",
-          "state": "interrupted",
-          "turn": "turn_d1",
-          "type": "turn.completed"
-        },
         { "at": 10, "do": "down" },
         { "at": 13, "do": "restart" },
         {
           "at": 13,
           "do": "row",
           "session": "session_b",
-          "state": "failed",
+          "state": "queued",
           "turn": "turn_b1"
         },
         {
           "at": 13,
           "do": "row",
           "session": "session_c",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_c1"
         },
         {
           "at": 13,
-          "by": "node",
-          "do": "row",
-          "session": "session_c",
-          "state": "running",
-          "turn": "turn_c2"
-        },
-        {
-          "at": 13,
           "do": "row",
           "session": "session_d",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_d1"
-        },
-        {
-          "at": 13,
-          "by": "node",
-          "do": "row",
-          "session": "session_d",
-          "state": "running",
-          "turn": "turn_d2"
         },
         {
           "at": 13,
           "do": "record",
           "session": "session_c",
-          "turn": "turn_c2",
+          "turn": "turn_c1",
           "type": "turn.started"
         },
         {
           "at": 13,
           "do": "record",
           "session": "session_d",
-          "turn": "turn_d2",
+          "turn": "turn_d1",
           "type": "turn.started"
         },
         {
@@ -4872,21 +4800,20 @@
           "kind": "command",
           "session": "session_c",
           "to": 20,
-          "turn": "turn_c2"
+          "turn": "turn_c1"
         },
         {
           "at": 18,
-          "by": "node",
           "do": "row",
           "session": "session_b",
           "state": "running",
-          "turn": "turn_b2"
+          "turn": "turn_b1"
         },
         {
           "at": 18,
           "do": "record",
           "session": "session_b",
-          "turn": "turn_b2",
+          "turn": "turn_b1",
           "type": "turn.started"
         },
         {
@@ -4901,14 +4828,14 @@
           "do": "row",
           "session": "session_c",
           "state": "completed",
-          "turn": "turn_c2"
+          "turn": "turn_c1"
         },
         {
           "at": 21,
           "do": "record",
           "session": "session_c",
           "state": "completed",
-          "turn": "turn_c2",
+          "turn": "turn_c1",
           "type": "turn.completed"
         },
         { "at": 21, "do": "mark", "line": 1, "session": "session_c" },
@@ -5016,66 +4943,34 @@
           "type": "turn.completed"
         },
         { "at": 30, "do": "mark", "line": 1, "session": "session_b" },
-        {
-          "at": 56,
-          "do": "record",
-          "session": "session_a",
-          "state": "interrupted",
-          "turn": "turn_a1",
-          "type": "turn.completed"
-        },
-        {
-          "at": 56,
-          "do": "record",
-          "session": "session_b",
-          "state": "interrupted",
-          "turn": "turn_b1",
-          "type": "turn.completed"
-        },
         { "at": 56, "do": "down" },
         { "at": 65, "do": "restart" },
         {
           "at": 65,
           "do": "row",
           "session": "session_a",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_a1"
         },
         {
           "at": 65,
-          "by": "node",
-          "do": "row",
-          "session": "session_a",
-          "state": "running",
-          "turn": "turn_a2"
-        },
-        {
-          "at": 65,
           "do": "row",
           "session": "session_b",
-          "state": "failed",
+          "state": "running",
           "turn": "turn_b1"
-        },
-        {
-          "at": 65,
-          "by": "node",
-          "do": "row",
-          "session": "session_b",
-          "state": "running",
-          "turn": "turn_b2"
         },
         {
           "at": 65,
           "do": "record",
           "session": "session_a",
-          "turn": "turn_a2",
+          "turn": "turn_a1",
           "type": "turn.started"
         },
         {
           "at": 65,
           "do": "record",
           "session": "session_b",
-          "turn": "turn_b2",
+          "turn": "turn_b1",
           "type": "turn.started"
         },
         {
@@ -5084,7 +4979,7 @@
           "kind": "command",
           "session": "session_a",
           "to": 75,
-          "turn": "turn_a2"
+          "turn": "turn_a1"
         },
         {
           "at": 66,
@@ -5092,21 +4987,21 @@
           "kind": "command",
           "session": "session_b",
           "to": 70,
-          "turn": "turn_b2"
+          "turn": "turn_b1"
         },
         {
           "at": 71,
           "do": "row",
           "session": "session_b",
           "state": "completed",
-          "turn": "turn_b2"
+          "turn": "turn_b1"
         },
         {
           "at": 71,
           "do": "record",
           "session": "session_b",
           "state": "completed",
-          "turn": "turn_b2",
+          "turn": "turn_b1",
           "type": "turn.completed"
         },
         { "at": 71, "do": "mark", "line": 2, "session": "session_b" },

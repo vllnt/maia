@@ -218,6 +218,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
+import type { ProjectLinksClient } from "../project-links/index.js";
 import type { ProjectPageClient } from "../project-page/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
@@ -251,6 +252,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentsClient &
   WebhooksClient &
   McpServersClient &
+  ProjectLinksClient &
   PairingClient &
   PrincipalClient &
   GithubClient &

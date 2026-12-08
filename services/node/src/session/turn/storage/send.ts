@@ -227,6 +227,37 @@ const requireReadySession = (
   return session;
 };
 
+/**
+ * The checks a send makes of its Session, for a turn a Node stop cut that
+ * continues as `actorId`'s own: the Session can take a turn, its runtime is
+ * ready, its account is not limited, and a pause a person confirmed admits
+ * that person alone. A refusal throws the Node's error, as a send's does.
+ */
+export const requireContinuableSession = (
+  database: DatabaseSync,
+  input: {
+    readonly actorId: string;
+    readonly recordedAt: string;
+    readonly sessionId: string;
+  },
+): void => {
+  const session = readSession(database, input.sessionId);
+  if (!SENDABLE_STATES.has(session.state)) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `The session is ${session.state}, not running: ${notRunningStep(session.state)}.`,
+      true,
+    );
+  }
+  requireSessionAdmission(database, session);
+  if (session.state === "running") requireReadyActivation(database, session.id);
+  requireAvailableAccount(database, session, { recordedAt: input.recordedAt });
+  requirePersonWhilePaused(database, {
+    actorId: input.actorId,
+    sessionId: session.id,
+  });
+};
+
 const requirePendingCapacity = (
   database: DatabaseSync,
   sessionId: string,

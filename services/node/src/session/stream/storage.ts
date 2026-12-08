@@ -192,7 +192,10 @@ const startedWithoutCompletion = (
     decodeStoredRecord(row.recordJson),
   );
 
-/** Turns whose start has no completion, oldest first per Session. */
+/**
+ * Turns whose first start has no completion, oldest first per Session. A turn
+ * that continued after a Node stop has a later start too.
+ */
 const danglingTurns = (database: DatabaseSync) =>
   startedWithoutCompletion(
     database,
@@ -205,8 +208,29 @@ const danglingTurns = (database: DatabaseSync) =>
           AND completed.session_id = started.session_id
           AND completed.turn_id = started.turn_id
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM session_stream_records AS earlier
+        WHERE earlier.record_type = 'turn.started'
+          AND earlier.session_id = started.session_id
+          AND earlier.turn_id = started.turn_id
+          AND earlier.sequence < started.sequence
+      )
     ORDER BY started.session_id, started.sequence`,
   );
+
+/**
+ * The stop cut the turn and it may still continue as itself: still in
+ * flight, for the start to continue or settle, or continued and waiting in
+ * its queue. Its journal turn stays open until it completes.
+ */
+const continuable = (database: DatabaseSync, turnId: string): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM session_turns
+       WHERE turn_id = ? AND (state IN ('dispatching', 'running')
+         OR (state = 'queued' AND resume_text IS NOT NULL))`,
+    )
+    .get(turnId) !== undefined;
 
 /** The open items of one dangling turn, oldest first; uses the turns index. */
 const danglingItemsOf = (database: DatabaseSync, turn: SessionStreamRecord) =>
@@ -254,18 +278,28 @@ const settlement = (
   return undefined;
 };
 
+/** What a settle wrote, and the open turns it left for a continue. */
+export type SessionStreamSettlement = {
+  /** The turns the stop cut that may continue as themselves, open still. */
+  readonly kept: readonly string[];
+  readonly records: number;
+};
+
 /**
- * After a crash, closes every item and turn the previous epoch left open, so
- * each turn settles once in durable history. Returns the records added.
+ * After a stop, closes every item an earlier epoch left open, and every turn
+ * but those that may continue as themselves, so each turn settles once in
+ * durable history. A start settles again once it has decided which cut turns
+ * continue.
  */
 export const settleDanglingSessionStreams = (
   database: DatabaseSync,
   input: { readonly epoch: string; readonly recordedAt: string },
-): number => {
+): SessionStreamSettlement => {
   const turns = danglingTurns(database);
+  const kept = turns.filter((turn) => continuable(database, turn.turnId));
   const dangling = {
     items: turns.flatMap((turn) => danglingItemsOf(database, turn)),
-    turns,
+    turns: turns.filter((turn) => !kept.includes(turn)),
   };
   const heads = new Map<string, number>();
   const next = (sessionId: string): number => {
@@ -278,5 +312,8 @@ export const settleDanglingSessionStreams = (
     const record = settlement(started, input, next(started.sessionId));
     return record === undefined ? [] : [record];
   });
-  return appendSessionStreamRecords(database, records);
+  return {
+    kept: kept.map((turn) => turn.turnId),
+    records: appendSessionStreamRecords(database, records),
+  };
 };

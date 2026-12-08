@@ -11,6 +11,7 @@ import {
   listReply,
   makeApproval,
   makeMustRead,
+  makeProposalItem,
 } from "./testing/approval-fixtures.js";
 import {
   type ApprovalsSnapshot,
@@ -199,6 +200,35 @@ describe("the Inbox read of must-read texts (MUSTREAD-1)", () => {
     expect(valueOf(seen[2]).mustRead).toEqual([text]);
     expect(valueOf(seen[2]).textsFault).toBe("denied");
     expect(valueOf(seen[2]).stale).toBeUndefined();
+  });
+});
+
+describe("the Inbox read of bots' proposals (B4)", () => {
+  it("lists the open proposals of bots apart from the texts (B4)", async () => {
+    const text = makeMustRead(2);
+    const proposal = makeProposalItem(4);
+    const { seen } = await follow(
+      {
+        "approval.list": listReply([one]),
+        "inbox.list": inboxReply([proposal, text]),
+      },
+      5,
+    );
+    expect(valueOf(seen[1]).mustRead).toEqual([text]);
+    expect(valueOf(seen[1]).proposals).toEqual([proposal]);
+  });
+
+  it("keeps the proposals of the last read when inbox.list is refused", async () => {
+    const proposal = makeProposalItem(4);
+    const { seen } = await follow(
+      {
+        "approval.list": listReply([]),
+        "inbox.list": [inboxReply([proposal]), { refusal: "role_denied" }],
+      },
+      INBOX_POLL_SECONDS + 5,
+    );
+    expect(valueOf(seen[2]).proposals).toEqual([proposal]);
+    expect(valueOf(seen[2]).textsFault).toBe("denied");
   });
 });
 

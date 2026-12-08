@@ -32,7 +32,7 @@ const choiceFor = (answer: (sent: Sent) => Response): NodeChoice => {
   return {
     current: LOCAL_SHELL_NODE,
     list: Effect.succeed([LOCAL_SHELL_NODE, NODE_B]),
-    readOn: (entry, read) =>
+    runOn: (entry, read) =>
       entry.key === NODE_B.key
         ? Effect.provideService(
             read,
