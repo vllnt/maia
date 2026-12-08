@@ -18,6 +18,7 @@ import {
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
 import {
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
@@ -902,6 +903,7 @@ const makeStoppedPreSubscriptionStore = () => {
   database.exec(migrationOneHundredFortyOneSql);
   database.exec(migrationOneHundredFortyFourSql);
   database.exec(migrationOneHundredFortySevenSql);
+  database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
@@ -959,7 +961,8 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
         database.exec(dropTurnUsageRecordSql);
         database.exec(dropTurnResumesSql);
         database.exec(dropSessionUsageLimitSql);
-        database.exec(`DROP TABLE triggers;
+        database.exec(`DROP TABLE session_background_marks;
+          DROP TABLE triggers;
           DROP TABLE session_tool_selections;
           DROP TABLE mcp_server_previews;
           DROP TABLE mcp_servers;`);

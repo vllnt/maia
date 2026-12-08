@@ -43,6 +43,7 @@ import {
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
 import {
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
@@ -257,6 +258,7 @@ const writerRelationsSql =
   migrationOneHundredFortyFourSql +
   migrationOneHundredFortySixSql +
   migrationOneHundredFortySevenSql +
+  migrationOneHundredFortyNineSql +
   seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
@@ -270,6 +272,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
 
 const restoreSessionTablesSql = `
     ${dropTurnResumesSql}
+    DROP TABLE session_background_marks;
     ${dropToolSelectionRevisionSql}
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}

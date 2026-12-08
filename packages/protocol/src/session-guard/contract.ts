@@ -158,6 +158,8 @@ const workerOperations = [
   "secret.http",
   "secret.reference",
   "secret.request",
+  "session.background.list",
+  "session.background.mark",
   "session.fork.preview",
   "session.inbox.ack",
   "session.inbox.check",
@@ -181,7 +183,7 @@ const workerOperations = [
  * fork and switch proposals a person confirms, for itself or a child, and
  * the turns of its own children, which wake it, and the triggers it arms
  * on itself, beside a read of its own Project's) and, for an orchestrator, to its own child Sessions (D-151): it
- * creates, starts, steers, shows and stops those, reads their turns, lists,
+ * creates, starts, steers, shows and stops those, stops one of their background jobs, reads their turns, lists,
  * cancels and promotes their queued messages and edits the ones it queued, and
  * sets, marks and moves their goals (D-334), and no other Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is
@@ -205,6 +207,8 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "project.page.archive",
     "project.page.create",
     "project.page.move",
+    "session.background.cancel.confirm",
+    "session.background.cancel.preview",
     "session.create",
     "session.show",
     "session.start",

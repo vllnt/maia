@@ -158,6 +158,14 @@ describe("statusTextOf", () => {
   it("keeps the line alone without a machine", () => {
     expect(statusTextOf(session())).toBe("Ready for your next message");
   });
+
+  it("says a working Session's running background jobs before the machine", () => {
+    const working = session({ machine, status: "running", statusLine: "" });
+    expect(statusTextOf(working, 2)).toBe(
+      "Working · 2 background jobs · build-linux-1",
+    );
+    expect(statusTextOf(working, 0)).toBe("Working · build-linux-1");
+  });
 });
 
 describe("isPlainClick", () => {

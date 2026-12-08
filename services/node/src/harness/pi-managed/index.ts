@@ -1,4 +1,5 @@
 export {
+  type ClaimedTurn,
   type PiManagedRuntimeService,
   type PiManagedSessionActivationInput,
   type PiManagedSessionBinding,

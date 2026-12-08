@@ -164,6 +164,12 @@ describe("the tools the Node shows each kind of Session", () => {
         "turn_queue_promote",
       ]),
     );
+    expect(showSessionTools(facts, ["queue"]).tools).toEqual(
+      expect.arrayContaining([
+        "session_background_cancel_confirm",
+        "session_background_cancel_preview",
+      ]),
+    );
   });
 
   it("drops the child tools once every child ended and keeps them offered", () => {

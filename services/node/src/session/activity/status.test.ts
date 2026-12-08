@@ -89,6 +89,22 @@ describe("statusOf", () => {
     },
   );
 
+  it("keeps a Session working, not done or waiting, while a job it marked still runs", () => {
+    expect(
+      statusFor({ backgroundWait: true, latestTurnState: "completed" }).status,
+    ).toBe("working");
+    expect(
+      statusFor({ armedTriggers: true, backgroundWait: true }).status,
+    ).toBe("working");
+    expect(statusFor({ armedTriggers: true }).status).toBe("waiting");
+    expect(
+      statusFor({
+        backgroundWait: true,
+        prompt: { approvalId: "approval_1", question: true },
+      }),
+    ).toEqual({ approvalId: "approval_1", status: "question" });
+  });
+
   it("treats a Session that is interrupted or waiting on approval as usable", () => {
     expect(statusFor({ state: "interrupted" }).status).toBe("idle");
     expect(statusFor({ hasActiveTurn: true, state: "running" }).status).toBe(

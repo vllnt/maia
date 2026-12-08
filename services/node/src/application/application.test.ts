@@ -1049,6 +1049,7 @@ describe("a Session principal's Project list", () => {
         const result = yield* executeSessionPrincipalRequest(
           {
             approvals: {} as never,
+            background: {} as never,
             board: {} as never,
             capsAdmitChild: unused,
             createChild: unused,
@@ -1127,6 +1128,7 @@ const fakeServices = (
   overrides: Partial<SessionPrincipalServices>,
 ): SessionPrincipalServices => ({
   approvals: {} as never,
+  background: {} as never,
   board: {} as never,
   capsAdmitChild: unused,
   createChild: unused,

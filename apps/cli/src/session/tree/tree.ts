@@ -20,11 +20,13 @@ const attach = () =>
 const command = () => import("../command/index.js");
 const goal = () => import("../../goal/index.js");
 const browser = () => import("../browser/index.js");
+const background = () => import("../background/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
   groups: [
     ["session", "Sessions in a Workspace."],
+    ["session background", "Work a Session still runs after its turn."],
     ["session browser", "Node-owned headless browser."],
     ["session events", "Session events."],
     ["session git", "A coding Session's Git state."],
@@ -471,6 +473,33 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session git status session_1",
         route: "<session-id>",
         run: [session, "runSessionGitStatus"],
+      },
+    ],
+    [
+      "session background list --session <session-id>",
+      1,
+      "session.background.list",
+      "List the jobs a Session runs after its turn, and those ended lately.",
+      {
+        example: "maia --json session background list --session session_1",
+        route: "--session",
+        run: [background, "runSessionBackgroundList"],
+      },
+    ],
+    [
+      "session background stop (<job-id> --session <session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      [
+        "session.background.cancel.preview",
+        "session.background.cancel.confirm",
+      ],
+      "Stop one background job of a Session after a preview.",
+      {
+        example:
+          "maia --json session background stop task_1 --session session_1 --dry-run",
+        kind: "two-phase",
+        route: "--session",
+        run: [background, "runSessionBackgroundStop"],
       },
     ],
     [

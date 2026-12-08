@@ -51,6 +51,25 @@ const GIT = {
   sessionId: "session_one",
 };
 
+/** The Session's harness runs one job the Session waits on. */
+const BACKGROUND = {
+  jobs: [
+    {
+      id: "job_watch",
+      kind: "monitor",
+      label: "Watch the build",
+      marked: true,
+      startedAt: "2026-12-06T10:00:00.000Z",
+      state: "running",
+      stoppable: true,
+    },
+  ],
+  method: "session.background.list",
+  observed: true,
+  observedAt: "2026-12-06T11:00:00.000Z",
+  sessionId: "session_one",
+};
+
 /** The Node's answer to a read it does not serve: refused, not offered, gone quiet or busy. */
 const REFUSALS = {
   busy: [{ code: "saturated", message: "Busy." }, 429],
@@ -87,6 +106,8 @@ const nodeOf =
       return failedWith(sent, error, status);
     }
     switch (method) {
+      case "session.background.list":
+        return succeeded(sent, BACKGROUND);
       case "session.diff":
         return succeeded(sent, {
           baseRevision: "a".repeat(40),
@@ -159,6 +180,7 @@ describe("readSessionTab", () => {
   it("reads a coding Session's Git status, line totals, placement, and running and earlier children", async () => {
     const { reading, sent } = await readOnce(CODING);
     expect(sent.map(({ method }) => method).toSorted()).toEqual([
+      "session.background.list",
       "session.diff",
       "session.git.status",
       "session.list",
@@ -199,7 +221,14 @@ describe("readSessionTab", () => {
         },
       ]),
     );
+    expect(
+      sent.find(({ method }) => method.startsWith("session.background")),
+    ).toEqual({
+      method: "session.background.list",
+      parameters: { sessionId: "session_one" },
+    });
     expect(reading).toMatchObject({
+      background: { jobs: [{ id: "job_watch", marked: true }], observed: true },
       children: {
         earlier: [{ id: "child_old_false" }],
         more: false,
@@ -214,6 +243,7 @@ describe("readSessionTab", () => {
   it("never asks for Git or a diff without a worktree, nor a placement without an executor", async () => {
     const { reading, sent } = await readOnce({});
     expect(sent.map(({ method }) => method).toSorted()).toEqual([
+      "session.background.list",
       "session.list",
       "session.list",
       "session.show",
@@ -225,9 +255,11 @@ describe("readSessionTab", () => {
 
   it("leaves out a part the Node refused or does not offer, and keeps the rest", async () => {
     const { reading } = await readOnce(CODING, {
+      "session.background.list": "unavailable",
       "session.git.status": "denied",
       "session.placement.show": "unavailable",
     });
+    expect(reading.background).toBeUndefined();
     expect(reading.git).toBeUndefined();
     expect(reading.placement).toBeUndefined();
     expect(reading.diff?.totalFiles).toBe(3);

@@ -181,6 +181,7 @@ session approval list
 session approval show
 session archive
 session attach
+session background list
 session browser act
 session browser close
 session browser navigate

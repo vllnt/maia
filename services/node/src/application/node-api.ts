@@ -73,6 +73,7 @@ import {
   executeLocalControlRequest,
   goalSteer,
   type LocalControlCommandContext,
+  sessionBackgroundServices,
 } from "./control-request.js";
 import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
@@ -285,6 +286,7 @@ const sessionPrincipalServices = (
 ): SessionPrincipalServices => ({
   ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
+  background: sessionBackgroundServices(controlServices(resources)),
   board: resources.database.board,
   ...sessionToolReads(resources.database),
   createChild: (child, creator) =>

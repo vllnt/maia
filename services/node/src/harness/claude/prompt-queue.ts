@@ -37,7 +37,8 @@ export const claudeTurnMessageId = (turnId: string): UUID => {
 /**
  * One top-level user turn in the SDK's streaming-input format. The text comes
  * first, then each file as its own block, so Claude reads them with it.
- * A turn's message carries `uuid`, which the transcript keeps; a steer's none.
+ * A turn's message carries `uuid`, which the transcript keeps; a steer's
+ * and a continued turn's note none.
  */
 const userMessage = (
   text: string,
