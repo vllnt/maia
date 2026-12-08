@@ -9,11 +9,10 @@
  * command its model left running.
  */
 export const FAKE_CODEX_APP_SERVER_SOURCE = `
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 const [log, mode, ...argv] = process.argv.slice(2);
 writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
 appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null }) + "\\n");
-const launchNumber = readFileSync(log + ".launches", "utf8").trim().split("\\n").length;
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
@@ -40,8 +39,7 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "initialize" && mode === "exit-at-start") {
       process.exit(3);
     } else if (message.method === "initialize") {
-      const releases = mode.startsWith("release:") ? mode.split(":").slice(1) : [];
-      const version = mode === "old" ? "0.147.0" : releases.length > 0 ? releases[Math.min(launchNumber, releases.length) - 1] : "0.153.4";
+      const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
