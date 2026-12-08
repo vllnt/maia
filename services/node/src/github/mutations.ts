@@ -33,12 +33,14 @@ import {
 } from "./contract.js";
 import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
+  pollRoomOf,
   type PrStatusChange,
   requireConnection,
   requireLink,
   requireSession,
   signalPrStatus,
 } from "./records.js";
+import { endPullRequestTriggers } from "./wake/index.js";
 
 type Prepared = {
   readonly aggregateId: string;
@@ -410,37 +412,30 @@ const prepareLink = (
   });
 };
 
-/** The host's `gh` shares the person's rate limit, so it watches fewer pull requests than an App. */
-const requireHostRoom = (context: GithubStoreContext) => {
-  const watched = countOf(
-    context,
-    "SELECT count(*) AS n FROM pr_links WHERE watching = 1 AND connection_id IS NULL",
-  );
-  if (watched >= MAX_HOST_WATCHED_LINKS)
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      `The Node watches at most ${String(MAX_HOST_WATCHED_LINKS)} pull requests through the host's gh, whose sign-in shares one hourly rate limit; stop watching one first, or link through a GitHub App Connection.`,
-    );
-};
-
-/** Watching needs a Connection that can read and a free place among the Node's watched links. */
+/**
+ * Watching needs a Connection that can read and, for a link no one polls
+ * yet, a free place among the links the Node polls: watched links and links
+ * an armed `pull_request` trigger waits on count alike. The host's `gh`
+ * shares the person's rate limit, so it polls fewer pull requests than an
+ * App.
+ */
 const requireWatchable = (context: GithubStoreContext, current: PrLink) => {
   requireActive(
     context.database,
     current.connectionId,
     "watch this pull request",
   );
-  const watched = countOf(
-    context,
-    "SELECT count(*) AS n FROM pr_links WHERE watching = 1",
-  );
-  if (current.watching) return;
-  if (watched >= MAX_WATCHED_LINKS)
+  const room = pollRoomOf(context.database, current.linkId);
+  if (room === "full")
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The Node watches at most ${String(MAX_WATCHED_LINKS)} pull requests; stop watching one first.`,
+      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests, watched or waited on by a trigger; stop watching one or cancel its triggers first.`,
     );
-  if (current.connectionId === undefined) requireHostRoom(context);
+  if (room === "host_full")
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `The Node polls at most ${String(MAX_HOST_WATCHED_LINKS)} pull requests through the host's gh, whose sign-in shares one hourly rate limit; stop watching one or cancel its triggers first, or link through a GitHub App Connection.`,
+    );
 };
 
 const updateWatch = (
@@ -519,6 +514,11 @@ const prepareUnlink = (
   return preparedLink(link, {
     apply: () => {
       markUnlinked(context.database, link, current.revision);
+      endPullRequestTriggers(context.database, {
+        linkId: link.linkId,
+        reason: "pr_unlinked",
+        recordedAt: context.now,
+      });
       signalPrStatus(context.database, statusChangeOf(context, link));
     },
     eventPayload: { linkId: link.linkId, sessionId: link.sessionId },

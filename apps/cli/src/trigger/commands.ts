@@ -38,7 +38,7 @@ const write =
 
 const unavailable = () => Effect.die(new Error("Missing trigger client."));
 
-/** `maia trigger create <session-id> --source <session|time> ...`. */
+/** `maia trigger create <session-id> --source <session|time|pull_request> ...`. */
 export const runTriggerCreate = (
   tokens: readonly string[],
   context: CommandContext,

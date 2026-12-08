@@ -8,6 +8,8 @@ import {
   MAX_ARMED_TRIGGERS_PER_SESSION,
   MAX_TIME_TRIGGERS_PER_SESSION,
   MAX_TRIGGER_EXPIRY_MINUTES,
+  MAX_TRIGGER_FIRES,
+  PULL_REQUEST_TRIGGER_TOPICS,
   TRIGGER_AGGREGATE_TYPE,
   TRIGGER_LIMIT_ERROR_CODE,
   TRIGGER_TARGET_ERROR_CODE,
@@ -33,12 +35,28 @@ import { requireTrigger } from "./records.js";
 
 const MINUTE = 60_000;
 
+/**
+ * Whether a Session may arm a `pull_request` trigger on a link: the code
+ * host context owns links and their polls, so the Node composes this check.
+ * It throws `trigger_target_refused` or `trigger_limit_reached`.
+ */
+export type PullRequestTargetCheck = (
+  database: DatabaseSync,
+  input: {
+    readonly linkId: string;
+    readonly ownerProjectId: null | string;
+    readonly ownerSessionId: string;
+  },
+) => void;
+
 /** Who changes a trigger: the actor, the origin it creates with, and the time of the write. */
 export type TriggerCommandContext = {
   readonly actorId: string;
   readonly database: DatabaseSync;
   readonly now: string;
   readonly origin: TriggerOrigin;
+  /** None where the Node reads no pull requests: it then refuses every `pull_request` create. */
+  readonly requirePullRequestTarget?: PullRequestTargetCheck;
 };
 
 const digestOf = (parts: readonly unknown[]): string =>
@@ -195,10 +213,11 @@ const requireProjectRoom = (
 
 /**
  * What a create needs before it writes: an owner on this Node, a `session`
- * target it may watch, and room under every cap. Returns the owner.
+ * or `pull_request` target it may watch, and room under every cap. Returns
+ * the owner.
  */
 const requireCreatable = (
-  database: DatabaseSync,
+  { database, requirePullRequestTarget }: TriggerCommandContext,
   parameters: TriggerCreateParameters,
 ) => {
   const owner = requireOwner(database, parameters.sessionId);
@@ -207,6 +226,15 @@ const requireCreatable = (
       ownerId: parameters.sessionId,
       targetId: parameters.target.sessionId,
     });
+  if (parameters.source === "pull_request") {
+    if (requirePullRequestTarget === undefined)
+      throw refuseTarget("This Node reads no pull requests.");
+    requirePullRequestTarget(database, {
+      linkId: parameters.target.linkId,
+      ownerProjectId: owner.projectId,
+      ownerSessionId: parameters.sessionId,
+    });
+  }
   requireSessionRoom(database, parameters);
   requireProjectRoom(database, owner.projectId);
   return owner;
@@ -230,7 +258,9 @@ const timingOf = (
     parameters.expiresInMinutes === undefined
       ? undefined
       : now + parameters.expiresInMinutes * MINUTE;
-  if (parameters.source === "session")
+  if (parameters.source === "pull_request" && parameters.until === "merged")
+    return { expiresAt: named ?? latest };
+  if (parameters.source !== "time")
     return {
       expiresAt: named ?? now + DEFAULT_TRIGGER_EXPIRY_MINUTES * MINUTE,
     };
@@ -255,6 +285,8 @@ const maxFiresOf = (parameters: TriggerCreateParameters): number => {
     return parameters.everyMinutes === undefined
       ? 1
       : (parameters.maxFires ?? DEFAULT_REPEATING_TRIGGER_FIRES);
+  if (parameters.source === "pull_request" && parameters.until === "merged")
+    return MAX_TRIGGER_FIRES;
   return parameters.repeat === true
     ? (parameters.maxFires ?? DEFAULT_REPEATING_TRIGGER_FIRES)
     : 1;
@@ -273,6 +305,13 @@ const sourceColumnsOf = (parameters: TriggerCreateParameters) => {
       parameters.target.sessionId,
       JSON.stringify(parameters.target),
       JSON.stringify(parameters.topics),
+      "",
+    ];
+  if (parameters.source === "pull_request")
+    return [
+      parameters.target.linkId,
+      JSON.stringify(parameters.target),
+      JSON.stringify(parameters.topics ?? PULL_REQUEST_TRIGGER_TOPICS),
       "",
     ];
   const schedule =
@@ -417,7 +456,7 @@ export const createTrigger = (
   const existing = findPersistedCommand(database, identity);
   if (existing !== undefined)
     return createResult(context, parameters, existing);
-  const { projectId } = requireCreatable(database, parameters);
+  const { projectId } = requireCreatable(context, parameters);
   const persisted = commitCreate(context, {
     identity,
     parameters,

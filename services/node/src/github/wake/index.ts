@@ -12,4 +12,9 @@ export {
   reviveUnreadPrWakes,
   settlePrWake,
 } from "./fires.js";
+export {
+  endPullRequestTriggers,
+  type PullRequestTriggerEvent,
+  recordPullRequestTriggerFires,
+} from "./pull-request.js";
 export { MAX_WAKE_BYTES, wakeTurn } from "./turn.js";

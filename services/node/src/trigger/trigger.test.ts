@@ -155,7 +155,9 @@ describe("trigger operations", () => {
 
   const onTarget = (
     commandId: string,
-    extra: Partial<TriggerCreateParameters> = {},
+    extra: Partial<
+      Extract<TriggerCreateParameters, { readonly source: "session" }>
+    > = {},
   ) =>
     ({
       commandId,
