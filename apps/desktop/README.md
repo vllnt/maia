@@ -91,7 +91,7 @@ text works and microphone startup fails closed.
   (`agents.change.confirm`, `approval.respond`, `connection.gateway.create`,
   `connection.system.confirm`, `connection.upkeep.confirm`,
   `container.create.confirm`,
-  `harness.install.confirm`, `harness.update.confirm`,
+  `harness.install.confirm`, `harness.update.confirm`, `inbox.respond`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
