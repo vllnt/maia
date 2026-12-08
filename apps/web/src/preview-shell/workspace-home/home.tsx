@@ -18,6 +18,7 @@ import {
   useReplace,
   useSearchParameter,
 } from "../navigation";
+import { PageNode } from "../node-switch";
 
 import { FilterBar, projectChoicesOf } from "./filter-bar";
 import {
@@ -192,6 +193,7 @@ const HomeHeader = ({
         total={total}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <PageNode />
         <FilterBar
           filters={filters}
           onChange={handleFilters}

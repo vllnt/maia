@@ -70,6 +70,12 @@ test(
       if (sessionId === undefined) throw new Error("Session URL has no ID.");
       const banner = page.getByRole("group", { name: "Usage limit" });
       await expect(banner.getByText("Usage limit reached")).toBeVisible();
+      await expect(
+        page.getByRole("button", { exact: true, name: "Usage limit reached" }),
+      ).toBeDisabled();
+      await page.screenshot({
+        path: test.info().outputPath("composer-action-limited.png"),
+      });
       const time = banner.locator("time");
       await expect(time).toHaveText(/^Resets \d{2}:\d{2}$/u);
       const expectedTime = await time.evaluate((element: HTMLTimeElement) =>

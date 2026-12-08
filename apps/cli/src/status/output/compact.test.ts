@@ -11,7 +11,7 @@ import {
 import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
 import { formatHumanStatus } from "./human.js";
 
-void test("status projects host pressure and leaves unreported RAM unknown", () => {
+void test("status projects the Node's warning and leaves unreported RAM unknown", () => {
   const hostHealth = {
     cpuCores: 8,
     diskFreeGib: 4,
@@ -19,13 +19,13 @@ void test("status projects host pressure and leaves unreported RAM unknown", () 
     diskTotalGib: 50,
     loadPerCpu: 0.25,
     observedAt: "2026-12-07T12:00:00.000Z",
-    pressure: { level: "overloaded", resources: ["disk"] },
+    pressure: { level: "warn", resources: ["disk"] },
   } as const;
   const node = { ...NODE_STATUS, hostHealth };
   assert.deepEqual(projectStatusResult(node).hostHealth, hostHealth);
   assert.equal(projectStatusResult(NODE_STATUS).hostHealth, undefined);
   const text = formatHumanStatus({ command: "status", node });
-  assert.match(text, /host pressure: overloaded \(disk\)/u);
+  assert.match(text, /host pressure: warn \(disk\)/u);
   assert.match(text, /CPU: 0\.25 load\/core, 8 cores/u);
   assert.match(text, /RAM available: unknown, unknown of unknown/u);
   assert.match(text, /State disk free: 8%, 4\.0 GiB of 50\.0 GiB/u);

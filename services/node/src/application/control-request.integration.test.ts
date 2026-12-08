@@ -1300,6 +1300,7 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
         const paired = yield* showAsPerson(node, "refusals", {
           kind: "role",
           operations: new Set(["project.page.show", "goal.list"]),
+          role: "reader",
         });
         expect(paired.live.blk_inbox).toEqual({ refused: "role_denied" });
 

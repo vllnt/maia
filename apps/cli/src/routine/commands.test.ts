@@ -671,6 +671,28 @@ void test("routine create names a missing template field, without the schedule s
     }),
   ));
 
+void test("routine create explains when a target Session's template also names an executor", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { calls, code, message } = yield* createRefusal({
+        ...createInput,
+        template: {
+          ...createInput.template,
+          mode: "continue",
+          prompt: "private prompt fixture",
+          sessionId: "session_target",
+        },
+      });
+      assert.equal(code, 64);
+      assert.deepEqual(calls, []);
+      assert.match(
+        message,
+        /a target Session only in the continue mode with no route of its own/u,
+      );
+      assert.doesNotMatch(message, /private prompt fixture/u);
+    }),
+  ));
+
 void test("routine create without a flag or a person previews nothing and names the flags", () =>
   Effect.runPromise(
     Effect.gen(function* () {

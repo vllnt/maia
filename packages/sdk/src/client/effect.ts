@@ -158,6 +158,7 @@ import { makeSecretOperations } from "../secret/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
+import { makeTriggerOperations } from "../trigger/effect.js";
 import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
@@ -213,18 +214,25 @@ const refusedHostHealth = (error: MaiaClientError): boolean => {
 const makeStatus =
   (request: LocalNodeEffectRequester): LocalNodeEffectClient["status"] =>
   ({ hostHealth, ...options }) => {
-    const read = (parameters: { readonly hostHealth?: true }) =>
+    const read = (parameters: { readonly hostHealth?: "pressure" | true }) =>
       request(
         { method: "node.status", parameters },
         localNodeStatusResultSchema,
         options,
       );
-    if (hostHealth !== true) return read({});
-    return read({ hostHealth }).pipe(
+    if (hostHealth === undefined) return read({});
+    const legacy = read({ hostHealth: true }).pipe(
       Effect.catch((error) =>
         refusedHostHealth(error) ? read({}) : Effect.fail(error),
       ),
     );
+    return hostHealth === true
+      ? legacy
+      : read({ hostHealth }).pipe(
+          Effect.catch((error) =>
+            refusedHostHealth(error) ? legacy : Effect.fail(error),
+          ),
+        );
   };
 
 const makeLifecycleOperations = (
@@ -1368,6 +1376,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeGithubOperations(request),
   ...makeBoardOperations(request),
   ...makeGoalOperations(request),
+  ...makeTriggerOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),

@@ -14,6 +14,7 @@ import {
 import type { SessionToolGroup } from "../session-tool/index.js";
 
 import {
+  coordinatorToolInputEffectSchemas,
   requestParametersEffectSchemas,
   sessionToolInputEffectSchemas,
 } from "./input-schema.js";
@@ -108,7 +109,8 @@ export const coordinatorToolDefinitions =
   (): readonly CoordinatorToolDefinition[] => {
     const parameters = requestParametersEffectSchemas();
     return COORDINATOR_OPERATIONS.map(({ method, projections }) => {
-      const schema = parameters.get(method);
+      const schema =
+        coordinatorToolInputEffectSchemas.get(method) ?? parameters.get(method);
       if (schema === undefined)
         throw new Error(`No request schema for ${method}.`);
       return {

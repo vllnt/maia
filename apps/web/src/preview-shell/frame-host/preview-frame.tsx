@@ -53,6 +53,7 @@ import {
 } from "../frame-pages";
 import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
+import { PageNode } from "../node-switch";
 import { HostPressureNotice } from "../settings/machines";
 import { AboutDialog, type CommandId, newSessionKeysOf } from "../topbar";
 
@@ -114,10 +115,15 @@ const CentreGate = ({
   // A shell's window with no Node says how to start one, never "Waiting" forever.
   if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
-  // A first read that failed says so: never an empty Workspace, never waiting forever.
+  // A first read that failed says so: never an empty Workspace, never waiting
+  // forever. A Node that does not answer leaves the Machine field to pick another.
   if (status === "failed" && failure !== undefined) {
     const { retry, text } = failure;
-    return <ErrorPanel line={text} onRetry={retry} />;
+    return (
+      <ErrorPanel line={text} onRetry={retry}>
+        <PageNode />
+      </ErrorPanel>
+    );
   }
   return (
     <CentreSkeleton
@@ -512,7 +518,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
         />
       </div>
       <Overlays frame={frame} />
-      <AttentionHost go={actions.go} store={store} />
+      <AttentionHost go={actions.go} />
       <Suspense fallback={null}>
         <ProjectPanelSync
           {...(store.route === undefined ? {} : { route: store.route })}

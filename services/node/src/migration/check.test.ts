@@ -87,6 +87,12 @@ const agent = (project?: string): MigrationPlanCheckItem => ({
   ...(project === undefined ? {} : { projectId: project }),
 });
 
+/** An Agent of the Project with an effort, a model or a Connection. */
+const routed = (route: object): MigrationPlanCheckItem => ({
+  ...agent(projectId),
+  ...route,
+});
+
 const session = (project?: string): MigrationPlanCheckItem => ({
   class: "sessions",
   executor: "codex-cli",
@@ -185,6 +191,42 @@ describe("migration.plan.check", () => {
         ]);
         const other = yield* check([agent(projectId)], "actor_someone_else");
         expect(codesOf(other)).toEqual(["configuration_invalid"]);
+      }),
+  );
+
+  it.effect(
+    "checks an Agent's effort, model and Connection as its create does",
+    () =>
+      Effect.gen(function* () {
+        const served = seedTestConnection(database, "codex-default", {
+          systemDefault: true,
+        });
+        const other = seedTestConnection(database, "claude-default", {
+          executor: "claude-code",
+          systemDefault: true,
+        });
+        const forecasts = yield* check(
+          [
+            routed({ connectionId: served, effort: "high", model: "model-a" }),
+            routed({ effort: "high" }),
+            routed({ effort: "high", harness: "maia-agent" }),
+            routed({ model: "model-a" }),
+            routed({ connectionId: other, model: "model-a" }),
+            routed({ connectionId: "connection_missing", model: "model-a" }),
+          ],
+          actorId,
+        );
+        expect(codesOf(forecasts)).toEqual([
+          "create",
+          "create",
+          "invalid_argument",
+          "invalid_argument",
+          "configuration_invalid",
+          "resource_not_found",
+        ]);
+        expect(forecasts[2]).toMatchObject({
+          fix: expect.stringMatching(/takes its effort and model/u),
+        });
       }),
   );
 

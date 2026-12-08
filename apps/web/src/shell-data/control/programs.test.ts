@@ -48,13 +48,49 @@ const REFUSAL = "The Node refused this on purpose.";
 
 /**
  * A Node whose Session has `goal` (none when absent) and `state`. It answers
- * the reads; every write it refuses with `REFUSAL`, so a test reads what
- * the page sent and what the page says.
+ * the reads, refuses writes with `REFUSAL`, and accepts a resume when
+ * given a revision for its reply.
  */
-const nodeWith = (goal?: string, state = "idle", fields: object = {}) =>
+const nodeWith = (
+  goal?: string,
+  state = "idle",
+  {
+    resumeRevision,
+    ...fields
+  }: {
+    readonly recovery?: { readonly code: string; readonly message: string };
+    readonly resumeRevision?: string;
+  } = {},
+) =>
   fakePage((sent) => {
     const method = methodOf(sent);
     switch (method) {
+      case "session.resume": {
+        const revision = resumeRevision;
+        if (revision === undefined)
+          return failedWith(sent, {
+            code: "storage_conflict",
+            message: REFUSAL,
+          });
+        return succeeded(sent, {
+          delivery: "new",
+          method,
+          receipt: {
+            actorId: "actor_local_user",
+            aggregateRevision: revision,
+            commandId: parametersOf(sent).commandId,
+            createdAt: AT,
+            eventCursor: "40",
+            method,
+            receiptId: "receipt_resume",
+            schemaVersion: 1,
+            state: "succeeded",
+            target: { id: SESSION, type: "session" },
+            updatedAt: AT,
+          },
+          session: sessionRecord(SESSION, { revision, state: "recovering" }),
+        });
+      }
       case "goal.show":
         return succeeded(sent, {
           goal: goal === undefined ? NULL : goalIn(goal),
@@ -175,6 +211,11 @@ describe("resumeControl", () => {
     ]);
   });
 
+  it("keeps the revision returned while the Node recovers the Session", async () => {
+    const page = nodeWith(undefined, "stopped", { resumeRevision: "10" });
+    expect(await run(page, resumeControl(SESSION))).toEqual({ value: "10" });
+  });
+
   it("starts a failed Session again at its revision, as a Retry asks, and leaves its paused goal paused", async () => {
     const page = nodeWith("paused", "failed");
     await run(page, retryControl(SESSION));
@@ -190,7 +231,7 @@ describe("resumeControl", () => {
   it("leaves a Session neither paused nor stopped as it is", async () => {
     const page = nodeWith("active");
     expect(await run(page, resumeControl(SESSION))).toMatchObject({
-      value: undefined,
+      value: SESSION_REVISION,
     });
     expect(writesOf(page)).toEqual([]);
   });

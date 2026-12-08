@@ -29,6 +29,7 @@ import type { ComposerAttach } from "./attachments";
 import {
   type ChipJump,
   ChipRow,
+  DiskPressure,
   StateChips,
   stateChipsOf,
   type UsageLimitAction,
@@ -90,7 +91,7 @@ export type ConversationViewProps = {
   readonly chips?: ReactNode;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
-  /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
+  /** Lifecycle and goal controls for this Session. */
   readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
@@ -108,6 +109,7 @@ export type ConversationViewProps = {
   readonly isSendHeld?: () => boolean;
   /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
   readonly mentions?: MentionSource;
+  readonly nodeKey?: string;
   /** Called with the answer to a question card; absent shows the question as text. */
   readonly onAnswer?: (answer: Answer) => void;
   /** Archives the Session the view shows, with Undo; absent leaves the header without Archive. */
@@ -168,10 +170,12 @@ export type ConversationViewProps = {
   readonly readFile?: ReadAttachedFile;
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
+  readonly savingSettings?: boolean;
   /** A message with the draft's text is on its way, so Send waits. */
   readonly sending?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
+  readonly stopping?: boolean;
   readonly subject: ConversationSubject;
   /** The Projects a new chat could go to. */
   readonly targets?: readonly TargetOption[];
@@ -376,6 +380,15 @@ export const inBackgroundOf = (
         else send(text);
       };
 
+const stoppedControl = ({ control }: ConversationViewProps) =>
+  control?.label === "Stopped" ? control : undefined;
+
+const interrupting = ({ control, stopping }: ConversationViewProps) =>
+  stopping === true || control?.stopping === true;
+
+const usageLimited = ({ subject }: ConversationViewProps) =>
+  subject.usageLimit !== undefined || subject.turn.kind === "paused";
+
 /**
  * What Send does with a line: plain text goes to `onSend`; Maia's command
  * runs or opens its tab; an executor command goes to its preview, and the
@@ -386,8 +399,23 @@ export const inBackgroundOf = (
 export const sendOf =
   (props: ConversationViewProps, reach: Reach) =>
   (text: string, mode?: SendMode) => {
-    const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
-    if (props.isSendHeld?.() === true) return;
+    const {
+      control,
+      draft,
+      harness,
+      onCommandSent,
+      onDraftChange,
+      onOpenPanel,
+      sending,
+    } = props;
+    if (
+      props.isSendHeld?.() === true ||
+      sending === true ||
+      interrupting(props) ||
+      control?.resuming === true ||
+      usageLimited(props)
+    )
+      return;
     const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
@@ -417,23 +445,27 @@ type FootProps = ConversationViewProps & {
 /** The row of chips over the composer: the page's own first, then the conversation's state. */
 const FootChips = ({
   chips,
+  nodeKey,
   onJump,
   onUsageLimit,
   queued,
   subject,
 }: Pick<
   FootProps,
-  "chips" | "onJump" | "onUsageLimit" | "queued" | "subject"
+  "chips" | "nodeKey" | "onJump" | "onUsageLimit" | "queued" | "subject"
 >) => (
   <ChipRow
     notice={
-      subject.usageLimit === undefined ? null : (
-        <UsageLimitBanner
-          key={subject.usageLimit.turnId}
-          limit={subject.usageLimit}
-          {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
-        />
-      )
+      <>
+        {nodeKey === undefined ? null : <DiskPressure nodeKey={nodeKey} />}
+        {subject.usageLimit === undefined ? null : (
+          <UsageLimitBanner
+            key={subject.usageLimit.turnId}
+            limit={subject.usageLimit}
+            {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
+          />
+        )}
+      </>
     }
   >
     {chips}
@@ -506,11 +538,17 @@ const usePickerOpening = (subject: ConversationSubject) => {
   return { pickerAt, setPickerAt };
 };
 
-const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
-  const { attach, control, draft, harness, mentions } = props;
+const busyOf = (props: ConversationViewProps) => {
+  if (interrupting(props)) return "stopping";
+  if (props.control?.resuming === true) return "resuming";
+  return props.sending === true ? "sending" : undefined;
+};
+
+const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
+  const { attach, draft, harness, mentions } = props;
   const { onDraftChange, onStop } = props;
   const { onTargetChange, onToggleMode, queueActions } = props;
-  const { queued, refusal, sending, sendMode, subject, targets } = props;
+  const { queued, refusal, savingSettings, sendMode, subject, targets } = props;
   const reach = reachOf(props);
   const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
@@ -520,54 +558,66 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   const holds = holdsFor(harness, outcome, line);
   const waitHint = waitHintOf(harness, outcome, line);
   const { pickerAt, setPickerAt } = usePickerOpening(subject);
+  const stopped = stoppedControl(props);
+  const busy = busyOf(props);
+  return (
+    <Composer
+      {...(attach === undefined ? {} : { attach })}
+      {...(busy === undefined ? {} : { busy })}
+      draft={draft}
+      focusOnMount={openFocusOf(subject.kind) === "composer"}
+      {...(list === undefined ? {} : { harness: list })}
+      mentions={mentions}
+      onChord={stepFieldOn(props, setPickerAt)}
+      onDraftChange={onDraftChange}
+      onLeave={onLeave}
+      onSend={send}
+      {...(inBackground === undefined
+        ? {}
+        : { onSendInBackground: inBackground })}
+      {...(stopped === undefined ? {} : { onResume: stopped.onResume })}
+      onStop={onStop}
+      picker={
+        <FootPicker
+          {...props}
+          {...(pickerAt === undefined ? {} : { at: pickerAt })}
+          onAt={setPickerAt}
+        />
+      }
+      {...(queueActions === undefined ? {} : { queueActions })}
+      {...(onToggleMode === undefined ? {} : { onToggleMode })}
+      queued={queued ?? subject.queue}
+      reach={reach}
+      {...(refusal === undefined ? {} : { refusal })}
+      sendBlocked={savingSettings === true || holds}
+      {...(sendMode === undefined ? {} : { sendMode })}
+      target={
+        subject.target === undefined ? undefined : (
+          <TargetChip
+            label={subject.target}
+            onChange={onTargetChange}
+            options={targets}
+            selected={subject.targetId}
+          />
+        )
+      }
+      targetIsNew={subject.kind === "new"}
+      turn={subject.turn}
+      usageLimited={usageLimited(props)}
+      {...(waitHint === undefined ? {} : { waitHint })}
+    />
+  );
+};
+
+const Foot = ({ onJump, ...props }: FootProps) => {
+  const { control, harness } = props;
   const problem = startProblemFor(props);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       <FootChips {...props} onJump={onJump} />
       {control === undefined ? null : <ControlBar {...control} />}
       {harness === undefined ? null : <CommandConfirm {...harness} />}
-      <Composer
-        {...(attach === undefined ? {} : { attach })}
-        draft={draft}
-        focusOnMount={openFocusOf(subject.kind) === "composer"}
-        {...(list === undefined ? {} : { harness: list })}
-        mentions={mentions}
-        onChord={stepFieldOn(props, setPickerAt)}
-        onDraftChange={onDraftChange}
-        onLeave={onLeave}
-        onSend={send}
-        {...(inBackground === undefined
-          ? {}
-          : { onSendInBackground: inBackground })}
-        onStop={onStop}
-        picker={
-          <FootPicker
-            {...props}
-            {...(pickerAt === undefined ? {} : { at: pickerAt })}
-            onAt={setPickerAt}
-          />
-        }
-        {...(queueActions === undefined ? {} : { queueActions })}
-        {...(onToggleMode === undefined ? {} : { onToggleMode })}
-        queued={queued ?? subject.queue}
-        reach={reach}
-        {...(refusal === undefined ? {} : { refusal })}
-        sending={sending === true || holds}
-        {...(sendMode === undefined ? {} : { sendMode })}
-        target={
-          subject.target === undefined ? undefined : (
-            <TargetChip
-              label={subject.target}
-              onChange={onTargetChange}
-              options={targets}
-              selected={subject.targetId}
-            />
-          )
-        }
-        targetIsNew={subject.kind === "new"}
-        turn={subject.turn}
-        {...(waitHint === undefined ? {} : { waitHint })}
-      />
+      <FootComposer {...props} />
       {problem === undefined ? null : (
         <div className="mt-[var(--shell-composer-gap)]">
           <StartProblem problem={problem} />

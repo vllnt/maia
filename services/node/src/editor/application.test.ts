@@ -42,7 +42,10 @@ const fixture = (status = 0) =>
     return { base, editor, launched, recorded, worktree };
   });
 
-const servicesFor = (worktree?: string) => {
+const servicesFor = (
+  worktree?: string,
+  managed?: { readonly verifiedPath?: string },
+) => {
   const database = makeSessionTestDatabase();
   return {
     database,
@@ -54,13 +57,29 @@ const servicesFor = (worktree?: string) => {
         readSessionWorkingDirectory: () => Effect.succeed(worktree),
         showSession: (sessionId: string) =>
           sessionId === "session_01"
-            ? Effect.void
+            ? Effect.succeed({
+                session: {
+                  workspaceId: "workspace_01",
+                  ...(managed === undefined
+                    ? {}
+                    : {
+                        worktree: {
+                          baseRef: "main",
+                          baseRevision: "a".repeat(40),
+                          branch: "maia/workspace_01",
+                          setup: "none" as const,
+                          state: "active" as const,
+                        },
+                      }),
+                },
+              })
             : Effect.fail(
                 makeNodeRuntimeError("resource_not_found", "No Session."),
               ),
       },
       platform: "linux" as const,
       profile: "test",
+      worktrees: { path: () => Effect.succeed(managed?.verifiedPath) },
     },
   };
 };
@@ -82,6 +101,31 @@ const openRequest = (
 });
 
 describe("editor.open", () => {
+  it.effect("opens a managed worktree only at its verified root", () =>
+    Effect.gen(function* () {
+      const { base, editor, launched, recorded, worktree } = yield* fixture();
+      const request = openRequest({ sessionId: "session_01" });
+      const unavailable = servicesFor(worktree, {});
+      const verified = servicesFor(base, { verifiedPath: worktree });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          unavailable.database.close();
+          verified.database.close();
+        }),
+      );
+      const failure = yield* executeEditorRequest(
+        unavailable.services,
+        request,
+      ).pipe(withEditor(editor), Effect.flip);
+      expect(failure.code).toBe("resource_not_found");
+      expect(yield* launched).toBe(false);
+      yield* executeEditorRequest(verified.services, request).pipe(
+        withEditor(editor),
+      );
+      expect(yield* recorded).toEqual([worktree, worktree]);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect(
     "starts the configured editor on a file of the Session's worktree, with no shell, and receipts it",
     () =>

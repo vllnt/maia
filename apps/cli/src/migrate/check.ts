@@ -6,7 +6,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { inputOf, placeOf } from "./classes.js";
+import { inputOf, placeOf, scheduleOf } from "./classes.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
@@ -56,18 +56,22 @@ const projectCheck = (
     : { class: "projects", commandId, rootPath: path };
 };
 
+/** An Agent as its create would define it: its effort, and its model with the Connection that serves it. */
 const agentCheck = (
   file: MigrationFile,
   plans: Plans,
-  { sourceId }: PlanItem,
+  { connectionId, sourceId }: PlanItem,
 ): unknown => {
   const item = fileItem(file.agents, sourceId);
   if (item?.executor === undefined) return undefined;
   const projectId = idOf(named(plans.projects, item.project));
   return {
     class: "agents",
+    ...(connectionId === undefined ? {} : { connectionId }),
+    ...(item.effort === undefined ? {} : { effort: item.effort }),
     harness: item.executor,
     instruction: item.instructions,
+    ...(item.model === undefined ? {} : { model: item.model }),
     name: item.name,
     ...(projectId === undefined ? {} : { projectId }),
   };
@@ -90,7 +94,7 @@ const routineCheck = (
         schedule: input.data.schedule,
         template: input.data.template,
       }
-    : { class: "routines", schedule: item.schedule };
+    : { class: "routines", schedule: scheduleOf(item) };
 };
 
 const sessionCheck = (
@@ -139,7 +143,7 @@ const decoded = (check: unknown): MigrationPlanCheckItem | undefined => {
 const NO_SUCH_ITEM = refuse(
   "invalid_argument",
   "The Node takes no item of this definition.",
-  "Check the item's executor, name, instructions and schedule.",
+  "Check the item's executor, effort, name, instructions and schedule.",
 );
 
 const decisionOf = (forecast: MigrationPlanForecast): Refusal | undefined =>
@@ -313,7 +317,7 @@ const settle = (
       ...settled,
       [kind]: settled[kind].map((item): PlanItem => {
         if (item.action !== "create") return item;
-        const { commandId, contentHash, sourceId } = item;
+        const { clamped, commandId, contentHash, sourceId } = item;
         const refused =
           blockedBy(settled, REFERENCES[kind](file, sourceId)) ??
           refusals.get(keyOf(kind, sourceId));
@@ -321,6 +325,7 @@ const settle = (
           ? item
           : {
               ...refused,
+              ...(clamped === undefined ? {} : { clamped }),
               ...(commandId === undefined ? {} : { commandId }),
               contentHash,
               sourceId,

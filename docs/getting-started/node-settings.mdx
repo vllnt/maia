@@ -43,17 +43,24 @@ use for each machine your client can reach. Open a machine to see its
 core count, available and total GiB, and when its Node took the reading.
 An unavailable measurement shows as **unknown**.
 
-The Node reports **busy** when available RAM crosses its warning threshold
-and **overloaded** when CPU, RAM or disk crosses an admission threshold.
-The shell names the affected Nodes and resources. Its notification bell
-records when a Node becomes overloaded and when it recovers. Those
-notifications live in the open window.
+The Node reports **busy** when available RAM crosses its warning threshold.
+It reports **warn** when disk space is less than 125% of the effective
+[free-disk floor](#the-free-disk-floor) and still meets it. CPU, RAM or disk
+crossing an admission threshold reports **overloaded**. The shell names
+the affected Nodes and resources. Its notification bell records warnings,
+overload and recovery while the window is open.
+
+Above a Session's composer, a disk warning names the machine that runs
+the Session and shows the free GiB when measured. Dismiss it for the current
+incident. A change from warning to overload brings the notice back.
 
 Run `maia node status --json` for the chosen Node's `hostHealth` reading,
 or `maia node list --json` for the readings across the CLI's known Nodes.
-Agents and coordinators can call `node.status` with `hostHealth: true`
-before starting heavy work. Status requests without that field keep the
-original response. Older Nodes provide the original `host` percentages.
+Agents and coordinators can call `node.status` with
+`hostHealth: "pressure"` before starting heavy work. The response reports
+disk pressure separately so a warning still appears during CPU or RAM
+overload. Older clients can continue to request `hostHealth: true` for
+the original verdict and absolute readings.
 
 ## The free-disk floor
 
@@ -160,6 +167,14 @@ With no `runtime.root`, the folders are the platform's own:
 | ---------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
 | Database and logs                  | `$XDG_STATE_HOME/maia/{state,observability}/<hash>`, else `~/.local/state` | `~/Library/Application Support/Maia/...` |
 | Socket, lock, token and descriptor | `$XDG_RUNTIME_DIR/maia/<hash>`, else `<tmp>/maia-<uid>/<hash>`             | `<tmp>/maia-<uid>/<hash>`                |
+
+On Linux, a Session launch that needs native read denials refuses to run if
+the profile runtime folder or Maia credentials are under a shared sticky
+directory such as `/tmp`. The Node log names the shared directory when the
+native helper reports it. Use a private `XDG_RUNTIME_DIR` outside it, or set
+`runtime.root` outside it if the profile uses an override. If the credential
+folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
+the corrected setting.
 
 `runtime.root` puts all of a profile's files in one folder you can remove:
 

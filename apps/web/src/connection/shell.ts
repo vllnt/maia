@@ -60,6 +60,8 @@ export type ShellBridge = {
     command: string,
     parameters?: Record<string, unknown>,
   ) => Promise<unknown>;
+  /** This bridge can reach the Node on its own machine as the operator. */
+  readonly localOperator?: true;
   readonly openChannel: ShellChannelOpener;
   readonly request: ShellInvoke;
 };

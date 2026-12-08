@@ -33,6 +33,7 @@ import { inputOf } from "./classes.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
+  type Clamp,
   migrationCommandId,
   pages,
   type PlanContext,
@@ -118,9 +119,11 @@ type ClassName = (typeof PLAN_CLASSES)[number];
  * this run (`code` is `dependency_not_applied`). `pending`: a `--dry-run`
  * would ask the Node to create it. `paused`: the Node holds the routine
  * paused, as an import creates every routine; `resume` is the command that
- * starts one the file enables.
+ * starts one the file enables. `clamped`: the import raised the routine's
+ * interval to the shortest one the Node takes, as the plan said.
  */
 export type AppliedItem = {
+  readonly clamped?: Clamp;
   readonly class: ClassName;
   readonly code?: string;
   readonly commandId?: string;
@@ -199,6 +202,8 @@ const done = (
 type Run = {
   readonly accountable?: string;
   readonly commandId: string;
+  /** The Connection the plan found to serve an agent's model. */
+  readonly connectionId?: string;
   readonly context: ApplyContext;
   readonly file: MigrationFile;
   /** The Node's id for an item of the file: one the plan found, or one this apply made. */
@@ -235,15 +240,17 @@ const project = (
         (value) => done(value.project.id, value),
       );
 
-/** The Agent definition an item makes, with its accountable actor and home Session, as the protocol checks it. */
+/** The Agent definition an item makes, with its accountable actor, home Session and the Connection of its model, as the protocol checks it. */
 const specOf = (
   item: Items<"agents">,
-  accountable: string | undefined,
+  { accountable, connectionId }: Pick<Run, "accountable" | "connectionId">,
   homeSessionId?: string,
 ) =>
   agentSpecSchema.safeParse({
     accountableActorId: accountable,
+    ...(connectionId === undefined ? {} : { connectionId }),
     ...(item.effort === undefined ? {} : { effort: item.effort }),
+    ...(item.model === undefined ? {} : { model: item.model }),
     harness: item.executor,
     ...(homeSessionId === undefined ? {} : { homeSessionId }),
     instruction: item.instructions,
@@ -293,10 +300,10 @@ const setGoal = (
 const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
   Effect.gen(function* () {
     const homeSessionId = yield* homeOf(run, item);
-    const spec = specOf(item, run.accountable, homeSessionId);
+    const spec = specOf(item, run, homeSessionId);
     if (!spec.success)
       return yield* refused(
-        "The Node takes no Agent of this definition: check its executor, its effort (one its executor takes), its name and instructions, and '--accountable'.",
+        "The Node takes no Agent of this definition: check its executor, its effort (one its executor takes), its model, its name and instructions, and '--accountable'.",
       );
     const projectId = yield* idFor(run, "projects", item.project);
     const { commandId, context } = run;
@@ -541,6 +548,7 @@ export const pendingOf = (plan: MigrationPlan): MigrationApply =>
   resultOf(
     plan,
     plannedOf(plan).map(([kind, item]) => ({
+      ...(item.clamped === undefined ? {} : { clamped: item.clamped }),
       class: kind,
       sourceId: item.sourceId,
       ...carried(item),
@@ -552,22 +560,30 @@ type Progress = {
   readonly items: readonly AppliedItem[];
 };
 
-/** Progress after one more item: its outcome, and the record it names for later items. */
+/** Progress after one more item: its outcome, with the plan's clamp, and the record it names for later items. */
 const advance = (
   progress: Progress,
-  [kind, { sourceId }]: Planned,
+  [kind, { clamped, sourceId }]: Planned,
   outcome: Outcome,
 ): Progress => ({
   ids:
     outcome.id === undefined
       ? progress.ids
       : new Map([...progress.ids, [keyOf(kind, sourceId), outcome.id]]),
-  items: [...progress.items, { class: kind, sourceId, ...outcome }],
+  items: [
+    ...progress.items,
+    {
+      ...(clamped === undefined ? {} : { clamped }),
+      class: kind,
+      sourceId,
+      ...outcome,
+    },
+  ],
 });
 
 /** One item of the plan: carried as the plan settles it, or created through its class's operations. */
 const stepOf =
-  (base: Omit<Run, "commandId" | "ids">) =>
+  (base: Omit<Run, "commandId" | "connectionId" | "ids">) =>
   (progress: Progress, planned: Planned): Read<Progress> => {
     const [kind, item] = planned;
     const apply = APPLIERS[kind];
@@ -580,12 +596,16 @@ const stepOf =
       );
     if (item.action !== "create" || item.commandId === undefined)
       return Effect.succeed(advance(progress, planned, carried(item)));
-    const { commandId, sourceId } = item;
+    const { commandId, connectionId, sourceId } = item;
     if (apply === undefined)
       return Effect.succeed(
         advance(progress, planned, { commandId, outcome: "not-attempted" }),
       );
-    return apply({ ...base, commandId, ids: progress.ids }, sourceId).pipe(
+    const route = connectionId === undefined ? {} : { connectionId };
+    return apply(
+      { ...base, commandId, ids: progress.ids, ...route },
+      sourceId,
+    ).pipe(
       Effect.catch((error: ProtocolError) => Effect.succeed(failed(error))),
       Effect.map((outcome) =>
         advance(progress, planned, { commandId, ...outcome }),
@@ -604,7 +624,7 @@ const stepOf =
  */
 export const applyPlan = (
   plan: MigrationPlan,
-  base: Omit<Run, "commandId" | "ids">,
+  base: Omit<Run, "commandId" | "connectionId" | "ids">,
 ): Read<MigrationApply> => {
   const steps = plannedOf(plan);
   const ids = new Map(

@@ -112,6 +112,10 @@ const converse = async (page: Page, label: string) => {
   const first = ownWords(`${label}: say hello`);
   const second = ownWords(`${label}: list the files`);
   await sendAndSeeReply(page, first);
+  // The reply can arrive before the Node finishes and publishes the turn.
+  await expect(
+    page.getByRole("button", { exact: true, name: "Stop" }),
+  ).toHaveCount(0);
   await sendAndSeeReply(page, second);
   await page.reload();
   await Promise.all(

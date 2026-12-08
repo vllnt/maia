@@ -923,7 +923,7 @@ void test("node list keeps each host's reported pressure and absolute readings",
             typeof parameters === "object" &&
             parameters !== null &&
             "hostHealth" in parameters &&
-            parameters.hostHealth === true;
+            parameters.hostHealth === "pressure";
           return {
             ok: true,
             result: {

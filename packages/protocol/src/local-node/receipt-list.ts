@@ -179,6 +179,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "terminal.session.resize",
   "terminal.session.restart",
   "terminal.session.signal",
+  "trigger.cancel",
+  "trigger.create",
   "turn.cancel",
   "turn.interrupt",
   "turn.queue.edit",

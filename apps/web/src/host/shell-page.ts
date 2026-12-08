@@ -87,6 +87,8 @@ export type NodeChoice = {
 export type HostPage = PageConnection & {
   /** Present where the host reaches more than one Node. */
   readonly nodes?: NodeChoice;
+  /** The shell holds the operator credential for this machine's Node. */
+  readonly ownNode?: true;
   /**
    * The host's folder chooser, on the page of the Node on the host's own
    * machine alone: a folder chosen here means nothing to another machine's
@@ -203,6 +205,7 @@ const readOnOf =
 
 /** What the shell offers on its own machine's Node page alone. */
 const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
+  ...(bridge.localOperator ? { ownNode: true as const } : {}),
   ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
   ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
 });

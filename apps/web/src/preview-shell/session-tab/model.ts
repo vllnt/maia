@@ -26,6 +26,7 @@ export type SessionTabReading = {
   /** The clock at the read, in milliseconds. */
   readonly now: number;
   readonly placement?: Pick<SessionPlacementShowResult, "capacity"> | undefined;
+  readonly worktreePath?: string | undefined;
 };
 
 export type TabLine = readonly [label: string, value: string];

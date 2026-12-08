@@ -229,6 +229,10 @@ import {
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
 import {
+  triggerRequestEffectSchema,
+  triggerResultEffectSchema,
+} from "../trigger/effect-schema.js";
+import {
   turnRequestPayloadEffectSchema,
   turnSuccessResultEffectSchema,
 } from "../turn/effect-schema.js";
@@ -290,7 +294,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: Schema.Struct({
-      hostHealth: Schema.optional(Schema.Literal(true)),
+      hostHealth: Schema.optional(Schema.Literals([true, "pressure"])),
     }),
   }),
   Schema.Struct({
@@ -321,6 +325,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardThreadRequestEffectSchema,
   browserRequestEffectSchema,
   editorRequestEffectSchema,
+  triggerRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
@@ -605,6 +610,7 @@ const localNodeHostHealthEffectSchema = Schema.Struct({
   cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
   diskFreeGib: Schema.optional(hostAmount),
   diskFreePercent: Schema.optional(hostPercentEffectSchema),
+  diskPressure: Schema.optional(Schema.Literals(["ok", "warn", "overloaded"])),
   diskTotalGib: Schema.optional(hostAmount),
   loadPerCpu: Schema.optional(hostAmount),
   memoryAvailableGib: Schema.optional(hostAmount),
@@ -618,7 +624,7 @@ const localNodeHostHealthEffectSchema = Schema.Struct({
         resources: Schema.Tuple([]),
       }),
       Schema.Struct({
-        level: Schema.Literals(["busy", "overloaded"]),
+        level: Schema.Literals(["busy", "warn", "overloaded"]),
         resources: Schema.NonEmptyArray(hostPressureResource),
       }),
     ]),
@@ -747,6 +753,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardThreadResultEffectSchema,
   typeof browserResultEffectSchema,
   typeof editorResultEffectSchema,
+  typeof triggerResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
@@ -816,6 +823,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardThreadResultEffectSchema,
     browserResultEffectSchema,
     editorResultEffectSchema,
+    triggerResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,

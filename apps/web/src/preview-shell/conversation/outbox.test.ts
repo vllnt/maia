@@ -40,6 +40,19 @@ describe("a message on its way", () => {
     ]);
   });
 
+  it.each([STARTED, FAILED])(
+    "holds the composer during a background start with outcome $status",
+    (outcome) => {
+      const outgoing = {
+        ...outgoingOf("out:1", "Fix it", []),
+        background: true,
+      } as const;
+      expect(isSending([outgoing])).toBe(true);
+      expect(withOutbox([], [outgoing])).toEqual([]);
+      expect(settledOf(outgoing, outcome)).toBeUndefined();
+    },
+  );
+
   it("stays as Not sent with the Node's words and a Retry when refused", () => {
     const failed = settledOf(outgoingOf("out:1", "Fix it", []), FAILED);
     expect(failed?.status).toBe("failed");
@@ -141,8 +154,8 @@ describe("reconciling with the transcript", () => {
 describe("the composer's text around a send", () => {
   it("keeps the text while sending, and clears it once the Node accepts it", () => {
     expect(draftAfter("Fix it", "Fix it", STARTED)).toBe("");
-    expect(isSending([outgoingOf("out:1", "Fix it", [])], "Fix it")).toBe(true);
-    expect(isSending([outgoingOf("out:1", "Fix it", [])], "Other")).toBe(false);
+    expect(isSending([outgoingOf("out:1", "Fix it", [])])).toBe(true);
+    expect(isSending([])).toBe(false);
   });
 
   it("keeps newer text the person typed meanwhile", () => {

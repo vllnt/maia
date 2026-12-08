@@ -281,14 +281,14 @@ void test("coordinator and worker status tools forward the requested health deta
     Effect.all([
       call("node.status")(node, omitted),
       call("node.status")(node, { hostHealth: true }),
-      worker(node, { hostHealth: true }),
+      worker(node, { hostHealth: "pressure" }),
     ]),
   );
   assert.ok(results.every(({ ok }) => ok));
   assert.deepEqual(requests, [
     { method: "node.status", parameters: {} },
     { method: "node.status", parameters: { hostHealth: true } },
-    { method: "node.status", parameters: { hostHealth: true } },
+    { method: "node.status", parameters: { hostHealth: "pressure" } },
   ]);
 });
 

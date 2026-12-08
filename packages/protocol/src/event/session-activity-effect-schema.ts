@@ -50,6 +50,7 @@ export const sessionStatusEffectSchema = Schema.Literals([
   "error",
   "done",
   "ended",
+  "waiting",
   "unknown",
 ]);
 
