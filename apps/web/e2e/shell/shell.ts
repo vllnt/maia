@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { FIXTURES, type ProjectKey } from "../fixture.ts";
 import { nodeClientOf } from "../node.ts";
-import { failedOperationLog } from "../operations.ts";
+import { errorsBeyondRecovered, failedOperationLog } from "../operations.ts";
 import { collectErrors, shot } from "../page.ts";
 import { idOf } from "../seed.ts";
 import { askAgain } from "../seed-sessions.ts";
@@ -118,22 +118,28 @@ export const failedOperations = (page: Page) => {
       status: response.status(),
     });
   });
-  return log.failed;
+  return log;
 };
 
 /** The guards every page keeps: no console error and no failed Node operation. */
-export const watchPage = (page: Page) => ({
-  errors: collectErrors(page),
-  failed: failedOperations(page),
-});
+export const watchPage = (page: Page) => {
+  const { failed, recovered } = failedOperations(page);
+  return { errors: collectErrors(page), failed, recovered };
+};
 
-/** Checks the guards `watchPage` collected. */
+/**
+ * Checks the guards `watchPage` collected. The browser's line for a 409 the
+ * page recovered by its own retry is not an error the person meets.
+ */
 export const expectQuiet = ({
   errors,
   failed,
+  recovered,
 }: ReturnType<typeof watchPage>) => {
   expect(failed, "failed Node operations").toEqual([]);
-  expect(errors, "console errors").toEqual([]);
+  expect(errorsBeyondRecovered(errors, recovered), "console errors").toEqual(
+    [],
+  );
 };
 
 /**

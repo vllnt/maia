@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { constUndefined } from "effect/Function";
 
 import {
-  type Connection,
+  Connection,
   FAULT_MESSAGES,
   readNode,
   type WriteFailure,
@@ -35,17 +35,20 @@ const readGoalOrNone = (sessionId: string) =>
 
 /**
  * Where a Session stands for Pause and Resume: stopped or not, as the page
- * read it, and its open goal (`goal.show`).
+ * read it, and its open goal (`goal.show`). The page reads this again when
+ * the listed goal moves, which can be inside the answer life of a read from
+ * before the move, so it asks the Node rather than reuse that answer.
  */
 export const readControl = (
   sessionId: string,
   stopped: boolean,
 ): Effect.Effect<SessionControl, never, Connection> =>
-  readGoalOrNone(sessionId).pipe(
-    Effect.map((goal) =>
-      goal === undefined ? { stopped } : { goal: goal.state, stopped },
-    ),
-  );
+  Effect.gen(function* () {
+    const { forgetReadsOf } = yield* Connection;
+    yield* forgetReadsOf("goal.show");
+    const goal = yield* readGoalOrNone(sessionId);
+    return goal === undefined ? { stopped } : { goal: goal.state, stopped };
+  });
 
 /** What `session.pause.preview` sealed: the confirmation repeats each field. */
 export type SealedPause = {
