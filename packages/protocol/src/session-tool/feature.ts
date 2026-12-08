@@ -6,8 +6,9 @@ import {
 
 /**
  * The tools the Node shows one Session (TS-1): a Session reads the groups
- * the Node offers it and loads them. Showing is not granting; the role gate
- * answers every call.
+ * the Node offers it and loads them, and an operator reads what a named
+ * Session starts with. Showing is not granting; the role gate answers every
+ * call.
  */
 export const SESSION_TOOL_FEATURE_OPERATIONS = [
   {
@@ -30,7 +31,7 @@ export const SESSION_TOOL_FEATURE_OPERATIONS = [
         reason:
           "Agent definitions may not request tool listings; a Session reads its own through its credential.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,

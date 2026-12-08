@@ -8,13 +8,18 @@ import { describe, expect } from "vitest";
 
 import type { ProjectPageResult } from "../stored/index.js";
 import {
+  createdPageId,
+  createNotes,
   createRelease,
   HOME_01,
   HOME_02,
   makePageTestStore,
+  noteBlock,
+  NOTES_SESSION,
   OPERATOR,
   pageEvents,
   patch,
+  readsOf,
   SESSION_OF_PROJECT_01 as ORCHESTRATOR,
   setEditors,
   setText,
@@ -456,6 +461,135 @@ describe("what a Session may change on a Page (K1)", () => {
         ),
       );
       expect(moved).toMatchObject({ code: "resource_not_found" });
+    }),
+  );
+});
+
+const blockState = (
+  blocks: readonly {
+    readonly id: string;
+    readonly keeper: string;
+    readonly revision: string;
+  }[],
+) => blocks.map(({ id, keeper, revision }) => ({ id, keeper, revision }));
+
+describe("the keeper of a Session's new block", () => {
+  it.effect(
+    "defaults to the Session, which then edits the blocks it created and added",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        const pageId = createdPageId(
+          yield* store.runAsSession(
+            NOTES_SESSION,
+            createNotes([noteBlock("blk_notes")]),
+          ),
+        );
+        const added = yield* store.runAsSession(NOTES_SESSION, {
+          method: "project.page.patch",
+          parameters: {
+            commandId: "command_add",
+            expectedStructureRevision: "1",
+            ops: [{ block: noteBlock("blk_more"), op: "block.add" }],
+            pageId,
+            projectId: "project_01",
+          },
+        });
+        expect(added.method).toBe("project.page.patch");
+
+        const edited = yield* store.runAsSession(NOTES_SESSION, {
+          method: "project.page.patch",
+          parameters: {
+            commandId: "command_edit",
+            ops: [setText("blk_notes", "Final."), setText("blk_more", "More.")],
+            pageId,
+            projectId: "project_01",
+          },
+        });
+        expect(edited.method).toBe("project.page.patch");
+        expect(
+          blockState((yield* readsOf(store, pageId)).shown.blocks),
+        ).toEqual([
+          {
+            id: "blk_notes",
+            keeper: "session:session_worktree",
+            revision: "2",
+          },
+          { id: "blk_more", keeper: "session:session_worktree", revision: "2" },
+        ]);
+      }),
+  );
+
+  it.effect("defaults to the person for a person's new block", () =>
+    Effect.gen(function* () {
+      const store = yield* makePageTestStore;
+      const pageId = createdPageId(
+        yield* store.run(createNotes([noteBlock("blk_notes")])),
+      );
+      expect((yield* readsOf(store, pageId)).shown.blocks[0]?.keeper).toBe(
+        "person:actor_local_user",
+      );
+    }),
+  );
+
+  it.effect("refuses a Session that names node, and changes nothing", () =>
+    Effect.gen(function* () {
+      const store = yield* makePageTestStore;
+      const before = pageEvents(store.database);
+      const refused = yield* Effect.flip(
+        store.runAsSession(
+          NOTES_SESSION,
+          createNotes([noteBlock("blk_notes", "node")]),
+        ),
+      );
+      expect(refused).toMatchObject({
+        code: "role_denied",
+        message: expect.stringContaining(
+          "Leave keeper out to keep it yourself",
+        ),
+      });
+      expect(pageEvents(store.database)).toEqual(before);
+
+      const pageId = createdPageId(
+        yield* store.runAsSession(
+          NOTES_SESSION,
+          createNotes([noteBlock("blk_notes")]),
+        ),
+      );
+      const handed = yield* Effect.flip(
+        store.runAsSession(NOTES_SESSION, {
+          method: "project.page.patch",
+          parameters: {
+            commandId: "command_hand",
+            ops: [
+              {
+                blockId: "blk_notes",
+                body: { text: "Mine." },
+                expectedRevision: "1",
+                keeper: "node",
+                op: "block.set",
+                type: "markdown",
+              },
+            ],
+            pageId,
+            projectId: "project_01",
+          },
+        }),
+      );
+      expect(handed).toMatchObject({ code: "role_denied" });
+      expect((yield* readsOf(store, pageId)).shown.revision).toBe("1");
+    }),
+  );
+
+  it.effect("lets a person name node", () =>
+    Effect.gen(function* () {
+      const store = yield* makePageTestStore;
+      const pageId = createdPageId(
+        yield* store.run(createNotes([noteBlock("blk_notes", "node")])),
+      );
+      expect((yield* readsOf(store, pageId)).shown.blocks[0]?.keeper).toBe(
+        "node",
+      );
     }),
   );
 });

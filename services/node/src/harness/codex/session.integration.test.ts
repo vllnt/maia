@@ -35,6 +35,7 @@ import {
 import {
   activation,
   directory,
+  loggedRequest,
   received,
   receivedMethods,
   settledCode,
@@ -681,13 +682,15 @@ describe("Codex host-authority approvals", () => {
   it("steers a person's decline feedback into the turn after the decline", async () => {
     const asking = await hostAsking("ask-command");
     await askedTurn(asking, (pending) =>
-      asking.approvals.respond("actor_local_user", {
-        approvalId: pending.approvalId,
-        commandId: "command_deny_feedback",
-        decision: "deny",
-        reason: "Write it under the worktree instead.",
-        requestDigest: pending.requestDigest,
-      }),
+      asking.approvals
+        .respond("actor_local_user", {
+          approvalId: pending.approvalId,
+          commandId: "command_deny_feedback",
+          decision: "deny",
+          reason: "Write it under the worktree instead.",
+          requestDigest: pending.requestDigest,
+        })
+        .pipe(Effect.andThen(loggedRequest(asking.harness.log, "turn/steer"))),
     );
     const sent = await received(asking.harness.log);
     const reply = sent.findIndex(

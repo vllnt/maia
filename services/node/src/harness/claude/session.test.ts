@@ -1126,7 +1126,7 @@ describe("Claude Code Session conversation", () => {
   });
 });
 
-const GATEWAY_KEY = "gw_claude_key_0123456789";
+const GATEWAY_KEY = `fake${"0a".repeat(10)}`;
 
 /** Every file under a root that holds the text, as paths relative to it. */
 const filesContaining = async (root: string, text: string) => {

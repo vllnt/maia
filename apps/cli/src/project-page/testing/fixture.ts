@@ -11,7 +11,9 @@ const LATER = "2026-12-05T10:15:00.000Z";
 const person = { principal: { id: "person_owner", kind: "person" } } as const;
 const agent = {
   agent: "release-keeper",
+  name: "Release notes via routine Nightly digest",
   principal: { id: "person_owner", kind: "person" },
+  routineId: "routine_nightly",
   sessionId: "session_keeper",
 } as const;
 

@@ -15,6 +15,7 @@ import {
 import {
   blockAtRevision,
   lastWriterOf,
+  namedActor,
   type PageRow,
   type PageSnapshot,
 } from "../stored/index.js";
@@ -64,7 +65,9 @@ const blockConflict =
       !Object.hasOwn(page.blockRevisions, op.blockId)
     )
       return [];
-    const changedBy = lastWriterOf(database, page.pageId, op.blockId);
+    const writer = lastWriterOf(database, page.pageId, op.blockId);
+    const changedBy =
+      writer === undefined ? undefined : namedActor(database, writer);
     return [
       {
         blockId: op.blockId,

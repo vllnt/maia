@@ -51,7 +51,7 @@ The web app offers the same choice: **Tools** and **MCP servers** in the new Ses
 - A Claude Code Session starts with the chosen groups and can still load every other group it is offered. A Codex Session gets exactly the chosen groups, plus `core`, and cannot load more, because Codex lists tools once.
 - MCP servers work for Claude Code and Codex Sessions alone. The Node refuses them for another executor, and for a host-authority Session, which keeps the servers of its own user configuration. Each server must be active in the registry when the Session is created.
 - A child a Session creates with its own credential may name only servers that Session has. A child the operator creates, or spawns under a Session, is not bound.
-- The Node saves the selection with the Session. A fork or switch successor takes it too, including its servers when the successor supports them. `session_tools_show` names the worker's loaded groups and servers. `maia session tools show` and the **Tool set** row in the web Session panel show the saved selection.
+- The Node saves the selection with the Session. A fork or switch successor takes it too, including its servers when the successor supports them. `session_tools_show` names the worker's loaded groups and servers. The **Tool set** row in the web Session panel shows the saved selection, or **Node defaults** without one.
 - The set names each server, not its revision: every launch runs the server that holds the name then, so a server removed and added again under the same name runs its new command at the Session's next launch.
 
 The Node passes each server through the executor's own launch configuration: Claude Code gets it beside Maia's worker server in the Session's MCP configuration, with its tools allowed, and Codex gets it as `mcp_servers.maia_mcp_<name>` on its command line. A server's tools are named `mcp__maia_mcp_<name>__<tool>`. The Node never edits your user-level Claude Code or Codex configuration.
@@ -62,6 +62,18 @@ The Node passes each server through the executor's own launch configuration: Cla
 maia session tools show <session-id>
 maia session tools set <session-id> --tools board,inbox --mcp echo --dry-run
 maia session tools set <session-id> --tools board,inbox --mcp echo --yes
+```
+
+`show` lists the tools the Session starts with, the same list its own `session_tools_show` returns, so a Session without a saved selection still lists the Node's defaults, such as `inbox_post` and the secret tools. **Source** says where the list comes from: `saved`, with the saved groups, or `node defaults`. **Can load** names the groups a Claude Code Session can still load. With `--json`, the result keeps `sessionId`, `tools` (the saved groups) and `mcpServers`, and adds `source` and `effective`: the `loaded` groups, the `offered` groups and the `tools` the Node lists.
+
+A Claude Code worker of a Project, started with the Node's defaults:
+
+```text
+Session:     session_1
+Source:      node defaults
+Tools:       context_show, inbox_post, secret_http, secret_reference, secret_request, session_tools_show
+Can load:    board, browser, fork, goals, mailbox, pages, project, pulls, routines, runtime
+MCP servers: None
 ```
 
 Run `set` from a trusted client on the Session's Node. A dry run previews the exact edit. Use `--dry-run --json` to pipe the preview into `maia session tools set --confirm-stdin`. The Node returns a receipt and uses the saved set on the next turn it dispatches. A turn already in progress keeps its selection, including a background turn the vendor starts before Maia can retire the old runtime. Vendor runtimes reload their MCP configuration as soon as they can between turns.

@@ -101,6 +101,18 @@ const tools = (
       ),
     );
 
+/** The operator's read of a named Session's tools. */
+const operatorTools = (fixture: Fixture, sessionId: string) =>
+  fixture
+    .operator({ method: "session.tools.show", parameters: { sessionId } })
+    .pipe(
+      Effect.flatMap((result) =>
+        result.method === "session.tools.show"
+          ? Effect.succeed(result)
+          : Effect.die("Expected the Session's tools."),
+      ),
+    );
+
 const groups = (shown: SessionToolsShowResult) =>
   shown.offered.map(({ group }) => group);
 
@@ -1017,14 +1029,79 @@ describe("the tools the Node shows a Session", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("has no operator view: a Session reads its own tools", () =>
+  it.effect(
+    "shows an operator the tools a default Session starts with, as its own read does",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const worker = yield* launchedOn(fixture, "command_default", {
+          connectionId,
+        });
+        const shown = yield* operatorTools(fixture, worker.sessionId);
+        expect(shown.source).toBe("node-defaults");
+        expect(shown.tools.toSorted()).toEqual(DEFAULT_TOOLS);
+        expect(shown).toEqual(yield* tools(fixture, worker));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("shows an operator exactly a saved selection, marked saved", () =>
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
-      expect(
-        yield* Effect.flip(
-          fixture.operator({ method: "session.tools.show", parameters: {} }),
-        ).pipe(Effect.map(({ code }) => code)),
-      ).toBe("command_not_implemented");
+      const connectionId = yield* fixture.connection(3, {
+        executor: "codex-cli",
+      });
+      const worker = yield* launchedOn(fixture, "command_saved", {
+        connectionId,
+        tools: ["board"],
+      });
+      const shown = yield* operatorTools(fixture, worker.sessionId);
+      expect(shown).toMatchObject({
+        loaded: ["board", "core"],
+        offered: [],
+        source: "saved",
+      });
+      expect(shown.tools).not.toContain("inbox_post");
+      expect(shown.tools).toContain("board_task_claim");
+      expect(shown).toEqual(yield* tools(fixture, worker));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses an operator read that names no Session, and a Session naming another",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        expect(
+          yield* Effect.flip(
+            fixture.operator({ method: "session.tools.show", parameters: {} }),
+          ).pipe(Effect.map(({ code }) => code)),
+        ).toBe("configuration_invalid");
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const first = yield* launchedOn(fixture, "command_first", {
+          connectionId,
+        });
+        const second = yield* launchedOn(fixture, "command_second", {
+          connectionId,
+        });
+        expect(
+          yield* errorOf(
+            fixture.asSession(first.credential, {
+              method: "session.tools.show",
+              parameters: { sessionId: second.sessionId },
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(
+          yield* fixture.asSession(first.credential, {
+            method: "session.tools.show",
+            parameters: { sessionId: first.sessionId },
+          }),
+        ).toMatchObject({ ok: true, result: { source: "node-defaults" } });
+      }).pipe(Effect.scoped),
   );
 });

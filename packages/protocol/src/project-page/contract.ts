@@ -9,6 +9,7 @@ import {
 } from "../runtime-schema/index.js";
 
 import {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH as maximumAuthorNameLength,
   MAX_PROJECT_PAGE_BINDING_ROWS as maximumBindingRows,
   MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
   MAX_PROJECT_PAGE_EDITORS as maximumEditors,
@@ -120,6 +121,7 @@ export const projectPageBlockDefinitionSchema =
     make(projectPageBlockDefinitionEffectSchema),
   );
 export type ProjectPageBlock = ProjectPageBlockDefinition & {
+  readonly keeper: string;
   readonly revision: string;
 };
 export const projectPageBlockSchema = named<ProjectPageBlock>()(
@@ -356,6 +358,9 @@ export const projectPageJsonSchema = (): Readonly<Record<string, unknown>> => ({
 export const MAX_PROJECT_PAGES: number = maximumPages;
 export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
 export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+/** The longest author name a read returns. */
+export const MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH: number =
+  maximumAuthorNameLength;
 /** The rows one `live` block's bound read returns at most. */
 export const MAX_PROJECT_PAGE_BINDING_ROWS: number = maximumBindingRows;
 export const MAX_PROJECT_PAGE_EDITORS: number = maximumEditors;

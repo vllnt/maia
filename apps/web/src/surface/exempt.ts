@@ -70,7 +70,6 @@ export const SURFACE_EXEMPT: Partial<
   ["session.command.send"]: RELEASE_DISABLED,
   ["session.inbox.ack"]: OWN_INBOX,
   ["session.inbox.check"]: OWN_INBOX,
-  ["session.tools.show"]: COORDINATOR,
   ["session.wait"]: WAIT,
   ["terminal.controller.renew"]: TERMINAL_REFUSED,
   ["terminal.mutation.reconcile"]: TERMINAL_REFUSED,

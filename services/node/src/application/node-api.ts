@@ -81,6 +81,7 @@ import { configuredStatus, type StatusInput } from "./node-status.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
+  sessionToolReads,
 } from "./session-request.js";
 
 export type NodeApiResources = {
@@ -280,19 +281,6 @@ const sessionMailbox = (
     ),
 });
 
-/** The facts the Node shows a Session's tools by: its lineage, its children and its create's selection. */
-const sessionToolFacts = (
-  resources: NodeApiResources,
-): Pick<
-  SessionPrincipalServices,
-  "capsAdmitChild" | "readLineage" | "readSubtree" | "readToolSelection"
-> => ({
-  capsAdmitChild: resources.database.capsAdmitChildOf,
-  readLineage: resources.database.readSessionLineage,
-  readSubtree: resources.database.readSessionSubtree,
-  readToolSelection: resources.database.readSessionWorkerToolSelection,
-});
-
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
@@ -300,7 +288,7 @@ const sessionPrincipalServices = (
   approvals: resources.database.approvals,
   background: sessionBackgroundServices(controlServices(resources)),
   board: resources.database.board,
-  ...sessionToolFacts(resources),
+  ...sessionToolReads(resources.database),
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -318,7 +306,6 @@ const sessionPrincipalServices = (
   ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
-  showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
   steerGoal: goalSteer(controlServices(resources)),
 });
