@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -118,6 +118,28 @@ const changeWorktree = async (root: string) => {
 };
 
 describe("a Session's ship through Git", () => {
+  it("sees a same-size edit whose stat matches the worktree's index entry", async () => {
+    const fixture = await makeShipFixture();
+    const past = new Date("2026-01-01T00:00:00Z");
+    const readme = join(fixture.root, "README.md");
+    await git(fixture.root, "config", "core.trustctime", "false");
+    await utimes(readme, past, past);
+    await git(fixture.root, "update-index", "--refresh");
+    const index = join(
+      await git(fixture.root, "rev-parse", "--absolute-git-dir"),
+      "index",
+    );
+    await writeFile(readme, "changed\n", "utf8");
+    await utimes(readme, past, past);
+    await utimes(index, past, past);
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    expect(snapshot.files.map(({ path, status }) => [path, status])).toEqual([
+      ["README.md", "modified"],
+    ]);
+  });
+
   it("reads the snapshot a commit would hold and leaves the worktree's own index alone", async () => {
     const fixture = await makeShipFixture([
       [".github/pull_request_template.md", "## Summary\n"],

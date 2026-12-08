@@ -47,17 +47,24 @@ import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
- * changed files and no others; without one it reads the head instead.
+ * changed files and no others; without one it reads the head instead. The
+ * copy keeps the index's modification time, read first: Git rehashes an
+ * entry as new as its index, and a newer copy would hide a same-size edit.
  */
 export const seedIndex = (
   input: SessionWorktreeServiceInput,
   gitDirectory: string,
   indexFile: string,
-): Effect.Effect<boolean> =>
-  input.fileSystem.copyFile(join(gitDirectory, "index"), indexFile).pipe(
+): Effect.Effect<boolean> => {
+  const source = join(gitDirectory, "index");
+  return input.fileSystem.stat(source).pipe(
+    Effect.andThen(({ mtime }) => Effect.fromOption(mtime)),
+    Effect.tap(() => input.fileSystem.copyFile(source, indexFile)),
+    Effect.andThen((time) => input.fileSystem.utimes(indexFile, time, time)),
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
+};
 
 /** An active worktree's live source, untracked files included. */
 const liveSource = Effect.fn("SessionWorktree.liveDiffSource")(function* (
